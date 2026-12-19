@@ -1468,6 +1468,10 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
                     "mkdocs.yml",
                     "README.md",
                     ".github/workflows/pages.yml",
+                    ".github/workflows/docs.yml",
+                    "docs-theme/hooks/c_reference.py",
+                    "scripts/check_doc_references.py",
+                    "scripts/test_check_doc_references.py",
                 ]
             )
         )
@@ -1477,6 +1481,8 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
             "CMakeLists.txt",
             "tools/sanitize.sh",
             ".github/workflows/sanitizers.yml",
+            ".github/workflows/build.yml",
+            "registry/versions.toml",
         ):
             self.assertTrue(se.classify_paths(["docs/development/ci.md", native_path]))
 

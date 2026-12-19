@@ -40,7 +40,7 @@ env:
 jobs:
   scope:
     name: build-scope
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
+    if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft != true) }}
     runs-on: ubuntu-latest
     # Same scope check and hang guard as in sanitizers.yml.
     timeout-minutes: 5
@@ -55,7 +55,7 @@ jobs:
         name: Decide native build scope
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           result="$(git show "$BASE_SHA:scripts/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
           case "$result" in
@@ -86,10 +86,10 @@ jobs:
     # One job compiles the C++ once and runs the three groups of checks (C++, agent and Python;
     # the groups are named in the step comments). Each step has its own timeout-minutes, so that a hung
     # step ends as a failure and the later groups still run.
-    name: ${{ github.event_name == 'pull_request' && 'macos-build' || 'macos' }}
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'macos-build' || 'macos' }}
     needs: scope
     if: >-
-      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      ${{ !cancelled() && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
           (needs.scope.result == 'success' && needs.scope.outputs.native == 'true')) }}
     runs-on: macos-15
     # Only the job limit can stop a test step.
@@ -1204,7 +1204,8 @@ jobs:
     # Report missing or non-native PR scope even when the run is canceled.
     if: >-
       ${{ github.event.pull_request.draft != true &&
-          ((github.event_name == 'pull_request' && (needs.scope.result != 'success' || needs.scope.outputs.native != 'true')) ||
+          (((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+            (needs.scope.result != 'success' || needs.scope.outputs.native != 'true')) ||
            (!cancelled() && (github.event_name == 'merge_group' ||
                             github.event_name == 'pull_request' || github.event_name == 'push' ||
                             github.event_name == 'workflow_dispatch' || inputs.nightly))) }}
@@ -1214,7 +1215,7 @@ jobs:
     # in-tree. DuckDB from source under MSVC is slow, hence the longer timeout.
     # A Windows failure fails the run, as a macOS one does.
     runs-on: >-
-      ${{ (github.event_name != 'pull_request' ||
+      ${{ ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
           (needs.scope.result == 'success' && needs.scope.outputs.native == 'true'))
           && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 150
@@ -1336,9 +1337,9 @@ jobs:
 
   macos:
     # Report the native result or the reason the build is unnecessary.
-    name: ${{ github.event_name == 'pull_request' && 'macos' || 'macos-report' }}
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'macos' || 'macos-report' }}
     needs: [scope, macos-build]
-    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
+    if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft != true)) }}
     runs-on: ubuntu-latest
     env:
       SCOPE_RESULT: ${{ needs.scope.result }}
