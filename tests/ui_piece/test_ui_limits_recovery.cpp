@@ -662,10 +662,11 @@ return {
     };
     for (std::uint64_t frame = 1; frame <= 2; ++frame) {
         CAPTURE(frame);
-        // Use the app tests' 60-second hang guard outside the frame clock.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        // A live draw has no step or time limit, and it publishes when it ends.
+        // Wait for that event: under a sanitizer the loop takes long. A failed
+        // draw ends the test in draw(), and the CI job limit stops a hang.
         auto out = draw();
-        while (!out.published && std::chrono::steady_clock::now() < deadline) {
+        while (!out.published) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             out = draw();
         }
