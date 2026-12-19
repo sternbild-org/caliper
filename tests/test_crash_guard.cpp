@@ -10,6 +10,7 @@
 #include <caliper/fixture_host.h>
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -552,8 +553,11 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
     // purpose: a host bug must fail loudly, not become a failed job. A forked
     // child arms the guard (so its handlers are in place and chaining), then
     // faults in an unguarded job; it must die BY THE SIGNAL. Exit code 3 would
-    // mean the fault was swallowed into a failed job. Bounded wait: a hung
-    // child is killed and reported, never waited on forever.
+    // mean the fault was swallowed into a failed job. Neither side has a time
+    // limit: a sanitizer writes its report on the faulting job thread before
+    // it aborts, and on a loaded runner that can take long. The job stays
+    // running until the process dies, so the child waits for the job's end
+    // and the parent waits for the child's end. The CI job limit stops a hang.
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
@@ -567,17 +571,17 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
             volatile int* p = nullptr;
             *p = 1;
         }, nullptr);
-        (void)wait_for([&] { return !js.is_running(id); }, 5000);
+        while (js.is_running(id)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         _exit(js.failed(id) ? 3 : 0);                // not reached
     }
     int status = 0;
     pid_t got = 0;
-    const bool exited = wait_for([&] {
-        got = waitpid(pid, &status, WNOHANG);
-        return got == pid;
-    }, 20000);
-    if (!exited) { kill(pid, SIGKILL); waitpid(pid, &status, 0); }
-    REQUIRE(exited);
+    do {
+        got = waitpid(pid, &status, 0);
+    } while (got == -1 && errno == EINTR);
+    REQUIRE(got == pid);
+    INFO("child exit code (3: the fault became a failed job): "
+         << (WIFEXITED(status) ? WEXITSTATUS(status) : -1));
     CHECK(WIFSIGNALED(status));
     CHECK(expected_termination_signal(status));
 }
