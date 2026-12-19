@@ -1462,9 +1462,6 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
                 [
                     "docs/development/ci.md",
                     "site/index.html",
-                    "design/plan.md",
-                    "roadmap/m1.yml",
-                    "candidates/c1.yml",
                     "mkdocs.yml",
                     "README.md",
                     ".github/workflows/pages.yml",

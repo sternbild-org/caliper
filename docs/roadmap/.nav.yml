@@ -1,14 +1,3 @@
 nav:
-  - index.md
   - direction.md
   - milestones.md
-  - core.md
-  - rendering.md
-  - streaming.md
-  - builder.md
-  - agents.md
-  - runs.md
-  - interpretability.md
-  - embedding.md
-  - platforms.md
-  - hygiene.md

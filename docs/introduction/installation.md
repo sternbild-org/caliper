@@ -335,4 +335,4 @@ For the complete generated catalog of shipped deliverables and pinned dependency
 
 ## Windows Later
 
-The packaged installer currently targets Apple Silicon macOS only. Caliper CLI commands such as `caliper setup` and the optional feature catalog stay platform-neutral, while Windows users build from source today. See section 8 of `design/windows-parity.md` for the planned Windows packaging, code signing, and installer design.
+The packaged installer currently targets Apple Silicon macOS only. Caliper CLI commands such as `caliper setup` and the optional feature catalog stay platform-neutral, while Windows users build from source today.

@@ -3,7 +3,7 @@ name: Linux
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', 'docs/**', 'design/**', 'roadmap/**', 'candidates/**', 'mkdocs.yml', '**.md',
+    paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
                    '.github/workflows/pages.yml']
   merge_group:
     types: [checks_requested]

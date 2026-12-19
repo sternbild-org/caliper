@@ -526,7 +526,7 @@ copies = [
 
 [limit.acp_cancel_timeout_ms]
 summary = "Wait in milliseconds after session/cancel before AcpClient synthesizes turn end."
-source = "Bounded cancellation teardown wait documented in design/widget-agent.md."
+source = "Bounded cancellation teardown wait, from session/cancel to the end of the turn, in `src/builder/include/caliper_builder/acp/acp_client.h`."
 status = "active"
 class = "wait"
 value = 10000
@@ -5666,7 +5666,7 @@ copies = [
 
 [limit.agent_close_wait_s]
 summary = "Maximum wait in seconds for a cancelled turn to end during `session/close`."
-source = "Matches `design/widget-agent.md` teardown wait in `python/caliper/agent/agent.py`."
+source = "Teardown wait in `python/caliper/agent/agent.py`, equal to the 10-second `acp_cancel_timeout_ms`."
 status = "active"
 class = "wait"
 value = 10.0
@@ -5739,7 +5739,7 @@ copies = [
 
 [limit.agent_capability_cache_ttl_s]
 summary = "Expiry age for cached model capability probe results in Caliper AI."
-source = "Matches the 30-day probe expiry documented in `design/widget-agent.md`."
+source = "Matches the 30-day probe expiry documented in `docs/agents/widget-agent-startup.md`."
 status = "active"
 class = "wait"
 value = "30 days"
@@ -7166,7 +7166,7 @@ copies = [
 
 [limit.agent_widget_turn_requests]
 summary = "Default maximum model requests per inline widget prompt in Caliper AI."
-source = "Sized in `design/widget-agent.md` for three edits, a check, and a final reply."
+source = "Sized in `python/caliper/agent/widget.py` for three edits, a check, and a final reply."
 status = "active"
 class = "tuning"
 value = 6
@@ -7176,7 +7176,7 @@ copies = [
 
 [limit.agent_widget_turn_tool_calls]
 summary = "Default maximum tool calls per inline widget prompt in Caliper AI."
-source = "Matches the widget turn budget in `design/widget-agent.md`."
+source = "Matches the widget turn budget in `python/caliper/agent/widget.py`."
 status = "active"
 class = "tuning"
 value = 8
@@ -7186,7 +7186,7 @@ copies = [
 
 [limit.agent_widget_turn_tokens]
 summary = "Default maximum output tokens per inline widget prompt in Caliper AI."
-source = "Matches the widget turn budget in `design/widget-agent.md`."
+source = "Matches the widget turn budget in `python/caliper/agent/widget.py`."
 status = "active"
 class = "tuning"
 value = 8000

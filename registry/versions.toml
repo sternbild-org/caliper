@@ -96,7 +96,7 @@ copies = [
 title = "Workspace Session State"
 value = 1
 summary = "Version of the saved document, history stacks, and previews."
-source = "SPC-41 requires workspace history and stacked previews to survive a restart."
+source = "Undo across restarts requires that workspace history and stacked previews survive a restart."
 status = "active"
 copies = []
 
@@ -104,7 +104,7 @@ copies = []
 title = "Undo Record Format"
 value = 1
 summary = "Version of the data record for a workspace undo step."
-source = "SPC-41 requires undo across restarts. Version 1 stores the record kind and its named fields."
+source = "Undo across restarts stores each undo step as a record. Version 1 stores the record kind and its named fields."
 status = "active"
 copies = []
 
