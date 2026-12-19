@@ -1,6 +1,6 @@
 # Module Map
 
-This page maps every source directory, native build target, Python module, Caliper JS bundle, and Rust crate across the repository. Contributors can trace any subsystem from its source folder to its CMake, Python, Node, or Cargo target.
+This page maps every source directory, native build target, Python module, Caliper JS bundle, and Rust crate of the current tree. Contributors can trace any subsystem from its source folder to its CMake, Python, Node, or Cargo target. [System Architecture](system-architecture.md) gives the layers, their dependency rules and the target layer of each folder.
 
 ## Caliper App and Public Interfaces
 
@@ -32,13 +32,34 @@ Large host translation units split along clear functional seams so builds stay m
 | `src/host/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native ImGui and ImPlot instrument runtime |
 | `src/host/ui/` | `caliper_sternbild_ui` | Sternbild theme tokens, fonts, dock layout |
 
+### Node Editor Module
+
+The node editor (`src/host/builder/node_editor_*.cpp`) shows the open blueprint as a graph in Build mode. It reads `OpenBlueprint` from the session and sends every change through `BuilderPort`. It never reads the internals of `src/host/blueprint_runtime/`, `ui_imgui.cpp` or `blueprint_page.cpp`. Its only live hook is the read-only `BuilderPort::live_snapshot()`. [Node Editor](../builder/node-editor.md) describes the feature for users.
+
+The editor draws with the vendored `imnodes` library in `third_party/imnodes/`. The project chose it over `imgui-node-editor` because it is small and builds clean against the pinned Dear ImGui, 16-bit `ImDrawIdx` and the thread-local `GImGui`. It also gives exact screen rectangles to offscreen tests. It has no zoom, and pan, the minimap and node focus replace zoom, because a blueprint holds at most 64 sources and 64 panels.
+
+`src/host/builder/builder_pane.cmake` compiles the library into the static target `caliper_imnodes`. That target defines `IMGUI_DEFINE_MATH_OPERATORS` privately and links `imgui` publicly, thus it takes the definitions of the UI stack. Each builder pane owns one `ImNodesContext` and one `ImNodesEditorContext`. A guard on the frame thread binds both contexts for the draw and resets `GImNodes` on exit.
+
+A node key has the form `<kind>:<id>`, and the editor registers screen rectangles as `graph:node:<key>` and `graph:pin:<key>:<port>`. Each wire edit changes one blueprint field through one command:
+
+| Wire | Blueprint Field | Command |
+|---|---|---|
+| Catalog origin to source | `Source::catalog` | `source.patch` |
+| Source to source | `Source::from` | `source.patch` |
+| Resource to program input | `ProgramInput::source`, `Program::bind` | `program.patch` |
+| Program output to panel | `ProgramOutput::panel`, `Program::panel` | `program.patch` |
+| Source to panel or entity | `Panel::bind`, `Entity` | `panel.patch`, `entity.set` |
+| Control or pick to state | `Control::bind`, `options.select` | `control.patch`, `panel.patch` |
+
+The patch commands accept no `x` key. Thus a node drag writes the positions into the root extension `x.node_editor` with one `blueprint.set_text` command. A compound wire runs as one plan group, and a failed step undoes the whole group.
+
 ## Headless Builder Modules
 
-The headless builder tree in `src/builder/` contains 11 independent C++ and Python modules added in sequence by `src/builder/CMakeLists.txt`. Every public header lives under `src/builder/include/caliper_builder/<module>/` beside `src/builder/include/caliper_builder/error.h`. Private implementation files and module tests stay inside `src/builder/<module>/`. None of these modules include or link `src/host/`.
+The headless builder tree in `src/builder/` contains 11 independent C++ and Python modules added in sequence by `src/builder/CMakeLists.txt`. Every public header lives under `src/builder/include/caliper_builder/<module>/` beside `src/builder/include/caliper_builder/error.h`. Private implementation files and module tests stay inside `src/builder/<module>/`.
 
 Inside `src/builder/session/`, the core `Session` class splits across five translation units. `session.cpp` handles lifecycle and journal replay, `session_catalog.cpp` handles catalog and loader commands, and `session_blueprint.cpp` handles open-blueprint and `panel.data` commands. `session_preview.cpp` handles review and stacked previews, while `session_permissions.cpp` handles approvals and policy files. Dedicated handler files cover interventions (`intervene_commands.cpp`), run controls (`run_commands.cpp`), hosted runs (`runner_commands.cpp`), and browser blueprint reads (`panel_data_viewer.cpp`). Additional handler files cover pieces (`piece_commands.cpp`), GPU programs (`program_commands.cpp`), resources (`resource_commands.cpp`), annotations, cameras, cursors, entities, selection, and state.
 
-The command layer in `src/builder/commands/command_table.cpp` defines all 97 typed commands and generates `src/builder/commands/command_table.json` through `caliper-builder-command-table`. [Caliper MCP Commands](../reference/mcp-commands.md) documents every agent-visible command derived from that table.
+The command layer in `src/builder/commands/command_table.cpp` defines every typed command and generates `src/builder/commands/command_table.json` through `caliper-builder-command-table`. [Caliper MCP Commands](../reference/mcp-commands.md) documents every agent-visible command derived from that table.
 
 The programmable graphics library in `src/builder/programs/library/` holds four shared WGSL library modules and 15 built-in library pieces. The shared modules in `src/builder/programs/library/lib/` are `camera`, `colormap`, `easing`, and `pick` (`1.wgsl` each). The 15 version-1 library pieces in `src/builder/programs/library/pieces/` are `arrows`, `attribution_graph`, `boxes`, `depth`, `frustum`, `heat_grid`, `image`, `lines`, `logit_bars`, `mesh`, `path`, `points`, `segmentation`, `surface`, and `token_strip`. `src/builder/programs/programs_text.cmake` embeds all library modules and pieces directly into both the native app and the WebAssembly build.
 
@@ -49,7 +70,7 @@ The programmable graphics library in `src/builder/programs/library/` holds four 
 | `src/builder/text/` | `src/builder/include/caliper_builder/text/` | `caliper_builder_text` | Bound text templates (`bound_text.cpp`) |
 | `src/builder/operators/` | `src/builder/include/caliper_builder/operators/` | `caliper_builder_operators` | Built-in WGSL compute operators (`path.wgsl`, `surface.wgsl`) |
 | `src/builder/catalog/` | `src/builder/include/caliper_builder/catalog/` | `caliper_builder_catalog` | Source catalog entries, memory providers, tensor samples |
-| `src/builder/commands/` | `src/builder/include/caliper_builder/commands/` | `caliper_builder_commands`, `caliper-builder-command-table` | Registry, schema checks, 97 commands, history, queue |
+| `src/builder/commands/` | `src/builder/include/caliper_builder/commands/` | `caliper_builder_commands`, `caliper-builder-command-table` | Registry, schema checks, command table, history, queue |
 | `src/builder/loaders/` | `src/builder/include/caliper_builder/loaders/` | `caliper_builder_loaders` | DuckDB tabular, native tensor/media, Python subprocess loaders |
 | `src/builder/acp/` | `src/builder/include/caliper_builder/acp/` | `caliper_builder_acp`, `caliper-acp-harness` | ACP v1 `AcpClient`, JSON-RPC, subprocess wrapper |
 | `src/builder/session/` | `src/builder/include/caliper_builder/session/` | `caliper_builder_session`, `caliper_builder_session_host`, `caliper-builder-host` | Workspace `Session`, resolver, event ring, command handlers |

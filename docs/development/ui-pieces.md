@@ -1137,7 +1137,7 @@ Gallery PNG files stay below `200 KiB`. The `unified_drawing` and `linked_picks`
 
 ## Native and WebAssembly Builds
 
-Two internal C++17 static libraries separate headless script validation from Dear ImGui, ImPlot, and graphics backends. This split preserves the dependency graph in [Code Conventions](code-conventions.md#module-boundaries-and-include-rules). Pure CPU unit tests thus run on macOS and Windows with no window or GPU.
+Two internal C++17 static libraries separate headless script validation from Dear ImGui, ImPlot, and graphics backends. This split keeps the dependency direction of [File Placement and Includes](code-conventions.md#file-placement-and-includes). Pure CPU unit tests thus run on macOS and Windows with no window or GPU.
 
 1. **Headless Luau core target:** Links `Luau.Ast`, `Luau.Bytecode`, `Luau.Compiler`, `Luau.Config`, `Luau.Analysis`, and `Luau.VM` with zero Dear ImGui, GLFW, Metal, Vulkan, or LibTorch dependencies. It implements strict type checks, AST guards, bytecode compilation, the sandboxed VM, and custom allocator limits. Headless validation in `src/builder/` and CPU unit tests link only this target.
 2. **Shared UI binding target:** Links the headless Luau core target, Dear ImGui, ImPlot, and `sternbild::tokens`. It provides the v1 `ui`, `plot`, `canvas`, `scene`, `theme`, `state`, `params`, `sources`, `cursor`, `picks`, and `cmd` C++ bindings. It also supplies `UiCheckpoint` stack recovery and the Sternbild error card. Native `caliper_blueprint_runtime` (`src/host/blueprint_runtime/`) and Emscripten `web/wasm/` (`caliper-views.wasm`) both link this single target.

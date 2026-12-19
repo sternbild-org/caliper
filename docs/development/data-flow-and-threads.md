@@ -1,12 +1,75 @@
 # Data Flow and Threads
 
-Caliper coordinates three concurrent runtime pipelines across Caliper App, agent sidecars, Caliper Py model runs, and Caliper Web. Each pipeline separates GPU rendering and UI interaction from slow I/O and model compute. Explicit thread ownership rules and narrow locks prevent frame stalls and Python GIL contention.
+This page describes the processes of Caliper, its three runtime pipelines and the rules of thread ownership. Each pipeline separates GPU rendering and UI interaction from slow I/O and model compute. Explicit thread ownership rules and narrow locks prevent frame stalls and Python GIL contention. [System Architecture](system-architecture.md) gives the layers and the target command path.
+
+## Processes
+
+```mermaid
+flowchart TB
+    subgraph desktop["Caliper App Process"]
+        host["Caliper App (src/main.cpp, src/host/)"]
+        embed["Caliper C++ View Part (include/caliper/, src/host/embed/)"]
+        builder["Headless Builder (src/builder/)"]
+        runner["ModelRunner (src/host/runner/)"]
+        host --> embed
+        host --> builder
+        host --> runner
+    end
+
+    subgraph agents["Agent Processes"]
+        mcp["Caliper MCP (caliper-mcp stdio)"]
+        acp["Caliper AI (caliper-agent) or ACP Agent"]
+    end
+
+    subgraph pyproc["Python Run Process"]
+        py["Caliper Py and Interpretability (python/caliper/)"]
+        prod["Producer GPU Runtime (src/host/producer/)"]
+        py --> prod
+    end
+
+    subgraph instproc["Instrument Host Process (macOS)"]
+        insthost["caliper-instrument-host (src/host/instrument_process/)"]
+    end
+
+    subgraph browser["Browser Process"]
+        web["Caliper JS and WebAssembly (web/src/, web/wasm/)"]
+    end
+
+    acp -->|"ACP v1 stdio"| host
+    mcp -->|"Caliper API /v0"| host
+    acp -->|"Caliper API /v0"| host
+    host <-->|"Unix Socket, IOSurface, Arrow IPC"| insthost
+    runner -->|"Child Process Contract"| py
+    py -->|"Caliper Net wire protocol 3.2 or Shared Memory"| host
+    host -->|"Caliper Net wire protocol 3.2 and /v0/blueprint"| web
+```
+
+Caliper separates host UI rendering, agent work, model computation, and untrusted file loaders into distinct OS processes. Process isolation keeps the app free of model weights, tokenizers, sparse dictionaries, and Python interpreter locks.
+
+| Process | Launcher or Owner | Transport | State Held |
+|---|---|---|---|
+| `caliper` (Caliper App) | User or Caliper CLI | Window UI, Caliper API on `127.0.0.1`, wire protocol hub | Window, renderer, DuckDB stores, session, live view caches |
+| `caliper-instrument-host` (macOS) | `InstrumentLoader` (`src/host/instrument_process/`) | Unix socket, `IOSurface` frames, Arrow IPC service channel | One C++ library instrument, UI contexts, jobs, and Metal device |
+| `caliper-mcp` (Caliper MCP) | External agent or side chat | Model Context Protocol JSON-RPC on stdio, loopback HTTP `/v0/commands` | Tool definitions, bearer token, stateless request relay |
+| `caliper-agent` (Caliper AI) or ACP agent | `AcpClient` inside `caliper` | ACP v1 JSON-RPC on stdio, loopback HTTP `/v0/commands` | Conversation state, model provider client, scoped tool session |
+| Managed training run | `ModelRunner` (`src/host/runner/`) | Wire protocol version 3.2 WebSocket on `127.0.0.1`, `CALIPER_RUN_*` env | PyTorch model, optimizer, checkpoints, `caliper_producer` GPU state |
+| Managed inference run | `ModelRunner` (`caliper.interp._entry`) | Wire protocol version 3.2 WebSocket with `interpretation` and `text_params` | TransformerLens model, tokenizer, sparse dictionary, index, tracer |
+| Python loader worker | `src/builder/loaders/python_loader.cpp` | Subprocess arguments and temporary Arrow or tensor files | Workspace loader script execution (`python/caliper/loader_host.py`) |
+| Caliper JS | Default browser or Jupyter | HTTP `/v0/blueprint`, `page.snapshot`, WebSocket `/v3/stream` | Instrument page on WebGPU, stream views on WebGPU or Canvas 2D |
+
+On macOS, `src/host/instrument_process/` runs every C++ library instrument inside a separate `caliper-instrument-host` process. Each child loads one library with `dlopen`, owns its UI contexts, jobs, and Metal device, and sends frames through `IOSurface`. Caliper App owns the metrics, artifact, data, and feed stores and serves them over `caliper_process_services`. A `kqueue` parent watcher exits the child if the app terminates.
+
+`ModelRunner` in `src/host/runner/` manages child run lifetimes for both training scripts (`kind = "script"`) and hosted inference runs (`kind = "inference"`). For a training run, `ModelRunner` launches the workspace Python interpreter on the verified workspace script path. For an inference run, `ModelRunner` runs the module `caliper.interp._entry` with `python -E -P -u -m`. That entry point calls `python/caliper/interp/_hosted.py` and loads the requested model and sparse dictionary inside the child process. Every managed child receives `CALIPER_RUN_ID`, `CALIPER_RUN_DIR`, `CALIPER_RUN_LINK_FILE`, `CALIPER_RUN_APP_PID`, and optional parameter, prompt, resume, or intervention variables. Output writes to `<run dir>/output.log` and rotates to `output.log.1` at 8 MiB.
+
+No managed child outlives the app. On POSIX, `child_process_posix.cpp` spawns each child in its own process group, and `python/caliper/_managed.py` runs a parent-watch thread that exits when `CALIPER_RUN_APP_PID` disappears. On Windows, `child_process_win.cpp` assigns each child to a job object that terminates the tree when the app closes. The Training Debugger adds run forks. Until then, `run.fork` refuses. Both runners keep their fork paths. Training forks restore `.pt` model and optimizer states. Inference forks restore `.json` metadata checkpoints with equal resource bindings, prompt text, feature selection, and active interventions.
+
+Agent processes stay isolated from both the app UI and the Python model. Caliper MCP (`caliper-mcp`) runs as a thin stdio server that forwards tool calls to loopback `ApiServer` under the `mcp` token. External ACP chat agents and Caliper AI (`caliper-agent`) speak ACP v1 over stdio to `AcpClient`. External ACP chat agents use their own logins, thus Caliper handles no keys for them. Caliper AI reads provider keys from the OS credential store through child environment variables only. Destructive commands, managed run launches, and reviewed blueprint edits require user approval in the app regardless of which agent process sent them.
 
 ## Live View, Scene, and Piece Pipeline
 
 Live instrumentation starts in the user's Python script when it calls `caliper.show()`, `caliper.watch()`, `caliper.scene()`, or `caliper.step()`. `python/caliper/_adapter.py` (`TorchAdapter` and `StepMarks`) implements the PyTorch boundary. It exports contiguous tensors through DLPack without copies and installs forward and gradient hooks. On MPS, it records `torch.mps.Event` marks so the runtime measures step latency without a stall on the training queue.
 
-When a viewer installs a GPU program or piece derive half, `python/caliper/_programs.py` loads `caliper._producer` (`python/src/_producer.mm` over `src/host/producer/`) on demand. At each due step under the adaptive cadence, the producer runtime waits on the step mark and runs WGSL passes on its own queue. It then waits for completion and hands output resources to the publish path.
+When a viewer installs a GPU program or piece derive half, `python/caliper/_programs.py` loads `caliper._producer` (`python/src/_producer.mm` over `src/host/producer/`) on demand. At each due step under the adaptive cadence, the producer runtime waits on the step mark and runs WGSL passes on its own queue. It then waits for completion and hands output resources to the publish path. Three checks keep model tensors read-only: Naga WGSL validation, binder reflection checks, and read-only `ExternalBuffer` imports in `caliper_gfx`.
 
 Snapshots, series chunks, scene updates, and piece resources leave Python over one of two transports. On the local shared-memory route, `python/caliper/_ring.py` (`SnapshotRing`) writes tensor data into shared-memory slots mapped by `caliper._live`. On the network route, `python/caliper/_net_ring.py` (`NetRing`) stages asynchronous copies into pinned host memory. The `caliper.net` pump thread polls GPU completion events and hands finished payloads to `python/src/_netio.cpp`. That native sender encodes and transmits the Caliper Net wire protocol (version 3.2) frames over loopback WebSockets on a C++ thread that never acquires the Python GIL.
 

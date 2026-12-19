@@ -4,7 +4,7 @@ kind: concept
 
 # Architecture
 
-Caliper separates instruments from the runtime in Caliper App through one downward dependency rule. An instrument written in C++ loads as a shared library through Instrument ABI. An instrument written as a blueprint runs from validated TOML text and sandboxed WGSL pieces. Contributors who need the full multi-process engine layout continue to [System Architecture](../development/system-architecture.md).
+Caliper separates instruments from the runtime in Caliper App through one downward dependency rule. An instrument written in C++ loads as a shared library through Instrument ABI. An instrument written as a blueprint runs from validated TOML text and sandboxed WGSL pieces. [System Architecture](../development/system-architecture.md) gives contributors the layers of the source tree and the command path, and [Data Flow and Threads](../development/data-flow-and-threads.md) gives the processes.
 
 ```mermaid
 flowchart TB

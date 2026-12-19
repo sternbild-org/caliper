@@ -4,7 +4,7 @@ Caliper routes all UI actions, Caliper MCP tools, Caliper API calls, and agent e
 
 ## Minimal Command Workflow
 
-A minimal read or session command edits five source files and regenerates two outputs. The descriptor table in `src/builder/commands/command_table.cpp` defines 97 commands across `kFragments[]`, `kRows[]`, and `kEffects[]`.
+A minimal read or session command edits five source files and regenerates two outputs. The descriptor table in `src/builder/commands/command_table.cpp` defines every command across `kFragments[]`, `kRows[]`, and `kEffects[]`.
 
 Follow these steps to add a minimal read or session command:
 

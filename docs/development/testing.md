@@ -2,6 +2,23 @@
 
 Caliper tests use doctest, pytest, and Playwright across native C++, Caliper Py, Caliper JS, and shader targets. The native test sources live in `tests/` and module `tests/` directories under `src/`.
 
+## Test Rules
+
+These rules apply to every new and changed test. [Code Conventions](code-conventions.md#file-placement-and-includes) states where a test file goes.
+
+- **One behavior.** A test states one behavior that a person or a format relies on. It survives a refactor, and it extends an existing test when one covers the same behavior. A numeric bound in a test cites its source in a comment.
+- **Events, not time.** A test waits for the event, output line or published state that proves the behavior. It has no deadline, sleep, margin, frame count or speed check, and it never fails because a computer is slow. The only time guard is the job limit of CI. Older tests still carry wait limits, such as driver limits and frame counts, and a change to such a test removes its limit.
+- **Headless runs.** A test never shows or focuses a window. It uses the hidden app (`--hidden`), hidden test windows and headless browsers.
+- **Offline agents.** A test that starts Caliper AI or another agent sidecar sets `CALIPER_AGENT_OFFLINE=1` and never reaches the network interface of a real model.
+- **Own data folder.** Every test, preview and manual run of a test binary uses its own `CALIPER_DATA_DIR`, as [Test Data Location](#test-data-location) describes.
+- **No looser checks.** A change never loosens an existing check to pass. The pull request lists each changed expectation with its reason.
+- **Cause before rerun.** A failure gets a cause before a rerun. A report of a flaky test gives its evidence, and a test that fails only under load runs again alone before anyone calls it flaky.
+- **Small case first.** A test of large data first runs on a small case. The measured cost of that case sets the plan for the full run.
+- **Sanitizer reports.** A sanitizer report in Caliper code blocks the merge. A report in third-party code goes into the suppression file with its proof. [Sanitizer Workflow](ci.md#sanitizer-workflow) gives the rules for each report.
+- **Proportion.** Tests stay in proportion to the code that they cover, and no test exists only to police the process.
+
+A feature is accepted on a real model through the path that a person uses: the app, the real demo model and the real interface. Synthetic fixtures do not replace this run. A feature that draws is accepted on a Mac with Metal. [Local Real-Model Gate](#local-real-model-gate) gives the suites that run before each merge.
+
 ## Suite Reference
 
 | Suite | Location | Command | Notes |
@@ -42,7 +59,7 @@ The scripts `check_host_names_no_instrument.py`, `check_theme_colors.py`, and `c
 
 Caliper sets `TIMEOUT 0` for its CTest entries. This explicit value disables the CTest timeout. The `--stop-time` option sets a stop time for the CTest run. CI job limits also apply, and some tests have their own wait limits. [CTest TIMEOUT](https://cmake.org/cmake/help/latest/prop_test/TIMEOUT.html)
 
-For new and changed tests, wait for the event that proves the behavior. The shared doctest listener and the root pytest hook use the 60-second notice interval from Rust libtest. The notice gives the test name and available thread stacks. The test continues after the notice. [Rust libtest interval](https://github.com/rust-lang/rust/blob/main/library/test/src/time.rs#L13) · [Rust libtest event loop](https://github.com/rust-lang/rust/blob/main/library/test/src/lib.rs#L414-L434)
+The shared doctest listener and the root pytest hook use the 60-second notice interval from Rust libtest. The notice gives the test name and available thread stacks. The test continues after the notice. [Rust libtest interval](https://github.com/rust-lang/rust/blob/main/library/test/src/time.rs#L13) · [Rust libtest event loop](https://github.com/rust-lang/rust/blob/main/library/test/src/lib.rs#L414-L434)
 
 ## Sanitizers and Thread Safety
 
@@ -431,7 +448,7 @@ The test runs both browser projects, `webgpu` and `swiftshader`. In each project
 
 The driver (`tests/programmable_graphics/viewer_driver.py`) needs the app, Caliper MCP, NumPy, PyTorch with MPS, torchvision, and the native sender and producer modules. It also needs Node, the web packages, headless Chromium, and the WebAssembly views in `python/caliper/_web/`. The driver exits with code 77 when a prerequisite or PyTorch MPS is absent. Broken imports, MPS probe errors, and browser driver errors fail the test.
 
-Hosted macOS runners expose no GPU for PyTorch MPS, thus the hosted CI step emits a `notice` on a GPU skip. `CTest summary` lists the skipped test and its reason in both the CI log and the job summary. Any non-GPU prerequisite skip fails the CI step. On a GPU machine such as the local Mac Studio gate, set `CALIPER_REQUIRE_GPU=1` to fail any skip:
+Hosted macOS runners expose no GPU for PyTorch MPS, thus the hosted CI step emits a `notice` on a GPU skip. `CTest summary` lists the skipped test and its reason in both the CI log and the job summary. Any non-GPU prerequisite skip fails the CI step. On a Mac with Metal, set `CALIPER_REQUIRE_GPU=1` to fail any skip:
 
 ```sh
 CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \

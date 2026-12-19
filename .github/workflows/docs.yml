@@ -11,7 +11,7 @@ on:
             'sdk/include/**', 'include/caliper/**', 'python/caliper/**', 'examples/**', 'roadmap/**',
             'candidates/**', 'pyproject.toml', '.gitmodules', 'third_party/*',
             'cmake/Dependencies.cmake', 'web/package.json', 'web/docs-embed/**',
-            'web/wasm/emscripten-version.txt', 'CONTRIBUTING.md', 'README.md',
+            'web/wasm/emscripten-version.txt', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md',
             'src/builder/commands/command_table.json',
             'src/builder/include/caliper_builder/blueprint/piece.h',
             'src/builder/include/caliper_builder/programs/pieces.h',
@@ -80,7 +80,7 @@ jobs:
       - run: python scripts/generate_piece_reference.py --check
       - run: python scripts/registry.py --check
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
-      # or Python symbols across docs, CONTRIBUTING.md and README.md.
+      # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python scripts/check_doc_references.py
       - run: python -m unittest scripts/test_doc_generators.py scripts/test_check_doc_references.py scripts/test_registry.py scripts/test_registry_demos.py scripts/test_ctest_summary.py scripts/test_sanitizer_expectations.py scripts/test_sanitize_summary.py -v
       - run: mkdocs build --strict
