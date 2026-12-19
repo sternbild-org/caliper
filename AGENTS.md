@@ -18,7 +18,7 @@ For work on the interface, also read [UI Principles](docs/development/ui-princip
 
 ## Unchecked Rules
 
-CI checks most rules of the reference. These rules have no check, and each contributor keeps them:
+No tool checks the rules below, and each contributor keeps them. The reference pages hold every other rule:
 
 - **Same pull request.** A change to behavior or structure changes its reference page in the same pull request.
 - **Real-model acceptance.** A feature is accepted on a real model through the path that a person uses. Synthetic fixtures do not replace that run.
