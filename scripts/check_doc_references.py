@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail when documentation names a broken link, stale path, or unknown command or symbol.
 
-Scans docs/**/*.md (excluding mkdocs.yml exclude_docs), CONTRIBUTING.md, and
-README.md outside fenced code blocks and fails when a page contains:
+Scans docs/**/*.md (excluding mkdocs.yml exclude_docs), AGENTS.md,
+CONTRIBUTING.md, and README.md outside fenced code blocks and fails when a page contains:
 
   1. a broken relative Markdown link or missing #anchor (including generated
      roadmap and C API reference anchors);
@@ -73,6 +73,8 @@ ROOT_FILES = frozenset(
         "mkdocs.yml",
         "README.md",
         "CONTRIBUTING.md",
+        "AGENTS.md",
+        "CLAUDE.md",
         "LICENSE",
         "init-submodules.sh",
         "init-submodules.bat",
@@ -471,7 +473,7 @@ def check(root: pathlib.Path) -> list[str]:
             rel = p.relative_to(root).as_posix()
             if rel not in excluded:
                 md_files.append(p)
-    for root_doc in ("CONTRIBUTING.md", "README.md"):
+    for root_doc in ("AGENTS.md", "CONTRIBUTING.md", "README.md"):
         p = root / root_doc
         if p.is_file():
             md_files.append(p)
