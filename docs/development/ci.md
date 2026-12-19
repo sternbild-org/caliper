@@ -25,7 +25,7 @@ A newer push to the same branch cancels an active run in the same concurrency gr
 
 GitHub selects most workflows of a pull request from the changed files. Those workflows filter paths with `paths` or `paths-ignore`. A pull request that changes only `site/` runs Site. A pull request that changes only documentation or the roadmap runs Docs. A pull request that changes code runs Build and every other workflow that its files select. Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
-Branch protection on `main` requires four checks: `macos`, `asan`, `tsan`, and `windows`. Each of these jobs reports on every pull request that is not a draft. When a scope job finds no native work, the job still reports a result, thus a docs-only pull request is not blocked. The person or agent that merges also waits until every other check that ran on the pull request passes. Branch protection does not apply to administrators, but no agent merges past a required check.
+Branch protection on `main` requires four checks: `macos`, `asan`, `tsan`, and `windows`. Each of these jobs reports on every pull request that is not a draft. When a scope job finds no native work, the job still reports a result, thus a docs-only pull request is not blocked. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators, but nobody merges past a required check.
 
 ## Test Lanes
 
@@ -37,7 +37,7 @@ In the Build and Sanitizers workflows, CTest entries use `TIMEOUT 0`. Steps that
 
 The app uses Metal for the instrument page comparisons. An exit code of 77 fails these comparisons. Hosted macOS runners expose no GPU for PyTorch MPS, thus GPU and MPS acceptance suites can skip for lack of a device. At the end of each native job, `CTest summary` reads the JUnit files of every `ctest` step with `scripts/ctest_summary.py`. The script writes the passed, failed, and `NOT RUN ON THIS RUNNER` table to the CI log and the job summary. It lists each skipped test with its reason and emits one `notice` annotation with those names and reasons. A skipped test never counts as passed there, because the `ctest` line counts skipped tests as passed.
 
-Before a merge, the lead runs the eight [local real-model acceptance suites](testing.md#local-real-model-gate) with `CALIPER_REQUIRE_GPU=1` on a Mac with Metal. Every suite must pass, and a skip fails the gate. The pull request records each result.
+Before a merge, the eight [local real-model acceptance suites](testing.md#local-real-model-gate) run with `CALIPER_REQUIRE_GPU=1` on a Mac with Metal. Every suite must pass, and a skip fails the gate. The pull request records each result.
 
 The macOS build job supplies native interpretation fixtures and WebAssembly views in both lanes. The merge lane checks interpretation layout, hover, and selection. The web workflow checks the start of the instrument page on SwiftShader in the merge lane.
 
@@ -99,7 +99,7 @@ The `tsan` job took about 1.5 times as long as the `asan` job, thus `tsan` runs 
 
 The account runs five macOS jobs at once. A commit that changes `src/` uses them all: `macos-build`, `views` of `web.yml`, `asan-all`, and the two `tsan` shards. A sixth macOS job, or the jobs of another pull request, wait in the queue.
 
-`tools/sanitize.sh` sets `CALIPER_TEST_TIMEOUT_SCALE=4` for existing waits that use `caliper_test::scaled_wait()`. For new and changed tests, wait for the event that proves the behavior. [Test Lanes](testing.md#test-lanes)
+`tools/sanitize.sh` sets `CALIPER_TEST_TIMEOUT_SCALE=4` for existing waits that use `caliper_test::scaled_wait()`. [Test Rules](testing.md#test-rules) gives the rule for new and changed tests.
 
 The `asan-all` job has a 150-minute limit. Each TSan job has a 120-minute limit. The CPU, GPU, and stress suite steps use the job limit. Some setup, build, and report steps have 45-minute limits. `tools/sanitize.sh` sets sanitizer flags and options, selects suites by label, and limits the worker count.
 
@@ -119,7 +119,7 @@ ThreadSanitizer reports a race only in a run that takes the bad order of the thr
 
 `CALIPER_STRESS_SECONDS=2700` controls whether the script starts an extra pass. The script starts an extra pass only if two passes of the longest duration fit in the time left. An active pass can continue until the job limit. A failed pass or a sanitizer report ends the passes and fails the job. After a failed night, the `nightly` issue lists the job. The job is optional for merges.
 
-Before a merge, the lead reads each red sanitizer job. No person or agent runs a job again past a sanitizer report. A report is a fault in the code or a false report with a proof, and each of these needs a classification before the next run. A red `asan` or `tsan` check blocks the merge. A failure of a kind that also occurs on `main` gets an issue and a fix pull request on the same day, and other pull requests wait for that fix. No job retries a test, extends a timeout, or sets `continue-on-error`.
+Before a merge, a contributor reads each red sanitizer job. No person or agent runs a job again past a sanitizer report. A report is a fault in the code or a false report with a proof. Each report needs a classification before the next run. A red `asan` or `tsan` check blocks the merge. A failure of a kind that also occurs on `main` gets an issue and a fix pull request on the same day. Other pull requests wait for that fix. No job retries a test, extends a timeout, or sets `continue-on-error`.
 
 To run a suite locally, pass the worktree, sanitizer, step, and machine configure arguments to `tools/sanitize.sh`. The configure arguments apply only to the first configure of the build folder:
 
@@ -162,7 +162,7 @@ python -m pytest -q tests/interp -m "not local_model and not gpu" --strict-marke
 - `python scripts/generate_mcp_reference.py --check`: Fails if `docs/reference/mcp-commands.md` drifts from `src/builder/commands/command_table.json`.
 - `python scripts/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
 - `python scripts/registry.py --check`: Fails if generated registry files or listed literal copies drift from `registry/`.
-- `python scripts/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `CONTRIBUTING.md`, and `README.md`.
+- `python scripts/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
 - `python -m unittest scripts/test_doc_generators.py scripts/test_check_doc_references.py scripts/test_registry.py scripts/test_registry_demos.py scripts/test_ctest_summary.py scripts/test_sanitizer_expectations.py scripts/test_sanitize_summary.py -v`: Runs generator, registry, and checker unit tests. The site examples tests run in the Site workflow.
 - `mkdocs build --strict` and `mkdocs build --strict -f design/mkdocs.yml`: Checks strict builds of both sites, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 

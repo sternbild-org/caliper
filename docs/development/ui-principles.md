@@ -1,11 +1,13 @@
 # UI Principles
 
-These rules apply to Caliper App and to every instrument. They describe structure, not visual style. The visual direction is a dense technical workstation in the Sternbild palette, with bronze as the single accent, square corners and 1 px rules. Researchers can have denser panes than first-time users, but the rules hold at any density.
+These rules apply to Caliper App, Caliper Web and every instrument. They describe structure, not visual style. The visual direction is a dense technical workstation in the Sternbild palette, with bronze as the single accent, square corners and 1 px rules. Researchers can have denser panes than first-time users, but the rules hold at any density.
 
 ## Text
 
 - **No taglines or explanatory sentences in the UI.** Arrangement, icons and labels carry the meaning. Thus the UI has no pane subtitles, sentences beside controls, help lines or view footers.
+- **Titles are Title Case noun phrases.** Window titles, pane titles and navigation entries have no article, no "Your", no question and no colon subtitle.
 - **Labels are nouns or short noun phrases.** Examples are "Layers", "Learning rate", "step 1200" and "Validation loss".
+- **Buttons carry no shortcut text.** Shortcuts are the platform standard ones, and menus and tooltips show them.
 - **Legends are a symbol plus a noun.** For example, "■ train  ◆ test".
 - **Things have names, never pointers.** Do not use "this item", "current", "here" or "selected" as a label. The open item has the same name everywhere: the header, the list, the point in a view, the legend and the table titles.
 - **Tooltips show names and values only.**
@@ -29,6 +31,11 @@ These rules apply to Caliper App and to every instrument. They describe structur
 - **Open quietly.** Nothing plays or animates until the user picks something to look at.
 - **One place to change each thing.** Every setting has exactly one control. Other panes display the setting and never change it.
 - **Selection is linked.** When the user selects an item in any view, every other view marks the same item.
+- **Complete data only.** A view shows a loading surface with its current stage until all of its data is ready, then draws everything at once. It never draws part of its data, and the window never freezes while it waits.
+- **Complete frames only.** A view replaces one complete frame with the next, with no blank frame and no flicker.
+- **Robustness over memory.** When a copy of data removes a lock or a race, the copy wins. A memory limit that forces a weaker design is a bug to fix, not a design input.
+- **Direct interaction.** An instrument favors direct interaction with its data, such as a scrub that drives a linked view, over grids of buttons and plots.
+- **Start screen.** The start screen follows the recent-list behavior of JetBrains IDEs, Visual Studio Code and Xcode. It keeps the recent list in one file in the app-data folder. A removal takes an entry off the list and leaves the files on disk.
 
 ## Color and Size
 
