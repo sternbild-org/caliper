@@ -140,15 +140,20 @@ GPU_SKIP_MARKERS = (
 
 DOCS_ONLY_PREFIXES = (
     "site/",
+    "docs-theme/",
     "docs/",
     "design/",
     "roadmap/",
     "candidates/",
 )
 
+# Only docs.yml runs the docs reference checker and its test, and docs.yml runs no native job.
 DOCS_ONLY_EXACT = {
     "mkdocs.yml",
     ".github/workflows/pages.yml",
+    ".github/workflows/docs.yml",
+    "scripts/check_doc_references.py",
+    "scripts/test_check_doc_references.py",
 }
 
 REPORT_HEADER = re.compile(

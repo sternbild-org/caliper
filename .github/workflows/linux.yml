@@ -36,7 +36,7 @@ jobs:
       native: ${{ steps.decide.outputs.native }}
     steps:
       - name: Checkout pull request for path check
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -45,9 +45,9 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
-          if [ "$EVENT" != pull_request ]; then
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
             result=native=true
           else
             result="$(git show "$BASE_SHA:scripts/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
