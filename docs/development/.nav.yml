@@ -1,11 +1,12 @@
 nav:
   - Overview: index.md
-  - Setup and Build: setup-and-build.md
-  - Conventions:
-      - Code Conventions: code-conventions.md
-      - UI Principles: ui-principles.md
-  - Architecture:
+  - Reference:
       - System Architecture: system-architecture.md
+      - Code Conventions: code-conventions.md
+      - Testing: testing.md
+      - UI Principles: ui-principles.md
+  - Setup and Build: setup-and-build.md
+  - Subsystems:
       - Module Map: module-map.md
       - Data Flow and Threads: data-flow-and-threads.md
       - Graphics and Pieces: graphics-and-pieces.md
@@ -17,9 +18,7 @@ nav:
       - Panel Primitive Addition: panel-primitive-addition.md
       - Data Source Addition: data-source-addition.md
       - Model Family Addition: model-family-addition.md
-  - Testing and CI:
-      - Testing: testing.md
+  - CI and Platforms:
       - CI: ci.md
-  - Platforms:
       - Platform and Memory: platform-and-memory.md
       - Compatibility and Epochs: compatibility-and-epochs.md
