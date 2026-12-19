@@ -5,7 +5,7 @@ Scans docs/**/*.md (excluding mkdocs.yml exclude_docs), AGENTS.md,
 CONTRIBUTING.md, and README.md outside fenced code blocks and fails when a page contains:
 
   1. a broken relative Markdown link or missing #anchor (including generated
-     roadmap and C API reference anchors);
+     C API reference anchors);
   2. an inline-code repository file or directory path that no longer exists;
   3. an inline-code command or refusal code `<group>.<name>` in a command-table
      group that does not exist in command_table.json or the codebase;
@@ -56,13 +56,10 @@ REPO_PREFIXES = (
     "tests/",
     "scripts/",
     "registry/",
-    "roadmap/",
-    "candidates/",
     "cmake/",
     "docs/",
     "docs-theme/",
     "site/",
-    "design/",
     ".github/",
 )
 ROOT_FILES = frozenset(
@@ -264,7 +261,6 @@ def virtual_docs_pages(root: pathlib.Path) -> set[str]:
         "docs/contents.md",
         "docs/examples/index.md",
         "docs/reference/packages-and-dependencies.md",
-        "docs/roadmap/index.md",
     }
     examples_path = root / EXAMPLES_REGISTRY_REL
     if examples_path.is_file():
@@ -280,19 +276,6 @@ def virtual_docs_pages(root: pathlib.Path) -> set[str]:
                 if entry.get("status", "active") != "active":
                     continue
                 virt.add(f"docs/examples/{key.replace('_', '-')}.md")
-    rm_dir = root / "roadmap"
-    if rm_dir.is_dir():
-        for p in rm_dir.glob("*.yml"):
-            virt.add("docs/roadmap/%s.md" % p.stem)
-            data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-            for feat in data.get("features") or []:
-                if isinstance(feat, dict) and "id" in feat:
-                    virt.add("docs/roadmap/%s.md" % str(feat["id"]).lower())
-    cand_dir = root / "candidates"
-    if cand_dir.is_dir():
-        virt.add("docs/roadmap/candidates/index.md")
-        for p in cand_dir.glob("*.yml"):
-            virt.add("docs/roadmap/candidates/%s.md" % p.stem)
     return virt
 
 

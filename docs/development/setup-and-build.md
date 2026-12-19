@@ -312,7 +312,6 @@ with open("pyproject.toml", "rb") as f:
 subprocess.check_call(["uv", "pip", "install", "--python", ".docs-venv/bin/python", *deps])
 PY
 
-.docs-venv/bin/sternbild-docs check-roadmap
 .docs-venv/bin/sternbild-docs check-headings
 .docs-venv/bin/python scripts/check_api_reference.py
 .docs-venv/bin/python scripts/generate_mcp_reference.py --check
@@ -320,10 +319,9 @@ PY
 .docs-venv/bin/python scripts/registry.py --check
 .docs-venv/bin/python scripts/check_doc_references.py
 .docs-venv/bin/mkdocs build --strict
-.docs-venv/bin/mkdocs build --strict -f design/mkdocs.yml
 ```
 
-Start a live local preview on `127.0.0.1:4450` to inspect edits in a browser. The server reloads when files in `docs/`, `roadmap/`, `candidates/`, `python/caliper/`, `sdk/include/caliper/`, or `include/caliper/` change.
+Start a live local preview on `127.0.0.1:4450` to inspect edits in a browser. The server reloads when files in `docs/`, `python/caliper/`, `sdk/include/caliper/`, or `include/caliper/` change.
 
 ```sh
 .docs-venv/bin/mkdocs serve -a 127.0.0.1:4450

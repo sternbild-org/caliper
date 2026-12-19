@@ -28,7 +28,7 @@ extra:
 extra_css:
   - stylesheets/caliper-aqua.css
 # The navigation follows the folders under docs/; a .nav.yml in a folder sets its order.
-# The sternbild plugin supplies the theme, brand icon, contents tree, and the roadmap and candidate pages.
+# The sternbild plugin supplies the theme, brand icon, and contents tree.
 hooks:
   # Fills the C reference tables (<!-- c-api ... --> placeholders) from the headers' doc comments.
   - docs-theme/hooks/c_reference.py
@@ -40,8 +40,6 @@ hooks:
   - docs-theme/hooks/redirects.py
 # A local `mkdocs serve` rebuilds when the registry, Caliper Py, C headers, or dependency manifests change.
 watch:
-  - roadmap
-  - candidates
   - registry
   - python/caliper
   - sdk/include/caliper
@@ -59,12 +57,7 @@ plugins:
         - docs-theme/gen_packages_reference.py
         - docs-theme/gen_examples.py
   - awesome-nav
-  # The roadmap pages and graph come from the registry in roadmap/, with its coverage ledger, and the
-  # candidate pages from candidates/.
   - sternbild:
-      roadmap: roadmap/
-      candidates: candidates/
-      coverage: true
       repo_url: https://github.com/sternbild-org/caliper
       # The header shows the product name in Caliper Display.
       product_font: caliper

@@ -141,9 +141,6 @@ GPU_SKIP_MARKERS = (
 DOCS_ONLY_PREFIXES = (
     "site/",
     "docs/",
-    "design/",
-    "roadmap/",
-    "candidates/",
 )
 
 DOCS_ONLY_EXACT = {

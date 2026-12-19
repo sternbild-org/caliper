@@ -19,6 +19,20 @@ REDIRECTS: tuple[tuple[str, str, str], ...] = (
     ("embed/host-services", "cpp/host-services", "Host Services"),
     ("embed/embedding-api", "cpp/embedding-api", "Caliper C++ View Part Reference"),
     ("introduction/index", "index", "Overview"),
+    # The generated roadmap graph, its pillar pages and the candidate pages left the site. Their section
+    # roots open the milestones page.
+    ("roadmap/index", "roadmap/milestones", "Milestones"),
+    ("roadmap/candidates/index", "roadmap/milestones", "Milestones"),
+    ("roadmap/core", "roadmap/milestones", "Milestones"),
+    ("roadmap/rendering", "roadmap/milestones", "Milestones"),
+    ("roadmap/streaming", "roadmap/milestones", "Milestones"),
+    ("roadmap/builder", "roadmap/milestones", "Milestones"),
+    ("roadmap/agents", "roadmap/milestones", "Milestones"),
+    ("roadmap/runs", "roadmap/milestones", "Milestones"),
+    ("roadmap/interpretability", "roadmap/milestones", "Milestones"),
+    ("roadmap/embedding", "roadmap/milestones", "Milestones"),
+    ("roadmap/platforms", "roadmap/milestones", "Milestones"),
+    ("roadmap/hygiene", "roadmap/milestones", "Milestones"),
 )
 
 

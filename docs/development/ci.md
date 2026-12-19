@@ -15,15 +15,17 @@ Caliper builds and checks code on GitHub Actions. Twelve workflows validate nati
 | WGSL Library | `.github/workflows/wgsl.yml` | Pull requests and pushes to `main` that change `tools/shaders/caliper-wgsl/`, `cmake/CaliperWgsl.cmake`, `tests/wgsl/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
 | Interpretability | `.github/workflows/interp.yml` | Pull requests and pushes to `main` that change `python/`, `tools/interp/`, `tests/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
 | Release | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `scripts/acceptance_packaged_install.py`, and creates a draft release. |
-| Docs | `.github/workflows/docs.yml` | Pull requests that change `docs/`, `design/`, `roadmap/`, reference sources, or doc scripts, plus manual runs. A change to `site/` alone runs Site instead. | Runs roadmap, heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. |
+| Docs | `.github/workflows/docs.yml` | Pull requests that change `docs/`, reference sources, or doc scripts, plus manual runs. A change to `site/` alone runs Site instead. | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. |
 | Site | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page, checks that every site script parses and every local file a page names exists, runs the site examples tests, and opens the landing page in headless Chrome. It builds no docs, so it finishes in under a minute. |
-| Deploy Pages | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, `design/`, `roadmap/`, or embedded sources, plus manual runs | Checks headings and roadmap, builds docs and design sites strictly, and deploys `site/` and `build/wiki-site/` to GitHub Pages. |
+| Deploy Pages | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Checks headings, builds the docs site strictly, and deploys `site/` and `build/wiki-site/` to GitHub Pages. |
 
 A newer push to the same branch cancels an active run in the same concurrency group. A manual `WGSL Library` publish run uses a run-specific group and never cancels.
 
 ## Workflow Selection and Merging
 
-GitHub selects most workflows of a pull request from the changed files. Those workflows filter paths with `paths` or `paths-ignore`. A pull request that changes only `site/` runs Site. A pull request that changes only documentation or the roadmap runs Docs. A pull request that changes code runs Build and every other workflow that its files select. Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
+GitHub selects most workflows of a pull request from the changed files. Those workflows filter paths with `paths` or `paths-ignore`. A pull request that changes only `site/` runs Site. A pull request that changes only documentation runs Docs. A pull request that changes code runs Build and every other workflow that its files select.
+
+Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
 Branch protection on `main` requires four checks: `macos`, `asan`, `tsan`, and `windows`. Each of these jobs reports on every pull request that is not a draft. When a scope job finds no native work, the job still reports a result, thus a docs-only pull request is not blocked. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators, but nobody merges past a required check.
 
@@ -157,14 +159,13 @@ python -m pytest -q tests/interp -m "not local_model and not gpu" --strict-marke
 
 `.github/workflows/docs.yml` validates documentation on pull requests and manual runs with dependencies pinned in `[project.optional-dependencies].docs` in `pyproject.toml`:
 
-- `sternbild-docs check-roadmap`: Validates `roadmap/*.yml`, `roadmap/coverage/`, and `candidates/*.yml` against schemas and rules.
 - `sternbild-docs check-headings`: Rejects headings that break declarative Title Case rules.
 - `python scripts/generate_mcp_reference.py --check`: Fails if `docs/reference/mcp-commands.md` drifts from `src/builder/commands/command_table.json`.
 - `python scripts/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
 - `python scripts/registry.py --check`: Fails if generated registry files or listed literal copies drift from `registry/`.
 - `python scripts/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
 - `python -m unittest scripts/test_doc_generators.py scripts/test_check_doc_references.py scripts/test_registry.py scripts/test_registry_demos.py scripts/test_ctest_summary.py scripts/test_sanitizer_expectations.py scripts/test_sanitize_summary.py -v`: Runs generator, registry, and checker unit tests. The site examples tests run in the Site workflow.
-- `mkdocs build --strict` and `mkdocs build --strict -f design/mkdocs.yml`: Checks strict builds of both sites, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
+- `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
 ## Caliper JS Tests
 

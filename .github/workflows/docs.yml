@@ -2,14 +2,14 @@
 name: Docs
 on:
   pull_request:
-    # The docs site, the design pages, their theme and MkDocs configs
-    # (the landing site in site/ has its own fast check in site.yml)
-    # (design/mkdocs.yml is under design/), the sources the docs embed as
-    # snippets, the docstrings and headers the API reference is built from,
-    # and the command table, piece definitions, and root docs checked here.
-    paths: ['docs/**', 'design/**', 'docs-theme/**', 'mkdocs.yml',
-            'sdk/include/**', 'include/caliper/**', 'python/caliper/**', 'examples/**', 'roadmap/**',
-            'candidates/**', 'pyproject.toml', '.gitmodules', 'third_party/*',
+    # The docs site, its theme and MkDocs config
+    # (the landing site in site/ has its own fast check in site.yml),
+    # the sources the docs embed as snippets, the docstrings and headers
+    # the API reference is built from, and the command table, piece
+    # definitions, and root docs checked here.
+    paths: ['docs/**', 'docs-theme/**', 'mkdocs.yml',
+            'sdk/include/**', 'include/caliper/**', 'python/caliper/**', 'examples/**',
+            'pyproject.toml', '.gitmodules', 'third_party/*',
             'cmake/Dependencies.cmake', 'web/package.json', 'web/docs-embed/**',
             'web/wasm/emscripten-version.txt', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md',
             'src/builder/commands/command_table.json',
@@ -47,7 +47,7 @@ concurrency:
   group: docs-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Builds the docs site and the design pages with --strict, so a broken link,
+  # Builds the docs site with --strict, so a broken link,
   # anchor or snippet fails the pull request. Nothing is published here; the
   # Deploy Pages workflow publishes the docs site from main.
   check:
@@ -59,8 +59,7 @@ jobs:
           python-version: '3.12'
       - uses: ./.github/actions/pip-cache
       # The versions are pinned in [project.optional-dependencies].docs in pyproject.toml, which a
-      # local build reads too. The design build also depends on MkDocs accepting design/mkdocs.yml
-      # inside its own docs folder when the file is named by a relative path, as here.
+      # local build reads too.
       - name: Install documentation dependencies
         run: |
           python - <<'PY'
@@ -69,9 +68,6 @@ jobs:
               deps = tomllib.load(f)["project"]["optional-dependencies"]["docs"]
           subprocess.check_call([sys.executable, "-m", "pip", "install", *deps])
           PY
-      # Validates the roadmap registry, its coverage ledger and the candidates against their schemas
-      # and rules.
-      - run: sternbild-docs check-roadmap
       # Fails on docs headings that break the title rule (Title Case, no leading article or Your,
       # no colon, no question).
       - run: sternbild-docs check-headings
@@ -84,4 +80,3 @@ jobs:
       - run: python scripts/check_doc_references.py
       - run: python -m unittest scripts/test_doc_generators.py scripts/test_check_doc_references.py scripts/test_registry.py scripts/test_registry_demos.py scripts/test_ctest_summary.py scripts/test_sanitizer_expectations.py scripts/test_sanitize_summary.py -v
       - run: mkdocs build --strict
-      - run: mkdocs build --strict -f design/mkdocs.yml

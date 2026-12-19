@@ -146,15 +146,15 @@ These rules keep the documentation correct and in one place:
 
 - **Same pull request.** A change to behavior or structure changes its reference page in the same pull request. A pull request that changes no page states why in its description. A change to `command_table.json` or to piece definitions regenerates its reference page in the same pull request.
 - **One home per kind of document.** The docs site lives under `docs/`, in one folder per area. A page covers one topic, has a lowercase hyphenated file name, and sits in the folder of its area. Only `instruments/services/` goes deeper. Each `index.md` introduces its section, and a `.nav.yml` file sets the order of a folder.
-- **Repository root.** Among documents, the root holds only `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `NOTICE`. Proposals go in `design/`, and every other document goes in `docs/`.
-- **Living pages.** Tutorials, guides, references and explanations describe the current code. They hold no status tables, schedules or history. The pages under `docs/roadmap/` and the `roadmap/` registry are the only places for order and status.
-- **Proposals.** A proposal for unbuilt work is a page in `design/`, which builds on its own and is not published. No page under `docs/` links into it. When a proposal is built, its content moves into the living pages, and the proposal page goes.
+- **Repository root.** Among documents, the root holds only `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `NOTICE`. Every other document goes in `docs/`.
+- **Living pages.** Tutorials, guides, references and explanations describe the current code. They hold no status tables, schedules or history. The pages under `docs/roadmap/` are the only places for order and status.
+- **Proposals.** A proposal is a GitHub issue or a pull request that changes the reference page. The repository holds no proposal pages.
 - **No archive.** When a document goes stale, move what is still true into the right page and delete the rest. Git history is the archive, and the commit that deletes says where the content went.
 - **Technical content.** Business plans, personal paths and process notes do not belong in the repository.
 - **Canonical demo.** The built-in MNIST demo is the canonical example of the docs. Language-model examples, such as Circuit Trace, live in their own repositories, and `registry/examples.toml` lists them.
 - **Published result.** After a docs or site change merges, check the published page when the Deploy Pages workflow ends.
 
-CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-roadmap`, `sternbild-docs check-headings`, the two reference generator checks, `scripts/registry.py --check`, and `scripts/check_doc_references.py`. CI also runs `mkdocs build --strict` on both `mkdocs.yml` and `design/mkdocs.yml`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
+CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-headings`, the two reference generator checks, `scripts/registry.py --check`, and `scripts/check_doc_references.py`. CI also runs `mkdocs build --strict`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
 
 ## Commits and Pull Requests
 
