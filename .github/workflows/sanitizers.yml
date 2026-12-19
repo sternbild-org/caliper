@@ -67,7 +67,7 @@ jobs:
       native: ${{ steps.decide.outputs.native }}
     steps:
       - name: Checkout pull request for path check
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
+        if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft != true) }}
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -76,10 +76,11 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # The merge-group diff covers every pull request of the group.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          if [ "$EVENT" != pull_request ]; then
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
             result=native=true
           elif [ "$DRAFT" = true ]; then
             result=native=false
@@ -375,7 +376,7 @@ jobs:
             echo "::error::The pull request path check did not provide a valid scope."
             exit 1
           fi
-          if [ "$NATIVE" = false ] && [ "$GITHUB_EVENT_NAME" != merge_group ]; then
+          if [ "$NATIVE" = false ]; then
             echo "Native sanitizer suites are outside the scope of this pull request."
             exit 0
           fi
