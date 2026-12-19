@@ -15,7 +15,8 @@ on:
   merge_group:
     types: [checks_requested]
   pull_request:
-    # A draft pull request starts no job (each job checks the draft flag), and marking it ready starts them.
+    # A draft pull request starts no job (the scope job checks the draft flag, and the other jobs need it), and
+    # marking it ready starts them.
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ['web/**', 'src/**', 'include/**', 'sdk/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake',
             'third_party/imgui', 'third_party/implot', 'third_party/implot3d',
@@ -38,13 +39,48 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A merge group ignores the paths filters above. Thus the views job runs on a merge group or a pull
+  # request only when the path check of build.yml and sanitizers.yml finds a change outside docs and the site.
+  scope:
+    name: web-scope
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    # Same scope check and hang guard as in build.yml and sanitizers.yml.
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.decide.outputs.native }}
+    steps:
+      - name: Checkout pull request for path check
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: decide
+        name: Decide native build scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          # The merge-group diff covers every pull request of the group.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
+            result=native=true
+          else
+            result="$(git show "$BASE_SHA:scripts/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+          fi
+          case "$result" in
+            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Invalid result from the pull request path check."; exit 1 ;;
+          esac
+
   # Builds Caliper's views compiled to WebAssembly (web/wasm) at the pinned
   # Emscripten release, checks them and the <caliper-view> element in headless
   # Chromium on SwiftShader, which needs no GPU, and uploads them as the
   # artifact caliper-views, which scripts/fetch_wasm.py downloads and the wheel
   # job below packs. The files are not checked in.
   views:
-    if: ${{ github.event.pull_request.draft != true }}
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.native == 'true' }}
     # macOS, as in the Build workflow: the headless checks' flags
     # (web/wasm/README.md, "Checking") are verified on macOS.
     runs-on: macos-15
