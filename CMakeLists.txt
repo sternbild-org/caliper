@@ -653,7 +653,12 @@ if(CALIPER_WITH_BUILDER)
     # blueprint-based instrument as refused, and instrument_loader.cpp has no
     # builder dependency.
     target_sources(caliper_host_lib PRIVATE src/runtime/instrument_host/instrument_blueprint.cpp)
-    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint)
+    # Every native loader validates blueprints, including hosts that never
+    # open a session. An object library passes its usage requirements through
+    # an interface, but the final link also needs its registration object.
+    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint INTERFACE caliper_session_checks)
+    target_sources(caliper_host_lib INTERFACE
+        "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,STATIC_LIBRARY>>:$<TARGET_OBJECTS:caliper_session_checks>>")
     target_compile_definitions(caliper_host_lib PRIVATE CALIPER_HOST_BLUEPRINT_RUNTIME=1)
     # The blueprint runtime, which draws a blueprint's panels from the session's data,
     # with its harness caliper-blueprint-shot and its tests.
@@ -1054,12 +1059,12 @@ include(cmake/CaliperPackage.cmake)
 # (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
 # other process tests are, and is skipped without a Metal device.
 if(TARGET caliper_builder_session)
-    target_link_libraries(caliper PRIVATE ${CALIPER_SESSION_LIBS} caliper_blueprint_runtime caliper_api_session
+    target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
         caliper_catalog_providers)
     if(BUILD_TESTS)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
-            ${CALIPER_SESSION_LIBS} caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
+            caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
         target_include_directories(caliper_app_session_tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/third_party/stb)
         set_target_properties(caliper_app_session_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

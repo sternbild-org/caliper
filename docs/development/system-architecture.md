@@ -134,7 +134,9 @@ The `core` build has separate targets for jobs, stores, platform services and su
 
 The `compute` build includes the live client, producer, graphics backends, programs and sender libraries. The Linux sender job omits the upper layers from its checkout.
 
-The native hosts register one `LuauChecks` provider from `runtime` for blueprint validation and session commands. The draw runtime uses the same provider on native hosts and in Caliper Web. Each caller passes the source check to the manifest validator in `compute`. The validator receives a verdict with the source location. Only the session requests lint findings and gesture data.
+Native hosts register one `LuauChecks` provider from `runtime` for blueprint validation and session commands. The loader supplies the registration object to its hosts. Command hosts without a loader link the object directly. A session refuses to open without a provider.
+
+The draw runtime uses the same provider on native hosts and in Caliper Web. Each caller passes the source check to the manifest validator in `compute`. The validator receives a verdict with the source location. Only the session requests lint findings and gesture data.
 
 The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The memory pressure suite covers jobs and the hub. The wire suite checks live programs.
 

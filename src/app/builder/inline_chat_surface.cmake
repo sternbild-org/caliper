@@ -46,7 +46,7 @@ if(TARGET caliper)
 endif()
 
 add_executable(caliper-widget-shot ${_widget_dir}/inline_chat_shot_main.cpp)
-target_link_libraries(caliper-widget-shot PRIVATE caliper_widget_surface caliper_session_checks)
+target_link_libraries(caliper-widget-shot PRIVATE caliper_widget_surface)
 set_target_properties(caliper-widget-shot PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 caliper_blueprint_runtime_fonts(caliper-widget-shot)
 
@@ -59,7 +59,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_widget_dir}/tests/test_inline_chat_shot.cpp
         ${_widget_dir}/tests/test_inline_chat_acp.cpp
         ${_widget_dir}/tests/test_inline_chat_app.cpp)
-    target_link_libraries(caliper_widget_surface_tests PRIVATE caliper_widget_surface caliper_session_checks doctest::doctest
+    target_link_libraries(caliper_widget_surface_tests PRIVATE caliper_widget_surface doctest::doctest
         caliper_builder_duckdb caliper_builder_session_host)
     target_include_directories(caliper_widget_surface_tests PRIVATE ${THIRD_PARTY_DIR}/stb
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)

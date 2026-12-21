@@ -115,7 +115,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_executable(caliper_blueprint_instrument_session_tests support/test_main.cpp commands/test_blueprint_instrument_session.cpp)
     target_compile_definitions(caliper_blueprint_instrument_session_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
     target_link_libraries(caliper_blueprint_instrument_session_tests PRIVATE caliper_demo_workspace doctest::doctest caliper_host_lib caliper_net
-        ${CALIPER_SESSION_LIBS} caliper_builder_duckdb caliper_test_run_marker)
+        caliper_builder_session caliper_builder_duckdb caliper_test_run_marker)
     set_target_properties(caliper_blueprint_instrument_session_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
@@ -789,7 +789,7 @@ target_sources(caliper_live_tests PRIVATE interface/test_live_net.cpp)
 # events. Only this file sees the builder half of the header.
 if(CALIPER_WITH_BUILDER)
     target_sources(caliper_live_tests PRIVATE ../src/runtime/live/tests/test_live_programs_host.cpp)
-    target_link_libraries(caliper_live_tests PRIVATE ${CALIPER_SESSION_LIBS})
+    target_link_libraries(caliper_live_tests PRIVATE caliper_builder_session)
 endif()
 # The 3.1 golden frames (tests/support/fixtures/wire_v3/v3_1) that the native source
 # must tolerate.

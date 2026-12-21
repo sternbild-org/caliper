@@ -52,6 +52,8 @@ if(CALIPER_WITH_BUILDER)
     # Link the registration object directly into each session host.
     add_library(caliper_session_checks OBJECT session_checks.cpp)
     target_link_libraries(caliper_session_checks PUBLIC caliper_ui_vm caliper_builder_blueprint)
+    # The embed library also loads blueprints.
+    set_target_properties(caliper_session_checks PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
 # The browser supplies the graphics context through its view layer.

@@ -33,7 +33,7 @@ endif()
 
 if(NOT WIN32)
     add_executable(caliper-alive-shot ${_alive_dir}/alive_shot_main.cpp)
-    target_link_libraries(caliper-alive-shot PRIVATE caliper_alive caliper_session_checks)
+    target_link_libraries(caliper-alive-shot PRIVATE caliper_alive)
     set_target_properties(caliper-alive-shot PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     caliper_blueprint_runtime_fonts(caliper-alive-shot)
 endif()
@@ -44,7 +44,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         set(_alive_python "${CALIPER_BUILDER_TEST_PYTHON}")
     endif()
     add_executable(caliper_alive_tests ${_alive_dir}/tests/test_alive.cpp)
-    target_link_libraries(caliper_alive_tests PRIVATE caliper_alive caliper_session_checks caliper_builder_test_main doctest::doctest)
+    target_link_libraries(caliper_alive_tests PRIVATE caliper_alive caliper_builder_test_main doctest::doctest)
     target_compile_definitions(caliper_alive_tests PRIVATE
         CALIPER_ALIVE_TEST_PYTHON="${_alive_python}"
         CALIPER_ALIVE_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"
