@@ -376,6 +376,7 @@ struct ExternalTexture {
     uint32_t width = 0, height = 0;
     Format format = Format::RGBA8Unorm;
     uint32_t usage = 0;
+    const void* handle_type = nullptr;  // an importer must recognize the object type
 };
 
 struct ImportResult {

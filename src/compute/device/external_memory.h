@@ -1,3 +1,6 @@
+// Descriptors borrow handles from their owners. A native type tag identifies
+// the protocol or structure before an importer interprets an opaque address.
+// The caller keeps borrowed objects alive and serializes each transfer.
 #pragma once
 
 #include <cstdint>
@@ -18,6 +21,7 @@ struct ExternalSync {
     // END generated sync kinds
     void* object = nullptr;
     uint64_t value = 0;  // event value to wait for
+    const void* handle_type = nullptr;  // no object for a complete publication
 };
 
 struct ExternalMemory {
@@ -32,6 +36,7 @@ struct ExternalMemory {
     const char* label = nullptr;
     // An import can outlive its caller. Keep the allocation until the last use.
     std::shared_ptr<void> owner;
+    const void* handle_type = nullptr;  // host bytes carry no native type
 };
 
 }  // namespace caliper::device

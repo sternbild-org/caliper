@@ -40,6 +40,14 @@
 namespace caliper_gfx {
 namespace {
 
+// Only an object of this protocol can receive the resource messages below.
+// Check the tag before ARC touches a pointer from another graphics interface.
+id native_object(void* handle, const void* tag, Protocol* expected) {
+    if (tag != (__bridge const void*)expected) return nil;
+    id object = (__bridge id)handle;
+    return [object conformsToProtocol:expected] ? object : nil;
+}
+
 MTLPixelFormat pixel_format(Format f) {
     switch (f) {
         case Format::RGBA8Unorm: return MTLPixelFormatRGBA8Unorm;
@@ -614,7 +622,11 @@ protected:
     bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) override {
         grow(buffers_, slot);
         if (ext.kind == ExternalKind::NativeBuffer) {
-            id<MTLBuffer> b = (__bridge id<MTLBuffer>)ext.handle;
+            id<MTLBuffer> b = native_object(ext.handle, ext.handle_type, @protocol(MTLBuffer));
+            if (!b) {
+                r->reason = "expected a native MTLBuffer";
+                return false;
+            }
             if (b.device.registryID != device_.registryID) {
                 r->reason = "the MTLBuffer belongs to another device";
                 return false;
@@ -661,8 +673,8 @@ protected:
 
     bool on_import_texture(uint32_t slot, const ExternalTexture& ext, ImportResult* r) override {
         grow(textures_, slot);
-        id<MTLTexture> t = (__bridge id<MTLTexture>)ext.handle;
-        if (t.device.registryID != device_.registryID || t.width != ext.width || t.height != ext.height ||
+        id<MTLTexture> t = native_object(ext.handle, ext.handle_type, @protocol(MTLTexture));
+        if (!t || t.device.registryID != device_.registryID || t.width != ext.width || t.height != ext.height ||
             t.pixelFormat != pixel_format(ext.format) || t.textureType != MTLTextureType2D) {
             r->reason = "the MTLTexture's device, size, format or type differs from the description";
             return false;
@@ -885,8 +897,15 @@ protected:
             for (size_t i = 0; i < frame.passes().size; ++i) {
                 const Pass& pass = frame.passes()[i];
                 if (const auto* w = std::get_if<WaitPass>(&pass)) {
-                    if (w->sync.kind == ExternalSync::Event)
-                        [cb encodeWaitForEvent:(__bridge id<MTLEvent>)w->sync.object value:w->sync.value];
+                    if (w->sync.kind == ExternalSync::Drained) continue;
+                    id<MTLEvent> event = native_object(w->sync.object, w->sync.handle_type, @protocol(MTLEvent));
+                    // MTLEvent.device is nil for a cross-device MTLSharedEvent.
+                    if (!event || (event.device ? event.device.registryID != device_.registryID
+                                                : ![event conformsToProtocol:@protocol(MTLSharedEvent)])) {
+                        *error = "expected an MTLEvent compatible with the queue device";
+                        return false;
+                    }
+                    [cb encodeWaitForEvent:event value:w->sync.value];
                 } else if (const auto* c = std::get_if<CopyPass>(&pass)) {
                     const MTex& t = textures_[handle_slot(c->dst.id)];
                     const NSUInteger w = t.texture.width, h = t.texture.height;

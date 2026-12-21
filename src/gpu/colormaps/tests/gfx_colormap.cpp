@@ -158,6 +158,7 @@ id<MTLBuffer> producer_buffer(const std::vector<uint32_t>& values, uint64_t offs
 Buffer import_in_place(Backend& gfx, id<MTLBuffer> producer, uint32_t usage) {
     ExternalMemory ext;
     ext.kind = ExternalKind::NativeBuffer;
+    ext.handle_type = (__bridge const void*)@protocol(MTLBuffer);
     ext.handle = (__bridge void*)producer;
     ext.size = producer.length;
     ext.usage = usage;

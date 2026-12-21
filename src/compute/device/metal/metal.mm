@@ -35,6 +35,7 @@ std::unique_ptr<Segment> describe(id<MTLBuffer> buffer, uint64_t offset, uint64_
     auto result = std::make_unique<Segment>();
     auto& memory = result->memory;
     memory.kind = ExternalKind::NativeBuffer;
+    memory.handle_type = (__bridge const void*)@protocol(MTLBuffer);
     memory.owner = retain(buffer);
     result->data = memory.handle = memory.owner.get();
     memory.size = buffer.length;

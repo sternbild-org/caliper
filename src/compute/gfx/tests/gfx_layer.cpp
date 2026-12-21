@@ -390,6 +390,7 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
 
     ExternalMemory ext;
     ext.kind = ExternalKind::NativeBuffer;
+    ext.handle_type = (__bridge const void*)@protocol(MTLBuffer);
     ext.handle = (__bridge void*)producer;
     ext.size = kBytes;
     ext.usage = kVertex;
@@ -526,6 +527,8 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
     mext.handle = (__bridge void*)shared_buf;
     mext.size = sizeof rows;
     mext.usage = kVertex;
+    CHECK(gfx->import_buffer(mext).route == Route::Refused);
+    mext.handle_type = (__bridge const void*)@protocol(MTLBuffer);
     ImportResult ms = gfx->import_buffer(mext);
     REQUIRE(bool(ms.buffer));
     CHECK(gfx->mapped(ms.buffer) == shared_buf.contents);
@@ -547,6 +550,8 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
     et.width = et.height = 4;
     et.format = Format::RGBA8Unorm;
     et.usage = kSampled;
+    CHECK(gfx->import_texture(et).route == Route::Refused);
+    et.handle_type = (__bridge const void*)@protocol(MTLTexture);
     ImportResult ti = gfx->import_texture(et);
     CHECK(ti.route == Route::InPlace);
     CHECK(gfx->imgui_texture_id(ti.texture) == (uint64_t)(__bridge void*)mt);
@@ -711,6 +716,31 @@ TEST_CASE("gfx/Metal layer: a draw that samples its own pass's target refuses th
     CHECK(read_back(*gfx, color, W, H) == before);
 }
 
+TEST_CASE("gfx/Metal layer: a queue refuses untyped events and other object types") {
+    auto* renderer = gfx_metal_renderer();
+    auto gfx = metal_layer();
+    if (!gfx || !renderer) CALIPER_SKIP_NO_GPU("no Metal device");
+    id<MTLDevice> device = (__bridge id<MTLDevice>)renderer->native_device();
+    id<MTLEvent> event = [device newEvent];
+    REQUIRE(event != nil);
+    // The initial event value is already satisfied. An erroneous submit cannot block.
+    ExternalSync sync{ExternalSync::Event, (__bridge void*)event, 0};
+    Frame untyped;
+    untyped.wait(sync);
+    CHECK_FALSE(gfx->submit(std::move(untyped)));
+    sync.handle_type = (__bridge const void*)@protocol(MTLEvent);
+    sync.object = (__bridge void*)device;
+    Frame wrong;
+    wrong.wait(sync);
+    CHECK_FALSE(gfx->submit(std::move(wrong)));
+    sync.object = (__bridge void*)event;
+    Frame valid;
+    valid.wait(sync);
+    const auto serial = gfx->submit(std::move(valid));
+    REQUIRE_MESSAGE(serial, gfx->last_error());
+    CHECK(gfx->wait(serial));
+}
+
 TEST_CASE("gfx/Metal layer: a write after a queued write lands last, while the queued one waits behind other work") {
     // A write to a resource that an unfinished submit uses is queued as a blit. Here that blit
     // waits behind a command buffer that waits on an event, the submit that used the resource
@@ -745,7 +775,8 @@ TEST_CASE("gfx/Metal layer: a write after a queued write lands last, while the q
             // The submit that uses the resource waits on the first event, so it is unfinished
             // when the first write comes: the buffer is its copy's source, the texture its target.
             Frame f;
-            f.wait(ExternalSync{ExternalSync::Event, (__bridge void*)gates.submit, 1});
+            f.wait(ExternalSync{ExternalSync::Event, (__bridge void*)gates.submit, 1,
+                                (__bridge const void*)@protocol(MTLEvent)});
             f.copy_buffer_to_texture(buf, 0, kW * 4, tex);
             const Serial s = gfx->submit(std::move(f));
             REQUIRE_MESSAGE(s != 0, gfx->last_error());

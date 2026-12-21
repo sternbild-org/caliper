@@ -306,6 +306,7 @@ std::shared_ptr<VulkanPoolSegment> VulkanPoolSegment::create(std::shared_ptr<cal
 caliper::device::ExternalMemory VulkanPoolSegment::external() const {
     caliper::device::ExternalMemory memory;
     memory.kind = caliper::device::ExternalKind::BackendBuffer;
+    memory.handle_type = &caliper_gfx::VulkanBufferView::type;
     memory.handle = &impl_->view;
     memory.size = size();
     return memory;

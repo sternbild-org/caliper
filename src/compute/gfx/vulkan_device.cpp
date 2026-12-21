@@ -239,7 +239,8 @@ bool VulkanDevice::allocate(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsage
 }
 
 bool VulkanDevice::retain_buffer(VulkanBuffer& out, const ExternalMemory& ext, std::string* error) {
-    if (ext.kind != ExternalKind::BackendBuffer || !ext.handle || !ext.owner || ext.transient ||
+    if (ext.kind != ExternalKind::BackendBuffer || ext.handle_type != &VulkanBufferView::type ||
+        !ext.handle || !ext.owner || ext.transient ||
         !ext.read_only || ext.usage != kStorage)
         return fail(error, "Vulkan needs a retained read-only storage buffer.");
     const auto& view = *static_cast<const VulkanBufferView*>(ext.handle);

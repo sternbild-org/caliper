@@ -14,6 +14,8 @@ struct VulkanSurface;
 
 // A retained buffer created on this Vulkan device. The exporting pool owns both handles.
 struct VulkanBufferView {
+    // The address distinguishes this structure from other backend handles.
+    inline static constexpr char type = 0;
     VkDevice device;
     VkBuffer buffer;
     uint64_t bytes;

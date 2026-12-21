@@ -210,7 +210,7 @@ void retained_buffer(gfx::Backend& backend, gfx::VulkanDevice& device) {
     std::string error;
     auto owner = std::make_shared<gfx::VulkanBuffer>();
     require(device.allocate(*owner, 4096, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &error), error);
-    gfx::VulkanBufferView view{VK_NULL_HANDLE, owner->buffer, owner->size};
+    gfx::VulkanBufferView view{device.device, owner->buffer, owner->size};
     gfx::ExternalMemory ext;
     ext.kind = gfx::ExternalKind::BackendBuffer;
     ext.handle = &view;
@@ -219,6 +219,9 @@ void retained_buffer(gfx::Backend& backend, gfx::VulkanDevice& device) {
     ext.usage = gfx::kStorage;
     ext.allow_copy = false;
     ext.read_only = true;
+    require(!backend.import_buffer(ext).buffer, "an untyped backend buffer was accepted");
+    ext.handle_type = &gfx::VulkanBufferView::type;
+    view.device = VK_NULL_HANDLE;
     require(!backend.import_buffer(ext).buffer, "a buffer from another device was accepted");
     view.device = device.device;
     ext.size -= 4;
