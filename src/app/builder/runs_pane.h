@@ -235,6 +235,7 @@ private:
     std::string fork_of_;
     std::string card_;                 // the text of the session's card of the call in flight
     std::string approval_;            // until the decision or a new review
+    std::optional<std::uint64_t> approval_cursor_;
     bool decided_ = false;             // the queue already has the decision
     std::string card_script_;          // the parent script of a fork
     unsigned long sent_count_ = 0;

@@ -9,6 +9,7 @@
 
 #include <core/session/evaluation_scope.h>
 
+#include <algorithm>
 #include <cctype>
 #include <exception>
 
@@ -763,6 +764,27 @@ DrawStatusHost* Session::draw_host() const { return impl_->draw_host.load(); }
 void Session::reconcile_hosts() { impl_->reconcile_hosts_on_frame(); }
 RunControl* Session::run_control() const { return impl_->run_control.load(); }
 EventRing& Session::events() { return *impl_->events; }
+
+std::optional<CommandResult> Session::follow_approval(const std::string& id, std::optional<std::uint64_t>& cursor) {
+    const EventFilter filter{{EventKind::approval}, {}};
+    if (cursor && *cursor == events().latest()) return {};
+    auto matches = [&](const Event& event) { return event.fields.at("approval") == id; };
+    if (cursor) {
+        const auto changes = events().read(*cursor, filter, EventRing::kCapacity);
+        cursor = changes.cursor;
+        if (!changes.lost && std::none_of(changes.events.begin(), changes.events.end(), [&](const Event& event) {
+                return matches(event) && event.fields.at("state") != "requested";
+            })) return {};
+    }
+    // A missed end and a still open card differ in the current snapshot.
+    const auto current = events().snapshot(filter);
+    cursor = current.cursor;
+    if (std::any_of(current.events.begin(), current.events.end(), matches)) return {};
+    cursor.reset();
+    if (auto result = queue().approval_outcome(id)) return result;
+    return CommandResult::failure({}, Error(caliper_codes::kCommandUnknownApproval,
+                                             "The command result is no longer available.", id));
+}
 ValueStore& Session::values() { return impl_->values; }
 StepHistory& Session::history() { return impl_->history; }
 

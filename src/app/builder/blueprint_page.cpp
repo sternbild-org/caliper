@@ -342,6 +342,12 @@ struct BlueprintPage::Impl {
     std::string menu_panel;       // the panel whose menu is open
 
     std::shared_future<cb::CommandResult> request;       // the last instrument.open
+    // New and Open can have separate reviews. Each cursor follows one ID,
+    // including the replacement of a card whose content changed.
+    struct Review {
+        std::string id;
+        std::optional<std::uint64_t> cursor;
+    } open_review, new_review;
     std::shared_future<cb::CommandResult> request_new_f; // the last blueprint.new, apart, so an open never drops it
     std::string request_error;
     bool new_done = false;         // a blueprint.new succeeded since the last take_new()
@@ -815,6 +821,7 @@ struct BlueprintPage::Impl {
     void submit_open(cb::Session& session, cb::CommandInvocation command, const std::string& id) {
         opening_instrument = command.origin == cb::CommandOrigin::ui ? id : std::string{};
         tab_request = command.instrument_open_choice.has_value();
+        open_review = {};
         request = session.queue().submit(std::move(command)).share();
     }
 
@@ -1554,6 +1561,7 @@ bool BlueprintPage::request_new(AppSession& session, const std::string& title) {
     inv.name = "blueprint.new";
     inv.args = title.empty() ? nlohmann::json::object() : nlohmann::json{{"title", title}};
     inv.origin = cb::CommandOrigin::ui;
+    impl_->new_review = {};
     impl_->request_new_f = s->queue().submit(std::move(inv)).share();
     impl_->request_error.clear();
     return true;
@@ -1594,14 +1602,17 @@ bool BlueprintPage::request_answered(std::string* error, bool* was_new) {
         auto& f = is_new ? im.request_new_f : im.request;
         if (!f.valid() || f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
         auto r = f.get();
-        // An outside launch stays pending until its own instrument.open
-        // finishes. Replacing the reviewed content can issue a new ID.
-        while (!r.approval.empty() && im.app && im.app->session()) {
-            const auto outcome = im.app->session()->queue().approval_outcome(r.approval);
-            if (!outcome) break;
-            r = *outcome;
+        if (!r.approval.empty() && im.app && im.app->session()) {
+            // Consume the end after the drain stores its response.
+            if (im.app->worker_busy()) continue;
+            auto& review = is_new ? im.new_review : im.open_review;
+            if (review.id.empty()) review.id = r.approval;
+            auto answer = im.app->session()->follow_approval(review.id, review.cursor);
+            if (!answer) continue;
+            r = std::move(*answer);
+            review.id = r.approval;
+            if (!review.id.empty()) continue;
         }
-        if (!r.approval.empty() && im.app && im.app->session()) continue;
         f = {};
         const bool left_tab = !is_new && im.tab_request && !im.tab_choice;
         if (!is_new) {

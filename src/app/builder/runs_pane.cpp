@@ -585,8 +585,8 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
     std::optional<cb::CommandResult> answer;
     if (pending_.valid() && pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         answer = pending_.get();
-    else if (session_ && !approval_.empty())
-        answer = session_->queue().approval_outcome(approval_);
+    else if (session_ && !busy && !approval_.empty())
+        answer = session_->follow_approval(approval_, approval_cursor_);
     if (answer && !answer->approval.empty()) {
         if (!approval_.empty())
             problem_ = "The Python interpreter changed before the run started. Review the updated card.";
@@ -630,6 +630,7 @@ void RunsPanel::read_card() {
 void RunsPanel::forget_card() {
     card_.clear();
     approval_.clear();
+    approval_cursor_.reset();
     decided_ = false;
 }
 
