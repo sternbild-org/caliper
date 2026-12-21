@@ -274,7 +274,7 @@ copies = [
 
 [limit.hub_series_retained_ring]
 summary = "Per-series circular history target inside the hub before retained memory eviction."
-source = "HubOptions keeps up to 1,048,576 values per series view as documented in docs/python/stream-links.md."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 1048576
@@ -284,7 +284,7 @@ bindings = [
 
 [limit.session_event_ring]
 summary = "Event ring slot count for recent session notifications read by events.wait."
-source = "EventRing drops the oldest entries past 1,024 events and reports the dropped count in lost."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 1024
@@ -294,7 +294,7 @@ copies = [
 
 [limit.telemetry_feed_ring]
 summary = "Circular telemetry sample count per channel in the macOS and Windows providers."
-source = "Holds 4,096 samples per channel, covering more than 6 minutes at the 10 Hz sample rate."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 4096
@@ -305,7 +305,7 @@ bindings = [
 
 [limit.side_chat_items_ring]
 summary = "Conversation item ring count kept in UI state by the side chat pane."
-source = "Drops the oldest chat items past 4,000 entries to keep ImGui list traversal fast."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 4000
@@ -315,7 +315,7 @@ bindings = [
 
 [limit.landing_activity_log_ring]
 summary = "Event count that the Event Log of the Caliper App start screen keeps in memory."
-source = "Keeps the newest 500 events for the status bar and the Event Log window of the start screen."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 500
@@ -335,7 +335,7 @@ bindings = [
 
 [limit.runner_series_retained_ring]
 summary = "Default series sample ring count retained per live series by ModelRunner."
-source = "Matches CALIPER_NET_SERIES_MAX_VALUES (262,144) in the Caliper Net wire protocol."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 262144
@@ -887,7 +887,7 @@ bindings = [
 
 [limit.frame_watchdog_threshold_frames]
 summary = "Consecutive slow frames required before FrameWatchdog flags an instrument."
-source = "Three-frame threshold documented in docs/instruments/trust-model.md."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 3
@@ -907,7 +907,7 @@ bindings = [
 
 [limit.program_draw_late_ms]
 summary = "Wall-clock latency in milliseconds that marks a draw submission late and skips new submits."
-source = "Draw-runtime safety policy in src/runtime/draw/draw_runtime.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 1000
@@ -927,7 +927,7 @@ bindings = [
 
 [limit.program_draw_over_time_window]
 summary = "Consecutive frames over draw.frame_ms before DrawRuntime emits a frame-budget warning."
-source = "30-frame warning window documented in docs/agents/pieces.md."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 30
@@ -937,7 +937,7 @@ bindings = [
 
 [limit.program_draw_late_frames]
 summary = "Consecutive late frames without GPU timestamps before DrawRuntime records program.draw_over_time."
-source = "Three-frame late threshold in src/runtime/draw/draw_runtime.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 3
@@ -1089,7 +1089,7 @@ bindings = [
 
 [limit.agent_probe_cache_ttl_s]
 summary = "Cache lifetime in seconds for cached model capability probe results in Caliper App."
-source = "30-day probe cache TTL that matches the Caliper AI sidecar cache."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2592000
@@ -2480,7 +2480,7 @@ bindings = [
 
 [limit.eval_modules_max]
 summary = "Maximum leaf module activation sources published per run.eval pass."
-source = "Estimate of 60 module sources in sdk/python/caliper/_watch_eval.py so total published eval.* sources stay within the 64-source wire view cap."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "input_safety"
 value = 60
@@ -2490,7 +2490,7 @@ bindings = [
 
 [limit.eval_waiters_max]
 summary = "Maximum coalesced run.eval reply callbacks awaiting one model step."
-source = "Estimate bounding pending coalesced run.eval reply callbacks in sdk/python/caliper/_watch_eval.py."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "input_safety"
 value = 256
@@ -3479,7 +3479,7 @@ bindings = [
 
 [limit.demo_bundled_files_max_bytes]
 summary = "Maximum size of the bundled file list in a demo workspace."
-source = "Estimate of 512 bytes per path and digest for the demo limit of 4,096 copied files."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "input_safety"
 value = 2097152
@@ -3672,7 +3672,7 @@ bindings = [
 
 [limit.piece_ui_pick_mask_bytes_max]
 summary = "Maximum cumulative bytes in script mask exports, GPU readbacks, and CPU mask construction during one UI piece panel frame."
-source = "Estimate. The 8 MiB allowance holds sixteen full 4,194,304-key masks and leaves 56 MiB of the default VM heap for other data. It bounds script copies and GPU readbacks across one frame. No timing measurement establishes this allowance."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 8388608
@@ -4737,7 +4737,7 @@ bindings = [
 
 [limit.duckdb_metrics_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper App metrics DuckDB store."
-source = "Scales at physical cores divided by 4 up to 4 threads in src/core/stores/duckdb_sizing.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 4
@@ -4748,7 +4748,7 @@ bindings = [
 
 [limit.duckdb_artifacts_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper App artifacts DuckDB store."
-source = "Scales at physical cores divided by 16 up to 2 threads in src/core/stores/duckdb_sizing.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 2
@@ -4759,7 +4759,7 @@ bindings = [
 
 [limit.duckdb_data_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper CLI data DuckDB store."
-source = "Scales at physical cores divided by 2 up to 16 threads in src/core/stores/duckdb_sizing.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 16
@@ -4770,7 +4770,7 @@ bindings = [
 
 [limit.duckdb_workspace_threads]
 summary = "Default DuckDB worker thread count for the workspace SQL query database."
-source = "2-thread default in LoaderStore::StoreOptions and Db::Options to avoid UI frame stalls."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 2
@@ -4792,7 +4792,7 @@ copies = [
 
 [limit.app_command_max_per_frame]
 summary = "Maximum queued session commands drained in one Caliper App UI frame."
-source = "256-command per-frame batch cap in AppSession::Options inside src/app/builder/app_session.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 256
@@ -4802,7 +4802,7 @@ copies = [
 
 [limit.program_runtime_share]
 summary = "Target fraction of training step wall time budgeted for GPU derive programs."
-source = "4 percent training-overhead target in src/compute/programs/program.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 0.04
@@ -4812,7 +4812,7 @@ bindings = [
 
 [limit.program_default_memory_mb]
 summary = "Default GPU memory limit in megabytes for one derive program or draw half."
-source = "64 MB default budget in blueprint/program.h and blueprint/piece.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 64
@@ -4937,7 +4937,7 @@ bindings = [
 
 [limit.metal_precompiled_cache_max]
 summary = "Maximum precompiled Metal shader libraries cached in memory."
-source = "8-entry LRU cache bound in src/compute/gfx/metal_backend.mm."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 8
@@ -5076,7 +5076,7 @@ bindings = [
 
 [limit.history_default_live_depth]
 summary = "Default number of historical steps kept for a live tensor source."
-source = "64-step default depth in src/core/session/history.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 64
@@ -5086,7 +5086,7 @@ bindings = [
 
 [limit.history_resource_keep_default]
 summary = "Default number of published versions retained per GPU piece resource in step history."
-source = "256-version retention default shared by session/history.h and blueprint/piece.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 256
@@ -5260,7 +5260,7 @@ copies = [
 
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
-source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 20000
@@ -5270,7 +5270,7 @@ bindings = [
 
 [limit.frame_log_flush_lines]
 summary = "Number of frame-timing CSV lines buffered before one fflush call."
-source = "60-line flush cadence (~1 second at 60 Hz) in src/app/shell/frame_log.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 60
@@ -5280,7 +5280,7 @@ bindings = [
 
 [limit.undo_history_max_steps]
 summary = "Maximum blueprint undo history steps kept in one session."
-source = "200-step undo stack limit in src/core/commands/history.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 200
@@ -5290,7 +5290,7 @@ bindings = [
 
 [limit.session_state_max_nodes]
 summary = "Maximum JSON values, containers, and keys in a session manifest."
-source = "One million nodes is an estimate to bound memory for a shallow manifest before its data can expand."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 1048576
@@ -5300,7 +5300,7 @@ bindings = [
 
 [limit.session_state_max_bytes]
 summary = "Maximum size of the session manifest and all expanded blob references."
-source = "256 MiB estimate for both history stacks, all preview arguments, and document and preview snapshots."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 268435456
@@ -5310,7 +5310,7 @@ bindings = [
 
 [limit.undo_history_max_bytes]
 summary = "Maximum estimated bytes for undo and redo records, including snapshots, invocation arguments, and metadata. The history always keeps the newest step."
-source = "64 MiB undo stack byte cap in src/core/commands/history.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 67108864
@@ -5320,7 +5320,7 @@ bindings = [
 
 [limit.resolve_cache_max_entries]
 summary = "Maximum transformed tensors held in the blueprint resolver LRU cache."
-source = "64-entry transform cache limit in src/core/session/resolve.h."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 64
@@ -5330,7 +5330,7 @@ bindings = [
 
 [limit.resolve_cache_max_bytes]
 summary = "Maximum total bytes held in the blueprint resolver transformed-tensor cache."
-source = "256 MiB transform cache budget in src/core/session/resolve.h."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 268435456
@@ -5340,7 +5340,7 @@ bindings = [
 
 [limit.agent_settings_max_rules_shown]
 summary = "Maximum saved permission rules displayed directly in the Caliper AI settings pane."
-source = "8-row display cap before collapse in src/app/builder/agent_settings.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 8
@@ -5350,7 +5350,7 @@ bindings = [
 
 [limit.agent_settings_large_cache_bytes]
 summary = "Disk cache size threshold in bytes that triggers the large-cache notice in settings."
-source = "4 GB disk usage warning threshold in src/app/builder/agent_settings.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 4000000000
@@ -5410,7 +5410,7 @@ bindings = [
 
 [limit.piece_ui_lint_unconditional_plots_max]
 summary = "Maximum simultaneous stock ImPlot charts in a ui.luau piece without custom geometry before UI lint warns."
-source = "Estimate of 2 simultaneous stock ImPlot charts in a piece without custom canvas, scene, or plot.drag_* geometry in src/runtime/interface_engine/ui_limits.h (Tufte, The Visual Display of Quantitative Information, 2001; docs/agents/instrument-design.md#dashboard-patterns-to-avoid)."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 2
@@ -5420,7 +5420,7 @@ bindings = [
 
 [limit.piece_ui_lint_run_mutation_cmds_max]
 summary = "Maximum discrete run-mutating cmd.run calls in a ui.luau piece before UI lint flags a button panel."
-source = "Estimate of 2 discrete run-mutating cmd.run calls per UI piece in src/runtime/interface_engine/ui_limits.h separating direct-manipulation instruments from run-control button decks (Shneiderman, IEEE Computer 16(8):57-69, 1983; docs/agents/instrument-design.md#dashboard-patterns-to-avoid)."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 2
@@ -5430,7 +5430,7 @@ bindings = [
 
 [limit.piece_ui_lint_faders_without_view_max]
 summary = "Maximum slider or range controls in a ui.luau piece without any geometric view before UI lint flags a fader bank."
-source = "Estimate of 2 slider or range controls in a piece with zero geometric views in src/runtime/interface_engine/ui_limits.h; docs/agents/instrument-design.md#dashboard-patterns-to-avoid."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 2
@@ -5440,7 +5440,7 @@ bindings = [
 
 [limit.piece_ui_lint_baked_numeric_literals_max]
 summary = "Maximum numeric constant literals in a ui.luau table literal before UI lint flags baked static data."
-source = "Estimate of 128 numeric constants per table literal in src/runtime/interface_engine/ui_limits.h. Reference palettes hold at most 50 numbers, but a baked 28x28 tensor (784 floats) exceeds 128 (docs/agents/instrument-design.md#real-tensors-and-published-methods)."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 128
@@ -5450,7 +5450,7 @@ bindings = [
 
 [limit.piece_ui_lint_text_clip_tolerance_px]
 summary = "Logical pixel tolerance allowed past an active clip rectangle before rendered UI text is flagged as clipped."
-source = "Estimate of 2.0 logical pixels in src/runtime/interface_engine/ui_limits.h allowing glyph antialiasing and rounding slack before flagging clipped text; docs/agents/instrument-design.md#layout-and-readability."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 2.0
@@ -5460,7 +5460,7 @@ bindings = [
 
 [limit.piece_ui_lint_text_overlap_ratio_min]
 summary = "Minimum intersection-over-smaller-box area ratio after glyph inset before rendered UI text pairs are flagged as overlapping."
-source = "Estimate of 0.25 minimum intersection-over-smaller-box area ratio (after 1.5 px glyph-box inset) in src/runtime/interface_engine/ui_limits.h to flag colliding text labels without false positives on adjacent baselines; docs/agents/instrument-design.md#layout-and-readability."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 0.25
@@ -5580,7 +5580,7 @@ copies = [
 
 [limit.py_series_retained_ring]
 summary = "Circular backfill sample count per scalar series in Caliper Py."
-source = "Retains 1,048,576 recent float32 samples (4 MiB per series) for late subscribers."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 floor = "4096 samples"
@@ -5834,7 +5834,7 @@ bindings = [
 
 [limit.agent_capability_cache_ttl_s]
 summary = "Expiry age for cached model capability probe results in Caliper AI."
-source = "Matches the 30-day probe expiry documented in `docs/agents/inline-chat-startup.md`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2592000
@@ -5844,7 +5844,7 @@ bindings = [
 
 [limit.agent_ollama_keep_alive]
 summary = "Default Ollama model keep-alive duration sent by Caliper AI."
-source = "Default unload delay in `sdk/python/caliper/agent/ollama_native.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = "60s"
@@ -6349,7 +6349,7 @@ copies = [
 
 [limit.agent_capability_cache_max_entries]
 summary = "Maximum model entries stored in the capability cache file of Caliper AI."
-source = "Evicts least recently used entries past 256 in `sdk/python/caliper/agent/capabilities.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "input_safety"
 value = 256
@@ -6359,7 +6359,7 @@ bindings = [
 
 [limit.agent_capability_cache_max_bytes]
 summary = "Maximum byte size of `model-capabilities.json` loaded by Caliper AI."
-source = "Rejects oversized cache files as corrupt in `sdk/python/caliper/agent/capabilities.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -6804,7 +6804,7 @@ bindings = [
 
 [limit.py_managed_keep_max]
 summary = "Maximum automatic checkpoints retained before stride-doubling thinning runs."
-source = "Retains up to 32 evenly spaced checkpoints across a managed run in `sdk/python/caliper/_managed.py`."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 32
@@ -6897,7 +6897,7 @@ bindings = [
 
 [limit.py_dataview_compiled_cache]
 summary = "Maximum compiled data view programs cached by `DataViewEngine`."
-source = "LRU cache size in `sdk/python/caliper/_net_dataview.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 256
@@ -6907,7 +6907,7 @@ bindings = [
 
 [limit.py_dataview_index_cache]
 summary = "Maximum device pooling and stride index tensors cached by `caliper._dataview`."
-source = "LRU cache size in `sdk/python/caliper/_dataview.py`, cleared automatically under OS memory-pressure warnings."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 64
@@ -7032,7 +7032,7 @@ bindings = [
 
 [limit.py_interp_index_cache_features]
 summary = "Maximum feature example records kept in the in-memory LRU index cache."
-source = "Cache size in `sdk/python/caliper/interp/_index.py`, shrunk automatically on OS memory-pressure warnings."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 256
@@ -7042,7 +7042,7 @@ bindings = [
 
 [limit.py_interp_label_batch]
 summary = "Maximum distinct features labeled per batch in an attribution graph or index."
-source = "Batch cap in `sdk/python/caliper/interp/_index.py` and `sdk/python/caliper/interp/_feature_labels.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 512
@@ -7053,7 +7053,7 @@ bindings = [
 
 [limit.py_interp_label_vocab_chunk]
 summary = "Vocabulary chunk size used when scoring promoted tokens for feature labels."
-source = "Bounds temporary logit matrix memory during labeling in `sdk/python/caliper/interp/_index.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 4096
@@ -7073,7 +7073,7 @@ bindings = [
 
 [limit.py_interp_admission_overhead_bytes]
 summary = "Reserve added to safetensors weight size during interpretability model admission."
-source = "Covers loader metadata, tokenizer buffers, and allocator headroom in `sdk/python/caliper/interp/_admission.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 512000000
@@ -7135,7 +7135,7 @@ bindings = [
 
 [limit.agent_turn_max_requests]
 summary = "Maximum model requests allowed in one general chat turn in Caliper AI."
-source = "Matches `docs/agents/inline-chat.md` turn cap in `sdk/python/caliper/agent/loop.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 50
@@ -7145,7 +7145,7 @@ copies = [
 
 [limit.agent_tool_retries]
 summary = "Maximum unknown-tool retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/toolset.py` and `sdk/python/caliper/agent/loop.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 50
@@ -7158,7 +7158,7 @@ copies = [
 
 [limit.agent_output_retries]
 summary = "Maximum output validation retries permitted inside one Pydantic AI run in Caliper AI."
-source = "Configured in `sdk/python/caliper/agent/loop.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 2
@@ -7192,7 +7192,7 @@ copies = [
 
 [limit.agent_widget_turn_requests]
 summary = "Default maximum model requests per inline widget prompt in Caliper AI."
-source = "Sized in `sdk/python/caliper/agent/inline_chat.py` for three edits, a check, and a final reply."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 6
@@ -7202,7 +7202,7 @@ bindings = [
 
 [limit.agent_widget_turn_tool_calls]
 summary = "Default maximum tool calls per inline widget prompt in Caliper AI."
-source = "Matches the widget turn budget in `sdk/python/caliper/agent/inline_chat.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 8
@@ -7212,7 +7212,7 @@ bindings = [
 
 [limit.agent_widget_turn_tokens]
 summary = "Default maximum output tokens per inline widget prompt in Caliper AI."
-source = "Matches the widget turn budget in `sdk/python/caliper/agent/inline_chat.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 8000
@@ -7283,7 +7283,7 @@ bindings = [
 
 [limit.demo_probe_output_cap_bytes]
 summary = "Maximum captured stdout byte count for local git revision probes in Demo Manager."
-source = "Matches the 256 KiB subprocess probe output ceiling in `src/cli/cli_setup.cpp` (`kMaxProbeOutputBytes`)."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "input_safety"
 value = 262144
@@ -7369,7 +7369,7 @@ copies = []
 
 [limit.piece_ui_lint_heap_sample_frames]
 summary = "Frames between post-GC heap samples in the offscreen check."
-source = "Estimate for a bounded check, with a 20-frame warmup from src/runtime/interface_engine/tests/test_ui_soak.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 20
@@ -7379,7 +7379,7 @@ bindings = [
 
 [limit.piece_ui_lint_heap_samples]
 summary = "Number of post-GC heap samples in the offscreen check."
-source = "Estimate of four checkpoints to distinguish initial caches from sustained growth."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 4
@@ -7409,7 +7409,7 @@ bindings = [
 
 [limit.piece_pick_snapshot_wait_ms]
 summary = "Hang guard in milliseconds for a GPU selection snapshot during replay."
-source = "Estimate. The ten-second hang guard stops an incomplete readback. Replay has no frame-count or frame-time requirement."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 10000
@@ -7419,7 +7419,7 @@ bindings = [
 
 [limit.instrument_process_frame_input]
 summary = "Maximum input events collected or sent per instrument frame."
-source = "Estimate for one frame of pointer, keyboard, and text input. One batch can wait on the socket while the next collects input."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 256
@@ -7429,7 +7429,7 @@ bindings = [
 
 [limit.instrument_service_message_bytes]
 summary = "Maximum combined bytes of text and data in a service message."
-source = "Estimate for a bounded Arrow table, checkpoint, image, or histogram."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "input_safety"
 value = 67108864
@@ -7439,7 +7439,7 @@ bindings = [
 
 [limit.instrument_service_string_bytes]
 summary = "Maximum bytes in a service name, SQL statement, or log line."
-source = "Estimate for diagnostic text and SQL in a local service request."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "input_safety"
 value = 65536
@@ -7469,7 +7469,7 @@ bindings = [
 
 [limit.instrument_service_log_entries]
 summary = "Maximum log lines in the instrument host queue."
-source = "Estimate for a burst while the worker waits for the app."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 256
@@ -7479,7 +7479,7 @@ bindings = [
 
 [limit.instrument_remote_job_entries]
 summary = "Maximum number of remote job entries in the app tray across all instruments."
-source = "Estimate for concurrent jobs and recent job history in the app."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "input_safety"
 value = 256

@@ -1459,6 +1459,43 @@ def pending():
             FRAME,
             """vulkan_timeline_wait_ns app_capture_timeout_s undo_merge_window_ms app_command_frame_budget_ms telemetry_feed_period_ms live_pending_retry_ms live_picker_refresh_ms metrics_catalog_refresh_ms approval_cards_read_interval_s live_controls_result_show_s live_controls_notice_show_s web_docs_embed_ready_deadline_ms web_error_notice_clear_ms py_cadence_floor_s py_net_ring_idle_intervals_s web_docs_embed_health_poll_ms instrument_service_refresh_ms""",
         ),
+        (
+            END,
+            """agent_probe_cache_ttl_s agent_capability_cache_ttl_s
+            agent_ollama_keep_alive metal_precompiled_cache_max resolve_cache_max_entries
+            resolve_cache_max_bytes py_dataview_compiled_cache py_dataview_index_cache
+            py_interp_index_cache_features agent_capability_cache_max_entries
+            agent_capability_cache_max_bytes""",
+        ),
+        (
+            JOB,
+            """eval_modules_max eval_waiters_max demo_bundled_files_max_bytes
+            instrument_service_message_bytes instrument_service_string_bytes
+            instrument_remote_job_entries app_command_max_per_frame program_runtime_share
+            program_default_memory_mb agent_tool_retries agent_output_retries
+            demo_probe_output_cap_bytes agent_turn_max_requests agent_widget_turn_requests
+            agent_widget_turn_tool_calls agent_widget_turn_tokens py_interp_label_batch
+            py_interp_label_vocab_chunk py_interp_admission_overhead_bytes
+            duckdb_metrics_threads duckdb_artifacts_threads duckdb_data_threads
+            duckdb_workspace_threads""",
+        ),
+        (
+            FRAME,
+            """piece_ui_pick_mask_bytes_max session_state_max_nodes session_state_max_bytes
+            piece_ui_lint_unconditional_plots_max piece_ui_lint_run_mutation_cmds_max
+            piece_ui_lint_faders_without_view_max piece_ui_lint_baked_numeric_literals_max
+            piece_ui_lint_text_clip_tolerance_px piece_ui_lint_text_overlap_ratio_min
+            piece_ui_lint_heap_sample_frames piece_ui_lint_heap_samples
+            piece_pick_snapshot_wait_ms instrument_process_frame_input
+            instrument_service_log_entries hub_series_retained_ring session_event_ring
+            telemetry_feed_ring side_chat_items_ring landing_activity_log_ring
+            runner_series_retained_ring frame_log_max_lines frame_log_flush_lines
+            history_default_live_depth history_resource_keep_default undo_history_max_steps
+            undo_history_max_bytes py_series_retained_ring py_managed_keep_max
+            agent_settings_max_rules_shown agent_settings_large_cache_bytes
+            program_draw_late_ms program_draw_late_frames program_draw_over_time_window
+            frame_watchdog_threshold_frames""",
+        ),
     ):
         for name in names.split():
             registry, count = re.subn(
