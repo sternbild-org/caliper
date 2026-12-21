@@ -74,7 +74,13 @@ add no work to the loop. The series view is the loss. The loop has no sync
 point of its own, as in `bench_show.py`; elapsed time includes the device sync
 at the end of each arm.
 
-## The arms
+## Paired Measurements
+
+`bench_net_pairs.py` compares the same arms in both orders. Each pair keeps its load readings and all step times.
+The report gives throughput, quartiles and the 99th percentile of step time. No load or latency cutoff discards a sample.
+The parent waits for the subscription message and requests the records when the sample ends.
+
+## Comparison Arms
 
 | Arm | View calls every step | Viewers |
 |---|---|---|
