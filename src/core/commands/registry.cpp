@@ -284,7 +284,7 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     // Decision and publication share the registry lock. Keep the answers
     // for every card that can close in one batch.
-    answers_.emplace_back(card.approval, result);
+    answers_.push_back({card.approval, ApprovalOwner(card.invocation), result});
     while (answers_.size() > options_.max_pending) answers_.pop_front();
     return result;
 }
@@ -292,14 +292,28 @@ CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult re
 bool CommandRegistry::approval_decided(const std::string& id) const {
     // A status lookup must not copy a potentially large command response.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    return std::any_of(answers_.begin(), answers_.end(), [&](const auto& answer) { return answer.first == id; });
+    return std::any_of(answers_.begin(), answers_.end(), [&](const auto& answer) { return answer.id == id; });
 }
 
 std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string& id) const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     for (auto it = answers_.rbegin(); it != answers_.rend(); ++it)
-        if (it->first == id) return it->second;
+        if (it->id == id) return it->result;
     return std::nullopt;
+}
+
+CommandOutput CommandRegistry::approval_result(const std::string& id, const CommandInvocation& caller) const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    for (const auto& answer : answers_) {
+        if (answer.id != id) continue;
+        // The public decision event identifies a card but grants no access to its output.
+        if (!answer.owner.allows(caller))
+            return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+                "Only the caller or the person can read this response.", "args.approval"));
+        return CommandOutput::ok({{"response", command_result_to_json(answer.result)}});
+    }
+    return CommandOutput::fail(Error(caliper_codes::kCommandUnknownApproval,
+        "No result is available for this approval ID.", "args.approval"));
 }
 
 void CommandRegistry::set_journal(CommandJournal* journal) {
@@ -332,6 +346,11 @@ std::vector<PendingApproval> CommandRegistry::pending_approvals() const {
 void CommandRegistry::restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     history_.restore(std::move(undo), std::move(redo));
+}
+
+void CommandRegistry::set_history_guard(std::function<Error(const CommandDescriptor&)> guard) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    history_guard_ = std::move(guard);
 }
 
 void CommandRegistry::set_history_observer(std::function<void(bool)> observer) {
@@ -998,6 +1017,18 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bo
                               "The history changed while the request waited for approval; list it and ask again.", ""));
 
     const std::size_t want = steps_arg(inv.args, 1);
+    // Check the complete move before the first write. Resource contention
+    // cannot invalidate a step or leave half a group on the other stack.
+    if (history_guard_) {
+        for (std::size_t i = 0; i < std::min(want, stack.size()); ++i) {
+            for (const auto& record : stack[stack.size() - 1 - i].records) {
+                const auto found = commands_.find(record.invocation.name);
+                if (found == commands_.end()) continue; // The undo decoder reports unknown records.
+                if (Error e = history_guard_(found->second.descriptor))
+                    return CommandResult::failure(inv.id, std::move(e));
+            }
+        }
+    }
     json summaries = json::array();
     std::size_t done = 0;
     for (; done < want; ++done) {

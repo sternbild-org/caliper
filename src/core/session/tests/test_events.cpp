@@ -527,6 +527,8 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         CHECK(page["events"][0]["state"] == state);
         const auto reply = ok(*s, "approval.result", {{"approval", id}}, CommandOrigin::mcp).at("response");
         CHECK(reply == command_result_to_json(*s->queue().approval_outcome(id)));
+        CHECK(ok(*s, "approval.result", {{"approval", id}}, CommandOrigin::ui).at("response") == reply);
+        CHECK(err(*s, "approval.result", {{"approval", id}}, CommandOrigin::api) == "command.not_allowed");
         CHECK(ok(*s, "events.wait", snapshot, CommandOrigin::api)["events"].empty());
     }
     const auto outcome = s->queue().approval_outcome(id);

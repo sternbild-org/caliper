@@ -99,6 +99,12 @@ The workspace owns one command worker because a loader run or file change can de
 The worker uses its input data and private resources, with a separate DuckDB connection for each query or run.
 It can report progress but cannot change the session.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
+From admission to that end, a file job reserves the workspace files and a loader job reserves the loader store.
+The worker runs later jobs in order.
+The frame thread cannot wait for those resources because it must draw the next frame.
+A conflicting write, undo or redo returns `command.failed` with the job ID in `where`.
+The caller can wait for the job event and submit the command again.
+Cancellation of a job still in the worker queue ends that job immediately.
 The app can accept other commands and draw the open document during the job.
 
 Rendered instruments read resolved data from `Session` on two display paths. In the app, `BlueprintRuntime` checks panel generations and resolves changed panels on the frame thread. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.

@@ -129,12 +129,7 @@ CommandOutput Session::Impl::approval_cancel(const CommandContext& ctx) {
     // withdrawal. A second decision cannot take the card between them.
     for (const auto& card : registry->pending_approvals()) {
         if (card.approval != id) continue;
-        const auto& owner = card.invocation;
-        const bool person = caller.origin == CommandOrigin::ui && caller.client.empty() && caller.session.empty();
-        // Browser pages share the UI origin. Only the server supplies their session.
-        const bool own = caller.origin == owner.origin && caller.client == owner.client &&
-                         caller.session == owner.session && (caller.client != "browser" || !caller.session.empty());
-        if (!person && !own)
+        if (!ApprovalOwner(card.invocation).allows(caller))
             return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this request.",
                         "args.approval");
         registry->cancel_approval(id);
@@ -144,12 +139,7 @@ CommandOutput Session::Impl::approval_cancel(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::approval_result(const CommandContext& ctx) {
-    // The decision event is small even when the command returns a large
-    // document. Every client reads the original response through this command.
-    const auto answer = registry->approval_outcome(str_arg(ctx.invocation.args, "approval"));
-    if (!answer)
-        return fail(caliper_codes::kCommandUnknownApproval, "No result is available for this approval ID.", "args.approval");
-    return CommandOutput::ok({{"response", command_result_to_json(*answer)}});
+    return registry->approval_result(str_arg(ctx.invocation.args, "approval"), ctx.invocation);
 }
 
 // The person's Approve or Deny on one card, from the app's own UI or its

@@ -180,6 +180,7 @@ public:
     std::size_t cancel_pending();
     bool approval_decided(const std::string& id) const;
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
+    CommandOutput approval_result(const std::string& id, const CommandInvocation& caller) const;
     std::vector<PendingApproval> pending_approvals() const;
 
     // The last error from writing the journal; commands do not fail for it.
@@ -198,6 +199,7 @@ public:
     void restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo);
     // A successful mutation without a history change can retry a failed checkpoint.
     void set_history_observer(std::function<void(bool changed)> observer);
+    void set_history_guard(std::function<Error(const CommandDescriptor&)> guard);
     void stop_commands();
 
 private:
@@ -259,9 +261,15 @@ private:
     std::map<std::string, UndoBinding, std::less<>> undo_handlers_;
     std::vector<std::string> order_;
     std::vector<Parked> pending_;
-    std::deque<std::pair<std::string, CommandResult>> answers_;
+    struct Answer {
+        std::string id;
+        ApprovalOwner owner;
+        CommandResult result;
+    };
+    std::deque<Answer> answers_;
     CommandHistory history_;
     std::function<void(bool)> history_observer_;
+    std::function<Error(const CommandDescriptor&)> history_guard_;
     bool stopped_ = false;
     CommandJournal* journal_ = nullptr;
     ApprovalPolicy policy_;

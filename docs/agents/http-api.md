@@ -309,6 +309,8 @@ A browser page can cancel only its own request in the same session.
 A withdrawal or session closure ends the request with `cancelled`.
 The stand-in server also releases a follow when the client disconnects.
 Read `approval.result` for the command response.
+Only the original caller or the person in Caliper App can read the response.
+The original origin, client and session must match because a decision event can reveal the approval ID.
 
 The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command and its target. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).
 

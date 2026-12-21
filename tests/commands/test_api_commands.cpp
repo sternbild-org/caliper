@@ -784,6 +784,11 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     CHECK(old_card["review"].is_null());
     CHECK(error_code(command(port, "approval.decide", decide, "ui")) == "command.not_allowed");
     CHECK(app.session->queue().deny(agents).get().error.code == "command.denied");
+    CHECK(error_code(command(port, "approval.result", {{"approval", agents}}, "ui")) == "command.not_allowed");
+    CHECK(app.session->queue().deny(decide.at("approval").get<std::string>()).get().error.code == "command.denied");
+    // The new browser session shares the origin and client of the first one, but owns no earlier card.
+    CHECK(error_code(command(port, "approval.result", {{"approval", decide.at("approval")}}, "ui")) ==
+          "command.not_allowed");
     CHECK(runner.started() == 0);
     // The table an agent's token is shown leaves it out; the person's has it.
     auto names = [&](const std::string& origin) {
