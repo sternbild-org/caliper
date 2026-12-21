@@ -124,7 +124,7 @@ struct WidgetWorkspace {
 
     void shut() {
         if (!server) return;
-        session->queue().shutdown();
+        // Stop the server only. The person still needs the session to commit the preview.
         server->stop();
         stop.store(true);
         drainer.join();

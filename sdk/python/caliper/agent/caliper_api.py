@@ -22,8 +22,8 @@ like one, and an address that is not loopback is refused, so the token is
 never sent off the machine. The token is registered with the scrubber and is
 never logged.
 
-A call may wait while the person decides in the app (up to 120 seconds), so the
-read timeout is 130 seconds. A PNG result (a capture, or `png_base64` in a
+A review returns its ID at once. An events.wait call can follow that ID
+until a decision or session close. A PNG result (a capture, or `png_base64` in a
 command's result) comes back as an image for the model.
 """
 
@@ -76,7 +76,6 @@ MAX_RESPONSE_BYTES = 32 << 20
 # under 5 MB, the size limit of one image in a Claude API request.
 MAX_IMAGE_BYTES = (5 * 1000 * 1000 * 3) // 4
 MAX_RESULT_TEXT = 96 << 10
-CALL_TIMEOUT_S = 130.0
 CONNECT_TIMEOUT_S = 5.0
 
 _TOKEN = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
@@ -313,7 +312,8 @@ class CaliperApi:
             transport=transport,
             trust_env=False,   # loopback: never through a proxy
             follow_redirects=False,
-            timeout=httpx2.Timeout(CALL_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
+            # A follow request ends with an event or session close.
+            timeout=httpx2.Timeout(None, connect=CONNECT_TIMEOUT_S),
         )
 
     async def aclose(self) -> None:
@@ -370,7 +370,7 @@ class CaliperApi:
                           f"{PRODUCT_TITLES['http_api']} is not reachable. Is Caliper running with the API on?")
         except httpx2.TimeoutException:
             return _error(CALIPER_TIMEOUT,
-                          f"{PRODUCT_TITLES['http_api']} did not answer within {int(CALL_TIMEOUT_S)} seconds.")
+                          f"{PRODUCT_TITLES['http_api']} did not answer.")
         except httpx2.HTTPError as exc:
             return _error(CALIPER_TRANSPORT,
                           f"The call to {PRODUCT_TITLES['http_api']} failed: {describe_exception(exc)}")

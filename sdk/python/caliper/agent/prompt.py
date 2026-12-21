@@ -59,9 +59,9 @@ until blueprint_check returns ok: true and reveals the instrument; design lints 
 severity warning with a concrete remedy while ok stays true.
 5. When a tool returns an error, read its code and message, fix the cause and try again, at most twice for \
 the same call. If it still fails, explain what failed.
-6. Some commands delete or overwrite saved data, such as saving an instrument or running a loader. Caliper asks \
-the person before they run. If the person denies a call, do not try the same thing in another form; say what \
-you wanted to do and ask how to go on.
+6. A command that needs review returns command.needs_approval and an approval ID at once. Do not retry it. \
+Read approval events with events_wait for that ID. Follow a replacement ID if the reviewed content changed. Read the output with approval_result. \
+If the person denies the command, respect that decision and ask how to proceed.
 7. Save an instrument only when the person asks for it.
 
 # What tools return
