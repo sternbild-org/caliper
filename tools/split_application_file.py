@@ -89,6 +89,15 @@ def move_members(source, owners, blocks):
     return used
 
 
+def join_blocks(blocks):
+    content = []
+    for block in blocks:
+        if content and block not in ("#endif", "#else") and not content[-1].startswith(("#if", "#else")):
+            content.append("")
+        content.append(block)
+    return "\n".join(content)
+
+
 def split(source, lines):
     subjects, owners = read_list(lines)
     blocks = {file: [] for file in subjects}
@@ -136,13 +145,73 @@ def split(source, lines):
             contract += "// The probe owns its workers. A failed check leaves the feature unavailable.\n"
         else:
             contract += "// CaliperApp owns the state. The frame thread handles errors within the app.\n"
-        content = []
-        for block in blocks[file]:
-            if content and block not in ("#endif", "#else") and not content[-1].startswith(("#if", "#else")):
-                content.append("")
-            content.append(block)
-        files[file] = contract + "#pragma once\n\n" + "\n".join(content) + "\n"
+        files[file] = contract + "#pragma once\n\n" + join_blocks(blocks[file]) + "\n"
     return main + source[fields:address] + source[rest:], files
+
+
+def unindent(text):
+    # Preprocessor directives already start in column one.
+    return re.sub("^    ", "", text, flags=re.MULTILINE)
+
+
+def outside(signature, scope):
+    # Default arguments belong to the declaration. Only the declaration of
+    # a member can carry static or explicit.
+    signature = re.sub(r"^(?:static|explicit) ", "", signature)
+    signature = re.sub(r' = (?:true|false|\{(?:"ui")?\})', "", signature)
+    qualified = re.sub(r"(~?\w+)\(", lambda m: scope + m[0], signature, count=1)
+    # Keep continuation lines aligned to the first argument.
+    return qualified.replace("\n", "\n" + " " * len(scope))
+
+
+def separate_methods(text, scope):
+    """Leave declarations in a class and move complete bodies to file scope."""
+    definitions = []
+    # The source has one indentation level per class. Constructors can also
+    # have a member initializer list, including the recent workspace worker.
+    method = re.compile(
+        r"(?P<comments>(?:^    //.*\n\n?)*)"
+        r"^    (?P<head>(?:(?:static|explicit) )?(?:const )?(?:[\w:<>*]+ )?~?\w+\([^()]*\)(?: const)?)"
+        r"(?P<body>(?:\n? +: [^\n]*)? \{(?:[^\n]*\}|\n[\s\S]*?^    \}))$",
+        re.MULTILINE,
+    )
+
+    def replace(match):
+        signature = unindent(match["head"])
+        definitions.append(unindent(match["comments"]) + outside(signature, scope + "::") + unindent(match["body"]))
+        return "    " + match["head"] + ";"
+
+    declarations = method.sub(replace, text)
+    return re.sub(r"(?<=;)\n\n(?=    (?:~|void |bool ))", "\n", declarations), definitions
+
+
+def task_members(text):
+    declarations, definitions = [], []
+    end = 0
+    for match in MEMBER.finditer(text):
+        if text[end:match.start()].strip():
+            raise ValueError(f"Unexpected class member: {text[end:match.start()]}")
+        end = match.end()
+        block = match[0]
+        if match["directive"]:
+            declarations.append(block)
+            definitions.append(block)
+        elif match["name"] == "RecentUpdates":
+            decl, bodies = separate_methods(unindent(block), "CaliperApp::RecentUpdates")
+            declarations.append(re.sub(r"^(?=.)", "    ", decl, flags=re.MULTILINE))
+            definitions.extend(bodies)
+        elif block.endswith(";"):
+            # Nested types and the frame log header are part of the class.
+            declarations.append(block)
+        else:
+            decl, bodies = separate_methods(block, "CaliperApp")
+            if not bodies:
+                raise ValueError(f"Missing method body: {match['name']}")
+            declarations.append(decl)
+            definitions.extend(bodies)
+    if text[end:].strip():
+        raise ValueError(f"Unrecognized end of task: {text[end:]}")
+    return "\n".join(declarations), join_blocks(definitions)
 
 
 def main():
