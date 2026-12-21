@@ -104,6 +104,7 @@ The app keeps a separate history for each kind in one ring. The command `events.
 | Argument | Meaning |
 |---|---|
 | `cursor` | The cursor of the previous result. The default 0 reads from the oldest event that the ring keeps. |
+| `job` | Only the events of this job ID. Omit the ID for all jobs. |
 | `kinds` | Only these kinds. Every kind when absent. |
 | `panels` | Only the events of these panels or controls. An event without a panel never matches. |
 | `limit` | The most events returned, from 1 to 256. The default is 64. |

@@ -769,7 +769,7 @@ Codes under `resolve.*` originate from `src/core/session/resolve.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `resolve.bad_transform` | `src/core/session/operator_steps.cpp` | A transform step in an operator chain is not a runnable operator. |
-| `resolve.busy` | `src/app/builder/blueprint_page.cpp` | Panel data resolution waits because a background loader mutates the workspace store. |
+| `resolve.busy` | `src/runtime/blueprint_runtime/blueprint_runtime.cpp` | A panel source reports a busy loader. The runtime keeps the last complete frame. |
 | `resolve.cycle` | `src/core/session/resolve.cpp` | Derived source resolution finds a cycle in `from` links. |
 | `resolve.failed` | `src/core/session/resolve.cpp` | The blueprint resolver catches an unexpected exception during panel source resolution. |
 | `resolve.not_a_tensor` | `src/core/session/resolve.cpp` | A tensor transform or tensor slot receives a tabular source instead of a tensor. |

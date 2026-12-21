@@ -222,7 +222,7 @@ class = "result_cap"
 derive = { rule = "cursor_paging" }
 copies = [
     { file = "src/core/loaders/query.h", pattern = 'std::optional<uint64_t> next_cursor;' },
-    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult Db::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor\)' },
+    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult Db::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,\s+JobControl\* control\)' },
     { file = "src/core/session/session_catalog.cpp", pattern = '\{"next_cursor", next_cursor_json\}' },
 ]
 

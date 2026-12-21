@@ -4106,11 +4106,12 @@ copies = [
 ]
 
 [entries."resolve.busy"]
-summary = "Panel data resolution waits because a background loader mutates the workspace store."
-source = "src/app/builder/blueprint_page.cpp"
+summary = "A panel source reports a busy loader. The runtime keeps the last complete frame."
+source = "src/runtime/blueprint_runtime/blueprint_runtime.cpp"
 status = "active"
 copies = [
-    { file = "src/app/builder/blueprint_page.cpp", pattern = '\bcaliper_codes::kResolveBusy\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_runtime.cpp", pattern = '\bcaliper_codes::kResolveBusy\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_prepare.cpp", pattern = '\bcaliper_codes::kResolveBusy\b' },
 ]
 
 [entries."resolve.cycle"]

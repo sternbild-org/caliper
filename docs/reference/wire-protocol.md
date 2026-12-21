@@ -65,27 +65,27 @@ The workspace name excludes the local path because every command client can read
 | Kind | Field | Meaning |
 |---|---|---|
 | `approval` | `approval` | approval: the approval's id. |
-| `approval` | `command` | Blueprint, approval or job command, such as panel.create. |
-| `approval` | `state` | Job phase, approval status, state variable ID, run state or chat state, according to the event kind. |
+| `approval` | `command` | Command that needs consent. |
+| `approval` | `state` | Decision on the request. Values are `requested`, `allowed`, `denied`, `cancelled`. |
 | `approval` | `target` | approval of a run command: the parameter or the action it names. |
-| `approval` | `reason` | Cause of failure, denial or cancellation. Empty for other states. |
+| `approval` | `reason` | Cause of denial or cancellation. Empty for consent. |
 | `approval` | `replacement` | New approval ID after a change to the reviewed content. Empty without a replacement. |
 | `job` | `job` | Job ID. Caliper App reserves zero for submissions without an ID. |
 | `job` | `label` | Job name in the tray. |
-| `job` | `state` | Job phase, approval status, state variable ID, run state or chat state, according to the event kind. |
+| `job` | `state` | Phase of this job. Values are `accepted`, `started`, `progress`, `done`, `failed`, `cancelled`, `removed`. |
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
-| `job` | `message` | Last job message or program diagnostic. |
-| `job` | `reason` | Cause of failure, denial or cancellation. Empty for other states. |
-| `job` | `command` | Blueprint, approval or job command, such as panel.create. |
+| `job` | `message` | Last progress message from the job. |
+| `job` | `reason` | Cause of failure or cancellation. Empty on success. |
+| `job` | `command` | Name of the command for a command job. |
 | `job` | `result` | Output of a successful command job. The command table defines its schema in job_result. |
-| `job` | `code` | Stable code for a program diagnostic or command error. |
+| `job` | `code` | Refusal code if the command failed or was cancelled. |
 | `job` | `where` | Location of the command error, if known. |
-| `app` | `page` | Page on display. |
+| `app` | `page` | Page on display. Values are `landing`, `instrument`, `live`, `blueprint`. |
 | `app` | `workspace` | Workspace name without the local path. |
-| `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
-| `app` | `attached` | True while a live source is attached, even before it sends its session ID. |
+| `app` | `instrument` | ID of the instrument on the page. Empty outside an instrument. |
+| `app` | `attached` | True while the page has an attached live source. |
 | `app` | `attachment` | Live session ID, or an empty string when absent. |
-| `app` | `run` | Managed run ID. Empty on an app page without a managed run. |
+| `app` | `run` | ID of the managed run on the page. Empty without a managed run. |
 <!-- END generated state events -->
 
 ## Roles and Terms

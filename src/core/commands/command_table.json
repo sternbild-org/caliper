@@ -1133,9 +1133,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": false,
-      "name": "data.query",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "columns": {
@@ -1207,7 +1205,23 @@
         ],
         "type": "object"
       },
-      "summary": "Runs one read-only SQL SELECT, in DuckDB's dialect, over the workspace's tables, which are the table: sources of the catalog named without the table: prefix. It returns a page of up to limit rows (1000 by default) starting at cursor (0 by default), along with total_rows and next_cursor for paging through larger results, and stops only after timeout_ms of silence without progress (30000 by default). Use it to explore data or to try the SQL of a blueprint source. It changes nothing."
+      "mutates": false,
+      "name": "data.query",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "Returns a job ID. Follow job events with events.wait for the result or failure. Runs one read-only SQL SELECT, in DuckDB's dialect, over the workspace's tables, which are the table: sources of the catalog named without the table: prefix. It returns a page of up to limit rows (1000 by default) starting at cursor (0 by default), along with total_rows and next_cursor for paging through larger results, and stops only after timeout_ms of silence without progress (30000 by default). Use it to explore data or to try the SQL of a blueprint source. It changes nothing."
     },
     {
       "agents": true,
@@ -1248,9 +1262,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "data.import",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "loaders": {
@@ -1327,7 +1339,23 @@
         ],
         "type": "object"
       },
-      "summary": "Creates a loader for each file path given, choosing the reader from the file's extension (csv, tsv, parquet, json, jsonl, arrow, npy, npz, safetensors, hdf5, png, jpg, wav), and runs the new loaders unless run is false, so that the files' contents appear in the catalog as table: and tensor: sources. Paths are relative to the workspace; a path outside it is accepted only from the person's own drop or file dialog. Pickle files are refused. Undo deletes the loaders it created and their outputs."
+      "mutates": true,
+      "name": "data.import",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "Returns a job ID. Follow job events with events.wait for the result or failure. Creates a loader for each file path given, choosing the reader from the file's extension (csv, tsv, parquet, json, jsonl, arrow, npy, npz, safetensors, hdf5, png, jpg, wav), and runs the new loaders unless run is false, so that the files' contents appear in the catalog as table: and tensor: sources. Paths are relative to the workspace; a path outside it is accepted only from the person's own drop or file dialog. Pickle files are refused. Undo deletes the loaders it created and their outputs."
     },
     {
       "agents": true,
@@ -1568,9 +1596,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "loader.create",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -1591,7 +1617,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves a new loader from its TOML recipe, as loaders/<id>.loader.toml in the workspace, and runs it when run is true. The recipe holds caliper_loader = 0; a [loader] table with id and title; an [input] table with path (a file or glob relative to the workspace) and an optional reader; optional [reader] options; and one or more [[output]] tables, each with a name and an optional SQL SELECT over the relation input, or a tensor to select. It fails when a loader with that id exists. Undo deletes it."
+      "mutates": true,
+      "name": "loader.create",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Saves a new loader from its TOML recipe, as loaders/<id>.loader.toml in the workspace, and runs it when run is true. The recipe holds caliper_loader = 0; a [loader] table with id and title; an [input] table with path (a file or glob relative to the workspace) and an optional reader; optional [reader] options; and one or more [[output]] tables, each with a name and an optional SQL SELECT over the relation input, or a tensor to select. It fails when a loader with that id exists. Undo deletes it."
     },
     {
       "agents": true,
@@ -1633,9 +1675,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "loader.update",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -1656,7 +1696,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Replaces the recipe of an existing loader with new TOML text, whose [loader] id must stay the same, and runs it when run is true. It overwrites the saved recipe, so an agent's call needs the person's approval. Undo restores the previous recipe; the tables the new recipe made stay until the loader runs again. The id comes from loader.list."
+      "mutates": true,
+      "name": "loader.update",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Replaces the recipe of an existing loader with new TOML text, whose [loader] id must stay the same, and runs it when run is true. It overwrites the saved recipe, so an agent's call needs the person's approval. Undo restores the previous recipe; the tables the new recipe made stay until the loader runs again. The id comes from loader.list."
     },
     {
       "agents": true,
@@ -1685,9 +1741,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "loader.run",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "elapsed_ms": {
@@ -1742,7 +1796,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Runs a loader: reads its input files and rebuilds its outputs, which replaces the tables and tensors its previous run made. A Python loader runs as a separate process. This cannot be undone, and an agent's call needs the person's approval. The id comes from loader.list."
+      "mutates": true,
+      "name": "loader.run",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Runs a loader: reads its input files and rebuilds its outputs, which replaces the tables and tensors its previous run made. A Python loader runs as a separate process. This cannot be undone, and an agent's call needs the person's approval. The id comes from loader.list."
     },
     {
       "agents": true,
@@ -9625,9 +9695,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "instrument.save",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "blueprint": {
@@ -9650,7 +9718,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the open blueprint as an instrument of the workspace: the folder instruments/<id>/ with a manifest <id>.caliper.toml and the blueprint <id>.blueprint.toml. When id is absent, instrument.save uses the open instrument's id if already saved or opened, or derives one from the blueprint's title (the id dashboard when untitled). The manifest id, which app.launch takes, is manifest_id when given; otherwise an overwrite keeps the saved one and a new instrument gets local.<id>, with each _ replaced by -. Saving over an existing instrument needs overwrite set to true. Bundled originals are read-only. It writes files, so an agent's call needs the person's approval, and it cannot be undone."
+      "mutates": true,
+      "name": "instrument.save",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Saves the open blueprint as an instrument of the workspace: the folder instruments/<id>/ with a manifest <id>.caliper.toml and the blueprint <id>.blueprint.toml. When id is absent, instrument.save uses the open instrument's id if already saved or opened, or derives one from the blueprint's title (the id dashboard when untitled). The manifest id, which app.launch takes, is manifest_id when given; otherwise an overwrite keeps the saved one and a new instrument gets local.<id>, with each _ replaced by -. Saving over an existing instrument needs overwrite set to true. Bundled originals are read-only. It writes files, so an agent's call needs the person's approval, and it cannot be undone."
     },
     {
       "agents": true,
@@ -9694,9 +9778,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "instrument.copy",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -9712,7 +9794,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Copies a saved blueprint instrument to a new workspace id. An optional title names the copy in its blueprint and manifest. The copy shares the workspace pieces. The source can be a bundled original. An agent needs approval. Undo removes the copy."
+      "mutates": true,
+      "name": "instrument.copy",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Copies a saved blueprint instrument to a new workspace id. An optional title names the copy in its blueprint and manifest. The copy shares the workspace pieces. The source can be a bundled original. An agent needs approval. Undo removes the copy."
     },
     {
       "agents": true,
@@ -9750,9 +9848,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "instrument.rename",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -9768,7 +9864,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Moves a saved blueprint instrument to an unused workspace id. Its manifest id stays the same. An agent needs approval. Undo restores the old folder and files."
+      "mutates": true,
+      "name": "instrument.rename",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Moves a saved blueprint instrument to an unused workspace id. Its manifest id stays the same. An agent needs approval. Undo restores the old folder and files."
     },
     {
       "agents": true,
@@ -9797,9 +9909,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "instrument.remove",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -9815,7 +9925,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a saved blueprint instrument from the workspace. An agent needs approval. Undo restores both files."
+      "mutates": true,
+      "name": "instrument.remove",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes a saved blueprint instrument from the workspace. An agent needs approval. Undo restores both files."
     },
     {
       "agents": true,
@@ -9914,9 +10040,7 @@
         {}
       ],
       "frame_thread": false,
-      "mutates": false,
-      "name": "instrument.list",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "instruments": {
@@ -9989,7 +10113,23 @@
         ],
         "type": "object"
       },
-      "summary": "Lists the instruments written as blueprints and saved in the workspace, with each one's id, title, folder and the time it was last saved. Each row gives the origin, read-only status and whether the open document has unsaved edits."
+      "mutates": false,
+      "name": "instrument.list",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "Returns a job ID. Follow job events with events.wait for the result or failure. Lists the instruments written as blueprints and saved in the workspace, with each one's id, title, folder and the time it was last saved. Each row gives the origin, read-only status and whether the open document has unsaved edits."
     },
     {
       "agents": true,
@@ -14223,6 +14363,48 @@
       "args": {
         "additionalProperties": false,
         "properties": {
+          "job": {
+            "description": "The command job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "brief": "Requests cancellation of a command job.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "job": 1
+        }
+      ],
+      "frame_thread": false,
+      "mutates": false,
+      "name": "job.cancel",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "requested": {
+            "description": "The job accepted the request.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requested"
+        ],
+        "type": "object"
+      },
+      "summary": "Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point."
+    },
+    {
+      "agents": true,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
           "cursor": {
             "default": 0,
             "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps.",
@@ -14232,6 +14414,11 @@
           "follow": {
             "description": "Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately.",
             "type": "boolean"
+          },
+          "job": {
+            "description": "Only events of this job. Omit for all jobs. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
           },
           "kinds": {
             "description": "Only these kinds. Omit for all kinds.",
@@ -14364,7 +14551,7 @@
                   "type": "string"
                 },
                 "code": {
-                  "description": "program with change warned, refused or stopped: a stable code, such as program.writes_input.",
+                  "description": "Stable code for a program diagnostic or command error.",
                   "type": "string"
                 },
                 "column": {
@@ -14373,7 +14560,7 @@
                   "type": "integer"
                 },
                 "command": {
-                  "description": "blueprint and approval: the command, such as panel.create.",
+                  "description": "Blueprint, approval or job command, such as panel.create.",
                   "type": "string"
                 },
                 "control": {
@@ -14643,6 +14830,11 @@
                   "description": "New approval ID after a change to the reviewed content. Empty without a replacement.",
                   "type": "string"
                 },
+                "result": {
+                  "additionalProperties": true,
+                  "description": "Output of a successful command job. The command table defines its schema in job_result.",
+                  "type": "object"
+                },
                 "row_id": {
                   "description": "pick: the item's row in the script's source tensor, or null when the scene does not say.",
                   "type": [
@@ -14716,6 +14908,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "where": {
+                  "description": "Location of the command error, if known.",
+                  "type": "string"
                 },
                 "workspace": {
                   "description": "Workspace name without the local path.",
@@ -18380,9 +18576,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": false,
-      "name": "piece.list",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "modules": {
@@ -18494,7 +18688,23 @@
         ],
         "type": "object"
       },
-      "summary": "Lists the pieces that an instrument can use: the built-in library, the workspace's pieces/ folder and the inline pieces of the open blueprint, each version with its inputs, parameters, outputs, hash and the programs of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns usage_warning."
+      "mutates": false,
+      "name": "piece.list",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "Returns a job ID. Follow job events with events.wait for the result or failure. Lists the pieces that an instrument can use: the built-in library, the workspace's pieces/ folder and the inline pieces of the open blueprint, each version with its inputs, parameters, outputs, hash and the programs of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns usage_warning."
     },
     {
       "agents": true,
@@ -20639,9 +20849,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "piece.remove",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "name": {
@@ -20664,7 +20872,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes one version of a workspace piece and its folder. A version needed by the open blueprint, a saved instrument, or undo history is piece.in_use, and a library piece is piece.read_only."
+      "mutates": true,
+      "name": "piece.remove",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Job ID. Zero means no job.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes one version of a workspace piece and its folder. A version needed by the open blueprint, a saved instrument, or undo history is piece.in_use, and a library piece is piece.read_only."
     },
     {
       "agents": true,
