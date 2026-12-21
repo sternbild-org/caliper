@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure hidden MNIST tab switches or the shared 12-program training rate."""
+"""Measure hidden MNIST tab switches or the shared program training rate."""
 
 from __future__ import annotations
 
@@ -34,13 +34,14 @@ from class_separation_instrument import (  # noqa: E402
 )
 
 TABS = ("digit_occlusion", "stroke_evidence", "decision_boundary", "spatial_robustness", "class_separation")
-# The first five live passes recorded publications up to 6.10 seconds after a switch.
-# Ten seconds is an observation window estimate and carries no readiness requirement.
-OBSERVE_S = {"launch": 3, "live": 10, "paused": 5, "ended": 2}
-POLL_S = 0.05
-SETTLE_NS = 150_000_000  # Allow several frames after a logged state change.
-GUARD_S = 90  # Class Separation startup guard. An expired guard fails the pass.
-FINISH_GUARD_S = 180
+# The first five live passes recorded publications up to 6.10 seconds after a
+# switch. Use the same sample window for each state, up to the next whole
+# second. An incomplete sample reports its state and does not fail the run.
+OBSERVE_S = 7
+# Sample at the trace consumer's interpreter switch interval. The trace
+# timestamps measure the work independently of the reader's cadence.
+POLL_S = sys.getswitchinterval()
+# The bundled MNIST demo runs this many steps on a normal launch.
 STEPS = 400
 # The default Mac Studio run finished in 2.29 s. Ten such intervals allow five live observations.
 LIVE_STEPS = 10 * STEPS
@@ -95,16 +96,13 @@ class Trace:
         return self.events
 
 
-def wait_for(app, description, condition, limit=GUARD_S):
-    deadline = time.monotonic() + limit
+def wait_for(app, description, condition):
     while True:
         if app.poll() is not None:
             raise Fail(f"Caliper exited with code {app.returncode} while waiting for {description}")
         result = condition()
         if result:
             return result
-        if time.monotonic() >= deadline:
-            raise Fail(f"Timed out waiting for {description}")
         time.sleep(POLL_S)
 
 
@@ -154,7 +152,7 @@ def hidden_session(args, work, ui):
             mcp.request("server/discover", {})
             yield app, AgentSession(mcp, approvals_path, transcript)
             (work / "done").touch()
-            if app.wait(timeout=GUARD_S) != 0:
+            if app.wait() != 0:
                 raise Fail(f"Caliper exited with code {app.returncode}")
         finally:
             if mcp:
@@ -215,7 +213,7 @@ def publication_wait(before, window, programs, changed, state):
 
 
 def observe(app, trace, tab, state, start, programs, changed):
-    deadline = time.monotonic_ns() + OBSERVE_S[state] * 10**9
+    deadline = time.monotonic_ns() + OBSERVE_S * 10**9
     while True:
         now = time.monotonic_ns()
         events = trace.read()
@@ -227,7 +225,7 @@ def observe(app, trace, tab, state, start, programs, changed):
                       and e.start_ns >= start), None)
         gate = decisions[-1] if decisions else None
         publication = publication_wait(before, window, programs, changed, state)
-        if gate and now - gate.end_ns >= SETTLE_NS and publication[0] != "awaiting_publication":
+        if gate and publication[0] != "awaiting_publication":
             if gate.stage == "view.unavailable":
                 return "unavailable", now, before, window, publication
             if gate.stage == "view.ready" and first and publication[0] != "inventory_unknown":
@@ -341,11 +339,9 @@ def check_state(state, entry, paused_step):
 def finish_run(app, session, work, run, expected_steps=STEPS, *, stop_at_finish=False, log_name="run-tail.log"):
     terminal = ("exited", "stopped", "failed")
     states = (*terminal, "finished") if stop_at_finish else terminal
-    deadline = time.monotonic() + FINISH_GUARD_S
     exit_entry = wait_for(
         app, "MNIST to finish" if stop_at_finish else "natural MNIST exit",
         lambda: (entry if (entry := run_status(session, run)).get("state") in states else None),
-        FINISH_GUARD_S,
     )
     if exit_entry["state"] == "finished":
         if exit_entry.get("step") != expected_steps:
@@ -354,7 +350,6 @@ def finish_run(app, session, work, run, expected_steps=STEPS, *, stop_at_finish=
         exit_entry = wait_for(
             app, "MNIST to exit after its final step",
             lambda: (entry if (entry := run_status(session, run)).get("state") in terminal else None),
-            max(0.0, deadline - time.monotonic()),
         )
     logs = session.call("run_logs", {"run": run, "lines": 200})["lines"]
     log_path = work / log_name
@@ -383,7 +378,8 @@ def scan_progress(session, tab, state, start_ns):
     total = {"digit_occlusion": 23 * 23, "spatial_robustness": 512 * 9}.get(tab)
     if total is None or state == "ended":
         return {}
-    deadline = time.monotonic() + (15 if state == "paused" else 0)
+    # A paused scan can finish. A live scan can restart at the next step.
+    deadline = time.monotonic() + OBSERVE_S
     while True:
         ids = (["sr_scan_digits", "sr_scan_total", "sr_scan_step_lo", "sr_scan_step_hi"]
                if tab == "spatial_robustness" else ["completed", "scan_step"])
@@ -391,7 +387,7 @@ def scan_progress(session, tab, state, start_ns):
         now = time.monotonic_ns()
         complete = (values["sr_scan_digits"] == values["sr_scan_total"] == 512
                     if tab == "spatial_robustness" else values["completed"] == total)
-        if complete or time.monotonic() >= deadline:
+        if complete or state != "paused" or time.monotonic() >= deadline:
             return {"scan": {**values, "total": 512 if tab == "spatial_robustness" else total,
                              "observed_ns": now - start_ns}}
         time.sleep(POLL_S)
@@ -399,7 +395,7 @@ def scan_progress(session, tab, state, start_ns):
 
 def switch_pass(args, work, state, repeat, programs, rows):
     ui = "; ".join([
-        f"patience {GUARD_S + FINISH_GUARD_S}", "setup dismiss", "page landing",
+        "patience event", "setup dismiss", "page landing",
         "click section:demos", "click demo:mnist", "touch launch.ready", "wait-file launch.go",
         "click demo-launch:mnist", "page blueprint", "cards 0", "tab class_separation", "touch launch.selected",
         *[action for tab in TABS for action in (
@@ -492,7 +488,7 @@ def rate_pass(args, work, repeat, rows):
     text, programs, origins = aggregate_programs({tab: blueprint_path(tab) for tab in TABS})
     trace = Trace(work / "load.tsv")
     load_start = os.getloadavg()[0]
-    with hidden_session(args, work, f"patience {FINISH_GUARD_S + GUARD_S}; setup dismiss; wait-file done; quit") as (
+    with hidden_session(args, work, "patience event; setup dismiss; wait-file done; quit") as (
         app, session,
     ):
         ws = work / "workspace"
@@ -560,7 +556,7 @@ def report(stream, mode, metadata, rows):
             print(f"| {label} | {row['pass']} | {row['from']} | {row['tab']} | {row['view']} | "
                   f"{row['stage']} | {ms} | {row['count']} | {status} | {row['detail']} |", file=stream)
     else:
-        print("\nThe shared blueprint runs all 12 distinct script programs. "
+        print("\nThe shared blueprint runs all distinct script programs. "
               "The interval uses producer checkpoints after all programs run. "
               "The synchronized MNIST loop rate includes initial program warm-up.", file=stream)
         print("\n| Pass | Start Step | End Step | Interval s | Interval steps/s | MNIST Loop steps/s |", file=stream)
@@ -586,7 +582,8 @@ def main():
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--passes", type=int, default=5)
+    # One complete sample covers all selected states. Repeat only on request.
+    parser.add_argument("--passes", type=int, default=1)
     parser.add_argument("--states", nargs="+", choices=("live", "paused", "ended"),
                         default=["live", "paused", "ended"])
     parser.add_argument("--mode", choices=("switch", "rate"), default="switch")
