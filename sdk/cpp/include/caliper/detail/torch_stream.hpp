@@ -1,5 +1,5 @@
 #pragma once
-#include <caliper/detail/local_cuda.hpp>
+#include <caliper/detail/local_stream.hpp>
 
 #include <ATen/DLConvertor.h>
 #include <ATen/core/grad_mode.h>
@@ -26,13 +26,13 @@ struct CaptureCheck<Stream, std::void_t<decltype(std::declval<Stream>().is_captu
     static constexpr bool available = true;
     static void check(const Stream& stream) {
         if (stream.is_capturing())
-            throw std::invalid_argument("CUDA graph capture cannot retain a live snapshot slot");
+            throw std::invalid_argument("device graph capture cannot retain a live snapshot slot");
     }
 };
 
 inline c10::Stream writer_stream(const at::Tensor& tensor) {
-    auto stream = c10::impl::VirtualGuardImpl(c10::kCUDA).getStream(tensor.device());
-    if (stream.device() != tensor.device()) throw std::invalid_argument("CUDA writer device mismatch");
+    auto stream = c10::impl::VirtualGuardImpl(tensor.device().type()).getStream(tensor.device());
+    if (stream.device() != tensor.device()) throw std::invalid_argument("device writer device mismatch");
     CaptureCheck<c10::Stream>::check(stream);
     return stream;
 }
@@ -44,15 +44,15 @@ struct TorchInput {
     // The host route of the base: a synchronous copy on the caller thread.
     TensorView operator()() const {
         at::DisableRecordFunctionGuard no_rf;
-        auto owner = std::make_shared<at::Tensor>(tensor.cpu().contiguous());
+        auto owner = std::make_shared<at::Tensor>(tensor.to(torch_host()).contiguous());
         return TensorView::from_cpu(owner->data_ptr(), dtype, owner->sizes().vec(), {}, owner);
     }
 
     void validate(const TensorView& tv) const {
-        if (tv.device != Device::cuda(tensor.get_device()) || tv.native_handle != tensor.data_ptr() ||
+        if (tv.device != Device{torch_descriptor(tensor)->type, tensor.get_device()} || tv.native_handle != tensor.data_ptr() ||
             tv.byte_offset || tv.dtype != dtype || tv.shape != tensor.sizes().vec() ||
             tv.strides != tensor.strides().vec())
-            throw std::invalid_argument("CUDA TensorView no longer matches its LibTorch tensor");
+            throw std::invalid_argument("device TensorView no longer matches its LibTorch tensor");
     }
 };
 
@@ -60,7 +60,7 @@ struct TorchInput {
 // write. When no event exists, only the writer stream can prove that the
 // kernels ended. No member waits for the device.
 struct TorchFence {
-    explicit TorchFence(c10::Stream stream) : writer(stream) {}
+    explicit TorchFence(c10::Stream stream) : writer(stream), event(stream.device_type()) {}
     const c10::Stream writer;
 
     // Record the event after the last kernel. With failed set, the work threw
@@ -81,7 +81,7 @@ struct TorchFence {
 
     Completion query() noexcept {
         std::lock_guard<std::mutex> lock(mutex);
-        // A new CUDA event reports completion before its first record.
+        // A new device event reports completion before its first record.
         if (result != Completion::Pending || proof == Proof::None) return result;
         if (proof == Proof::Event) {
             try {
@@ -103,25 +103,25 @@ struct TorchFence {
 private:
     enum class Proof { None, Event, Stream };
     std::mutex mutex;
-    c10::Event event{c10::kCUDA};
+    c10::Event event;
     Proof proof = Proof::None;
     bool failure = false;
     Completion result = Completion::Pending;
 };
 
-struct TorchWrite final : CudaWrite {
+struct TorchWrite final : StreamWrite {
     explicit TorchWrite(const TorchInput& input, const TensorView& tv, const TensorView* aux)
         : source(input.tensor), fence(std::make_shared<TorchFence>(writer_stream(source))) {
         input.validate(tv);
         if (!aux || aux->empty()) return;
-        if (aux->device.is_cpu()) {
+        if (aux->device.is_host()) {
             // The caller of begin supplies a private contiguous float copy.
             host_labels = *aux;
         } else {
-            const auto* stage = cuda_stage(*aux);
+            const auto* stage = stream_stage(*aux);
             const auto* labels = stage ? stage->host.target<TorchInput>() : nullptr;
             if (!labels || tv.device != aux->device)
-                throw std::invalid_argument("points require CPU labels or LibTorch labels on the point device");
+                throw std::invalid_argument("points require host labels or LibTorch labels on the point device");
             labels->validate(*aux);
             label_source = labels->tensor;
         }
@@ -132,17 +132,17 @@ struct TorchWrite final : CudaWrite {
     TensorView host_labels;
     std::shared_ptr<TorchFence> fence;
 
-    at::Tensor alias(const CudaSlot& slot, float* data, int64_t count) const {
+    at::Tensor alias(const StreamSlot& slot, float* data, int64_t count) const {
         DLManagedTensor dl{};
         auto& t = dl.dl_tensor;
         t.data = data;
-        t.device = {kDLCUDA, source.get_device()};
+        t.device = {static_cast<DLDeviceType>(torch_descriptor(source)->dlpack), source.get_device()};
         t.ndim = 1;
         t.dtype = {kDLFloat, 32, 1};
         t.shape = &count;
         auto tensor = at::fromDLPack(&dl, [owner = slot.mapping](void*) {});
         if (tensor.device() != source.device() || tensor.data_ptr() != data || tensor.numel() != count)
-            throw std::runtime_error("LibTorch did not alias the CUDA slot");
+            throw std::runtime_error("LibTorch did not alias the device slot");
         return tensor;
     }
 
@@ -155,7 +155,7 @@ struct TorchWrite final : CudaWrite {
         return pair.masked_fill_(at::isinf(pair), std::numeric_limits<float>::quiet_NaN());
     }
 
-    void heatmap(const CudaSlot& slot, const at::Tensor& x) {
+    void heatmap(const StreamSlot& slot, const at::Tensor& x) {
         if (slot.tile_axis < 0) {
             payload.copy_(x.reshape({-1}));
         } else {
@@ -174,7 +174,7 @@ struct TorchWrite final : CudaWrite {
         stats.copy_(bounds(x));
     }
 
-    void points(const CudaSlot& slot, const at::Tensor& x) {
+    void points(const StreamSlot& slot, const at::Tensor& x) {
         auto xyz = payload.view({x.size(0), 3});
         xyz.narrow(1, 0, x.size(1)).copy_(x);
         if (x.size(1) == 2) xyz.select(1, 2).zero_();
@@ -193,7 +193,7 @@ struct TorchWrite final : CudaWrite {
         }
     }
 
-    void histogram(const CudaSlot& slot, const at::Tensor& x) {
+    void histogram(const StreamSlot& slot, const at::Tensor& x) {
         // The host bins float32 observations with double precision arithmetic.
         auto range = bounds(x).to(at::kDouble);
         if (slot.minimum) range[0].fill_(*slot.minimum);
@@ -218,10 +218,10 @@ struct TorchWrite final : CudaWrite {
         tv.owner = owner;
         tv.native_handle = owner->data_ptr();
         tv.strides.clear();
-        tv.to_cpu = CudaObservation{TorchInput{copy, tv.dtype}, [ready = fence] { return ready->query(); }};
+        tv.to_cpu = StreamObservation{TorchInput{copy, tv.dtype}, [ready = fence] { return ready->query(); }};
     }
 
-    void enqueue(const CudaSlot& slot, TensorView& tv, TensorView* aux) override {
+    void enqueue(const StreamSlot& slot, TensorView& tv, TensorView* aux) override {
         at::DisableRecordFunctionGuard no_rf;
         at::NoGradGuard no_grad;
         c10::StreamGuard guard(fence->writer);
@@ -237,9 +237,9 @@ struct TorchWrite final : CudaWrite {
             stats = alias(slot, slot.stats, slot.ranges);
             auto x = source.to(at::kFloat);
             switch (slot.kind) {
-                case CudaSlot::Kind::Heatmap: heatmap(slot, x); break;
-                case CudaSlot::Kind::Points: points(slot, x); break;
-                case CudaSlot::Kind::Histogram: histogram(slot, x); break;
+                case StreamSlot::Kind::Heatmap: heatmap(slot, x); break;
+                case StreamSlot::Kind::Points: points(slot, x); break;
+                case StreamSlot::Kind::Histogram: histogram(slot, x); break;
             }
             // A later optimizer step can mutate the source. A late subscriber can
             // select different axes, so keep the original observation on device.
@@ -255,7 +255,7 @@ struct TorchWrite final : CudaWrite {
     Completion query() noexcept override { return fence->query(); }
 };
 
-inline CudaStage torch_stage(const at::Tensor& t, DType dtype) {
+inline StreamStage torch_stage(const at::Tensor& t, DType dtype) {
     TorchInput input{t, dtype};
     return {input, [input](const TensorView& tv, const TensorView* aux) {
         return std::make_unique<TorchWrite>(input, tv, aux);

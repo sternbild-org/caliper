@@ -55,6 +55,27 @@ def cpp_enum(data):
     return "".join(f"    {d['cpp']} = {d['value']},\n" for d in data["devices"].values())
 
 
+def cpp_accessors(data):
+    # Device has a host default and public constructors and predicates.
+    # Only accelerators take an ordinal. Host storage belongs to the process.
+    devices = data["devices"]
+    host = devices["CPU"]
+    lines = [f'    DeviceType type = DeviceType::{host["cpp"]};', '    int index = 0;', '']
+    for row in devices.values():
+        name = row["cpp"].lower()
+        args, ordinal = ("", "0") if row is host else ("int idx = 0", "idx")
+        lines.append(f'    static Device {name}({args}) noexcept {{ return Device{{DeviceType::{row["cpp"]}, {ordinal}}}; }}')
+    lines.append("")
+    for row in devices.values():
+        lines.append(f'    bool is_{row["cpp"].lower()}() const noexcept {{ return type == DeviceType::{row["cpp"]}; }}')
+    return "\n".join(lines) + "\n"
+
+
+def warmup_device(data):
+    # The default label belongs to the original buffer warmup hook.
+    return f'_WARMUP_DEVICE = "{data["devices"]["METAL"]["torch"]}"\n'
+
+
 def cpp_devices(data):
     return "".join(
         f'    {{DeviceType::{d["cpp"]}, "{d["torch"]}", {d["dlpack"]}, {str(d["object_buffer"]).lower()}}},\n'

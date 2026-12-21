@@ -13,6 +13,12 @@ add_library(caliper_cpp SHARED
 )
 add_library(Caliper::Caliper ALIAS caliper_cpp)
 
+get_target_property(torch_headers caliper_device torch_headers)
+if(torch_headers)
+    # The adapter supplies a submission hook only for a deferred framework queue.
+    target_include_directories(caliper_cpp PUBLIC $<BUILD_INTERFACE:${torch_headers}>)
+endif()
+
 target_include_directories(caliper_cpp
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

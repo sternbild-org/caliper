@@ -27,7 +27,7 @@ The generator writes these bound code files:
 - From `registry/names.toml`, `tools/registry.py` generates `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, and `web/src/names.gen.ts`.
 - From `registry/codes.toml`, `tools/registry.py` generates `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, and `web/src/codes.gen.ts`.
 - From `registry/demos.toml`, `tools/registry.py` generates `src/cli/demos_gen.h`, `src/cli/demos.gen.json`, and `sdk/python/caliper/_demos_gen.py`.
-- From `registry/devices.toml`, `tools/registry.py` generates `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py`, `web/src/devices.gen.ts`, `sdk/instrument/include/caliper/services/device_v1.h`, `sdk/cpp/include/caliper/caliper.hpp`, and `sdk/cpp/include/caliper/embed.hpp`.
+- From `registry/devices.toml`, `tools/registry.py` generates `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py`, `web/src/devices.gen.ts`, `sdk/instrument/include/caliper/services/device_v1.h`, `sdk/cpp/include/caliper/caliper.hpp`, `sdk/python/caliper/_load_stages.py`, and `sdk/cpp/include/caliper/embed.hpp`.
 
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.
 In check mode, `tools/registry.py` renders every full generated file, every marked Markdown block, and this index page in memory.

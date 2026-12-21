@@ -165,7 +165,7 @@ bool load_producer_api(std::string* err_out) {
     g_loaded.store(true, std::memory_order_release);
     return true;
 #else
-    if (err_out) *err_out = "The GPU producer runtime is only supported on Apple Metal.";
+    if (err_out) *err_out = "The GPU producer runtime is unavailable on this platform.";
     return false;
 #endif
 }
@@ -892,7 +892,7 @@ struct ProgramManager::Impl {
         if (!pub.view.device.uses_buffer_object() || !pub.view.native_handle) {
             *err_out = make_prog_error(caliper_codes::kProgramImportRefused,
                                        "Tensor '" + name +
-                                           "' is not on Metal; the producer runtime imports Metal buffers in place.");
+                                           "' has no device buffer for the producer to import in place.");
             return false;
         }
         if (!pub.view.is_contiguous()) {

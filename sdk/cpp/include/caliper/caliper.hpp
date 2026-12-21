@@ -86,16 +86,20 @@ inline constexpr DeviceDescriptor devices[] = {
 }  // namespace detail
 
 struct Device {
+    // BEGIN generated device accessors
     DeviceType type = DeviceType::CPU;
     int index = 0;
 
     static Device cpu() noexcept { return Device{DeviceType::CPU, 0}; }
-    static Device metal(int idx = 0) noexcept { return Device{DeviceType::Metal, idx}; }
     static Device cuda(int idx = 0) noexcept { return Device{DeviceType::CUDA, idx}; }
+    static Device metal(int idx = 0) noexcept { return Device{DeviceType::Metal, idx}; }
 
     bool is_cpu() const noexcept { return type == DeviceType::CPU; }
-    bool is_metal() const noexcept { return type == DeviceType::Metal; }
     bool is_cuda() const noexcept { return type == DeviceType::CUDA; }
+    bool is_metal() const noexcept { return type == DeviceType::Metal; }
+    // END generated device accessors
+
+    bool is_host() const noexcept { return type == Device{}.type; }
 
     bool uses_buffer_object() const noexcept {
         for (const auto& row : detail::devices)
@@ -114,7 +118,7 @@ struct TensorView {
     DType dtype = DType::F32;
     std::vector<int64_t> shape;
     std::vector<int64_t> strides;            // in elements; empty means C-contiguous
-    Device device = Device::cpu();
+    Device device;
     std::shared_ptr<const void> owner;       // keeps backing storage alive
     std::function<TensorView()> to_cpu;      // optional lazy CPU staging callback for GPU tensors
 
@@ -155,7 +159,6 @@ struct TensorView {
         tv.dtype = dt;
         tv.shape = std::move(shape);
         tv.strides = std::move(strides);
-        tv.device = Device::cpu();
         tv.owner = std::move(owner);
         return tv;
     }
