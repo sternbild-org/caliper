@@ -29,7 +29,15 @@ target_include_directories(caliper_child_process PUBLIC ${PROJECT_SOURCE_DIR}/sr
 
 # The POSIX service channel carries file descriptors between host processes.
 if(UNIX)
-    target_sources(caliper_stores PRIVATE src/core/stores/service_channel.cpp)
+    target_sources(caliper_stores PRIVATE src/core/stores/platform/service_channel_posix.cpp
+        src/core/stores/platform/query_files_posix.cpp)
+    if(APPLE)
+        target_sources(caliper_stores PRIVATE src/core/stores/platform/descriptor_mac.cpp)
+    else()
+        target_sources(caliper_stores PRIVATE src/core/stores/platform/descriptor_linux.cpp)
+    endif()
+else()
+    target_sources(caliper_stores PRIVATE src/core/stores/platform/query_files_win.cpp)
 endif()
 
 # The sensor provider writes to FeedStore. Linux only queries the device.

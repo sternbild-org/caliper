@@ -1,3 +1,4 @@
+#include "core/stores/platform/descriptor_posix.h"
 #include "core/stores/service_channel.h"
 
 #include <algorithm>
@@ -15,15 +16,6 @@ constexpr int kSendFlags = 0;  // SO_NOSIGPIPE on each socket instead
 #else
 // Linux has no SO_NOSIGPIPE. Each send uses MSG_NOSIGNAL, as in src/protocol/net/ws.cpp.
 constexpr int kSendFlags = MSG_NOSIGNAL;
-#endif
-#ifdef __linux__
-// Linux has no POSIX_SPAWN_CLOEXEC_DEFAULT. A spawn on another thread must not
-// receive a lane before its close-on-exec flag is set.
-constexpr int kLaneType = SOCK_STREAM | SOCK_CLOEXEC;
-constexpr int kReceiveFlags = MSG_CMSG_CLOEXEC;
-#else
-constexpr int kLaneType = SOCK_STREAM;
-constexpr int kReceiveFlags = 0;
 #endif
 
 struct Header {
@@ -87,7 +79,7 @@ int pass_fd(int frame_fd, int to_send) {
         std::memcpy(CMSG_DATA(header), &to_send, sizeof(to_send));
         return sendmsg(frame_fd, &msg, kSendFlags) == 1 ? to_send : -1;
     }
-    if (recvmsg(frame_fd, &msg, kReceiveFlags) != 1) return -1;
+    if (recvmsg(frame_fd, &msg, receive_flags()) != 1) return -1;
     auto* header = CMSG_FIRSTHDR(&msg);
     if (!header || header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS ||
         header->cmsg_len != CMSG_LEN(sizeof(int))) return -1;
@@ -101,7 +93,7 @@ int pass_fd(int frame_fd, int to_send) {
 
 int open_lane(int frame_fd, int& peer_fd) {
     int pair[2];
-    if (socketpair(AF_UNIX, kLaneType, 0, pair)) return -1;
+    if (socketpair(AF_UNIX, lane_type(), 0, pair)) return -1;
     const bool ok = setup(pair[0]) && setup(pair[1]) && pass_fd(frame_fd, pair[1]) >= 0;
     if (ok) {
         peer_fd = pair[1];

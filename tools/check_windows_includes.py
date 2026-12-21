@@ -76,7 +76,9 @@ MACOS_ONLY = {
     "tests/commands/platform/budget_mac.cpp",
     "tests/commands/platform/test_pressure_posix.cpp",
     # The Mac instrument session transfers a private socket over its inherited descriptor.
-    "src/core/stores/service_channel.cpp",
+    "src/core/stores/platform/service_channel_posix.cpp",
+    "src/core/stores/platform/query_files_posix.cpp",
+    "src/core/stores/platform/descriptor_mac.cpp",
     "tests/commands/test_service_proxies.cpp",
     # The POSIX client maps shared memory. Windows builds live_unsupported.cpp.
     "src/compute/live/live_client.cpp",
@@ -147,6 +149,7 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/core/stores/platform/query_files_win.cpp": "src/core/stores/platform/query_files_posix.cpp",
     "src/core/workspace/platform/files_win.cpp": "src/core/workspace/platform/files_posix.cpp",
     "src/compute/producer/platform/host_pages_win.cpp": "src/compute/gfx/core.cpp",
     "src/compute/producer/platform/tests/test_cuda_storage_win.cpp": "src/compute/producer/tests/test_producer.cpp",
