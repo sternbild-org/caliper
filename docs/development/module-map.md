@@ -80,9 +80,10 @@ The programmable graphics library in `src/compute/programs/library/` holds four 
 ## Caliper Py, Interpretability, and Tools
 
 The base modules of Caliper Py supply the contracts that the optional `caliper.interp` package uses.
-`_interpret_protocol.py` defines the refusal that the controls receive from either service.
+`_interpret_protocol.py` defines `Refused` for both services.
 `_inference_checkpoint.py` checks the metadata that managed runs and hosted inference exchange.
-`_machine_budget.py` defines `CleanStop` for resource limits and signals.
+It uses the interpretation limits, the parameter name limit and the intervention vector limit because a checkpoint restores these values.
+`_machine_budget.py` defines `CleanStop` for resource limits and signals. The controls propagate this exception even without an interpretation service.
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
 
 Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The Vulkan and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_live.mm` adds the Metal bridge and `_native.mm` supplies embedded views. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
