@@ -57,6 +57,8 @@ public:
     void bind_to_current_thread(std::function<bool()> frame_ready = {});
     // A headless server with blocking clients needs an independent drain.
     void start_headless();
+    // A local job wait reads the drain's records and can pump its replies.
+    bool can_follow_job() const;
     // The caller can subscribe when it submits, before a fast job can finish.
     std::future<CommandResult> submit_following(CommandInvocation invocation);
     void post_reply(std::function<void()> reply);

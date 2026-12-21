@@ -53,7 +53,7 @@ struct Bench {
         // A real scan holds the single worker behind the workspace lock.
         // Thus cancellation precedes even a write with no interruptible I/O.
         std::unique_ptr<caliper_workspace::WorkspaceLock> hold;
-        if (cancel && name != "data.query") {
+        if (cancel) {
             std::error_code ec;
             hold = std::make_unique<caliper_workspace::WorkspaceLock>(session->workspace(), ec);
             REQUIRE_FALSE(ec);
@@ -75,18 +75,13 @@ struct Bench {
         CHECK(state.at("job") == id);
         CHECK_FALSE(state.contains("result"));
         if (cancel) {
-            // For a query, cancel only after the worker starts. No drain
-            // can publish the result between this event and the request.
-            if (!hold && state.at("state") == "accepted")
-                REQUIRE(ring->wait(snapshot.cursor, {{EventKind::job}, {}, id}));
             const auto stop = session_test::ok(*session, "job.cancel", {{"job", id}});
             REQUIRE(stop.at("requested") == true);
-            if (hold) {
-                // The first job still holds the worker. Cancellation cannot depend on its return.
-                const auto stopped = ring->snapshot({{EventKind::job}, {}, id});
-                REQUIRE_FALSE(stopped.events.empty());
-                CHECK(stopped.events.back().fields.at("state") == "cancelled");
-            }
+            // A fast query can post a reply before cancellation. Hold the
+            // worker for every command so the test covers a queued cancellation.
+            const auto stopped = ring->snapshot({{EventKind::job}, {}, id});
+            REQUIRE_FALSE(stopped.events.empty());
+            CHECK(stopped.events.back().fields.at("state") == "cancelled");
             hold.reset();
         }
         const auto result = session->follow_job(receipt);

@@ -952,6 +952,11 @@ struct AppSession::Impl {
         std::size_t ran = 0;
         // Check the frame budget between commands. A pending readback stops the drain.
         while (ran < opt.max_per_frame && q.drain(1)) {
+            // A request can fail validation before the capture handler consumes its frame.
+            if (cap == Capture::ready || cap == Capture::failed) {
+                cap = Capture::none;
+                cap_px.clear();
+            }
             ++ran;
             if (Clock::now() >= deadline) break;
         }

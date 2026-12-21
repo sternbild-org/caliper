@@ -55,6 +55,12 @@ void CommandQueue::bind_to_current_thread(std::function<bool()> frame_ready) {
     registry_.set_frame_thread(std::this_thread::get_id());
 }
 
+bool CommandQueue::can_follow_job() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // A frame must draw to release a barrier. A handler cannot reenter its drain.
+    return owner_ == std::this_thread::get_id() && !frame_ready_ && !draining_;
+}
+
 void CommandQueue::start_headless() {
     std::lock_guard<std::mutex> lock(mutex_);
     // A second owner could run a command while the first applies a reply.
@@ -254,10 +260,16 @@ void CommandQueue::finish_shutdown() {
         std::lock_guard<std::mutex> lock(mutex_);
         items.swap(items_);
     }
+    // A foreign close can wake clients, but it cannot commit a worker result.
+    // The app and the headless loop close on their owner to publish final replies.
+    const bool owner = owner_ == std::this_thread::get_id();
     for (auto& item : items) {
-        if (item.reply) item.reply();
-        else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
+        if (item.reply) {
+            if (owner) item.reply();
+        } else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
     }
+    for (auto& follower : followers_) follower.second.set_value(shutdown_result({}));
+    followers_.clear();
 }
 
 std::optional<QueuedItem> CommandQueue::peek() const {

@@ -186,6 +186,9 @@ void CommandJobs::stop() {
 
 CommandResult CommandJobs::follow(CommandResult receipt) {
     if (!receipt.ok || !receipt.result.contains("job")) return receipt;
+    if (!queue_.can_follow_job())
+        return CommandResult::failure(receipt.id, Error(caliper_codes::kCommandWrongThread,
+            "Subscribe to the job at submission unless you own a headless drain."));
     const auto id = receipt.result.at("job").get<std::uint64_t>();
     for (;;) {
         auto it = jobs_.find(id);

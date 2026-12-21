@@ -273,7 +273,7 @@ struct SessionApp {
         // The frame thread, as the app's frame loop: it names itself to the
         // registry, takes the API's calls and drains the command queue.
         frame = std::thread([this] {
-            session->registry().set_frame_thread(std::this_thread::get_id());
+            session->queue().bind_to_current_thread();
             while (!stop.load()) {
                 for (const caliper_api::Call& c : server->take()) {
                     if (c.kind == caliper_api::Call::Kind::Instruments) server->reply(c.ticket, 200, "{\"instruments\":[]}");
@@ -282,6 +282,7 @@ struct SessionApp {
                 session->queue().drain();
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
+            session->queue().shutdown(); // Only the frame can apply the last job reply.
         });
     }
     ~SessionApp() {
