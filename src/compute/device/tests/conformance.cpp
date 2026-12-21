@@ -7,6 +7,7 @@
 #include "compute/device/tests/stream.h"
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <iostream>
@@ -34,6 +35,22 @@ TEST_CASE("A registered adapter reports a named device for its public kind") {
     REQUIRE_FALSE(devices.empty());
     CHECK_FALSE(devices.front().name.empty());
     CHECK(adapter->capabilities(spec.index).shared_segments);
+}
+
+TEST_CASE("Sensors refuse a negative ordinal and return only physical readings") {
+    CHECK_FALSE(adapter->open_sensors(-1));
+    if (auto sensors = adapter->open_sensors(spec.index)) {
+        const auto values = sensors->sample();
+        if (values.utilization_percent) {
+            CHECK(*values.utilization_percent >= 0);
+            CHECK(*values.utilization_percent <= 100);
+        }
+        if (values.temperature_c) CHECK(std::isfinite(*values.temperature_c));
+        if (values.power_w) {
+            CHECK(std::isfinite(*values.power_w));
+            CHECK(*values.power_w >= 0);
+        }
+    }
 }
 
 TEST_CASE("An invalid session file cannot create or open a named segment") {

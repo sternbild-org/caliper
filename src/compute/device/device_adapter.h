@@ -7,6 +7,7 @@
 
 #include <caliper/tensor.h>
 #include <functional>
+#include <optional>
 #include <string>
 #include <stdexcept>
 #include <vector>
@@ -25,6 +26,18 @@ struct Info {
     uint64_t free_bytes_hint;  // device.v1 uses zero when the driver cannot report it
     bool unified_memory;
     uint64_t max_buffer_bytes = 0;  // zero when the driver reports only heap capacity
+};
+
+// Each counter can fail independently. Absence and a measured zero differ.
+struct Telemetry {
+    std::optional<float> utilization_percent;
+    std::optional<float> temperature_c;
+    std::optional<float> power_w;
+};
+
+struct Sensors {
+    virtual ~Sensors() = default;
+    virtual Telemetry sample() = 0;
 };
 
 struct Capabilities {
@@ -104,6 +117,9 @@ public:
     virtual CaliperDeviceKind kind() const = 0;
     virtual std::vector<Info> probe() const = 0;
     virtual Capabilities capabilities(int index) const = 0;
+    // The sampler owns the sensor handles until it stops. An adapter without
+    // driver counters or a device at this ordinal returns an empty handle.
+    virtual std::unique_ptr<Sensors> open_sensors(int) const { return {}; }
 
     // Pointer-based devices have no object to retain. Object-based devices
     // resolve the caller's device, the buffer's device or the system default.

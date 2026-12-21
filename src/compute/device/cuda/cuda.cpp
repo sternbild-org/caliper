@@ -9,6 +9,9 @@
 #include <utility>
 
 namespace caliper::device {
+#ifdef CALIPER_NVML
+std::unique_ptr<Sensors> open_nvml(int index);
+#endif
 #ifdef _WIN32
 std::unique_ptr<Interop> pair_device(const uint8_t* uuid);
 #endif
@@ -83,6 +86,9 @@ public:
 #ifdef _WIN32
     // Only the Windows backend exports native image handles.
     std::unique_ptr<Interop> pair(const uint8_t* uuid) override { return pair_device(uuid); }
+#endif
+#ifdef CALIPER_NVML
+    std::unique_ptr<Sensors> open_sensors(int index) const override { return open_nvml(index); }
 #endif
     std::vector<Info> probe() const override {
         const auto& driver = cu::host_api();
