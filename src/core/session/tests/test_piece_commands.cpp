@@ -5,7 +5,6 @@
 // program.patch, and a test for each refusal of a path that would leave the
 // workspace's pieces folder.
 #include "core/session/tests/helpers.h"
-#include "core/blueprint/luau_checks.h"
 
 #include <core/commands/command_table.h>
 #include <compute/programs/pieces.h>
@@ -1205,8 +1204,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
             CHECK(m["line"].get<int>() >= 1);
             codes.insert(m["code"].get<std::string>());
         }
-        std::set<std::string> expected;
-        if (luau_checks()) expected = {
+        const std::set<std::string> expected = {
             caliper_codes::kPieceUiLintStockChartStack,
             caliper_codes::kPieceUiLintButtonPanel,
             caliper_codes::kPieceUiLintRawColor,
@@ -1224,9 +1222,8 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
             CHECK(m["line"].get<int>() >= 1);
             codes.insert(m["code"].get<std::string>());
         }
-        std::set<std::string> expected;
-        if (luau_checks()) expected = {caliper_codes::kPieceUiLintDiscreteFilterTable,
-                                       caliper_codes::kPieceUiLintRawSpacing};
+        const std::set<std::string> expected = {caliper_codes::kPieceUiLintDiscreteFilterTable,
+                                                caliper_codes::kPieceUiLintRawSpacing};
         CHECK(codes == expected);
     }
 
@@ -1257,7 +1254,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         CHECK_MESSAGE(lint_warning_codes_from_json(validated["warnings"]).empty(), validated["warnings"].dump());
     }
 
-    // 4. Without source analysis the session cannot rule out a gesture in a UI panel.
+    // 4. The dashboard has no continuous link. Both paths must report all piece warnings.
     {
         const fs::path bp_path = dash_ws / "mnist_dashboard.blueprint.toml";
         const std::string text = read_text(bp_path.string());
@@ -1270,8 +1267,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         const auto direct = lint_blueprint_ui(PieceLibrary::builtin(), dash_ws.string(), parsed.blueprint);
         const json validated = ok(*dash_session, "blueprint.validate", {{"text", text}});
         CHECK(validated["valid"] == true);
-        std::set<std::string> expected;
-        if (luau_checks()) expected = {
+        const std::set<std::string> expected = {
             caliper_codes::kBlueprintLintNoContinuousLink,
             caliper_codes::kPieceUiLintStockChartStack,
             caliper_codes::kPieceUiLintButtonPanel,
@@ -1337,8 +1333,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
             CHECK(m["file"] == "ui.luau");
             codes.insert(m["code"].get<std::string>());
         }
-        std::set<std::string> expected;
-        if (luau_checks()) expected.insert(caliper_codes::kPieceUiLintBakedData);
+        const std::set<std::string> expected = {caliper_codes::kPieceUiLintBakedData};
         CHECK(codes == expected);
 
         blueprint::Piece piece;

@@ -178,7 +178,7 @@ The `caliper_cli_tests` target checks instrument search, setup, demo management 
 
 The `builder_command_server` suite links the command server and the MCP client. The agent build also includes `builder_acp` and `builder_mcp`.
 
-The `caliper_piece_commands_tests` target checks session diagnostics with Luau. A core build runs those cases in `builder_session` without the compiler.
+The runtime build runs `caliper_piece_commands_tests` with the Luau compiler. It checks source locations and the full set of lint warnings. The separate `builder_session_without_provider` process checks that a session refuses to start without a provider.
 
 The runtime targets are `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures.
 

@@ -146,9 +146,4 @@ if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper_builder_session_tests PRIVATE
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
-    # The standalone suite checks the manifest without a compiler. A
-    # runtime build runs these cases with the VM in the integration suite.
-    if(NOT CALIPER_BUILD_runtime)
-        target_sources(caliper_builder_session_tests PRIVATE tests/test_piece_commands.cpp)
-    endif()
 endif()
