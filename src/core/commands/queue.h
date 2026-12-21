@@ -12,7 +12,7 @@
 //
 // peek() lets the app arm a readback before it drains capture.frame
 // (src/app/builder/app_session.h). Only the draining side may rely on the
-// answer, since only drain(), reject_next() and shutdown() remove an item.
+// answer, since only drain() and shutdown() remove an item.
 #include <core/commands/command.h>
 #include <core/commands/registry.h>
 
@@ -66,9 +66,6 @@ public:
 
     // The item drain() runs next, or nothing when none waits or the queue is shut down.
     std::optional<QueuedItem> peek() const;
-
-    // A refused worker cancels its card with the actual failure.
-    void reject_next(Error error);
 
     void shutdown();
     bool is_shut_down() const;

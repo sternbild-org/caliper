@@ -152,22 +152,6 @@ void CommandQueue::shutdown() {
     }
 }
 
-void CommandQueue::reject_next(Error error) {
-    std::lock_guard<std::mutex> drain_lock(consumer_);
-    Item item;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        // A reply already has a job. Only its end can resolve it.
-        if (shut_ || items_.empty() || items_.front().kind == Kind::reply) return;
-        item = std::move(items_.front());
-        items_.pop_front();
-    }
-    auto result = item.kind == Kind::invoke
-        ? CommandResult::failure(item.invocation.id, std::move(error))
-        : registry_.cancel_approval(item.approval, std::move(error));
-    item.promise.set_value(std::move(result));
-}
-
 std::optional<QueuedItem> CommandQueue::peek() const {
     std::lock_guard<std::mutex> lock(mutex_);
     if (shut_ || items_.empty()) return std::nullopt;
