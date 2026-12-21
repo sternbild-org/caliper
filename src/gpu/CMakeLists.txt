@@ -1,9 +1,4 @@
-# The renderer and the shader tests use one CPU implementation. The embed
-# library also needs these conversions in position-independent form.
-add_library(caliper_colormaps STATIC colormaps/colormap_ref.cpp)
-target_include_directories(caliper_colormaps PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(caliper_colormaps PUBLIC caliper::sdk)
-set_target_properties(caliper_colormaps PROPERTIES POSITION_INDEPENDENT_CODE ON)
+include(colormaps/targets.cmake)
 
 if(NOT BUILD_TESTS)
     return()

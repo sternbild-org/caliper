@@ -184,9 +184,10 @@ jobs:
       # which the browser rows of the colormap by keys and the Canvas 2D colormap compare with.
       - name: Write the colormap's cases
         run: |
-          c++ -std=c++17 -O2 -Isrc -Isdk/instrument/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
-              src/runtime/tensor_bridge/tensor_bridge.cpp -o "$RUNNER_TEMP/caliper_colormap_cases"
-          "$RUNNER_TEMP/caliper_colormap_cases" "$RUNNER_TEMP/colormap_cases.bin"
+          # Build only the CPU fixture. The browser runner has no desktop submodules.
+          cmake -S tests/support/shaders -B "$RUNNER_TEMP/colormaps" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/colormaps" --target caliper_colormap_cases
+          "$RUNNER_TEMP/colormaps/caliper_colormap_cases" "$RUNNER_TEMP/colormap_cases.bin"
           echo "CALIPER_COLORMAP_CASES=$RUNNER_TEMP/colormap_cases.bin" >> "$GITHUB_ENV"
       # The module tests install only playwright-core. The bundle needs esbuild from web/.
       # After a test failure, install it only if setup supplied Node and CALIPER_PYTHON.

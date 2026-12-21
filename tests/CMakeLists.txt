@@ -268,13 +268,8 @@ if(APPLE)
         RUN_SERIAL TRUE)
 endif()
 
-# caliper_colormap_cases <file> writes the colormap's boundary cases, with the C++ reference's
-# RGBA for each input, for the browser rows (web/test/shaders.spec.ts, colormap.spec.ts).
-add_executable(caliper_colormap_cases
-    support/shaders/colormap_cases_tool.cpp)
-target_include_directories(caliper_colormap_cases PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(caliper_colormap_cases PRIVATE caliper_colormaps)
-set_target_properties(caliper_colormap_cases PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+# Browser and native tests compare the same colormap vectors.
+add_subdirectory(support/shaders)
 
 # ---------------------------------------------------------------------------
 # The caliper executable's subcommands, run as a user runs them. Each runs and
