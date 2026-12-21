@@ -37,7 +37,7 @@ The following tests validate the graphics layer. `caliper_tests --test-case="gfx
 
 ### Headless Vulkan Compute on Linux
 
-The Linux backend selects the Vulkan device with the same UUID as the CUDA device. It needs Vulkan 1.1 and `VK_EXT_external_memory_host`. The backend loads the driver at run time. It has no window or presentation queue.
+The Linux backend selects the Vulkan device with the same UUID as the first visible CUDA device. It needs Vulkan 1.1 and `VK_EXT_external_memory_host`. The backend loads the driver at run time. Caliper App also requires a queue that can present to the window surface. The live reader uses the adapter that owns the display context. The producer needs no window.
 
 For a CUDA memory pool, Vulkan allocates device memory and exports it to CUDA. The model thread limits the pool to the tensors that programs need. External semaphores and queue ownership transfers order CUDA writes and Vulkan reads. The producer never maps pool storage for CPU access.
 

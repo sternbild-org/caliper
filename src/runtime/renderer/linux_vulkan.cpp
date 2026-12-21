@@ -36,17 +36,22 @@ using linux_vk::Target;
 // the display thread borrows that device and queue, with its own gfx backend,
 // render pass, draw buffers and ImGui descriptor pool.
 struct Display {
+    // A stream must use the adapter that owns the display context.
+    caliper::device::DeviceAdapter* adapter = nullptr;
     // Release the graphics device before the primary context leaves this thread.
     std::unique_ptr<caliper::device::Context> context;
     std::shared_ptr<gpu::VulkanDevice> device;
 
     void start(GLFWwindow* window, VkSurfaceKHR* surface) {
         std::string error;
-        auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
+        adapter = caliper::device::select(caliper::device::Export::Stream, error);
         if (!adapter) throw std::runtime_error(error);
-        if (!adapter->capabilities(0).registered_storage)
+        // The local trainer starts on the first visible device. Match the
+        // UUID because Vulkan can enumerate the same devices in another order.
+        constexpr int first_visible = 0;
+        if (!adapter->capabilities(first_visible).registered_storage)
             throw std::runtime_error("The display requires registered shared storage.");
-        context = adapter->activate(0, error);  // the display uses the framework default
+        context = adapter->activate(first_visible, error);
         if (!context) throw std::runtime_error(error);
         device = make_vulkan_display(window, context->uuid, surface, &error);
         if (!device) throw std::runtime_error(error);
@@ -430,6 +435,10 @@ public:
     gpu::Backend* gfx() override { return r_ ? r_->graphics.get() : nullptr; }
 
     std::shared_ptr<gpu::VulkanDevice> device() const override { return r_ ? r_->display->device : nullptr; }
+
+    std::shared_ptr<caliper_live::SlotSource> slot_source() override {
+        return r_ ? make_slot_source(*r_->display->adapter) : nullptr;
+    }
 
     VulkanSlotRenderer* slots(std::string& error) override {
         error.clear();

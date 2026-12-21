@@ -79,10 +79,11 @@ struct VulkanView final : SlotView {
 struct VulkanSource final : SlotSource {
     LinuxVulkanRenderer& host;
     VulkanSlotRenderer* renderer = nullptr;
-    caliper::device::DeviceAdapter* adapter = nullptr;
+    caliper::device::DeviceAdapter& adapter;
     std::shared_ptr<void> stream;
 
-    explicit VulkanSource(LinuxVulkanRenderer& host) : host(host) {}
+    VulkanSource(LinuxVulkanRenderer& host, caliper::device::DeviceAdapter& adapter)
+        : host(host), adapter(adapter) {}
 
     std::unique_ptr<Source> open(const std::string& session, const std::string& path,
                                  std::string& error, OpenFail& fail) override {
@@ -90,20 +91,19 @@ struct VulkanSource final : SlotSource {
         if (!source) return {};
         renderer = host.slots(error);
         if (!renderer) return {};
-        adapter = caliper::device::select(caliper::device::Export::Stream, error);
-        if (!adapter) return {};
-        stream = adapter->create_stream(error);
+        stream = adapter.create_stream(error);
         if (!stream) return {};
         return source;
     }
 
     std::unique_ptr<SlotView> view() override {
-        return std::make_unique<VulkanView>(host, *renderer, stream.get(), adapter->kind());
+        return std::make_unique<VulkanView>(host, *renderer, stream.get(), adapter.kind());
     }
 };
 }  // namespace
 
-std::shared_ptr<caliper_live::SlotSource> LinuxVulkanRenderer::slot_source() {
-    return std::make_shared<VulkanSource>(*this);
+std::shared_ptr<caliper_live::SlotSource> LinuxVulkanRenderer::make_slot_source(
+        caliper::device::DeviceAdapter& adapter) {
+    return std::make_shared<VulkanSource>(*this, adapter);
 }
 }  // namespace caliper_host
