@@ -146,36 +146,42 @@ bool deleted_by_update(const std::filesystem::path& workspace, const Document& d
 
 }  // namespace
 
-SessionStateWriter::SessionStateWriter(std::function<void()> write, std::function<void(const std::string&)> report)
-    : worker_([this, write = std::move(write), report = std::move(report)] {
+SessionStateWriter::SessionStateWriter(std::function<void(const std::string&)> report)
+    : worker_([this, report = std::move(report)] {
           std::unique_lock<std::mutex> lock(mutex_);
           for (;;) {
               wake_.wait(lock, [this] { return pending_ || closed_; });
+              // On close, retry a failed write only if no newer snapshot supersedes it.
               const bool last = closed_;
-              if (!pending_ && !failed_) return;
-              pending_ = false;
+              auto write = pending_ ? std::move(pending_) : std::move(failed_);
+              if (!write) return;
               lock.unlock();
               try {
                   write();
-                  lock.lock();
-                  failed_ = false;
               } catch (const std::exception& e) {
                   lock.lock();
-                  failed_ = true;
+                  if (!pending_) failed_ = std::move(write);
                   lock.unlock();
                   report(e.what());
-                  lock.lock();
               }
               if (last) return;
+              lock.lock();
           }
       }) {}
 
 SessionStateWriter::~SessionStateWriter() { close(); }
 
-void SessionStateWriter::schedule(bool changed) {
+void SessionStateWriter::schedule(std::function<void()> snapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (closed_ || (!changed && !failed_)) return;
-    pending_ = true;
+    failed_ = {};
+    pending_ = std::move(snapshot);
+    wake_.notify_one();
+}
+
+void SessionStateWriter::retry() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!failed_) return;
+    pending_ = std::move(failed_);
     wake_.notify_one();
 }
 
@@ -188,10 +194,10 @@ void SessionStateWriter::close() {
     if (worker_.joinable()) worker_.join();
 }
 
-void Session::Impl::state_problem(const char* code, const std::string& message) const {
-    if (options.on_state_problem) {
+void Session::Impl::report_state_problem(const std::function<void(const Error&)>& report, const char* code, const std::string& message) {
+    if (report) {
         try {
-            options.on_state_problem(Error(code, message));
+            report(Error(code, message));
             return;
         } catch (...) {
             // Use the standard error stream if the log sink fails.
@@ -200,23 +206,24 @@ void Session::Impl::state_problem(const char* code, const std::string& message) 
     std::fprintf(stderr, "%s: %s\n", code, message.c_str());
 }
 
-void Session::Impl::write_state() {
-    std::shared_ptr<const Document> document;
+void Session::Impl::checkpoint() {
+    if (!checkpoint_dirty) return;
+    // The drain owns the document, previews and history at this item boundary.
+    // Edits copy shared state before they change it. Only serialization needs a worker.
     std::vector<std::shared_ptr<const Preview>> kept;
-    std::uint64_t document_counter, preview_counter;
-    auto stacks = registry->history_snapshot([&] {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        document = doc;
-        for (const auto& item : previews) kept.push_back(item.second);
-        document_counter = next_doc;
-        preview_counter = next_preview;
+    for (const auto& item : previews) kept.push_back(item.second);
+    state_writer->schedule([document = std::shared_ptr<const Document>(doc), kept = std::move(kept),
+                            document_counter = next_doc, preview_counter = next_preview,
+                            stacks = registry->history_snapshot(), path = ws() / "session",
+                            before_publish = options.before_checkpoint_publish] {
+        json open_previews = json::array();
+        for (const auto& preview : kept) open_previews.push_back(preview_json(*preview));
+        session_detail::publish_state(path,
+            {{"version", caliper_versions::kSessionState}, {"document", document ? document_fields(*document) : json(nullptr)},
+             {"next_document", document_counter}, {"next_preview", preview_counter}, {"previews", std::move(open_previews)},
+             {"undo", stack_json(stacks.undo_stack())}, {"redo", stack_json(stacks.redo_stack())}}, before_publish);
     });
-    json open_previews = json::array();
-    for (const auto& preview : kept) open_previews.push_back(preview_json(*preview));
-    session_detail::publish_state(ws() / "session",
-        {{"version", caliper_versions::kSessionState}, {"document", document ? document_fields(*document) : json(nullptr)},
-         {"next_document", document_counter}, {"next_preview", preview_counter}, {"previews", std::move(open_previews)},
-         {"undo", stack_json(stacks.undo_stack())}, {"redo", stack_json(stacks.redo_stack())}}, options.before_checkpoint_publish);
+    checkpoint_dirty = false;
 }
 
 bool Session::Impl::check_saved_file(Document& d, bool refresh_bundled) const {

@@ -17,6 +17,7 @@
 #include <core/commands/command_table.h>
 #include <core/commands/journal.h>
 #include <core/commands/queue.h>
+#include <core/workspace/workspace_files.h>
 #include <core/session/program_host.h>
 #include <core/session/session.h>
 
@@ -601,7 +602,7 @@ struct AppSession::Impl {
     int in_flight = 0;   // worker jobs that make or use the session
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
-    std::mutex runner_m;     // coordinates set_model_runner() with critical-pressure stops
+    std::vector<MemoryPressureLevel> opening_pressure;  // under m until adoption
     std::atomic<cb::ModelRunner*> runner{nullptr};   // the session's model runner from its adoption until close()
     std::atomic<cb::ProgramHost*> program_host{nullptr};   // the hosts of GPU programs and draw halves, likewise
     std::atomic<cb::DrawStatusHost*> draw_host{nullptr};
@@ -672,21 +673,28 @@ struct AppSession::Impl {
     };
 
     void on_memory_pressure(MemoryPressureLevel level) {
-        cb::Session* s = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(m);
-            if (state == State::closed) return;
-            if (state == State::ready) s = session.get();
-            ++in_flight;
+        std::lock_guard<std::mutex> lock(m);
+        if (state == State::closed) return;
+        // The monitor can run on any thread. Submit while the session is still attached.
+        if (state == State::ready) {
+            post_pressure(*session, level);
+        } else {
+            // Until adoption the workspace has no queue. Preserve transitions in order.
+            opening_pressure.push_back(level);
         }
-        InFlightGuard guard{this};
+    }
 
+    void post_pressure(cb::Session& s, MemoryPressureLevel level) {
+        s.queue().post_reply([this, &s, level] { apply_pressure(s, level); });
+    }
+
+    void apply_pressure(cb::Session& s, MemoryPressureLevel level) {
         if (level == MemoryPressureLevel::kNormal) {
             // The step history refills the series that the pressure cut.
-            if (s) s->history().resume_after_pressure();
+            s.history().resume_after_pressure();
             return;
         }
-        if (s) s->history().shrink_for_pressure();
+        s.history().shrink_for_pressure();
 #if defined(__APPLE__) && defined(CALIPER_HAVE_METAL)
         caliper_gfx::metal_shrink_caches();
 #endif
@@ -700,7 +708,6 @@ struct AppSession::Impl {
         // and emit a clear diagnostic.
         say("critical system memory pressure: shrank caches and refusing active managed runs");
         queue_activity_log("memory pressure", "system", "refused: critical system memory pressure");
-        std::lock_guard<std::mutex> rl(runner_m);
         if (cb::ModelRunner* r = runner.load(std::memory_order_acquire)) {
             const std::vector<cb::RunEntry> runs = r->list();
             for (const cb::RunEntry& entry : runs) {
@@ -853,6 +860,8 @@ struct AppSession::Impl {
         {
             std::lock_guard<std::mutex> lock(m);
             session = std::move(s);
+            for (auto level : opening_pressure) post_pressure(*session, level);
+            opening_pressure.clear();
             state = State::ready;
             cv.notify_all();
         }
@@ -965,6 +974,7 @@ struct AppSession::Impl {
     std::set<std::string> requested_stops;
 
     void frame() {
+        caliper_workspace::WorkspaceLock::NoWait no_wait;
         {
             std::lock_guard<std::mutex> lock(m);
             if (!started || state == State::closed) return;
@@ -1480,10 +1490,7 @@ void AppSession::set_run_link(caliper_live::RunLink* link) { impl_->run_ctl.set_
 caliper_builder::RunControl* AppSession::run_control() { return &impl_->run_ctl; }
 
 void AppSession::set_model_runner(caliper_builder::ModelRunner* runner) {
-    {
-        std::lock_guard<std::mutex> rl(impl_->runner_m);
-        impl_->runner.store(runner, std::memory_order_release);
-    }
+    impl_->runner.store(runner, std::memory_order_release);
     impl_->run_ctl.set_model_runner(runner);
     std::lock_guard<std::mutex> lock(impl_->m);
     if (impl_->session) impl_->session->set_model_runner(runner);

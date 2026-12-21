@@ -130,8 +130,8 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
     const auto source = str_arg(inv.args, copy ? "from" : "id");
     const auto target = str_arg(inv.args, copy ? "id" : "to");
     auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
-    auto work = [this, root = ws(), copy, remove, source, target, digest, origin = inv.origin,
-                 scope = options.scope_instrument_evaluations, title = str_arg(inv.args, "title")](JobControl& control) {
+    auto work = [](auto inputs, JobControl& control) -> CommandJobs::Reply {
+        auto [root, copy, remove, source, target, digest, origin, scope, title] = std::move(inputs);
         std::error_code ec;
         caliper_workspace::WorkspaceLock workspace_lock(root, ec);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
@@ -152,21 +152,23 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
         bool published = false;
         Error error = write_change(root, change, false, false, published);
         if (error && !published) return CommandOutput::fail(error);
-        auto out = error ? CommandOutput::fail(error) : CommandOutput::ok({{"id", remove ? source : target}});
-        out.apply = [this, change = std::move(change),
-                     depths = saved_history_depths(root.u8string(), scope)](CommandOutput& result) mutable {
-            std::lock_guard<std::mutex> lock(doc_mutex);
+        CommandJobs::Reply out = error ? CommandOutput::fail(error) : CommandOutput::ok({{"id", remove ? source : target}});
+        out.apply = [change = std::move(change),
+                     depths = saved_history_depths(root.u8string(), scope)](const DrainToken&, Session::Impl& owner, CommandOutput& result) mutable {
+            std::lock_guard<std::mutex> lock(owner.doc_mutex);
             // A partially published rename also needs a warning and a rescan.
-            apply_change(doc, change, false, result.error, options);
-            history.retain_depths(std::move(depths));
-            if (options.on_instruments_changed) options.on_instruments_changed();
+            apply_change(owner.doc, change, false, result.error, owner.options);
+            owner.history.retain_depths(std::move(depths));
+            if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
             if (!result.error)
                 result.undo = {kInstrumentFiles, {{"before", saved_fields(change.before)}, {"after", saved_fields(change.after)},
                                                    {"detached_doc", change.detached_doc}, {"detached_display", change.detached_display}}};
         };
         return out;
     };
-    return jobs->prepare(ctx, std::move(work));
+    auto inputs = std::make_tuple(ws(), copy, remove, source, target, digest, inv.origin,
+                                  options.scope_instrument_evaluations, str_arg(inv.args, "title"));
+    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), work);
 }
 
 }  // namespace caliper_builder

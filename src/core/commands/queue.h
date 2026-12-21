@@ -76,6 +76,8 @@ public:
     void job_ended(std::uint64_t job, const CommandResult& result);
     // A headless drain has no frame clock. Wait for work between replies.
     void wait_for_work();
+    // Checkpoint only after a whole item, including its history and follow-ups.
+    void on_applied(std::function<void(const DrainToken&)> applied) { applied_ = std::move(applied); }
     void on_shutdown(std::function<void()> stop) { stop_ = std::move(stop); }
     std::future<CommandResult> approve(std::string approval_id, bool follow = false);
     std::future<CommandResult> deny(std::string approval_id);
@@ -119,6 +121,7 @@ private:
     std::function<bool()> frame_ready_;
     std::deque<Item> items_;
     std::condition_variable changed_;
+    std::function<void(const DrainToken&)> applied_;
     std::function<void()> stop_;
     // Only the drain resolves a job. A submission can have one local follower.
     std::map<std::uint64_t, std::promise<CommandResult>> followers_;

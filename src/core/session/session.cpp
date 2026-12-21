@@ -292,14 +292,15 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
         // the open document and checks saved pins under the workspace lock.
         const bool retained = ctx.invocation.name == "piece.remove" &&
             history_pins_piece(args.at("name").get<std::string>(), args.at("version").get<std::uint32_t>());
-        return jobs->prepare(ctx, [inv = ctx.invocation, descriptor = &ctx.descriptor, draft = open_copy(),
-                                   root = workspace, retained](JobControl& control) {
-            return piece_command({inv, *descriptor}, draft, root, PieceLibrary::builtin(), retained, &control);
+        auto inputs = std::make_tuple(ctx.invocation, ctx.descriptor, open_copy(), workspace, retained);
+        return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+            auto [inv, descriptor, draft, root, pinned] = std::move(values);
+            return piece_command({inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
         });
     }
     // Copy and update publish a new version under the workspace lock.
     if (ctx.descriptor.mutates)
-        if (Error e = jobs->conflict(CommandJob::files)) return CommandOutput::fail(std::move(e));
+        if (Error e = jobs->conflict(*ctx.drain, CommandJob::files)) return CommandOutput::fail(std::move(e));
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
         return piece_command(ctx, open_copy(), workspace);
 
@@ -314,7 +315,7 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
 // blueprint without it, its programs pinned to the copy, as one undo step.
 CommandOutput Session::Impl::piece_save(const CommandContext& ctx) {
     // Saving an inline piece publishes the same workspace files as a copy.
-    if (Error e = jobs->conflict(CommandJob::files)) return CommandOutput::fail(std::move(e));
+    if (Error e = jobs->conflict(*ctx.drain, CommandJob::files)) return CommandOutput::fail(std::move(e));
     std::lock_guard<std::mutex> lock(doc_mutex);
     const bool dry = bool_arg(ctx.invocation.args, "dry_run", false);
     auto quiet = [dry](CommandOutput out) {
@@ -390,7 +391,6 @@ void Session::Impl::reset_instruments() {
             instrument_id = doc->instrument_id.value_or("");
         }
     }
-    std::lock_guard<std::mutex> lock(instrument_mutex);
     if (instrumented && *instrumented == now && instrumented_doc_id == doc_id &&
         instrumented->evaluation_owner == now.evaluation_owner) return;
     instrumented = now;
@@ -707,22 +707,29 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             im.review_on[static_cast<std::size_t>(o)].store(im.options.review.on(o));
         im.bind_all();
         const bool repaired = im.restore_state();
-        im.state_writer = std::make_unique<SessionStateWriter>([raw] { raw->write_state(); },
-            [raw](const std::string& message) { raw->state_problem(caliper_codes::kSessionStateWrite, message); });
-        im.registry->set_history_observer([raw](bool changed) { raw->state_writer->schedule(changed); });
+        im.state_writer = std::make_unique<SessionStateWriter>(
+            [report = im.options.on_state_problem](const std::string& message) {
+                Impl::report_state_problem(report, caliper_codes::kSessionStateWrite, message);
+            });
+        im.registry->set_history_observer([raw](bool changed) {
+            if (changed) raw->state_changed();
+            else raw->state_writer->retry();
+        });
         if (repaired) im.state_changed();
+        im.checkpoint();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
-        im.jobs = std::make_unique<CommandJobs>(*im.queue, *im.events, im.options.critical_pressure);
+        im.queue->on_applied([raw](const DrainToken&) { raw->checkpoint(); });
+        im.jobs = std::make_unique<CommandJobs>(im, *im.queue, *im.events, im.options.critical_pressure);
         im.registry->set_history_guard([raw](const CommandDescriptor& command) -> Error {
             // History replays the original write on the drain. Deletion is
             // also a loader write, although its forward path has no job.
             if (command.name == "loader.delete" || command.job == CommandJob::loaders)
-                return raw->jobs->conflict(CommandJob::loaders);
-            if (command.job == CommandJob::files) return raw->jobs->conflict(CommandJob::files);
+                return raw->jobs->conflict(raw->queue->token(), CommandJob::loaders);
+            if (command.job == CommandJob::files) return raw->jobs->conflict(raw->queue->token(), CommandJob::files);
             return {};
         });
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
-            return CommandOutput::ok({{"requested", raw->jobs->cancel(ctx.invocation.args.at("job").get<std::uint64_t>())}});
+            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, ctx.invocation.args.at("job").get<std::uint64_t>())}});
         });
         // Later file jobs supply the saved depths with their replies (rule G3).
         im.history.retain_depths(saved_history_depths(workspace, im.options.scope_instrument_evaluations));
@@ -749,25 +756,44 @@ CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->f
 bool Session::has_command_jobs() const { return impl_->jobs->active(); }
 void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
 
-void Session::set_run_control(RunControl* control) { impl_->run_control.store(control); }
-void Session::set_model_runner(ModelRunner* runner) { impl_->model_runner.store(runner); }
+void Session::set_run_control(RunControl* control) {
+    impl_->queue->check_sequence();
+    impl_->run_control.store(control);
+}
+void Session::set_model_runner(ModelRunner* runner) {
+    impl_->queue->check_sequence();
+    impl_->model_runner.store(runner);
+}
 ModelRunner* Session::model_runner() const { return impl_->model_runner.load(); }
-void Session::set_chat_control(ChatControl* control) { impl_->chat_control.store(control); }
+void Session::set_chat_control(ChatControl* control) {
+    impl_->queue->check_sequence();
+    impl_->chat_control.store(control);
+}
 ChatControl* Session::chat_control() const { return impl_->chat_control.load(); }
 void Session::set_program_host(ProgramHost* host) {
+    impl_->queue->check_sequence();
     impl_->program_host.store(host);
     impl_->hosts_dirty.store(true, std::memory_order_release);
 }
 ProgramHost* Session::program_host() const { return impl_->program_host.load(); }
-void Session::set_draw_host(DrawStatusHost* host) { impl_->draw_host.store(host); }
-void Session::set_page_run_transition(PageRunTransition transition) { impl_->page_run_transition.store(transition); }
+void Session::set_draw_host(DrawStatusHost* host) {
+    impl_->queue->check_sequence();
+    impl_->draw_host.store(host);
+}
+void Session::set_page_run_transition(PageRunTransition transition) {
+    impl_->queue->check_sequence();
+    impl_->page_run_transition.store(transition);
+}
 
 void Session::set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices) {
-    std::lock_guard<std::mutex> lock(impl_->page_notices_mutex);
+    impl_->queue->check_sequence();
     impl_->page_notices = std::move(notices);
 }
 DrawStatusHost* Session::draw_host() const { return impl_->draw_host.load(); }
-void Session::reconcile_hosts() { impl_->reconcile_hosts_on_frame(); }
+void Session::reconcile_hosts() {
+    impl_->queue->check_sequence();
+    impl_->reconcile_hosts_on_frame();
+}
 RunControl* Session::run_control() const { return impl_->run_control.load(); }
 EventRing& Session::events() { return *impl_->events; }
 
@@ -795,6 +821,7 @@ ValueStore& Session::values() { return impl_->values; }
 StepHistory& Session::history() { return impl_->history; }
 
 void Session::set_host(std::shared_ptr<SessionHost> host) {
+    impl_->queue->check_sequence();
     Impl& im = *impl_;
     {
         std::lock_guard<std::mutex> lock(im.host_mutex);

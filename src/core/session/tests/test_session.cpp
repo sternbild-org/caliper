@@ -5,6 +5,7 @@
 // failure paths of each.
 #include <core/session/session.h>
 #include <core/session/history.h>
+#include <core/workspace/workspace_files.h>
 
 #include <core/commands/command_table.h>
 #include <core/commands/sha256.h>
@@ -1255,10 +1256,20 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
         return q.submit(std::move(call));
     };
     auto add = [&](const char* id) { return submit("source.add", {{"id", id}, {"sql", "SELECT 1"}}); };
+    // Hold the worker on a real file lock. The next job stays cancellable until the barrier.
+    std::error_code error;
+    auto hold = std::make_unique<caliper_workspace::WorkspaceLock>(f.ws, error);
+    REQUIRE_FALSE(error);
+    auto scan = submit("instrument.list");
+    auto query = submit("data.query", {{"sql", "SELECT 1"}});
+    REQUIRE(q.drain() == 2);
+    REQUIRE(scan.get().ok);
+    const auto waiting = query.get();
+    REQUIRE(waiting.ok);
     // The handoff fixes the order independently of the thread scheduler.
     std::promise<void> first;
     auto turn = first.get_future();
-    std::future<CommandResult> create, a, b, capture, later;
+    std::future<CommandResult> create, a, b, cancel, capture, later;
     std::thread left([&] {
         create = submit("blueprint.new");
         a = add("left");
@@ -1267,15 +1278,24 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     std::thread right([&] {
         turn.wait();
         b = add("right");
+        cancel = submit("job.cancel", waiting.result);
         capture = submit("capture.frame");
         later = add("later");
     });
     left.join();
     right.join();
-    CHECK(q.drain() == 3); // The blueprint and both earlier edits.
+    CommandInvocation read;
+    read.name = "blueprint.get";
+    CHECK(q.invoke(read).error.code == "command.busy"); // A frame cannot pump the backlog.
+    CHECK(q.drain() == 4); // The blueprint, both earlier edits and the cancellation.
+    REQUIRE(cancel.get().result.at("requested") == true);
     REQUIRE(create.get().ok);
     REQUIRE(a.get().ok);
     REQUIRE(b.get().ok);
+    const auto id = waiting.result.at("job").get<std::uint64_t>();
+    const auto jobs = f.s->events().snapshot({{EventKind::job}, {}, id});
+    REQUIRE_FALSE(jobs.events.empty());
+    CHECK(jobs.events.back().fields.at("state") == "cancelled");
     CHECK(snapshot == std::vector<std::string>{"left", "right"});
     CHECK(q.drain() == 0);
     CHECK_FALSE(f.s->open_blueprint()->blueprint.find_source("later"));
@@ -1286,6 +1306,9 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     CHECK(later.get().ok);
     CHECK(f.s->open_blueprint()->blueprint.find_source("later"));
     CHECK(read_journal(f.ws + "/journal/commands.jsonl").events.size() == 4);
+    hold.reset();
+    q.wait_for_work();
+    CHECK(q.drain() == 1); // Only the scan still owes a reply.
 }
 
 TEST_CASE("each registered undo record preserves its fields through JSON text") {

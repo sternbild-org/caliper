@@ -55,6 +55,7 @@
 
 namespace caliper_builder {
 
+class DrainToken;
 struct CommandContext {
     const CommandInvocation& invocation;
     const CommandDescriptor& descriptor;
@@ -62,6 +63,7 @@ struct CommandContext {
     const std::string* approved_digest = nullptr;  // identity of reviewed content, when the card binds it
     const nlohmann::json* approved_review = nullptr;  // the review from the card that was approved
     std::string_view allowed_by = {};  // the mode or rule that allowed the command without a card
+    const DrainToken* drain = nullptr;  // Standalone registries own no session.
 };
 
 // What a handler returns: a result object or an error, and for a mutating
@@ -99,7 +101,6 @@ struct CommandOutput {
     // Only the drain may apply changes to session state and record undo.
     using Finish = std::function<CommandResult(CommandOutput)>;
     std::function<CommandResult(Finish)> start;
-    std::function<void(CommandOutput&)> apply;
 
     static CommandOutput ok(nlohmann::json result, UndoRecord undo = {});
     static CommandOutput fail(Error error);
@@ -195,7 +196,7 @@ public:
     };
     HistoryState history_state(std::size_t limit = 50) const;
     // A consistent copy of both stacks, including the fields for each undo and redo.
-    CommandHistory history_snapshot(const std::function<void()>& capture_document = {}) const;
+    CommandHistory history_snapshot() const;
     void restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo);
     // A successful mutation without a history change can retry a failed checkpoint.
     void set_history_observer(std::function<void(bool changed)> observer);
@@ -223,7 +224,7 @@ private:
         ApprovalRecord publication;
     };
 
-    CommandResult run(CommandInvocation& inv, const Entry& entry, const std::vector<std::uint64_t>& steps,
+    CommandResult run(std::unique_lock<std::recursive_mutex>& lock, CommandInvocation& inv, const Entry& entry, const std::vector<std::uint64_t>& steps,
                       const std::string& allowed_by = {}, const ApprovalContent* approved = nullptr);
     ApprovalNote ask_notes(const CommandDescriptor& d, const CommandInvocation& inv);
     CommandResult complete(CommandInvocation& inv, const Entry& entry, const std::string& allowed_by,

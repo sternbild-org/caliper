@@ -100,6 +100,9 @@ public:
     // Opens (and creates, when missing) the workspace folder and its database.
     static StoreOpen open(const std::string& workspace, const StoreOptions& options = {});
     ~LoaderStore();
+    LoaderStore(LoaderStore&&) = default;
+    // A job owns its handle. The store's synchronized database state outlives every handle.
+    LoaderStore job_handle() const { return LoaderStore(impl_); }
 
     const std::string& workspace() const;
 
@@ -174,7 +177,8 @@ public:
 
 private:
     LoaderStore();
-    std::unique_ptr<Impl> impl_;
+    explicit LoaderStore(std::shared_ptr<Impl> state) : impl_(std::move(state)) {}
+    std::shared_ptr<Impl> impl_;
 };
 
 }  // namespace caliper_builder

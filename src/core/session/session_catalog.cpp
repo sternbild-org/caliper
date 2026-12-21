@@ -55,7 +55,7 @@ bool valid_loader_delete(const json& fields) {
 // Save and run recipes on the store. Only the reply may touch the catalog
 // revision and the session's map of elapsed times.
 struct Session::Impl::LoaderWork {
-    LoaderStore* store;
+    LoaderStore store;
     std::string workspace;
     bool allow_python;
     JobControl* control;
@@ -71,13 +71,14 @@ struct Session::Impl::LoaderWork {
 
 CommandOutput Session::Impl::loader_job(const CommandContext& ctx,
         CommandOutput (LoaderWork::*operation)(const CommandInvocation&), bool allow_python) {
-    return jobs->prepare(ctx, [this, source = store.get(), root = workspace, inv = ctx.invocation,
-                               operation, allow_python](JobControl& control) {
-        LoaderWork work{source, root, allow_python, &control, {}};
-        auto out = (work.*operation)(inv);
-        out.apply = [this, elapsed = std::move(work.elapsed)](CommandOutput&) {
-            for (const auto& [id, ms] : elapsed) last_elapsed[id] = ms;
-            provider->touch();
+    auto inputs = std::make_tuple(store->job_handle(), workspace, ctx.invocation, operation, allow_python);
+    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+        auto [source, root, inv, run, python] = std::move(values);
+        LoaderWork work{std::move(source), std::move(root), python, &control, {}};
+        CommandJobs::Reply out = (work.*run)(inv);
+        out.apply = [elapsed = std::move(work.elapsed)](const DrainToken&, Session::Impl& owner, CommandOutput&) {
+            for (const auto& [id, ms] : elapsed) owner.last_elapsed[id] = ms;
+            owner.provider->touch();
         };
         return out;
     });
@@ -94,7 +95,7 @@ Error Session::Impl::LoaderWork::check_loader_input(const Loader& l, CommandOrig
     if (ec) return Error(caliper_codes::kLoaderPathRefused, "The input path cannot be resolved.", "input.path");
     const std::string c = canonical.u8string();
     if (path_within(c, workspace)) return {};
-    const AllowedRoots roots{workspace, store->granted_folders(), store->granted_files()};
+    const AllowedRoots roots{workspace, store.granted_folders(), store.granted_files()};
     if (path_allowed(c, roots)) return {};
     if (!user_origin(origin))
         return Error(caliper_codes::kLoaderPathRefused,
@@ -102,7 +103,7 @@ Error Session::Impl::LoaderWork::check_loader_input(const Loader& l, CommandOrig
                      "granted; only the person can add one, by dropping it on Caliper.",
                      "input.path");
     (void)wildcard;  // a glob grants its fixed folder; a plain path grants the file or folder itself
-    if (Error e = store->grant(c)) return Error(caliper_codes::kLoaderPathRefused, e.message, "input.path");
+    if (Error e = store.grant(c)) return Error(caliper_codes::kLoaderPathRefused, e.message, "input.path");
     return {};
 }
 
@@ -127,7 +128,7 @@ std::map<std::string, std::vector<std::string>> Session::Impl::outputs_by_loader
 // A Python loader's script runs only with `allow_python`.
 RunResult Session::Impl::run_loader(const std::string& id, bool allow_python, double* elapsed_ms) {
     // Undo and redo already own the drain.
-    LoaderWork work{store.get(), workspace, allow_python, nullptr, {}};
+    LoaderWork work{store->job_handle(), workspace, allow_python, nullptr, {}};
     auto result = work.run_loader(id, allow_python, elapsed_ms);
     last_elapsed[id] = work.elapsed.at(id);
     provider->touch();
@@ -139,7 +140,7 @@ RunResult Session::Impl::LoaderWork::run_loader(const std::string& id, bool allo
     RunOptions options;
     options.allow_python = allow;
     options.control = control;
-    RunResult r = store->run(id, options);
+    RunResult r = store.run(id, options);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     elapsed[id] = ms;
     if (elapsed_ms) *elapsed_ms = ms;
@@ -192,8 +193,10 @@ CommandOutput Session::Impl::data_query(const CommandContext& ctx) {
                   int_arg(a, "timeout_ms", 0), 0,
                   static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())))
             : default_query_silence_ms();
-    return jobs->prepare(ctx, [store = store.get(), sql = str_arg(a, "sql"), limit, timeout_ms, cursor](JobControl& control) {
-        QueryResult q = store->query(sql, limit, timeout_ms, cursor, &control);
+    auto inputs = std::make_tuple(store->job_handle(), str_arg(a, "sql"), limit, timeout_ms, cursor);
+    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+        auto [source, sql, count, timeout, cursor] = std::move(values);
+        QueryResult q = source.query(sql, count, timeout, cursor, &control);
         if (q.error) {
             Error e = q.error;
             if (e.code == caliper_codes::kLoaderSqlNotSelect) e.code = caliper_codes::kDataNotSelect;
@@ -272,7 +275,7 @@ CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& in
     }
     // Permission grants and recipe files form the first external change.
     if (!control->commit()) return {};
-    const auto items = store->import_files(accepted, user);
+    const auto items = store.import_files(accepted, user);
     json loaders = json::array();
     std::vector<MadeLoader> made;
     for (std::size_t i = 0; i < items.size(); ++i) {
@@ -282,7 +285,7 @@ CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& in
                 {{"path", given[i]}, {"code", loader_save_error(item.error).code}, {"message", item.error.message}});
             continue;
         }
-        LoaderStore::LoaderGet got = store->get(item.loader_id);
+        LoaderStore::LoaderGet got = store.get(item.loader_id);
         MadeLoader m{item.loader_id, got.record.recipe, false};
         json outputs = json::array();
         const bool python = got.loader.reader && *got.loader.reader == ReaderKind::python;
@@ -358,20 +361,20 @@ CommandOutput Session::Impl::LoaderWork::loader_create(const CommandInvocation& 
         return fail(caliper_codes::kLoaderInvalid, parsed.error.message + " (" + parsed.error.code + ")",
                     parsed.error.where.empty() ? "args.text" : "args.text " + parsed.error.where);
     const Loader& l = parsed.loader;
-    if (store->get(l.id).error.code != caliper_codes::kLoaderNotFound)
+    if (store.get(l.id).error.code != caliper_codes::kLoaderNotFound)
         return fail(caliper_codes::kLoaderExists,
                     "A loader " + l.id + " exists already; loader.update changes it.", "args.text");
     if (!control->commit()) return {};  // Grant and save can both write files.
     if (Error e = check_loader_input(l, inv.origin)) return CommandOutput::fail(e);
-    if (Error e = store->save(l)) return CommandOutput::fail(loader_save_error(e));
-    MadeLoader m{l.id, store->get(l.id).record.recipe, false};
+    if (Error e = store.save(l)) return CommandOutput::fail(loader_save_error(e));
+    MadeLoader m{l.id, store.get(l.id).record.recipe, false};
     json outputs = json::array();
     if (bool_arg(a, "run", false)) {
         RunResult r = run_loader(l.id, allow_python);
         if (r.error) {
             // A loader that fails its first run is not kept, so a failed
             // command changes nothing.
-            store->remove(l.id);
+            store.remove(l.id);
             return CommandOutput::fail(r.error);
         }
         m.ran = true;
@@ -387,7 +390,7 @@ CommandOutput Session::Impl::loader_update(const CommandContext& ctx) {
 CommandOutput Session::Impl::LoaderWork::loader_update(const CommandInvocation& inv) {
     const json& a = inv.args;
     const std::string id = str_arg(a, "id");
-    LoaderStore::LoaderGet before = store->get(id);
+    LoaderStore::LoaderGet before = store.get(id);
     if (before.error.code == caliper_codes::kLoaderNotFound)
         return fail(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + "; loader.list shows them.",
                     "args.id");
@@ -401,15 +404,15 @@ CommandOutput Session::Impl::LoaderWork::loader_update(const CommandInvocation& 
     if (!control->commit()) return {};  // A grant can precede the recipe write.
     if (Error e = check_loader_input(parsed.loader, inv.origin)) return CommandOutput::fail(e);
     const std::string previous = before.record.recipe;
-    if (Error e = store->save(parsed.loader)) return CommandOutput::fail(loader_save_error(e));
-    const std::string now = store->get(id).record.recipe;
+    if (Error e = store.save(parsed.loader)) return CommandOutput::fail(loader_save_error(e));
+    const std::string now = store.get(id).record.recipe;
     const bool run = bool_arg(a, "run", false);
     json outputs = json::array();
     if (run) {
         RunResult r = run_loader(id, allow_python);
         if (r.error) {
             LoaderParse old = parse_loader(previous);
-            if (!old.error) store->save(old.loader);
+            if (!old.error) store.save(old.loader);
             return CommandOutput::fail(r.error);
         }
         outputs = run_outputs(r);
@@ -451,7 +454,7 @@ CommandOutput Session::Impl::loader_delete(const CommandContext& ctx) {
                     "or keep the loader.",
                     "args.keep_outputs");
     // Deletion changes the same tables as a loader transaction on its private connection.
-    if (Error e = jobs->conflict(CommandJob::loaders)) return CommandOutput::fail(std::move(e));
+    if (Error e = jobs->conflict(*ctx.drain, CommandJob::loaders)) return CommandOutput::fail(std::move(e));
     LoaderStore::LoaderGet got = store->get(id);
     if (got.error.code == caliper_codes::kLoaderNotFound)
         return fail(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + "; loader.list shows them.",

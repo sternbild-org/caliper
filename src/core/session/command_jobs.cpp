@@ -18,8 +18,8 @@ struct CommandJobs::Job {
     CommandOutput::Finish complete;
 };
 
-CommandJobs::CommandJobs(CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure)
-    : queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)) {
+CommandJobs::CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure)
+    : session_(session), queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)) {
     queue_.on_shutdown([this] { stop(); });
 }
 
@@ -46,7 +46,8 @@ void CommandJobs::publish(Job& job, JobState state, std::shared_ptr<const Comman
     ring_.publish(std::move(e), &job.record, state == JobState::Removed);
 }
 
-CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
+CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, Work work) {
+    queue_.check_sequence();
     const auto& inv = ctx.invocation;
     std::string label = inv.name;
     if (inv.args.contains("id") && inv.args["id"].is_string()) label += " " + inv.args["id"].get<std::string>();
@@ -66,7 +67,7 @@ CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
             job.work = {};  // A refused job must release its workspace snapshot.
             // Defer even a refusal until the caller can subscribe to the end.
             queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, message, label)] {
-                finish(job, CommandOutput::fail(error));
+                finish(queue_.token(), job, CommandOutput::fail(error));
             });
         };
         if (critical_pressure_ && critical_pressure_()) {
@@ -96,7 +97,7 @@ void CommandJobs::run() {
             job = waiting_.front();
             waiting_.pop_front();
         }
-        CommandOutput out;
+        Reply out;
         try {
             auto work = std::move(job->work);
             if (!job->control.cancelled()) {
@@ -108,15 +109,26 @@ void CommandJobs::run() {
         } catch (...) {
             out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The command worker failed.", job->name));
         }
-        queue_.post_reply([this, job, out = std::move(out)]() mutable { finish(*job, std::move(out)); });
+        queue_.post_reply([this, job, out = std::move(out)]() mutable { finish(queue_.token(), *job, std::move(out)); });
     }
 }
 
-void CommandJobs::finish(Job& job, CommandOutput out) {
+void CommandJobs::finish(const DrainToken& token, Job& job, Reply out) {
+    queue_.check_sequence();
     // A read has no external effect. It can stop until the drain publishes
     // its value. A write closes this window before its first irreversible step.
     if (!job.control.commit())
         out = CommandOutput::fail(Error(caliper_codes::kCommandCancelled, "The job was cancelled.", job.name));
+    // Even a failed file publication can require a refresh of the document.
+    if (out.apply) {
+        try {
+            out.apply(token, session_, out);
+        } catch (const std::exception& e) {
+            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, e.what(), job.name));
+        } catch (...) {
+            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The job reply failed.", job.name));
+        }
+    }
     auto complete = std::move(job.complete);
     auto result = complete(std::move(out));
     const auto state = result.ok ? JobState::Done :
@@ -139,11 +151,13 @@ void CommandJobs::remove(Job& job) {
 }
 
 void CommandJobs::clear_finished() {
+    queue_.check_sequence();
     for (auto id : finished_) remove(*jobs_.at(id));
     finished_.clear();
 }
 
-Error CommandJobs::conflict(CommandJob resource) const {
+Error CommandJobs::conflict(const DrainToken&, CommandJob resource) const {
+    queue_.check_sequence();
     // The first unfinished owner has the earliest turn on the single worker.
     for (const auto& [id, job] : jobs_)
         if (job->resource == resource && job->complete) {
@@ -154,7 +168,8 @@ Error CommandJobs::conflict(CommandJob resource) const {
     return {};
 }
 
-bool CommandJobs::cancel(std::uint64_t id) {
+bool CommandJobs::cancel(const DrainToken& token, std::uint64_t id) {
+    queue_.check_sequence();
     auto it = jobs_.find(id);
     if (it == jobs_.end() || !it->second->complete) return false; // A finished job has no work to cancel.
     Job& job = *it->second;
@@ -171,7 +186,7 @@ bool CommandJobs::cancel(std::uint64_t id) {
     }
     job.control.cancel();
     job.work = {};
-    finish(job, {});
+    finish(token, job, {});
     return true;
 }
 

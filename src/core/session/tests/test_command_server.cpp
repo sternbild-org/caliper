@@ -99,7 +99,7 @@ TEST_CASE("GET /v0/commands gives the descriptor table and POST runs a command")
 
 TEST_CASE("one Undo removes the consecutive edits of an agent turn") {
     Served sv("server-turn");
-    sv.s->set_review(CommandOrigin::mcp, false);
+    on_drain(*sv.s, [&] { sv.s->set_review(CommandOrigin::mcp, false); });
     ok(*sv.s, "blueprint.new", {{"title", "Turn"}});
     const auto before = sv.s->open_blueprint()->text;
     const auto panel = [](const std::string& id) {

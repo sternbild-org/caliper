@@ -1167,7 +1167,7 @@ struct LoaderStore::Impl {
     }
 };
 
-LoaderStore::LoaderStore() : impl_(std::make_unique<Impl>()) {}
+LoaderStore::LoaderStore() : impl_(std::make_shared<Impl>()) {}
 LoaderStore::~LoaderStore() = default;
 
 StoreOpen LoaderStore::open(const std::string& workspace, const StoreOptions& options) {

@@ -86,6 +86,15 @@ Only the frame thread drains the queue because it owns the renderer and the sess
 A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
+Only a headless caller can wait for the queue.
+The frame can make an immediate call if the queue is empty and the command needs no readback.
+Other calls on the frame must submit the command and return to the renderer.
+
+The drain gives handlers and reply functions a token that identifies its turn.
+The memory pressure monitor posts a request to the queue.
+After each change, the drain gives the state writer one snapshot of the document, previews and history.
+The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
+When another thread requests shutdown, the owner ends all accepted jobs before it releases the session.
 
 The command table marks `capture.frame` as a barrier.
 The drain stops at the barrier because the renderer needs the state after all earlier commands.
@@ -96,13 +105,15 @@ A capture includes the result only if the reply precedes the barrier.
 
 A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
 The workspace owns one command worker because a loader run or file change can depend on the previous write.
-The worker uses its input data and private resources, with a separate DuckDB connection for each query or run.
+The worker receives values, immutable snapshots and store handles.
+Its function cannot capture the session.
 It can report progress but cannot change the session.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
 From admission to that end, a file job reserves the workspace files and a loader job reserves the loader store.
 The worker runs later jobs in order.
 The frame thread cannot wait for those resources because it must draw the next frame.
-A conflicting write, undo or redo returns `command.failed` with the job ID in `where`.
+A conflicting write, undo or redo returns `command.busy` with the job ID in `error.job`.
+If a different process holds the file lock, the refusal has no job ID.
 The caller can wait for the job event and submit the command again.
 Cancellation of a job still in the worker queue ends that job immediately.
 The app can accept other commands and draw the open document during the job.

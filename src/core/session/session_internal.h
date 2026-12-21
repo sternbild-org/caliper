@@ -205,8 +205,7 @@ struct Session::Impl {
     ValueStore values;
     StepHistory history;
     DependencyIndex deps;
-    std::mutex instrument_mutex;
-    std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for, under instrument_mutex
+    std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for
     std::uint64_t instrumented_doc_id = 0;
 
     mutable std::mutex doc_mutex;
@@ -222,12 +221,16 @@ struct Session::Impl {
     std::deque<std::string> expired;
     std::uint64_t next_preview = 1;
     std::unique_ptr<SessionStateWriter> state_writer;
-    void state_changed() { if (state_writer) state_writer->schedule(); }
-    void write_state();
+    bool checkpoint_dirty = false;
+    void state_changed() { checkpoint_dirty = true; }
+    void checkpoint();
     bool restore_state();
     void restore_preview(const nlohmann::json& item);
     bool check_saved_file(Document& document, bool refresh_bundled = false) const;
-    void state_problem(const char* code, const std::string& message) const;
+    static void report_state_problem(const std::function<void(const Error&)>& report, const char* code, const std::string& message);
+    void state_problem(const char* code, const std::string& message) const {
+        report_state_problem(options.on_state_problem, code, message);
+    }
     std::map<std::string, double> last_elapsed;  // by loader id; touched only by handlers
     // Invocations from agent, mcp and api that the policy asked about because
     // they run a Python loader, keyed by their id, name and arguments; a
@@ -245,7 +248,6 @@ struct Session::Impl {
         std::string change;
     };
     std::array<std::atomic<bool>, 6> review_on{};  // by CommandOrigin
-    std::mutex review_mutex;
     std::deque<Reviewed> reviewed;
     std::pair<std::string, ApprovalContent> last_review;
     // Agent permissions (permissions.h), under perm_mutex: the saved modes
@@ -324,7 +326,6 @@ struct Session::Impl {
     CommandOutput page_snapshot(const CommandContext& ctx);
     CommandOutput saved_page_snapshot(const CommandContext& ctx);
     std::shared_ptr<PageSnapshotCache> page_snapshots;
-    std::mutex page_notices_mutex;
     std::function<std::map<std::string, SnapshotNotice>()> page_notices;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);

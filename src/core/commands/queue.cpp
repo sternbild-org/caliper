@@ -253,6 +253,7 @@ std::size_t CommandQueue::drain(std::size_t max) {
         }
         case Kind::deny: item.promise.set_value(registry_.dispatch_denial(item.approval)); break;
         }
+        if (applied_) applied_(token_);
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -280,9 +281,7 @@ void CommandQueue::shutdown() {
 
 void CommandQueue::finish_shutdown() {
     std::deque<Item> items;
-    // Stop the registry under its own lock so an in-flight invocation
-    // cannot park a new card after shutdown collects the open ones.
-    registry_.stop_commands();
+    // Admission is closed. Keep the history observer until the last job commits.
     if (stop_) stop_();
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -292,6 +291,8 @@ void CommandQueue::finish_shutdown() {
         if (item.reply) item.reply();
         else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
     }
+    if (applied_) applied_(token_);
+    registry_.stop_commands();
     std::lock_guard<std::mutex> lock(mutex_);
     owner_ = {};
     shut_ = true;

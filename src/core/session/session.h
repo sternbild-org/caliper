@@ -371,6 +371,7 @@ public:
     bool has_command_jobs() const;
     void clear_finished_jobs();
 
+    // Attach and detach hosts on the session thread. Setup precedes the first drain.
     // Binds app.info, app.instruments, app.launch, panel.render and capture.frame
     // to the host, or leaves them unbound (command.not_bound) for null.
     void set_host(std::shared_ptr<SessionHost> host);
@@ -378,7 +379,7 @@ public:
     // The running script's controls, which run.state, run.set_param,
     // run.action and run.pause act through (run_control.h). The app gives its
     // own and takes it back with null before it destroys it; without one the
-    // four commands answer command.not_available. Any thread.
+    // four commands answer command.not_available.
     void set_run_control(RunControl* control);
     RunControl* run_control() const;
 
@@ -386,14 +387,14 @@ public:
     // and run.logs act through, and which gives the run commands their
     // argument `run` (runner_commands.h, design/hosted-runs.md). The app gives
     // its own and takes it back with null before it destroys it; without one
-    // the five commands answer command.not_available. Any thread.
+    // the five commands answer command.not_available.
     void set_model_runner(ModelRunner* runner);
     ModelRunner* model_runner() const;
 
     // The side chat's conversation, which chat.get, chat.send, chat.cancel
     // and chat.answer act through (chat_control.h). The app gives its chat
     // pane's and takes it back with null before it destroys it; without one
-    // the four commands answer command.not_available. Any thread.
+    // the four commands answer command.not_available.
     void set_chat_control(ChatControl* control);
     ChatControl* chat_control() const;
 
@@ -402,13 +403,13 @@ public:
     // session reconciles with the open blueprint after each change of it
     // (program_host.h, design/gpu-programs.md). The app gives its own and takes
     // them back with null before it destroys them; without them program.status
-    // reports host none. Any thread.
+    // reports host none.
     void set_program_host(ProgramHost* host);
     ProgramHost* program_host() const;
     void set_draw_host(DrawStatusHost* host);
     // The refusals that the app's panels show for the last command that a piece of each panel sent,
     // which page.snapshot carries to the browser's instrument page (page_snapshot.h). The app's
-    // instrument page gives them; null gives none. Called on the frame thread; any thread may set it.
+    // instrument page gives them; null gives none. The frame thread sets and reads it.
     enum class PageRunTransition { none, starting, failed };
     void set_page_run_transition(PageRunTransition transition);
     void set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices);

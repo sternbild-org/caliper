@@ -17,6 +17,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -30,6 +31,15 @@
 #endif
 
 namespace session_test {
+
+// A live fixture changes its configuration on the same drain as its clients.
+template<class F>
+auto on_drain(caliper_builder::Session& session, F configure) {
+    auto task = std::make_shared<std::packaged_task<decltype(configure())()>>(std::move(configure));
+    auto result = task->get_future();
+    session.queue().post_reply([task] { (*task)(); });
+    return result.get();
+}
 
 namespace fs = std::filesystem;
 using nlohmann::json;

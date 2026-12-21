@@ -223,6 +223,7 @@ std::vector<std::string> CommandRegistry::undo_kinds() const {
 }
 
 Error CommandRegistry::bind(std::string_view name, CommandHandler handler) {
+    if (queue_) queue_->check_sequence(); // A handler can run without the registry lock.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = commands_.find(name);
     if (it == commands_.end()) return Error(caliper_codes::kCommandUnknown, "No command has this name.", std::string(name));
@@ -365,9 +366,8 @@ void CommandRegistry::stop_commands() {
     history_observer_ = {};
 }
 
-CommandHistory CommandRegistry::history_snapshot(const std::function<void()>& capture_document) const {
+CommandHistory CommandRegistry::history_snapshot() const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    if (capture_document) capture_document();
     return history_;
 }
 
@@ -478,7 +478,7 @@ CommandOutput CommandRegistry::call(const Entry& entry, const CommandInvocation&
                                     const ApprovalContent* approved, std::string_view allowed_by) {
     CommandContext ctx{inv, entry.descriptor, redo,
                        approved && approved->digest ? &*approved->digest : nullptr,
-                       approved ? &approved->review : nullptr, allowed_by};
+                       approved ? &approved->review : nullptr, allowed_by, queue_ ? &queue_->token() : nullptr};
     HandlerScope scope;
     try {
         CommandOutput out = entry.handler(ctx);
@@ -504,7 +504,7 @@ CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
         return CommandResult::failure(inv.id, Error(caliper_codes::kCommandReentrant,
                                                     "A handler cannot invoke a command; it calls library functions.",
                                                     inv.name));
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    std::unique_lock<std::recursive_mutex> lock(mutex_);
     if (stopped_) return CommandResult::failure(inv.id, Error(caliper_codes::kCommandShutdown, "The session is closed."));
     if (inv.id.empty()) inv.id = "c-" + std::to_string(next_invocation_++);
     if (inv.args.is_null()) inv.args = json::object();  // no arguments, as when the field is absent
@@ -592,7 +592,7 @@ CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
         return finish_refused(inv, entry, caliper_codes::kCommandDenied,
                               note.message.empty() ? inv.name + " was denied by the approval policy." : note.message);
     if (decision == ApprovalDecision::ask) return park(inv, entry, std::move(steps));
-    return run(inv, entry, steps, note.allowed_by);
+    return run(lock, inv, entry, steps, note.allowed_by);
 }
 
 CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& entry, std::vector<std::uint64_t> steps) {
@@ -635,7 +635,7 @@ CommandResult CommandRegistry::approve(const std::string& approval_id, bool reis
 }
 
 CommandResult CommandRegistry::dispatch_approval(const std::string& approval_id, bool reissue) {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    std::unique_lock<std::recursive_mutex> lock(mutex_);
     if (stopped_) return CommandResult::failure({}, Error(caliper_codes::kCommandShutdown, "The session is closed."));
     const auto it = std::find_if(pending_.begin(), pending_.end(),
                                  [&](const Parked& p) { return p.approval == approval_id; });
@@ -686,7 +686,7 @@ CommandResult CommandRegistry::dispatch_approval(const std::string& approval_id,
     // A handler can take time or fail after consent. Remove the request
     // before it starts, while the registry still serializes result reads.
     if (parked.publication) parked.publication->finish(ApprovalState::Allowed, {});
-    return store_answer(parked, run(parked.invocation, entry, parked.steps, {}, &parked.content));
+    return store_answer(parked, run(lock, parked.invocation, entry, parked.steps, {}, &parked.content));
 }
 
 CommandResult CommandRegistry::deny(const std::string& approval_id) {
@@ -730,7 +730,7 @@ std::size_t CommandRegistry::cancel_pending() {
     return count;
 }
 
-CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
+CommandResult CommandRegistry::run(std::unique_lock<std::recursive_mutex>& lock, CommandInvocation& inv, const Entry& entry,
                                    const std::vector<std::uint64_t>& steps, const std::string& allowed_by,
                                    const ApprovalContent* approved) {
     CommandResult result;
@@ -740,7 +740,11 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
     } else if (inv.name == "history.list") {
         result = run_history_list(inv);
     } else {
+        // Only a session drain can run a bound handler. Approval and history
+        // readers need the registry lock for publication, not for the handler.
+        if (queue_) lock.unlock();
         CommandOutput out = call(entry, inv, false, approved, allowed_by);
+        if (queue_) lock.lock();
         if (out.start) {
             // The card and its arguments can leave the registry before the reply.
             result = out.start([this, command = inv, allowed_by](CommandOutput reply) mutable {
@@ -771,7 +775,6 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
 CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& entry, const std::string& allowed_by,
                                          CommandOutput out) {
     CommandResult result;
-    if (out.apply) out.apply(out);
     {
         const bool changed = entry.descriptor.mutates && !out.no_effect;
         if (changed && !out.error) history_.group_edit(inv);
@@ -978,10 +981,10 @@ Error CommandRegistry::undo_step(HistoryStep& step) {
             if (err.code == caliper_codes::kHistoryConflict && step.records[k].undo.kind == UndoRecord::kBlueprintChange &&
                 step.records[k].merged > 1)
                 return err;
+            if (err.code == caliper_codes::kCommandBusy) return err;
             return Error(caliper_codes::kHistoryUndoFailed,
                          "The undo of " + step.records[k].invocation.name + " failed: " + err.message,
                          step.records[k].invocation.name);
-            if (err.code == caliper_codes::kCommandBusy) return err;
         }
     }
     return {};
@@ -998,10 +1001,10 @@ Error CommandRegistry::redo_step(HistoryStep& step) {
                                      " to roll it back failed too (" + again.message +
                                      "). The history was cleared; the workspace may be partly changed.",
                                  step.records[k].invocation.name);
+            if (err.code == caliper_codes::kCommandBusy) return err;
             return Error(caliper_codes::kHistoryRedoFailed,
                          "The redo of " + step.records[k].invocation.name + " failed: " + err.message,
                          step.records[k].invocation.name);
-            if (err.code == caliper_codes::kCommandBusy) return err;
         }
     }
     return {};
@@ -1045,11 +1048,11 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bo
         Error err = undo ? undo_step(*step) : redo_step(*step);
         const std::string group = step->group;
         if (err) {
+            // A busy file did not invalidate the record. The caller can repeat this step.
+            if (err.code == caliper_codes::kCommandBusy) return CommandResult::failure(inv.id, err);
             if (err.code == caliper_codes::kHistoryInconsistent) {
                 history_.clear();
             } else if (undo) {
-            // A busy file did not invalidate the record. The caller can repeat this step.
-            if (err.code == caliper_codes::kCommandBusy) return CommandResult::failure(inv.id, err);
                 history_.clear_undo();
                 err.message += " The step and every older step were dropped from the history.";
             } else {

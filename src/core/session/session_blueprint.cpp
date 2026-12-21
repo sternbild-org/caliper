@@ -850,8 +850,11 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     // result and a stable document. A later edit takes a copy of the document.
     auto diagnostic = first_blueprint_error(blueprint::validate(saved_blueprint, resolver()).diagnostics);
     auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
-    return jobs->prepare(ctx, [this, draft = doc, root = ws(), a, origin = ctx.invocation.origin, requested,
-                               scope = options.scope_instrument_evaluations, overwrite, digest, diagnostic, saved_blueprint = std::move(saved_blueprint)](JobControl& control) {
+    auto inputs = std::make_tuple(std::shared_ptr<const Document>(doc), ws(), a, ctx.invocation.origin,
+                                  requested, options.scope_instrument_evaluations, overwrite, digest,
+                                  diagnostic, std::move(saved_blueprint));
+    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+        auto [draft, root, a, origin, requested, scope, overwrite, digest, diagnostic, saved_blueprint] = std::move(values);
         std::error_code lock_error;
         caliper_workspace::WorkspaceLock workspace_lock(root, lock_error);
         if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
@@ -907,28 +910,29 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         else if (auto ec = caliper_workspace::write_regular(root, manifest.lexically_relative(root), manifest_data))
             return fail(caliper_codes::kInstrumentWriteFailed, "The manifest could not be written: " + ec.message(), manifest.lexically_relative(root).generic_u8string());
         const auto path = blueprint_file.lexically_relative(root).generic_u8string();
-        auto out = CommandOutput::ok({{"id", id}, {"manifest", manifest.lexically_relative(root).generic_u8string()},
+        CommandJobs::Reply out = CommandOutput::ok({{"id", id}, {"manifest", manifest.lexically_relative(root).generic_u8string()},
                                       {"blueprint", path}});
         // Read the saved blueprints on the worker. Only the drain owns the live rings.
-        out.apply = [this, draft, id, path, text, title = saved_blueprint.instrument.title,
-                     depths = saved_history_depths(root.u8string(), scope)](CommandOutput&) mutable {
-            std::lock_guard<std::mutex> lock(doc_mutex);
+        out.apply = [draft = draft, id, path, text, title = saved_blueprint.instrument.title,
+                     depths = saved_history_depths(root.u8string(), scope)](const DrainToken&, Session::Impl& owner, CommandOutput&) mutable {
+            std::lock_guard<std::mutex> lock(owner.doc_mutex);
+            auto& doc = owner.doc;
             // A Save As of an existing instrument writes a copy. An intervening
             // edit keeps its working text but compares against the saved bytes.
             if (doc && doc->id == draft->id && doc->instrument_id == draft->instrument_id &&
                 (!doc->instrument_id || id == *doc->instrument_id)) {
-                edit_document();
+                owner.edit_document();
                 if (doc->blueprint.instrument.title == draft->blueprint.instrument.title)
                     doc->blueprint.instrument.title = title;
                 doc->instrument_id = id;
                 doc->path = path;
                 doc->saved_text = text;
                 doc->saved_file_changed = false;
-                state_changed();
+                owner.state_changed();
                 if (!doc->staged) doc->display_working();
             }
-            history.retain_depths(std::move(depths));
-            if (options.on_instruments_changed) options.on_instruments_changed();
+            owner.history.retain_depths(std::move(depths));
+            if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
         };
         return out;
     });
@@ -938,7 +942,9 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
     std::lock_guard<std::mutex> lock(doc_mutex);
     // Occupied IDs serve the save dialog. Other callers need only the list.
     const bool include_occupied = bool_arg(ctx.invocation.args, "include_occupied", false);
-    return jobs->prepare(ctx, [root = ws(), draft = doc, include_occupied](JobControl& control) {
+    return jobs->prepare(*ctx.drain, ctx, std::make_tuple(ws(), std::shared_ptr<const Document>(doc), include_occupied),
+                         [](auto values, JobControl& control) -> CommandJobs::Reply {
+        auto [root, draft, include_occupied] = std::move(values);
         std::optional<std::string> dirty;
         if (draft && draft->instrument_id && draft->dirty()) dirty = draft->instrument_id;
         std::error_code ec;

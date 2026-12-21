@@ -39,6 +39,7 @@
 #include <core/operators/operators.h>
 #include <compute/programs/pieces.h>
 #include <core/session/session.h>
+#include "core/session/tests/helpers.h"
 #include <core/blueprint/format.h>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -968,7 +969,7 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    session_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     // Tiny valid 2x3 PNG base64 for the fake seam.
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
@@ -1165,7 +1166,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    session_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +
@@ -1290,7 +1291,7 @@ TEST_CASE("app session: displayed panel resolution stays on displayed blueprint 
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    session_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +
@@ -1407,7 +1408,7 @@ TEST_CASE("app session: non-boolean staged argument on blueprint.new fails clean
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    session_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const cb::CommandResult bad_str =
         call(s, inv("blueprint.new", {{"title", "Bad Staged"}, {"staged", "bad"}}, cb::CommandOrigin::agent));
@@ -1430,7 +1431,7 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    session_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +
@@ -1540,7 +1541,7 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    session_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +

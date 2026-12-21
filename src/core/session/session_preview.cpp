@@ -69,7 +69,6 @@ json Session::Impl::review_of(const CommandInvocation& inv) {
                   {"warnings", warnings_json(warnings)}};
         kept = Reviewed{invocation_key(inv), doc->id, change_lines(before, after)};
     }
-    std::lock_guard<std::mutex> lock(review_mutex);
     reviewed.push_back(std::move(kept));
     while (reviewed.size() > 256) reviewed.pop_front();
     last_review = {invocation_key(inv), review};
@@ -93,7 +92,6 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
         return content;
     }
 
-    std::lock_guard<std::mutex> lock(review_mutex);
     if (last_review.first != invocation_key(inv)) {
         const bool needs_binding = inv.name == "instrument.copy" || inv.name == "instrument.rename" ||
                                    inv.name == "instrument.remove" || inv.name == "instrument.save" ||
@@ -108,7 +106,6 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
 
 std::optional<Session::Impl::Reviewed> Session::Impl::take_reviewed(const CommandInvocation& inv) {
     const std::string key = invocation_key(inv);
-    std::lock_guard<std::mutex> lock(review_mutex);
     const auto it = std::find_if(reviewed.begin(), reviewed.end(), [&](const Reviewed& r) { return r.key == key; });
     if (it == reviewed.end()) return std::nullopt;
     Reviewed out = std::move(*it);
@@ -454,6 +451,7 @@ CommandOutput Session::Impl::preview_discard(const CommandContext& ctx) {
 }
 
 void Session::set_review(CommandOrigin origin, bool on) {
+    impl_->queue->check_sequence();
     impl_->review_on[static_cast<std::size_t>(origin)].store(on);
 }
 
