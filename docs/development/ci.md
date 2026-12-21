@@ -228,13 +228,14 @@ Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolate
 
 ## Caliper JS Tests
 
-The Caliper JS Playwright tests run in two steps on a hosted macOS runner with three cores and no GPU.
+The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
+The Playwright tests use a hosted macOS runner with three cores and no GPU.
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It runs only WebGPU drawing blueprints, including WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection, and pixel readback.
 
 The second step runs the `canvas2d` project with WebGPU off on two workers across all blueprints. Protocol blueprints (`codec`, `controls`, and `e2e`) run here. Both browser projects apply the selected lane filter.
 
-`web/playwright.config.ts` applies this split when `CI` is set. Locally, every project runs every blueprint, and `webgpu` runs on the local GPU. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
+`tests/support/browser/playwright.ts` applies this split when `CI` is set. Locally, every project runs every blueprint, and `webgpu` runs on the local GPU. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
 ## Caches
 

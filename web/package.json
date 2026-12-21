@@ -1,20 +1,14 @@
 {
-  "name": "@caliper/view",
-  "version": "0.1.0",
-  "description": "The <caliper-view> element, the Jupyter widget module and the viewer page for Caliper's data stream.",
-  "license": "Apache-2.0",
+  "name": "@caliper/web",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "typecheck": "tsc --noEmit -p .",
-    "test": "node build.mjs --test && playwright test"
+    "typecheck": "tsc -p .",
+    "test": "esbuild test/*.node.ts --bundle --platform=node --format=esm --outdir=test-dist --out-extension:.js=.mjs && node --test test-dist/*.node.mjs",
+    "test:browser": "playwright test"
   },
-  "devDependencies": {
-    "@playwright/test": "1.65.0",
-    "@types/node": "24.19.2",
-    "@webgpu/types": "0.1.74",
-    "esbuild": "0.28.2",
-    "typescript": "7.0.2"
+  "dependencies": {
+    "@caliper/view": "*"
   }
 }

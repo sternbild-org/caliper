@@ -90,8 +90,15 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_layout_tests`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
 | Headless browser harness | `tests/support/headless/` | `pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
-| Caliper JS Playwright | `web/test/` | `cd web && npx playwright test` | 25 `.spec.ts` files across `webgpu`, `swiftshader`, and `canvas2d` projects. |
+| Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js` and `npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
+| Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
+
+Run `npm ci` and `npm run typecheck` at the repository root.
+The Caliper JS project emits declarations because Caliper Web needs the types of its imports.
+Use `npm run typecheck -w sdk/js` for Caliper JS alone.
+Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build:test` to prepare the shared harness.
+Both suites use the fixtures in `tests/support/browser/`.
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
 

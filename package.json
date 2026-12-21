@@ -1,0 +1,12 @@
+{
+  "name": "caliper",
+  "private": true,
+  "type": "module",
+  "workspaces": ["sdk/js", "web"],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test --workspaces",
+    "build:test": "npm run build -w sdk/js && npm run build -w web -- --test"
+  }
+}

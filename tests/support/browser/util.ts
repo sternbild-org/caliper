@@ -10,8 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
-export const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const REPO = path.resolve(WEB, '..');
+export const REPO = fileURLToPath(new URL('../../../', import.meta.url));
+export const WEB = path.join(REPO, 'web');
 /** Screenshots go to $CALIPER_SHOTS, or test-results/shots. */
 export const SHOTS = process.env.CALIPER_SHOTS ?? path.join(WEB, 'test-results', 'shots');
 
