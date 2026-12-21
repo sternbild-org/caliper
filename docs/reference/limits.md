@@ -104,7 +104,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `python_loader_default_timeout_s` | `120` | None | Default execution time limit in seconds for a Python loader script. | Default two-minute run limit in src/core/loaders/python_loader.h. |
 | `python_loader_max_timeout_s` | `3600` | None | Maximum configurable execution time limit in seconds for a Python loader script. | One-hour maximum run limit in src/core/loaders/python_loader.h. |
 | `preview_idle_timeout_ms` | `1800000` | None | Idle lifetime in milliseconds before an unused stacked blueprint preview expires. | 30-minute idle expiration in PreviewLimits inside src/core/session/session.h. |
-| `app_capture_timeout_s` | `5` | None | Maximum wait in seconds for a frame readback before capture.frame fails. | Five-second capture hang guard in AppSession::Options. |
 | `live_net_attach_wait_ms` | `2000` | None | Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server. | Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp. |
 | `live_net_stop_flush_ms` | `300` | None | Flush wait in milliseconds when the native network viewer source stops. | Short teardown flush wait in src/runtime/live/live_net_source.mm. |
 | `live_net_backoff_first_ms` | `250` | None | Initial reconnect delay in milliseconds for the native network viewer source. | Exponential reconnect base delay in src/runtime/live/live_net_source.mm. |

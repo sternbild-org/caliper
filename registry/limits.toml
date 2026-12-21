@@ -976,16 +976,6 @@ copies = [
     { file = "src/core/session/session.h", pattern = 'idle\{30 \* 60 \* 1000\};' },
 ]
 
-[limit.app_capture_timeout_s]
-summary = "Maximum wait in seconds for a frame readback before capture.frame fails."
-source = "Five-second capture hang guard in AppSession::Options."
-status = "active"
-class = "wait"
-value = 5
-copies = [
-    { file = "src/app/builder/app_session.h", pattern = 'double capture_timeout_s = (?P<value>\d+)\.0;' },
-]
-
 [limit.live_net_attach_wait_ms]
 summary = "Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server."
 source = "Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp."
