@@ -170,6 +170,45 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
     )
 
 
+def torch():
+    folder = Path("sdk/cpp/include/caliper")
+    adapter = folder / "torch.hpp"
+    contract, common, engine, platform, standard, tensors, watch = sections(
+        adapter.read_text(), "#include <caliper/caliper.hpp>", "#include <torch/csrc/autograd/engine.h>",
+        "#if defined(__APPLE__)", "#include <algorithm>", "// ---- Tensor conversion",
+        "// ---- caliper::watch(",
+    )
+    create(folder / "detail/torch_tensor.hpp", """\
+// Tensor views retain their storage. The caller supplies a session on the
+// producer thread. Invalid tensors raise an exception before publication.
+#pragma once
+
+""" + common + platform + """#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace caliper {
+
+""" + tensors + "}  // namespace caliper\n")
+    adapter.write_text(contract + "#include <caliper/detail/torch_tensor.hpp>\n"
+                       + engine + "\n" + standard + watch)
+
+    package = Path("cmake/CaliperPackage.cmake")
+    before, after = sections(package.read_text(), 'if(CMAKE_SYSTEM_NAME STREQUAL "Linux")\n    install(FILES')
+    package.write_text(before + """install(FILES
+    "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/torch_tensor.hpp"
+    DESTINATION include/caliper-cpp/caliper/detail
+    COMPONENT cpp
+)
+
+""" + after)
+
+
 if __name__ == "__main__":
     interface_engine()
     cli()
+    torch()
