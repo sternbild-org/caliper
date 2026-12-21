@@ -270,6 +270,19 @@ TEST_CASE("loader.create reports the new recipe, parse error or cancellation") {
     }
 }
 
+TEST_CASE("loader.update reports the saved recipe, missing loader or cancellation") {
+    Bench bench("loader-update-end");
+    const json args{{"id", "points"}, {"text", points_recipe}};
+    SUBCASE("update") {
+        session_test::ok(*bench.session, "loader.create", {{"text", points_recipe}});
+        const auto reply = bench.job("loader.update", args);
+        REQUIRE(reply.ok);
+        CHECK(reply.result == json{{"id", "points"}, {"outputs", json::array()}});
+    }
+    SUBCASE("missing loader") { CHECK(bench.job("loader.update", args).error.code == "loader.not_found"); }
+    SUBCASE("cancel") { CHECK_FALSE(bench.job("loader.update", args, true).ok); }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

@@ -65,6 +65,7 @@ struct Session::Impl::LoaderWork {
     Error check_loader_input(const Loader& l, CommandOrigin origin);
     CommandOutput loader_run(const CommandInvocation& inv);
     CommandOutput loader_create(const CommandInvocation& inv);
+    CommandOutput loader_update(const CommandInvocation& inv);
     CommandOutput data_import(const CommandInvocation& inv);
 };
 
@@ -380,7 +381,11 @@ CommandOutput Session::Impl::LoaderWork::loader_create(const CommandInvocation& 
 }
 
 CommandOutput Session::Impl::loader_update(const CommandContext& ctx) {
-    const json& a = ctx.invocation.args;
+    return loader_job(ctx, &LoaderWork::loader_update, bool_arg(ctx.invocation.args, "run", false) && python_approved(ctx.invocation));
+}
+
+CommandOutput Session::Impl::LoaderWork::loader_update(const CommandInvocation& inv) {
+    const json& a = inv.args;
     const std::string id = str_arg(a, "id");
     LoaderStore::LoaderGet before = store->get(id);
     if (before.error.code == caliper_codes::kLoaderNotFound)
@@ -393,20 +398,18 @@ CommandOutput Session::Impl::loader_update(const CommandContext& ctx) {
     if (parsed.loader.id != id)
         return fail(caliper_codes::kLoaderIdMismatch,
                     "The recipe's [loader] id is " + parsed.loader.id + ", not " + id + ".", "args.text");
-    LoaderWork work{store.get(), workspace, false, nullptr, {}};
-    if (Error e = work.check_loader_input(parsed.loader, ctx.invocation.origin)) return CommandOutput::fail(e);
+    if (!control->commit()) return {};  // A grant can precede the recipe write.
+    if (Error e = check_loader_input(parsed.loader, inv.origin)) return CommandOutput::fail(e);
     const std::string previous = before.record.recipe;
     if (Error e = store->save(parsed.loader)) return CommandOutput::fail(loader_save_error(e));
-    provider->touch();
     const std::string now = store->get(id).record.recipe;
     const bool run = bool_arg(a, "run", false);
     json outputs = json::array();
     if (run) {
-        RunResult r = run_loader(id, python_approved(ctx.invocation));
+        RunResult r = run_loader(id, allow_python);
         if (r.error) {
             LoaderParse old = parse_loader(previous);
             if (!old.error) store->save(old.loader);
-            provider->touch();
             return CommandOutput::fail(r.error);
         }
         outputs = run_outputs(r);

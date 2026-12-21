@@ -115,10 +115,6 @@ WorkerTask worker_task(const cb::CommandInvocation& inv) {
     const std::string& n = inv.name;
     if (n == "instrument.save" || n == "instrument.copy" || n == "instrument.rename" || n == "instrument.remove")
         return WorkerTask::other_command;
-    if (n == "loader.update") {
-        const auto it = inv.args.find("run");
-        if (it != inv.args.end() && it->is_boolean() && it->get<bool>()) return WorkerTask::other_command;
-    }
     return WorkerTask::none;
 }
 
