@@ -28,8 +28,6 @@ caliper_fetch_luau()
 caliper_fetch_nlohmann_json()
 
 add_library(caliper_ui_vm STATIC
-    piece_source_check.cpp
-    session_checks.cpp
     ui_anim.cpp
     ui_audio_vm.cpp
     ui_gestures.cpp
@@ -57,6 +55,14 @@ set_target_properties(caliper_ui_vm PROPERTIES
     CXX_STANDARD_REQUIRED ON
     POSITION_INDEPENDENT_CODE ON
 )
+
+# These two callback tables implement the manifest and session interfaces.
+# The compiler itself has no dependency on either consumer.
+add_library(caliper_luau_checks STATIC piece_source_check.cpp session_checks.cpp)
+target_include_directories(caliper_luau_checks PRIVATE ${_CALIPER_UI_PIECE_ROOT}/sdk/instrument/include)
+target_link_libraries(caliper_luau_checks PUBLIC caliper_ui_vm)
+# The shared embed library also binds the checks.
+set_target_properties(caliper_luau_checks PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(TARGET caliper::ui_stack)
     add_library(caliper_ui_vector STATIC

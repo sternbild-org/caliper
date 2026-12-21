@@ -130,7 +130,7 @@ The `cli` build compiles the subcommands and template once. The app and the comm
 
 The `agent` build adds ACP, MCP and the sidecar to the headless tools. The MCP tests use the subprocess library for child processes.
 
-The `core` build has separate targets for jobs, stores, platform services and subprocesses. The Python loader and agent clients use `caliper_subprocess`. The session archive accepts a check provider from the final host.
+The `core` build has separate targets for jobs, stores, platform services and subprocesses. The Python loader and agent clients use `caliper_subprocess`. The final host supplies the two callback tables for session and manifest checks. The runtime uses `caliper_luau_checks` and the standalone tools use `caliper_headless_checks`.
 
 The `compute` build includes the live client, producer, graphics backends, programs and sender libraries. The Linux sender job omits the upper layers from its checkout.
 

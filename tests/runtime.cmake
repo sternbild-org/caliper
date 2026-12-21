@@ -30,7 +30,7 @@ caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
 if(TARGET caliper_builder_session)
     add_executable(caliper_piece_commands_tests src/core/session/tests/test_piece_commands.cpp)
     target_link_libraries(caliper_piece_commands_tests PRIVATE caliper_builder_test_main
-        caliper_builder_session caliper_ui_vm)
+        ${CALIPER_SESSION_LIBS})
     target_compile_definitions(caliper_piece_commands_tests PRIVATE CALIPER_HAVE_UI_VM=1
         CALIPER_TEST_SOURCE_ROOT="${PROJECT_SOURCE_DIR}"
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-piece-commands")
