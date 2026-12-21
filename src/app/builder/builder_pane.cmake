@@ -64,7 +64,7 @@ if(TARGET caliper)
 endif()
 
 add_executable(caliper-builder-shot ${_pane_dir}/builder_shot_main.cpp)
-target_link_libraries(caliper-builder-shot PRIVATE caliper_builder_pane)
+target_link_libraries(caliper-builder-shot PRIVATE caliper_builder_pane caliper_session_checks)
 set_target_properties(caliper-builder-shot PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 caliper_blueprint_runtime_fonts(caliper-builder-shot)
 
@@ -77,7 +77,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.
     target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_demo_workspace caliper_builder_pane doctest::doctest caliper_builder_duckdb
-        caliper_builder_acp caliper_widget_surface caliper_catalog_providers)
+        caliper_builder_acp caliper_widget_surface caliper_catalog_providers caliper_session_checks)
     if(TARGET caliper_blueprint_page_layout)
         target_sources(caliper_builder_pane_tests PRIVATE
             ${_pane_dir}/tests/test_blueprint_page_layout.cpp
@@ -131,7 +131,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_node_editor.cpp
         ${_pane_dir}/tests/test_node_editor_live.cpp)
-    target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes doctest::doctest
+    target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_session_checks caliper_imnodes doctest::doctest
         caliper_builder_duckdb)
     target_include_directories(caliper_node_editor_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
     target_compile_definitions(caliper_node_editor_tests PRIVATE

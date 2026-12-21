@@ -59,7 +59,7 @@ function(caliper_blueprint_runtime_fonts target)
 endfunction()
 
 add_executable(caliper-blueprint-shot blueprint_shot_main.cpp)
-target_link_libraries(caliper-blueprint-shot PRIVATE caliper_blueprint_runtime tomlplusplus::tomlplusplus)
+target_link_libraries(caliper-blueprint-shot PRIVATE caliper_blueprint_runtime caliper_session_checks tomlplusplus::tomlplusplus)
 set_target_properties(caliper-blueprint-shot PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 caliper_blueprint_runtime_fonts(caliper-blueprint-shot)
 
@@ -98,7 +98,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_gallery_linked_picks.cpp
         tests/test_gallery_gpu_marks.cpp)
     target_link_libraries(caliper_blueprint_runtime_tests PRIVATE
-        caliper_blueprint_runtime doctest::doctest caliper_builder_duckdb caliper_subprocess
+        caliper_blueprint_runtime caliper_session_checks doctest::doctest caliper_builder_duckdb caliper_subprocess
         caliper_catalog_providers)
     target_include_directories(caliper_blueprint_runtime_tests PRIVATE ${THIRD_PARTY_DIR}/stb ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_blueprint_runtime_tests PRIVATE

@@ -23,7 +23,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_cards_dir}/tests/test_approval_cards.cpp
         ${_cards_dir}/tests/test_approval_cards_app.cpp)
     target_link_libraries(caliper_approval_cards_tests PRIVATE caliper_builder_test_main doctest::doctest
-        caliper_widget_surface caliper_builder_duckdb caliper_builder_acp)
+        caliper_widget_surface caliper_session_checks caliper_builder_duckdb caliper_builder_acp)
     target_include_directories(caliper_approval_cards_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests
         ${CMAKE_SOURCE_DIR}/tests)

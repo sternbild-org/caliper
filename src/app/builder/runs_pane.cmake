@@ -27,7 +27,7 @@ endif()
 
 if(NOT WIN32)
     add_executable(caliper-runs-panel-shot ${_runs_dir}/runs_pane_shot_main.cpp)
-    target_link_libraries(caliper-runs-panel-shot PRIVATE caliper_runs_panel)
+    target_link_libraries(caliper-runs-panel-shot PRIVATE caliper_runs_panel caliper_session_checks)
     set_target_properties(caliper-runs-panel-shot PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     caliper_blueprint_runtime_fonts(caliper-runs-panel-shot)
 endif()
@@ -41,7 +41,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     endif()
     add_executable(caliper_runs_panel_tests ${_runs_dir}/tests/test_runs_pane.cpp)
     target_link_libraries(caliper_runs_panel_tests PRIVATE caliper_runs_panel caliper_runner caliper_cli_setup caliper_demo_workspace
-        caliper_builder_test_main doctest::doctest)
+        caliper_session_checks caliper_builder_test_main doctest::doctest)
     target_compile_definitions(caliper_runs_panel_tests PRIVATE
         CALIPER_RUNS_PANEL_TEST_PYTHON="${_runs_python}"
         CALIPER_RUNS_PANEL_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"
