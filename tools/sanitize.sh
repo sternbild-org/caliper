@@ -94,7 +94,7 @@ rm -f $JUNIT
 # Each test registration sets TIMEOUT 0. The output size options keep full JUnit output.
 # Write the notice and thread stacks to the job log while the test runs.
 run_ctest() {
-  ctest --test-dir "$B" --parallel "$JOBS" --output-on-failure -V \
+  ctest --test-dir "$B" --no-tests=error --parallel "$JOBS" --output-on-failure -V \
     --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$JUNIT" "$@" 2>&1 | tee -a "$LOG"
   return ${pipestatus[1]}
 }

@@ -56,7 +56,10 @@ jobs:
       - name: Build the library
         run: python tools/shaders/caliper-wgsl/build_library.py --out wgsl-out --archive
       - name: Run the Rust unit tests
-        run: cargo test --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml --target-dir wgsl-out/cargo-target
+        # Cargo also succeeds for an empty crate or an ignored suite.
+        run: |
+          cargo test --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml --target-dir wgsl-out/cargo-target | tee "$RUNNER_TEMP/rust.log"
+          grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/rust.log"
       # MSVC supplies the Windows linker. Both hosts need Ninja for the CMake preset.
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
@@ -71,8 +74,8 @@ jobs:
           -DCALIPER_WGSL_LIBRARY="$PWD/wgsl-out/lib/${{ matrix.library }}"
       - name: Build and run the C test
         run: |
-          cmake --build cmake-build-notorch --target caliper_wgsl_tests --parallel
-          ctest --test-dir cmake-build-notorch -L wgsl --output-on-failure --no-tests=error
+          cmake --build --preset release-notorch --target caliper_wgsl_tests --parallel
+          ctest --preset release-notorch -L wgsl --output-on-failure --no-tests=error
       - name: Record the hash
         run: |
           cat wgsl-out/*.sha256

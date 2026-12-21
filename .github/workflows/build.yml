@@ -128,7 +128,7 @@ jobs:
           -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_TEST_PYTHON"
       # The checks use the release binaries. Keep them available if Debug or another check fails.
       - id: build
-        run: cmake --build cmake-build-release --parallel
+        run: cmake --build --preset release --parallel
       # Arrow adds -Werror by default only in Debug. CMake needs a separate
       # cache launcher for each language, including Objective-C++ for Metal.
       - name: Build Debug Preset
@@ -158,11 +158,11 @@ jobs:
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
           if [ "${{ inputs.nightly }}" = true ]; then
-            ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -L '^nightly$' --no-tests=error \
+            ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -L '^nightly$' \
               -E '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$'
             exit
           fi
-          ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(nightly|manual)$' \
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(nightly|manual)$' \
             -E '^(builder_agent_py|caliper_(instrument|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
       - if: failure()
         uses: actions/upload-artifact@v7
@@ -191,9 +191,9 @@ jobs:
         id: agent-parity
         run: |
           if [ "${{ inputs.nightly }}" = true ]; then
-            cmake --build cmake-build-release --parallel --target caliper_draw_parity_app caliper_scene_parity_app caliper_dashboard_parity_app caliper_ui_parity_app caliper_interp_piece_gpu
+            cmake --build --preset release --parallel --target caliper_draw_parity_app caliper_scene_parity_app caliper_dashboard_parity_app caliper_ui_parity_app caliper_interp_piece_gpu
           else
-            cmake --build cmake-build-release --parallel --target caliper-agent-conformance caliper-acp-harness caliper_interp_piece_gpu
+            cmake --build --preset release --parallel --target caliper-agent-conformance caliper-acp-harness caliper_interp_piece_gpu
           fi
       # Check the light Python after the build so an import failure affects only the agent tests.
       - name: Check the agent Python for builder_agent_py
@@ -210,7 +210,7 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/builder-agent-py.log"
-          ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(nightly|manual)$' --output-on-failure -V | tee "$log"
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(nightly|manual)$' --output-on-failure -V | tee "$log"
           if grep -q "builder_agent_py skipped" "$log"; then
             echo "::error::Builder agent Python tests: SKIPPED (CI setup error)"
             exit 1
@@ -478,7 +478,8 @@ jobs:
             echo "::error::Interpretation pieces parity, app side: exit $iapp, neither drawn nor skipped for lack of Metal"
             exit 1
           fi
-          test -s cmake-build-release/tests/interp_pieces/out/frames.bin && test -s cmake-build-release/tests/interp_pieces/out/plan.json
+          test -s cmake-build-release/tests/interp_pieces/out/frames.bin
+          test -s cmake-build-release/tests/interp_pieces/out/plan.json
           if [ "$PR_VIEWS_OUTCOME" != success ]; then
             python3 tools/build_wasm.py --build-dir "$RUNNER_TEMP/draw-parity-wasm" \
               --out "$RUNNER_TEMP/draw-parity-views"
@@ -720,14 +721,14 @@ jobs:
           -DCALIPER_SDK_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/cpp-probe"
-      - run: cmake --build cmake-build-release --parallel
+      - run: cmake --build --preset release --parallel
         id: build
       - name: Run CTest Lane
         run: |
           if [ "${{ inputs.nightly }}" = true ]; then
-            ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -L '^nightly$' --no-tests=error
+            ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -L '^nightly$'
           else
-            ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -LE '^(nightly|manual)$'
+            ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -LE '^(nightly|manual)$'
           fi
       - if: ${{ failure() }}
         uses: actions/upload-artifact@v7
