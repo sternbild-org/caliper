@@ -634,6 +634,7 @@ if(APPLE)
     )
 elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN AND NOT SKBUILD))
     # The Linux display target supplies the attachment when it builds the renderer.
+    set(CALIPER_LIVE_UNSUPPORTED ON)
     list(APPEND CALIPER_LIVE_SOURCES
         src/runtime/live/live_unsupported.cpp
     )
@@ -813,6 +814,10 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
 target_link_libraries(caliper PRIVATE libcaliper caliper::sdk caliper_api caliper_cli_setup caliper_blueprint_page caliper_new_template caliper_sternbild_ui caliper_audio_engine ${CALIPER_DEPENDENCY_LIBS})
+if(CALIPER_LIVE_UNSUPPORTED)
+    # A build without the stream receiver must refuse before it reads a private link.
+    target_compile_definitions(caliper PRIVATE CALIPER_LIVE_UNSUPPORTED)
+endif()
 if(APPLE)
     target_sources(caliper PRIVATE src/app/platform/desktop_menu_mac.mm)
     set_source_files_properties(src/app/platform/desktop_menu_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

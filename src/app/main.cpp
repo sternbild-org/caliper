@@ -44,8 +44,8 @@
 #include "runtime/live/live_attach.h"
 #ifdef __APPLE__
 #include <sys/resource.h>
-#include "runtime/live/live_net_source.h"   // parse_stream_url
 #endif
+#include "runtime/live/live_net_source.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/live/live_views_scene.h"   // scene_view, for CALIPER_TEST_UI's blueprint page steps
@@ -784,7 +784,7 @@ public:
             providers_.refresh_retention(program_host_);
             program_host_.pump(program_link_, session_->session());
 #endif
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER && !defined(CALIPER_LIVE_UNSUPPORTED)
             if (!pending_mnist_session_.empty()) {
                 // A save prompt can outlive the selection on the Live page.
                 if (page_ == AppPage::Live && pending_mnist_session_ == live_.status().session &&
@@ -2527,7 +2527,7 @@ private:
         });
     }
 
-#ifdef __APPLE__
+#ifndef CALIPER_LIVE_UNSUPPORTED
     bool can_open_live_mnist() {
         const auto& st = live_.status();
         if (live_url_.empty() || !st.alive || st.pending || st.session.empty() ||
@@ -3337,10 +3337,8 @@ private:
 
     // The App keeps the display name for the Event Log and stderr through Detach.
     std::string live_display_text(const std::string& text, const std::string& fallback) const {
-#ifdef __APPLE__
         if (auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(live_.core())))
             return net->display_text(text, fallback);
-#endif
         return text.empty() ? fallback : text;
     }
 
@@ -3874,7 +3872,7 @@ private:
             if (blueprint_ui_) blueprint_ui_->remember_page_item("page:detach");
 
             const bool show_chat = caliper_host::ChatPane::built();
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER && !defined(CALIPER_LIVE_UNSUPPORTED)
             const bool show_demo = can_open_live_mnist();
 #else
             const bool show_demo = false;
@@ -3890,7 +3888,7 @@ private:
             const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + status_width > end;
 
             const auto draw_actions = [&](bool in_popup) {
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER && !defined(CALIPER_LIVE_UNSUPPORTED)
                 if (show_demo) {
                     if (!compact) ImGui::Separator();
                     if (sternbild::word_button("Open MNIST Demo")) {
@@ -4366,7 +4364,7 @@ int main(int argc, char** argv) {
 
 #ifndef _WIN32
     if (cl.url == "-") {
-#ifdef __APPLE__
+#ifndef CALIPER_LIVE_UNSUPPORTED
         if (::isatty(STDIN_FILENO)) {
             std::fputs("caliper: --url - needs a pipe or redirected stdin\n", stderr);
             return 2;
@@ -4391,7 +4389,7 @@ int main(int argc, char** argv) {
         cl.url = std::move(link.ws_url);
         if (!link.session.empty()) cl.url += "&session=" + link.session;
 #else
-        std::fputs("caliper: attaching to a stream from stdin requires macOS\n", stderr);
+        std::fputs("caliper: this build has no live stream receiver\n", stderr);
         return 1;
 #endif
     }

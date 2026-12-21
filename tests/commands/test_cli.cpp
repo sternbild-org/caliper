@@ -1327,7 +1327,7 @@ TEST_CASE("cli: --url stdin keeps the input out of startup errors") {
     check({"list", "--url=-"}, marker, 2, "--url applies only to starting the app and dev");
     check({"--url=-", "--api-port", "0"}, marker, 2, "--api-port needs --api");
     check({"dev", t.str("missing"), "--url=-"}, "", 1, "not a folder");
-#ifdef __APPLE__
+#ifndef CALIPER_LIVE_UNSUPPORTED
     const char* invalid = "--url - needs a valid stream link on stdin";
     check({"--url", "-"}, "", 2, invalid);
     check({"dev", t.path.string(), "--url=-"}, " \t\r\n", 2, invalid);
@@ -1349,7 +1349,7 @@ TEST_CASE("cli: --url stdin keeps the input out of startup errors") {
     check_valid({"--url", "-"}, marker);
     check_valid({"dev", t.path.string(), "--url=-"}, "run." + marker + "-1");
 #else
-    const char* unsupported = "attaching to a stream from stdin requires macOS";
+    const char* unsupported = "this build has no live stream receiver";
     check({"--url", "-"}, link + "\n", 1, unsupported, true);
     check({"--url=-"}, "", 1, unsupported);
     // The writer stays open without a line or EOF until the child exits.
