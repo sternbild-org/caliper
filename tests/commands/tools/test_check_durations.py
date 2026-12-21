@@ -31,6 +31,16 @@ class DurationCheck(unittest.TestCase):
         )
         self.assertEqual(list(check.literals("a.ts", "end = Date.now() + 1000;")), [1])
 
+    def test_periods_and_elapsed_time(self):
+        code = """config.periodSizeInMilliseconds = 10;
+                  double period_s = 0.01;
+                  if (now - state.lastStats >= 2.0) update();"""
+        self.assertEqual(list(check.literals("a.cpp", code)), [1, 2, 3])
+
+    def test_duration_in_parallel_assignment(self):
+        code = "MIN_MS, MAX_MS = limits.minimum, 50.0"
+        self.assertEqual(list(check.literals("a.py", code)), [1])
+
     def test_browser_timer(self):
         code = "setTimeout(() => { refresh(); }, 1_000);"
         self.assertEqual(list(check.literals("a.ts", code)), [1])

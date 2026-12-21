@@ -7,12 +7,12 @@ the event migration only an exact registry copy may supply a legacy wait.
 from __future__ import annotations
 
 import ast
-from collections import defaultdict
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tomllib
+from collections import defaultdict
+from pathlib import Path
 
 if __package__:
     from . import registry_limits
@@ -23,10 +23,15 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = {
     ".c",
     ".cc",
+    ".cu",
+    ".cuh",
+    ".cxx",
     ".cpp",
     ".h",
     ".hpp",
     ".inc",
+    ".inl",
+    ".ipp",
     ".m",
     ".mm",
     ".py",
@@ -39,9 +44,9 @@ DRIVERS = {"api_stand_in_main.cpp", "harness_main.cpp", "conformance_main.cpp"}
 NUMBER = r"(?:\d[\d'_]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 UNIT = r"(?:nano|micro|milli)?seconds|minutes|hours|days|weeks|months|years"
 FIELD = (
-    r"(?:\w*_(?:ms|us|ns|sec|seconds|timeout|delay|interval|duration)|"
+    r"(?:\w*_(?:ms|us|ns|s|sec|seconds|timeout|delay|interval|duration)(?:_cap|_min|_max|_default)?|"
     r"[A-Z_0-9]+_(?:S|MS|US|NS|SECONDS|TIMEOUT|DELAY|INTERVAL|DURATION)|"
-    r"\w+(?:Ms|Ns|Us|Seconds|Timeout|Delay|Duration|Interval)|"
+    r"\w+(?:Ms|Ns|Us|Seconds|Milliseconds|Microseconds|Nanoseconds|Timeout|Delay|Duration|Interval)|"
     r"timeout|delay|duration|seconds|interval|deadline)"
 )
 # A zero probes readiness or yields execution. Unit conversions use a named rate.
@@ -49,23 +54,26 @@ LITERAL = re.compile(
     rf"\b(?:{UNIT}|duration(?:<[^;(){{}}]*>)?)\s*(?:\w+\s*)?[({{]\s*(?P<chrono>{NUMBER})"
     rf"|\b(?:Date\.now|performance\.now|os\.clock|now_ms|now_ns|monotonic_ms)\(\)\s*[+-]\s*(?P<clock>{NUMBER})"
     rf"|(?<![\w.])(?P<suffix>{NUMBER})(?:ns|us|ms|s|min|h)\b"
+    rf"|\b(?:elapsed|now\s*-\s*(?:\w+\.)?\w+)\s*[<>]=?\s*(?P<elapsed>{NUMBER})"
     rf"|\b(?:[us]?sleep|Sleep|sleep_for|wait|wait_for|terminate|poll|glfwWaitEventsTimeout)\s*\(\s*(?P<wait>{NUMBER})"
     rf"|\b(?P<name>{FIELD})\b\s*(?::\s*(?:int|float|number))?\s*(?:[{{=:]|[<>]=?)\s*(?P<field>{NUMBER})"
     rf"|\b(?:setTimeout|setInterval)\s*\((?:[^()]|\([^()]*\))*?,\s*(?P<timer>{NUMBER})\s*\)"
     rf"|^\s*#define\s+(?P<macro_name>{FIELD})\s+\(?(?P<macro>{NUMBER})",
-    re.M,
+    re.MULTILINE,
 )
 CPP_COMMENTS = re.compile(
     r"""//[^\n]*|/\*[\s\S]*?\*/|R"([^()\s]*)\([\s\S]*?\)\1"|"(?:\\.|[^"\\])*"|(?<!\w)'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"""
 )
 LUA_COMMENTS = re.compile(
-    r"""--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*' """, re.X
+    r"""--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*' """,
+    re.VERBOSE,
 )
 PYTHON_TIME = re.compile(
-    r"(?i)(?:.*_(?:ms|us|ns|s|sec|seconds|timeout|delay|duration|interval)|timeout|delay|duration|seconds|interval|deadline|wait)"
+    r"(?i)(?:.*_(?:ms|us|ns|s|sec|seconds|timeout|delay|duration|interval)(?:_cap|_min|_max|_default)?|max_age|timeout|delay|duration|seconds|interval|deadline|wait)"
 )
 # The close codes identify protocol errors. The other intervals count steps.
 NON_TIMES = {
+    "img_s",  # Side length of an MNIST thumbnail in pixels.
     "CLOSE_HANDSHAKE_TIMEOUT",
     "CLOSE_IDLE_TIMEOUT",
     "handshakeTimeout",
@@ -99,20 +107,26 @@ def python_literals(text):
                     pairs.append(
                         ("duration" if func == "timedelta" else kw.arg, kw.value)
                     )
-        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
-            if isinstance(node.left, ast.Call) and ast.unparse(node.left.func).split(
-                "."
-            )[-1] in {
-                "monotonic",
-                "perf_counter",
-                "time",
-            }:
-                pairs.append(("duration", node.right))
+        if (
+            isinstance(node, ast.BinOp)
+            and isinstance(node.op, (ast.Add, ast.Sub))
+            and isinstance(node.left, ast.Call)
+            and ast.unparse(node.left.func).split(".")[-1]
+            in {"monotonic", "perf_counter", "time"}
+        ):
+            pairs.append(("duration", node.right))
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            pairs.extend(
-                (ast.unparse(t).rsplit(".", 1)[-1], node.value) for t in targets
-            )
+            for target in targets:
+                if isinstance(target, (ast.Tuple, ast.List)) and isinstance(
+                    node.value, (ast.Tuple, ast.List)
+                ):
+                    pairs.extend(
+                        (ast.unparse(t), v)
+                        for t, v in zip(target.elts, node.value.elts)
+                    )
+                else:
+                    pairs.append((ast.unparse(target).rsplit(".", 1)[-1], node.value))
         if isinstance(node, ast.arguments):
             pos = node.posonlyargs + node.args
             pairs.extend(
@@ -152,7 +166,9 @@ def literals(file, text):
         if name == "seconds" and value in (60, 3600, 86400) and "<" in match[0]:
             # The formatter changes units at a minute, an hour and a day.
             continue
-        if name and re.match(r"[uUlLfF]*\s*/\s*[a-zA-Z_]", code[match.end() :]):
+        if (name or match["elapsed"]) and re.match(
+            r"[uUlLfF]*\s*/\s*[a-zA-Z_]", code[match.end() :]
+        ):
             continue
         if value > 0:
             yield code.count("\n", 0, match.start(match.lastgroup)) + 1
@@ -206,7 +222,7 @@ def registered(data):
             ):
                 continue
             copies[copy["file"]].append(
-                (re.compile(copy["pattern"], re.M), row.get("value"))
+                (re.compile(copy["pattern"], re.MULTILINE), row.get("value"))
             )
     return sections, copies
 
@@ -216,7 +232,7 @@ def unregistered(text, sections, copies):
         text = text.replace(block, "\n" * block.count("\n"), 1)
     for pattern, expected in copies:
 
-        def clear(match):
+        def clear(match, expected=expected):
             if "value" not in match.groupdict():
                 # A derived retry schedule names each component in its exact pattern.
                 return re.sub(NUMBER, "0", match[0])
