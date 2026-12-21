@@ -1,3 +1,5 @@
+// SavePrompt owns these file dialogs and pending requests. The frame
+// thread applies command results to the document that opened the dialog.
 #pragma once
 
 #include "app/pages/landing_screen.h"

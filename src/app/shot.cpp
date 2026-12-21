@@ -1,5 +1,5 @@
-// caliper shot (shot.h): the app's instrument page, or its blueprint page, drawn
-// into an offscreen canvas and written as a PNG.
+// Windowless app entry point for caliper shot. The frame thread owns the
+// session and offscreen canvas. A launch or capture error fails the command.
 #include "app/shell/shot.h"
 
 #include "protocol/caliper_codes.gen.h"

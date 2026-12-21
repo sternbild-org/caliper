@@ -27,7 +27,7 @@
 // no ImGui code, so that the browser module can compile it. Nothing throws:
 // the readers return false with the reason for a value of the wrong form.
 // ============================================================================
-#include "app/builder/diff_card.h"
+#include "app/chat/diff_card.h"
 
 #include <agent/acp/acp_client.h>
 
@@ -97,6 +97,17 @@ inline bool operator==(const ChatHeader& a, const ChatHeader& b) {
            a.tag == b.tag && a.stalled == b.stalled && a.note == b.note && a.caliper_mode == b.caliper_mode;
 }
 inline bool operator!=(const ChatHeader& a, const ChatHeader& b) { return !(a == b); }
+
+// A reader on the frame thread borrows the items until the next chat update.
+// The header is a value because its status can change between frames.
+class ChatReadout {
+public:
+    virtual ChatHeader header() const = 0;
+    virtual const std::vector<ChatItem>& items() const = 0;
+
+protected:
+    ~ChatReadout() = default;
+};
 
 // The conversation as a second window keeps it.
 struct ChatSnapshot {

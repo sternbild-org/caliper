@@ -1,4 +1,6 @@
-#include "app/pages/instrument_actions.h"
+// The frame thread binds file actions to the open builder document.
+// A failed command leaves its error in the dialog.
+#include "app/builder/instrument_actions.h"
 
 #if CALIPER_WITH_BUILDER
 #include "app/builder/save_prompt.h"

@@ -73,6 +73,7 @@
 // everything else does nothing. Free of any graphics dependency, so its tests
 // drive it with a fake frame loop.
 // ============================================================================
+#include "app/api/process_start.h"
 #include "protocol/base/memory_pressure.h"
 
 #include <chrono>
@@ -217,16 +218,6 @@ private:
 std::vector<caliper_builder::InterventionPoint> intervention_points_of(const nlohmann::json& interventions);
 std::vector<caliper_builder::Intervention> interventions_of(const nlohmann::json& interventions);
 #endif
-
-// What the app's navigation answers a launch by manifest id, for POST
-// /v0/instruments/{id}/launch and app.launch: status 200 with the body of
-// launched_json(), or 404 or 409 with a message, and the command's error code
-// (app.instrument_not_found, app.launch_refused, app.launch_failed).
-struct LaunchOutcome {
-    int status = 200;
-    std::string body;   // 200: the JSON body; otherwise the message
-    std::string code;
-};
 
 class AppSession {
 public:

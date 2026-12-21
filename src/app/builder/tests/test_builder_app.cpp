@@ -18,7 +18,7 @@
 #include "../../../../tests/support/test_proc.h"
 
 #include "core/stores/metrics_store.h"
-#include "app/shell/demo_workspace.h"
+#include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
 #include "app/platform/open_url.h"
 

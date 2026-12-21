@@ -34,7 +34,7 @@
 // ============================================================================
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
-#include "app/pages/instrument_actions.h"
+#include "app/builder/instrument_actions.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 

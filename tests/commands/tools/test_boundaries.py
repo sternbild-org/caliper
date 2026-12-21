@@ -74,6 +74,17 @@ class Includes(BoundaryCases, unittest.TestCase):
         self.write("src/app/probe.cpp", '#include "agent/mcp/codec.h"\n')
         self.assertIn(("src/app/probe.cpp", "agent/mcp/codec.h"), self.findings())
 
+    def test_shell_cannot_include_its_clients(self):
+        source = "src/app/shell/probe.cpp"
+        self.write(source, '#include "app/api/app_api.h"\n'
+                           '#include "app/builder/app_session.h"\n'
+                           '#include "app/pages/instrument_page.h"\n')
+        self.assertEqual(self.findings(), Counter([
+            (source, "app/api/app_api.h"),
+            (source, "app/builder/app_session.h"),
+            (source, "app/pages/instrument_page.h"),
+        ]))
+
     def test_module_tests_inherit_layer_and_module_rules(self):
         source = "src/runtime/loading/tests/probe.cpp"
         self.write(source, '#include "runtime/interface_engine/ui_imgui.h"\n'

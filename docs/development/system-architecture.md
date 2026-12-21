@@ -80,6 +80,12 @@ The module that owns a concept sits below its users. A mutual include makes each
 | `runtime` | `live` | `interface_engine` | A live scene host implements the viewport of a UI piece. |
 | `runtime` | `interface_engine` | `loading` | A panel reports its load stage to the page. |
 | `runtime` | `live` | `scene` | A live view applies pointer motion to the scene camera. |
+| `app` | `builder` | `alive` | The builder draws the activity indicators that `alive` maintains. |
+| `app` | `builder` | `api` | The session uses the response format of the launch command. |
+| `app` | `api` | `shell` | The server sends diagnostics through the shared output stream. |
+| `app` | `builder` | `pages` | The builder binds document actions to the landing screen and workspace tabs. |
+| `app` | `builder` | `shell` | The builder publishes the files that the shell selects for a demo. |
+| `app` | `pages` | `shell` | The landing screen reads the demo catalog and workspace choice. |
 
 ## Device Adapters
 
@@ -141,7 +147,7 @@ Most properties do not hold. The table states the state of each property.
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
-| Ordered layers | Partly holds. No two modules in `runtime` include each other. Mutual includes remain in `app`, `compute` and `protocol`. |
+| Ordered layers | Partly holds. No two modules in `runtime` or `app` include each other. Tests in `protocol/base` and `compute/gfx` still include headers of modules that use them. |
 | Enforced boundaries | Partly holds. [CI](ci.md#source-boundaries) checks includes and imports. Caliper Py and Caliper JS pass without exceptions. The include list contains 13 paths with 20 violations. CMake checks some links. |
 | One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. Deferred actions in `src/app/main.cpp`, the Luau run controls and the live run bar still change state outside the queue. Slow commands drain on a job thread while the frame skips the session, and approval cards close after a wait. |
 | One name per concept | Partly holds. `tools/registry.py --check` checks product names and retired terms in listed copies. Older names, such as `ui_piece`, widget and project, remain in files and types. |

@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-// diff_card.h: the compact diff of a change to a blueprint and its drawing in the
+// The compact diff of a change to a blueprint and its drawing in the
 // house style, shared by the widget agent's inline surface (inline_chat_surface.h,
 // design/widget-agent.md, The inline prompt and the preview) and the approval
 // cards (approval_cards.h, design/acp-integration.md, Approvals and diffs for

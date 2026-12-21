@@ -22,7 +22,7 @@ add_library(caliper_widget_surface STATIC
     ${_widget_dir}/inline_chat_acp.cpp
     ${_widget_dir}/inline_chat_app.cpp
     ${_widget_dir}/inline_chat_surface.cpp
-    ${_widget_dir}/diff_card.cpp)
+    ${CMAKE_SOURCE_DIR}/src/app/chat/diff_card.cpp)
 # Where the app finds caliper-agent's package and the command table until the
 # sidecar is packaged with a Python runtime (inline_chat_app.h); only this file.
 if(CALIPER_PACKAGE_BUILD)

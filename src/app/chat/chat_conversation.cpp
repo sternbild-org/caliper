@@ -1,6 +1,6 @@
 // chat_conversation.cpp: the side chat's conversation as data
 // (chat_conversation.h): the JSON forms of chat.get and its pages.
-#include "app/builder/chat_conversation.h"
+#include "app/chat/chat_conversation.h"
 
 #include <algorithm>
 #include <utility>

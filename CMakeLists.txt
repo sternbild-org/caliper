@@ -792,7 +792,8 @@ add_executable(caliper
     src/app/pages/landing_screen.cpp
     src/app/pages/recent_workspaces.cpp
     src/app/pages/app_icon.cpp
-    src/app/pages/instrument_actions.cpp
+    src/app/builder/instrument_actions.cpp
+    src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
     src/app/pages/workspace_restore.cpp
     src/app/pages/workspace_tabs.cpp
@@ -800,7 +801,7 @@ add_executable(caliper
     # the instrument's frame, the jobs tray), drawn by the app and by
     # `caliper shot`, which renders it into an offscreen canvas and writes a PNG.
     src/app/pages/instrument_page.cpp
-    src/app/shell/shot.cpp
+    src/app/shot.cpp
     # Caliper API v0 for the app and for `caliper shot` (--api), and the
     # blueprint page's Open in browser, which hands the viewer's link to the
     # default browser.

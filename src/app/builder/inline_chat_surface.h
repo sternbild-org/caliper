@@ -46,7 +46,7 @@
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
-#include "app/builder/diff_card.h"
+#include "app/chat/diff_card.h"
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/layout_rect.h"
 
