@@ -18,9 +18,9 @@ runs:
       with:
         version: v0.19.0
     # Keep the preprocessed source in the object key, as with the remote backend.
-    # The main cache inventory on 2026-12-21 used 10064 MiB of the 10 GiB allowance.
-    # Run 50759850291 stored 1014 MiB for ASan and run 50759850279 stored 511 MiB
-    # for macOS. Round those working sets up to the next whole power of two in MiB.
+    # Budget each sanitizer cache 10% of the shared 10 GiB and each other
+    # compiler cache 5%. Instrumented objects share space with package and
+    # source archives. The December 21 inventory used 10064 MiB in total.
     - shell: bash
       run: |
         echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"

@@ -1,8 +1,9 @@
 name: Nightly Tests
 on:
   schedule:
-    # One run per UTC calendar day at the day boundary.
-    - cron: '0 0 * * *'
+    # Use the midpoint of the first UTC hour to avoid the peak at the top of the hour.
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+    - cron: '30 0 * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:
