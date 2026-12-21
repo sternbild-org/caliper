@@ -95,8 +95,9 @@ The benchmark records the view state, load stages, and installed programs. Pause
 Each state uses the same observation window. Five live passes gave a maximum publication delay of 6.10 seconds.
 Thus each sample covers up to seven seconds. A late publication gives an incomplete observation. It does not fail the run.
 Use `--passes` for more than one sample per state.
-Each ended pass waits for a successful exit. For live passes, the Runs command uses the shipped script and arguments with 4,000 steps.
-An earlier five-tab run on the Mac Studio finished in 2.29 seconds, before a person could select all five tabs.
+Each ended pass waits for a successful exit. The stock run took 2.29 seconds for 400 steps on the Mac Studio.
+Five full observations need 35 seconds at most. At the measured rate, the next whole multiple of 400 steps is 6,400 steps.
+The live pass uses this estimate. It checks the run state at each tab.
 The work folder holds the original stage and frame logs. The results file contains the measured intervals and the status of each observation.
 
 Rate mode combines all distinct WGSL program declarations from the five MNIST instruments into one blueprint.

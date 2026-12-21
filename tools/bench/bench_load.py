@@ -7,6 +7,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -43,8 +44,9 @@ OBSERVE_S = 7
 POLL_S = sys.getswitchinterval()
 # The bundled MNIST demo runs this many steps on a normal launch.
 STEPS = 400
-# The default Mac Studio run finished in 2.29 s. Ten such intervals allow five live observations.
-LIVE_STEPS = 10 * STEPS
+# The five-tab run in README.md finished 400 steps in 2.29 seconds.
+# Estimate enough whole runs for one full observation per tab at that rate.
+LIVE_STEPS = math.ceil(len(TABS) * OBSERVE_S / 2.29) * STEPS
 REBUILD = ("instrument.open", "viewer.show", "viewer.draw")
 VIEW = ("view.loading", "view.unavailable", "view.ready", "view.error", "view.empty")
 STAGES = (
