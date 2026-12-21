@@ -4,9 +4,6 @@
 // pollution or Win32 type collisions.
 #pragma once
 
-#ifndef VK_NO_PROTOTYPES
-#define VK_NO_PROTOTYPES
-#endif
 #include <vulkan/vulkan_core.h>
 
 #include <cstdint>
@@ -16,7 +13,7 @@ struct VolkDeviceTable;
 
 namespace caliper_gfx {
 
-// Closes a Win32 NT handle. No-op on nullptr, INVALID_HANDLE_VALUE, or non-Win32.
+// Closes a Win32 NT handle. No-op on nullptr or INVALID_HANDLE_VALUE.
 void close_win32_handle(void* handle) noexcept;
 
 // Move-only owner for a Win32 NT HANDLE. Win32 imports into Vulkan or CUDA do

@@ -1,35 +1,18 @@
 // Isolated Win32 implementation for NT handle ownership and Vulkan Win32 helpers.
 // Includes <windows.h> with WIN32_LEAN_AND_MEAN + NOMINMAX before <volk.h> so
 // _WINDOWS_ is defined and volk.h skips its Win32 type shims cleanly.
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <windows.h>
-#ifndef VK_USE_PLATFORM_WIN32_KHR
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 #include <volk.h>
-#endif
-
-#include "compute/gfx/vulkan_win32.h"
+#include "compute/gfx/platform/vulkan_win32.h"
 
 namespace caliper_gfx {
 
 void close_win32_handle(void* handle) noexcept {
-#ifdef _WIN32
     if (handle == nullptr || handle == INVALID_HANDLE_VALUE) return;
     CloseHandle(static_cast<HANDLE>(handle));
-#else
-    (void)handle;
-#endif
 }
 
 Win32Handle duplicate_win32_handle(void* source_handle, std::string* error) {
-#ifdef _WIN32
     if (source_handle == nullptr || source_handle == INVALID_HANDLE_VALUE) {
         if (error) *error = "Cannot duplicate a null or invalid Win32 handle.";
         return {};
@@ -55,39 +38,24 @@ Win32Handle duplicate_win32_handle(void* source_handle, std::string* error) {
         return {};
     }
     return Win32Handle(dup);
-#else
-    (void)source_handle;
-    if (error) *error = "Win32 handle duplication is only supported on Windows.";
-    return {};
-#endif
 }
 
 void* current_module_handle() noexcept {
-#ifdef _WIN32
     return static_cast<void*>(GetModuleHandleW(nullptr));
-#else
-    return nullptr;
-#endif
 }
 
 bool process_handle_count(uint32_t* out_count) noexcept {
-#ifdef _WIN32
     if (!out_count) return false;
     DWORD count = 0;
     if (!GetProcessHandleCount(GetCurrentProcess(), &count)) return false;
     *out_count = static_cast<uint32_t>(count);
     return true;
-#else
-    if (out_count) *out_count = 0;
-    return false;
-#endif
 }
 
 Win32Handle export_memory_win32_handle(const VolkDeviceTable& vk, VkDevice device,
                                        VkDeviceMemory memory,
                                        VkExternalMemoryHandleTypeFlagBits handle_type,
                                        std::string* error) {
-#ifdef _WIN32
     if (!vk.vkGetMemoryWin32HandleKHR) {
         if (error) *error = "vkGetMemoryWin32HandleKHR is unavailable on this Vulkan device.";
         return {};
@@ -110,18 +78,12 @@ Win32Handle export_memory_win32_handle(const VolkDeviceTable& vk, VkDevice devic
         return {};
     }
     return Win32Handle(handle);
-#else
-    (void)vk; (void)device; (void)memory; (void)handle_type;
-    if (error) *error = "Win32 memory export is only supported on Windows.";
-    return {};
-#endif
 }
 
 Win32Handle export_semaphore_win32_handle(const VolkDeviceTable& vk, VkDevice device,
                                           VkSemaphore semaphore,
                                           VkExternalSemaphoreHandleTypeFlagBits handle_type,
                                           std::string* error) {
-#ifdef _WIN32
     if (!vk.vkGetSemaphoreWin32HandleKHR) {
         if (error) *error = "vkGetSemaphoreWin32HandleKHR is unavailable on this Vulkan device.";
         return {};
@@ -144,17 +106,11 @@ Win32Handle export_semaphore_win32_handle(const VolkDeviceTable& vk, VkDevice de
         return {};
     }
     return Win32Handle(handle);
-#else
-    (void)vk; (void)device; (void)semaphore; (void)handle_type;
-    if (error) *error = "Win32 semaphore export is only supported on Windows.";
-    return {};
-#endif
 }
 
 bool create_win32_surface(VkInstance instance, void* hwnd, VkSurfaceKHR* out_surface,
                           std::string* error) {
     if (out_surface) *out_surface = VK_NULL_HANDLE;
-#ifdef _WIN32
     if (instance == VK_NULL_HANDLE || hwnd == nullptr || out_surface == nullptr) {
         if (error) *error = "Invalid arguments to create_win32_surface.";
         return false;
@@ -180,17 +136,11 @@ bool create_win32_surface(VkInstance instance, void* hwnd, VkSurfaceKHR* out_sur
         return false;
     }
     return true;
-#else
-    (void)instance; (void)hwnd;
-    if (error) *error = "Win32 surface creation is only supported on Windows.";
-    return false;
-#endif
 }
 
 bool physical_device_win32_presentation_support(VkInstance instance,
                                                 VkPhysicalDevice physical,
                                                 uint32_t queue_family_index) noexcept {
-#ifdef _WIN32
     if (instance == VK_NULL_HANDLE || physical == VK_NULL_HANDLE || !vkGetInstanceProcAddr) {
         return false;
     }
@@ -198,10 +148,6 @@ bool physical_device_win32_presentation_support(VkInstance instance,
         vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceWin32PresentationSupportKHR"));
     if (!support_fn) return false;
     return support_fn(physical, queue_family_index) == VK_TRUE;
-#else
-    (void)instance; (void)physical; (void)queue_family_index;
-    return false;
-#endif
 }
 
 }  // namespace caliper_gfx

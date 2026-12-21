@@ -21,7 +21,11 @@ if(APPLE)
     target_link_libraries(caliper_gfx PUBLIC "-framework Metal" "-framework Foundation")
 elseif(WIN32)
     # Isolated Win32 NT handle RAII and Vulkan Win32 helpers (<windows.h> confined here).
-    target_sources(caliper_gfx PRIVATE src/compute/gfx/vulkan_win32.cpp)
+    target_sources(caliper_gfx PRIVATE src/compute/gfx/platform/vulkan_win32.cpp)
+    # Volk supplies the entry points. The platform header needs native handle types.
+    set_source_files_properties(src/compute/gfx/platform/vulkan_win32.cpp PROPERTIES
+        COMPILE_DEFINITIONS "VK_USE_PLATFORM_WIN32_KHR;WIN32_LEAN_AND_MEAN;NOMINMAX")
+    target_compile_definitions(caliper_gfx PUBLIC VK_NO_PROTOTYPES)
     target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
 endif()
 
