@@ -5857,12 +5857,12 @@ copies = [
 
 [limit.py_dataview_request_bytes]
 summary = "Maximum JSON text size accepted by `parse_request` for one data view."
-source = "Input parser bound in `sdk/python/caliper/_dataview.py`."
+source = "Input parser bound in `sdk/python/caliper/_dataview_request.py`."
 status = "active"
 class = "input_safety"
 value = "64 KiB"
 copies = [
-    { file = "sdk/python/caliper/_dataview.py", pattern = '^REQUEST_BYTES_LIMIT = 64 \* 1024\b' },
+    { file = "sdk/python/caliper/_dataview_request.py", pattern = '^REQUEST_BYTES_LIMIT = 64 \* 1024\b' },
 ]
 
 [limit.py_dataview_pending_limit]

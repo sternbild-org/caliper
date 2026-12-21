@@ -835,11 +835,12 @@ def _bad_calls(tree):
 def test_dataview_code_never_reads_back():
     """The data view code calls nothing that reads a value back from the device
     or synchronizes, and it never copies to a device (no upload that waits)."""
-    tree = ast.parse((PKG / "_dataview.py").read_text())
-    assert _bad_calls(tree) == []
-    to_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
-                and isinstance(n.func, ast.Attribute) and n.func.attr == "to"]
-    assert all(isinstance(n.args[0], ast.Name) and n.args[0].id == "dtype0" for n in to_calls)
+    for module in ("_dataview.py", "_dataview_request.py"):
+        tree = ast.parse((PKG / module).read_text())
+        assert _bad_calls(tree) == []
+        to_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                    and isinstance(n.func, ast.Attribute) and n.func.attr == "to"]
+        assert all(isinstance(n.args[0], ast.Name) and n.args[0].id == "dtype0" for n in to_calls)
     init = ast.parse((PKG / "__init__.py").read_text())
     for fn in ast.walk(init):
         if isinstance(fn, ast.FunctionDef) and fn.name.startswith("_dv_"):

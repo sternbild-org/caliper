@@ -208,7 +208,60 @@ namespace caliper {
 """ + after)
 
 
+def move_limits(old, new, *keys):
+    # The registry matches both the exact path and the definition of each value.
+    registry = Path("registry/limits.toml")
+    entries = registry.read_text().split("\n[limit.")
+    for key in keys:
+        i, = (i for i, entry in enumerate(entries) if entry.startswith(key + "]"))
+        entries[i] = entries[i].replace(old, new)
+    registry.write_text("\n[limit.".join(entries))
+
+
+def dataview():
+    module = Path("sdk/python/caliper/_dataview.py")
+    request = module.with_name("_dataview_request.py")
+    contract, _, exports, limits, pending, requests, execution = sections(
+        module.read_text(), "import json\n", "__all__ = [", "# The values of the wire protocol",
+        "PENDING_LIMIT =", "_MEMBERS =", "# " + "-" * 75 + "\n# application on the device",
+    )
+    create(request, '''"""Resolve a data view request against a source offer without device access.
+
+Callers own the input. Each call returns its own result or raises DataViewError.
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+
+''' + limits + requests.rstrip() + "\n")
+    module.write_text(contract + """import threading
+import warnings
+from collections import OrderedDict
+
+from ._dataview_request import (
+    DEFAULT_MAX_EXTENT, DEFAULT_MAX_POINTS, DTYPES, KINDS, KIND_NAMES, LIMIT_MAX_EXTENT,
+    LIMIT_MAX_POINTS, MAX_DIMS, MAX_SOURCES, NAME_MAX, POOL_OPS, REDUCE_OPS,
+    REQUEST_BYTES_LIMIT, SERIES_RETAIN_MIN, DataViewError, Offer, SourceSpec,
+    _check_name, _is_int, _kind, _layout, _resolve, _say, dtype_name, layout,
+    parse_request, resolve,
+)
+
+""" + exports + pending + "\n\n" + execution)
+    move_limits(str(module), str(request), "py_dataview_request_bytes")
+
+    # Keep the device readback test over both halves of the original source.
+    test = Path("sdk/python/tests/test_dataview.py")
+    before, checks, after = sections(test.read_text(), '    tree = ast.parse((PKG / "_dataview.py")',
+                                     '    init = ast.parse((PKG / "__init__.py")')
+    checks = checks.replace('PKG / "_dataview.py"', 'PKG / module')
+    test.write_text(before + '    for module in ("_dataview.py", "_dataview_request.py"):\n'
+                    + "".join("    " + line for line in checks.splitlines(keepends=True)) + after)
+
+
 if __name__ == "__main__":
     interface_engine()
     cli()
     torch()
+    dataview()
