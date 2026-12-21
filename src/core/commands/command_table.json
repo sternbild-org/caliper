@@ -1211,7 +1211,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -1345,7 +1345,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -1623,7 +1623,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -1702,7 +1702,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -1802,7 +1802,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -9724,7 +9724,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -9800,7 +9800,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -9870,7 +9870,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -9931,7 +9931,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -10119,7 +10119,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -14364,7 +14364,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "The command job ID. Zero means no job.",
+            "description": "Positive ID from the command receipt. Only accepted jobs can be cancelled.",
             "minimum": 1,
             "type": "integer"
           }
@@ -14416,7 +14416,7 @@
             "type": "boolean"
           },
           "job": {
-            "description": "Only events of this job. Omit for all jobs. Zero means no job.",
+            "description": "Positive ID from the command receipt. Omit for all jobs.",
             "minimum": 1,
             "type": "integer"
           },
@@ -18694,7 +18694,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
@@ -20878,7 +20878,7 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "Job ID. Zero means no job.",
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
             "minimum": 1,
             "type": "integer"
           }
