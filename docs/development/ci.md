@@ -204,10 +204,13 @@ The [platform check](system-architecture.md#architecture-properties) examines pr
 It counts each directive once, even when a condition spans lines or names more than one platform.
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
 
-Only the include and platform checks read `baseline.txt` beside their code.
+A check without a `baseline.txt` file rejects every violation.
+The include and platform checks each have this file.
 The file lists each path with a violation once, in sort order.
 Remove a path when its last violation goes.
-The check fails on a stale path, an addition to the list or a new violation in a listed file.
+A move or split can change the paths because the number of files does not measure violations.
+Use `--write` to update the list in the same change.
+Each check rejects missing or stale paths and any increase in its total number of violations.
 These two checks compare the proposed tree with the event base in CI and with `HEAD` locally.
 Add `--base origin/main` to either command to check the full change after a rebase.
 Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolated cases.

@@ -1,11 +1,12 @@
 """Run each published checker on independent, temporary source trees."""
 
 from collections import Counter
+from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.boundaries.check import compare
+from tools.boundaries.check import base_findings, compare, git
 from tools.boundaries.includes import check as includes
 from tools.boundaries.platform import check as platform
 from tools.boundaries.python import check as python_imports
@@ -38,20 +39,31 @@ class BoundaryCases(SourceCases):
 
     def test_listed_dependency_passes(self):
         self.write(self.source, self.bad)
-        self.assertEqual(list(compare(self.findings(), [self.source])), [])
+        findings = self.findings()
+        self.assertEqual(list(compare(findings, [self.source], findings)), [])
 
     def test_second_dependency_in_listed_file_fails(self):
         self.write(self.source, self.bad)
         previous = self.findings()
         self.write(self.source, self.bad + self.other)
-        self.assertIn(self.source, next(compare(self.findings(), [self.source], previous)))
+        self.assertIn("grew", next(compare(self.findings(), [self.source], previous)))
 
     def test_stale_entry_fails(self):
-        self.assertIn("stale", next(compare(self.findings(), [self.source])))
+        self.assertIn("stale", next(compare(self.findings(), [self.source], Counter())))
 
-    def test_list_cannot_grow_with_the_violation(self):
+    def test_split_can_transfer_violations_to_new_paths(self):
+        self.write(self.source, self.bad + self.other)
+        previous = self.findings()
+        self.write(self.source, self.good)
+        paths = [self.source + suffix for suffix in (".a.cpp", ".b.cpp")]
+        self.write(paths[0], self.bad)
+        self.write(paths[1], self.other)
+        self.assertEqual(list(compare(self.findings(), paths, previous)), [])
+
+    def test_transfer_requires_the_new_path(self):
         self.write(self.source, self.bad)
-        self.assertIn("addition", next(compare(self.findings(), [self.source], original=[])))
+        findings = self.findings()
+        self.assertIn("missing", next(compare(findings, [], findings)))
 
 
 class Includes(BoundaryCases, unittest.TestCase):
@@ -132,6 +144,21 @@ class PlatformConditions(BoundaryCases, unittest.TestCase):
     bad = "#ifdef _WIN32\n#endif\n"
     other = "#if CALIPER_HAVE_VULKAN\n#endif\n"
     support = {}
+
+    def test_git_base_uses_only_listed_occurrences_from_the_archive(self):
+        baseline = Path("tools/boundaries/platform/baseline.txt")
+        self.write(baseline, self.source + "\n")
+        self.write(self.source, self.bad + self.bad)
+        for folder in self.tool.FOLDERS:
+            self.write(f"{folder}/other.cpp", self.other)
+        with chdir(self.root):
+            git("init", "-q")
+            git("add", ".")
+            base = git("write-tree").decode().strip()
+            self.write(self.source, self.good)
+            self.write(baseline, "")
+            previous = base_findings(self.tool, baseline, base)
+        self.assertEqual(previous, Counter({(self.source, "ifdef _WIN32"): 2}))
 
     def test_only_implementation_paths_are_exempt(self):
         for path in ("src/core/platform/mac.mm", "src/app/platform/win.cpp",

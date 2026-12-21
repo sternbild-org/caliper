@@ -30,44 +30,52 @@ def sources(root, folders):
                 yield path.relative_to(root)
 
 
-def compare(findings, baseline, previous=None, original=None):
-    paths = sorted({path for path, detail in findings})
+def compare(findings, baseline, previous):
+    paths = {path for path, detail in findings}
     if baseline != sorted(set(baseline)):
         yield "Baseline paths must be unique and sorted."
-    for path in sorted(set(baseline) - set(paths)):
+    for path in sorted(set(baseline) - paths):
         yield f"{path}: remove stale baseline entry"
-    if original is not None:
-        for path in sorted(set(baseline) - set(original)):
-            yield f"{path}: baseline addition"
-    # A path is not a blanket exception. Keep multiplicity to catch a second
-    # copy of an existing violation, even when a different one disappears.
-    for (path, detail), count in sorted(findings.items()):
-        if path not in baseline or (previous is not None and count > previous[path, detail]):
+    # A split can spread the same work over more files. Count occurrences
+    # across the check, including repeated violations within one file.
+    if findings.total() > previous.total():
+        yield f"Violation count grew from {previous.total()} to {findings.total()}."
+        for path, detail in sorted(findings - previous):
             yield f"{path}: {detail}"
+    else:
+        for path in sorted(paths - set(baseline)):
+            yield f"{path}: missing baseline entry"
 
 
 def git(*args):
     return subprocess.check_output(["git", *args])
 
 
+def base_findings(tool, baseline, base):
+    # A check without a list has no exceptions to transfer.
+    if not git("ls-tree", "--name-only", base, "--", baseline):
+        return Counter()
+    listed = set(git("show", f"{base}:{baseline}").decode().splitlines())
+    with TemporaryDirectory() as folder:
+        with subprocess.Popen(["git", "archive", base, *tool.FOLDERS],
+                              stdout=subprocess.PIPE) as archive:
+            with tarfile.open(fileobj=archive.stdout, mode="r|") as tree:
+                tree.extractall(folder, filter="data")
+            if archive.wait():
+                raise RuntimeError(f"Cannot read sources at {base}")
+        return Counter((path, detail) for path, detail in tool.scan(Path(folder)) if path in listed)
+
+
 def check(tool, baseline, base):
     findings = Counter(tool.scan(Path(".")))
-    previous = original = None
-    if base:
-        # The first change introduces the list. Even then, compare the source
-        # with the event base so a new violation cannot enter the initial list.
-        if git("ls-tree", "--name-only", base, "--", baseline):
-            original = git("show", f"{base}:{baseline}").decode().splitlines()
-        with TemporaryDirectory() as folder:
-            with subprocess.Popen(["git", "archive", base, *tool.FOLDERS],
-                                  stdout=subprocess.PIPE) as archive:
-                with tarfile.open(fileobj=archive.stdout, mode="r|") as tree:
-                    tree.extractall(folder, filter="data")
-                if archive.wait():
-                    raise RuntimeError(f"Cannot read sources at {base}")
-            previous = Counter(tool.scan(Path(folder)))
+    if not baseline.is_file():
+        print(f"{baseline.parent.name}: {findings.total()} violations")
+        if findings:
+            raise SystemExit("\n".join(f"{path}: {detail}" for path, detail in findings))
+        return
+    previous = base_findings(tool, baseline, base)
     lines = baseline.read_text().splitlines()
-    errors = list(compare(findings, lines, previous, original))
+    errors = list(compare(findings, lines, previous))
     print(f"{baseline}: {findings.total()} violations in {len(lines)} listed files")
     if errors:
         raise SystemExit("\n".join(errors))
@@ -75,24 +83,17 @@ def check(tool, baseline, base):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=["includes", "python", "web", "platform"])
+    folder = Path("tools/boundaries")
+    parser.add_argument("name", choices=sorted(p.parent.name for p in folder.glob("*/check.py")))
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--base", help="compare with the pull request or merge group base")
     options.add_argument("--write", action="store_true", help="record current paths for migration")
     args = parser.parse_args()
     tool = import_module(f"tools.boundaries.{args.name}.check")
-    # Both packages must work in isolation. Check every import in the
-    # proposed tree without reference to earlier violations.
-    if args.name in ("python", "web"):
-        if args.base or args.write:
-            parser.error(f"{args.name} has no baseline")
-        findings = list(tool.scan(Path(".")))
-        print(f"{args.name}: {len(findings)} violations")
-        if findings:
-            raise SystemExit("\n".join(f"{path}: {detail}" for path, detail in findings))
-        return
-    baseline = Path("tools/boundaries") / args.name / "baseline.txt"
+    baseline = folder / args.name / "baseline.txt"
     if args.write:
+        if not baseline.is_file():
+            parser.error(f"{args.name} has no baseline")
         paths = sorted({path for path, detail in tool.scan(Path("."))})
         baseline.write_text("".join(f"{path}\n" for path in paths))
     else:
