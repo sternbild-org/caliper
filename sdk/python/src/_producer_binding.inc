@@ -12,6 +12,7 @@
 
 // The runtime of one process, on the device of the first bound tensor. Every call runs on the
 // thread that holds the facade's lock; the runtime adds no thread.
+namespace {
 class Runtime : private BindingDevice {
 public:
     ~Runtime() { close(); }
@@ -336,6 +337,7 @@ private:
     std::map<uint32_t, Shape> shapes_;
     uint64_t imports_in_place_ = 0, imports_refused_ = 0, outputs_exported_ = 0, passes_ = 0;
 };
+}  // namespace
 
 NB_MODULE(_producer, m) {
     m.doc() = "The producer runtime of GPU programs (caliper_producer.h): in-place, read-only imports of the "

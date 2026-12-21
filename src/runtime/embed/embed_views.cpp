@@ -372,15 +372,17 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     const uint64_t extent_bytes =
         (uint64_t)H * (uint64_t)W * (mapped ? sizeof(float) : 4u);
     auto* adapter = caliper::device::find(src.device);
-    const auto handle = adapter ? adapter->capabilities(src.device_index).buffer_handle : 0;
+    const auto caps = adapter ? adapter->capabilities(src.device_index) : caliper::device::Capabilities{};
+    const auto handle = caps.buffer_handle;
     if (src.device != CALIPER_DEV_CPU && !handle)
         return vfail(std::string("unsupported tensor device: ") + view_device_name(src.device));
     if (!src.data) return vfail("null data");
     if (handle) {
         if (core->renderer->interop_device() != src.device)
             return vfail("The active renderer cannot import this tensor device");
-        if (desc->byte_offset % 4 != 0)
-            return vfail("METAL byte_offset must be a multiple of 4; got " +
+        // Both formats use one 32-bit shader word per texel.
+        if (desc->byte_offset % sizeof(uint32_t) != 0)
+            return vfail(std::string(caps.device_name) + " byte_offset must be a multiple of 4; got " +
                          std::to_string(desc->byte_offset));
         if (desc->byte_offset > UINT64_MAX - extent_bytes)
             return vfail("byte_offset overflows");
@@ -393,8 +395,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
             return vfail("vmin/vmax must be finite");
     }
 
-    // What the bridge sees. METAL: data = the MTLBuffer; byte_offset rides the
-    // import window (update_texture_from_alloc). CPU: bytes at data+byte_offset.
+    // An object import carries its own offset. A pointer addresses the first byte.
     CaliperTensor t = src;
     t.struct_size = sizeof(CaliperTensor);
     if (!handle) t.data = (uint8_t*)src.data + desc->byte_offset;
@@ -412,7 +413,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     // are the renderer's count from here to the commit (embed/render_stats.h).
     const caliper_stats::CopyCount copies0 = caliper_stats::renderer_total(core);
 
-    // ---- 1. METAL: import first, so the device path is proven before any
+    // ---- 1. Import the buffer before the renderer creates a
     // texture exists. Cached per view by buffer pointer (our strong retain keeps
     // that object alive, so an equal pointer IS the same buffer).
     CaliperAllocId alloc = 0;
@@ -425,7 +426,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
             alloc = bridge->import_allocation(src.data, window,
                                               handle);
             if (!alloc)
-                return vfail("MTLBuffer import refused — the buffer is shorter than "
+                return vfail(std::string(caps.buffer_name) + " import refused — the buffer is shorter than "
                              "byte_offset + extent (" + std::to_string(window) +
                              " bytes), lives on another GPU, or the renderer "
                              "cannot import" + bridge_reason());
@@ -482,8 +483,8 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
         if (need_create) bridge->release_texture(tex);
         drop_fresh_import();
         return vfail(handle
-            ? "device update from the imported MTLBuffer was refused (METAL "
-              "tensors never fall back to a host copy)" + bridge_reason()
+            ? "device update from the imported " + std::string(caps.buffer_name) + " was refused (" +
+              caps.device_name + " tensors never fall back to a host copy)" + bridge_reason()
             : "CPU-staged upload refused" + bridge_reason());
     }
 

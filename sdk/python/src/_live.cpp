@@ -68,7 +68,7 @@ int64_t slot_or_minus(uint32_t s) { return s == CALIPER_LIVE_SLOT_NONE ? -1 : (i
 // Whether the device at this CUDA ordinal can write the shared slots in place:
 // both pageable-memory attributes are 1 (Linux only).
 bool cuda_slots_supported(int ordinal) {
-    auto* adapter = caliper::device::stream_adapter();
+    auto* adapter = caliper::device::find(CALIPER_DEV_CUDA);
     return adapter && adapter->capabilities(ordinal).shared_segments;
 }
 
@@ -97,7 +97,16 @@ void capsule_destructor(PyObject* cap) {
     PyErr_Restore(t, v, tb);
 }
 
-nb::object make_capsule(CaliperLiveSegment* seg, DLDevice device, void* mtl_buffer, uint8_t* host,
+struct SlotDevice {
+    DLDevice device;
+    void* object = nullptr;  // pointer devices can address the slot directly
+};
+
+SlotDevice slot_device(CaliperDeviceKind kind, int index, void* object = nullptr) {
+    return {{static_cast<DLDeviceType>(caliper::device::dlpack_type(kind)), index}, object};
+}
+
+nb::object make_capsule(CaliperLiveSegment* seg, SlotDevice slot, uint8_t* host,
                         uint64_t offset, uint8_t code, uint8_t bits, const std::vector<int64_t>& shape) {
     auto* ctx = new CapsuleCtx();
     caliper_live_segment_retain(seg);
@@ -106,9 +115,9 @@ nb::object make_capsule(CaliperLiveSegment* seg, DLDevice device, void* mtl_buff
     int64_t st = 1;
     for (int i = nd - 1; i >= 0; --i) { ctx->shape[i] = shape[i]; ctx->strides[i] = st; st *= shape[i]; }
     DLTensor& t = ctx->managed.dl_tensor;
-    t.device = device;
-    if (device.device_type == kDLMetal) {
-        t.data = mtl_buffer;              // the MTLBuffer object (kDLMetal convention)
+    t.device = slot.device;
+    if (slot.object) {
+        t.data = slot.object;  // DLPack keeps the offset separate from a buffer object
         t.byte_offset = offset;
     } else {
         t.data = host + offset;
@@ -143,9 +152,7 @@ public:
         : seg_(s), name_(std::move(name)), kind_(kind), dtype_(dtype), shape_(std::move(shape)),
           aux_count_(aux_count), cuda_ordinal_(cuda_ordinal) {
         refresh();
-#ifdef __linux__
         if (cuda_ordinal_) prefault();
-#endif
         caliper_live_segment_retain(seg_);
     }
     ~Segment() { caliper_live_segment_release(seg_); }
@@ -178,7 +185,7 @@ public:
                 throw std::invalid_argument("shape exceeds the " + role + " region of view '" + name_ + "'");
             elements *= uint64_t(d);
         }
-        return make_capsule(seg_, dl_device(device), info_.mtl_buffer,
+        return make_capsule(seg_, dl_device(device),
                             static_cast<uint8_t*>(info_.host_ptr), off, dt.code, dt.bits, shape);
     }
 
@@ -315,20 +322,17 @@ private:
     void check_slot(int slot) const {
         if (slot < 0 || slot >= (int)info_.slot_count) throw std::out_of_range("slot out of range");
     }
-    DLDevice dl_device(const std::string& device) const {
+    SlotDevice dl_device(const std::string& device) const {
         if (device == "mps") {
             if (!info_.mtl_buffer) throw std::runtime_error("no Metal device: the segment has no MTLBuffer");
-            return {kDLMetal, 0};
+            return slot_device(caliper::device::buffer_adapter().kind(), 0, info_.mtl_buffer);
         }
-        if (device == "cpu") return {kDLCPU, 0};
-#ifdef __linux__
+        if (device == "cpu") return slot_device(CALIPER_DEV_CPU, 0);
         if (cuda_ordinal_ && device == "cuda:" + std::to_string(*cuda_ordinal_))
-            return {kDLCUDA, *cuda_ordinal_};
-#endif
+            return slot_device(CALIPER_DEV_CUDA, *cuda_ordinal_);
         throw std::invalid_argument("device does not match a supported live slot");
     }
 
-#ifdef __linux__
     void prefault() {
         const uint64_t page = getpagesize();
         const uint64_t start = info_.slot_offset[0];
@@ -340,7 +344,6 @@ private:
         auto* bytes = static_cast<volatile uint8_t*>(info_.host_ptr);
         for (uint64_t off = start; off < info_.segment_bytes; off += page) bytes[off] = 0;
     }
-#endif
 
     CaliperLiveSegment*    seg_ = nullptr;   // +1 (released in the destructor)
     std::string            name_;
@@ -390,14 +393,8 @@ public:
                       std::vector<int64_t> shape, uint32_t slots, int64_t aux_count,
                       std::optional<int> cuda_ordinal) {
         check();
-        if (cuda_ordinal) {
-#ifdef __linux__
-            if (kind == CALIPER_LIVE_KIND_SERIES || !cuda_slots_supported(*cuda_ordinal))
-                throw std::invalid_argument("CUDA live slots require a supported device and a snapshot view");
-#else
-            throw std::invalid_argument("CUDA live slots require Linux");
-#endif
-        }
+        if (cuda_ordinal && (kind == CALIPER_LIVE_KIND_SERIES || !cuda_slots_supported(*cuda_ordinal)))
+            throw std::invalid_argument("CUDA live slots require a supported device and a snapshot view");
         CaliperLiveViewDesc v{};
         v.struct_size = sizeof v;
         v.name = name.c_str();

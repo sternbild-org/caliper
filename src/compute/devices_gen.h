@@ -9,12 +9,13 @@ struct DeviceKind {
     CaliperDeviceKind kind;
     int dlpack;
     const char* adapter;
+    bool object_buffer;
 };
 
 inline constexpr DeviceKind device_kinds[] = {
-    {CALIPER_DEV_CPU, 1, "host"},
-    {CALIPER_DEV_CUDA, 2, "cuda"},
-    {CALIPER_DEV_METAL, 8, "metal"},
+    {CALIPER_DEV_CPU, 1, "host", false},
+    {CALIPER_DEV_CUDA, 2, "cuda", false},
+    {CALIPER_DEV_METAL, 8, "metal", true},
 };
 
 }  // namespace caliper::device

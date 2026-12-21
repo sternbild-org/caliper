@@ -159,8 +159,9 @@ inline DeviceAdapter* stream_adapter() {
 // A pointer-based device can read those pages directly through its stream.
 inline DeviceAdapter& buffer_adapter() {
     for (const auto& row : device_kinds) {
-        auto* adapter = find(row.kind);
-        if (adapter && adapter->capabilities(0).buffer_handle) return *adapter;
+        // Registry metadata avoids opening unrelated device drivers for a host mapping.
+        if (row.object_buffer)
+            if (auto* adapter = find(row.kind)) return *adapter;
     }
     return *find(CALIPER_DEV_CPU);
 }

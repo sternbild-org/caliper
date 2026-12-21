@@ -56,7 +56,7 @@ When `caliper._netio` is not built or when `CALIPER_NETIO=0` is set, `caliper.se
 
 ## GPU Derive Runtime
 
-`sdk/python/caliper/_programs.py` loads `caliper._producer` on demand. Both platforms use `sdk/python/src/_producer_binding.inc` to call the runtime in `src/compute/producer/`. Scripts that only stream ordinary views do not need this module.
+`sdk/python/caliper/_programs.py` loads `caliper._producer` on demand. Both platforms use `sdk/python/src/_producer_binding.inc` to call the runtime in `src/compute/producer/`. The platform bindings retain DLPack capsules. The adapter checks each allocation and its byte range. The renderer imports the allocation only if the device and queue can share it. Scripts that only stream ordinary views do not need this module.
 
 On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor. On Linux, the model thread opens a Vulkan queue on the device with the same UUID as the CUDA device. Both backends use `caliper-wgsl` to compile shaders. WGSL validation, the binder, and the graphics layer each enforce read-only access to input tensors.
 

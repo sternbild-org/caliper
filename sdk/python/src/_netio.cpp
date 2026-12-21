@@ -55,7 +55,7 @@ nb::dict stats_to_dict(const NetSender::Stats& st) {
 NB_MODULE(_netio, m) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
     m.def("_cuda_device_capabilities", [](int ordinal) {
-        auto* adapter = caliper::device::stream_adapter();
+        auto* adapter = caliper::device::find(CALIPER_DEV_CUDA);
         if (adapter)
             for (const auto& device : adapter->probe())
                 if (device.index == ordinal)

@@ -642,6 +642,7 @@ add_library(libcaliper STATIC
     src/runtime/instrument_host/host_services.cpp
     src/core/stores/export_service.cpp
     src/runtime/embed/core_lifecycle.cpp
+    src/runtime/renderer/renderer_factory.cpp
     src/runtime/embed/embed_core.cpp
     src/runtime/embed/embed_views.cpp
     ${CALIPER_LIVE_SOURCES}

@@ -19,8 +19,10 @@ def validate(data: dict[str, Any]) -> None:
         where = f"registry/devices.toml: devices.{name}"
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name) or not isinstance(row, dict):
             raise ValueError(f"{where} must be an uppercase device table")
-        if set(row) != {*seen, "description"}:
-            raise ValueError(f"{where} requires {', '.join(seen)} and description")
+        if set(row) != {*seen, "description", "object_buffer"}:
+            raise ValueError(f"{where} requires {', '.join(seen)}, object_buffer and description")
+        if type(row["object_buffer"]) is not bool:
+            raise ValueError(f"{where}.object_buffer must be a boolean")
         description = row["description"]
         if not isinstance(description, str) or not description.strip() or "*/" in description:
             raise ValueError(f"{where}.description must fit a C comment")
@@ -47,6 +49,13 @@ def cpp_enum(data):
     return "".join(f"    {d['cpp']} = {d['value']},\n" for d in data["devices"].values())
 
 
+def cpp_object_buffer(data):
+    return "".join(
+        f"            {{DeviceType::{d['cpp']}, {str(d['object_buffer']).lower()}}},\n"
+        for d in data["devices"].values()
+    )
+
+
 def cpp_cases(data):
     return "".join(
         f"        case caliper::DeviceType::{d['cpp']}: *out = CALIPER_DEV_{name}; return true;\n"
@@ -56,7 +65,7 @@ def cpp_cases(data):
 
 def header(data):
     rows = "".join(
-        f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}"}},\n'
+        f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}", {str(d["object_buffer"]).lower()}}},\n'
         for name, d in data["devices"].items()
     )
     return f"""// {BANNER}
@@ -70,6 +79,7 @@ struct DeviceKind {{
     CaliperDeviceKind kind;
     int dlpack;
     const char* adapter;
+    bool object_buffer;
 }};
 
 inline constexpr DeviceKind device_kinds[] = {{

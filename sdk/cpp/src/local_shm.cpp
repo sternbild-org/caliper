@@ -785,10 +785,14 @@ struct LocalShmClient::Impl {
         client = nullptr;
     }
 
-    bool cuda_ready(int ordinal) const {
-        auto* adapter = caliper::device::stream_adapter();
-        return client && *caliper_live_client_session_file(client) && adapter &&
-               adapter->capabilities(ordinal).shared_segments;
+    bool stream_ready(Device device) const {
+        if (!client || !*caliper_live_client_session_file(client)) return false;
+        // The registry assigns the same values to both SDKs. Lookup also
+        // rejects a kind without a compiled adapter on this platform.
+        auto* adapter = caliper::device::find(static_cast<CaliperDeviceKind>(device.type));
+        if (!adapter) return false;
+        const auto caps = adapter->capabilities(device.index);
+        return caps.shared_segments && caps.stream_ordered;
     }
 
     View* view(const std::string& name, const PreparedSnapshot& snap, int ordinal = -1) {
@@ -844,18 +848,18 @@ struct LocalShmClient::Impl {
     }
 };
 
-bool LocalShmClient::cuda_ready(int ordinal) const {
+bool LocalShmClient::stream_ready(Device device) const {
     std::lock_guard<std::mutex> lock(impl_->mu);
-    return impl_->cuda_ready(ordinal);
+    return impl_->stream_ready(device);
 }
 
-CudaTicket LocalShmClient::reserve(const std::string& name, const CudaPlan& plan, int ordinal,
+CudaTicket LocalShmClient::reserve(const std::string& name, const CudaPlan& plan, Device device,
                                    uint64_t stamp_ns, uint64_t epoch) {
     CudaTicket ticket;
     auto p = std::make_shared<CudaReservation>();
     std::lock_guard<std::mutex> lock(impl_->mu);
-    if (!impl_->cuda_ready(ordinal)) return ticket;
-    auto* v = impl_->view(name, plan.meta, ordinal);
+    if (!impl_->stream_ready(device)) return ticket;
+    auto* v = impl_->view(name, plan.meta, device.index);
     if (!v) return ticket;
     const auto& i = v->info;
     // SegmentInfo comes from the checked, private A2 layout. Only the

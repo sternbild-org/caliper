@@ -14,6 +14,7 @@ namespace caliper_live { struct SlotSource; }
 
 namespace caliper_gfx {
 class Backend;
+struct ProgramDesc;
 }
 
 namespace caliper_host {
@@ -120,6 +121,10 @@ public:
     // render through it, while TensorBridge textures and embed/heatmap/image views use the
     // HostRenderer texture methods above.
     virtual caliper_gfx::Backend* gfx() { return nullptr; }
+    // A scene needs the shader table that matches the backend. Some renderers
+    // share their backend and others lend a device and queue to the scene.
+    virtual const caliper_gfx::ProgramDesc* scene_programs() const { return nullptr; }
+    virtual caliper_gfx::Backend* scene_backend(std::unique_ptr<caliper_gfx::Backend>*) { return gfx(); }
 
     // Which device kind this backend imports on its zero-copy path (spec §3.4).
     // The bridge maps this to active_device_ instead of matching on name(),

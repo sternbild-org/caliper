@@ -186,7 +186,7 @@ inline bool to_caliper_tensor(const caliper::TensorView& tv, CaliperTensor* out,
     }
     if (tv.device.is_cpu()) {
         t.data = const_cast<void*>(tv.data);
-    } else if (tv.device.is_metal()) {
+    } else if (tv.device.uses_buffer_object()) {
         t.data = tv.native_handle;
     } else {
         t.data = tv.native_handle != nullptr ? tv.native_handle : const_cast<void*>(tv.data);

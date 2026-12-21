@@ -28,8 +28,8 @@ std::unique_ptr<Segment> describe(id<MTLBuffer> buffer, uint64_t offset, uint64_
                                   bool read_only, std::string& error) {
     // Check subtraction before forming a pointer. Private buffers have no CPU view.
     if (!buffer || !bytes || offset > buffer.length || bytes > buffer.length - offset) {
-        error = !buffer ? "null MTLBuffer" : "The view exceeds the MTLBuffer length " +
-            std::to_string(buffer.length) + ": the MTLBuffer is shorter than the size claimed.";
+        error = !buffer ? "null MTLBuffer" : "The MTLBuffer is shorter than the size claimed. The view exceeds the MTLBuffer length " +
+            std::to_string(buffer.length) + ".";
         return {};
     }
     auto result = std::make_unique<Segment>();

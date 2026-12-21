@@ -252,7 +252,7 @@ std::shared_ptr<void> retain_capsule(nb::handle capsule) {
 }
 
 PoolView cuda_view(const DLTensor& tensor) {
-    if (tensor.device.device_type != kDLCUDA)
+    if (tensor.device.device_type != caliper::device::dlpack_type(CALIPER_DEV_CUDA))
         raise(CALIPER_PRODUCER_IMPORT_REFUSED, caliper_codes::kProgramImportRefused,
               "The tensor is not on a CUDA device.");
     uint32_t dtype = 0, item = 0;

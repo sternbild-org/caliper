@@ -80,6 +80,21 @@ struct Device {
     bool is_metal() const noexcept { return type == DeviceType::Metal; }
     bool is_cuda() const noexcept { return type == DeviceType::CUDA; }
 
+    // The sender can inspect a tensor before the optional producer library loads.
+    bool uses_buffer_object() const noexcept {
+        struct Row { DeviceType kind; bool object; };
+        constexpr Row rows[] = {
+            // BEGIN generated buffer representation
+            {DeviceType::CPU, false},
+            {DeviceType::CUDA, false},
+            {DeviceType::Metal, true},
+            // END generated buffer representation
+        };
+        for (const auto& row : rows)
+            if (row.kind == type) return row.object;
+        return false;  // an unknown device cannot supply an object to the producer
+    }
+
     bool operator==(const Device& o) const noexcept { return type == o.type && index == o.index; }
     bool operator!=(const Device& o) const noexcept { return !(*this == o); }
 };

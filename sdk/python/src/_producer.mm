@@ -83,7 +83,7 @@ struct BindingDevice {
 
     caliper_producer_status import(const std::string& name, const DLTensor* dl, const nb::object&,
                                    uint32_t* handle, caliper_producer_error* error) {
-        if (dl->device.device_type != kDLMetal)
+        if (dl->device.device_type != caliper::device::dlpack_type(caliper::device::buffer_adapter().kind()))
             raise(CALIPER_PRODUCER_IMPORT_REFUSED, caliper_codes::kProgramImportRefused,
                   "The tensor " + name + " is not on the Metal device (DLPack device type " +
                       std::to_string(int(dl->device.device_type)) + ").");

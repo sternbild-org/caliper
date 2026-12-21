@@ -2,6 +2,7 @@
 #include "runtime/renderer/linux_vulkan.h"
 
 #include "compute/gfx/vulkan_backend.h"
+#include "gpu/shaders/generated/programs_vulkan.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
 #include "compute/device/device_adapter.h"
@@ -423,6 +424,7 @@ public:
     void canvas_shutdown() override { shutdown(); }
     void* native_device() const override { return r_ ? r_->d.device : nullptr; }
     void* native_queue() const override { return r_ ? r_->d.queue : nullptr; }
+    const gpu::ProgramDesc* scene_programs() const override { return gpu::shaders::kVulkanPrograms; }
     gpu::Backend* gfx() override { return r_ ? r_->graphics.get() : nullptr; }
 
     std::shared_ptr<gpu::VulkanDevice> device() const override { return r_ ? r_->display->device : nullptr; }

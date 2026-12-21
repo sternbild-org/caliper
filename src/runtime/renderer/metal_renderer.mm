@@ -17,6 +17,7 @@
 #include "protocol/env_gen.h"
 #include "compute/gfx/gfx.h"
 #include "compute/gfx/metal_backend.h"
+#include "gpu/shaders/generated/programs_metal.h"
 #include "runtime/ui/frame_textures.h"
 #include <caliper/services/tensor_bridge_v1_2.h>   // CALIPER_ALLOC_HANDLE_MTLBUFFER
 
@@ -760,6 +761,14 @@ public:
     void* last_frame_submission() const override { return (__bridge void*)last_submission_; }
     void* native_queue() const override { return (__bridge void*)queue_; }
     caliper_gfx::Backend* gfx() override { return gfx_.get(); }
+    const caliper_gfx::ProgramDesc* scene_programs() const override {
+        return device_ && queue_ ? caliper_gfx::shaders::kMetalPrograms : nullptr;
+    }
+    caliper_gfx::Backend* scene_backend(std::unique_ptr<caliper_gfx::Backend>* owned) override {
+        if (!*owned && device_ && queue_)
+            *owned = caliper_gfx::make_metal_backend(native_device(), native_queue());
+        return owned->get();
+    }
     // Colormap/blit a texture FROM an imported buffer at a byte offset, with NO
     // data copy (the instrument's kernels already wrote the bytes). Guards mirror
     // tex_update_from_device; the byte offset rides setBuffer:offset: (f32) or
