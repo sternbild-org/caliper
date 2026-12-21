@@ -79,7 +79,7 @@ TEST_CASE("over the stand-in's server an agent's token neither sees nor runs his
         CommandServerOptions options;
         options.token = generate_session_token();
         options.origin = origin;
-        CommandServer server(s->queue(), options);
+        CommandServer server(*s, options);
         REQUIRE(server.start().ok());
         const bool agent = origin != CommandOrigin::api;
         const json table = http(server.port(), "GET", "/v0/commands", options.token).json_body();

@@ -1,6 +1,8 @@
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/session/command_server.h>
+#include <core/session/session.h>
+#include <core/session/events.h>
 
 #include "protocol/caliper_versions.gen.h"
 
@@ -84,7 +86,7 @@ struct CommandServer::Impl {
     CommandServerOptions options;
 };
 
-CommandServer::CommandServer(CommandQueue&, CommandServerOptions options) : impl_(std::make_unique<Impl>()) {
+CommandServer::CommandServer(Session&, CommandServerOptions options) : impl_(std::make_unique<Impl>()) {
     impl_->options = std::move(options);
 }
 CommandServer::~CommandServer() = default;
@@ -261,7 +263,7 @@ struct Request {
 }  // namespace
 
 struct CommandServer::Impl {
-    CommandQueue& queue;
+    Session& session;
     CommandServerOptions options;
     struct Connection {
         std::string credential, scope;
@@ -284,7 +286,7 @@ struct CommandServer::Impl {
     std::mutex workers_mutex;
     std::vector<Worker> workers;
 
-    Impl(CommandQueue& q, CommandServerOptions o) : queue(q), options(std::move(o)) {}
+    Impl(Session& s, CommandServerOptions o) : session(s), options(std::move(o)) {}
 
     void reap(bool all) {
         std::vector<Worker> finished;
@@ -581,14 +583,12 @@ struct CommandServer::Impl {
         inv.group = header(req, "x-caliper-group");
         inv.preview = header(req, "x-caliper-preview");
 
-        SubmitOptions submit;
-        if (inv.origin == CommandOrigin::api) {
-            submit.wait_for_approval = false;
-        } else {
-            submit.wait_for_approval = true;
-            submit.approval_timeout = options.approval_wait;
-        }
-        std::future<CommandResult> future = queue.submit(std::move(inv), submit);
+        // Follow the same cursor as the app. Only an explicit event read
+        // can wait for a decision, and the frame thread stays free to act.
+        if (inv.name == "events.wait")
+            return json_response(command_result_to_json(
+                wait_for_events(session.queue(), session.events(), std::move(inv), &stopping)));
+        auto future = session.queue().submit(std::move(inv));
         if (future.wait_for(options.max_command_wait) != std::future_status::ready)
             return error_response(504, "The command did not finish in time.");
         return json_response(command_result_to_json(future.get()));
@@ -687,8 +687,8 @@ struct CommandServer::Impl {
     }
 };
 
-CommandServer::CommandServer(CommandQueue& queue, CommandServerOptions options)
-    : impl_(std::make_unique<Impl>(queue, std::move(options))) {}
+CommandServer::CommandServer(Session& session, CommandServerOptions options)
+    : impl_(std::make_unique<Impl>(session, std::move(options))) {}
 
 CommandServer::~CommandServer() { stop(); }
 
@@ -731,7 +731,7 @@ std::uint64_t CommandServer::served() const { return impl_->served.load(); }
 void CommandServer::stop() {
     Impl& im = *impl_;
     if (im.listener < 0) return;
-    im.stopping.store(true);
+    im.session.events().cancel_wait(im.stopping);
     const char byte = 1;
     if (::write(im.wake[1], &byte, 1) < 0) {
         // The acceptor also wakes on its poll timeout.

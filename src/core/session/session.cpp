@@ -445,25 +445,6 @@ CommandOutput Session::Impl::intervene_cmd(const CommandContext& ctx) {
     return intervene_command(ctx, run_control.load(), &src);
 }
 
-// ---- the approval feed -----------------------------------------------------
-// The registry tells of each approval as it goes (set_approval_observer):
-// parked, approved, denied or withdrawn, with its own id, also for the
-// commands that the journal does not record, such as run commands. The
-// person approves and denies; a park and a withdrawal are the caller's.
-void Session::Impl::approval_event(const PendingApproval& p, std::string_view state) {
-    Event e;
-    e.kind = EventKind::approval;
-    const bool person = state == "approved" || state == "denied";
-    e.origin = command_origin_name(person ? CommandOrigin::ui : p.invocation.origin);
-    e.fields = {{"approval", p.approval}, {"command", p.invocation.name}, {"state", std::string(state)}};
-    const std::string& n = p.invocation.name;
-    if (n == "run.set_param" || n == "run.action") {
-        const std::string target = str_arg(p.invocation.args, "name");
-        if (!target.empty()) e.fields["target"] = target;
-    }
-    events->push(std::move(e));
-}
-
 // The instrument id of the open blueprint, for the blueprint events of the journal.
 std::string Session::Impl::open_instrument_id() const {
     std::lock_guard<std::mutex> lock(doc_mutex);
@@ -577,6 +558,7 @@ void Session::Impl::bind_all() {
     bind("panel.data", &Impl::panel_data);
     bind("page.snapshot", &Impl::page_snapshot);
     bind("review.status", &Impl::review_status);
+    bind("approval.result", &Impl::approval_result);
     bind("approval.decide", &Impl::approval_decide);
     bind("provenance.approve", &Impl::provenance_approve);
 }
@@ -712,7 +694,11 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.registry->set_approval_notes(
             [raw](const CommandDescriptor&, const CommandInvocation& inv) { return raw->note_of(inv); });
         im.registry->set_approval_observer(
-            [raw](const PendingApproval& p, std::string_view state) { raw->approval_event(p, state); });
+            [raw](const std::string& id, const CommandInvocation& inv) {
+                std::string target;
+                if (inv.name == "run.set_param" || inv.name == "run.action") target = str_arg(inv.args, "name");
+                return raw->events->request_approval({id, inv.name, ApprovalState::Requested, target, {}, {}}, inv.origin);
+            });
         if (!im.options.permissions_file.empty()) im.load_perms();
         for (CommandOrigin o : {CommandOrigin::ui, CommandOrigin::builder, CommandOrigin::agent, CommandOrigin::mcp,
                                 CommandOrigin::api})
@@ -938,7 +924,7 @@ void Session::close() {
         impl_->closed = true;
     }
     if (impl_->queue) impl_->queue->shutdown();
-    if (impl_->registry) impl_->registry->stop_commands();
+    else if (impl_->registry) impl_->registry->stop_commands();
     if (impl_->state_writer) impl_->state_writer->close();
     // Only the creator closes the ring. A failed open may share it with
     // the host job that must still publish the failure.

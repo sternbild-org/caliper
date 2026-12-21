@@ -896,7 +896,7 @@ TEST_CASE("runner commands: stale run.start approval never launches after switch
     write_text(changed.path, "# Interpreter fixture\n");
     f.runner.interp = initial;
 
-    // Park a held MCP run.start while mode is Ask.
+    // Request an MCP run.start while mode is Ask.
     CommandInvocation inv;
     inv.name = "run.start";
     inv.args = {{"script", "scripts/train.py"}};
@@ -913,10 +913,10 @@ TEST_CASE("runner commands: stale run.start approval never launches after switch
     f.s->queue().drain();
 
     // The stale approval must NOT launch a run on the changed interpreter; it ends with history.conflict.
-    REQUIRE(held.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
-    const CommandResult outcome = held.get();
-    CHECK_FALSE(outcome.ok);
-    CHECK(outcome.error.code == caliper_codes::kHistoryConflict);
+    CHECK(held.get().approval == stale_id);
+    const auto outcome = f.s->queue().approval_outcome(stale_id);
+    REQUIRE(outcome);
+    CHECK(outcome->error.code == caliper_codes::kHistoryConflict);
     CHECK(f.runner.starts.empty());
     CHECK(f.s->registry().pending_approvals().empty());
 

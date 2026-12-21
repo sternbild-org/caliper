@@ -5,6 +5,7 @@
 #include "core/session/tests/helpers.h"
 
 #include <core/session/events.h>
+#include <core/commands/journal.h>
 #include <core/session/program_host.h>
 #include <core/session/session.h>
 
@@ -424,6 +425,88 @@ TEST_CASE("events: the session feeds blueprint events from its journal") {
     CHECK(blueprint[3]["origin"] == "ui");
 }
 
+TEST_CASE("events: an approval ID links a late snapshot to one answer and the command result") {
+    auto s = open_session(fresh_dir("approval-answers") + "/workspace");
+    ok(*s, "blueprint.new");
+    s->set_review(CommandOrigin::mcp, true);
+    CommandInvocation edit;
+    edit.name = "source.add";
+    edit.id = "change";
+    edit.group = "turn-9";
+    edit.origin = CommandOrigin::mcp;
+    edit.args = {{"id", "one"}, {"sql", "SELECT 1 AS one"}};
+    auto call = s->queue().submit(edit);
+    s->queue().drain();
+    const auto request = call.get();
+    REQUIRE(request.error.code == "command.needs_approval");
+    REQUIRE_FALSE(request.approval.empty());
+    const auto& id = request.approval;
+    const json snapshot{{"snapshot", true}, {"kinds", {"approval"}}};
+    const json pending = ok(*s, "events.wait", snapshot, CommandOrigin::api);
+    REQUIRE(pending["events"].size() == 1);
+    CHECK(pending["events"][0]["approval"] == id);
+    CHECK(pending["events"][0]["state"] == "requested");
+    CHECK_FALSE(s->queue().approval_outcome(id));
+
+    std::string state, code;
+    std::future<CommandResult> answer;
+    SUBCASE("allow") {
+        state = "allowed";
+        answer = s->queue().approve(id);
+    }
+    SUBCASE("deny") {
+        state = "denied";
+        code = "command.denied";
+        answer = s->queue().deny(id);
+    }
+    SUBCASE("cancel the command") {
+        state = "cancelled";
+        code = "command.cancelled";
+        answer = s->queue().cancel_approval(id);
+    }
+    SUBCASE("end the session") {
+        state = "cancelled";
+        code = "command.shutdown";
+        s->close();
+    }
+    if (answer.valid()) {
+        s->queue().drain();
+        CHECK(answer.get().error.code == code);
+        auto duplicate = s->queue().deny(id);
+        s->queue().drain();
+        CHECK(duplicate.get().error.code == "command.unknown_approval");
+        const json page = ok(*s, "events.wait", {{"cursor", pending["cursor"]}, {"kinds", {"approval"}}},
+                             CommandOrigin::api);
+        REQUIRE(page["events"].size() == 1);
+        CHECK(page["events"][0]["state"] == state);
+        const auto reply = ok(*s, "approval.result", {{"approval", id}}, CommandOrigin::mcp).at("response");
+        CHECK(reply == command_result_to_json(*s->queue().approval_outcome(id)));
+        CHECK(ok(*s, "events.wait", snapshot, CommandOrigin::api)["events"].empty());
+    }
+    const auto outcome = s->queue().approval_outcome(id);
+    REQUIRE(outcome);
+    CHECK(outcome->id == edit.id);
+    CHECK(outcome->ok == code.empty());
+    CHECK(outcome->error.code == code);
+    const auto events = ring_events(*s, EventKind::approval);
+    REQUIRE(events.size() == 2);
+    CHECK(events.back()["approval"] == id);
+    CHECK(events.back()["state"] == state);
+    if (!code.empty()) CHECK(events.back()["reason"] == outcome->error.message);
+    CHECK(s->events().snapshot({{EventKind::approval}, {}}).events.empty());
+    CHECK(s->open_blueprint()->blueprint.sources.empty() == !code.empty());
+    const auto journal = read_journal(s->workspace() + "/journal/commands.jsonl");
+    REQUIRE_FALSE(journal.events.empty());
+    if (state == "cancelled") {
+        // Cancellation applies no change and records no permission decision.
+        CHECK(journal.events.back().group != edit.group);
+    } else {
+        CHECK(journal.events.back().group == edit.group);
+        CHECK(journal.events.back().origin == edit.origin);
+        CHECK(journal.events.back().error == code);
+    }
+}
+
 TEST_CASE("events: the session feeds approval events when a card asks and when the person decides") {
     auto s = open_session(fresh_dir("events-approval") + "/workspace");
     write_text(s->workspace() + "/data/metrics.csv", "step,loss\n0,1.0\n1,0.5\n");
@@ -441,13 +524,13 @@ TEST_CASE("events: the session feeds approval events when a card asks and when t
     CHECK(a[0]["approval"] == first);
     CHECK(a[0]["command"] == "run.set_param");
     CHECK(a[0]["target"] == "lr");
-    CHECK(a[0]["state"] == "pending");
+    CHECK(a[0]["state"] == "requested");
     CHECK(a[0]["origin"] == "mcp");
     s->registry().approve(first);
     a = ring_events(*s, EventKind::approval);
     REQUIRE(a.size() == 2);
     CHECK(a[1]["approval"] == first);
-    CHECK(a[1]["state"] == "approved");
+    CHECK(a[1]["state"] == "allowed");
     CHECK(a[1]["origin"] == "ui");
 
     // A blueprint edit under review: a denial and a withdrawal.
@@ -461,19 +544,19 @@ TEST_CASE("events: the session feeds approval events when a card asks and when t
     r = invoke(*s, "panel.create", panel, CommandOrigin::mcp);
     REQUIRE(r.error.code == "command.needs_approval");
     const std::string third = r.approval;
-    s->registry().expire_approval(third);
+    s->registry().cancel_approval(third);
 
     a = ring_events(*s, EventKind::approval);
     REQUIRE(a.size() == 6);
     CHECK(a[2]["approval"] == second);
-    CHECK(a[2]["state"] == "pending");
-    CHECK_FALSE(a[2].contains("target"));
+    CHECK(a[2]["state"] == "requested");
+    CHECK(a[2]["target"] == "");
     CHECK(a[3]["approval"] == second);
     CHECK(a[3]["state"] == "denied");
     CHECK(a[3]["command"] == "panel.create");
     CHECK(a[4]["approval"] == third);
     CHECK(a[5]["approval"] == third);
-    CHECK(a[5]["state"] == "expired");
+    CHECK(a[5]["state"] == "cancelled");
     CHECK(a[5]["origin"] == "mcp");
     // A run command that the person denies gives its approval event too,
     // although the journal does not record it.

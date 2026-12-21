@@ -187,6 +187,28 @@ void EventRing::publish_frame(const AppEvent& app) {
     publish(std::move(event), &state_->frame);
 }
 
+ApprovalEnd EventRing::request_approval(ApprovalEvent request, CommandOrigin origin) {
+    // A parked command can move in the registry. Its record needs a stable
+    // address until publication of the answer removes it from the snapshot.
+    auto record = std::make_shared<Event>();
+    Event event;
+    event.kind = EventKind::approval;
+    event.origin = command_origin_name(origin);
+    event.fields = request;
+    publish(std::move(event), record.get());
+    return [this, record](ApprovalState state, const CommandResult& result) {
+        Event end = *record;
+        if (state != ApprovalState::Cancelled) end.origin = command_origin_name(CommandOrigin::ui);
+        end.fields["state"] = state;
+        end.fields["replacement"] = result.approval;
+        // Command output can contain private data. The status resource
+        // supplies the full result to the caller. Consent can precede a fault.
+        if (state != ApprovalState::Allowed)
+            end.fields["reason"] = result.approval.empty() ? result.error.message : "The reviewed content changed.";
+        publish(std::move(end), record.get(), true);
+    };
+}
+
 EventRead EventRing::snapshot(const EventFilter& filter) const {
     EventRead out;
     {

@@ -11,6 +11,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 
@@ -109,8 +110,8 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     CHECK(read.events.back().name == "instrument.save");
     CHECK(read.events.back().error == "history.conflict");
 
-    // A held call: the card is reissued for the new content, and the call
-    // completes when the person approves the new card.
+    // A queued edit gets a new card when the content changes.
+    const auto cursor = ok(*f.s, "events.wait", {{"snapshot", true}}).at("cursor");
     ok(*f.s, "history.undo");  // back to the blueprint that was saved
     f.retitle("First");
     CommandInvocation save;
@@ -124,15 +125,26 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     f.retitle("Second");
     f.s->queue().approve(first.approval);
     f.s->queue().drain();
-    CHECK(held.wait_for(std::chrono::milliseconds(0)) == std::future_status::timeout);
+    CHECK(held.get().approval == first.approval);
     CHECK(f.saved_file().find("Second") == std::string::npos);
     const PendingApproval second = f.only_pending();
     CHECK(second.approval != first.approval);
     CHECK(second.review["diff"].get<std::string>().find("+title = \"Second\"") != std::string::npos);
     f.s->queue().approve(second.approval);
     f.s->queue().drain();
-    REQUIRE(held.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
-    CHECK(held.get().ok);
+    REQUIRE(f.s->queue().approval_outcome(first.approval));
+    CHECK(f.s->queue().approval_outcome(first.approval)->approval == second.approval);
+    REQUIRE(f.s->queue().approval_outcome(second.approval));
+    CHECK(f.s->queue().approval_outcome(second.approval)->ok);
+    const auto events = ok(*f.s, "events.wait", {{"kinds", {"approval"}}, {"cursor", cursor}}).at("events");
+    REQUIRE(events.size() == 4);
+    const auto cancelled = std::find_if(events.begin(), events.end(), [&](const json& event) {
+        return event.at("approval") == first.approval && event.at("state") == "cancelled";
+    });
+    REQUIRE(cancelled != events.end());
+    CHECK(cancelled->at("replacement") == second.approval);
+    CHECK(events.back()["approval"] == second.approval);
+    CHECK(events.back()["state"] == "allowed");
     CHECK(f.saved_file().find("title = \"Second\"") != std::string::npos);
 }
 

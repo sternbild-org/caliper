@@ -122,6 +122,15 @@ CommandOutput Session::Impl::review_status(const CommandContext& ctx) {
         {{"origin", command_origin_name(o)}, {"blueprint_edits", review_for(o)}, {"destructive", !user_origin(o)}});
 }
 
+CommandOutput Session::Impl::approval_result(const CommandContext& ctx) {
+    // The decision event is small even when the command returns a large
+    // document. MCP clients read the same response as the HTTP resource.
+    const auto answer = registry->approval_outcome(str_arg(ctx.invocation.args, "approval"));
+    if (!answer)
+        return fail(caliper_codes::kCommandUnknownApproval, "No result is available for this approval ID.", "args.approval");
+    return CommandOutput::ok({{"response", command_result_to_json(*answer)}});
+}
+
 // The person's Approve or Deny on one card, from the app's own UI or its
 // browser session (the registry refuses every other origin). The browser
 // page (client browser) decides only the card of a run start or fork that it

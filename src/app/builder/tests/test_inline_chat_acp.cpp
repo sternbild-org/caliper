@@ -91,7 +91,7 @@ struct AcpRig {
         caliper_builder::CommandServerOptions options;
         options.token = caliper_builder::generate_session_token();
         options.origin = caliper_builder::CommandOrigin::agent;  // the token is the sidecar's
-        server = std::make_unique<caliper_builder::CommandServer>(s->queue(), options);
+        server = std::make_unique<caliper_builder::CommandServer>(*s, options);
         REQUIRE(server->start().ok());
         drainer = std::thread([this] {
             while (!stop.load()) {

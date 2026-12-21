@@ -4,8 +4,8 @@
 //
 // registry/events.toml defines the kinds and public fields. Each push adds
 // one to the sequence. Zero marks the cursor before the first event.
-// A snapshot retains the last complete state of the app and each job in
-// the tray, even after the ring drops the corresponding change.
+// A snapshot includes pending approvals, app state and every job in the
+// tray, even after the ring drops the corresponding changes.
 //
 // A cursor is the seq of the last event a reader looked at; 0 reads from the
 // oldest event kept. A read returns the events after the cursor that match a
@@ -72,6 +72,8 @@ public:
     std::unique_ptr<JobPublication> track_job() override;
     // Publish after the command drain and all deferred actions for this frame.
     void publish_frame(const AppEvent& app);
+    // The registry keeps the returned end callback with the pending command.
+    ApprovalEnd request_approval(ApprovalEvent request, CommandOrigin origin);
     // State and cursor share one lock. Reads after this cursor cannot miss
     // an update that arrived while the client received its snapshot.
     EventRead snapshot(const EventFilter& filter = {}) const;

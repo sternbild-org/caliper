@@ -9,17 +9,30 @@ Protocol v2 ([`caliper/live.h`](../development/platform-and-memory.md#versions),
 
 ## Command Events
 
-Caliper App publishes job and app state through [`events.wait`](../agents/run-control-and-events.md#events) in Caliper API.
-The browser session and other command clients read the same sequence as the Jobs tray.
+Caliper App publishes jobs, approvals and app state through [`events.wait`](../agents/run-control-and-events.md#events) in Caliper API.
+The app window, Caliper Web, scripts and agents read the same sequence.
 These records stay in the workspace because a script producer has no access to host commands.
 The binary [viewer event](data-messages.md) carries input to a producer.
 
-Request `{"snapshot":true,"kinds":["job","app"]}` when you connect.
-The reply contains the last state of each job in the tray and the current app state.
+Request `{"snapshot":true,"kinds":["job","app","approval"]}` when you connect.
+The reply contains each job in the tray, the current app state and every pending approval.
 The ring reads the records from their owners and copies the cursor under one lock.
 Thus a change during transfer has a later sequence number.
 Pass that cursor with the same kinds and `"follow":true` to wait for changes.
 If `lost` is positive or the workspace changes, request a new snapshot.
+
+A command that needs review returns `command.needs_approval` and `error.approval` at once.
+The registry owns the request and publishes an `approval` event with that ID and `state` set to `requested`.
+The snapshot includes the request until the registry publishes one final event.
+The final state is `allowed`, `denied` or `cancelled`.
+A denial or cancellation includes a `reason`.
+The card has no time limit.
+
+Cancellation of the command or closure of its session cancels the request.
+If the content changes and needs a new review, the cancellation names the new ID in `replacement`.
+An allowed command can still fail.
+Read its response with `approval.result` or [the HTTP resource](../agents/http-api.md#get-v0approvalsid).
+The event omits the output because it can contain a large document.
 
 Caliper App assigns a job ID before it starts a worker.
 A job reports `accepted`, then `started`, then `progress` when the worker reports it.

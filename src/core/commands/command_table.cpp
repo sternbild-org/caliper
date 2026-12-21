@@ -1649,6 +1649,26 @@ const Row kRows[] = {
      "{}"},
 
     // review
+    {"approval.result", false, false, false,
+     "Reads the command result for an approval ID after the decision.",
+     "After an approval event, read the original command response by approval ID. The result can report an error "
+     "even if the person allowed the command. A replacement ID refers to a new review. This read never waits.",
+     R"json({"type": "object", "additionalProperties": false, "required": ["approval"],
+        "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}})json",
+     R"json({"type": "object", "additionalProperties": false, "required": ["response"],
+        "properties": {"response": {"type": "object", "description": "The original command response.",
+          "additionalProperties": false, "required": ["id", "ok"], "properties": {
+            "id": {"type": "string", "description": "The original command ID."},
+            "ok": {"type": "boolean", "description": "True if the command succeeded."},
+            "result": {"type": "object", "additionalProperties": true, "description": "Output in the original command's result schema."},
+            "error": {"type": "object", "description": "The refusal or execution error.",
+              "additionalProperties": false, "required": ["code", "message", "where"], "properties": {
+                "code": {"type": "string", "description": "Refusal code."},
+                "message": {"type": "string", "description": "Reason for the failure."},
+                "where": {"type": "string", "description": "Location of the fault."},
+                "approval": {"type": "string", "description": "Replacement ID if the content changed."}}}}}}})json",
+     R"json({"approval": "ap-1"})json"},
+
     {"review.status", false, false, false,
      "Reports whether blueprint edits and destructive commands wait for user approval.",
      "Says which of your commands wait for the person's approval in Caliper before they run: destructive commands, "
@@ -2670,6 +2690,7 @@ const std::pair<const char*, CommandEffect> kEffects[] = {
     {"instrument.open", E::change},
     {"instrument.list", E::read},
     {"review.status", E::read},
+    {"approval.result", E::read},
     {"capture.frame", E::read},
     {"control.create", E::edit},
     {"control.patch", E::edit},
@@ -2873,7 +2894,7 @@ Table build() {
                 d.brief.pop_back();  // The action and its alternative form one sentence.
                 d.brief += " or returns an approval ID at once.";
                 d.summary = "If review is necessary, command.needs_approval returns the approval ID at once. "
-                            "Read the approval event with events.wait for the decision. " + d.summary;
+                            "Read the decision with events.wait and the output with approval.result. " + d.summary;
             }
         }
         for (const auto& e : kEffects)
@@ -2916,6 +2937,8 @@ std::vector<std::pair<std::string, std::string>> command_table_open_paths() {
     return {{"blueprint.get", "result.json"}, {"panel.create", "args.bind"},
             {"panel.patch", "args.patch.bind"}, {"panel.patch", "result.panel.bind"},
             {"panel.data", "result.data"},
+            // The original command descriptor defines the result fields.
+            {"approval.result", "result.response.result"},
             {"feature.dictionary", "result.result"}, {"feature.show", "result.result"},
             {"feature.examples", "result.result"}, {"trace.run", "result.result"},
             {"trace.status", "result.result"}, {"trace.read", "result.result"},

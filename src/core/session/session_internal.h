@@ -344,7 +344,6 @@ struct Session::Impl {
                                               std::uint64_t document_id) const;
     CommandOutput interpretation_cmd(const CommandContext& ctx);
     CommandOutput intervene_cmd(const CommandContext& ctx);
-    void approval_event(const PendingApproval& p, std::string_view state);
     std::string open_instrument_id() const;
     void reconcile_hosts();
     void reconcile_hosts_on_frame();
@@ -396,6 +395,7 @@ struct Session::Impl {
     ApprovalContent parked_review(const CommandInvocation& inv);
     std::optional<Reviewed> take_reviewed(const CommandInvocation& inv);
     CommandOutput review_status(const CommandContext& ctx);
+    CommandOutput approval_result(const CommandContext& ctx);
     CommandOutput approval_decide(const CommandContext& ctx);
     std::chrono::steady_clock::time_point preview_now() const;
     // Take references to the document and preview and publish any expiry or rebase.

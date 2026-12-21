@@ -823,7 +823,7 @@ std::future<CommandResult> Session::submit_approve_foreign_piece(const std::stri
     inv.name = "provenance.approve";
     inv.args = {{"target", target}, {"sha256", normalize_sha256_hex(sha256)}};
     inv.origin = CommandOrigin::ui;
-    return impl_->queue->submit(std::move(inv), SubmitOptions{false});
+    return impl_->queue->submit(std::move(inv));
 }
 
 // ---- instruments and panel data --------------------------------------------

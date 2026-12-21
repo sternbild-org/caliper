@@ -107,7 +107,7 @@ The app keeps a separate history for each kind in one ring. The command `events.
 | `kinds` | Only these kinds. Every kind when absent. |
 | `panels` | Only the events of these panels or controls. An event without a panel never matches. |
 | `limit` | The most events returned, from 1 to 256. The default is 64. |
-| `snapshot` | Set to true for the [current job and app states](../reference/wire-protocol.md#command-events). The snapshot replaces cursor replay and ignores the limit because it must be complete. |
+| `snapshot` | Set to true for the [pending approvals, jobs and app state](../reference/wire-protocol.md#command-events). The snapshot replaces cursor replay and ignores the limit because it must be complete. |
 | `follow` | Set to true to wait for a match, a gap or session close without a deadline. A snapshot always returns immediately. |
 | `timeout_s` | Without `follow`, how long to wait for a first event, from 0 to 60 seconds. The default is 10. The value 0 answers at once. |
 
@@ -154,6 +154,26 @@ A `control` event is one event for each finished edit. A slider sends each value
 
 A `chat` event has the origin `ui` and holds no text of the conversation. Its `state` is the state of the chat, and its `stamp` is the stamp of the newest change. The app adds at most one in a frame, and a text that only grows adds none. Only the origin `ui` reads the items, with `chat.get`.
 
-A `blueprint` event comes from the journal. Its `event` is `do`, `undo` or `redo`, and `instrument` is the id of the blueprint that is open after the command. An `approval` event has the `state` `pending`, `approved`, `denied` or `expired`. It also comes for a run command that you deny or that expires. For a run command, `target` names the parameter or the action.
+A `blueprint` event comes from the journal. Its `event` is `do`, `undo` or `redo`, and `instrument` is the id of the blueprint that is open after the command.
+
+### Approval Events
+
+A command that needs review returns `command.needs_approval` with its ID in `error.approval`.
+Keep this ID and do not submit the command again.
+Call `events.wait` with `{"snapshot":true,"kinds":["approval"]}` for all pending requests.
+Each request has `state` set to `requested`.
+For a run command, `target` names the parameter or action.
+
+Pass the returned `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
+Match the `approval` ID on each event.
+Each request ends once with `allowed`, `denied` or `cancelled`.
+A denial or cancellation includes a `reason`.
+If `replacement` names a new ID, follow that ID because the content now needs a new review.
+
+If the snapshot omits your ID, the command can already have a result.
+Read `approval.result` with `{"approval":"ap-3"}` for ID `ap-3`.
+Its `response` contains the original command result or error.
+Check `response.ok` even after `allowed` because execution can fail.
+If you lose events, request a new snapshot before you continue.
 
 The `step` of a `run` event is the step of the script when it changed, or null before the first step.

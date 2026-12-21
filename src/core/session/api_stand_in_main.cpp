@@ -19,7 +19,7 @@
 // frame thread will. --review names the origins whose blueprint edits wait for
 // review, such as agent,mcp as the app has it by default; it is none unless
 // given, so that a test written before review keeps its flow. A command that
-// needs approval waits, and the host prints one JSON line per pending approval
+// needs approval returns its ID, and the host prints one JSON line per pending approval
 // on standard output, {"approval", "name", "origin", "group", "args",
 // "review"}, where review is the diff and warnings of a blueprint edit or null.
 // --approve decides what it gets: allow approves it and deny denies it, and
@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
     options.port = static_cast<std::uint16_t>(port);
     options.token = generate_session_token();
     options.origin = *origin;
-    CommandServer server(session.queue(), options);
+    CommandServer server(session, options);
     if (Error e = server.start()) {
         std::fprintf(stderr, "caliper-builder-host: %s\n", e.message.c_str());
         return 1;
