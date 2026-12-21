@@ -29,7 +29,7 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/caliper-sources
-        key: sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: &source-key sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
           sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}-
           sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-
@@ -40,7 +40,11 @@ runs:
       run: ls -1 "$CALIPER_SOURCE_CACHE_DIR" | sort > "$RUNNER_TEMP/caliper-sources.before"
     # An archive that a failed download left half written must not enter the cache. tar reads the whole archive, and
     # a bad one is removed here, then CMake downloads it again next time.
-    - if: ${{ inputs.mode == 'save' && success() }}
+    # Only default branch pushes and schedules can supply shared archives.
+    # The default success condition excludes failed downloads before the archive check.
+    - if: >-
+        ${{ inputs.mode == 'save' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule') }}
       id: check
       shell: bash
       run: |
@@ -50,16 +54,13 @@ runs:
           tar -tf "$f" > /dev/null 2>&1 || rm -f "$f"
         done
         ls -1 "$dir" 2>/dev/null | sort > "$RUNNER_TEMP/caliper-sources.after"
-        touch "$RUNNER_TEMP/caliper-sources.before"
         if [ -s "$RUNNER_TEMP/caliper-sources.after" ] && ! cmp -s "$RUNNER_TEMP/caliper-sources.before" "$RUNNER_TEMP/caliper-sources.after"; then
           echo "changed=true" >> "$GITHUB_OUTPUT"
         else
           echo "changed=false" >> "$GITHUB_OUTPUT"
         fi
-    - if: >-
-        ${{ inputs.mode == 'save' && success() && steps.check.outputs.changed == 'true' &&
-            github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+    - if: steps.check.outputs.changed == 'true'
       uses: actions/cache/save@v6
       with:
         path: ${{ runner.temp }}/caliper-sources
-        key: sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: *source-key

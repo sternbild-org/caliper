@@ -20,7 +20,7 @@ Caliper builds and checks code on GitHub Actions. Thirteen workflows validate na
 | Site | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page, checks that every site script parses and every local file a page names exists, runs the site examples tests, and opens the landing page in headless Chrome. |
 | Deploy Pages | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
 
-A newer push to the same branch cancels an active run in the same concurrency group. A manual `WGSL Library` publish run uses a run-specific group and never cancels.
+A new revision cancels only the older check of that pull request. Independent manual and push runs keep separate results. Pages serializes deployments to one site. Release serializes uploads to each tag.
 
 ## Workflow Selection and Merging
 
@@ -215,9 +215,9 @@ The last compile step in the merge lane builds the Python modules on macOS and t
 
 **Docs packages.** `.github/workflows/docs.yml` and `.github/workflows/pages.yml` use the `pip-cache` action with the documentation extra, Python version, platform and `pyproject.toml` hash. When the pinned docs packages do not change, the install step reads them from the cache.
 
-**Cache scope.** Other branches can read caches from the default branch. Thus only trusted pushes and scheduled runs on `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
+**Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure and after success. Other branches can read caches from the default branch. Thus only trusted pushes and scheduled runs on `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
 
-**Size and eviction.** GitHub caps repository caches at 10 GB and evicts least-recently-used entries or entries unused for 7 days.
+**Size and eviction.** The cache inventory on December 21, 2026 used 10064 MiB of the 10 GiB allowance. The compiler archives in runs 50759850291 and 50759850279 occupied 1014 MiB for ASan and 511 MiB for macOS. Thus sanitizer caches use 1 GiB and other compiler caches use 512 MiB. GitHub evicts old entries when the repository needs space.
 
 **Cache invalidation causes:**
 
