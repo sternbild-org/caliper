@@ -120,11 +120,6 @@ A new command adds one row to the command table and one handler in the `core` mo
 
 ## Migration State
 
-The limit registry in `registry/limits.toml` supplies tables for the native code, SDKs and browser.
-Standalone headers, examples and Luau pieces use local tables from the same registry.
-Some waits still need a completion event. Their source entries name the item that supplies the event.
-The duration check accepts only the registered copies in modules that still use literals.
-
 The source files now use the layer folders above. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The four interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/cpp/` and `sdk/c/`.
 
 The move script, rules and index map are in `tools/`. The map gives the new path for each file in the original index. [Ordered Layers](../roadmap/plan.md#ordered-layers) gives the sequence of changes.
