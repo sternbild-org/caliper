@@ -2,6 +2,7 @@
 name: Release
 on:
   push:
+    # Version tags identify distributions. Manual runs require the same explicit tag.
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -10,28 +11,22 @@ on:
         required: true
         type: string
 permissions:
-  contents: write
+  contents: write  # The final step uploads draft assets.
 concurrency:
-  group: release-${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+  # Serialize writes to each draft. An interrupted upload can leave a partial asset set.
+  group: release-${{ inputs.tag || github.ref_name }}
 
 env:
+  # The distribution links the native archive from registry/versions.toml.
   LIBTORCH_VERSION: 2.5.1
-  ACCEPTANCE_TORCH_VERSION: 2.15.0
 
 jobs:
   macos-arm64:
-    runs-on: macos-15
+    runs-on: macos-15  # The package needs Apple Silicon and Metal for installation acceptance.
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/source-cache
-        with:
-          mode: restore
-      - run: brew install ninja uv
-      - uses: ./.github/actions/submodule-cache
-        with:
-          mode: restore
-      - run: ./init-submodules.sh
+      # Call main-cache directly because nested post-job saves lose the path.
+      # The dataset is platform independent. The toolchain and LibTorch archives are not.
       - uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
@@ -39,78 +34,13 @@ jobs:
       - uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/mnist
-          key: mnist-dataset-v1
-      - id: emscripten-pin
-        run: echo "emscripten=$(cat web/wasm/emscripten-version.txt)" >> "$GITHUB_OUTPUT"
+          key: mnist-dataset
       - uses: ./.github/actions/main-cache
         with:
           path: ~/emsdk
-          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.emscripten-pin.outputs.emscripten }}
-      - name: Install Emscripten
-        env:
-          EMSCRIPTEN_VERSION: ${{ steps.emscripten-pin.outputs.emscripten }}
-        run: |
-          if [ ! -x "$HOME/emsdk/emsdk" ]; then
-            git clone --depth 1 --branch "$EMSCRIPTEN_VERSION" https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-          fi
-          "$HOME/emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
-          "$HOME/emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
-          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
-      - name: Check the Rust toolchain
-        run: |
-          if ! command -v rustc >/dev/null || ! command -v cargo >/dev/null; then
-            echo "::error::The runner image has no Rust toolchain (rustc and cargo), which the WGSL compiler build needs"
-            exit 1
-          fi
-          rustc --version
-          cargo --version
-      - uses: ./.github/actions/main-cache
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-          key: cargo-registry-macos-arm64-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-macos-arm64-
-            caliper-wgsl-source-macos-arm64-
-      - uses: ./.github/actions/main-cache
-        with:
-          path: ~/.cache/uv
-          key: uv-package-macos-arm64-torch${{ env.ACCEPTANCE_TORCH_VERSION }}-${{ hashFiles('pyproject.toml', 'src/agent/sidecar/requirements.lock') }}
-          restore-keys: |
-            uv-package-macos-arm64-torch${{ env.ACCEPTANCE_TORCH_VERSION }}-
-            uv-acceptance-macos-arm64-interp-agent-torch${{ env.ACCEPTANCE_TORCH_VERSION }}-
-            uv-acceptance-macos-arm64-interp-
-      - uses: ./.github/actions/compiler-cache
-        with:
-          configuration: macos-package
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-      - name: Build WebAssembly views
-        run: python3 tools/build_wasm.py
-      - name: Package macOS release artifacts
-        env:
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-          CMAKE_OBJC_COMPILER_LAUNCHER: sccache
-          CMAKE_OBJCXX_COMPILER_LAUNCHER: sccache
-          CMAKE_ARGS: >-
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-        run: |
-          python3 tools/package_macos.py \
-            --out-dir "$RUNNER_TEMP/dist" \
-            --work-dir "$RUNNER_TEMP/pkg-build"
-      - name: Gate release with clean-prefix acceptance check
-        run: |
-          python3 tests/install/acceptance_packaged_install.py \
-            --dist-dir "$RUNNER_TEMP/dist" \
-            --work-dir "$RUNNER_TEMP/accept" \
-            --mnist-data-dir "$HOME/.cache/caliper/mnist"
+          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
+      - uses: ./.github/actions/package-macos
+      # Keep an inspectable copy even if GitHub refuses the release tag.
       - uses: actions/upload-artifact@v7
         with:
           name: caliper-macos-arm64
@@ -152,8 +82,8 @@ jobs:
             fi
           done
 
-          if gh release view "$TAG" --json isDraft >/dev/null 2>&1; then
-            IS_DRAFT="$(gh release view "$TAG" --json isDraft -q .isDraft)"
+          # Replace draft assets only. Published versions are immutable.
+          if IS_DRAFT=$(gh release view "$TAG" --json isDraft -q .isDraft); then
             if [ "$IS_DRAFT" != "true" ]; then
               echo "::error::Release $TAG is already published (isDraft=$IS_DRAFT); refusing to modify a non-draft release"
               exit 1
@@ -168,13 +98,3 @@ jobs:
           fi
 
           test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = "true"
-      - if: always()
-        run: sccache --show-stats
-      - if: ${{ success() }}
-        uses: ./.github/actions/source-cache
-        with:
-          mode: save
-      - if: ${{ success() }}
-        uses: ./.github/actions/submodule-cache
-        with:
-          mode: save
