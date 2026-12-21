@@ -67,7 +67,7 @@
 // stay the page's.
 //
 // Command approvals. A command the agent sends through caliper-mcp that
-// needs the person's approval is held by the command layer, and the app's
+// needs review returns its approval ID at once. The app's
 // approval cards (approval_cards.h, another component) show it in their
 // strip; the side chat draws no second card. While a turn runs it mirrors
 // each pending approval of the origin `agent` as one row in the conversation,
@@ -311,7 +311,7 @@ public:
         // approval cards' strip.
         std::function<void(const std::string& approval)> show_approval;
         // The outcome of an approval that is no longer pending: approved,
-        // denied, timed out or failed; "" when it is not known.
+        // denied, cancelled or failed; "" when it is not known.
         std::function<std::string(const std::string& approval)> approval_outcome;
         // The new approval an approval was reissued as, when what its card
         // showed changed while it waited and the command waits again on a

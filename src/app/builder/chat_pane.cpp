@@ -198,7 +198,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             if (!r) return {};
             if (r->ok) return "approved";
             if (r->error.code == caliper_codes::kCommandDenied) return "denied";
-            if (r->error.code == caliper_codes::kCommandApprovalTimeout) return "timed out";
+            if (r->error.code == caliper_codes::kCommandCancelled) return "cancelled";
             if (r->error.code == caliper_codes::kCommandNeedsApproval) return "reissued";
             return "failed";
         };
