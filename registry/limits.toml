@@ -1427,6 +1427,7 @@ status = "active"
 class = "input_safety"
 value = 30
 bindings = [
+    "web/src/element.ts",
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CONTROL_RATE_HZ" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
@@ -7183,16 +7184,6 @@ copies = [
     { file = "web/src/client/socket.ts", pattern = 'const gap = 1000 / LIMITS_31\.controlRateHz;' },
 ]
 
-[limit.web_hover_rate_hz]
-summary = "Maximum pointer hover events per second sent to the producer by Caliper JS."
-source = "Matches the 30 Hz control rate in `web/src/element.ts` to halve 60 Hz display refresh traffic."
-status = "active"
-class = "tuning"
-derive = { rule = "display_refresh", rate_hz = 30, formula = "1000 / 30 ms" }
-copies = [
-    { file = "web/src/element.ts", pattern = '^const HOVER_MS = 1000 / 30;$' },
-]
-
 [limit.web_socket_watchdog_poll_ms]
 summary = "Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS."
 source = "no reason, goes with Teardown and Stated Ends"
@@ -8969,7 +8960,8 @@ status = "active"
 class = "wait"
 value = 100
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = 'int wait_ms = (?P<value>\d+);' },
+    { file = "src/agent/mcp/loopback_http.cpp", pattern = 'while \(sent < wire\.size\(\)\) \{\s*if \(cancelled\(\)\) return [^\n]*\s*int wait_ms = (?P<value>\d+);' },
+    { file = "src/agent/mcp/loopback_http.cpp", pattern = 'while \(!eof\) \{\s*if \(cancelled\(\)\) return [^\n]*\s*int wait_ms = (?P<value>\d+);' },
 ]
 
 [limit.command_parse_s]
@@ -9079,7 +9071,8 @@ status = "active"
 class = "wait"
 value = 1000
 copies = [
-    { file = "src/app/main.cpp", pattern = 'proc->terminate\((?P<value>1000)\)' },
+    { file = "src/app/main.cpp", pattern = 'else if \(timed_out\) \{\s*proc->terminate\((?P<value>1000)\)' },
+    { file = "src/app/main.cpp", pattern = 'if \(std::chrono::steady_clock::now\(\) >= wait_end\) \{\s*proc->terminate\((?P<value>1000)\)' },
 ]
 
 [limit.producer_copy_poll_us]

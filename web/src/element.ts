@@ -111,7 +111,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 1px s
 
 /** What a scene's plate says where the WebAssembly views cannot draw it. */
 const SCENE_NOTICE = `A scene needs WebGPU and ${PRODUCTS.js.title} WebAssembly views, which this browser or server does not have`;
-const HOVER_MS = 1000 / 30;
+const HOVER_MS = 1000 / limits.WIRE_CONTROL_RATE_HZ;
 
 export class CaliperView extends HTMLElement {
   static get observedAttributes(): string[] {

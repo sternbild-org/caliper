@@ -122,6 +122,18 @@ Only a person grants a lasting permission. No command, Caliper API route, agent 
 
 A change does its task and nothing more. A defect outside the task is not part of the change. It gets its own pull request with a fix directly after the change, and it does not wait as an issue. Only a defect that needs a decision of the project owner becomes an issue. Before you build a capability, look for an established tool or library that provides it, and build only what is new.
 
+### Limit Tables
+
+Add a fixed duration or size limit to `registry/limits.toml`. Give its reason in `source`.
+List each source file in `bindings`. A file path selects the shared table for that language.
+A standalone source uses a table with `file` and `name` for a local constant.
+Use `section` to select a named block in a file with more than one table.
+
+Run `python3 tools/registry.py --write limits` to update the tables and the reference page.
+Run `python3 tools/registry.py --check limits` and `python3 tools/check_durations.py` to check the result.
+The duration check scans product code in C++, Python, TypeScript and Luau.
+A zero wait can test readiness or yield control.
+
 ## Thread Safety Annotations
 
 A comment such as "guarded by `mu_`" is a rule that no tool checks. Clang Thread Safety Analysis checks it. `src/protocol/base/thread_safety.h` gives three macros:

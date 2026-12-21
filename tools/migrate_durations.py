@@ -1421,6 +1421,8 @@ def sizes():
 
 def pending():
     global registry
+    discard("web_hover_rate_hz")
+    bind("web/src/element.ts", "wire_control_rate_hz", 30, "", "HOVER_MS = 1000 / [30]")
     for key, directive in (
         ("head", "client_header_timeout"),
         ("body", "client_body_timeout"),
@@ -1611,6 +1613,29 @@ def pending():
         ),
     ):
         registry += f'\n[limit.{key}]\nsummary = "{summary}"\nsource = "{reason}"\nstatus = "active"\nclass = "wait"\nvalue = {value}\ncopies = [\n    {{ file = "{file}", pattern = \'{pattern}\' }},\n]\n'
+    for name, prefixes in (
+        ("http_poll_ms", ("while (sent < wire.size()) {", "while (!eof) {")),
+        (
+            "app_probe_terminate_ms",
+            (
+                "else if (timed_out) {",
+                "if (std::chrono::steady_clock::now() >= wait_end) {",
+            ),
+        ),
+    ):
+        entry = tomllib.loads(registry)["limit"][name]["copies"][0]
+        file, pattern = entry["file"], entry["pattern"]
+        old = f"    {{ file = \"{file}\", pattern = '{pattern}' }},\n"
+        new = ""
+        for prefix in prefixes:
+            context = re.escape(prefix).replace(r"\ ", " ")
+            context += (
+                r"\s*if \(cancelled\(\)\) return [^\n]*\s*"
+                if name == "http_poll_ms"
+                else r"\s*"
+            )
+            new += old.replace(pattern, context + pattern)
+        registry = registry.replace(old, new)
     tag = "[limit.app_command_frame_budget_ms]"
     idx = registry.index("copies = [\n", registry.index(tag)) + len("copies = [\n")
     registry = (

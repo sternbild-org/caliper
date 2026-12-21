@@ -1,0 +1,22 @@
+name: Registered Limits
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  limits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python tools/registry.py --check limits
+      - run: python tools/check_durations.py
+      - run: python -m unittest discover -s tests/commands/tools -p test_check_durations.py
