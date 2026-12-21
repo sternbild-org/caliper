@@ -11,55 +11,39 @@ on:
             'web/wasm/emscripten-version.txt', 'registry/**',
             'tools/registry.py', 'tools/registry_examples.py', 'tools/registry_offerings.py', 'tools/registry_demos.py',
             'tools/generate_examples_docs.py', 'tools/generate_packages_reference.py',
+            '.github/actions/docs-build/**', '.github/actions/site-build/**', '.github/actions/pip-cache/**',
             '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
+  # Static replay reads workflow artifacts. Pages requires a write grant and an OIDC token.
   actions: read
   contents: read
   pages: write
   id-token: write
 concurrency:
+  # Only one site exists. A newer site supersedes an unfinished deployment.
   group: pages
   cancel-in-progress: true
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # Manual verification on a feature branch must not replace the production site.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest  # Assemble static files with the hosted Python and Pages tools.
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        # Artifact selection compares the input history against earlier builds.
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - id: pip-cache
-        uses: ./.github/actions/pip-cache
       - name: Fetch WebAssembly views for static replay
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/fetch_wasm.py || true
-      # The docs (MkDocs Material) are served under /docs/ on the same Pages
-      # site; --strict keeps the snippet-embedded headers honest.
-      # awesome-nav builds the navigation from the docs/ folders and their .nav.yml files.
-      # mkdocs-gen-files generates the Packages and Dependencies page from repository manifests.
-      # mkdocstrings and its Python handler render the Python API reference from the docstrings.
-      # The sternbild-docs package supplies the theme and the docs checks.
-      # Pinned in [project.optional-dependencies].docs in pyproject.toml, as in the Docs workflow,
-      # which checks the same builds on pull requests.
-      - name: Install documentation dependencies
-        run: |
-          python - <<'PY'
-          import subprocess, sys, tomllib
-          with open("pyproject.toml", "rb") as f:
-              deps = tomllib.load(f)["project"]["optional-dependencies"]["docs"]
-          subprocess.check_call([sys.executable, "-m", "pip", "install", *deps])
-          PY
-      - run: sternbild-docs check-headings
-      - run: mkdocs build --strict
-      - run: python site/build_lists.py
-      - run: python site/build_examples.py
+        # Static replay needs the views. A failed fetch must not publish a broken page.
+        run: python3 tools/fetch_wasm.py
+      - uses: ./.github/actions/docs-build
+      - uses: ./.github/actions/site-build
       # Assemble the Pages artifact: landing page at /, interfaces at /interfaces/, offerings at /offerings/, examples at /examples/, wiki at /docs/.
       - run: |
           mkdir -p _pages
@@ -72,11 +56,3 @@ jobs:
           path: _pages
       - id: deployment
         uses: actions/deploy-pages@v5
-      - name: Save the pip cache
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') &&
-              steps.pip-cache.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ steps.pip-cache.outputs.path }}
-          key: ${{ steps.pip-cache.outputs.save-key }}

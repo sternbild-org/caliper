@@ -18,7 +18,7 @@ Caliper builds and checks code on GitHub Actions. Thirteen workflows validate na
 | Release | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `tests/install/acceptance_packaged_install.py`, and creates a draft release. |
 | Docs | `.github/workflows/docs.yml` | Pull requests that change `docs/`, reference sources, or doc scripts, plus manual runs. A change to `site/` alone runs Site instead. | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. |
 | Site | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page, checks that every site script parses and every local file a page names exists, runs the site examples tests, and opens the landing page in headless Chrome. It builds no docs, so it finishes in under a minute. |
-| Deploy Pages | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Checks headings, builds the docs site strictly, and deploys `site/` and `build/wiki-site/` to GitHub Pages. |
+| Deploy Pages | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
 
 A newer push to the same branch cancels an active run in the same concurrency group. A manual `WGSL Library` publish run uses a run-specific group and never cancels.
 
@@ -163,6 +163,8 @@ python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local
 ```
 
 ## Site Checks
+
+The `site-build` action prepares the generated pages. Deploy Pages uses the same strict documentation build as Docs. A deployment requires the WebAssembly files for static replay and the default branch.
 
 `.github/workflows/site.yml` checks the landing site in `site/` on pull requests and manual runs:
 
