@@ -368,10 +368,6 @@ def _point(v) -> bool:
     return _bounded_text(POINT_MAX)(v)
 
 
-def _opt_step(v) -> bool:
-    return v is None or _safe_uint(v)
-
-
 def _intervene_request(v) -> bool:
     if (not _obj(v) or set(v) - {"set", "clear", "clear_all"}
             or sum(v.get(k) is not None for k in ("set", "clear", "clear_all")) != 1):

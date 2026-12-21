@@ -1211,15 +1211,6 @@ class Registry:
             default = None
         return Offer(e.kind, specs, default, e.name)
 
-    def offers(self) -> dict:
-        """{view name: Offer} for every view with data."""
-        out = {}
-        for n in list(self._views):
-            o = self.offer(n)
-            if o is not None:
-                out[n] = o
-        return out
-
     def request(self, name, request) -> dict | None:
         """Set the default data view of view ``name`` from ``request`` (any
         thread): resolved against the current default, so ``{}`` keeps it, and
