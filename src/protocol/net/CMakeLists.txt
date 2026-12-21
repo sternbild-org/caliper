@@ -18,3 +18,16 @@ add_library(caliper_net STATIC http_door.cpp hub.cpp hub_producer.cpp
 target_link_libraries(caliper_net PUBLIC caliper_sender)
 # The embed library includes the hub.
 set_target_properties(caliper_net PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# The poll descriptor and socket handle have different native types.
+# Keep the selected header private to the transport.
+configure_file(platform/sockets_${_net_api}.h caliper_net_sockets.h COPYONLY)
+target_include_directories(caliper_sender PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+target_sources(caliper_net PRIVATE platform/discovery_${_net_api}.cpp)
+if(WIN32)
+    # Keep the Winsock declarations separate from legacy sockets and min/max.
+    target_compile_definitions(caliper_sender PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+else()
+    # The vector scan uses the ARM ACLE headers of the native POSIX builds.
+    target_compile_definitions(caliper_sender PRIVATE CALIPER_SENDER_NEON)
+endif()

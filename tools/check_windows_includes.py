@@ -59,6 +59,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
+    "src/protocol/net/platform/decimal_posix.cpp",
+    "src/protocol/net/platform/discovery_posix.cpp",
+    "src/protocol/platform/random_mac.cpp",
+    "tests/commands/platform/test_hub_app_mac.cpp",
+    "tests/commands/platform/test_live_wire_posix.cpp",
     # CMake selects the Windows counterparts in caliper_system and the budget suite.
     "src/protocol/platform/clock_mac.cpp",
     "src/protocol/platform/memory_mac.cpp",
@@ -76,8 +81,8 @@ MACOS_ONLY = {
     "src/compute/live/tests/test_live_posix.cpp",
     "src/runtime/live/live_core.cpp",
     "src/runtime/live/live_attach.cpp",
-    "src/protocol/net/tests/test_net_ws.cpp",
-    "tests/commands/test_net_hub.cpp",
+    "src/protocol/net/platform/test_net_ws_posix.cpp",
+    "tests/commands/platform/test_hub_posix.cpp",
     "src/app/api/tests/test_api.cpp",
     "tests/interface/test_live.cpp",
     "tests/interface/test_live_net.cpp",
@@ -130,12 +135,15 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/protocol/net/platform/decimal_win.cpp": "src/protocol/net/platform/decimal_posix.cpp",
+    "src/protocol/net/platform/discovery_win.cpp": "src/protocol/net/platform/discovery_posix.cpp",
     "src/protocol/platform/driver_win.cpp": "src/protocol/platform/memory_mac.cpp",
     "src/protocol/platform/clock_standard.cpp": "src/protocol/platform/clock_mac.cpp",
     "src/protocol/platform/memory_win.cpp": "src/protocol/platform/memory_mac.cpp",
     "src/protocol/platform/paths_win.cpp": "src/protocol/platform/paths_mac.cpp",
     "src/protocol/platform/pressure_win.cpp": "src/protocol/platform/pressure_mac.cpp",
     "src/protocol/platform/process_win.cpp": "src/protocol/platform/process_posix.cpp",
+    "src/protocol/platform/random_win.cpp": "src/protocol/platform/random_mac.cpp",
     "tests/commands/platform/budget_cuda.cpp": "tests/commands/platform/budget_mac.cpp",
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
     "src/core/platform/device_query_cuda.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
@@ -306,6 +314,10 @@ def write_standins(base: str) -> list[str]:
                 fh.write(body if text is not None and name == "std" else text if text is not None else
                          f'#error "MSVC has no <{f}>: an unguarded include on the Windows path"\n')
         dirs.append(d)
+    # The Mac build directory contains the POSIX socket interface. Use the
+    # Windows source selected by the sender target for the Windows probe.
+    with open(os.path.join(base, "caliper_net_sockets.h"), "w") as header:
+        header.write('#include "protocol/net/platform/sockets_win.h"\n')
     return dirs
 
 
@@ -448,7 +460,7 @@ def check(unit, standins, keep):
     cmd = (["clang", "-E", "-target", "x86_64-pc-windows-msvc", "-fms-extensions", "-fms-compatibility",
             "-fms-compatibility-version=19.40", "-nostdinc", "-nostdinc++", "-U__clang__",
             "-Wno-builtin-macro-redefined", "-Wno-pragma-system-header-outside-header"]
-           + lang + ["-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
+           + lang + ["-iquote", os.path.dirname(standins[0]), "-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
            + sum((["-isystem", d] for d in standins), []) + [os.path.join(ROOT, rel)])
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
     findings = []

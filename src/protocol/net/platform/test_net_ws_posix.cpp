@@ -21,19 +21,6 @@
 #include <thread>
 #include <vector>
 
-#ifdef _WIN32
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <winsock2.h>
-#  include <ws2tcpip.h>
-using raw_sock = SOCKET;
-#  define RAW_BAD INVALID_SOCKET
-#  define raw_close closesocket
-#else
 #  include <arpa/inet.h>
 #  include <netinet/in.h>
 #  include <netinet/tcp.h>
@@ -45,7 +32,6 @@ using raw_sock = SOCKET;
 using raw_sock = int;
 #  define RAW_BAD (-1)
 #  define raw_close ::close
-#endif
 
 using namespace caliper_net;
 using Type = Event::Type;
@@ -74,13 +60,8 @@ struct Raw {
     }
     // The bytes the socket has received that this peer has not read.
     size_t unread() const {
-#ifdef _WIN32
-        u_long n = 0;
-        REQUIRE(ioctlsocket(fd, FIONREAD, &n) == 0);
-#else
         int n = 0;
         REQUIRE(ioctl(fd, FIONREAD, &n) == 0);
-#endif
         return (size_t)n;
     }
     void send_all(const std::string& s) {
@@ -94,13 +75,8 @@ struct Raw {
     // Reads available bytes without a timer. *eof identifies the peer's EOF.
     std::string recv_some(bool* eof = nullptr) {
         if (eof) *eof = false;
-#ifdef _WIN32
-        WSAPOLLFD p{fd, POLLRDNORM, 0};
-        if (WSAPoll(&p, 1, 0) <= 0) return {};
-#else
         pollfd p{fd, POLLIN, 0};
         if (::poll(&p, 1, 0) <= 0) return {};
-#endif
         char buf[kReadSize];
         const int r = (int)::recv(fd, buf, sizeof buf, 0);
         if (eof) *eof = r == 0;
@@ -1342,7 +1318,6 @@ TEST_CASE("net/ws: request bodies obey body_limit and idle peers receive HTTP 40
     CHECK(bodies.size() == before);
 }
 
-#ifndef _WIN32
 namespace {
 
 // A peer that ends with a reset while the client has a write queued: the
@@ -1576,4 +1551,3 @@ TEST_CASE("net/ws: the heartbeat deadline processes only the input ready at expi
     CHECK(expired() == !peer_replies);
     CHECK(unread() == wrong.size());
 }
-#endif

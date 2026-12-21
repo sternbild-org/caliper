@@ -60,11 +60,8 @@
 // is no name resolution. Applying the protocol's 403 rules (token, Host,
 // Origin) is the caller's job; Event::Request carries what it needs.
 //
-// PORTABILITY. BSD sockets; the few Winsock differences (closesocket,
-// WSAGetLastError, WSAPoll, ioctlsocket, WSAStartup) sit behind macros in
-// ws.cpp. The Windows branch has been checked against the documented Winsock
-// declarations but not yet compiled with MSVC; WSAPoll gets no entry for a
-// connection that asks for no event.
+// CMake selects the socket interface for the transport. The interface owns
+// startup, readiness, error codes and the address policy for a listener.
 #include "protocol/base/machine_budget.h"
 
 #include <algorithm>

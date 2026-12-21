@@ -44,3 +44,7 @@ endif()
 # ProgramSync is inline. The wire fixtures need the header and the codec,
 # but no graphics backend or session.
 caliper_module_tests(live_wire SOURCES tests/commands/test_net_wire_32.cpp LIBS caliper_net caliper::sdk)
+# These peer tests use the POSIX live source.
+if(NOT WIN32)
+    target_sources(caliper_live_wire_tests PRIVATE tests/commands/platform/test_live_wire_posix.cpp)
+endif()

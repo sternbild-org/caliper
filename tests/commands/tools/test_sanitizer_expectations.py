@@ -53,12 +53,12 @@ TEST CASE:  api: hidden app restart
     <system-out>[doctest] doctest version is "2.4.11"
 [doctest] run with "--help" for options
 ===============================================================================
-../../../src/protocol/net/tests/test_net_ws.cpp:1091:
+../../../src/protocol/net/platform/test_net_ws_posix.cpp:1091:
 TEST CASE:  net/ws: read budget
 
-../../../src/protocol/net/tests/test_net_ws.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
+../../../src/protocol/net/platform/test_net_ws_posix.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
   values: REQUIRE( false )
-../tests/commands/test_net_hub.cpp:77: ERROR: CHECK( x ) is NOT correct!
+../tests/commands/platform/test_hub_app_mac.cpp:77: ERROR: CHECK( x ) is NOT correct!
   values: CHECK( false )
 
 ===============================================================================
@@ -244,7 +244,7 @@ class SanitizerExpectationsTest(unittest.TestCase):
         self.assertEqual([t for t, _ in accepted], ["app_hidden"])
         self.assertEqual(annotated, [])
         self.assertEqual({t for t, _ in rejected}, {"big_suite", "other"})
-        self.assertIn("tests/commands/test_net_hub.cpp:77", dict(rejected)["big_suite"])
+        self.assertIn("tests/commands/platform/test_hub_app_mac.cpp:77", dict(rejected)["big_suite"])
 
     def test_tsan_ignores_the_list_and_annotates_every_plain_failure(self):
         accepted, annotated, rejected = self.run_judge("tsan", JUNIT)

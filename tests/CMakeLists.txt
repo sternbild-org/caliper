@@ -62,7 +62,13 @@ endif()
 # server at a time to keep its backpressure and disconnect events isolated.
 set_tests_properties(caliper_audio_wire_tests PROPERTIES RUN_SERIAL TRUE)
 if(NOT WIN32)
-    caliper_module_tests(hub SOURCES commands/test_net_hub.cpp LIBS caliper_api caliper::sdk)
+    caliper_module_tests(hub SOURCES commands/platform/test_hub_posix.cpp LIBS caliper_api caliper::sdk)
+    if(APPLE)
+        # The hidden app fixture needs a Metal device.
+        target_sources(caliper_hub_tests PRIVATE commands/platform/test_hub_app_mac.cpp)
+    else()
+        target_sources(caliper_hub_tests PRIVATE commands/platform/hub_memory_linux.cpp)
+    endif()
     caliper_module_tests(api SOURCES ../src/app/api/tests/test_api.cpp LIBS caliper_api caliper::sdk)
     target_include_directories(caliper_api_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
     set_tests_properties(caliper_api_tests caliper_hub_tests PROPERTIES RUN_SERIAL TRUE)
@@ -548,7 +554,7 @@ if(TARGET caliper)
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
             SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
-        # The app's live page as a 3.1 viewer (tests/commands/test_net_hub.cpp): the
+        # The app's live page as a 3.1 viewer (tests/commands/platform/test_hub_app_mac.cpp): the
         # hidden app attached with --url through an in-process hub, its run bar
         # clicked by scripted ImGui input, with and without --allow-control.
         if(APPLE)

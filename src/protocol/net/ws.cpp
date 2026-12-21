@@ -12,58 +12,10 @@
 #include <deque>
 #include <random>
 
-#ifdef _WIN32
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <winsock2.h>
-#  include <ws2tcpip.h>
-// The Winsock differences, kept to these few names.
-using sock_t = SOCKET;
-using pollfd_t = WSAPOLLFD;
-#  define CNET_BAD_SOCKET INVALID_SOCKET
-#  define cnet_closesocket(s) ::closesocket(s)
-#  define cnet_errno() ::WSAGetLastError()
-#  define cnet_poll(f, n, t) ::WSAPoll((f), (ULONG)(n), (t))
-#  define CNET_WOULDBLOCK(e) ((e) == WSAEWOULDBLOCK)
-#  define CNET_INPROGRESS(e) ((e) == WSAEWOULDBLOCK || (e) == WSAEINPROGRESS)
-#  define CNET_INTR(e) ((e) == WSAEINTR)
-#  define cnet_peer_reset(e) ((e) == WSAECONNRESET || (e) == WSAECONNABORTED || (e) == WSAESHUTDOWN || \
-                              (e) == WSAENOTCONN || (e) == WSAETIMEDOUT)
-#  define CNET_SEND_FLAGS 0
-#  define CNET_SHUT_WR SD_SEND
-#else
-#  include <arpa/inet.h>
-#  include <cerrno>
-#  include <fcntl.h>
-#  include <netinet/in.h>
-#  include <netinet/tcp.h>
-#  include <poll.h>
-#  include <sys/ioctl.h>
-#  include <sys/socket.h>
-#  include <unistd.h>
-using sock_t = int;
-using pollfd_t = struct pollfd;
-#  define CNET_BAD_SOCKET (-1)
-#  define cnet_closesocket(s) ::close(s)
-#  define cnet_errno() errno
-#  define cnet_poll(f, n, t) ::poll((f), (nfds_t)(n), (t))
-#  define CNET_WOULDBLOCK(e) ((e) == EAGAIN || (e) == EWOULDBLOCK)
-#  define CNET_INPROGRESS(e) ((e) == EINPROGRESS)
-#  define CNET_INTR(e) ((e) == EINTR)
-#  define cnet_peer_reset(e) ((e) == EPIPE || (e) == ECONNRESET || (e) == ENOTCONN || (e) == ETIMEDOUT)
-#  ifdef MSG_NOSIGNAL
-#    define CNET_SEND_FLAGS MSG_NOSIGNAL
-#  else
-#    define CNET_SEND_FLAGS 0   // Apple: SO_NOSIGPIPE on the socket instead
-#  endif
-#  define CNET_SHUT_WR SHUT_WR
-#endif
+#include "caliper_net_sockets.h"
 
 namespace caliper_net {
+using namespace sockets;
 
 uint64_t monotonic_ms() {
     using namespace std::chrono;
@@ -75,72 +27,11 @@ namespace {
 constexpr const char* kWsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 constexpr size_t kReadChunk = 64 * 1024;
 
-// ---- sockets ------------------------------------------------------------------
-
-void net_init() {
-#ifdef _WIN32
-    static const bool ok = [] {
-        WSADATA d;
-        return ::WSAStartup(MAKEWORD(2, 2), &d) == 0;
-    }();
-    (void)ok;
-#endif
-}
-
-std::string sock_error_text(int e) {
-#ifdef _WIN32
-    return "socket error " + std::to_string(e);
-#else
-    return std::strerror(e);
-#endif
-}
-
-bool set_nonblocking(sock_t fd) {
-#ifdef _WIN32
-    u_long on = 1;
-    return ::ioctlsocket(fd, FIONBIO, &on) == 0;
-#else
-    const int fl = ::fcntl(fd, F_GETFL, 0);
-    return fl >= 0 && ::fcntl(fd, F_SETFL, fl | O_NONBLOCK) == 0;
-#endif
-}
 
 void tune_socket(sock_t fd) {
     int on = 1;
     ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&on, sizeof on);
-#ifdef SO_NOSIGPIPE
-    ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, (const char*)&on, sizeof on);
-#endif
-}
-
-long long sock_send(sock_t fd, const uint8_t* p, size_t n) {
-#ifdef _WIN32
-    return ::send(fd, (const char*)p, (int)std::min<size_t>(n, 1u << 30), 0);
-#else
-    return ::send(fd, p, n, CNET_SEND_FLAGS);
-#endif
-}
-
-long long sock_recv(sock_t fd, uint8_t* p, size_t n) {
-#ifdef _WIN32
-    return ::recv(fd, (char*)p, (int)n, 0);
-#else
-    return ::recv(fd, p, n, 0);
-#endif
-}
-
-size_t sock_available(sock_t fd) {
-#ifdef _WIN32
-    u_long bytes = 0;
-    return ::ioctlsocket(fd, FIONREAD, &bytes) == 0 ? bytes : 0;
-#else
-    int bytes = 0;
-    int result;
-    do {
-        result = ::ioctl(fd, FIONREAD, &bytes);
-    } while (result < 0 && CNET_INTR(cnet_errno()));
-    return result == 0 && bytes > 0 ? static_cast<size_t>(bytes) : 0;
-#endif
+    suppress_sigpipe(fd);
 }
 
 // Numeric IPv4 or "localhost" (127.0.0.1); no name resolution on purpose.
@@ -406,7 +297,7 @@ public:
     Waker() {
         net_init();
         fd_ = ::socket(AF_INET, SOCK_DGRAM, 0);
-        if (fd_ == CNET_BAD_SOCKET) return;
+        if (fd_ == invalid_socket) return;
         sockaddr_in a{};
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -414,16 +305,16 @@ public:
         socklen_t len = sizeof a;
         if (::bind(fd_, (sockaddr*)&a, sizeof a) != 0 || ::getsockname(fd_, (sockaddr*)&a, &len) != 0 ||
             ::connect(fd_, (sockaddr*)&a, sizeof a) != 0 || !set_nonblocking(fd_)) {
-            cnet_closesocket(fd_);
-            fd_ = CNET_BAD_SOCKET;
+            close_socket(fd_);
+            fd_ = invalid_socket;
         }
     }
     ~Waker() {
-        if (fd_ != CNET_BAD_SOCKET) cnet_closesocket(fd_);
+        if (fd_ != invalid_socket) close_socket(fd_);
     }
     sock_t fd() const { return fd_; }
     void wake() {
-        if (fd_ == CNET_BAD_SOCKET) return;
+        if (fd_ == invalid_socket) return;
         const uint8_t b = 1;
         (void)sock_send(fd_, &b, 1);
     }
@@ -434,7 +325,7 @@ public:
     }
 
 private:
-    sock_t fd_ = CNET_BAD_SOCKET;
+    sock_t fd_ = invalid_socket;
 };
 
 // ---- one connection ---------------------------------------------------------------
@@ -730,14 +621,14 @@ public:
                 }
                 const long long w = sock_send(fd_, p, n);
                 if (w < 0) {
-                    const int e = cnet_errno();
-                    if (CNET_WOULDBLOCK(e)) {
+                    const int e = socket_error();
+                    if (would_block(e)) {
                         // Bound a peer that stops reading, not time spent in the local queue.
                         if (!http_output_ && !stalled_write_deadline_ms_)
                             stalled_write_deadline_ms_ = monotonic_ms() + (uint64_t)opt_.write_timeout_ms;
                         return;
                     }
-                    if (CNET_INTR(e)) return;
+                    if (interrupted(e)) return;
                     // The peer reset the connection, but what it sent before its end
                     // can still wait in the socket: read it first, at most one poll's
                     // read budget, so that its last message (an action's reply just
@@ -748,7 +639,7 @@ public:
                     // there, and only the peer's own close, which writes its last
                     // messages before its close frame, keeps them (untested there).
                     const std::string why = "send: " + sock_error_text(e);
-                    if (!reading_ && cnet_peer_reset(e) && (phase_ == Phase::Open || phase_ == Phase::Closing))
+                    if (!reading_ && peer_reset(e) && (phase_ == Phase::Open || phase_ == Phase::Closing))
                         read_some(ev);
                     die(ev, close_code_ ? close_code_ : kCloseAbnormal, why);
                     return;
@@ -772,7 +663,7 @@ public:
             ev.push_back(std::move(e));
         }
         if (phase_ == Phase::Flush) {
-            ::shutdown(fd_, CNET_SHUT_WR);
+            ::shutdown(fd_, shutdown_write);
             die(ev, close_code_, close_reason_);
         } else if (phase_ == Phase::Held) {
             deadline_ms_ = 0;   // The owner retains this HTTP connection after its reply.
@@ -811,9 +702,9 @@ private:
     };
 
     void drop_socket() {
-        if (fd_ != CNET_BAD_SOCKET) {
-            cnet_closesocket(fd_);
-            fd_ = CNET_BAD_SOCKET;
+        if (fd_ != invalid_socket) {
+            close_socket(fd_);
+            fd_ = invalid_socket;
         }
     }
 
@@ -923,10 +814,10 @@ private:
                 return;
             }
             if (r < 0) {
-                const int e = cnet_errno();
-                if (CNET_INTR(e)) continue;   // a signal came first: read again
+                const int e = socket_error();
+                if (interrupted(e)) continue;   // a signal came first: read again
                 if (receipt) receipt->remaining_ = 0;
-                if (CNET_WOULDBLOCK(e)) return;
+                if (would_block(e)) return;
                 die(ev, kCloseAbnormal, "recv: " + sock_error_text(e));
                 return;
             }
@@ -1360,26 +1251,19 @@ std::vector<short> wait_round(Waker* waker, intptr_t listen_fd, bool listen_read
     fds.reserve(conns.size() + 2);
     auto add = [&](sock_t fd, short events) {
         pollfd_t p{};
-#ifdef _WIN32
-        // WSAPoll asks for one or more requested events in every entry, so a
-        // connection that asks for none (a request waiting for its answer)
-        // is left out of the round there; poll(2) takes it and reports a
-        // hang-up.
-        if (events == 0) fd = CNET_BAD_SOCKET;
-#endif
-        p.fd = fd;
+        p.fd = poll_handle(fd, events);
         p.events = events;
         fds.push_back(p);
     };
-    add(waker && waker->fd() != CNET_BAD_SOCKET ? waker->fd() : CNET_BAD_SOCKET, POLLIN);
-    add(listen_ready ? (sock_t)listen_fd : CNET_BAD_SOCKET, POLLIN);
+    add(waker && waker->fd() != invalid_socket ? waker->fd() : invalid_socket, POLLIN);
+    add(listen_ready ? (sock_t)listen_fd : invalid_socket, POLLIN);
     for (Conn* c : conns) add(c->fd(), c->interest());
     // Entries with no socket are skipped by poll(2) when negative; WSAPoll
     // rejects them, so move them out of the array on every platform.
     std::vector<int> map;
     std::vector<pollfd_t> live;
     for (size_t i = 0; i < fds.size(); ++i) {
-        if (fds[i].fd == CNET_BAD_SOCKET) continue;
+        if (fds[i].fd == invalid_socket) continue;
         map.push_back((int)i);
         live.push_back(fds[i]);
     }
@@ -1387,8 +1271,8 @@ std::vector<short> wait_round(Waker* waker, intptr_t listen_fd, bool listen_read
     if (live.empty()) return rev;
     int r;
     do {
-        r = cnet_poll(live.data(), live.size(), timeout_ms);
-    } while (r < 0 && CNET_INTR(cnet_errno()));
+        r = poll_sockets(live.data(), live.size(), timeout_ms);
+    } while (r < 0 && interrupted(socket_error()));
     if (r <= 0) return rev;
     for (size_t i = 0; i < live.size(); ++i) rev[(size_t)map[i]] = live[i].revents;
     return rev;
@@ -1408,7 +1292,7 @@ Server::Server(Options opt) : opt_(opt), waker_(std::make_unique<Waker>()) { net
 
 Server::~Server() {
     conns_.clear();
-    if (listen_fd_ != -1) cnet_closesocket((sock_t)listen_fd_);
+    if (listen_fd_ != -1) close_socket((sock_t)listen_fd_);
 }
 
 bool Server::listening() const { return listen_fd_ != -1; }
@@ -1424,31 +1308,23 @@ bool Server::listen(uint16_t port, std::string* err, const std::string& host) {
         return false;
     }
     sock_t fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd == CNET_BAD_SOCKET) {
-        *err = "socket: " + sock_error_text(cnet_errno());
+    if (fd == invalid_socket) {
+        *err = "socket: " + sock_error_text(socket_error());
         return false;
     }
-#ifdef _WIN32
-    // Windows lets a later socket that sets SO_REUSEADDR bind a port in use;
-    // an exclusive socket cannot be taken over that way.
-    BOOL excl = TRUE;
-    ::setsockopt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&excl, sizeof excl);
-#else
-    int on = 1;   // a restarted server can take its port back at once
-    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
-#endif
+    prepare_listener(fd);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr = ip;
     a.sin_port = htons(port);
     if (::bind(fd, (sockaddr*)&a, sizeof a) != 0) {
-        *err = "bind " + host + ":" + std::to_string(port) + ": " + sock_error_text(cnet_errno());
-        cnet_closesocket(fd);
+        *err = "bind " + host + ":" + std::to_string(port) + ": " + sock_error_text(socket_error());
+        close_socket(fd);
         return false;
     }
     if (::listen(fd, 128) != 0 || !set_nonblocking(fd)) {
-        *err = "listen: " + sock_error_text(cnet_errno());
-        cnet_closesocket(fd);
+        *err = "listen: " + sock_error_text(socket_error());
+        close_socket(fd);
         return false;
     }
     socklen_t len = sizeof a;
@@ -1490,9 +1366,9 @@ std::vector<Event> Server::poll(int timeout_ms) {
             sockaddr_in a{};
             socklen_t len = sizeof a;
             const sock_t fd = ::accept((sock_t)listen_fd_, (sockaddr*)&a, &len);
-            if (fd == CNET_BAD_SOCKET) break;
+            if (fd == invalid_socket) break;
             if (conns_.size() >= opt_.max_connections || !set_nonblocking(fd)) {
-                cnet_closesocket(fd);
+                close_socket(fd);
                 continue;
             }
             tune_socket(fd);
@@ -1597,7 +1473,7 @@ const HttpRequest* Server::request(ConnId c) const {
 
 std::vector<Event> Server::shutdown(uint16_t code, int timeout_ms) {
     if (listen_fd_ != -1) {
-        cnet_closesocket((sock_t)listen_fd_);
+        close_socket((sock_t)listen_fd_);
         listen_fd_ = -1;
     }
     for (auto& kv : conns_) {
@@ -1644,13 +1520,13 @@ bool Client::connect(const std::string& url, std::string* err, const std::string
         return false;
     }
     const sock_t fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd == CNET_BAD_SOCKET) {
-        *err = "socket: " + sock_error_text(cnet_errno());
+    if (fd == invalid_socket) {
+        *err = "socket: " + sock_error_text(socket_error());
         return false;
     }
     if (!set_nonblocking(fd)) {
-        *err = "non-blocking socket: " + sock_error_text(cnet_errno());
-        cnet_closesocket(fd);
+        *err = "non-blocking socket: " + sock_error_text(socket_error());
+        close_socket(fd);
         return false;
     }
     tune_socket(fd);
@@ -1661,8 +1537,8 @@ bool Client::connect(const std::string& url, std::string* err, const std::string
     if (r == 0) {
         conn_->set_phase(Conn::Phase::AwaitUpgrade);
     } else {
-        const int e = cnet_errno();
-        if (!CNET_INPROGRESS(e)) {
+        const int e = socket_error();
+        if (!in_progress(e)) {
             *err = "connect " + u.host + ":" + std::to_string(u.port) + ": " + sock_error_text(e);
             conn_.reset();
             return false;

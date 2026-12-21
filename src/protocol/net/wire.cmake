@@ -1,3 +1,10 @@
+# Locale APIs differ between the Microsoft CRT and POSIX.
+if(WIN32)
+    set(_net_api win)
+else()
+    set(_net_api posix)
+endif()
+
 # Native clients and WebAssembly decode the same frames. The browser provides
 # its own transport, so the codec has no socket dependency.
 add_library(caliper_wire STATIC
@@ -6,6 +13,7 @@ add_library(caliper_wire STATIC
     ${CMAKE_CURRENT_LIST_DIR}/wire_scene.cpp
     ${CMAKE_CURRENT_LIST_DIR}/wire_timelines.cpp
     ${CMAKE_CURRENT_LIST_DIR}/wire_programs.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/platform/decimal_${_net_api}.cpp
     ${CMAKE_CURRENT_LIST_DIR}/json.cpp)
 target_include_directories(caliper_wire PUBLIC
     ${CMAKE_CURRENT_LIST_DIR}/../..
