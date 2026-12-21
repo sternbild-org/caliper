@@ -59,6 +59,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
+    "src/compute/producer/platform/tests/test_producer_operators_mac.cpp",
     "src/protocol/net/platform/decimal_posix.cpp",
     "src/protocol/net/platform/discovery_posix.cpp",
     "src/protocol/platform/random_mac.cpp",
@@ -142,6 +143,8 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/compute/producer/platform/host_pages_win.cpp": "src/compute/gfx/core.cpp",
+    "src/compute/producer/platform/tests/test_cuda_storage_win.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/protocol/net/platform/decimal_win.cpp": "src/protocol/net/platform/decimal_posix.cpp",
     "src/protocol/net/platform/discovery_win.cpp": "src/protocol/net/platform/discovery_posix.cpp",
     "src/protocol/platform/driver_win.cpp": "src/protocol/platform/memory_mac.cpp",

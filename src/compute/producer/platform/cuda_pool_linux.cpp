@@ -11,9 +11,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(__linux__)
 #include <unistd.h>
-#endif
 
 namespace caliper_producer_linux {
 namespace {
@@ -60,9 +58,7 @@ private:
 struct Fd {
     int value = -1;
     ~Fd() {
-#if defined(__linux__)
         if (value >= 0) close(value);
-#endif
     }
 };
 
