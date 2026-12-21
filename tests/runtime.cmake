@@ -1,0 +1,30 @@
+# The loader and UI fixtures load real instruments. Separate data roots
+# keep their state private when CTest runs them together.
+add_subdirectory(tests/support/fixtures/throwing)
+function(caliper_instrument_fixture target instrument)
+    add_dependencies(${target} ${instrument})
+    target_compile_definitions(${target} PRIVATE
+        CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments"
+        CALIPER_TEST_FIXTURES_DIR="${CMAKE_BINARY_DIR}/test-instruments"
+        CALIPER_TEST_DATA_ROOT="${CMAKE_BINARY_DIR}/test-data/${target}")
+endfunction()
+
+caliper_module_tests(instrument_host SOURCES
+    src/runtime/instrument_host/tests/test_manifest.cpp
+    src/runtime/instrument_host/tests/test_negotiation.cpp
+    src/runtime/instrument_host/tests/test_watchdog.cpp
+    src/runtime/instrument_host/tests/test_loader.cpp
+    tests/commands/test_blueprint_instrument.cpp tests/commands/test_instrument_acceptance.cpp
+    LIBS caliper_host_lib caliper::sdk_testing caliper_test_run_marker)
+caliper_instrument_fixture(caliper_instrument_host_tests hello_world)
+
+caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
+    LIBS caliper_tensor_bridge)
+caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
+    src/runtime/ui/tests/test_work_area.cpp tests/interface/test_ui_recovery.cpp
+    LIBS caliper_host_lib caliper::sdk_testing caliper::ui_stack caliper_test_run_marker)
+caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
+
+# ProgramSync is inline. The wire fixtures need the header and the codec,
+# but no graphics backend or session.
+caliper_module_tests(live_wire SOURCES tests/commands/test_net_wire_32.cpp LIBS caliper_net caliper::sdk)

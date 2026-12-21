@@ -43,11 +43,7 @@ endfunction()
 
 add_executable(caliper_tests
     support/test_main.cpp
-    ../src/runtime/instrument_host/tests/test_manifest.cpp
-    ../src/runtime/instrument_host/tests/test_negotiation.cpp
     commands/test_crash_guard.cpp
-    ../src/runtime/instrument_host/tests/test_watchdog.cpp
-    ../src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
 )
 # On Windows the host build provides ZLIB::ZLIB in-tree (Dependencies.cmake).
 if(NOT TARGET ZLIB::ZLIB)
@@ -55,7 +51,6 @@ if(NOT TARGET ZLIB::ZLIB)
 endif()
 target_link_libraries(caliper_tests PRIVATE doctest::doctest caliper::sdk caliper_host_lib
     caliper_tensor_bridge caliper::sdk_testing caliper::ui_stack ZLIB::ZLIB caliper_test_run_marker)
-target_sources(caliper_tests PRIVATE commands/test_net_wire_32.cpp)
 target_sources(caliper_tests PRIVATE commands/test_audio_wire.cpp)
 if(NOT WIN32)
     target_sources(caliper_tests PRIVATE commands/test_net_hub.cpp)
@@ -67,24 +62,11 @@ if(TARGET caliper_live_posix)
 endif()
 set_target_properties(caliper_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
-target_sources(caliper_tests PRIVATE ../src/runtime/instrument_host/tests/test_loader.cpp
-    ${CMAKE_SOURCE_DIR}/src/app/api/process_start.cpp)
-# UI recovery after an instrument fault (src/runtime/ui/ui_recovery.h, header-only):
-# headless ImGui/ImPlot/ImPlot3D contexts handed to the throwing fixture.
-target_sources(caliper_tests PRIVATE interface/test_ui_recovery.cpp)
-# Docking by role on the instrument page (src/runtime/ui/dock_layout.h, header-only)
-# on a headless ImGui context.
-target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_dock_layout.cpp)
-# The work area a page's bars leave, and when the jobs tray takes its strip
-# (src/runtime/ui/work_area.h, header-only), on a headless ImGui context.
-target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_work_area.cpp)
+target_sources(caliper_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/app/api/process_start.cpp)
 # The instrument search order, copies of one id, and the command line
 # (src/cli/cli.h); the acceptance check for instruments built outside the
 # core runs only when CALIPER_TEST_INSTRUMENT_DIR is set.
-target_sources(caliper_tests PRIVATE commands/test_instrument_search.cpp commands/test_instrument_acceptance.cpp)
-# Blueprint-based instruments in the loader (src/runtime/instrument_host/instrument_loader.h): the search, the
-# listing checks, the full validation with the blueprint library, and launch.
-target_sources(caliper_tests PRIVATE commands/test_blueprint_instrument.cpp)
+target_sources(caliper_tests PRIVATE commands/test_instrument_search.cpp)
 # The command line's subcommands (src/cli/cli.h) on temporary folders,
 # with caliper build's own source and the header's out-of-line part, which the
 # executable compiles too.
@@ -141,7 +123,7 @@ set_tests_properties(caliper_loader_noblueprint PROPERTIES TIMEOUT 0)
 if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_executable(caliper_blueprint_instrument_session_tests support/test_main.cpp commands/test_blueprint_instrument_session.cpp)
     target_compile_definitions(caliper_blueprint_instrument_session_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-    target_link_libraries(caliper_blueprint_instrument_session_tests PRIVATE doctest::doctest caliper_host_lib caliper_net
+    target_link_libraries(caliper_blueprint_instrument_session_tests PRIVATE caliper_demo_workspace doctest::doctest caliper_host_lib caliper_net
         caliper_builder_session caliper_builder_duckdb caliper_test_run_marker)
     set_target_properties(caliper_blueprint_instrument_session_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
@@ -158,8 +140,11 @@ if(WIN32)
 endif()
 # The throwing fixture (a raw descriptor that throws across the ABI) backs the
 # crash guard's exception case; it builds into test-instruments, not instruments.
-add_subdirectory(support/fixtures/throwing)
 add_dependencies(caliper_tests hello_world throwing_instrument)
+if(TARGET rebuilt_throwing_instrument)
+    # The crash recovery cases replace a quarantined library with this build.
+    add_dependencies(caliper_tests rebuilt_throwing_instrument)
+endif()
 if(CALIPER_WITH_TORCH)
     add_dependencies(caliper_tests mnist)
     caliper_test_needs_torch_dlls(caliper_tests)
@@ -288,7 +273,7 @@ endif()
 
 if(APPLE)
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
-    target_link_libraries(caliper_mouse_latency_tests PRIVATE libcaliper imgui_backends glfw)
+    target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency imgui_backends glfw)
     set_source_files_properties(interface/test_mouse_latency_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(caliper_mouse_latency_tests PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
@@ -645,7 +630,7 @@ set_target_properties(caliper_gfx_tests PROPERTIES
 # with ARC so it can allocate the raw MTLBuffers the device paths consume and
 # blit textures back for verification.
 if(APPLE)
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_metal_backend)
+    target_link_libraries(caliper_gfx_tests PRIVATE caliper_background caliper_metal_backend)
     set_source_files_properties(support/gfx/gfx_main.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The graphics layer's rows on Metal (src/host/gfx), on the same renderer's device.
@@ -719,6 +704,7 @@ target_link_libraries(caliper_export_tests PRIVATE
 set_target_properties(caliper_export_tests PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 if(APPLE)
+    target_link_libraries(caliper_export_tests PRIVATE caliper_background)
     # ObjC++ + ARC for the Metal device query of the live cases.
     set_source_files_properties(interface/test_export.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
@@ -789,6 +775,13 @@ target_link_libraries(caliper_embed_tests PRIVATE
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
 target_include_directories(caliper_embed_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# The proxy fixture exercises the child protocol with a real Arrow stream.
+if(TARGET caliper_process_services)
+    target_sources(caliper_embed_tests PRIVATE commands/test_service_proxies.cpp)
+    target_link_libraries(caliper_embed_tests PRIVATE caliper_process_services arrow_static)
+    target_include_directories(caliper_embed_tests PRIVATE
+        ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
+endif()
 target_compile_definitions(caliper_embed_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments")
 set_target_properties(caliper_embed_tests PROPERTIES
@@ -1156,7 +1149,7 @@ add_executable(caliper_demo_workspace_tests
 )
 target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
 target_link_libraries(caliper_demo_workspace_tests PRIVATE
-    doctest::doctest libcaliper caliper_sternbild_ui caliper::sdk caliper_test_run_marker)
+    doctest::doctest caliper_demo_workspace caliper_desktop_settings caliper_sternbild_ui caliper::sdk caliper_test_run_marker)
 target_compile_definitions(caliper_demo_workspace_tests PRIVATE
     CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 set_target_properties(caliper_demo_workspace_tests PROPERTIES

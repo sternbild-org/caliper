@@ -49,7 +49,7 @@ Under `src/`, foundation folders (`gfx`, `scene`, `renderer`, `net`, `api`) incl
 
 The top `CMakeLists.txt` defines four link tiers under `src/`:
 
-1. **Headless host core (`caliper_host_lib`):** Owns manifest checks, negotiation, crash guard, loader, jobs, DuckDB stores, and `FeedStore`. It links `caliper::sdk` and `sternbild::tokens`, never links any renderer or LibTorch, and hides DuckDB behind pimpl (`src/core/stores/metrics_store.h`).
+1. **Instrument host (`caliper_host_lib`)** checks manifests, negotiates services and loads instruments. The separate `caliper_stores` target keeps DuckDB types private. The `caliper_jobs` target uses `caliper_crash_guard`.
 2. **Portable headless subsystems (`caliper_net`, `caliper_api`, `caliper_gfx`, `caliper_scene`):** Depend on no window chrome or ML runtime, so headless tests and `web/wasm/` compile them directly.
 3. **Platform core (`libcaliper`):** Joins `caliper_host_lib`, `caliper_tensor_bridge`, `caliper_net`, `caliper_scene`, `src/runtime/live/`, `src/runtime/embed/`, and the OS renderer backend (`caliper_metal_backend` or `caliper_vulkan_backend`). Only `libcaliper` exposes `sdk/c/include/` (`sdk/c/include/caliper/embed.h`) for the Caliper C++ view part, while `caliper::sdk` exposes only `sdk/instrument/include/`. The `caliper_sdk_install` test (`tests/install/sdk_install_probe/`) verifies that instrument code cannot include `caliper/embed.h`.
 4. **Caliper App (`caliper`):** `src/app/main.cpp` links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).

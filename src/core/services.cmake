@@ -18,8 +18,27 @@ target_include_directories(caliper_stores PRIVATE ${THIRD_PARTY_DIR}/stb)
 target_link_libraries(caliper_stores PUBLIC caliper::sdk
     PRIVATE caliper_sha256 ${CALIPER_DUCKDB_LIBS})
 
+# The model runner and the instrument host start children through the
+# native process API. Neither needs the other's session or rendering code.
+if(WIN32)
+    add_library(caliper_child_process STATIC src/core/platform/child_process_win.cpp)
+else()
+    add_library(caliper_child_process STATIC src/core/platform/child_process_posix.cpp)
+endif()
+target_include_directories(caliper_child_process PUBLIC ${PROJECT_SOURCE_DIR}/src)
+
+# The POSIX service channel carries file descriptors between host processes.
+if(UNIX)
+    target_sources(caliper_stores PRIVATE src/core/stores/service_channel.cpp)
+endif()
+
 # The sensor provider writes to FeedStore. Linux only queries the device.
 if(APPLE)
+    # The event tap measures input on the Mac and retains Cocoa objects with ARC.
+    add_library(caliper_mouse_latency STATIC src/core/platform/mouse_latency_mac.mm)
+    target_include_directories(caliper_mouse_latency PUBLIC ${PROJECT_SOURCE_DIR}/src)
+    target_compile_options(caliper_mouse_latency PRIVATE -fobjc-arc)
+    target_link_libraries(caliper_mouse_latency PRIVATE glfw imgui "-framework Cocoa")
     add_library(caliper_platform STATIC src/core/platform/device_query_apple.mm
         src/core/platform/feed_provider_mac.mm)
     target_link_libraries(caliper_platform PRIVATE caliper_stores

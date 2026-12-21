@@ -211,7 +211,7 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_BENCH_GRID` | `int` | `0` | Overrides the loss-landscape grid resolution per side in `tools/bench/bench_landscape.py`. Value `0` keeps the notebook default of 41. |
 | `CALIPER_NOTEBOOK_STEPS` | `int` | Unset | Overrides the step limit for notebooks in `tools/bench/bench_landscape.py` and `examples/mnist/train.ipynb`. |
 | `CALIPER_TEST_FORCE_NO_GPU` | `bool` | Unset | Makes GPU test suites behave as if no GPU device exists when equal to `1`. |
-| `CALIPER_TEST_INSTRUMENT_DIR` | `path` | Unset | Runs the headless acceptance case in `caliper_tests` on the built instruments in this folder. When unset, that case skips. |
+| `CALIPER_TEST_INSTRUMENT_DIR` | `path` | Unset | Runs the headless acceptance case in `caliper_instrument_host_tests` on the built instruments in this folder. When unset, that case skips. |
 | `CALIPER_GFX_RECORD` | `path` | Unset | Writes texture reference hashes and transfer facts from `caliper_gfx_texture_tests` to this file. |
 | `CALIPER_GFX_REFERENCES` | `path` | `tests/support/gfx/references/texture_path.txt` | Names the texture reference file that `caliper_gfx_texture_tests` reads in place of `tests/support/gfx/references/texture_path.txt`. |
 | `CALIPER_GFX_CAPTURE_DIR` | `path` | Unset | Sets the output folder where `caliper_gfx_tests`, `caliper_gfx_views_tests`, and `caliper_gfx_texture_tests` write PNG readback captures. When unset, they write nothing. |

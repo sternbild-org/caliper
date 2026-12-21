@@ -134,6 +134,8 @@ The piece validator in `compute` requests a Luau verdict through `LuauSourceChec
 
 The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The memory pressure suite covers jobs and the hub. The wire suite checks live programs.
 
+The runtime builds the instrument loader, renderer, UI and instrument process without app sources. It supplies the host to the Python embed extension. The app owns desktop preferences, background activation and demo publication.
+
 The CPU conversions and lookup tables in `caliper_colormaps` serve both the shader tests and the tensor bridge. The GPU suites need no renderer.
 
 The WGSL suite in `tests/commands/` compares compiler output with generated shaders. The Metal tests in `tests/interface/gfx/` use the renderer and the tensor bridge for colormap readbacks. The Vulkan tests there draw library pieces.

@@ -9,7 +9,7 @@
 // accepted, or if the folder holds none.
 //
 //   CALIPER_TEST_INSTRUMENT_DIR=<folder> \
-//       ./cmake-build-release/tests/caliper_tests -tc="acceptance: instruments*"
+//       ./cmake-build-release/caliper_instrument_host_tests -tc="acceptance: instruments*"
 #include <doctest/doctest.h>
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
