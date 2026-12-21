@@ -1,7 +1,7 @@
 // The out-of-line part of cli.h: the signal handler of `caliper serve`
 // (which has C linkage, so it is defined once here) and `caliper new` (which
 // renders the embedded template from examples/hello_world/). The executable
-// and caliper_tests compile this file beside the header's users.
+// and the command tests link the same implementation from caliper_cli.
 #include "cli/cli.h"
 #include "cli/new_template.h"
 #include <cctype>

@@ -63,17 +63,6 @@ endif()
 set_target_properties(caliper_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
 target_sources(caliper_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/app/api/process_start.cpp)
-# The instrument search order, copies of one id, and the command line
-# (src/cli/cli.h); the acceptance check for instruments built outside the
-# core runs only when CALIPER_TEST_INSTRUMENT_DIR is set.
-target_sources(caliper_tests PRIVATE commands/test_instrument_search.cpp)
-# The command line's subcommands (src/cli/cli.h) on temporary folders,
-# with caliper build's own source and the header's out-of-line part, which the
-# executable compiles too.
-target_sources(caliper_tests PRIVATE commands/test_cli.cpp ../src/cli/tests/test_cli_setup.cpp ../src/cli/tests/test_cli_demo.cpp
-    ${CMAKE_SOURCE_DIR}/src/cli/cli_build.cpp
-    ${CMAKE_SOURCE_DIR}/src/cli/cli.cpp)
-target_link_libraries(caliper_tests PRIVATE caliper_new_template caliper_cli_setup)
 # Caliper API v0 (src/app/api/api_server.h): the routes, the token, the Host
 # and Origin refusals and the limits, with the server in this process; the
 # ctest entry caliper_cli_api runs the same binary against `caliper shot --api`.
@@ -523,15 +512,15 @@ if(TARGET caliper)
         ERROR "unknown demo action: bogus")
     if(NOT WIN32)
         add_test(NAME caliper_cli_url_stdin
-                 COMMAND caliper_tests "--test-case=cli: --url stdin keeps the input out of startup errors")
+                 COMMAND caliper_cli_tests "--test-case=cli: --url stdin keeps the input out of startup errors")
         set_tests_properties(caliper_cli_url_stdin PROPERTIES LABELS cli TIMEOUT 0
             ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
         add_test(NAME caliper_cli_serve
-                 COMMAND caliper_tests "--test-case=cli: caliper serve runs as a process*")
+                 COMMAND caliper_cli_tests "--test-case=cli: caliper serve runs as a process*")
         set_tests_properties(caliper_cli_serve PROPERTIES LABELS cli TIMEOUT 0
             ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
         add_test(NAME caliper_cli_demo
-                 COMMAND caliper_tests "--test-case=cli demo: caliper demo runs as a process*")
+                 COMMAND caliper_cli_tests "--test-case=cli demo: caliper demo runs as a process*")
         set_tests_properties(caliper_cli_demo PROPERTIES LABELS cli TIMEOUT 0
             ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
     endif()

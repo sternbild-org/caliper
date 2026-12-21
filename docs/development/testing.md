@@ -174,6 +174,8 @@ The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_
 
 ## Fast Unit Suite
 
+The `caliper_cli_tests` target checks instrument search, setup, demo management and command options. Process tests also use the app executable.
+
 The `builder_command_server` suite links the command server and the MCP client. The agent build also includes `builder_acp` and `builder_mcp`.
 
 The runtime targets are `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures.

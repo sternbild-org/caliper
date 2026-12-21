@@ -742,36 +742,7 @@ if(NOT CALIPER_BUILD_cli)
     return()
 endif()
 
-# Managed Python runtime discovery, optional feature catalog, and Demo Manager
-# (src/cli/cli_setup.h, src/cli/cli_demo.h), shared by `caliper setup`,
-# `caliper demo`, the unit tests, and the app settings surface.
-add_library(caliper_cli_setup STATIC
-    src/cli/cli_setup.cpp
-    src/cli/cli_demo.cpp)
-target_include_directories(caliper_cli_setup PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_cli_setup PUBLIC caliper::sdk caliper_app_paths caliper_net)
-set_target_properties(caliper_cli_setup PROPERTIES
-    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-
-# The template files that `caliper new` writes (src/cli/new_template.h): embedded
-# at build time from examples/hello_world/ so the template and the worked example
-# stay identical.
-set(_new_template_dir "${CMAKE_SOURCE_DIR}/examples/hello_world")
-set(_new_template_cpp "${CMAKE_BINARY_DIR}/generated/caliper_new_template.cpp")
-add_custom_command(OUTPUT "${_new_template_cpp}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/generated"
-    COMMAND ${CMAKE_COMMAND} "-DSRC_DIR=${_new_template_dir}" "-DOUT=${_new_template_cpp}"
-            -P "${CMAKE_SOURCE_DIR}/cmake/embed_new_template.cmake"
-    DEPENDS "${CMAKE_SOURCE_DIR}/cmake/embed_new_template.cmake"
-            "${_new_template_dir}/CMakeLists.txt"
-            "${_new_template_dir}/hello_world.caliper.toml"
-            "${_new_template_dir}/hello_world.cpp"
-            "${_new_template_dir}/tests/test_hello_world.cpp"
-    COMMENT "Embedding the caliper new template"
-    VERBATIM)
-add_library(caliper_new_template STATIC "${_new_template_cpp}")
-target_include_directories(caliper_new_template PRIVATE "${CMAKE_SOURCE_DIR}/src")
-set_target_properties(caliper_new_template PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+include(src/cli/targets.cmake)
 
 if(NOT CALIPER_BUILD_app)
     return()
@@ -832,11 +803,6 @@ add_executable(caliper
     # default browser.
     src/app/api/app_api.cpp
     src/app/platform/open_url.cpp
-    # caliper build <folder>: CMake against the installed SDK, then check, and
-    # the out-of-line part of host_cli.h. Compiled wherever cli.h
-    # dispatches (here and in caliper_tests).
-    src/cli/cli_build.cpp
-    src/cli/cli.cpp
     src/app/platform/login_shell_env.cpp
     # The builder session in the app (src/app/builder/app_session.h) and the
     # blueprint page that draws its open blueprint (blueprint_page.h): the session and the
@@ -877,7 +843,7 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # The host links the platform core (libcaliper, which PUBLIC-propagates
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
-target_link_libraries(caliper PRIVATE caliper_desktop_settings caliper_demo_workspace libcaliper caliper::sdk caliper_api caliper_cli_setup caliper_blueprint_page caliper_new_template caliper_sternbild_ui caliper_audio_engine ${CALIPER_DEPENDENCY_LIBS})
+target_link_libraries(caliper PRIVATE caliper_desktop_settings caliper_demo_workspace libcaliper caliper::sdk caliper_api caliper_cli caliper_blueprint_page caliper_sternbild_ui caliper_audio_engine ${CALIPER_DEPENDENCY_LIBS})
 if(APPLE)
     # Hidden GLFW processes must opt out of Dock activation before creating a window.
     add_library(caliper_background STATIC src/app/platform/background_process_mac.mm)
