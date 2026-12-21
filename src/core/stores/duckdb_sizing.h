@@ -55,10 +55,10 @@ struct DuckDBSizing {
     int64_t threads_ceiling;
 };
 
-inline constexpr DuckDBSizing kMetricsDuckDBLimits   {0.02,  512,  4000,  4, 1,  caliper_limits::kDuckdbMetricsThreads};
-inline constexpr DuckDBSizing kArtifactsDuckDBLimits {0.01,  256,  2000, 16, 1,  caliper_limits::kDuckdbArtifactsThreads};
-inline constexpr DuckDBSizing kDataDuckDBLimits      {0.25, 2000, 32000,  2, 2, caliper_limits::kDuckdbDataThreads};
-inline constexpr DuckDBSizing kWorkspaceDuckDBLimits {0.10, 1000, 16000,  4, 2,  8};
+inline constexpr DuckDBSizing kMetricsDuckDBLimits   {caliper_limits::kDuckdbMetricsMemoryShare,  caliper_limits::kDuckdbMetricsMemoryFloorMb,  caliper_limits::kDuckdbMetricsMemoryCeilingMb,  4, 1,  caliper_limits::kDuckdbMetricsThreads};
+inline constexpr DuckDBSizing kArtifactsDuckDBLimits {caliper_limits::kDuckdbArtifactsMemoryShare,  caliper_limits::kDuckdbArtifactsMemoryFloorMb,  caliper_limits::kDuckdbArtifactsMemoryCeilingMb, 16, 1,  caliper_limits::kDuckdbArtifactsThreads};
+inline constexpr DuckDBSizing kDataDuckDBLimits      {caliper_limits::kDuckdbDataMemoryShare, caliper_limits::kDuckdbDataMemoryFloorMb, caliper_limits::kDuckdbDataMemoryCeilingMb,  2, 2, caliper_limits::kDuckdbDataThreads};
+inline constexpr DuckDBSizing kWorkspaceDuckDBLimits {caliper_limits::kDuckdbWorkspaceMemoryShare, caliper_limits::kDuckdbWorkspaceMemoryFloorMb, caliper_limits::kDuckdbWorkspaceMemoryCeilingMb,  4, 2,  8};
 
 // What the rule is computed from; 0 = could not be read (the floors apply).
 struct MachineResources {

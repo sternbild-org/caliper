@@ -56,7 +56,33 @@ def markers(file, section=""):
 def entries(data):
     for key, row in data["limit"].items():
         for binding in row.get("bindings", []):
-            yield key, row, binding
+            if isinstance(binding, dict) and binding.keys() == {"file", "field"}:
+                field = binding["field"]
+                if row["class"] != "memory_budget":
+                    raise ValueError(f"{key}: budget parameters need a memory budget")
+                if field == "share":
+                    value = row["derive"].get(field)
+                    if not isinstance(value, float) or not 0 < value <= 1:
+                        raise ValueError(f"{key}: expected a fractional memory share")
+                elif field in ("floor_bytes", "floor_mb"):
+                    amount, unit = row["floor"].split()
+                    scale = (
+                        {"MiB": 1 << 20, "GiB": 1 << 30}
+                        if field == "floor_bytes"
+                        else {"MB": 1}
+                    )
+                    if unit not in scale or not amount.isdecimal():
+                        raise ValueError(f"{key}: invalid floor for {field}")
+                    value = int(amount) * scale[unit]
+                else:
+                    raise ValueError(f"{key}: unknown budget parameter {field}")
+                yield (
+                    key + "_" + field,
+                    {"status": row["status"], "value": value},
+                    binding["file"],
+                )
+            else:
+                yield key, row, binding
 
 
 def validate(data, validate_path):
@@ -101,10 +127,10 @@ def render(data, target, banner):
         if not isinstance(file, str) or table(file) != target:
             continue
         name = reference(file, key).split(".")[-1].split("::")[-1]
-        if symbols.setdefault(name, key) != key:
+        item = (key, row["value"])
+        if symbols.setdefault(name, item) != item:
             raise ValueError(f"{target}: duplicate symbol {name}")
-    for name, key in sorted(symbols.items()):
-        value = data["limit"][key]["value"]
+    for name, (_, value) in sorted(symbols.items()):
         if target == PYTHON:
             lines.append(f"{name} = {value!r}")
         elif target == WEB:

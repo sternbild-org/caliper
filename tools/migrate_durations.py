@@ -1,6 +1,6 @@
 """Register the remaining literal sites after migrate_limits.py.
 
-Run with "sdk host views sizes pending futures", then write the limits registry.
+Run with "sdk host views sizes pending futures budgets", then write the limits registry.
 A site template encloses its old expression in
 brackets. The migration fails if a template no longer matches the source.
 """
@@ -1678,9 +1678,138 @@ def futures():
     bind(f, "py_close_flush_timeout_s", 1.0, "", "self._drain([1.0])")
 
 
+def budgets():
+    global registry
+    cpp = "src/protocol/base/machine_budget.h"
+    py = "sdk/python/caliper/_machine_budget.py"
+    history = "src/core/session/history.h"
+    db = "src/core/stores/duckdb_sizing.h"
+    piece = "src/compute/programs/piece.h"
+    for file in (cpp, py):
+        text = Path(file).read_text()
+        if (
+            "_limits_gen as _limits" not in text
+            and '"protocol/limits.gen.h"' not in text
+        ):
+            sources[file] = add_import(Path(file), text)
+
+    def parameter(key, file, field, old):
+        global registry
+        first = registry.index("[limit." + key + "]")
+        last = registry.index("\n\n", first)
+        entry = registry[first:last]
+        if "bindings = [" not in entry:
+            entry += "\nbindings = [\n]"
+        i = entry.index("\n]", entry.index("bindings = ["))
+        entry = (
+            entry[:i] + f'\n    {{ file = "{file}", field = "{field}" }},' + entry[i:]
+        )
+        registry = registry[:first] + entry + registry[last:]
+        name = reference(file, key + "_" + field)
+        change(file, old[0], old[0].replace(old[1], name, 1))
+
+    for key, cname, pname in (
+        ("history_budget", "History", "HISTORY"),
+        ("ws_send_queue_budget", "WsQueue", "WS_QUEUE"),
+        ("hub_retained_budget", "HubRetained", "HUB_RETAINED"),
+        ("hub_client_queue_budget", "HubQueue", "HUB_QUEUE"),
+        ("acp_queue_budget", "AcpQueue", None),
+        ("control_queue_budget", "ControlQueue", "CONTROL_QUEUE"),
+        ("py_interp_memory_budget", "SharedPool", None),
+        ("py_managed_keep_bytes", None, "KEEP"),
+        ("py_program_output_budget", None, "PROGRAM_OUTPUT"),
+    ):
+        if cname:
+            label = "k" + cname + "BudgetRule{"
+            discard_patterns(label.replace("{", r"\{"))
+            old = re.search(
+                re.escape(label) + r"\s*(\d+\.\d+),\s*(\d+ull << \d+),", sources[cpp]
+            )
+            parameter(key, cpp, "floor_bytes", (old[0], old[2]))
+            parameter(key, cpp, "share", (old[0].split(",")[0] + ",", old[1]))
+        if pname:
+            label = pname + "_BUDGET_RULE = BudgetShareRule("
+            discard_patterns(label.replace("(", r"\("))
+            old = re.search(
+                re.escape(label) + r"\s*(\d+\.\d+),\s*(\d+ << \d+),", sources[py]
+            )
+            parameter(key, py, "floor_bytes", (old[0], old[2]))
+            parameter(key, py, "share", (old[0].split(",")[0] + ",", old[1]))
+    discard_patterns(
+        "_HOST_HEADROOM_SHARE = ",
+        "_FALLBACK_INTERP_FLOOR_BYTES = ",
+        "kHistorySourceBytes",
+        "kPublishedBytesMax\\s*=",
+        "kSparePoolFloorBytes",
+    )
+    for key, file, field, old in (
+        ("history_budget", history, "floor_bytes", "std::uint64_t(768) << 20"),
+        ("history_source_budget", history, "floor_bytes", "std::uint64_t(128) << 20"),
+        ("history_resource_budget", piece, "floor_bytes", "512ull << 20"),
+        (
+            "webgpu_spare_pool_bytes",
+            "src/compute/gfx/webgpu_backend.h",
+            "floor_bytes",
+            "64ull << 20",
+        ),
+        ("py_interp_memory_budget", py, "share", "0.80"),
+        ("py_interp_memory_budget", py, "floor_bytes", "1 << 30"),
+    ):
+        parameter(key, file, field, (old, old))
+    for name in ("Metrics", "Artifacts", "Data", "Workspace"):
+        key = "duckdb_" + name.lower() + "_memory"
+        label = "k" + name + "DuckDBLimits"
+        discard_patterns(label + r"\s*\{")
+        old = re.search(
+            label + r"\s*\{([.\d]+),\s*(\d+),\s*(\d+),", Path(db).read_text()
+        )
+        parameter(key, db, "floor_mb", (old[0], old[2]))
+        parameter(key, db, "share", (old[0].split(",")[0] + ",", old[1]))
+        ceiling = key + "_ceiling_mb"
+        register(
+            ceiling,
+            int(old[3]),
+            "Maximum DuckDB memory in decimal megabytes for the "
+            + name.lower()
+            + " store.",
+            JOB,
+            [db],
+            "tuning",
+        )
+        line = next(line for line in sources[db].splitlines() if label in line)
+        change(db, line, line.replace(old[3], reference(db, ceiling)))
+    registry = registry.replace("copies = [\n]\nbindings = [", "bindings = [")
+    for key in (
+        "history_budget",
+        "hub_retained_budget",
+        "hub_client_queue_budget",
+        "ws_send_queue_budget",
+        "control_queue_budget",
+        "acp_queue_budget",
+        "py_program_output_budget",
+        "py_managed_keep_bytes",
+        "py_interp_memory_budget",
+        "webgpu_spare_pool_bytes",
+        "duckdb_metrics_memory",
+        "duckdb_artifacts_memory",
+        "duckdb_data_memory",
+        "duckdb_workspace_memory",
+    ):
+        first = registry.index('source = "', registry.index("[limit." + key + "]"))
+        last = registry.index("\n", first)
+        registry = (
+            registry[:first]
+            + 'source = "'
+            + (JOB if key.startswith("duckdb") else FRAME)
+            + '"'
+            + registry[last:]
+        )
+
+
 def main():
     for group in sys.argv[1:]:
         {
+            "budgets": budgets,
             "sdk": sdk,
             "futures": futures,
             "pending": pending,

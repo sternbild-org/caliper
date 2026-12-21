@@ -105,7 +105,7 @@ public:
     const std::vector<std::string>& device_errors() const { return *errors_; }
     bool compatibility() const { return compat_; }
 
-    static constexpr uint64_t kSparePoolFloorBytes = 64ull << 20;
+    static constexpr uint64_t kSparePoolFloorBytes = caliper_limits::kWebgpuSparePoolBytesFloorBytes;
     static constexpr uint64_t kSparePoolBytes = kSparePoolFloorBytes;   // backward-compatible alias
     static constexpr size_t kSparePoolCount = caliper_limits::kWebgpuSparePoolCount;
     static constexpr uint64_t kMinCapacity = caliper_limits::kWebgpuMinBufferCapacity;             // buffers are rounded up to a power of two

@@ -50,7 +50,7 @@ inline constexpr std::int64_t kDefaultLiveDepth = caliper_limits::kHistoryDefaul
 // Total history memory budget floor: 768 MiB (512 MiB published resources +
 // 256 MiB step sources). At runtime StepHistory scales as 2% of physical RAM
 // with this floor and no upper ceiling; override with CALIPER_HISTORY_BUDGET.
-inline constexpr std::uint64_t kHistoryBudgetFloorBytes = std::uint64_t(768) << 20;
+inline constexpr std::uint64_t kHistoryBudgetFloorBytes = caliper_limits::kHistoryBudgetFloorBytes;
 inline constexpr std::uint64_t kHistoryBudgetBytes = kHistoryBudgetFloorBytes;
 std::uint64_t history_budget_bytes();
 std::uint64_t history_budget_bytes(std::uint64_t ram_bytes);
@@ -58,7 +58,7 @@ std::uint64_t history_budget_bytes(std::uint64_t ram_bytes);
 // activation of 512 by 4096 values (8 MiB a step) thus keeps 16 steps and
 // leaves the rest of the budget to the other sources; a reduce step before
 // the source's history point keeps more.
-inline constexpr std::uint64_t kHistorySourceBytes = std::uint64_t(128) << 20;
+inline constexpr std::uint64_t kHistorySourceBytes = caliper_limits::kHistorySourceBudgetFloorBytes;
 
 // The kept versions of one published resource: `keep` of the piece's
 // resource, 256 when absent and at most 4,096.

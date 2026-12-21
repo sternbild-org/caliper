@@ -20,6 +20,7 @@
 //     <windows.h>, using exact SDK parameter tags so translation units that
 //     also include <windows.h> or <winsock2.h> compile cleanly.
 //   - Emscripten: returns 0 for RAM and GPU probes so the floors apply.
+#include "protocol/limits.gen.h"
 #include "protocol/env_gen.h"
 
 #include <algorithm>
@@ -452,48 +453,48 @@ inline uint64_t resolve_ram_budget(const BudgetShareRule& rule,
 // StepHistory total budget: 2% of physical RAM; floor is the previous fixed
 // 768 MiB (512 MiB published resources + 256 MiB step sources).
 inline constexpr BudgetShareRule kHistoryBudgetRule{
-    0.02,
-    768ull << 20,
+    caliper_limits::kHistoryBudgetShare,
+    caliper_limits::kHistoryBudgetFloorBytes,
     caliper_env::kHistoryBudget,
 };
 
 // WebSocket per-connection send queue budget: 1% of physical RAM; floor is the
 // previous fixed 512 MiB (8 max-size 64 MiB frames).
 inline constexpr BudgetShareRule kWsQueueBudgetRule{
-    0.01,
-    512ull << 20,
+    caliper_limits::kWsSendQueueBudgetShare,
+    caliper_limits::kWsSendQueueBudgetFloorBytes,
     caliper_env::kWsQueueBytes,
 };
 
 // Hub per-connection send queue budget: 0.5% of physical RAM; floor is the
 // previous fixed 160 MiB.
 inline constexpr BudgetShareRule kHubQueueBudgetRule{
-    0.005,
-    160ull << 20,
+    caliper_limits::kHubClientQueueBudgetShare,
+    caliper_limits::kHubClientQueueBudgetFloorBytes,
     caliper_env::kHubQueueBytes,
 };
 
 // Hub retained snapshots, series, scene state, and resources budget: 2% of
 // physical RAM; floor is the previous fixed 1 GiB.
 inline constexpr BudgetShareRule kHubRetainedBudgetRule{
-    0.02,
-    1ull << 30,
+    caliper_limits::kHubRetainedBudgetShare,
+    caliper_limits::kHubRetainedBudgetFloorBytes,
     caliper_env::kHubRetainedBytes,
 };
 
 // ACP JSON-RPC outgoing queue budget: 0.2% of physical RAM; floor is the
 // previous fixed 64 MiB (8 max-size 8 MiB JSON-RPC lines).
 inline constexpr BudgetShareRule kAcpQueueBudgetRule{
-    0.002,
-    64ull << 20,
+    caliper_limits::kAcpQueueBudgetShare,
+    caliper_limits::kAcpQueueBudgetFloorBytes,
     caliper_env::kAcpQueueBytes,
 };
 
 // Native Python sender control-frame queue budget: 0.1% of physical RAM; floor
 // is the previous fixed 16 MiB (2 chunked 8 MiB resource parts).
 inline constexpr BudgetShareRule kControlQueueBudgetRule{
-    0.001,
-    16ull << 20,
+    caliper_limits::kControlQueueBudgetShare,
+    caliper_limits::kControlQueueBudgetFloorBytes,
     caliper_env::kControlQueueBytes,
 };
 
@@ -501,8 +502,8 @@ inline constexpr BudgetShareRule kControlQueueBudgetRule{
 // the host: 80% of the RAM capacity. The 1 GiB value is the result when the
 // capacity is unknown.
 inline constexpr BudgetShareRule kSharedPoolBudgetRule{
-    0.80,
-    1ull << 30,
+    caliper_limits::kPyInterpMemoryBudgetShare,
+    caliper_limits::kPyInterpMemoryBudgetFloorBytes,
     caliper_env::kInterpMemoryBudget,
 };
 

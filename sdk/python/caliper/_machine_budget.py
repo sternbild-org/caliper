@@ -8,6 +8,7 @@ Importing this module does not import ``torch``, GLFW, AppKit, or Metal.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import ctypes
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -69,13 +70,13 @@ _BYTE_UNITS: dict[str, int] = {
     "tb": 10**12,
     "kib": 1 << 10,
     "mib": 1 << 20,
-    "gib": 1 << 30,
+    "gib": _limits.PY_INTERP_MEMORY_BUDGET_FLOOR_BYTES,
     "tib": 1 << 40,
 }
 
 # Complement of 20% OS and host headroom when no accelerator working-set query applies.
-_HOST_HEADROOM_SHARE = 0.80
-_FALLBACK_INTERP_FLOOR_BYTES = 1 << 30
+_HOST_HEADROOM_SHARE = _limits.PY_INTERP_MEMORY_BUDGET_SHARE
+_FALLBACK_INTERP_FLOOR_BYTES = _limits.PY_INTERP_MEMORY_BUDGET_FLOOR_BYTES
 
 
 @dataclass(frozen=True)
@@ -103,44 +104,44 @@ class BudgetShareRule:
 # Each floor preserves the prior baseline on smaller machines while the share scales
 # linearly with physical RAM with no upper ceiling.
 HISTORY_BUDGET_RULE = BudgetShareRule(
-    0.02,
-    768 << 20,
+    _limits.HISTORY_BUDGET_SHARE,
+    _limits.HISTORY_BUDGET_FLOOR_BYTES,
     CALIPER_HISTORY_BUDGET,
     "2% of physical RAM (768 MiB floor) for retained series history",
 )
 WS_QUEUE_BUDGET_RULE = BudgetShareRule(
-    0.01,
-    512 << 20,
+    _limits.WS_SEND_QUEUE_BUDGET_SHARE,
+    _limits.WS_SEND_QUEUE_BUDGET_FLOOR_BYTES,
     CALIPER_WS_QUEUE_BYTES,
     "1% of physical RAM (512 MiB floor) for WebSocket outbound queue",
 )
 HUB_QUEUE_BUDGET_RULE = BudgetShareRule(
-    0.005,
-    160 << 20,
+    _limits.HUB_CLIENT_QUEUE_BUDGET_SHARE,
+    _limits.HUB_CLIENT_QUEUE_BUDGET_FLOOR_BYTES,
     CALIPER_HUB_QUEUE_BYTES,
     "0.5% of physical RAM (160 MiB floor) for hub peer send queue",
 )
 HUB_RETAINED_BUDGET_RULE = BudgetShareRule(
-    0.02,
-    1 << 30,
+    _limits.HUB_RETAINED_BUDGET_SHARE,
+    _limits.HUB_RETAINED_BUDGET_FLOOR_BYTES,
     CALIPER_HUB_RETAINED_BYTES,
     "2% of physical RAM (1 GiB floor) for hub retained snapshot and series cache",
 )
 CONTROL_QUEUE_BUDGET_RULE = BudgetShareRule(
-    0.001,
-    16 << 20,
+    _limits.CONTROL_QUEUE_BUDGET_SHARE,
+    _limits.CONTROL_QUEUE_BUDGET_FLOOR_BYTES,
     CALIPER_CONTROL_QUEUE_BYTES,
     "0.1% of physical RAM (16 MiB floor) for per-connection control frame queue",
 )
 KEEP_BUDGET_RULE = BudgetShareRule(
-    0.02,
-    1 << 30,
+    _limits.PY_MANAGED_KEEP_BYTES_SHARE,
+    _limits.PY_MANAGED_KEEP_BYTES_FLOOR_BYTES,
     CALIPER_KEEP_BYTES,
     "2% of physical RAM (1 GiB floor) for retained managed-run checkpoints",
 )
 PROGRAM_OUTPUT_BUDGET_RULE = BudgetShareRule(
-    0.002,
-    64 << 20,
+    _limits.PY_PROGRAM_OUTPUT_BUDGET_SHARE,
+    _limits.PY_PROGRAM_OUTPUT_BUDGET_FLOOR_BYTES,
     CALIPER_PROGRAM_OUTPUT_BYTES,
     "0.2% of physical RAM (64 MiB floor) for retained program output buffers",
 )

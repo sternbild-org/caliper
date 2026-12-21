@@ -59,7 +59,7 @@ inline constexpr std::uint64_t kPublishedTextureBytesMax = caliper_limits::kWire
 // history's resource budget. A version above 8 MiB goes to a viewer in parts of 8 MiB, each while
 // the viewer's queue holds at most 8 MiB and 64 KiB, half of the 16 MiB control queue of either sender
 // (sdk/python/caliper/_programs.py, PUBLISHED_BYTES_MAX, PART_BYTES and RESOURCE_BACKLOG_BYTES).
-inline constexpr std::uint64_t kPublishedBytesMax = 512ull << 20;
+inline constexpr std::uint64_t kPublishedBytesMax = caliper_limits::kHistoryResourceBudgetFloorBytes;
 inline constexpr std::uint32_t kKeepDefault = caliper_limits::kHistoryResourceKeepDefault;               // kept versions of a resource in the step history
 inline constexpr std::uint32_t kKeepMax = caliper_limits::kPieceKeepVersionsMax;
 inline constexpr std::size_t kDerivePasses = caliper_limits::kPieceMaxDerivePasses;

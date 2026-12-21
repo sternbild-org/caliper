@@ -10,16 +10,21 @@ schema_version = 1
 
 [limit.history_budget]
 summary = "Total memory that step history keeps across live sources and published resources."
-source = "2 percent of physical RAM. The floor is the previous 768 MiB fixed limit."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "768 MiB"
 derive = { rule = "ram_share", share = 0.02 }
 env = "CALIPER_HISTORY_BUDGET"
 copies = [
-    { file = "src/protocol/base/machine_budget.h", pattern = 'kHistoryBudgetRule\{\s*0\.02,\s*768ull << 20,\s*caliper_env::kHistoryBudget' },
     { file = "src/core/session/history.h", pattern = 'std::uint64_t history_budget_bytes\(\);' },
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = 'HISTORY_BUDGET_RULE = BudgetShareRule\(\s*0\.02,\s*768 << 20,\s*CALIPER_HISTORY_BUDGET\b' },
+]
+bindings = [
+    { file = "src/protocol/base/machine_budget.h", field = "floor_bytes" },
+    { file = "src/protocol/base/machine_budget.h", field = "share" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
+    { file = "src/core/session/history.h", field = "floor_bytes" },
 ]
 
 [limit.history_source_budget]
@@ -29,8 +34,8 @@ status = "active"
 class = "memory_budget"
 floor = "128 MiB"
 derive = { rule = "derived_budget", basis = "history_budget" }
-copies = [
-    { file = "src/core/session/history.h", pattern = 'kHistorySourceBytes\s*=\s*std::uint64_t\(128\) << 20;' },
+bindings = [
+    { file = "src/core/session/history.h", field = "floor_bytes" },
 ]
 
 [limit.history_resource_budget]
@@ -42,129 +47,162 @@ floor = "512 MiB"
 derive = { rule = "derived_budget", basis = "history_budget" }
 copies = [
     { file = "src/core/session/history.h", pattern = 'kHistoryResourceBytes\s*=\s*blueprint::piece_limits::kPublishedBytesMax;' },
-    { file = "src/compute/programs/piece.h", pattern = 'kPublishedBytesMax\s*=\s*512ull << 20;' },
+]
+bindings = [
+    { file = "src/compute/programs/piece.h", field = "floor_bytes" },
 ]
 
 [limit.ws_send_queue_budget]
 summary = "Outbound byte budget for one WebSocket connection send queue."
-source = "1 percent of physical RAM. The 512 MiB floor holds eight maximum 64 MiB frames of the Caliper Net wire protocol."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "512 MiB"
 derive = { rule = "ram_share", share = 0.01 }
 env = "CALIPER_WS_QUEUE_BYTES"
 copies = [
-    { file = "src/protocol/base/machine_budget.h", pattern = 'kWsQueueBudgetRule\{\s*0\.01,\s*512ull << 20,\s*caliper_env::kWsQueueBytes' },
     { file = "src/protocol/net/ws.h", pattern = 'caliper_host::ws_queue_budget_bytes\(\)' },
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = 'WS_QUEUE_BUDGET_RULE = BudgetShareRule\(\s*0\.01,\s*512 << 20,\s*CALIPER_WS_QUEUE_BYTES\b' },
+]
+bindings = [
+    { file = "src/protocol/base/machine_budget.h", field = "floor_bytes" },
+    { file = "src/protocol/base/machine_budget.h", field = "share" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
 ]
 
 [limit.hub_retained_budget]
 summary = "Memory budget for retained snapshots, series, scenes, and resources in the hub."
-source = "2 percent of physical RAM. The floor is the previous 1 GiB hub retention limit."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "1 GiB"
 derive = { rule = "ram_share", share = 0.02 }
 env = "CALIPER_HUB_RETAINED_BYTES"
 copies = [
-    { file = "src/protocol/base/machine_budget.h", pattern = 'kHubRetainedBudgetRule\{\s*0\.02,\s*1ull << 30,\s*caliper_env::kHubRetainedBytes' },
     { file = "src/protocol/net/hub.h", pattern = 'caliper_host::hub_retained_budget_bytes\(\)' },
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = 'HUB_RETAINED_BUDGET_RULE = BudgetShareRule\(\s*0\.02,\s*1 << 30,\s*CALIPER_HUB_RETAINED_BYTES\b' },
+]
+bindings = [
+    { file = "src/protocol/base/machine_budget.h", field = "floor_bytes" },
+    { file = "src/protocol/base/machine_budget.h", field = "share" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
 ]
 
 [limit.hub_client_queue_budget]
 summary = "Outbound send queue byte budget for one peer connection on the hub."
-source = "0.5 percent of physical RAM. The floor is the previous 160 MiB per-connection hub limit."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "160 MiB"
 derive = { rule = "ram_share", share = 0.005 }
 env = "CALIPER_HUB_QUEUE_BYTES"
 copies = [
-    { file = "src/protocol/base/machine_budget.h", pattern = 'kHubQueueBudgetRule\{\s*0\.005,\s*160ull << 20,\s*caliper_env::kHubQueueBytes' },
     { file = "src/protocol/net/hub.h", pattern = 'caliper_host::hub_queue_budget_bytes\(\)' },
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = 'HUB_QUEUE_BUDGET_RULE = BudgetShareRule\(\s*0\.005,\s*160 << 20,\s*CALIPER_HUB_QUEUE_BYTES\b' },
+]
+bindings = [
+    { file = "src/protocol/base/machine_budget.h", field = "floor_bytes" },
+    { file = "src/protocol/base/machine_budget.h", field = "share" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
 ]
 
 [limit.acp_queue_budget]
 summary = "Outbound JSON-RPC queue byte budget for an ACP agent connection."
-source = "0.2 percent of physical RAM. The 64 MiB floor holds eight maximum 8 MiB ACP messages."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "64 MiB"
 derive = { rule = "ram_share", share = 0.002 }
 env = "CALIPER_ACP_QUEUE_BYTES"
 copies = [
-    { file = "src/protocol/base/machine_budget.h", pattern = 'kAcpQueueBudgetRule\{\s*0\.002,\s*64ull << 20,\s*caliper_env::kAcpQueueBytes' },
     { file = "src/agent/acp/jsonrpc.h", pattern = 'max_queued_bytes\s*=\s*default_acp_queue_bytes\(\);' },
+]
+bindings = [
+    { file = "src/protocol/base/machine_budget.h", field = "floor_bytes" },
+    { file = "src/protocol/base/machine_budget.h", field = "share" },
 ]
 
 [limit.control_queue_budget]
 summary = "Per-connection control frame queue byte budget in the native network sender."
-source = "0.1 percent of physical RAM. The 16 MiB floor holds two 8 MiB resource parts."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "16 MiB"
 derive = { rule = "ram_share", share = 0.001 }
 env = "CALIPER_CONTROL_QUEUE_BYTES"
 copies = [
-    { file = "src/protocol/base/machine_budget.h", pattern = 'kControlQueueBudgetRule\{\s*0\.001,\s*16ull << 20,\s*caliper_env::kControlQueueBytes' },
     { file = "src/protocol/net/net_sender.h", pattern = 'caliper_host::control_queue_budget_bytes\(\)' },
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = 'CONTROL_QUEUE_BUDGET_RULE = BudgetShareRule\(\s*0\.001,\s*16 << 20,\s*CALIPER_CONTROL_QUEUE_BYTES\b' },
     { file = "sdk/python/caliper/_net.py", pattern = '^MAX_CONTROL_BYTES = control_queue_bytes\(\)$' },
+]
+bindings = [
+    { file = "src/protocol/base/machine_budget.h", field = "floor_bytes" },
+    { file = "src/protocol/base/machine_budget.h", field = "share" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
 ]
 
 [limit.duckdb_metrics_memory]
 summary = "Memory budget for the DuckDB metrics store inside Caliper App."
-source = "2 percent of physical RAM between 512 MB and 4000 MB. Three DuckDB stores share one process."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "memory_budget"
 floor = "512 MB"
 derive = { rule = "ram_share", share = 0.02 }
 env = ["CALIPER_DUCKDB_METRICS_MEMORY_LIMIT", "CALIPER_DUCKDB_MEMORY_LIMIT"]
 copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kMetricsDuckDBLimits\s*\{0\.02,\s*512,\s*4000,\s*4,\s*1,\s*caliper_limits::kDuckdbMetricsThreads\};' },
     { file = "src/core/stores/metrics_store.cpp", pattern = 'duckdb_apply_resolved_limits\(\s*"METRICS",\s*caliper_env::kDuckdbMetricsThreads,\s*caliper_env::kDuckdbMetricsMemoryLimit,\s*kMetricsDuckDBLimits,' },
+]
+bindings = [
+    { file = "src/core/stores/duckdb_sizing.h", field = "floor_mb" },
+    { file = "src/core/stores/duckdb_sizing.h", field = "share" },
 ]
 
 [limit.duckdb_artifacts_memory]
 summary = "Memory budget for the DuckDB artifacts store inside Caliper App."
-source = "1 percent of physical RAM between 256 MB and 2000 MB. Three DuckDB stores share one process."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "memory_budget"
 floor = "256 MB"
 derive = { rule = "ram_share", share = 0.01 }
 env = ["CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT", "CALIPER_DUCKDB_MEMORY_LIMIT"]
 copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kArtifactsDuckDBLimits\s*\{0\.01,\s*256,\s*2000,\s*16,\s*1,\s*caliper_limits::kDuckdbArtifactsThreads\};' },
     { file = "src/core/stores/artifact_store.cpp", pattern = 'duckdb_apply_resolved_limits\(\s*"ARTIFACTS",\s*caliper_env::kDuckdbArtifactsThreads,\s*caliper_env::kDuckdbArtifactsMemoryLimit,\s*kArtifactsDuckDBLimits,' },
+]
+bindings = [
+    { file = "src/core/stores/duckdb_sizing.h", field = "floor_mb" },
+    { file = "src/core/stores/duckdb_sizing.h", field = "share" },
 ]
 
 [limit.duckdb_data_memory]
 summary = "Memory budget for the DuckDB data store inside Caliper App."
-source = "25 percent of physical RAM between 2000 MB and 32000 MB. The floor preserves the prior 2 GB cap."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "memory_budget"
 floor = "2000 MB"
 derive = { rule = "ram_share", share = 0.25 }
 env = ["CALIPER_DUCKDB_DATA_MEMORY_LIMIT", "CALIPER_DUCKDB_MEMORY_LIMIT"]
 copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kDataDuckDBLimits\s*\{0\.25,\s*2000,\s*32000,\s*2,\s*2,\s*caliper_limits::kDuckdbDataThreads\};' },
     { file = "src/core/stores/data_store.cpp", pattern = 'duckdb_apply_resolved_limits\(\s*"DATA",\s*caliper_env::kDuckdbDataThreads,\s*caliper_env::kDuckdbDataMemoryLimit,\s*kDataDuckDBLimits,' },
+]
+bindings = [
+    { file = "src/core/stores/duckdb_sizing.h", field = "floor_mb" },
+    { file = "src/core/stores/duckdb_sizing.h", field = "share" },
 ]
 
 [limit.duckdb_workspace_memory]
 summary = "Default DuckDB memory budget for a builder workspace database."
-source = "10 percent of physical RAM between 1000 MB and 16000 MB. The floor preserves the prior 1 GB limit."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "memory_budget"
 floor = "1000 MB"
 derive = { rule = "ram_share", share = 0.1 }
 env = ["CALIPER_DUCKDB_DATA_MEMORY_LIMIT", "CALIPER_DUCKDB_MEMORY_LIMIT"]
 copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kWorkspaceDuckDBLimits\s*\{0\.10,\s*1000,\s*16000,\s*4,\s*2,\s*8\};' },
     { file = "src/core/loaders/db.cpp", pattern = 'caliper_host::kWorkspaceDuckDBLimits' },
+]
+bindings = [
+    { file = "src/core/stores/duckdb_sizing.h", field = "floor_mb" },
+    { file = "src/core/stores/duckdb_sizing.h", field = "share" },
 ]
 
 [limit.webgpu_adapter_buffer_limits]
@@ -181,14 +219,16 @@ copies = [
 
 [limit.webgpu_spare_pool_bytes]
 summary = "Byte budget of released WebGPU buffers held in the spare reuse pool."
-source = "Quarter of the adapter max_buffer_size, clamped below by 64 MiB and above by max_buffer_size."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "64 MiB"
 derive = { rule = "adapter_limit", fraction = 0.25 }
 copies = [
-    { file = "src/compute/gfx/webgpu_backend.h", pattern = 'kSparePoolFloorBytes\s*=\s*64ull << 20;' },
     { file = "src/compute/gfx/webgpu_backend.cpp", pattern = 'spare_pool_limit_\(std::min\(caps\.limits\.max_buffer_size,' },
+]
+bindings = [
+    { file = "src/compute/gfx/webgpu_backend.h", field = "floor_bytes" },
 ]
 
 [limit.os_memory_pressure_monitor]
@@ -5436,44 +5476,53 @@ bindings = [
 
 [limit.py_interp_memory_budget]
 summary = "Memory budget for interpretability jobs in Caliper Py."
-source = "Uses Metal recommendedMaxWorkingSetSize on MPS, device total memory on CUDA with separate device memory, and 80 percent of physical RAM on CPU and on CUDA that shares physical memory with the CPU, with a 1 GiB fallback."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "1 GiB"
 derive = { rule = "gpu_working_set", share = 0.8 }
 env = ["CALIPER_INTERP_MEMORY_BUDGET", "CALIPER_GPU_MEMORY_BYTES", "CALIPER_MACHINE_RAM_BYTES"]
 copies = [
-    { file = "src/protocol/base/machine_budget.h", pattern = 'kSharedPoolBudgetRule\{\s*0\.80,\s*1ull << 30,\s*caliper_env::kInterpMemoryBudget' },
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = '^_HOST_HEADROOM_SHARE = 0\.80$' },
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = '^_FALLBACK_INTERP_FLOOR_BYTES = 1 << 30$' },
     { file = "sdk/python/caliper/_machine_budget.py", pattern = '^def interp_memory_budget_bytes\($' },
     { file = "sdk/python/caliper/interp/_memory.py", pattern = 'self\.limit = interp_memory_budget_bytes\(' },
+]
+bindings = [
+    { file = "src/protocol/base/machine_budget.h", field = "floor_bytes" },
+    { file = "src/protocol/base/machine_budget.h", field = "share" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
 ]
 
 [limit.py_program_output_budget]
 summary = "Byte budget for deferred GPU program output buffers in Caliper Py."
-source = "Scales at 0.2 percent of physical RAM with a 64 MiB floor in `sdk/python/caliper/_machine_budget.py`."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "64 MiB"
 derive = { rule = "ram_share", share = 0.002 }
 env = "CALIPER_PROGRAM_OUTPUT_BYTES"
 copies = [
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = '^PROGRAM_OUTPUT_BUDGET_RULE = BudgetShareRule\($' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^\s*_OUTPUT_BYTES_MAX = program_output_bytes\(\)$' },
+]
+bindings = [
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
 ]
 
 [limit.py_managed_keep_bytes]
 summary = "Total byte budget for retained checkpoints during a managed run in Caliper Py."
-source = "Scales at 2 percent of physical RAM with a 1 GiB floor in `sdk/python/caliper/_machine_budget.py`."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "memory_budget"
 floor = "1 GiB"
 derive = { rule = "ram_share", share = 0.02 }
 env = "CALIPER_KEEP_BYTES"
 copies = [
-    { file = "sdk/python/caliper/_machine_budget.py", pattern = '^KEEP_BUDGET_RULE = BudgetShareRule\($' },
     { file = "sdk/python/caliper/_managed.py", pattern = '^KEEP_BYTES = keep_bytes\(\)$' },
+]
+bindings = [
+    { file = "sdk/python/caliper/_machine_budget.py", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_machine_budget.py", field = "share" },
 ]
 
 [limit.py_ring_pressure_shedding]
@@ -9113,4 +9162,44 @@ class = "wait"
 value = 10
 bindings = [
     "sdk/python/caliper/_net.py",
+]
+
+[limit.duckdb_metrics_memory_ceiling_mb]
+summary = "Maximum DuckDB memory in decimal megabytes for the metrics store."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "tuning"
+value = 4000
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
+]
+
+[limit.duckdb_artifacts_memory_ceiling_mb]
+summary = "Maximum DuckDB memory in decimal megabytes for the artifacts store."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "tuning"
+value = 2000
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
+]
+
+[limit.duckdb_data_memory_ceiling_mb]
+summary = "Maximum DuckDB memory in decimal megabytes for the data store."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "tuning"
+value = 32000
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
+]
+
+[limit.duckdb_workspace_memory_ceiling_mb]
+summary = "Maximum DuckDB memory in decimal megabytes for the workspace store."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "tuning"
+value = 16000
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
 ]

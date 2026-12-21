@@ -128,6 +128,8 @@ Add a fixed duration or size limit to `registry/limits.toml`. Give its reason in
 List each source file in `bindings`. A file path selects the shared table for that language.
 A standalone source uses a table with `file` and `name` for a local constant.
 Use `section` to select a named block in a file with more than one table.
+For a memory budget, use `file` and `field` to select `share`, `floor_bytes` or `floor_mb`.
+Use `floor_mb` when the consumer takes decimal megabytes.
 
 Run `python3 tools/registry.py --write limits` to update the tables and the reference page.
 Run `python3 tools/registry.py --check limits` and `python3 tools/check_durations.py` to check the result.

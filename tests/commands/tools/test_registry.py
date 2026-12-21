@@ -3337,6 +3337,24 @@ class LimitsRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertEqual(stderr, "")
 
+    def test_memory_budget_supplies_its_floor_and_share(self):
+        self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML + """
+[limit.cache]
+summary = "Cache memory budget."
+source = "Fixture with one MiB per slot."
+status = "active"
+class = "memory_budget"
+floor = "1 MiB"
+derive = {rule = "ram_share", share = 0.25}
+bindings = [{file = "sdk/cache.py", field = "floor_bytes"}, {file = "sdk/cache.py", field = "share"}]
+""")
+        self._write(self.root, "sdk/cache.py", "size = max(_limits.CACHE_FLOOR_BYTES, ram * _limits.CACHE_SHARE)")
+        registry.write_registries(self.root, ["limits"])
+        text = (self.root / "sdk/python/caliper/_limits_gen.py").read_text()
+        self.assertIn("CACHE_FLOOR_BYTES = 1048576", text)
+        self.assertIn("CACHE_SHARE = 0.25", text)
+        self.assertEqual(registry.check_registries(self.root, ["limits"]), [])
+
     def test_one_limit_supplies_each_language_and_checks_the_binding(self):
         self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML + """
 [limit.header_bytes]
