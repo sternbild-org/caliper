@@ -1,0 +1,50 @@
+"""Moves of whole Caliper App definitions."""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+
+from split_application_file import move_members, read_list
+
+
+class ApplicationSplit(unittest.TestCase):
+    def move(self, source):
+        blocks = {"open.h": []}
+        move_members(source, {"open": "open.h"}, blocks)
+        return blocks["open.h"]
+
+    def test_nested_lambda_and_literal_braces_stay_byte_exact(self):
+        method = '    void open() {\n        callback([] {\n            log("}");\n        });\n    }'
+        self.assertEqual(self.move(method), [method])
+
+    def test_multiline_default_arguments_stay_on_the_definition(self):
+        method = '    bool open(Source source = {"ui"},\n              bool wait = false) { return wait; }'
+        self.assertEqual(self.move(method), [method])
+
+    def test_both_overloads_move_to_the_named_file(self):
+        methods = ["    void open(int i) {}", "    void open(Link l) {}"]
+        self.assertEqual(self.move("\n".join(methods)), methods)
+
+    def test_platform_guard_stays_with_each_destination(self):
+        source = "#if FEATURE\n    void open() {}\n    void close() {}\n#endif\n    void end() {}"
+        blocks = {"open.h": [], "close.h": []}
+        move_members(source, {"open": "open.h", "close": "close.h", "end": "close.h"}, blocks)
+        self.assertEqual(blocks["close.h"], ["#if FEATURE", "    void close() {}", "#endif", "    void end() {}"])
+
+    def test_fallback_definition_keeps_its_else_branch(self):
+        source = "#if FEATURE\n    void open() { load(); }\n#else\n    void open() {}\n#endif"
+        self.assertEqual(self.move(source), source.splitlines())
+
+    def test_list_rejects_two_owners_of_one_method(self):
+        with self.assertRaisesRegex(ValueError, "open"):
+            read_list(["File\tSubject\tDefinitions\tState", "one.h\tOpen.\topen\t-", "two.h\tOpen.\topen\t-"])
+
+    def test_unlisted_method_stops_the_move(self):
+        with self.assertRaisesRegex(ValueError, "close"):
+            self.move("    void close() {}")
+
+
+if __name__ == "__main__":
+    unittest.main()

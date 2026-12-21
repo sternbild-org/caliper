@@ -786,6 +786,42 @@ include(cmake/CaliperAudio.cmake)
 
 add_executable(caliper
     src/app/main.cpp
+    # CaliperApp includes these private headers to keep its methods inline.
+    src/app/application/api_calls.h
+    src/app/application/api_server.h
+    src/app/application/application.h
+    src/app/application/blueprint_open.h
+    src/app/application/browser_handoff.h
+    src/app/application/connection_status.h
+    src/app/application/demo_catalog.h
+    src/app/application/demo_feature_probe.h
+    src/app/application/demo_launch.h
+    src/app/application/desktop_menu.h
+    src/app/application/file_drop.h
+    src/app/application/frame_log.h
+    src/app/application/frame_loop.h
+    src/app/application/instrument_catalog.h
+    src/app/application/instrument_launch.h
+    src/app/application/job_failures.h
+    src/app/application/live_attachment.h
+    src/app/application/live_events.h
+    src/app/application/live_look.h
+    src/app/application/live_page.h
+    src/app/application/model_runner.h
+    src/app/application/page_navigation.h
+    src/app/application/page_teardown.h
+    src/app/application/recent_workspaces.h
+    src/app/application/scripted_input.h
+    src/app/application/shutdown.h
+    src/app/application/startup.h
+    src/app/application/window.h
+    src/app/application/window_close.h
+    src/app/application/window_input.h
+    src/app/application/window_title.h
+    src/app/application/workspace_open.h
+    src/app/application/workspace_paths.h
+    src/app/application/workspace_session.h
+    src/app/application/workspace_start.h
     src/app/api/process_start.cpp
     # The landing screen, drawn with ImGui on every renderer backend, with its
     # recent projects and the Caliper icon of its rail.
@@ -1088,6 +1124,11 @@ if(BUILD_TESTS)
         add_test(NAME caliper_theme_colors_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_theme_colors.py")
         set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary;manual" TIMEOUT 0)
+        # The split tool moves complete definitions, including their build guards.
+        add_test(NAME caliper_split_application_file COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_split_application_file.py")
+        # CTest must wait for the result on slow machines.
+        set_tests_properties(caliper_split_application_file PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_registry: tools/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
         # caliper_registry_script tests tools/registry.py.
