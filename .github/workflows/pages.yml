@@ -44,6 +44,7 @@ jobs:
         run: python3 tools/fetch_wasm.py
       - uses: ./.github/actions/docs-build
       - uses: ./.github/actions/site-build
+      - run: python tools/check_site.py
       # Assemble the Pages artifact: landing page at /, interfaces at /interfaces/, offerings at /offerings/, examples at /examples/, wiki at /docs/.
       - run: |
           mkdir -p _pages
