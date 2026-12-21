@@ -47,6 +47,7 @@ struct Capabilities {
     // Diagnostics use the native object name when a caller passes a buffer.
     const char* buffer_name = "data pointer";
     const char* device_name = "CPU";
+    bool sensors = false;  // Only adapters with a driver interface can report measurements.
     bool registered_storage = false;  // object buffers need no allocation registry
 };
 

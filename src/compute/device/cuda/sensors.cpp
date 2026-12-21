@@ -1,5 +1,5 @@
-// Only the feed thread calls sample(). An unavailable driver or counter
-// leaves the corresponding measurement absent. No CUDA context is needed.
+// Startup probes the counters once. The feed thread takes subsequent samples.
+// An unavailable counter leaves its measurement absent. No CUDA context is needed.
 #include "compute/device/device_adapter.h"
 #include "compute/device/cuda/cuda_driver.h"
 

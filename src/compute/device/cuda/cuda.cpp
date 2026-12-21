@@ -109,6 +109,10 @@ public:
         const auto p = cu::query_device(index);
         // Direct process mappings require both pageable access and host page tables.
         Capabilities caps{p.ats_access, p.found, p.found};
+#ifdef CALIPER_NVML
+        // A supported build must report a missing driver sample in conformance.
+        caps.sensors = p.found;
+#endif
         caps.registered_storage = p.registered_storage;
         return caps;
     }

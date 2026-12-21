@@ -39,17 +39,28 @@ TEST_CASE("A registered adapter reports a named device for its public kind") {
 
 TEST_CASE("Sensors refuse a negative ordinal and return only physical readings") {
     CHECK_FALSE(adapter->open_sensors(-1));
-    if (auto sensors = adapter->open_sensors(spec.index)) {
-        const auto values = sensors->sample();
-        if (values.utilization_percent) {
-            CHECK(*values.utilization_percent >= 0);
-            CHECK(*values.utilization_percent <= 100);
-        }
-        if (values.temperature_c) CHECK(std::isfinite(*values.temperature_c));
-        if (values.power_w) {
-            CHECK(std::isfinite(*values.power_w));
-            CHECK(*values.power_w >= 0);
-        }
+    auto sensors = adapter->open_sensors(spec.index);
+    if (!adapter->capabilities(spec.index).sensors) {
+        CHECK_FALSE(sensors);
+        return;
+    }
+    REQUIRE(sensors);
+    const auto values = sensors->sample();
+    // Drivers expose different sets of counters. At least one must work.
+    REQUIRE((values.utilization_percent || values.temperature_c || values.power_w));
+    if (values.utilization_percent) {
+        std::cout << "sys.gpu.util " << *values.utilization_percent << "%\n";
+        CHECK(*values.utilization_percent >= 0);
+        CHECK(*values.utilization_percent <= 100);
+    }
+    if (values.temperature_c) {
+        std::cout << "sys.gpu.temp " << *values.temperature_c << " degC\n";
+        CHECK(std::isfinite(*values.temperature_c));
+    }
+    if (values.power_w) {
+        std::cout << "sys.gpu.power " << *values.power_w << " W\n";
+        CHECK(std::isfinite(*values.power_w));
+        CHECK(*values.power_w >= 0);
     }
 }
 
