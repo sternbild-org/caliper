@@ -80,6 +80,7 @@ struct CommandDescriptor {
     // Only table entries with an approval path advertise it to tools.
     bool needs_approval = false;
     CommandEffect effect = CommandEffect::unset;  // what it does (above)
+    nlohmann::json job_result;  // The end event carries this value. Null for an immediate result.
 };
 
 Error check_command_name(std::string_view name);

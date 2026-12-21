@@ -2200,6 +2200,16 @@ const Row kRows[] = {
      R"json({"shape": [1, 1, 2, 2], "values": [0.0, 0.5, 0.5, 1.0]})json"},
 
     // events (design/instruments.md)
+    {"job.cancel", false, false, false,
+     "Requests cancellation of a command job.",
+     "Request a stop before the job commits its changes. Read the final state with events.wait. "
+     "The request returns false if the job is unknown or past its last cancellation point.",
+     R"json({"type":"object","additionalProperties":false,"required":["job"],"properties":{
+        "job":{"type":"integer","minimum":1,"description":"The command job ID. Zero means no job."}}})json",
+     R"json({"type":"object","additionalProperties":false,"required":["requested"],"properties":{
+        "requested":{"type":"boolean","description":"The job accepted the request."}}})json",
+     R"json({"job":1})json"},
+
     {"events.wait", false, false, false,
      "Reads session events, pending approvals, job states and app changes.",
      "Returns the events that came after a cursor: picks and selections in the app's views and scene panels, "
@@ -2213,6 +2223,7 @@ const Row kRows[] = {
      R"json({"type": "object", "additionalProperties": false, "required": [],
       "properties": {
         "cursor": {"type": "integer", "minimum": 0, "default": 0, "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps."},
+        "job": {"type":"integer","minimum":1,"description":"Only events of this job. Omit for all jobs. Zero means no job."},
         "snapshot": {"type": "boolean", "description": "Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor."},
         "follow": {"type": "boolean", "description": "Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately."},
         "kinds": {"$use": "event_filter", "description": "Only these kinds. Omit for all kinds."},
@@ -2741,6 +2752,7 @@ const Effect kEffects[] = {
     {"run.stop", E::run},
     {"run.logs", E::read},
     {"run.eval", E::read},
+    {"job.cancel", E::change},
     {"events.wait", E::read},
     {"program.create", E::edit},
     {"program.patch", E::edit},
@@ -2905,6 +2917,14 @@ Table build() {
                 d.effect = e->kind;
                 d.needs_approval = e->review.value_or(d.destructive || d.effect == E::run || d.effect == E::edit);
             }
+            // A job returns its ID before the worker has a value. Keep the
+            // original schema only on the command that produces that value.
+            if (d.name == "data.query") {
+                d.job_result = std::move(d.result);
+                d.result = json::parse(R"json({"type":"object","additionalProperties":false,"required":["job"],
+                    "properties":{"job":{"type":"integer","minimum":1,"description":"Job ID. Zero means no job."}}})json");
+                d.summary = "Returns a job ID. Follow job events with events.wait for the result or failure. " + d.summary;
+            }
             if (d.agents && d.needs_approval) {
                 d.brief.pop_back();  // The action and its alternative form one sentence.
                 d.brief += " or returns an approval ID at once.";
@@ -2954,6 +2974,7 @@ std::vector<std::pair<std::string, std::string>> command_table_open_paths() {
             {"panel.data", "result.data"},
             // The original command descriptor defines the result fields.
             {"approval.result", "result.response.result"},
+            {"events.wait", "result.events[].result"},
             {"feature.dictionary", "result.result"}, {"feature.show", "result.result"},
             {"feature.examples", "result.result"}, {"trace.run", "result.result"},
             {"trace.status", "result.result"}, {"trace.read", "result.result"},

@@ -41,6 +41,7 @@ std::future<CommandResult> CommandQueue::enqueue(Item item) {
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));
     std::future<CommandResult> f = item.promise.get_future();
     items_.push_back(std::move(item));
+    changed_.notify_one();
     return f;
 }
 
@@ -51,8 +52,39 @@ std::future<CommandResult> CommandQueue::submit(CommandInvocation invocation) {
     return enqueue(std::move(item));
 }
 
-std::future<CommandResult> CommandQueue::approve(std::string approval_id) {
+std::future<CommandResult> CommandQueue::submit_following(CommandInvocation invocation) {
     Item item;
+    item.follow = true;
+    item.invocation = std::move(invocation);
+    return enqueue(std::move(item));
+}
+
+void CommandQueue::post_reply(std::function<void()> reply) {
+    // A command already has an ID. Its one end cannot compete with new
+    // submissions for a queue slot, even during shutdown.
+    std::lock_guard<std::mutex> lock(mutex_);
+    Item item;
+    item.kind = Kind::reply;
+    item.reply = std::move(reply);
+    items_.push_back(std::move(item));
+    changed_.notify_one();
+}
+
+void CommandQueue::wait_for_work() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
+}
+
+void CommandQueue::job_ended(std::uint64_t job, const CommandResult& result) {
+    auto it = followers_.find(job);
+    if (it == followers_.end()) return;
+    it->second.set_value(result);
+    followers_.erase(it);
+}
+
+std::future<CommandResult> CommandQueue::approve(std::string approval_id, bool follow) {
+    Item item;
+    item.follow = follow;
     item.kind = Kind::approve;
     item.approval = std::move(approval_id);
     return enqueue(std::move(item));
@@ -77,11 +109,19 @@ std::size_t CommandQueue::drain(std::size_t max) {
         }
         ++ran;
         switch (item.kind) {
-        case Kind::invoke: item.promise.set_value(registry_.invoke(std::move(item.invocation))); break;
+        case Kind::reply: item.reply(); break;
         case Kind::approve:
-            // A changed review needs new consent. The old outcome names its replacement.
-            item.promise.set_value(registry_.approve(item.approval, true));
+        case Kind::invoke: {
+            // A replacement card still needs consent. Only an accepted job
+            // can replace a local subscriber's receipt with its end.
+            auto result = item.kind == Kind::approve ? registry_.approve(item.approval, true)
+                                                     : registry_.invoke(std::move(item.invocation));
+            if (item.follow && result.ok && result.result.contains("job"))
+                followers_.emplace(result.result.at("job").get<std::uint64_t>(), std::move(item.promise));
+            else
+                item.promise.set_value(std::move(result));
             break;
+        }
         case Kind::deny: item.promise.set_value(registry_.deny(item.approval)); break;
         }
     }
@@ -94,13 +134,20 @@ void CommandQueue::shutdown() {
         std::lock_guard<std::mutex> lock(mutex_);
         if (shut_) return;
         shut_ = true;
-        items.swap(items_);
+        changed_.notify_all();
     }
-    for (auto& item : items)
-        item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
     // Stop the registry under its own lock so an in-flight invocation
     // cannot park a new card after shutdown collects the open ones.
     registry_.stop_commands();
+    if (stop_) stop_();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        items.swap(items_);
+    }
+    for (auto& item : items) {
+        if (item.reply) item.reply();
+        else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
+    }
 }
 
 void CommandQueue::reject_next(Error error) {
@@ -122,7 +169,7 @@ std::optional<QueuedItem> CommandQueue::peek() const {
     if (shut_ || items_.empty()) return std::nullopt;
     const Item& front = items_.front();
     QueuedItem out;
-    out.kind = front.kind == Kind::invoke ? QueuedItem::Kind::invoke
+    out.kind = front.kind == Kind::reply ? QueuedItem::Kind::reply : front.kind == Kind::invoke ? QueuedItem::Kind::invoke
                : front.kind == Kind::approve ? QueuedItem::Kind::approve
                : QueuedItem::Kind::deny;
     if (front.kind == Kind::invoke) out.invocation = front.invocation;

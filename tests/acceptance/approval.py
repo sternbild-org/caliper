@@ -3,18 +3,51 @@
 import json
 
 
-def command_answer(request, reply: dict) -> dict:
-    if not reply.get("isError"):
-        return reply
-    error = json.loads(reply["content"][0]["text"])["error"]
-    if error["code"] != "command.needs_approval":
-        return reply
+def job_answer(read, response: dict) -> dict:
+    """Read the current job before a follow because the worker can finish first."""
+    if not response.get("ok") or set(response["result"]) != {"job"}:
+        return response
+    job = response["result"]["job"]
+    args = {"snapshot": True, "job": job}
+    while True:
+        page = read(args)
+        if page["lost"]:
+            args = {"snapshot": True, "job": job}
+            continue
+        if not page["events"]:
+            raise RuntimeError(f"Job {job} left the tray.")
+        for event in page["events"]:
+            if event["state"] == "done":
+                return {"ok": True, "result": event["result"]}
+            if event["state"] in ("failed", "cancelled"):
+                return {"ok": False, "error": {"code": event["code"], "message": event["reason"],
+                                                "where": event["where"]}}
+            if event["state"] == "removed":
+                raise RuntimeError(f"Job {job} left the tray.")
+        args = {"cursor": page["cursor"], "job": job, "follow": True}
 
+
+def command_answer(request, reply: dict) -> dict:
     def read(name, args):
         result = request("tools/call", {"name": name, "arguments": args})["result"]
         if result.get("isError"):
             raise RuntimeError(result["content"][0]["text"])
         return result["structuredContent"]
+
+    def read_job(args):
+        return read("events_wait", args)
+
+    if not reply.get("isError"):
+        result = reply.get("structuredContent")
+        if not isinstance(result, dict) or set(result) != {"job"}:
+            return reply
+        answer = job_answer(read_job, {"ok": True, "result": result})
+        if answer["ok"]:
+            return {"isError": False, "structuredContent": answer["result"]}
+        return {"isError": True, "content": [{"type": "text", "text": json.dumps(answer)}]}
+    error = json.loads(reply["content"][0]["text"])["error"]
+    if error["code"] != "command.needs_approval":
+        return reply
 
     # A scripted decision can precede the first read. Take a snapshot to
     # distinguish a completed request from a card that still needs an answer.
@@ -29,7 +62,7 @@ def command_answer(request, reply: dict) -> dict:
                     break
             if page["lost"]:
                 continue
-        answer = read("approval_result", {"approval": approval})["response"]
+        answer = job_answer(read_job, read("approval_result", {"approval": approval})["response"])
         if answer["ok"]:
             return {"isError": False, "structuredContent": answer["result"]}
         error = answer["error"]

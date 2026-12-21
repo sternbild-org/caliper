@@ -108,6 +108,8 @@ Error check_command_descriptor(const CommandDescriptor& d) {
     if (!d.args.contains("type") || d.args["type"] != json("object"))
         return bad("The arguments' schema is an object schema.", "args");
     if (Error err = check_command_schema(d.result)) return bad(err.message, "result" + err.where.substr(6));
+    if (!d.job_result.is_null())
+        if (Error err = check_command_schema(d.job_result)) return bad(err.message, "job_result");
     for (std::size_t i = 0; i < d.examples.size(); ++i)
         if (Error err = validate_command_value(d.args, d.examples[i], "args"))
             return bad("Example " + std::to_string(i) + " fails the schema: " + err.message,
@@ -116,7 +118,7 @@ Error check_command_descriptor(const CommandDescriptor& d) {
 }
 
 json command_descriptor_to_json(const CommandDescriptor& d) {
-    return json{{"name", d.name},
+    json out{{"name", d.name},
                 {"brief", d.brief},
                 {"summary", d.summary},
                 {"args", d.args},
@@ -127,6 +129,8 @@ json command_descriptor_to_json(const CommandDescriptor& d) {
                 {"frame_thread", d.frame_thread},
                 {"agents", d.agents},
                 {"effect", command_effect_name(d.effect)}};
+    if (!d.job_result.is_null()) out["job_result"] = d.job_result;
+    return out;
 }
 
 std::string command_tool_name(std::string_view command_name) {

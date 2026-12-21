@@ -7,6 +7,7 @@
 
 #include <core/catalog/catalog_entry.h>
 #include <core/commands/command_table.h>
+#include "core/session/command_jobs.h"
 #include <core/commands/schema.h>
 #include <core/commands/sha256.h>
 #include <core/loaders/inference.h>
@@ -198,6 +199,7 @@ struct Session::Impl {
     std::shared_ptr<SessionHost> host;
     std::unique_ptr<CommandRegistry> registry;
     std::unique_ptr<CommandQueue> queue;
+    std::unique_ptr<CommandJobs> jobs;
     // The session state of instruments (design/instrument-interface.md):
     // the values that references read, the readers of each input and the
     // kept steps. reconcile_hosts() resets them when the open blueprint changes.

@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -15,6 +16,8 @@ namespace caliper_builder {
 
 const char* event_kind_name(EventKind kind);
 std::optional<EventKind> event_kind_from_name(std::string_view name);
+
+struct CommandResult;
 
 // One event. seq and time are set by the ring on push.
 struct Event {
@@ -25,6 +28,9 @@ struct Event {
     std::string view;                 // pick and select: the live view; empty: none
     std::string origin = "ui";        // "ui", "builder", "agent", "mcp", "api" or "script"
     nlohmann::json fields = nlohmann::json::object();   // the kind's own fields (design/instruments.md)
+    // Tray snapshots copy the event header each frame. A query page can be
+    // large, so all readers share the immutable end until they need JSON.
+    std::shared_ptr<const CommandResult> end;
 };
 
 // The event in the command table's form: seq, time, kind, panel, view and

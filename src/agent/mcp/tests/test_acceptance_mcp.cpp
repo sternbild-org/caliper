@@ -110,6 +110,19 @@ std::string error_code(const json& tool_result) {
     return json::parse(tool_result["content"][0]["text"].get<std::string>())["error"]["code"].get<std::string>();
 }
 
+// A snapshot includes a job that ends before the tool sends its first read.
+json job_result(McpChild& child, const json& receipt) {
+    json args{{"job", receipt.at("job")}, {"snapshot", true}};
+    for (;;) {
+        const auto page = structured(child.call("job", "events_wait", args), "events.wait");
+        REQUIRE_FALSE(page.at("events").empty());
+        const auto& last = page.at("events").back();
+        if (last.at("state") == "done") return last.at("result");
+        REQUIRE_MESSAGE(!last.contains("reason"), last.dump());
+        args = {{"job", receipt.at("job")}, {"follow", true}, {"cursor", page.at("cursor")}};
+    }
+}
+
 // The caller can subscribe before the person decides.
 json call_with_approval(McpChild& child, Host& host, const json& id, const std::string& command, const json& args,
                         const std::string& decision, const std::string& origin = "mcp") {
@@ -212,8 +225,8 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     const json described = structured(child.call("describe", "catalog_describe", {{"id", "tensor:attn_weights"}}),
                                       "catalog.describe");
     CHECK(described["entry"]["shape"] == json{2, 3, 4, 4});
-    const json queried = structured(
-        child.call("query", "data_query", {{"sql", "SELECT step, loss FROM run42_metrics ORDER BY step"}}), "data.query");
+    const json queried = job_result(child, structured(
+        child.call("query", "data_query", {{"sql", "SELECT step, loss FROM run42_metrics ORDER BY step"}}), "data.query"));
     REQUIRE(queried["rows"].size() == 10);
     CHECK(queried["rows"][3][0] == 3);
 

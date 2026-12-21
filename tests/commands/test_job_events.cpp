@@ -38,6 +38,58 @@ struct Bench {
         return result.result;
     }
 
+    // One drain can only accept the job. The worker cannot publish an end
+    // until the drain takes its reply. Both readers use the same cursor.
+    CommandResult job(const std::string& name, json args, bool cancel = false) {
+        auto& queue = session->queue();
+        CommandInvocation call;
+        call.name = name;
+        call.args = std::move(args);
+        call.origin = CommandOrigin::ui;
+        const auto cursor = ring->latest();
+        auto response = queue.submit(std::move(call));
+        REQUIRE(queue.drain(1) == 1);
+        auto receipt = response.get();
+        REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
+        REQUIRE(receipt.result.size() == 1);
+        const auto id = receipt.result.at("job").get<std::uint64_t>();
+        const auto snapshot = ring->snapshot({{EventKind::job}, {}});
+        REQUIRE_FALSE(snapshot.events.empty());
+        const auto& state = snapshot.events.back().fields;
+        CHECK(state.at("job") == id);
+        CHECK_FALSE(state.contains("result"));
+        if (cancel) {
+            // A direct headless invocation precedes the queued completion.
+            const auto stop = session_test::ok(*session, "job.cancel", {{"job", id}});
+            REQUIRE(stop.at("requested") == true);
+        }
+        const auto result = session->follow_job(receipt);
+        const json filter{{"job", id}, {"cursor", cursor}, {"kinds", {"job"}}, {"follow", true}};
+        const auto events = read(filter).at("events");
+        CHECK(session_test::ok(*session, "events.wait", filter, CommandOrigin::mcp).at("events") == events);
+        REQUIRE_FALSE(events.empty());
+        CHECK(events.front().at("state") == "accepted");
+        std::size_t ends = 0;
+        for (const auto& event : events) {
+            CHECK(event.at("job") == id);
+            CHECK(event.at("command") == name);
+            const auto phase = event.at("state");
+            if (phase == "done" || phase == "failed" || phase == "cancelled") ++ends;
+            else CHECK_FALSE(event.contains("result"));
+        }
+        REQUIRE(ends == 1);
+        const auto& end = events.back();
+        CHECK(end.at("state") == (cancel ? "cancelled" : result.ok ? "done" : "failed"));
+        if (result.ok) CHECK(end.at("result") == result.result);
+        else {
+            CHECK_FALSE(end.at("reason").get<std::string>().empty());
+            CHECK(end.at("code") == result.error.code);
+            CHECK(end.at("reason") == result.error.message);
+            CHECK_FALSE(end.contains("result"));
+        }
+        return result;
+    }
+
     // Advance only on matching publications. A batch can contain several
     // transitions because the worker and the command drain run independently.
     std::vector<JobEvent> through_end(std::uint64_t id, std::uint64_t cursor = 0) {
@@ -61,6 +113,25 @@ struct Bench {
 };
 
 }  // namespace
+
+TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job end") {
+    Bench bench("query-end");
+    const json page{{"sql", "SELECT 42 AS answer"}};
+    SUBCASE("page") {
+        const auto reply = bench.job("data.query", page);
+        REQUIRE(reply.ok);
+        CHECK(reply.result.at("rows") == json::array({json::array({42})}));
+        CHECK(reply.result.at("columns").front().at("name") == "answer");
+        CHECK(reply.result.at("total_rows") == 1);
+        CHECK(reply.result.at("next_cursor").is_null());
+        CHECK(reply.result.at("truncated") == false);
+        CHECK(reply.result.contains("elapsed_ms"));
+    }
+    SUBCASE("failure") {
+        CHECK(bench.job("data.query", {{"sql", "SELECT * FROM missing"}}).error.code == "data.sql_error");
+    }
+    SUBCASE("cancel") { CHECK(bench.job("data.query", page, true).error.code == "command.cancelled"); }
+}
 
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
@@ -264,12 +335,13 @@ TEST_CASE("follow through the command queue returns the frame or releases a disc
         call.args = {{"follow", true}, {"kinds", {"app"}}};
         return wait_for_events(queue, *bench.ring, std::move(call), &disconnected);
     });
-    while (!queue.waiting()) std::this_thread::yield();
+    queue.wait_for_work();
     queue.drain();
-    while (!bench.ring->waiting(EventKind::app)) std::this_thread::yield();
+    // Publication and disconnect both persist across entry into the wait.
+    // The first drain proves that the initial read saw no frame.
     SUBCASE("frame publication") {
         bench.ring->publish_frame({AppPage::Live, "demo", {}, true, "live", {}});
-        while (!queue.waiting()) std::this_thread::yield();
+        queue.wait_for_work();
         queue.drain();
         const auto result = pending.get();
         REQUIRE(result.ok);

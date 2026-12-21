@@ -34,6 +34,14 @@ An allowed command can still fail.
 Read its response with `approval.result`. The [HTTP resource](../agents/http-api.md#get-v0approvalsid) supplies the review and state.
 The event omits the output because it can contain a large document.
 
+A [command with a `job_result` schema](mcp-commands.md) returns `{"job":id}` in its `result`.
+After approval, `approval.result` supplies this same response.
+Read the job snapshot and follow from its cursor because the job can finish before the response arrives.
+Set `job` to the ID in both requests. The event names the `command`.
+Only a `done` event has a `result`, with the `job_result` schema of that command.
+A failed or cancelled command reports its `code`, `reason` and `where`.
+Use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
+
 Caliper App assigns a job ID before it starts a worker.
 A job reports `accepted`, then `started`, then `progress` when the worker reports it.
 A refusal before the worker starts goes directly from `accepted` to `failed`.
@@ -57,7 +65,7 @@ The workspace name excludes the local path because every command client can read
 | Kind | Field | Meaning |
 |---|---|---|
 | `approval` | `approval` | approval: the approval's id. |
-| `approval` | `command` | blueprint and approval: the command, such as panel.create. |
+| `approval` | `command` | Blueprint, approval or job command, such as panel.create. |
 | `approval` | `state` | Job phase, approval status, state variable ID, run state or chat state, according to the event kind. |
 | `approval` | `target` | approval of a run command: the parameter or the action it names. |
 | `approval` | `reason` | Cause of failure, denial or cancellation. Empty for other states. |
@@ -68,6 +76,10 @@ The workspace name excludes the local path because every command client can read
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
 | `job` | `message` | Last job message or program diagnostic. |
 | `job` | `reason` | Cause of failure, denial or cancellation. Empty for other states. |
+| `job` | `command` | Blueprint, approval or job command, such as panel.create. |
+| `job` | `result` | Output of a successful command job. The command table defines its schema in job_result. |
+| `job` | `code` | Stable code for a program diagnostic or command error. |
+| `job` | `where` | Location of the command error, if known. |
 | `app` | `page` | Page on display. |
 | `app` | `workspace` | Workspace name without the local path. |
 | `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. |

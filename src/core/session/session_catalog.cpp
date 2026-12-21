@@ -152,36 +152,39 @@ CommandOutput Session::Impl::data_query(const CommandContext& ctx) {
                   int_arg(a, "timeout_ms", 0), 0,
                   static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())))
             : default_query_silence_ms();
-    QueryResult q = store->query(str_arg(a, "sql"), limit, timeout_ms, cursor);
-    if (q.error) {
-        Error e = q.error;
-        if (e.code == caliper_codes::kLoaderSqlNotSelect) e.code = caliper_codes::kDataNotSelect;
-        else if (e.code == caliper_codes::kQueryTimeout) e.code = caliper_codes::kDataTimeout;
-        else if (e.code == caliper_codes::kLoaderSql || e.code == caliper_codes::kLoaderPathNotAllowed)
-            e.code = caliper_codes::kDataSqlError;
-        else e.code = caliper_codes::kDataUnavailable;
-        e.where = "args.sql";
-        return CommandOutput::fail(e);
-    }
-    fix_nonfinite(q);
-    json columns = json::array();
-    for (const auto& c : q.columns) columns.push_back(c.to_json());
-    json rows = json::array();
-    std::size_t bytes = 0;
-    for (auto& row : q.rows) {
-        bytes += row.dump(-1, ' ', false, json::error_handler_t::replace).size() + 1;
-        if (!rows.empty() && bytes > kMaxQueryJson) break;
-        rows.push_back(std::move(row));
-    }
-    const std::uint64_t returned = static_cast<std::uint64_t>(rows.size());
-    const bool truncated = q.total_rows > cursor && returned < (q.total_rows - cursor);
-    const json next_cursor_json = truncated ? json(cursor + returned) : json(nullptr);
-    return CommandOutput::ok({{"columns", std::move(columns)},
-                              {"rows", std::move(rows)},
-                              {"total_rows", q.total_rows},
-                              {"next_cursor", next_cursor_json},
-                              {"truncated", truncated},
-                              {"elapsed_ms", q.elapsed_ms}});
+    return jobs->prepare(ctx, [store = store.get(), sql = str_arg(a, "sql"), limit, timeout_ms, cursor](JobControl& control) {
+        QueryResult q = store->query(sql, limit, timeout_ms, cursor, &control);
+        if (q.error) {
+            Error e = q.error;
+            if (e.code == caliper_codes::kLoaderSqlNotSelect) e.code = caliper_codes::kDataNotSelect;
+            else if (e.code == caliper_codes::kQueryTimeout) e.code = caliper_codes::kDataTimeout;
+            else if (e.code == caliper_codes::kLoaderSql || e.code == caliper_codes::kLoaderPathNotAllowed)
+                e.code = caliper_codes::kDataSqlError;
+            else e.code = caliper_codes::kDataUnavailable;
+            e.where = "args.sql";
+            return CommandOutput::fail(e);
+        }
+        fix_nonfinite(q);
+        json columns = json::array();
+        for (const auto& c : q.columns) columns.push_back(c.to_json());
+        json rows = json::array();
+        std::size_t bytes = 0;
+        for (auto& row : q.rows) {
+            if (control.cancelled()) break;
+            bytes += row.dump(-1, ' ', false, json::error_handler_t::replace).size() + 1;
+            if (!rows.empty() && bytes > kMaxQueryJson) break;
+            rows.push_back(std::move(row));
+        }
+        const std::uint64_t returned = static_cast<std::uint64_t>(rows.size());
+        const bool truncated = q.total_rows > cursor && returned < (q.total_rows - cursor);
+        const json next_cursor_json = truncated ? json(cursor + returned) : json(nullptr);
+        return CommandOutput::ok({{"columns", std::move(columns)},
+                                  {"rows", std::move(rows)},
+                                  {"total_rows", q.total_rows},
+                                  {"next_cursor", next_cursor_json},
+                                  {"truncated", truncated},
+                                  {"elapsed_ms", q.elapsed_ms}});
+    });
 }
 
 // The undo of commands that created loaders: deletes them if their recipes

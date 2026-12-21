@@ -60,8 +60,9 @@ private:
 // A command in the session's queue.
 class QueuedCommand final : public PendingCommand {
 public:
-    explicit QueuedCommand(std::future<CommandResult> f, std::function<void()> cancel = {})
-        : f_(std::move(f)), cancel_(std::move(cancel)) {}
+    explicit QueuedCommand(std::future<CommandResult> f, std::function<void()> cancel = {}, bool follow = false)
+        : f_(std::move(f)), cancel_(std::move(cancel)), follow_(follow) {}
+    bool follows_events() const override { return follow_; }
     ~QueuedCommand() override {
         // A delivered answer consumes the future. Only an abandoned request
         // still needs to interrupt its wait.
@@ -82,6 +83,7 @@ public:
 private:
     std::future<CommandResult> f_;
     std::function<void()> cancel_;
+    const bool follow_;
 };
 
 std::string refused(const std::string& id, const char* code, const char* message, const char* where) {
@@ -150,6 +152,7 @@ std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& sessio
     // blocks. The hold is taken here, while the session is open, so that
     // Session::close() waits until the thread has left wait_for_events(); a
     // closed session's queue and ring answer at once.
+    const bool follow = caliper_builder::is_event_follow(invocation.args);
     auto done = std::make_shared<std::promise<CommandResult>>();
     std::future<CommandResult> result = done->get_future();
     auto hold = std::make_unique<caliper_builder::EventWaitHold>(session.events());
@@ -167,7 +170,7 @@ std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& sessio
     }).detach();
     return std::make_unique<QueuedCommand>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
         if (auto events = ring.lock()) events->cancel_wait(*cancelled);
-    });
+    }, follow);
 }
 
 std::shared_ptr<CommandGateway> make_session_gateway(caliper_builder::Session& session) {

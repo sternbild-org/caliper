@@ -21,7 +21,7 @@ state = ["state", "value", "previous", "writer"]
 cursor = ["change", "step", "first", "latest", "playing", "speed"]
 chat = ["state", "stamp"]
 
-job = ["job", "label", "state", "progress", "message", "reason"]
+job = ["job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"]
 app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
 
 [causes]
@@ -40,10 +40,33 @@ app = "The page, instrument, workspace or attachment changes"
 
 # Host modules consume these complete records without a JSON dependency.
 # Other kinds use the same public schema but can omit fields by operation.
+# Command fields extend the common job record only for command jobs.
+# The host also reports instrument jobs without a JSON library.
+[extensions]
+job = ["command", "result", "code", "where"]
+
 [records]
 approval = { state = ["requested", "allowed", "denied", "cancelled"] }
 job = { state = ["accepted", "started", "progress", "done", "failed", "cancelled", "removed"] }
 app = {}
+
+# The wire type is shared. The reference describes each use in its own kind.
+[meanings.approval]
+state = "Decision on the request."
+command = "Command that needs consent."
+reason = "Cause of denial or cancellation. Empty for consent."
+
+[meanings.job]
+state = "Phase of this job."
+command = "Name of the command for a command job."
+code = "Refusal code if the command failed or was cancelled."
+message = "Last progress message from the job."
+reason = "Cause of failure or cancellation. Empty on success."
+
+[meanings.app]
+instrument = "ID of the instrument on the page. Empty outside an instrument."
+run = "ID of the managed run on the page. Empty without a managed run."
+attached = "True while the page has an attached live source."
 
 [fields]
 entity = { type = "string", description = "pick: the entity path of the item picked." }
@@ -79,7 +102,7 @@ status = { type = "string", enum = ["ok", "error"], description = "run with chan
 text = { type = "string", description = "run with change action: the text the action returned, or its error message." }
 attached = { type = "boolean", description = "True while a live source is attached, even before it sends its session ID." }
 script = { type = "string", description = "run with change attach: the attached script's name." }
-command = { type = "string", description = "blueprint and approval: the command, such as panel.create." }
+command = { type = "string", description = "Blueprint, approval or job command, such as panel.create." }
 event = { type = "string", enum = ["do", "undo", "redo"], description = "blueprint: whether the command was done, undone or redone." }
 instrument = { type = "string", description = "Instrument ID of the open blueprint or app page. Empty outside an instrument." }
 approval = { type = "string", description = "approval: the approval's id." }
@@ -94,7 +117,9 @@ program = { type = "string", description = "ID of the program that sent the even
 half = { type = "string", enum = ["derive", "draw"], description = "program of an instance of a piece: the half that compiled, warned, was refused or stopped." }
 pass = { type = ["integer", "null"], minimum = 0, description = "program of an instance of a piece: the index of the pass in its half, or null for the whole half." }
 host = { type = "string", enum = ["script", "viewer"], description = "program: where it compiled, warned, was refused or stopped." }
-code = { type = "string", description = "program with change warned, refused or stopped: a stable code, such as program.writes_input." }
+code = { type = "string", description = "Stable code for a program diagnostic or command error." }
+where = { type = "string", description = "Location of the command error, if known." }
+result = { type = "object", additionalProperties = true, description = "Output of a successful command job. The command table defines its schema in job_result." }
 message = { type = "string", description = "Last job message or program diagnostic." }
 line = { type = "integer", minimum = 0, description = "program with change refused: the line in the source, or 0." }
 column = { type = "integer", minimum = 0, description = "program with change refused: the column in the source, or 0." }

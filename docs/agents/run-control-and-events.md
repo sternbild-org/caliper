@@ -134,7 +134,7 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 | `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
 | `cursor` | The time cursor changed | `change`, `step`, `first`, `latest`, `playing`, `speed` |
 | `chat` | An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands)) | `state`, `stamp` |
-| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason` |
+| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `command`, `result`, `code`, `where` |
 | `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
 <!-- END generated event kinds -->
 

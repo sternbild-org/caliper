@@ -21,9 +21,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <condition_variable>
 #include <deque>
 #include <future>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -33,7 +35,7 @@ namespace caliper_builder {
 // The item that drain() runs next: an invocation, or the person's decision on
 // a pending approval, with its approval id.
 struct QueuedItem {
-    enum class Kind { invoke, approve, deny };
+    enum class Kind { invoke, approve, deny, reply };
     Kind kind = Kind::invoke;
     CommandInvocation invocation;  // for invoke
     std::string approval;          // for approve and deny
@@ -52,7 +54,14 @@ public:
     CommandQueue& operator=(const CommandQueue&) = delete;
 
     std::future<CommandResult> submit(CommandInvocation invocation);
-    std::future<CommandResult> approve(std::string approval_id);
+    // The caller can subscribe when it submits, before a fast job can finish.
+    std::future<CommandResult> submit_following(CommandInvocation invocation);
+    void post_reply(std::function<void()> reply);
+    void job_ended(std::uint64_t job, const CommandResult& result);
+    // A headless drain has no frame clock. Wait for work between replies.
+    void wait_for_work();
+    void on_shutdown(std::function<void()> stop) { stop_ = std::move(stop); }
+    std::future<CommandResult> approve(std::string approval_id, bool follow = false);
     std::future<CommandResult> deny(std::string approval_id);
 
     // Runs up to `max` waiting items on the calling thread; returns how many ran.
@@ -69,12 +78,14 @@ public:
     std::size_t waiting() const;
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
 private:
-    enum class Kind { invoke, approve, deny };
+    enum class Kind { invoke, approve, deny, reply };
     struct Item {
         Kind kind = Kind::invoke;
         CommandInvocation invocation;
         std::string approval;
         std::promise<CommandResult> promise;
+        bool follow = false;
+        std::function<void()> reply;
     };
     std::future<CommandResult> enqueue(Item item);
 
@@ -82,6 +93,10 @@ private:
     Options options_;
     mutable std::mutex mutex_;
     std::deque<Item> items_;
+    std::condition_variable changed_;
+    std::function<void()> stop_;
+    // Only the drain resolves a job. A submission can have one local follower.
+    std::map<std::uint64_t, std::promise<CommandResult>> followers_;
     bool shut_ = false;
 };
 

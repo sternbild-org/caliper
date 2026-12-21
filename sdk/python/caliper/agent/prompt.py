@@ -61,6 +61,8 @@ severity warning with a concrete remedy while ok stays true.
 the same call. If it still fails, explain what failed.
 6. A command that needs review returns command.needs_approval and an approval ID at once. Do not retry it. \
 Read approval events with events_wait for that ID. Follow a replacement ID if the reviewed content changed. Read the output with approval_result. \
+When the result contains a job ID, call events_wait with job and snapshot=true. \
+Use that job and the returned cursor with follow=true until done, failed or cancelled. Read the result from done. \
 If the person denies the command, respect that decision and ask how to proceed.
 7. Save an instrument only when the person asks for it.
 

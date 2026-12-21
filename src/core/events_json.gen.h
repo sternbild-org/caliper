@@ -18,7 +18,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"state", "value", "previous", "writer"},
         {"change", "step", "first", "latest", "playing", "speed"},
         {"state", "stamp"},
-        {"job", "label", "state", "progress", "message", "reason"},
+        {"job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"},
         {"page", "workspace", "instrument", "attached", "attachment", "run"},
     };
     return keys[static_cast<unsigned>(kind)];
@@ -312,7 +312,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "command": {
       "type": "string",
-      "description": "blueprint and approval: the command, such as panel.create."
+      "description": "Blueprint, approval or job command, such as panel.create."
     },
     "event": {
       "type": "string",
@@ -401,7 +401,16 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "code": {
       "type": "string",
-      "description": "program with change warned, refused or stopped: a stable code, such as program.writes_input."
+      "description": "Stable code for a program diagnostic or command error."
+    },
+    "where": {
+      "type": "string",
+      "description": "Location of the command error, if known."
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Output of a successful command job. The command table defines its schema in job_result."
     },
     "message": {
       "type": "string",

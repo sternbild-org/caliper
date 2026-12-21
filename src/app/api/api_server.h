@@ -219,7 +219,7 @@ inline constexpr const char* kSessionCommands[] = {
     // that is not open has no open-session values or resources.
     "page.snapshot",
     // The person's browser session follows the same state as the app window.
-    "events.wait",
+    "events.wait", "job.cancel",
     // The Runs panel (runs_pane.cpp): the list, a start, a fork and a stop.
     // A start and a fork still wait for a review card.
     "run.list", "run.start", "run.fork", "run.stop",

@@ -27,9 +27,9 @@
 // or a query must be exactly one SELECT. Only a user action should call
 // grant(); a grant reopens the database with the new allowed paths.
 //
-// One LoaderStore per workspace per process. Every method locks one mutex, so
-// the store can be shared between threads; a long query blocks the others
-// until its time limit. No method throws.
+// One LoaderStore per workspace per process. The mutex protects metadata
+// and writes. A query takes a separate DuckDB connection under the lock,
+// then releases it before the scan. Failures return an error.
 #include <core/error.h>
 #include <core/loaders/loaded_source.h>
 #include <core/loaders/loader.h>
@@ -46,6 +46,7 @@
 #include <vector>
 
 namespace caliper_builder {
+class JobControl;
 
 struct StoreOptions {
     int threads = 2;
@@ -158,7 +159,8 @@ public:
     // cursor, interrupted when the query makes no progress for timeout_ms
     // (0 uses default_query_silence_ms()).
     QueryResult query(const std::string& sql, uint64_t row_limit = 1000,
-                      uint32_t timeout_ms = default_query_silence_ms(), uint64_t cursor = 0);
+                      uint32_t timeout_ms = default_query_silence_ms(), uint64_t cursor = 0,
+                      JobControl* control = nullptr);
 
     // Recreates the database rows from the workspace files: drops the
     // relations loaders made, empties both tables, reads every loader file and

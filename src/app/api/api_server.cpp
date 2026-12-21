@@ -1053,17 +1053,6 @@ struct Server::Impl {
                 p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
                 p.event_wait = to_layer && layer.request.name == "events.wait";
-                if (p.event_wait) {
-                    caliper_net::Json args;
-                    const auto& body = layer.request.args;
-                    if (caliper_net::Json::parse(body.data(), body.size(), &args, nullptr, kMaxJsonDepth)) {
-                        const auto* follow = args.find("follow");
-                        const auto* snapshot = args.find("snapshot");
-                        // A snapshot is an immediate read even when follow is present.
-                        p.follow = follow && follow->is_bool() && follow->as_bool() &&
-                                   !(snapshot && snapshot->is_bool() && snapshot->as_bool());
-                    }
-                }
                 if (to_layer) {
                     layer.ticket = ticket;
                     layer_queue.push_back(std::move(layer));
@@ -1168,7 +1157,10 @@ struct Server::Impl {
         }
         std::lock_guard<std::mutex> g(mu);
         auto it = pending.find(l.ticket);
-        if (it != pending.end()) it->second.result = std::move(result);   // else answered meanwhile
+        if (it != pending.end()) {
+            it->second.follow = result->follows_events();
+            it->second.result = std::move(result);
+        }
     }
 
     void encoder() {

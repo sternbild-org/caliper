@@ -364,6 +364,10 @@ public:
 
     // Runs one invocation on the calling thread (registry().invoke()).
     CommandResult invoke(CommandInvocation invocation);
+    // Only a headless drain owner can wait here. It services queue replies
+    // while a script needs a job result for its next command.
+    CommandResult follow_job(CommandResult receipt);
+    void clear_finished_jobs();
 
     // Binds app.info, app.instruments, app.launch, panel.render and capture.frame
     // to the host, or leaves them unbound (command.not_bound) for null.

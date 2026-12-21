@@ -70,6 +70,8 @@ const std::string& instructions_text() {
         "command layer: they read the data catalog, make loaders and build instruments written as blueprints. An app "
         "without a command layer answers them with the error mcp.no_command_layer. A command that needs review returns "
         "command.needs_approval and the approval ID at once. Read the decision with events_wait and the output with approval_result. "
+        "For a job ID, call events_wait with job and snapshot=true. Follow that cursor with job and follow=true. "
+        "Read the result on done or the reason on failed or cancelled. "
         "The resources hold the "
         "Caliper documentation, " +
         std::string(caliper_names::kProductSdkTitle) +

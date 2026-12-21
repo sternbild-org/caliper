@@ -1384,9 +1384,22 @@ LoaderStore::Sample LoaderStore::sample(const std::string& source_id, uint64_t l
     return r;
 }
 
-QueryResult LoaderStore::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    return impl_->db->query(sql, row_limit, timeout_ms, cursor);
+QueryResult LoaderStore::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,
+                               JobControl* control) {
+    // Hold the store lock only while acquiring a connection. DuckDB gives
+    // the reader its own transaction, so a scan cannot stall catalog reads.
+    std::unique_ptr<detail::Db> reader;
+    {
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        try {
+            reader = impl_->db->reader();
+        } catch (const std::exception& e) {
+            QueryResult result;
+            result.error = Error(caliper_codes::kLoaderDatabase, e.what());
+            return result;
+        }
+    }
+    return reader->query(sql, row_limit, timeout_ms, cursor, control);
 }
 
 Error LoaderStore::rebuild() {

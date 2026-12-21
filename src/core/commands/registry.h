@@ -97,6 +97,12 @@ struct CommandOutput {
     // A success whose result is written later, off the frame thread (command.h, DeferredResult).
     std::shared_ptr<const DeferredResult> deferred;
 
+    // A job owns its work until the drain calls finish with the output.
+    // Only the drain may apply changes to session state and record undo.
+    using Finish = std::function<CommandResult(CommandOutput)>;
+    std::function<CommandResult(Finish)> start;
+    std::function<void(CommandOutput&)> apply;
+
     static CommandOutput ok(nlohmann::json result, UndoRecord undo = {});
     static CommandOutput fail(Error error);
     // A success that changed nothing.
@@ -215,6 +221,8 @@ private:
     CommandResult run(CommandInvocation& inv, const Entry& entry, const std::vector<std::uint64_t>& steps,
                       const std::string& allowed_by = {}, const ApprovalContent* approved = nullptr);
     ApprovalNote ask_notes(const CommandDescriptor& d, const CommandInvocation& inv);
+    CommandResult complete(CommandInvocation& inv, const Entry& entry, const std::string& allowed_by,
+                           CommandOutput out);
     CommandResult run_follow_ups(const CommandInvocation& inv, const Entry& entry, CommandOutput& out);
     CommandResult run_history_move(const CommandInvocation& inv, bool undo, const std::vector<std::uint64_t>& steps);
     CommandResult run_history_list(const CommandInvocation& inv);

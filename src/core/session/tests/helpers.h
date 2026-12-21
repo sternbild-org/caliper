@@ -99,7 +99,7 @@ inline caliper_builder::CommandResult invoke(caliper_builder::Session& s, const 
     inv.origin = origin;
     inv.group = group;
     inv.merge_key = merge_key;
-    return s.invoke(std::move(inv));
+    return s.follow_job(s.invoke(std::move(inv)));
 }
 
 // Runs a command that must succeed, and returns its result.

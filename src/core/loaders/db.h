@@ -22,6 +22,7 @@
 #include <vector>
 
 namespace caliper_builder {
+class JobControl;
 namespace detail {
 
 struct DbOptions {
@@ -51,9 +52,12 @@ public:
     Error check_select(const std::string& sql);
     // Exactly one CREATE statement.
     Error check_create(const std::string& sql);
+    // A worker needs its own connection for transaction state and Interrupt.
+    std::unique_ptr<Db> reader() const;
     // Read-only: one SELECT, rolled back, up to row_limit rows starting at cursor,
     // interrupted after timeout_ms of silence without progress.
-    QueryResult query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor = 0);
+    QueryResult query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor = 0,
+                      JobControl* control = nullptr);
 
     Error begin();
     Error commit();

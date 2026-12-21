@@ -716,6 +716,29 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
         result = run_history_list(inv);
     } else {
         CommandOutput out = call(entry, inv, false, approved, allowed_by);
+        if (out.start) {
+            // The card and its arguments can leave the registry before the reply.
+            result = out.start([this, command = inv, allowed_by](CommandOutput reply) mutable {
+                std::lock_guard<std::recursive_mutex> lock(mutex_);
+                return complete(command, commands_.at(command.name), allowed_by, std::move(reply));
+            });
+        } else {
+            return complete(inv, entry, allowed_by, std::move(out));
+        }
+    }
+    if (result.ok && options_.check_results)
+        if (Error err = validate_command_value(entry.descriptor.result, command_result_value(result), "result")) {
+            err.code = caliper_codes::kCommandInvalidResult;
+            return CommandResult::failure(inv.id, err);
+        }
+    return result;
+}
+
+CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& entry, const std::string& allowed_by,
+                                         CommandOutput out) {
+    CommandResult result;
+    if (out.apply) out.apply(out);
+    {
         const bool changed = entry.descriptor.mutates && !out.no_effect;
         if (changed && !out.error) history_.group_edit(inv);
         if (!out.error && !out.follow_ups.empty()) {
@@ -771,8 +794,9 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
         result = CommandResult::success(inv.id, std::move(out.result));
         result.deferred = std::move(out.deferred);
     }
+    const auto& schema = entry.descriptor.job_result.is_null() ? entry.descriptor.result : entry.descriptor.job_result;
     if (result.ok && options_.check_results)
-        if (Error err = validate_command_value(entry.descriptor.result, command_result_value(result), "result")) {
+        if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
             err.code = caliper_codes::kCommandInvalidResult;
             return CommandResult::failure(inv.id, err);
         }

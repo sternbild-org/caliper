@@ -1,0 +1,164 @@
+// The session drain accepts work, commits replies and owns the tray records.
+// The worker only takes prepared work and posts a reply, including on error.
+#include "core/session/command_jobs.h"
+#include "core/events_json.gen.h"
+
+namespace caliper_builder {
+
+struct CommandJobs::Job {
+    JobEvent event;
+    std::string name;
+    std::string origin;
+    Event record;
+    JobControl control;
+    Work work;
+    CommandOutput::Finish complete;
+};
+
+CommandJobs::CommandJobs(CommandQueue& queue, EventRing& ring) : queue_(queue), ring_(ring) {
+    queue_.on_shutdown([this] { stop(); });
+}
+
+CommandJobs::~CommandJobs() {
+    queue_.shutdown();
+    clear_finished();
+}
+
+void CommandJobs::publish(Job& job, JobState state, std::shared_ptr<const CommandResult> result) {
+    Event e;
+    e.kind = EventKind::job;
+    e.origin = job.origin;
+    auto fields = job.event;
+    fields.state = state;
+    if (result && !result->ok) fields.reason = result->error.message;
+    if (state == JobState::Done) fields.progress = 1;  // The complete reply is now visible.
+    e.fields = fields;
+    e.fields["command"] = job.name;
+    if (result && !result->ok) {
+        e.fields["code"] = result->error.code;
+        e.fields["where"] = result->error.where;
+    }
+    e.end = std::move(result);
+    ring_.publish(std::move(e), &job.record, state == JobState::Removed);
+}
+
+CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
+    const auto& inv = ctx.invocation;
+    std::string label = inv.name;
+    if (inv.args.contains("id") && inv.args["id"].is_string()) label += " " + inv.args["id"].get<std::string>();
+    CommandOutput out;
+    out.start = [this, id = inv.id, name = inv.name, origin = inv.origin, label = std::move(label),
+                 work = std::move(work)](CommandOutput::Finish complete) mutable {
+        const auto number = next_job_id();
+        auto& job = *jobs_.emplace(number, std::make_unique<Job>()).first->second;
+        job.event = {number, label, JobState::Accepted, 0, {}, {}};
+        job.name = name;
+        job.origin = command_origin_name(origin);
+        job.work = std::move(work);
+        job.complete = std::move(complete);
+        publish(job, JobState::Accepted);
+        try {
+            if (!worker_.joinable()) worker_ = std::thread([this] { run(); });
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                waiting_.push_back(&job);
+            }
+            changed_.notify_one();
+        } catch (const std::system_error& e) {
+            // Register the caller before a thread creation failure can end the job.
+            queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, e.what(), label)] {
+                finish(job, CommandOutput::fail(error));
+            });
+        }
+        return CommandResult::success(id, {{"job", number}});
+    };
+    return out;
+}
+
+void CommandJobs::run() {
+    for (;;) {
+        Job* job;
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            changed_.wait(lock, [&] { return stopping_ || !waiting_.empty(); });
+            if (waiting_.empty()) return;
+            job = waiting_.front();
+            waiting_.pop_front();
+        }
+        CommandOutput out;
+        try {
+            auto work = std::move(job->work);
+            if (!job->control.cancelled()) {
+                publish(*job, JobState::Started);
+                out = work(job->control);
+            }
+        } catch (const std::exception& e) {
+            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, e.what(), job->name));
+        } catch (...) {
+            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The command worker failed.", job->name));
+        }
+        queue_.post_reply([this, job, out = std::move(out)]() mutable { finish(*job, std::move(out)); });
+    }
+}
+
+void CommandJobs::finish(Job& job, CommandOutput out) {
+    // A read has no external effect. It can stop until the drain publishes
+    // its value. A write closes this window before its first irreversible step.
+    if (!job.control.commit())
+        out = CommandOutput::fail(Error(caliper_codes::kCommandCancelled, "The job was cancelled.", job.name));
+    auto complete = std::move(job.complete);
+    auto result = complete(std::move(out));
+    const auto state = result.ok ? JobState::Done :
+        result.error.code == caliper_codes::kCommandCancelled ? JobState::Cancelled : JobState::Failed;
+    auto end = std::make_shared<const CommandResult>(std::move(result));
+    publish(job, state, end);
+    queue_.job_ended(job.event.job, *end);
+    finished_.push_back(job.event.job);
+    // A snapshot covers one full history of finished jobs. Active jobs
+    // keep their entries even when another job fills the history.
+    if (finished_.size() > ring_.capacity()) {
+        remove(*jobs_.at(finished_.front()));
+        finished_.pop_front();
+    }
+}
+
+void CommandJobs::remove(Job& job) {
+    publish(job, JobState::Removed);
+    jobs_.erase(job.event.job);
+}
+
+void CommandJobs::clear_finished() {
+    for (auto id : finished_) remove(*jobs_.at(id));
+    finished_.clear();
+}
+
+bool CommandJobs::cancel(std::uint64_t id) {
+    auto it = jobs_.find(id);
+    return it != jobs_.end() && it->second->control.cancel();
+}
+
+void CommandJobs::stop() {
+    for (auto& [id, job] : jobs_) job->control.cancel();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stopping_ = true;
+    }
+    changed_.notify_one();
+    if (worker_.joinable()) worker_.join();
+}
+
+CommandResult CommandJobs::follow(CommandResult receipt) {
+    if (!receipt.ok || !receipt.result.contains("job")) return receipt;
+    const auto id = receipt.result.at("job").get<std::uint64_t>();
+    for (;;) {
+        auto it = jobs_.find(id);
+        if (it == jobs_.end())
+            return CommandResult::failure(receipt.id, Error(caliper_codes::kCommandFailed, "The job left the tray."));
+        // Only the drain releases the continuation and publishes the end.
+        if (!it->second->complete) return *it->second->record.end;
+        queue_.wait_for_work();
+        queue_.drain();
+    }
+}
+
+}  // namespace caliper_builder

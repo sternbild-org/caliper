@@ -43,7 +43,7 @@ const char* const kV0[] = {
     "cursor.get",      "cursor.set",      "cursor.step",    "camera.get",    "camera.set",       "camera.save",
     "run.state",
     "run.set_param",   "run.action",      "run.pause",      "run.list",      "run.start",        "run.fork",
-    "run.stop",        "run.logs",        "run.eval",       "events.wait",
+    "run.stop",        "run.logs",        "run.eval",       "job.cancel", "events.wait",
     "program.create",  "program.patch",   "program.remove", "program.status", "piece.check",    "piece.list",
     "piece.show",      "piece.save",      "piece.copy",     "piece.update",  "piece.remove",     "program.read",
     "feature.dictionary", "feature.show", "feature.examples", "trace.run", "trace.status", "trace.read", "patch.sweep", "trace.validate",
@@ -287,7 +287,14 @@ TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees t
     CHECK(body["commands"].size() == cb::command_table().size());
     CHECK(body["commands"][0]["name"] == "app.info");
     for (const auto& c : body["commands"]) {
-        CHECK(c.size() == 11);
+        const auto* descriptor = cb::find_command_descriptor(c.at("name").get<std::string>());
+        REQUIRE(descriptor);
+        // A job has one additional schema for its end event.
+        CHECK(c.size() == (descriptor->job_result.is_null() ? 11 : 12));
+        if (!descriptor->job_result.is_null()) {
+            CHECK(c.at("job_result") == descriptor->job_result);
+            CHECK(cb::check_closed_command_schema(descriptor->job_result, "job_result").ok());
+        }
         for (const char* k : {"name", "brief", "summary", "args", "result", "examples", "mutates", "destructive",
                               "frame_thread", "agents", "effect"})
             CHECK(c.contains(k));
@@ -337,14 +344,14 @@ TEST_CASE("data.query schema supports unbounded cursor paging and silence timeou
                        {"next_cursor", 2},
                        {"truncated", true},
                        {"elapsed_ms", 1.5}};
-    CHECK(cb::validate_command_value(query->result, page, "result").ok());
+    CHECK(cb::validate_command_value(query->job_result, page, "result").ok());
     json last_page = page;
     last_page["next_cursor"] = nullptr;
     last_page["truncated"] = false;
-    CHECK(cb::validate_command_value(query->result, last_page, "result").ok());
+    CHECK(cb::validate_command_value(query->job_result, last_page, "result").ok());
     json bad_cursor = page;
     bad_cursor["next_cursor"] = -1;
-    CHECK_FALSE(cb::validate_command_value(query->result, bad_cursor, "result").ok());
+    CHECK_FALSE(cb::validate_command_value(query->job_result, bad_cursor, "result").ok());
 }
 
 TEST_CASE("panel.create and panel.patch accept custom ui bind slots and reject invalid values") {

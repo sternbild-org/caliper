@@ -597,6 +597,7 @@ ToolTableBuild parse_app_command_table(const json& body) {
         }
         d.args = *args;
         d.result = *result;
+        if (const auto end = c.find("job_result"); end != c.end()) d.job_result = *end;
         for (const auto& e : *examples) d.examples.push_back(e);
         d.mutates = mutates->get<bool>();
         d.destructive = destructive->get<bool>();

@@ -35,6 +35,8 @@ constexpr std::size_t kDefaultLimit = 64;
 constexpr std::size_t kMaxLimit = 256;
 
 bool matches(const Event& e, const EventFilter& f) {
+    if (f.job && (e.kind != EventKind::job || e.fields.value("job", std::uint64_t{}) != f.job)) return false;
+    if (f.viewer && (e.origin != "viewer" || e.fields.value("command", "") != "instrument.list")) return false;
     if (!f.kinds.empty() && std::find(f.kinds.begin(), f.kinds.end(), e.kind) == f.kinds.end()) return false;
     if (!f.panels.empty() &&
         (e.panel.empty() || std::find(f.panels.begin(), f.panels.end(), e.panel) == f.panels.end()))
@@ -52,9 +54,11 @@ struct WaitArgs {
     std::size_t limit = kDefaultLimit;
 };
 
-WaitArgs wait_args(const json& args) {
+WaitArgs wait_args(const json& args, bool viewer = false) {
     WaitArgs w;
     if (!args.is_object()) return w;
+    w.filter.viewer = viewer;
+    if (args.contains("job") && args["job"].is_number_integer()) w.filter.job = args["job"].get<std::uint64_t>();
     w.snapshot = args.contains("snapshot") && args["snapshot"] == true;
     w.follow = args.contains("follow") && args["follow"] == true;
     const auto cursor = args.find("cursor");
@@ -143,6 +147,8 @@ struct EventRing::State {
 EventRing::EventRing(std::size_t capacity) : state_(std::make_unique<State>()) {
     state_->capacity = std::max<std::size_t>(1, capacity);
 }
+
+std::size_t EventRing::capacity() const { return state_->capacity; }
 
 EventRing::~EventRing() { close(); }
 
@@ -389,7 +395,9 @@ bool is_event_follow(const json& args) {
 }
 
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring) {
-    const WaitArgs w = wait_args(context.invocation.args);
+    const WaitArgs w = wait_args(context.invocation.args, context.invocation.origin == CommandOrigin::viewer);
+    if (w.filter.viewer && !w.filter.job)
+        return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed, "A viewer follows its instrument list by job ID.", "args.job"));
     EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, w.limit);
     json events = json::array();
     for (const Event& e : r.events) events.push_back(event_json(e));
@@ -415,7 +423,7 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
                               const std::atomic<bool>* cancelled) {
     const EventWaitHold caller(ring);
 
-    const WaitArgs w = wait_args(invocation.args);
+    const WaitArgs w = wait_args(invocation.args, invocation.origin == CommandOrigin::viewer);
     std::optional<std::chrono::steady_clock::time_point> deadline;
     if (!w.follow) deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(

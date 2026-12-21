@@ -27,6 +27,7 @@ add_library(caliper_builder_session STATIC
     control_edit.cpp
     event.cpp
     event_ring.cpp
+    command_jobs.cpp
     intervene_commands.cpp
     evaluation_scope.cpp
     line_diff.cpp

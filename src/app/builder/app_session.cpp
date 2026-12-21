@@ -116,7 +116,7 @@ WorkerTask worker_task(const cb::CommandInvocation& inv) {
     if (n == "instrument.list" || n == "piece.list") return WorkerTask::workspace_scan;
     if (n == "instrument.save" || n == "instrument.copy" || n == "instrument.rename" || n == "instrument.remove")
         return WorkerTask::other_command;
-    if (n == "data.import" || n == "data.query" || n == "loader.run" || n == "piece.remove")
+    if (n == "data.import" || n == "loader.run" || n == "piece.remove")
         return WorkerTask::other_command;
     if (n == "loader.create" || n == "loader.update") {
         const auto it = inv.args.find("run");
@@ -1227,10 +1227,10 @@ struct AppSession::Impl {
                 if (p.error) {
                     r = cb::CommandResult::failure("", p.error);
                 } else {
-                    r = s.queue().submit(std::move(p.invocation)).get();
+                    r = s.queue().submit_following(std::move(p.invocation)).get();
                     if (approve && !r.ok && r.error.code == caliper_codes::kCommandNeedsApproval && !r.approval.empty()) {
                         approved = r.approval;
-                        r = s.queue().approve(approved).get();
+                        r = s.queue().approve(approved, true).get();
                     }
                 }
             }
@@ -1324,7 +1324,10 @@ std::string shutdown_envelope(const std::string& id) {
 class AppCommand final : public caliper_api::PendingCommand {
 public:
     AppCommand(std::shared_ptr<GatewayCore> core, cb::CommandInvocation inv)
-        : core_(std::move(core)), inv_(std::move(inv)) {}
+        : core_(std::move(core)), inv_(std::move(inv)),
+          follow_(inv_.name == "events.wait" && cb::is_event_follow(inv_.args)) {}
+
+    bool follows_events() const override { return follow_; }
 
     bool ready() override {
         std::lock_guard<std::mutex> lock(m_);
@@ -1354,6 +1357,7 @@ private:
     std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
+    const bool follow_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;
 };
 

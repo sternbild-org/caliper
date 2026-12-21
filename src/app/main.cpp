@@ -1518,6 +1518,18 @@ public:
 #endif
         jobs_tray_.set_next_strip([this] { approvals_->draw_strip(); });
 #if CALIPER_WITH_BUILDER
+        jobs_tray_.cancel_command = [this](std::uint64_t id) {
+            if (auto* s = session_->session()) {
+                caliper_builder::CommandInvocation stop;
+                stop.name = "job.cancel";
+                stop.origin = caliper_builder::CommandOrigin::ui;
+                stop.args = {{"job", id}};
+                s->queue().submit(std::move(stop));
+            }
+        };
+        jobs_tray_.clear_commands = [this] {
+            if (auto* s = session_->session()) s->clear_finished_jobs();
+        };
         // The library's and the workspace's pieces that the programs pin. The
         // host checks the hash against the pin itself, thus the lookup takes
         // the pinned version as its source holds it.

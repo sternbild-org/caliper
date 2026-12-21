@@ -51,6 +51,9 @@ public:
     virtual ~PendingCommand() = default;
     // True once the command layer has answered. Never waits.
     virtual bool ready() = 0;
+    // A command normally has a transport deadline. Only a subscribed
+    // reader can wait until an event or a disconnect.
+    virtual bool follows_events() const { return false; }
     // The result envelope as JSON text: {"id", "ok", "result"} or
     // {"id", "ok", "error": {"code", "message", "where"[, "approval"]}}.
     // Called once, after ready() returned true.

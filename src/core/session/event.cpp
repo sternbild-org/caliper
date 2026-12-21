@@ -3,6 +3,7 @@
 #include <core/session/event.h>
 
 #include "core/events_json.gen.h"
+#include "core/commands/command.h"
 #include <iterator>
 
 namespace caliper_builder {
@@ -26,6 +27,7 @@ nlohmann::json event_json(const Event& event) {
             const auto it = event.fields.find(key);
             if (it != event.fields.end()) out[key] = *it;
         }
+    if (event.end && event.end->ok) out["result"] = event.end->result;
     // A cleared selection names no entity.
     if (event.kind == EventKind::select && !out.contains("entities")) out["entities"] = json::array();
     out["seq"] = event.seq;

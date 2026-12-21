@@ -1,5 +1,6 @@
 // Db: DuckDB opened with the safety settings, behind a small interface. This is
 // the one file of the module that includes duckdb.hpp.
+#include "core/jobs/job_control.h"
 #include "core/loaders/db.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -232,12 +233,27 @@ Error Db::check_create(const std::string& sql) {
     return check_one(*impl_->con, sql, duckdb::StatementType::CREATE_STATEMENT, "CREATE");
 }
 
-QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor) {
+std::unique_ptr<Db> Db::reader() const {
+    auto reader = std::make_unique<Db>();
+    reader->impl_ = std::make_unique<Impl>();
+    reader->impl_->con = std::make_unique<duckdb::Connection>(*impl_->db);
+    return reader;
+}
+
+QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,
+                      JobControl* control) {
     QueryResult result;
     const auto start = std::chrono::steady_clock::now();
     if (row_limit < 1) row_limit = 1;
     if (timeout_ms == 0) timeout_ms = default_query_silence_ms();
     duckdb::Connection& con = *impl_->con;
+    // Remove the callback before the worker releases its connection, also
+    // on a parser error. The control mutex orders this with cancellation.
+    struct Interrupt {
+        JobControl* control;
+        ~Interrupt() { if (control) control->interrupt_with({}); }
+    } interrupt{control};
+    if (control) control->interrupt_with([&con] { con.Interrupt(); });
     std::vector<duckdb::unique_ptr<duckdb::SQLStatement>> statements;
     try {
         statements = con.ExtractStatements(sql);
@@ -313,6 +329,7 @@ QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeo
         }
     });
     try {
+        if (control && control->cancelled()) throw std::runtime_error("The query was cancelled.");
         auto r = con.SendQuery(std::move(statements[0]));
         watchdog.touch();
         if (r->HasError()) {
@@ -324,6 +341,7 @@ QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeo
             uint64_t seen = 0;
             uint64_t materialized = 0;
             while (true) {
+                if (control && control->cancelled()) break;
                 auto chunk = r->Fetch();
                 if (!chunk || chunk->size() == 0) {
                     if (r->HasError()) result.error = error_of(*r);

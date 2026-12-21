@@ -712,6 +712,10 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.registry->set_history_observer([raw](bool changed) { raw->state_writer->schedule(changed); });
         if (repaired) im.state_changed();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
+        im.jobs = std::make_unique<CommandJobs>(*im.queue, *im.events);
+        im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
+            return CommandOutput::ok({{"requested", raw->jobs->cancel(ctx.invocation.args.at("job").get<std::uint64_t>())}});
+        });
         // Each change of the saved instruments also sets the depths of the raw rings (rule G3).
         im.options.on_instruments_changed = [raw, app = std::move(im.options.on_instruments_changed)] {
             raw->retain_saved_depths();
@@ -742,6 +746,9 @@ CommandResult Session::invoke(CommandInvocation invocation) {
     }
     return impl_->registry->invoke(std::move(invocation));
 }
+
+CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->follow(std::move(receipt)); }
+void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
 
 void Session::set_run_control(RunControl* control) { impl_->run_control.store(control); }
 void Session::set_model_runner(ModelRunner* runner) { impl_->model_runner.store(runner); }

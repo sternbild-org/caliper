@@ -50,6 +50,8 @@ namespace caliper_builder {
 struct EventFilter {
     std::vector<EventKind> kinds;
     std::vector<std::string> panels;
+    std::uint64_t job = 0;  // Zero is outside the ID space and selects all jobs.
+    bool viewer = false;   // A link can follow only its viewer commands.
 };
 
 struct EventRead {
@@ -102,6 +104,8 @@ public:
     void close();
 
 private:
+    friend class CommandJobs;
+    std::size_t capacity() const;
     class JobRecord;
     class CardRecord;
     std::uint64_t publish(Event event, Event* record, bool remove = false);

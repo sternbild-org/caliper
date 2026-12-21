@@ -47,7 +47,7 @@ import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
-from approval import command_answer
+from approval import command_answer, job_answer
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
@@ -358,6 +358,7 @@ class App:
 
     def command(self, name: str, args: dict | None = None, *, ok: bool = True) -> dict:
         env = self.http("POST", f"/commands/{name}", args or {})
+        env = job_answer(lambda query: self.command("events.wait", query), env)
         if ok and not env.get("ok"):
             raise Fail(f"{name}: {json.dumps(env)[:900]}")
         return env.get("result", {}) if env.get("ok") else env
