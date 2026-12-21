@@ -2,6 +2,7 @@
 #include "core/runner/model_runner.h"
 
 #include "protocol/base/app_paths.h"
+#include "protocol/platform/paths.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "core/runner/run_connection.h"
@@ -825,11 +826,7 @@ cb::RunInterpreter runner_interpreter(const ModelRunner::Options& options, std::
         }
     }
     if (configured.empty()) {
-#ifdef _WIN32
-        const fs::path venv = fs::u8path(options.workspace) / ".venv" / "Scripts" / "python.exe";
-#else
-        const fs::path venv = fs::u8path(options.workspace) / ".venv" / "bin" / "python";
-#endif
+        const fs::path venv = fs::u8path(options.workspace) / ".venv" / caliper::platform::venv_python();
         std::error_code ec;
         if (!shipped && fs::exists(venv, ec)) return invocation_path(venv, "workspace");
         if (const std::string managed = caliper::managed_python_executable(); !managed.empty())
