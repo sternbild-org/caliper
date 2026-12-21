@@ -27,7 +27,7 @@
 #include "compute/producer/cuda_pool.h"
 #include "compute/gfx/vulkan_device.h"
 #else
-#include "compute/gfx/metal_backend.h"
+#include "compute/device/device_adapter.h"
 #endif
 
 #include <algorithm>
@@ -116,12 +116,11 @@ struct OutputCtx {
     DLManagedTensor managed{};
     std::vector<int64_t> shape;
     std::vector<int64_t> strides;
-    void* retained = nullptr;
+    std::unique_ptr<caliper::device::Segment> retained;
 };
 
 void output_deleter(DLManagedTensor* m) {
     auto* ctx = static_cast<OutputCtx*>(m->manager_ctx);
-    if (ctx->retained) CFRelease(ctx->retained);
     delete ctx;
 }
 
@@ -132,10 +131,16 @@ void output_capsule_destructor(PyObject* cap) {
     }
 }
 
-nb::object output_capsule(id<MTLBuffer> buffer, uint64_t byte_offset, bool metal, DLDataType dtype,
+nb::object output_capsule(void* buffer, uint64_t byte_offset, bool metal, DLDataType dtype,
                           const std::vector<int64_t>& shape) {
+    auto& adapter = caliper::device::buffer_adapter();
+    std::string error;
+    // The runtime validates the output window. Retain its allocation base for DLPack.
+    auto view = adapter.wrap_tensor({caliper::device::dlpack_type(adapter.kind()), 0, buffer,
+                                     0, sizeof(uint8_t), {}}, error);
+    if (!view || (!metal && !view->host_pointer)) throw std::runtime_error(error);
     auto* ctx = new OutputCtx();
-    ctx->retained = (void*)CFBridgingRetain(buffer);
+    ctx->retained = std::move(view);
     ctx->shape = shape;
     ctx->strides.resize(shape.size());
     int64_t stride = 1;
@@ -144,7 +149,7 @@ nb::object output_capsule(id<MTLBuffer> buffer, uint64_t byte_offset, bool metal
         stride *= shape[i];
     }
     DLTensor& t = ctx->managed.dl_tensor;
-    t.data = metal ? ctx->retained : caliper_gfx::metal_buffer_contents(ctx->retained);
+    t.data = metal ? ctx->retained->data : ctx->retained->host_pointer;
     t.device = DLDevice{metal ? kDLMetal : kDLCPU, 0};
     t.ndim = int(shape.size());
     t.dtype = dtype;
@@ -806,8 +811,12 @@ public:
         caliper_producer_error e{};
         const caliper_producer_status s = caliper_producer_read_resource(rt_, program, name.c_str(), &o, &e);
         if (s != CALIPER_PRODUCER_OK) raise(s, e);
-        const char* base = static_cast<const char*>(caliper_gfx::metal_buffer_contents(o.buffer));
-        nb::bytes data(base && o.byte_size ? base + o.byte_offset : "", base ? size_t(o.byte_size) : 0);
+        auto& adapter = caliper::device::buffer_adapter();
+        std::string reason;
+        auto view = adapter.wrap_tensor({caliper::device::dlpack_type(adapter.kind()), 0,
+                                         o.buffer, o.byte_offset, o.byte_size, {}}, reason);
+        const char* base = view ? static_cast<const char*>(view->host_pointer) : nullptr;
+        nb::bytes data(base && o.byte_size ? base : "", base ? size_t(o.byte_size) : 0);
 #endif
         ++outputs_exported_;
         return nb::make_tuple(data, o.count, o.words * 4, o.width, o.height,
@@ -885,7 +894,7 @@ public:
         caliper_producer_error e{};
         const caliper_producer_status s = caliper_producer_read_output(rt_, program, name.c_str(), &o, &e);
         if (s != CALIPER_PRODUCER_OK) raise(s, e);
-        id<MTLBuffer> buffer = (__bridge id<MTLBuffer>)o.buffer;
+        void* buffer = o.buffer;
 #endif
         const Shape& sh = shapes_[program];
         std::vector<int64_t> shape;

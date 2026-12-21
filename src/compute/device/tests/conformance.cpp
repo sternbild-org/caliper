@@ -52,6 +52,30 @@ TEST_CASE("A tensor view respects its offset and the advertised copy policy") {
     CHECK(value == (adapter->capabilities(spec.index).wraps_in_place ? reply.back() : request.back()));
 }
 
+TEST_CASE("An anonymous buffer retains its device and its CPU view") {
+    auto device = adapter->native_device(nullptr, nullptr);
+    auto buffer = adapter->allocate(sizeof(request), device.handle.get(), error);
+    REQUIRE_MESSAGE(buffer, error);
+    REQUIRE(buffer->host_pointer);
+    REQUIRE(adapter->copy_from_host(request.data(), *buffer, error));
+    CHECK(*static_cast<unsigned char*>(buffer->host_pointer) == request.front());
+    if (adapter->capabilities(spec.index).buffer_handle) {
+        REQUIRE(device.handle);
+        auto resolved = adapter->native_device(nullptr, buffer->data);
+        REQUIRE(resolved.handle);
+        CHECK(resolved.identity == device.identity);
+    }
+}
+
+TEST_CASE("An import refuses storage without an owner") {
+    ExternalMemory memory;
+    Payload data{};
+    memory.handle = data.data();
+    memory.size = data.size();
+    CHECK_FALSE(adapter->import_memory(memory, spec.index, error));
+    CHECK_FALSE(error.empty());
+}
+
 TEST_CASE("A failed submission cannot report a complete read") {
     auto slot = adapter->create_segment(spec, error);
     REQUIRE_MESSAGE(slot, error);

@@ -1,7 +1,7 @@
 // live_views_state.h: the per-core state of the typed live views
 // (caliper/live_views.h), shared by live_views.cpp (C ABI, apply, lifetime),
 // live_views_draw.cpp (ImGui/ImPlot windows, camera, hover) and
-// live_views_metal.mm (the MTLBuffer query a .cpp cannot make).
+// the shared device adapter for tensor memory.
 // Host-internal: nothing here crosses the C seam.
 //
 // A POINTS view draws through the scene core and the graphics layer
@@ -47,14 +47,6 @@ struct SceneSettings {
     uint8_t up = 0;            // caliper_scene::Axis
     bool scale_bar = true;
 };
-
-// ---- platform helpers (live_views_metal.mm; stubs elsewhere) --------------
-struct BufferInfo {
-    bool     ok = false;
-    uint64_t length = 0;          // [buffer length]
-    void*    contents = nullptr;  // [buffer contents]; NULL for private storage
-};
-BufferInfo metal_buffer_info(void* mtl_buffer);
 
 uint64_t now_ns();   // CLOCK_UPTIME_RAW ns on Apple (== Python time.monotonic_ns)
 

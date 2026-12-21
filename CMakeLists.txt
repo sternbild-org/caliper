@@ -289,7 +289,7 @@ target_include_directories(caliper_host_lib PUBLIC ${CMAKE_SOURCE_DIR}/src)
 # MetricsStore but no DuckDB type crosses metrics_store.h (pimpl). Link PRIVATE
 # so the ABI seam stays clean; <duckdb.hpp> flows via duckdb_static's INTERFACE.
 target_link_libraries(caliper_host_lib
-    PRIVATE caliper_workspace_files
+    PRIVATE caliper_workspace_files caliper_device
     PUBLIC caliper::sdk
            sternbild::tokens   # src/runtime/ui/sternbild_theme.h reads the design tokens
     PRIVATE tomlplusplus::tomlplusplus
@@ -300,7 +300,7 @@ target_link_libraries(caliper_host_lib
 # caliper_host_lib (the caliper executable, the test binary) link them too.
 if(APPLE)
     target_sources(caliper_host_lib PRIVATE
-        src/core/platform/device_query_apple.mm
+        src/core/platform/device_query.cpp
         src/core/platform/feed_provider_mac.mm)   # caliper.feed.v1 macOS sensor provider (T2)
     # IOKit backs the feed provider's GPU/SMC/power reads; Foundation carries
     # NSProcessInfo (thermal state). Both flow PUBLIC so consumers (the exe, the
@@ -616,16 +616,10 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(caliper_live_posix OBJECT
         src/compute/live/live_client.cpp
         src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net)
+    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net caliper_device)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(APPLE)
-        target_sources(caliper_live_posix PRIVATE src/compute/live/live_metal.mm)
-        set_source_files_properties(src/compute/live/live_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        set_target_properties(caliper_live_posix PROPERTIES
-            OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(caliper_live_posix PUBLIC "-framework Foundation" "-framework Metal")
-    else()
+    if(NOT APPLE)
         target_link_libraries(caliper_live_posix PUBLIC ${CMAKE_DL_LIBS})
     endif()
 endif()
@@ -650,7 +644,6 @@ if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/live_activity.mm
         src/runtime/live/live_net_source.mm
-        src/runtime/live/live_views_metal.mm
     )
     set_source_files_properties(${CALIPER_LIVE_OBJCXX_SOURCES}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

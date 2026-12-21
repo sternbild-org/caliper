@@ -1,23 +1,23 @@
-// producer_shared_apple.mm: thin Objective-C++ helper compiled into
-// libcaliper_producer.dylib so libcaliper_cpp.dylib can read shared MTLBuffer
-// contents without linking Metal.framework or Foundation.framework.
-#import <Foundation/Foundation.h>
-#import <Metal/Metal.h>
+// The C++ loader borrows output storage while the producer holds it.
+// These frame-thread queries return null or zero for an invalid buffer.
+#include "compute/device/device_adapter.h"
 
-#include "compute/gfx/metal_backend.h"
-
-#include <cstdint>
-
-extern "C" {
-
-void* caliper_producer_buffer_contents(void* mtl_buffer) {
-    return caliper_gfx::metal_buffer_contents(mtl_buffer);
+namespace {
+std::unique_ptr<caliper::device::Segment> output(void* buffer) {
+    auto& adapter = caliper::device::buffer_adapter();
+    std::string error;
+    // A one-byte view at the base identifies the entire external allocation.
+    return adapter.wrap_tensor({caliper::device::dlpack_type(adapter.kind()), 0,
+                                buffer, 0, sizeof(uint8_t), {}}, error);
+}
 }
 
-uint64_t caliper_producer_buffer_length(void* mtl_buffer) {
-    if (!mtl_buffer) return 0;
-    id<MTLBuffer> buf = (__bridge id<MTLBuffer>)mtl_buffer;
-    return static_cast<uint64_t>([buf length]);
+extern "C" void* caliper_producer_buffer_contents(void* buffer) {
+    auto view = output(buffer);
+    return view ? view->host_pointer : nullptr;
 }
 
-}  // extern "C"
+extern "C" uint64_t caliper_producer_buffer_length(void* buffer) {
+    auto view = output(buffer);
+    return view ? view->memory.size : 0;
+}

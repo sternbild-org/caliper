@@ -1,3 +1,5 @@
+// Device operations return an error on refusal. Adapters are process singletons.
+// The caller serializes each segment and retains its owner through the last read.
 #pragma once
 
 #include "compute/device/external_memory.h"
@@ -22,12 +24,24 @@ struct Info {
     uint64_t total_bytes;
     uint64_t free_bytes_hint;  // device.v1 uses zero when the driver cannot report it
     bool unified_memory;
+    uint64_t max_buffer_bytes = 0;  // zero when the driver reports only heap capacity
 };
 
 struct Capabilities {
     bool shared_segments;  // a browser cannot open another process's storage
     bool wraps_in_place;
     bool stream_ordered;
+    // A nonzero Instrument ABI handle type denotes an importable buffer object.
+    uint32_t buffer_handle = 0;
+    // Diagnostics use the native object name when a caller passes a buffer.
+    const char* buffer_name = "data pointer";
+    const char* device_name = "CPU";
+};
+
+struct NativeDevice {
+    std::shared_ptr<void> handle;
+    uint64_t identity = 0;  // no registry identity for host pointers
+    std::string name;
 };
 
 struct SegmentSpec {
@@ -88,16 +102,19 @@ public:
     virtual std::vector<Info> probe() const = 0;
     virtual Capabilities capabilities(int index) const = 0;
 
+    // Pointer-based devices have no object to retain. Object-based devices
+    // resolve the caller's device, the buffer's device or the system default.
+    virtual NativeDevice native_device(void* device, void* buffer) const { return {}; }
+    virtual std::unique_ptr<Segment> allocate(uint64_t bytes, void* device, std::string& error) = 0;
+
     virtual std::unique_ptr<Segment> create_segment(const SegmentSpec&, std::string& error) = 0;
     virtual std::unique_ptr<Segment> open_segment(const SegmentSpec&, std::string& error) = 0;
     virtual std::unique_ptr<Segment> wrap_tensor(const TensorMemory&, std::string& error) = 0;
     virtual std::unique_ptr<Read> read(const Segment&, const ReadSpec&, std::string& error) = 0;
 
     // A backend can export its allocation instead of accepting a tensor handle.
-    virtual std::unique_ptr<Segment> import_memory(const ExternalMemory&, int, std::string& error) {
-        error = "This device cannot map an external allocation.";
-        return {};
-    }
+    virtual std::unique_ptr<Segment> import_memory(const ExternalMemory&, int, std::string& error,
+                                                  void* device = nullptr) = 0;
     // A backend without a matching import needs a host copy. Both buffers
     // must cover the segment's byte span, as in the producer storage calls.
     virtual bool copy_to_host(const Segment&, void* destination, std::string& error) = 0;
@@ -107,5 +124,25 @@ public:
 
 // An ABI kind can exist on a platform without its adapter.
 DeviceAdapter* find(CaliperDeviceKind kind);
+
+// Local session buffers must expose CPU bytes to the publisher and the viewer.
+// A pointer-based device can read those pages directly through its stream.
+inline DeviceAdapter& buffer_adapter() {
+    for (const auto& row : device_kinds) {
+        auto* adapter = find(row.kind);
+        if (adapter && adapter->capabilities(0).buffer_handle) return *adapter;
+    }
+    return *find(CALIPER_DEV_CPU);
+}
+
+inline std::unique_ptr<Segment> wrap(const CaliperTensor& t, uint64_t offset,
+                                     uint64_t bytes, std::string& error) {
+    auto* adapter = find(t.device);
+    if (!adapter) {
+        error = "No adapter for this tensor device.";
+        return {};
+    }
+    return adapter->wrap_tensor({dlpack_type(t.device), t.device_index, t.data, offset, bytes, {}}, error);
+}
 
 }  // namespace caliper::device

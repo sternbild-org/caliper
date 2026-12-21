@@ -15,6 +15,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "compute/gfx/gfx.h"
+#include "compute/device/device_adapter.h"
 #if defined(CALIPER_PRODUCER_VULKAN)
 #include "compute/producer/producer_linux.h"
 #include "compute/producer/cuda_pool.h"
@@ -332,8 +333,7 @@ struct caliper_producer {
     std::map<uint64_t, std::shared_ptr<caliper_producer_linux::CudaAllocation>> output_owners;
     bool blocked = false;
 #else
-    id<MTLDevice> device = nil;
-    id<MTLCommandQueue> queue = nil;
+    caliper::device::NativeDevice device;
 #endif
     std::unique_ptr<Backend> be;
     std::vector<Import> imports;   // handle = index + 1
@@ -345,13 +345,11 @@ struct caliper_producer {
 namespace {
 
 #if !defined(CALIPER_PRODUCER_VULKAN)
-bool open_device(caliper_producer* rt, id<MTLDevice> device) {
+bool open_device(caliper_producer* rt, const caliper::device::NativeDevice& device) {
     if (rt->be) return true;
-    if (device == nil) return false;
+    if (!device.handle) return false;
     rt->device = device;
-    rt->queue = [device newCommandQueue];
-    if (rt->queue == nil) return false;
-    rt->be = make_metal_backend((__bridge void*)rt->device, (__bridge void*)rt->queue);
+    rt->be = make_metal_backend(device.handle.get());
     return rt->be != nullptr;
 }
 
@@ -369,7 +367,7 @@ bool ensure_device(caliper_producer* rt) {
 #if defined(CALIPER_PRODUCER_VULKAN)
     return rt->be != nullptr;
 #else
-    return rt->be || open_device(rt, MTLCreateSystemDefaultDevice());
+    return rt->be || open_device(rt, caliper::device::buffer_adapter().native_device(nullptr, nullptr));
 #endif
 }
 
@@ -1194,8 +1192,8 @@ caliper_producer_status caliper_producer_create(void* device, caliper_producer**
         auto rt = std::make_unique<caliper_producer>();
         rt->created_ms = now_ms();
         if (device) {
-            id<MTLDevice> d = (__bridge id<MTLDevice>)device;
-            if (![(id)d conformsToProtocol:@protocol(MTLDevice)])
+            auto d = caliper::device::buffer_adapter().native_device(device, nullptr);
+            if (!d.handle)
                 return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The device is not an MTLDevice.");
             if (!open_device(rt.get(), d))
                 return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable,
@@ -1217,27 +1215,30 @@ caliper_producer_status caliper_producer_import(caliper_producer* rt, const cali
     return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused, "Use the private CUDA tensor interface on Linux.");
 #else
     CALIPER_PRODUCER_POOL {
-        id obj = (__bridge id)t->buffer;
-        if (obj == nil || ![obj conformsToProtocol:@protocol(MTLBuffer)])
+        auto& adapter = caliper::device::buffer_adapter();
+        auto native = adapter.native_device(nullptr, t->buffer);
+        if (!t->buffer || !native.handle)
             return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
-                        "The tensor " + name + " is not held by an MTLBuffer, thus it cannot be imported in place.");
-        id<MTLBuffer> b = (id<MTLBuffer>)obj;
-        if (!open_device(rt, b.device))
+                        "The tensor " + name + " has no importable buffer.");
+        if (!open_device(rt, native))
             return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable,
                         "The graphics layer could not open a Metal backend on the tensor's device.");
-        if (b.device.registryID != rt->device.registryID)
+        if (native.identity != rt->device.identity)
             return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
                         "The tensor " + name + " is on another device than the runtime.");
         if (t->ndim > CALIPER_PRODUCER_MAX_DIMS || t->dtype > CALIPER_PRODUCER_U16 || t->byte_size == 0)
             return fail(error, CALIPER_PRODUCER_ARGUMENT, kImportRefused,
                         "The tensor " + name + " has no bytes, too many dimensions or an unknown type.");
         const uint64_t end = t->byte_offset + t->byte_size;
-        if (end < t->byte_offset || end > (uint64_t)b.length)
+        std::string reason;
+        auto view = adapter.wrap_tensor({caliper::device::dlpack_type(adapter.kind()), 0,
+                                         t->buffer, t->byte_offset, t->byte_size, {}}, reason);
+        if (!view || end < t->byte_offset)
             return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
                         "The buffer of the tensor " + name + " is shorter than the tensor.");
         // A derive half binds a tensor of u8 or u16 elements in whole words: its bytes rounded up to a
         // word must lie in its buffer, as they do in a framework's storage, whose sizes are rounded.
-        if (align4(end) > (uint64_t)b.length)
+        if (align4(end) > view->memory.size)
             return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
                         "The tensor " + name + " ends inside the last word of its buffer, thus it cannot be bound "
                         "in whole words.");
@@ -1246,10 +1247,8 @@ caliper_producer_status caliper_producer_import(caliper_producer* rt, const cali
             return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
                         "The tensor " + name + " starts at byte " + std::to_string(t->byte_offset) +
                             " of its storage, which is not a multiple of " + std::to_string(align) + ".");
-        ExternalBuffer ext;
-        ext.kind = ExternalKind::MetalBuffer;
-        ext.handle = t->buffer;
-        ext.size = std::min<uint64_t>(align4(end), (uint64_t)b.length & ~uint64_t(3));
+        auto ext = view->memory;
+        ext.size = align4(end);  // shader storage binds complete words
         ext.usage = kStorage;
         ext.allow_copy = false;   // in place, or refused: never a copy of a training tensor
         ext.read_only = true;     // the layer refuses it in a read_write binding
@@ -1651,8 +1650,8 @@ caliper_producer_status caliper_producer_prepare(void* device, const char* wgsl,
     return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, "Use the private CUDA device interface on Linux.");
 #else
     CALIPER_PRODUCER_POOL {
-        id<MTLDevice> dev = device ? (__bridge id<MTLDevice>)device : MTLCreateSystemDefaultDevice();
-        if (dev == nil) return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, no_device_message());
+        auto dev = caliper::device::buffer_adapter().native_device(device, nullptr);
+        if (!dev.handle) return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, no_device_message());
         ModuleOwner owner(nullptr, &caliper_wgsl_module_destroy);
         std::string name;
         NativeShader native_shader;
@@ -1662,7 +1661,7 @@ caliper_producer_status caliper_producer_prepare(void* device, const char* wgsl,
         if (caliper_producer_status s = shader_of(owner.get(), name, &native_shader, error)) return s;
         std::string why;
         const char* entries[1] = {name.c_str()};
-        if (!metal_precompile((__bridge void*)dev, native_shader.msl.c_str(), entries, 1, false, &why))
+        if (!metal_precompile(dev.handle.get(), native_shader.msl.c_str(), entries, 1, false, &why))
             return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, "The Metal compiler refused the program: " + why);
     }
 #endif
@@ -2064,8 +2063,7 @@ void caliper_producer_destroy(caliper_producer* rt) {
         rt->output_owners.clear();
         rt->device.reset();
 #else
-        rt->queue = nil;
-        rt->device = nil;
+        rt->device = {};
 #endif
         delete rt;
     }

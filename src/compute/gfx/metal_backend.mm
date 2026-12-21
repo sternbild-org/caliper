@@ -1082,6 +1082,12 @@ std::string metal_command_buffer_failure(void* mtl_command_buffer) {
     }
 }
 
+std::unique_ptr<Backend> make_metal_backend(void* device) {
+    id<MTLDevice> dev = (__bridge id<MTLDevice>)device;
+    id<MTLCommandQueue> queue = [dev newCommandQueue];
+    return make_metal_backend(device, (__bridge void*)queue);
+}
+
 std::unique_ptr<Backend> make_metal_backend(void* mtl_device, void* mtl_command_queue) {
     if (mtl_device == nullptr || mtl_command_queue == nullptr) return nullptr;
     return std::make_unique<MetalBackend>((__bridge id<MTLDevice>)mtl_device,

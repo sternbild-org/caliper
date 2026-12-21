@@ -4,7 +4,7 @@ Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal 
 
 ## Metal Unified Memory
 
-Apple Silicon shares one unified memory pool between CPU and GPU. A PyTorch MPS tensor already resides in an `MTLBuffer`, thus `src/runtime/renderer/metal_renderer.mm` reads that buffer in place without a copy. The adapter checks that the tensor is contiguous with `storage_offset() == 0`. It then casts the storage pointer to `id<MTLBuffer>` for a colormap compute pass (f32) or a blit (u8).
+Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter checks each tensor range and retains its `MTLBuffer`. The buffer can have a byte offset. The renderer reads the same bytes for a colormap or blit pass. The adapter gives the CPU an address only for CPU-visible storage.
 
 The Metal backend submits tensor updates and frame draws onto one `MTLCommandQueue`. Because Metal starts command buffers on one queue in commit order, draw passes always sample finished texels. Released resources stay alive until completion, and rapid re-updates serialize without per-texture sync objects. An `MTLSharedEvent` enters only when a stream-ordered producer passes a second queue in `CaliperTensor.stream`. See [Rendering](../instruments/rendering.md#metal-queue-commit-ordering) and [Zero-Copy Tensors](../python/zero-copy-tensors.md#sync-ladder) for the full handoff contract.
 

@@ -12,6 +12,8 @@ public:
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CPU; }
     std::vector<Info> probe() const override;
     Capabilities capabilities(int index) const override;
+    std::unique_ptr<Segment> allocate(uint64_t, void*, std::string&) override;
+    std::unique_ptr<Segment> import_memory(const ExternalMemory&, int, std::string&, void*) override;
     std::unique_ptr<Segment> create_segment(const SegmentSpec&, std::string& error) override;
     std::unique_ptr<Segment> open_segment(const SegmentSpec&, std::string& error) override;
     std::unique_ptr<Segment> wrap_tensor(const TensorMemory&, std::string& error) override;

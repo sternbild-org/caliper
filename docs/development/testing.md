@@ -577,7 +577,7 @@ The runner subprocess suite `src/core/runner/tests/test_inference_entry.py` chec
 
 ## Device Adapter Conformance
 
-Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
+Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. The Mac runs the same suite for Metal. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
 
 The test folder also registers a CPU adapter that copies the input. Its registry stays separate because its device kind matches the `host` adapter. The same checks prove that the `host` adapter retains an alias and the test adapter keeps a copy.
 

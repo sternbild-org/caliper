@@ -1,16 +1,9 @@
 // live_run.cpp: the viewer-side shared-memory transport (a caliper_live::
 // Source) and session discovery (caliper_live_list_sessions).
 //
-// THE SOURCE maps another process's live session (caliper/live.h) and hands
-// ../../runtime/live/live_core.cpp completed snapshots as a mapping and byte offsets. The viewer
-// never creates or unlinks a name. It maps the control segment and each view
-// segment read-write (it writes only the words that belong to it: the two
-// claims, viewer_seq, skipped_viewer, the heartbeat) and wraps each view
-// segment once as an MTLBuffer on the RENDERER's device, so the embed core's
-// import (which refuses a buffer from another device) takes it as is.
-// On Apple the MTLBuffer retains the mapping in its deallocator, so a
-// view removed while a GPU pass still reads it stays mapped until that command
-// buffer retires.
+// The viewer maps each view once. The adapter retains the published pages
+// through the final draw. Only the reader thread changes a claim. A stale
+// name or invalid layout cannot supply a snapshot.
 //
 // Discovery reads <root>/live/*.json. Linux checks locks on a matching
 // control or the record itself. macOS uses the PID and process start time.
@@ -18,7 +11,7 @@
 #include "compute/live/audio_gate.h"
 #include "caliper/live.h"
 #include "caliper/live_net.h"
-#include "compute/live/live_metal.h"
+#include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
 #include "protocol/net/json.h"
@@ -614,16 +607,17 @@ private:
             layout.segment_bytes != e.segment_bytes || layout.stats_bytes != e.stats_bytes ||
             layout.aux_bytes != e.aux_bytes || !header_ok(&layout, e.segment_bytes, nullptr))
             return false;
-        m->memory.size = e.segment_bytes;
-        m->memory.read_only = true;  // a viewer must never modify a published slot
-        m->memory.owner = m->mapping;
-#ifdef __APPLE__
-        m->memory.owner = wrap_metal_mapping(device_.get(), m->mapping, (size_t)e.segment_bytes);
-        if (!m->memory.owner) return false;  // a device view needs the shared buffer
-        m->memory.kind = caliper::device::ExternalKind::MetalBuffer;
-        m->device = CALIPER_DEV_METAL;
-#endif
-        m->memory.handle = m->memory.owner.get();
+        caliper::device::ExternalMemory pages;
+        pages.size = e.segment_bytes;
+        pages.read_only = true;  // a viewer must never modify a published slot
+        pages.owner = m->mapping;
+        pages.handle = m->mapping.get();
+        auto& adapter = caliper::device::buffer_adapter();
+        std::string reason;
+        auto buffer = adapter.import_memory(pages, 0, reason, device_.get());
+        if (!buffer) return false;
+        m->memory = std::move(buffer->memory);
+        m->device = adapter.kind();
         // A fresh mapping: claims a previous (dead or detached) viewer left are
         // ours to clear; nothing of ours reads this segment yet.
         store_seqcst(&h->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
@@ -1022,16 +1016,13 @@ std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_de
         *err = "session must be 1..20 chars of [A-Za-z0-9._-]";
         return nullptr;
     }
-    std::shared_ptr<void> device;
-#ifdef __APPLE__
-    if (!mtl_device) {
-        *err = "no Metal device";
+    auto& adapter = caliper::device::buffer_adapter();
+    // A graphics import requires the viewer's own device, even on a multi-device host.
+    if (adapter.capabilities(0).buffer_handle && !mtl_device) {
+        *err = "no renderer device";
         return nullptr;
     }
-    device = retain_metal_device(mtl_device);
-#else
-    (void)mtl_device;
-#endif
+    auto device = adapter.native_device(mtl_device, nullptr).handle;
     const std::string name = ctl_name(session);
     int fd = shm_open(name.c_str(), O_RDWR, 0);
     if (fd < 0) {

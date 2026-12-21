@@ -29,7 +29,7 @@ target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_EXPORTS)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Reuse the PIC client and reader without exporting their C API from the sender.
     add_library(caliper_cpp_posix STATIC $<TARGET_OBJECTS:caliper_live_posix>)
-    target_link_libraries(caliper_cpp PRIVATE caliper_cpp_posix)
+    target_link_libraries(caliper_cpp PRIVATE caliper_cpp_posix caliper_device)
     target_link_options(caliper_cpp PRIVATE "LINKER:--exclude-libs,$<TARGET_FILE_NAME:caliper_cpp_posix>")
 endif()
 target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths)

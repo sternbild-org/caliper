@@ -1,6 +1,7 @@
 #include "compute/device/host/host.h"
 
 #include <cstring>
+#include <new>
 #include <utility>
 
 namespace caliper::device {
@@ -45,6 +46,31 @@ std::vector<Info> Host::probe() const {
 
 Capabilities Host::capabilities(int index) const {
     return {index == cpu && shared_segments(), index == cpu, false};
+}
+
+std::unique_ptr<Segment> Host::allocate(uint64_t bytes, void*, std::string& error) {
+    ExternalMemory memory;
+    if (bytes && bytes <= SIZE_MAX) {
+        memory.owner = {new (std::nothrow) unsigned char[bytes], std::default_delete<unsigned char[]>()};
+        memory.handle = memory.owner.get();
+        memory.size = bytes;
+    }
+    return import_memory(memory, cpu, error, nullptr);
+}
+
+std::unique_ptr<Segment> Host::import_memory(const ExternalMemory& memory, int index,
+                                             std::string& error, void*) {
+    // A host import must keep its pages valid until the last reader releases them.
+    if (index != cpu || memory.kind != ExternalKind::HostMemory || !memory.handle ||
+        !memory.owner || !memory.size || memory.size > SIZE_MAX) {
+        error = "Expected a retained host allocation.";
+        return {};
+    }
+    auto result = std::make_unique<Segment>();
+    result->memory = memory;
+    result->data = result->host_pointer = memory.handle;
+    result->bytes = memory.size;
+    return result;
 }
 
 std::unique_ptr<Segment> Host::create_segment(const SegmentSpec& spec, std::string& error) {

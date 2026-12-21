@@ -32,7 +32,7 @@ if(APPLE)
     set_target_properties(_native PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
 
-    target_link_libraries(_native PRIVATE
+    target_link_libraries(_native PRIVATE caliper_device
         libcaliper
         caliper::sdk
         glfw
@@ -55,10 +55,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     nanobind_add_module(_live NB_STATIC src/_live.cpp)
     set_target_properties(_live PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     if(APPLE)
-        target_sources(_live PRIVATE src/_live.mm)
-        target_compile_options(_live PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-        set_target_properties(_live PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(_live PRIVATE libcaliper caliper::sdk "-framework Metal" "-framework Foundation")
+        target_link_libraries(_live PRIVATE libcaliper caliper_device caliper::sdk "-framework Metal" "-framework Foundation")
         target_link_options(_live PRIVATE "LINKER:-exported_symbol,_PyInit__live")
     else()
         target_link_libraries(_live PRIVATE caliper_live_posix ${CMAKE_DL_LIBS})

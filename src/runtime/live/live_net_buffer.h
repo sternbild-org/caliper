@@ -1,65 +1,38 @@
-// Buffer ownership for network snapshots and the series ring. The receiver
-// publishes the bytes only after a write and keeps each claimed buffer alive.
+// The receiver writes each slot before publication. A snapshot keeps the
+// allocation alive until the frame retires. A failed resize keeps the old slot.
 #pragma once
 
+#include "compute/device/device_adapter.h"
 #include "compute/live/live_source.h"
-
-#include <cstddef>
-#include <cstdint>
-#ifdef __APPLE__
-#import <Foundation/Foundation.h>
-#import <Metal/Metal.h>
-#else
-#include <memory>
-#include <new>
-#endif
 
 namespace caliper_live {
 
-#ifdef __APPLE__
-using NetDevice = id<MTLDevice>;
-inline NetDevice net_device(void* device) { return (__bridge id<MTLDevice>)device; }
+using NetDevice = caliper::device::NativeDevice;
+inline NetDevice net_device(void* device) {
+    return caliper::device::buffer_adapter().native_device(device, nullptr);
+}
 
 class NetBuffer {
 public:
-    bool allocate(NetDevice device, size_t bytes) {
-        auto next = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    bool allocate(const NetDevice& device, size_t bytes) {
+        std::string error;
+        auto next = caliper::device::buffer_adapter().allocate(bytes, device.handle.get(), error);
         if (!next) return false;
-        buffer_ = next;
-        return true;
-    }
-    explicit operator bool() const { return buffer_ != nil; }
-    void* data() const { return [buffer_ contents]; }
-    void describe(Snapshot& out, uint64_t bytes) const {
-        out.borrow_host(data(), bytes);
-        // Metal and the CPU see the same bytes at different addresses.
-        out.device = CALIPER_DEV_METAL;
-        out.memory.kind = caliper::device::ExternalKind::MetalBuffer;
-        out.memory.handle = (__bridge void*)buffer_;
-    }
-
-private:
-    id<MTLBuffer> buffer_ = nil;
-};
-#else
-using NetDevice = void*;
-inline NetDevice net_device(void* device) { return device; }
-
-class NetBuffer {
-public:
-    bool allocate(NetDevice, size_t bytes) {
-        auto* next = new (std::nothrow) uint8_t[bytes];
-        if (!next) return false;
-        buffer_.reset(next);
+        buffer_ = std::move(next);
         return true;
     }
     explicit operator bool() const { return bool(buffer_); }
-    void* data() const { return buffer_.get(); }
-    void describe(Snapshot& out, uint64_t bytes) const { out.borrow_host(data(), bytes); }
+    void* data() const { return buffer_->host_pointer; }
+    void describe(Snapshot& out, uint64_t bytes) const {
+        out.borrow_host(data(), bytes);
+        out.device = caliper::device::buffer_adapter().kind();
+        out.memory = buffer_->memory;
+        out.memory.size = bytes;
+        out.memory.read_only = true;  // the next write requires a free slot
+    }
 
 private:
-    std::unique_ptr<uint8_t[]> buffer_;
+    std::unique_ptr<caliper::device::Segment> buffer_;
 };
-#endif
 
 }  // namespace caliper_live

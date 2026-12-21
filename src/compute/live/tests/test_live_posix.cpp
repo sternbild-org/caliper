@@ -2,7 +2,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../../../../tests/support/gpu_skip.h"
 
-#include "compute/live/live_metal.h"
+#include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
 #ifdef __linux__
@@ -250,7 +250,7 @@ struct Producer {
 
 std::shared_ptr<void> reader_device() {
 #ifdef __APPLE__
-    if (!caliper_test::force_no_gpu()) return retain_metal_device(nullptr);
+    if (!caliper_test::force_no_gpu()) return caliper::device::buffer_adapter().native_device(nullptr, nullptr).handle;
 #endif
     return {};
 }

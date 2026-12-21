@@ -518,23 +518,17 @@ bool TensorBridge::set_mapping(CaliperTextureId tex, int32_t colormap,
 }
 
 bool TensorBridge::upload_into(Entry& e, const CaliperTensor* t) {
-    if (t->device != CALIPER_DEV_CPU) {
-        // Device path — extent already bounded by accept_common (finding #1).
-        const uint32_t* lut = e.mapped ? colormap_lut(e.colormap) : nullptr;
-        return renderer_.tex_update_from_device(e.tex, *t, lut, e.vmin, e.vmax);
-    }
-    // The bridge borrows the input through this synchronous upload. The
-    // device service defines a single CPU domain regardless of the backend.
-    auto* adapter = caliper::device::find(t->device);
-    if (!adapter) return false;
     const uint64_t pixels = uint64_t(e.w) * uint64_t(e.h);
     const uint64_t bytes = pixels * (e.mapped ? sizeof(float) : e.channels);
     std::string error;
-    auto input = adapter->wrap_tensor(
-        {caliper::device::dlpack_type(t->device), 0, t->data, 0, bytes, {}}, error);
+    auto input = caliper::device::wrap(*t, 0, bytes, error);
     if (!input) {
         bridge_log(error.c_str());
         return false;
+    }
+    if (input->memory.kind != caliper::device::ExternalKind::HostMemory) {
+        const uint32_t* lut = e.mapped ? colormap_lut(e.colormap) : nullptr;
+        return renderer_.tex_update_from_device(e.tex, *t, lut, e.vmin, e.vmax);
     }
     const auto* data = input->host_pointer;
     // A backend that colormaps host memory on its GPU (the browser's WebGPU

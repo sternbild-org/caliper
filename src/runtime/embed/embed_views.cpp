@@ -26,6 +26,7 @@
 #include <imgui.h>
 
 #include "runtime/embed/embed_core.h"
+#include "compute/device/device_adapter.h"
 #if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
 #include "runtime/renderer/linux_vulkan.h"
 #endif
@@ -132,12 +133,10 @@ namespace {
 constexpr int64_t kMaxViewDim = 16384;   // Metal's 2-D texture limit
 
 const char* view_device_name(int32_t d) {
-    switch (d) {
-        case CALIPER_DEV_CPU:   return "cpu";
-        case CALIPER_DEV_METAL: return "metal";
-        case CALIPER_DEV_CUDA:  return "cuda";
-        default:                return "device?";
-    }
+    if (d == CALIPER_DEV_CPU) return "cpu";
+    for (const auto& row : caliper::device::device_kinds)
+        if (d == row.kind) return row.adapter;
+    return "device?";
 }
 
 const char* view_dtype_name(CaliperDType d) {
@@ -381,15 +380,14 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     }
     const uint64_t extent_bytes =
         (uint64_t)H * (uint64_t)W * (mapped ? sizeof(float) : 4u);
-    const bool metal = (src.device == CALIPER_DEV_METAL);
-    if (src.device != CALIPER_DEV_CPU && !metal)
-        return vfail(std::string("device must be CPU or METAL; got ") +
-                     view_device_name(src.device));
-    if (src.data == nullptr)
-        return vfail(metal ? "null MTLBuffer (tensor->data)" : "null data");
-    if (metal) {
-        if (core->renderer->interop_device() != CALIPER_DEV_METAL)
-            return vfail("METAL tensor, but the active renderer is not Metal");
+    auto* adapter = caliper::device::find(src.device);
+    const auto handle = adapter ? adapter->capabilities(src.device_index).buffer_handle : 0;
+    if (src.device != CALIPER_DEV_CPU && !handle)
+        return vfail(std::string("unsupported tensor device: ") + view_device_name(src.device));
+    if (!src.data) return vfail("null data");
+    if (handle) {
+        if (core->renderer->interop_device() != src.device)
+            return vfail("The active renderer cannot import this tensor device");
         if (desc->byte_offset % 4 != 0)
             return vfail("METAL byte_offset must be a multiple of 4; got " +
                          std::to_string(desc->byte_offset));
@@ -408,7 +406,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     // import window (update_texture_from_alloc). CPU: bytes at data+byte_offset.
     CaliperTensor t = src;
     t.struct_size = sizeof(CaliperTensor);
-    if (!metal) t.data = (uint8_t*)src.data + desc->byte_offset;
+    if (!handle) t.data = (uint8_t*)src.data + desc->byte_offset;
     const int32_t cm   = mapped ? desc->colormap : 0;
     const float   vmin = mapped ? desc->vmin : 0.0f;
     const float   vmax = mapped ? desc->vmax : 1.0f;
@@ -431,12 +429,12 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     CaliperAllocId alloc = 0;
     bool fresh_import = false;
     const uint64_t window = desc->byte_offset + extent_bytes;
-    if (metal) {
+    if (handle) {
         if (v && v->alloc && v->alloc_buf == src.data && v->alloc_bytes >= window) {
             alloc = v->alloc;
         } else {
             alloc = bridge->import_allocation(src.data, window,
-                                              CALIPER_ALLOC_HANDLE_MTLBUFFER);
+                                              handle);
             if (!alloc)
                 return vfail("MTLBuffer import refused — the buffer is shorter than "
                              "byte_offset + extent (" + std::to_string(window) +
@@ -464,7 +462,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
             drop_fresh_import();
             return vfail("texture creation failed" + bridge_reason());
         }
-        cpu_uploaded = !metal;
+        cpu_uploaded = !handle;
     } else if (mapped && (v->colormap != cm || v->vmin != vmin || v->vmax != vmax)) {
         // Mapping change on a live view: re-pin, keep the texture.
         if (!bridge->set_mapping(tex, cm, vmin, vmax)) {
@@ -478,7 +476,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     bool ok = true;
     bool imported = false;
     std::string path = "cpu-staged";
-    if (metal) {
+    if (handle) {
         ok = bridge->update_texture_from_alloc(tex, alloc, desc->byte_offset, &t);
         if (ok) {
             imported = true;
@@ -490,11 +488,11 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     } else if (!cpu_uploaded) {
         ok = bridge->update_texture(tex, &t);
     }
-    if (ok && !metal) path = bridge->last_upload_path();   // "cpu-staged", or the GPU map's path
+    if (ok && !handle) path = bridge->last_upload_path();   // "cpu-staged", or the GPU map's path
     if (!ok) {
         if (need_create) bridge->release_texture(tex);
         drop_fresh_import();
-        return vfail(metal
+        return vfail(handle
             ? "device update from the imported MTLBuffer was refused (METAL "
               "tensors never fall back to a host copy)" + bridge_reason()
             : "CPU-staged upload refused" + bridge_reason());
@@ -512,7 +510,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     } else if (need_create && v->tex && v->tex != tex) {
         bridge->release_texture(v->tex);
     }
-    if (metal) {
+    if (handle) {
         if (fresh_import) {
             if (v->alloc) bridge->release_allocation(v->alloc);   // stale import
             v->alloc = alloc;
@@ -629,4 +627,3 @@ int caliper_core_colormap_lut(int32_t colormap, uint32_t out256[256]) {
     std::memcpy(out256, lut, 256 * sizeof(uint32_t));
     return 1;
 }
-

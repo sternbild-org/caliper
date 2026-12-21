@@ -21,6 +21,7 @@ elseif(_producer_vulkan)
 else()
     add_library(caliper_producer STATIC producer.cpp derive.cpp)
 endif()
+target_link_libraries(caliper_producer PUBLIC caliper_device)
 target_include_directories(caliper_producer PUBLIC ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(caliper_producer PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)

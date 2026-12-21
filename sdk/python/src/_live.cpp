@@ -53,13 +53,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#ifdef __APPLE__
-namespace live_metal {
-void* device_of_buffer(uintptr_t);
-std::string device_name(void*);
-uint64_t registry_id(void*);
-}
-#endif
+#include "compute/device/device_adapter.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -373,14 +367,13 @@ public:
         d.struct_size = sizeof d;
         std::string s = session.value_or("");
         d.session = s.empty() ? nullptr : s.c_str();
-#ifdef __APPLE__
-        // Use the producer's Metal device, obtained from one of its buffers.
-        d.mtl_device = live_metal::device_of_buffer(mtl_buffer_ptr);
-        device_name_ = live_metal::device_name(d.mtl_device);
-        registry_id_ = live_metal::registry_id(d.mtl_device);
-#else
-        if (mtl_buffer_ptr) throw std::invalid_argument("Metal buffers require macOS");
-#endif
+        auto& adapter = caliper::device::buffer_adapter();
+        auto native = mtl_buffer_ptr ? adapter.native_device(nullptr, reinterpret_cast<void*>(mtl_buffer_ptr))
+                                     : caliper::device::NativeDevice{};
+        if (mtl_buffer_ptr && !native.handle) throw std::invalid_argument("Unsupported buffer device");
+        d.mtl_device = native.handle.get();
+        device_name_ = native.name;
+        registry_id_ = native.identity;
         const std::string sc = script.value_or("");
         const std::string dd = data_dir.value_or("");
         d.script = sc.empty() ? nullptr : sc.c_str();
@@ -470,12 +463,10 @@ private:
 };
 
 uint64_t registry_id_of_buffer(uintptr_t ptr) {
-#ifdef __APPLE__
-    return live_metal::registry_id(live_metal::device_of_buffer(ptr));
-#else
-    if (ptr) throw std::invalid_argument("Metal buffers require macOS");
-    return 0;
-#endif
+    if (!ptr) return 0;  // no device identity without a buffer
+    auto native = caliper::device::buffer_adapter().native_device(nullptr, reinterpret_cast<void*>(ptr));
+    if (!native.handle) throw std::invalid_argument("Unsupported buffer device");
+    return native.identity;
 }
 
 nb::list list_sessions(std::optional<std::string> data_root) {
