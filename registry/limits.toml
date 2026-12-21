@@ -912,6 +912,7 @@ value = 4
 bindings = [
     "src/compute/programs/piece.h",
     "src/runtime/interface_engine/ui_limits.h",
+    "src/runtime/blueprint_runtime/blueprint_offscreen.cpp",
 ]
 
 [limit.piece_ui_frame_ms_max]
@@ -1324,6 +1325,9 @@ value = 60
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_RATE_HZ" },
     "sdk/python/caliper/_wire_frame.py",
+    "src/runtime/live/viewer_main.mm",
+    "web/wasm/src/web_input.cpp",
+    { file = "examples/embed_host/main.mm", name = "EXAMPLE_FRAME_HZ" },
 ]
 
 [limit.wire_limit_rate_hz]
@@ -1421,6 +1425,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CONTROL_RATE_HZ" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "src/runtime/live/live_views_draw.cpp",
 ]
 
 [limit.wire_max_item_spaces]
@@ -8229,4 +8234,350 @@ class = "wait"
 value = 16666667
 bindings = [
     "src/protocol/net/net_sender.h",
+]
+
+[limit.control_hold_s]
+summary = "Release a local control after a missing acknowledgement."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "src/runtime/blueprint_runtime/blueprint_controls.cpp",
+]
+
+[limit.catalog_wanted_ns]
+summary = "Treat a recently read view as current."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 2000000000
+bindings = [
+    "src/runtime/catalog_providers/live_catalog.h",
+]
+
+[limit.catalog_idle_copy_ns]
+summary = "Copy an idle view to the catalog."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1000000000
+bindings = [
+    "src/runtime/catalog_providers/live_catalog.h",
+]
+
+[limit.catalog_rate_window_ns]
+summary = "Compute the rate of new samples."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 5000000000
+bindings = [
+    "src/runtime/catalog_providers/live_catalog.h",
+]
+
+[limit.surface_stop_delay_ms]
+summary = "Reveal the Stop button during a frame wait."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 500
+bindings = [
+    "src/runtime/instrument_process/surface.mm",
+    "src/runtime/instrument_process/surface_linux.cpp",
+]
+
+[limit.ui_animation_s]
+summary = "Default time for a UI transition."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.22
+bindings = [
+    "src/runtime/interface_engine/ui_anim.h",
+]
+
+[limit.ui_await_grace_s]
+summary = "Allow a pending UI task to finish."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "src/runtime/interface_engine/ui_clock.h",
+]
+
+[limit.live_relist_ns]
+summary = "Refresh the list of local sessions."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1000000000
+bindings = [
+    "src/runtime/live/live_attach.cpp",
+]
+
+[limit.live_stats_ns]
+summary = "Report latency and frame count per second."
+source = "The viewer reports a count per second. The clock unit is one nanosecond."
+status = "active"
+class = "wait"
+value = 1000000000
+bindings = [
+    "src/runtime/live/live_attach.cpp",
+]
+
+[limit.live_pick_wait_ns]
+summary = "Wait for the requested selection details."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 2000000000
+bindings = [
+    "src/runtime/live/live_controls.cpp",
+]
+
+[limit.live_close_poll_ms]
+summary = "Check for a close event on the network link."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 20
+bindings = [
+    "src/runtime/live/live_net_source.mm",
+]
+
+[limit.live_stop_poll_ms]
+summary = "Check for a stop request between connection attempts."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    "src/runtime/live/live_net_source.mm",
+]
+
+[limit.live_gpu_wait_s]
+summary = "Wait for the graphics queue to finish."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "src/runtime/live/live_views.cpp",
+]
+
+[limit.live_gpu_poll_us]
+summary = "Probe the graphics queue for completion."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    "src/runtime/live/live_views.cpp",
+]
+
+[limit.hover_pick_ms]
+summary = "Minimum interval between hover selections."
+source = "Caliper Net control rate of 30 Hz to the nearest millisecond."
+status = "active"
+class = "wait"
+value = 33.0
+bindings = [
+    "src/runtime/live/ui_scene_host.cpp",
+]
+
+[limit.viewer_pump_us]
+summary = "Interval between viewer frames."
+source = "The 60 Hz display frame budget uses 16 whole milliseconds."
+status = "active"
+class = "wait"
+value = 16000
+bindings = [
+    "src/runtime/live/viewer_main.mm",
+]
+
+[limit.work_area_open_s]
+summary = "Show a panel after a hover."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.5
+bindings = [
+    "src/runtime/ui/work_area.h",
+]
+
+[limit.work_area_close_s]
+summary = "Hide a panel after a hover ends."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 2.0
+bindings = [
+    "src/runtime/ui/work_area.h",
+]
+
+[limit.web_facts_ms]
+summary = "Publish new view facts on a later frame."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 100.0
+bindings = [
+    "web/wasm/src/main.cpp",
+]
+
+[limit.embed_exit_s]
+summary = "Stop the offscreen example after startup."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    { file = "examples/embed_host/embed_host.h", name = "CALIPER_EXAMPLE_EXIT_SECONDS" },
+]
+
+[limit.example_frame_ms]
+summary = "Pace the example frame loop."
+source = "A frame at the default Caliper Net display rate of 60 Hz has 16 whole milliseconds."
+status = "active"
+class = "wait"
+value = 16
+bindings = [
+    { file = "examples/embed_host/embed_host.h", name = "CALIPER_EXAMPLE_FRAME_MS" },
+    { file = "examples/mnist/train.cpp", name = "MNIST_FRAME_MS" },
+]
+
+[limit.mnist_pause_ms]
+summary = "Check for cancellation while paused."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 20
+bindings = [
+    { file = "examples/mnist/mnist.cpp", name = "MNIST_PAUSE_MS" },
+]
+
+[limit.mnist_stop_ms]
+summary = "Check for job completion."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1
+bindings = [
+    { file = "examples/mnist/mnist.cpp", name = "MNIST_STOP_MS" },
+]
+
+[limit.mnist_train_ms]
+summary = "Check the worker and the training session."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_TRAIN_MS" },
+]
+
+[limit.mnist_viewer_ms]
+summary = "Check whether the viewer attached."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 50
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_VIEWER_MS" },
+]
+
+[limit.mnist_linger_ms]
+summary = "Update the final session state."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_LINGER_MS" },
+]
+
+[limit.mnist_attach_ms]
+summary = "Check the attachment result."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 15
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_ATTACH_MS" },
+]
+
+[limit.mnist_attach_s]
+summary = "Wait for the training window to attach."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 15.0
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_ATTACH_SECONDS" },
+]
+
+[limit.mnist_wait_s]
+summary = "Wait for a viewer to connect to the demo."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 120.0
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_WAIT_SECONDS" },
+]
+
+[limit.mnist_transition_s]
+summary = "Interpolate between the digit projections."
+source = "TeaserRenderer.js, framesPerTransition. Thirty frames at 60 Hz take half a second."
+status = "active"
+class = "wait"
+value = 0.5
+bindings = [
+    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", name = "TRANSITION_SECONDS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", name = "TRANSITION_SECONDS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", name = "TRANSITION_SECONDS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", name = "TRANSITION_SECONDS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", name = "TRANSITION_SECONDS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", name = "TRANSITION_SECONDS" },
+]
+
+[limit.evaluation_retry_s]
+summary = "First wait for a missing evaluation result."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", name = "RETRY_START" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", name = "RETRY_START" },
+    "src/runtime/blueprint_runtime/stroke_evidence.h",
+    "src/runtime/blueprint_runtime/stroke_evidence.cpp",
+]
+
+[limit.evaluation_retry_cap_s]
+summary = "Longest wait before another request for a missing result."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 30.0
+bindings = [
+    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", name = "RETRY_MAX" },
+    { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", name = "RETRY_MAX" },
+    "src/runtime/blueprint_runtime/stroke_evidence.cpp",
 ]

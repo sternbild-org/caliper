@@ -1,4 +1,5 @@
 // web_input.cpp: see web_input.h.
+#include "protocol/limits.gen.h"
 #include "web_input.h"
 
 #include <imgui.h>
@@ -321,7 +322,7 @@ FrameSize input_new_frame() {
     io.DisplayFramebufferScale = ImVec2(f.css_w > 0.0f ? (float)f.fb_w / f.css_w : 1.0f,
                                         f.css_h > 0.0f ? (float)f.fb_h / f.css_h : 1.0f);
     const double now = emscripten_get_now();
-    io.DeltaTime = now > g_last_ms ? (float)((now - g_last_ms) * 1e-3) : 1.0f / 60.0f;
+    io.DeltaTime = now > g_last_ms ? (float)((now - g_last_ms) * 1e-3) : 1.0f / caliper_limits::kWireDefaultRateHz;
     g_last_ms = now;
     // ImGui applies one change of a mouse button per frame, so the second press
     // of a double click reaches it two frames after the first, however quick

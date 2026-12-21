@@ -1027,7 +1027,7 @@ private:
             if (attached_this_time) backoff = kBackoffFirstMs;
             // Wait before the next attempt; wake() (the destructor) ends the wait.
             const uint64_t until = monotonic_ms() + (uint64_t)backoff;
-            while (!stop_ && monotonic_ms() < until) client_->poll((int)std::min<uint64_t>(until - monotonic_ms(), 100));
+            while (!stop_ && monotonic_ms() < until) client_->poll((int)std::min<uint64_t>(until - monotonic_ms(), caliper_limits::kLiveStopPollMs));
             backoff = std::min(backoff * 2, kBackoffMaxMs);
         }
         std::lock_guard<std::mutex> g(mu_);
@@ -1130,7 +1130,7 @@ private:
             const uint64_t end = monotonic_ms() + kStopFlushMs;
             while (monotonic_ms() < end) {
                 bool closed = false;
-                for (auto& e : client_->poll(20)) closed |= e.type == caliper_net::Event::Type::Closed;
+                for (auto& e : client_->poll(caliper_limits::kLiveClosePollMs)) closed |= e.type == caliper_net::Event::Type::Closed;
                 if (closed) break;
             }
         }

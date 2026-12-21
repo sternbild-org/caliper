@@ -53,6 +53,7 @@
 // frame-time and GPU-time percentiles and the updates by path of the window,
 // and each view's copies and bytes since it appeared; the renderer prints its
 // own summary line for the whole run at exit.
+#include "protocol/limits.gen.h"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -637,7 +638,7 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
 
     [self installSignals];
     self.t0 = self.lastStats = CACurrentMediaTime();
-    self.pump = [NSTimer timerWithTimeInterval:1.0 / 60.0 target:self selector:@selector(tick:)
+    self.pump = [NSTimer timerWithTimeInterval:1.0 / caliper_limits::kWireDefaultRateHz target:self selector:@selector(tick:)
                                       userInfo:nil repeats:YES];
     [[NSRunLoop currentRunLoop] addTimer:self.pump forMode:NSRunLoopCommonModes];
     if (g_opt.exit_after > 0)
@@ -705,7 +706,7 @@ static int run_headless() {
                 print_stats(now - t0);
             }
             if (g_opt.exit_after > 0 && now - t0 >= g_opt.exit_after) break;
-            usleep(16000);
+            usleep(caliper_limits::kViewerPumpUs);
         }
         if (g_opt.stats) print_stats(CACurrentMediaTime() - t0);
         print_received();

@@ -1,6 +1,7 @@
 // The Linux session of the instrument host process. It follows session.mm. The
 // child shares each slot as Vulkan memory with an opaque descriptor on the
 // frame socket (shared_surface_linux.h) instead of an IOSurface over Mach.
+#include "protocol/limits.gen.h"
 #include "runtime/instrument_process/surface.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/input.h"
@@ -32,7 +33,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 // Estimate for showing the Stop control. This delay never ends a process.
-constexpr std::chrono::milliseconds kShowStopDelay{500};
+constexpr std::chrono::milliseconds kShowStopDelay{caliper_limits::kSurfaceStopDelayMs};
 
 struct Geometry {
     float width{}, height{}, scale_x{}, scale_y{};

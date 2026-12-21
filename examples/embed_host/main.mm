@@ -25,6 +25,10 @@
 //                                        pumped for EXIT_AFTER seconds (default
 //                                        1), then exit (embed_host.h).
 // ===========================================================================
+// BEGIN generated limits
+static constexpr auto EXAMPLE_FRAME_HZ = 60;
+// END generated limits
+
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -228,7 +232,7 @@ static void send(CaliperInputEvent ev) {
 
     // Drive STEP 4 from a 60 Hz timer added to the common run-loop modes so it
     // keeps firing through live window resize.
-    self.pump = [NSTimer timerWithTimeInterval:1.0 / 60.0 target:self
+    self.pump = [NSTimer timerWithTimeInterval:1.0 / EXAMPLE_FRAME_HZ target:self
                                       selector:@selector(tick:) userInfo:nil repeats:YES];
     [[NSRunLoop currentRunLoop] addTimer:self.pump forMode:NSRunLoopCommonModes];
 

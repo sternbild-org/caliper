@@ -22,7 +22,12 @@ local accepted_id: string? = nil
 local accepted_scores: { number }? = nil
 local pending_id: string? = nil
 local queued = false
-local age, retry = 0.0, 1.0
+-- BEGIN generated limits
+local RETRY_START = 1.0
+local RETRY_MAX = 30.0
+-- END generated limits
+
+local age, retry = 0.0, RETRY_START
 local raw = buffer.create(784 * 4)
 local gesture_number = 0
 local epoch: number? = nil
@@ -462,13 +467,13 @@ return {
                     accepted_id, accepted_scores = pending_id, scored
                 end
                 pending_id = nil
-                retry = 1.0
+                retry = RETRY_START
             elseif pending_id then
                 age += ctx.dt
                 if age >= retry then
                     pending_id = nil
                     queued = not canvas_is_empty()
-                    retry = math.min(30.0, retry * 2.0)
+                    retry = math.min(RETRY_MAX, retry * 2.0)
                 end
             end
             if not pending_id and queued then dispatch() end

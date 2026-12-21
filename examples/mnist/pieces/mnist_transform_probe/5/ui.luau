@@ -17,7 +17,12 @@ local scores: { { number } } = {}
 local pending: buffer? = nil
 local pending_ids: { number } = {}
 -- Retry transport loss after one second, with backoff to limit slow-run traffic.
-local pending_age, retry_delay = 0.0, 1.0
+-- BEGIN generated limits
+local RETRY_START = 1.0
+local RETRY_MAX = 30.0
+-- END generated limits
+
+local pending_age, retry_delay = 0.0, RETRY_START
 local result_version = 0
 local next_case, completed = 1, 0
 local last_scores: { number } = {}
@@ -83,7 +88,7 @@ local function send(dt: number, digit: number, cover: number, side: number, tota
         pending_age += dt
         if pending_age >= retry_delay then
             cmd.run("run.eval", { shape = { #pending_ids, 1, 28, 28 }, values = pending })
-            pending_age, retry_delay = 0, math.min(retry_delay * 2, 30)
+            pending_age, retry_delay = 0, math.min(retry_delay * 2, RETRY_MAX)
         end
         return
     end
@@ -102,7 +107,7 @@ local function send(dt: number, digit: number, cover: number, side: number, tota
     end
     local result = sources.tensor("eval_result")
     result_version = if result then result.generation or 0 else 0
-    pending, pending_ids, pending_age, retry_delay = request, ids, 0, 1
+    pending, pending_ids, pending_age, retry_delay = request, ids, 0, RETRY_START
     cmd.run("run.eval", { shape = { #ids, 1, 28, 28 }, values = request })
 end
 

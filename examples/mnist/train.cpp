@@ -5,6 +5,16 @@
 // with one caliper::watch(*model, optimizer, watch_opts) call so every MNIST
 // demo view and GPU program works across Caliper App, Caliper Web, and optional
 // in-process Caliper::Embed rendering (offscreen PNG or native window).
+// BEGIN generated limits
+static constexpr auto MNIST_FRAME_MS = 16;
+static constexpr auto MNIST_TRAIN_MS = 10;
+static constexpr auto MNIST_VIEWER_MS = 50;
+static constexpr auto MNIST_LINGER_MS = 100;
+static constexpr auto MNIST_ATTACH_MS = 15;
+static constexpr auto MNIST_ATTACH_SECONDS = 15.0;
+static constexpr auto MNIST_WAIT_SECONDS = 120.0;
+// END generated limits
+
 #include "attach_rule.hpp"
 #include "mnist_common.hpp"
 
@@ -151,7 +161,7 @@ bool write_text_atomic(const std::string& path_str, const std::string& content, 
                     moved = true;
                     break;
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_TRAIN_MS));
             }
             if (!moved) {
                 fs::remove(tmp, ec);
@@ -285,7 +295,7 @@ struct Args {
     std::string data_dir;
     int64_t probe_every = mnist::kProbeEvery;
     int64_t probe_size = mnist::kProbeSize;
-    double wait = 120.0;
+    double wait = MNIST_WAIT_SECONDS;
     bool wait_set = false;
     double pace = 0.0;
     std::optional<double> linger;
@@ -786,7 +796,7 @@ bool wait_for_viewer(double timeout_s, const std::function<void()>& poll_cb = nu
         auto& session = caliper::default_session();
         if (attach_mode ? mnist::attach_ready(session) : session.attached() > 0) return true;
         if (std::chrono::steady_clock::now() >= deadline) return false;
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_VIEWER_MS));
     }
 }
 
@@ -800,7 +810,7 @@ void linger_session(double linger_s, int64_t final_step) {
         if (!caliper::paused()) {
             caliper::step(linger_step);
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_LINGER_MS));
     }
 }
 
@@ -943,7 +953,7 @@ struct DirectEmbedFeeder {
 
 #if defined(__APPLE__)
 bool wait_core_attached(caliper::embed::Core& core, const std::function<void()>& pump_ui,
-                        const std::function<bool()>& should_stop = nullptr, double timeout_s = 15.0) {
+                        const std::function<bool()>& should_stop = nullptr, double timeout_s = MNIST_ATTACH_SECONDS) {
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                               std::chrono::duration<double>((std::max)(0.0, timeout_s)));
@@ -955,7 +965,7 @@ bool wait_core_attached(caliper::embed::Core& core, const std::function<void()>&
         if (st.attached == 1 && caliper::default_session().attached() > 0) {
             return true;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_TRAIN_MS));
     }
     return false;
 }
@@ -964,7 +974,7 @@ bool wait_core_views(caliper::embed::Core& core, const std::function<void()>& pu
                      const std::string& required_view, const std::string& act_view,
                      std::string* err_out = nullptr,
                      const std::function<bool()>& should_stop = nullptr,
-                     double timeout_s = 15.0) {
+                     double timeout_s = MNIST_ATTACH_SECONDS) {
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                               std::chrono::duration<double>((std::max)(0.0, timeout_s)));
@@ -996,7 +1006,7 @@ bool wait_core_views(caliper::embed::Core& core, const std::function<void()>& pu
         if (have_req && core.live_view_count() >= 5) {
             return true;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_ATTACH_MS));
     }
     if (err_out != nullptr && err_out->empty()) {
         *err_out = "timed out waiting " + std::to_string(static_cast<int>(timeout_s)) +
@@ -1209,7 +1219,7 @@ int main(int argc, char** argv) {
                 ? *args.linger
                 : ((args.mode == "window" && !is_hidden) ? 3.0 : 0.0);
         const std::string probe_act_view = args.watch_activations ? "conv1.probe_act" : "conv1.act";
-        const double core_wait_s = args.wait_set ? (std::max)(15.0, args.wait) : 15.0;
+        const double core_wait_s = args.wait_set ? (std::max)(MNIST_ATTACH_SECONDS, args.wait) : MNIST_ATTACH_SECONDS;
 
         TrainResult result;
         int rc = 0;
@@ -1243,7 +1253,7 @@ int main(int argc, char** argv) {
 #else
             std::cout << "Waiting for a local reader (pid " << current_pid() << ")" << std::endl;
 #endif
-            const double attach_wait = args.wait > 0.0 ? args.wait : 15.0;
+            const double attach_wait = args.wait > 0.0 ? args.wait : MNIST_ATTACH_SECONDS;
             if (!wait_for_viewer(attach_wait, poll, true)) {
 #if defined(__APPLE__)
                 std::cerr << "caliper-viewer did not attach within ";
@@ -1399,7 +1409,7 @@ int main(int argc, char** argv) {
                                 caliper::resume();
                             }
                             core.frame();
-                            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                            std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_FRAME_MS));
                         }
                         worker.join();
                         if (train_exc) {
@@ -1459,7 +1469,7 @@ int main(int argc, char** argv) {
                                    !window.should_close()) {
                                 window.pump_events();
                                 core.frame();
-                                std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                                std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_FRAME_MS));
                             }
                         }
                     }

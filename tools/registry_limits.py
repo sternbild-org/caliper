@@ -46,7 +46,9 @@ def reference(file, key):
 
 
 def markers(file, section=""):
-    prefix = {".h": "//", ".py": "#", ".luau": "--"}[PurePosixPath(file).suffix]
+    prefix = {".cpp": "//", ".mm": "//", ".h": "//", ".py": "#", ".luau": "--"}[
+        PurePosixPath(file).suffix
+    ]
     label = "generated " + (section + " " if section else "") + "limits"
     return f"{prefix} BEGIN {label}", f"{prefix} END {label}"
 
@@ -79,7 +81,7 @@ def validate(data, validate_path):
             name = binding["name"]
             if not isinstance(name, str) or not re.fullmatch("[A-Z][A-Z0-9_]*", name):
                 raise ValueError(f"{key}: invalid local constant name")
-            if not file.endswith((".h", ".py", ".luau")):
+            if not file.endswith((".cpp", ".mm", ".h", ".py", ".luau")):
                 raise ValueError(f"{key}: unsupported local limit table in {file}")
             ident = file, name
         else:
@@ -123,7 +125,9 @@ def blocks(data):
         file = binding["file"]
         name = binding["name"]
         value = row["value"]
-        if file.endswith(".h"):
+        if file.endswith((".cpp", ".mm")):
+            line = f"static constexpr auto {name} = {json.dumps(value)};"
+        elif file.endswith(".h"):
             suffix = "u" if isinstance(value, int) else ""
             line = f"#define {name} {value}{suffix}"
         else:

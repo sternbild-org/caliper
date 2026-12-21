@@ -12,6 +12,11 @@
 // ===========================================================================
 #pragma once
 
+// BEGIN generated limits
+#define CALIPER_EXAMPLE_EXIT_SECONDS 1.0
+#define CALIPER_EXAMPLE_FRAME_MS 16u
+// END generated limits
+
 #include <caliper/embed.h>
 
 #include <chrono>
@@ -82,7 +87,7 @@ inline int embed_run_offscreen(const char* instrument_id, CaliperLogFn log_fn,
     }
 
     // STEP 4: pump about 60 frames a second from this loop.
-    double seconds = 1.0;
+    double seconds = CALIPER_EXAMPLE_EXIT_SECONDS;
     if (const char* s = std::getenv("CALIPER_EMBED_EXIT_AFTER")) seconds = std::atof(s);
     using clock = std::chrono::steady_clock;
     const auto t0 = clock::now();
@@ -91,7 +96,7 @@ inline int embed_run_offscreen(const char* instrument_id, CaliperLogFn log_fn,
     do {
         caliper_core_frame(core);
         ++frames;
-        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        std::this_thread::sleep_for(std::chrono::milliseconds(CALIPER_EXAMPLE_FRAME_MS));
         elapsed = std::chrono::duration<double>(clock::now() - t0).count();
     } while (elapsed < seconds);
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "runtime/interface_engine/ui_limits.h"
 
 #include <cstddef>
@@ -22,7 +23,7 @@ enum class AnimCurve {
 };
 
 struct AnimOptions {
-    static constexpr double kDefaultDuration = 0.22;
+    static constexpr double kDefaultDuration = caliper_limits::kUiAnimationS;
     static constexpr double kDefaultEpsilon = 1e-4;
 
     double duration = kDefaultDuration;

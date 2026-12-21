@@ -89,7 +89,7 @@ std::string window_label(const View& v) { return v.name + "###caliper.view." + v
 
 // ---- events ------------------------------------------------------------------
 constexpr float  kClickSlop = caliper_limits::kLiveViewClickSlopPx;              // px a press may move and still be a click
-constexpr double kHoverMs = 1000.0 / 30.0;       // at most 30 hovers a second reach the sink
+constexpr double kHoverMs = 1000.0 / caliper_limits::kWireControlRateHz;       // at most 30 hovers a second reach the sink
 constexpr size_t kMaxEventIndices = caliper_limits::kWireMaxEventIndices;       // wire protocol v3, Events
 const ImU32 kSelLine = sternbild::col::bronze;   // as the browser views
 const ImU32 kSelFill = sternbild::with_alpha(sternbild::col::bronze, 41);

@@ -50,7 +50,7 @@ namespace {
 
 constexpr int kMaxViewportTargetPx = 8192;
 constexpr int kViewportResizeHysteresisPx = 8;
-constexpr double kHoverPickIntervalMs = 33.0;  // ~30 Hz hover picking
+constexpr double kHoverPickIntervalMs = caliper_limits::kHoverPickMs;  // ~30 Hz hover picking
 constexpr int kViewportIdleEvictFrames = 2;
 constexpr std::size_t kMaxCachedViewports = 32;
 constexpr int kSourceTextureIdleEvictFrames = 120;

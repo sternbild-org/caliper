@@ -26,7 +26,11 @@ local TAG_MAX = 16777215
 local KEY = "evidence"
 local NO_RESULT = "No result at this step"
 -- The retry for a lost transport follows mnist_transform_probe@3: one second, doubled up to thirty seconds.
-local RETRY_START, RETRY_MAX = 1.0, 30.0
+-- BEGIN generated limits
+local RETRY_START = 1.0
+local RETRY_MAX = 30.0
+-- END generated limits
+
 
 type Flight = { id: string, input_id: string, size: number, latest: number, ink: { number } }
 

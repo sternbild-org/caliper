@@ -196,7 +196,10 @@ local function rotate_basis_for_drag(q: { { number } }, dragged_row: number, tx:
 	return true
 end
 
-local TRANSITION_SECONDS = 0.5 -- TeaserRenderer.js:6, framesPerTransition = 30, at 60 Hz
+-- BEGIN generated limits
+local TRANSITION_SECONDS = 0.5
+-- END generated limits
+
 
 -- Module-local interactive state
 local basis: { { number } } = make_initial_basis()

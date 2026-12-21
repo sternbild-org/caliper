@@ -25,6 +25,7 @@
 // Header-only and free of any renderer: the unit test drives it on a
 // headless ImGui context.
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -38,8 +39,8 @@ constexpr float kJobsTrayHeight = 28.0f;
 // failure is kept; `now` is a monotonic clock in seconds.
 class JobsTrayPresence {
 public:
-    static constexpr double kOpenDelay = 0.5;
-    static constexpr double kCloseDelay = 2.0;
+    static constexpr double kOpenDelay = caliper_limits::kWorkAreaOpenS;
+    static constexpr double kCloseDelay = caliper_limits::kWorkAreaCloseS;
 
     bool update(double now, bool wanted) {
         if (wanted) {

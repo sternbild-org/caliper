@@ -217,6 +217,38 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `hub_expire_ms` | `100` | None | Inspect ended sessions for expiry. | no reason, goes with Teardown and Stated Ends |
 | `hub_publish_ms` | `20` | None | Publish a new session list. | no reason, goes with Whole Publication |
 | `subscription_interval_ns` | `16666667` | None | Initial frame interval in nanoseconds. | Caliper Net default rate of 60 Hz. One second divided by 60 rounds to 16666667 ns. |
+| `control_hold_s` | `5` | None | Release a local control after a missing acknowledgement. | no reason, goes with Whole Publication |
+| `catalog_wanted_ns` | `2000000000` | None | Treat a recently read view as current. | no reason, goes with Whole Publication |
+| `catalog_idle_copy_ns` | `1000000000` | None | Copy an idle view to the catalog. | no reason, goes with Whole Publication |
+| `catalog_rate_window_ns` | `5000000000` | None | Compute the rate of new samples. | no reason, goes with Whole Publication |
+| `surface_stop_delay_ms` | `500` | None | Reveal the Stop button during a frame wait. | no reason, goes with Whole Publication |
+| `ui_animation_s` | `0.22` | None | Default time for a UI transition. | no reason, goes with Whole Publication |
+| `ui_await_grace_s` | `5` | None | Allow a pending UI task to finish. | no reason, goes with Slow Commands as Jobs |
+| `live_relist_ns` | `1000000000` | None | Refresh the list of local sessions. | no reason, goes with Whole Publication |
+| `live_stats_ns` | `1000000000` | None | Report latency and frame count per second. | The viewer reports a count per second. The clock unit is one nanosecond. |
+| `live_pick_wait_ns` | `2000000000` | None | Wait for the requested selection details. | no reason, goes with Whole Publication |
+| `live_close_poll_ms` | `20` | None | Check for a close event on the network link. | no reason, goes with Teardown and Stated Ends |
+| `live_stop_poll_ms` | `100` | None | Check for a stop request between connection attempts. | no reason, goes with Teardown and Stated Ends |
+| `live_gpu_wait_s` | `5` | None | Wait for the graphics queue to finish. | no reason, goes with Whole Publication |
+| `live_gpu_poll_us` | `100` | None | Probe the graphics queue for completion. | no reason, goes with Whole Publication |
+| `hover_pick_ms` | `33.0` | None | Minimum interval between hover selections. | Caliper Net control rate of 30 Hz to the nearest millisecond. |
+| `viewer_pump_us` | `16000` | None | Interval between viewer frames. | The 60 Hz display frame budget uses 16 whole milliseconds. |
+| `work_area_open_s` | `0.5` | None | Show a panel after a hover. | no reason, goes with Whole Publication |
+| `work_area_close_s` | `2.0` | None | Hide a panel after a hover ends. | no reason, goes with Whole Publication |
+| `web_facts_ms` | `100.0` | None | Publish new view facts on a later frame. | no reason, goes with Whole Publication |
+| `embed_exit_s` | `1.0` | None | Stop the offscreen example after startup. | no reason, goes with Teardown and Stated Ends |
+| `example_frame_ms` | `16` | None | Pace the example frame loop. | A frame at the default Caliper Net display rate of 60 Hz has 16 whole milliseconds. |
+| `mnist_pause_ms` | `20` | None | Check for cancellation while paused. | no reason, goes with Teardown and Stated Ends |
+| `mnist_stop_ms` | `1` | None | Check for job completion. | no reason, goes with Teardown and Stated Ends |
+| `mnist_train_ms` | `10` | None | Check the worker and the training session. | no reason, goes with Teardown and Stated Ends |
+| `mnist_viewer_ms` | `50` | None | Check whether the viewer attached. | no reason, goes with Teardown and Stated Ends |
+| `mnist_linger_ms` | `100` | None | Update the final session state. | no reason, goes with Teardown and Stated Ends |
+| `mnist_attach_ms` | `15` | None | Check the attachment result. | no reason, goes with Teardown and Stated Ends |
+| `mnist_attach_s` | `15.0` | None | Wait for the training window to attach. | no reason, goes with Teardown and Stated Ends |
+| `mnist_wait_s` | `120.0` | None | Wait for a viewer to connect to the demo. | no reason, goes with Teardown and Stated Ends |
+| `mnist_transition_s` | `0.5` | None | Interpolate between the digit projections. | TeaserRenderer.js, framesPerTransition. Thirty frames at 60 Hz take half a second. |
+| `evaluation_retry_s` | `1.0` | None | First wait for a missing evaluation result. | no reason, goes with Whole Publication |
+| `evaluation_retry_cap_s` | `30.0` | None | Longest wait before another request for a missing result. | no reason, goes with Whole Publication |
 
 ## Input Safety Limits
 

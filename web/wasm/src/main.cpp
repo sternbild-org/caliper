@@ -32,6 +32,7 @@
 // through promises: main() requests the adapter, the adapter callback requests
 // the device, and the device callback builds everything, connects and starts
 // the frame loop. No Asyncify is needed.
+#include "protocol/limits.gen.h"
 #include "draw_parity.h"
 #include "fonts.h"
 #include "gfx_selftest.h"
@@ -709,7 +710,7 @@ void send_infos() {
         }
         std::string f = facts(*v);
         if (f.empty() || f == it->facts) continue;
-        if (t - it->sent_ms < 100.0) continue;   // the next frame after the interval sends the newest
+        if (t - it->sent_ms < caliper_limits::kWebFactsMs) continue;   // the next frame after the interval sends the newest
         it->facts = std::move(f);
         it->sent_ms = t;
         EM_ASM({

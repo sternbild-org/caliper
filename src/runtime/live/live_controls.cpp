@@ -1213,7 +1213,7 @@ void draw_selection_details(const RunControls& rc, const ControlsLook& look) {
 namespace {
 
 constexpr int64_t kMaxIndexEntries = 256;   // past this a dimension's index is a field
-constexpr uint64_t kPickWaitNs = 2000000000ull;
+constexpr uint64_t kPickWaitNs = caliper_limits::kLivePickWaitNs;
 const char* const kReductions[] = {CALIPER_NET_REDUCE_MEAN, CALIPER_NET_REDUCE_SUM, CALIPER_NET_REDUCE_MAX,
                                    CALIPER_NET_REDUCE_MIN, CALIPER_NET_REDUCE_NORM};
 

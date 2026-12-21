@@ -27,6 +27,7 @@
 // frame; the `control` event, and the `state` event of a state, go to the ring
 // once, when the edit ends. Without a session the control holds its value
 // itself.
+#include "protocol/limits.gen.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "runtime/blueprint_runtime/component_kit.h"
@@ -60,7 +61,7 @@ std::map<std::string, Held>& held_values() {
     static std::map<std::string, Held> m;
     return m;
 }
-constexpr std::chrono::seconds kHoldFor{5};
+constexpr std::chrono::seconds kHoldFor{caliper_limits::kControlHoldS};
 
 std::string key_of(const blueprint::Control& c) {
     return std::to_string(ImGui::GetID(c.id.c_str())) + "/" + c.id + "/" + c.bind;

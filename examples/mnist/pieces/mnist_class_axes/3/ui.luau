@@ -198,7 +198,10 @@ end
 -- Grand Tour motion of Li, Zhao and Scheidegger, Distill 2020 (distillpub/post--grand-tour).
 local STEP_SIZE = 0.02 -- GrandTour.js:5
 local HOVER_RATE = 0.2 -- TeaserOverlay.js:445-450, the step size on a hovered handle
-local TRANSITION_SECONDS = 0.5 -- TeaserRenderer.js:6, framesPerTransition = 30, at 60 Hz
+-- BEGIN generated limits
+local TRANSITION_SECONDS = 0.5
+-- END generated limits
+
 local TOUR_LABEL = "Grand Tour Rotation"
 
 -- GrandTour.js:11-13, one angle factor for each of the 10 x 10 entries: (random + 0.5) * pi. The reference draws

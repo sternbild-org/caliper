@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <chrono>
 #include <cstdlib>
 #include <functional>
@@ -40,7 +41,7 @@ struct UiLiveWaitClock {
     using Clock = std::chrono::steady_clock;
 
     std::function<Clock::time_point()> now;
-    Clock::duration await_grace = std::chrono::seconds(5);
+    Clock::duration await_grace = std::chrono::seconds(caliper_limits::kUiAwaitGraceS);
     std::function<bool(Clock::duration remaining_budget)> on_await;
 
     static UiLiveWaitClock*& current() {

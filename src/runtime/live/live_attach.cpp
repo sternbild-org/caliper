@@ -2,6 +2,7 @@
 // Everything that touches the protocol goes through the live core (list_sessions,
 // caliper_core_live_*), so the Caliper app and caliper-viewer read and claim
 // sessions by exactly the same rules.
+#include "protocol/limits.gen.h"
 #include "runtime/live/live_attach.h"
 
 #include "caliper/live.h"
@@ -17,8 +18,8 @@
 namespace caliper_live {
 
 namespace {
-constexpr uint64_t kRelistNs = 1000ull * 1000 * 1000;   // the list refreshes once a second
-constexpr uint64_t kStatsNs = 1000ull * 1000 * 1000;    // fps / latency over the last second
+constexpr uint64_t kRelistNs = caliper_limits::kLiveRelistNs;   // the list refreshes once a second
+constexpr uint64_t kStatsNs = caliper_limits::kLiveStatsNs;    // fps / latency over the last second
 }  // namespace
 
 // ---- row text ------------------------------------------------------------------

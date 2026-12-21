@@ -12,7 +12,7 @@ import sys
 import tomllib
 
 from migrate_limits import REGISTRY, add_import
-from registry_limits import reference
+from registry_limits import markers, reference
 
 END = "no reason, goes with Teardown and Stated Ends"
 FRAME = "no reason, goes with Whole Publication"
@@ -765,9 +765,350 @@ def host():
     )
 
 
+def local(file, key, name, value, summary, reason, anchor):
+    register(key, value, summary, reason, [(file, name)])
+    start, end = markers(file)
+    text = sources.get(file, Path(file).read_text())
+    if start not in text:
+        offset = text.index(anchor)
+        sources[file] = text[:offset] + start + "\n" + end + "\n\n" + text[offset:]
+
+
+def views():
+    r = "src/runtime/"
+    bind(
+        r + "blueprint_runtime/blueprint_controls.cpp",
+        "control_hold_s",
+        5,
+        "Release a local control after a missing acknowledgement.",
+        "kHoldFor{[5]}",
+        reason=FRAME,
+    )
+    bind(
+        r + "blueprint_runtime/blueprint_offscreen.cpp",
+        "piece_ui_frame_ms_default",
+        4,
+        "",
+        "comp->frame_ms : [4.0]",
+    )
+    f = r + "catalog_providers/live_catalog.h"
+    for name, seconds, summary in (
+        ("wanted", 2, "Treat a recently read view as current."),
+        ("idle_copy", 1, "Copy an idle view to the catalog."),
+        ("rate_window", 5, "Compute the rate of new samples."),
+    ):
+        bind(
+            f,
+            "catalog_" + name + "_ns",
+            seconds * 10**9,
+            summary,
+            name + "_ns = [" + str(seconds * 10**9) + "ull]",
+            reason=FRAME,
+        )
+    for file in ("surface.mm", "surface_linux.cpp"):
+        bind(
+            r + "instrument_process/" + file,
+            "surface_stop_delay_ms",
+            500,
+            "Reveal the Stop button during a frame wait.",
+            "kShowStopDelay{[500]}",
+            reason=FRAME,
+        )
+    bind(
+        r + "interface_engine/ui_anim.h",
+        "ui_animation_s",
+        0.22,
+        "Default time for a UI transition.",
+        "kDefaultDuration = [0.22]",
+        reason=FRAME,
+    )
+    bind(
+        r + "interface_engine/ui_clock.h",
+        "ui_await_grace_s",
+        5,
+        "Allow a pending UI task to finish.",
+        "seconds([5])",
+        reason=JOB,
+    )
+    a = r + "live/"
+    bind(
+        a + "live_attach.cpp",
+        "live_relist_ns",
+        1000000000,
+        "Refresh the list of local sessions.",
+        "kRelistNs = [1000ull * 1000 * 1000]",
+        reason=FRAME,
+    )
+    bind(
+        a + "live_attach.cpp",
+        "live_stats_ns",
+        1000000000,
+        "Report latency and frame count per second.",
+        "kStatsNs = [1000ull * 1000 * 1000]",
+        reason="The viewer reports a count per second. The clock unit is one nanosecond.",
+    )
+    bind(
+        a + "live_controls.cpp",
+        "live_pick_wait_ns",
+        2000000000,
+        "Wait for the requested selection details.",
+        "kPickWaitNs = [2000000000ull]",
+        reason=FRAME,
+    )
+    bind(
+        a + "live_net_source.mm",
+        "live_close_poll_ms",
+        20,
+        "Check for a close event on the network link.",
+        "client_->poll([20])",
+    )
+    bind(
+        a + "live_net_source.mm",
+        "live_stop_poll_ms",
+        100,
+        "Check for a stop request between connection attempts.",
+        "until - monotonic_ms(), [100])",
+    )
+    bind(
+        a + "live_views.cpp",
+        "live_gpu_wait_s",
+        5,
+        "Wait for the graphics queue to finish.",
+        "seconds([5])",
+        reason=FRAME,
+    )
+    bind(
+        a + "live_views.cpp",
+        "live_gpu_poll_us",
+        100,
+        "Probe the graphics queue for completion.",
+        "microseconds([100])",
+        reason=FRAME,
+    )
+    bind(
+        a + "live_views_draw.cpp",
+        "wire_control_rate_hz",
+        30,
+        "",
+        "kHoverMs = 1000.0 / [30.0]",
+    )
+    bind(
+        a + "ui_scene_host.cpp",
+        "hover_pick_ms",
+        33.0,
+        "Minimum interval between hover selections.",
+        "kHoverPickIntervalMs = [33.0]",
+        reason="Caliper Net control rate of 30 Hz to the nearest millisecond.",
+    )
+    bind(
+        a + "viewer_main.mm",
+        "wire_default_rate_hz",
+        60,
+        "",
+        "timerWithTimeInterval:1.0 / [60.0]",
+    )
+    bind(
+        a + "viewer_main.mm",
+        "viewer_pump_us",
+        16000,
+        "Interval between viewer frames.",
+        "usleep([16000])",
+        reason="The 60 Hz display frame budget uses 16 whole milliseconds.",
+    )
+    bind(
+        r + "ui/work_area.h",
+        "work_area_open_s",
+        0.5,
+        "Show a panel after a hover.",
+        "kOpenDelay = [0.5]",
+        reason=FRAME,
+    )
+    bind(
+        r + "ui/work_area.h",
+        "work_area_close_s",
+        2.0,
+        "Hide a panel after a hover ends.",
+        "kCloseDelay = [2.0]",
+        reason=FRAME,
+    )
+    bind(
+        "web/wasm/src/main.cpp",
+        "web_facts_ms",
+        100.0,
+        "Publish new view facts on a later frame.",
+        "sent_ms < [100.0]",
+        reason=FRAME,
+    )
+    bind("web/wasm/src/web_input.cpp", "wire_default_rate_hz", 60, "", "1.0f / [60.0f]")
+    f = "examples/embed_host/embed_host.h"
+    local(
+        f,
+        "embed_exit_s",
+        "CALIPER_EXAMPLE_EXIT_SECONDS",
+        1.0,
+        "Stop the offscreen example after startup.",
+        END,
+        "#include",
+    )
+    change(f, "seconds = 1.0;", "seconds = CALIPER_EXAMPLE_EXIT_SECONDS;")
+    frame = "A frame at the default Caliper Net display rate of 60 Hz has 16 whole milliseconds."
+    local(
+        f,
+        "example_frame_ms",
+        "CALIPER_EXAMPLE_FRAME_MS",
+        16,
+        "Pace the example frame loop.",
+        frame,
+        "#include",
+    )
+    change(f, "milliseconds(16)", "milliseconds(CALIPER_EXAMPLE_FRAME_MS)")
+    f = "examples/embed_host/main.mm"
+    local(f, "wire_default_rate_hz", "EXAMPLE_FRAME_HZ", 60, "", frame, "#import")
+    change(f, "1.0 / 60.0", "1.0 / EXAMPLE_FRAME_HZ")
+    f = "examples/mnist/mnist.cpp"
+    for ms, name, summary in (
+        (20, "PAUSE", "Check for cancellation while paused."),
+        (1, "STOP", "Check for job completion."),
+    ):
+        local(
+            f,
+            "mnist_" + name.lower() + "_ms",
+            "MNIST_" + name + "_MS",
+            ms,
+            summary,
+            END,
+            "#include",
+        )
+        change(f, f"milliseconds({ms})", f"milliseconds(MNIST_{name}_MS)")
+    f = "examples/mnist/train.cpp"
+    for ms, name, summary in (
+        (10, "TRAIN", "Check the worker and the training session."),
+        (50, "VIEWER", "Check whether the viewer attached."),
+        (100, "LINGER", "Update the final session state."),
+        (15, "ATTACH", "Check the attachment result."),
+        (16, "FRAME", "Pace the example frame loop."),
+    ):
+        local(
+            f,
+            "example_frame_ms" if ms == 16 else "mnist_" + name.lower() + "_ms",
+            "MNIST_" + name + "_MS",
+            ms,
+            summary,
+            frame if ms == 16 else END,
+            "#include",
+        )
+        change(f, f"milliseconds({ms})", f"milliseconds(MNIST_{name}_MS)")
+    local(
+        f,
+        "mnist_attach_s",
+        "MNIST_ATTACH_SECONDS",
+        15.0,
+        "Wait for the training window to attach.",
+        END,
+        "#include",
+    )
+    for expr in (
+        "timeout_s = 15.0",
+        "(std::max)(15.0, args.wait) : 15.0",
+        "args.wait : 15.0",
+    ):
+        change(f, expr, expr.replace("15.0", "MNIST_ATTACH_SECONDS"))
+    local(
+        f,
+        "mnist_wait_s",
+        "MNIST_WAIT_SECONDS",
+        120.0,
+        "Wait for a viewer to connect to the demo.",
+        END,
+        "#include",
+    )
+    change(f, "double wait = 120.0;", "double wait = MNIST_WAIT_SECONDS;")
+    base = Path("examples/mnist/pieces")
+    for path in sorted(base.glob("mnist_class_axes/*/ui.luau")):
+        if "local TRANSITION_SECONDS =" not in path.read_text():
+            continue
+        f = str(path)
+        local(
+            f,
+            "mnist_transition_s",
+            "TRANSITION_SECONDS",
+            0.5,
+            "Interpolate between the digit projections.",
+            "TeaserRenderer.js, framesPerTransition. Thirty frames at 60 Hz take half a second.",
+            "local TRANSITION_SECONDS",
+        )
+        change(
+            f,
+            next(
+                l
+                for l in sources[f].splitlines(True)
+                if l.startswith("local TRANSITION_SECONDS =")
+            ),
+            "",
+        )
+    for piece, anchor in (
+        ("stroke_evidence", "local RETRY_START, RETRY_MAX = 1.0, 30.0"),
+        ("digit_draw_pad", "local age, retry = 0.0, 1.0"),
+        ("mnist_transform_probe", "local pending_age, retry_delay = 0.0, 1.0"),
+    ):
+        for path in sorted(base.glob(piece + "/*/ui.luau")):
+            if anchor not in path.read_text():
+                continue
+            f = str(path)
+            local(
+                f,
+                "evaluation_retry_s",
+                "RETRY_START",
+                1.0,
+                "First wait for a missing evaluation result.",
+                FRAME,
+                anchor,
+            )
+            local(
+                f,
+                "evaluation_retry_cap_s",
+                "RETRY_MAX",
+                30.0,
+                "Longest wait before another request for a missing result.",
+                FRAME,
+                anchor,
+            )
+            if piece == "stroke_evidence":
+                change(f, anchor + "\n", "")
+            elif piece == "digit_draw_pad":
+                change(f, anchor, "local age, retry = 0.0, RETRY_START")
+                change(f, "retry = 1.0", "retry = RETRY_START")
+                change(f, "math.min(30.0, retry", "math.min(RETRY_MAX, retry")
+            else:
+                change(f, anchor, "local pending_age, retry_delay = 0.0, RETRY_START")
+                change(
+                    f,
+                    "retry_delay = request, ids, 0, 1",
+                    "retry_delay = request, ids, 0, RETRY_START",
+                )
+                change(
+                    f,
+                    "math.min(retry_delay * 2, 30)",
+                    "math.min(retry_delay * 2, RETRY_MAX)",
+                )
+    base = r + "blueprint_runtime/stroke_evidence"
+    bind(
+        base + ".h",
+        "evaluation_retry_s",
+        1.0,
+        "",
+        "full_retry_ = [1]",
+        "scores_retry_ = [1]",
+    )
+    bind(base + ".cpp", "evaluation_retry_s", 1.0, "", "retry = accepted ? [1]")
+    bind(
+        base + ".cpp", "evaluation_retry_cap_s", 30.0, "", "std::min([30.0], 2 * retry)"
+    )
+
+
 def main():
     for group in sys.argv[1:]:
-        {"sdk": sdk, "host": host}[group]()
+        {"sdk": sdk, "views": views, "host": host}[group]()
     tomllib.loads(registry)
     for file, text in sources.items():
         Path(file).write_text(text)

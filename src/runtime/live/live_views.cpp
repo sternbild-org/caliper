@@ -436,9 +436,9 @@ bool apply_points(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
     if (s.flags & CALIPER_LIVE_APPLY_WAIT_GPU) {
         // Tests only: spin on the completion probe until every superseded
         // payload's last frame retired (bounded; never on a default path).
-        const auto t_end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        const auto t_end = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_limits::kLiveGpuWaitS);
         while (!v.retired.empty() && std::chrono::steady_clock::now() < t_end) {
-            std::this_thread::sleep_for(std::chrono::microseconds(100));
+            std::this_thread::sleep_for(std::chrono::microseconds(caliper_limits::kLiveGpuPollUs));
             poll_handles(core, v);
         }
     }
