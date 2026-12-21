@@ -180,10 +180,6 @@ class WidgetSpec:
     preview: str
 
     @property
-    def kind(self) -> str:
-        return self.target["kind"]
-
-    @property
     def scope_key(self) -> str:
         """The key of the target's entry in the scope rule."""
         return target_key(self.target)

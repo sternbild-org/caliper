@@ -67,10 +67,6 @@ class CaliperToolset(AbstractToolset[Any]):
     def id(self) -> str:
         return "caliper"
 
-    @property
-    def specs(self) -> dict[str, ToolSpec]:
-        return self._tools
-
     async def get_tools(self, ctx) -> dict[str, ToolsetTool[Any]]:
         strict_ok = getattr(ctx.deps, "strict", True)
         out: dict[str, ToolsetTool[Any]] = {}

@@ -667,10 +667,6 @@ class InterventionExecutor:
     def rows(self, indices):
         return rows(self.model, indices)
 
-    @property
-    def suspended(self) -> bool:
-        return id(self.model) in _SUSPENDED.get()
-
     def configure(self, *, dictionary=None, tokenizer=None, dictionary_id=None,
                   resource_guard=None, backend=None) -> None:
         if resource_guard is not None and not callable(getattr(resource_guard, "check", None)):
@@ -972,14 +968,6 @@ class InterventionReplay:
         self.executor.resource_guard = executor.resource_guard
         self.executor.backend = executor.backend
         self._effects: list = []
-
-    @property
-    def dictionary(self):
-        return self.executor.dictionary
-
-    @property
-    def tokenizer(self):
-        return self.executor.tokenizer
 
     def specifications(self) -> list[dict]:
         effects = sorted(self._effects, key=lambda effect: self.executor.execution_order(effect[1]))

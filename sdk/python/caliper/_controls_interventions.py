@@ -76,14 +76,6 @@ class Interventions:
         self._shapes_off = None
         self.executor = InterventionExecutor(model, adapter=adapter)
 
-    @property
-    def dictionary(self):
-        return self.executor.dictionary
-
-    @property
-    def suspended(self) -> bool:
-        return self.executor.suspended
-
     def suspend(self):
         return self.executor.suspend()
 
