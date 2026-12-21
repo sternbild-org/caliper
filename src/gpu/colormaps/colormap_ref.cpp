@@ -27,9 +27,8 @@ inline uint32_t pack_rgba(float r, float g, float b) {
     return q(r) | (q(g) << 8) | (q(b) << 16) | (0xffu << 24);
 }
 
-// viridis / magma: matplotlib-derived degree-6 polynomial fits (Matt Zucker,
-// https://www.shadertoy.com/view/WlfXRN) — accurate to <2/255 vs matplotlib.
-// c[k] holds the RGB coefficient of t^k for k = 0..6.
+// The generated colormap_coeffs.h gives the source of the degree-six
+// viridis and magma fits. Each row holds the RGB coefficients of one power.
 void gen_poly(uint32_t* lut, const float c[7][3]) {
     for (int i = 0; i < 256; ++i) {
         float t = i / 255.0f;
