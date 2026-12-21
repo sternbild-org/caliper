@@ -11,6 +11,7 @@
 // shutdown, the canvas, the frame arc, events and instruments, and calls back in
 // through caliper_embed_views_draw / caliper_embed_views_destroy_all.
 // ===========================================================================
+#include "protocol/limits.gen.h"
 #include "caliper/embed.h"
 
 #include <algorithm>
@@ -129,7 +130,7 @@ using caliper_embed_views::TensorView;
 
 namespace {
 
-constexpr int64_t kMaxViewDim = 16384;   // Metal's 2-D texture limit
+constexpr int64_t kMaxViewDim = caliper_limits::kGfxMaxTextureDimMetal;   // Metal's 2-D texture limit
 
 const char* view_device_name(int32_t d) {
     switch (d) {

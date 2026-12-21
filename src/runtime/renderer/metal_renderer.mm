@@ -11,6 +11,7 @@
 // Compiled with ARC (-fobjc-arc, set in CMakeLists): ObjC strong references
 // live as members / in an internal id table; the uint64 texture ids handed to
 // callers are sequential handles, never raw retained pointers (§5.4).
+#include "protocol/limits.gen.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
 #include "runtime/renderer/host_renderer.h"
@@ -953,7 +954,7 @@ private:
         StatSamples window, run;   // only the *_gpu_ms vectors are used
     };
     enum GpuKind { kGpuUpdate, kGpuDraw, kGpuFrame };
-    static constexpr size_t kStatsRunCap = size_t(1) << 20;   // samples kept per series for the run
+    static constexpr size_t kStatsRunCap = caliper_limits::kMetalStatsRunRing;   // samples kept per series for the run
 
     static std::vector<float>& gpu_series(StatSamples& s, GpuKind kind) {
         return kind == kGpuUpdate ? s.update_gpu_ms : kind == kGpuDraw ? s.draw_gpu_ms : s.frame_gpu_ms;

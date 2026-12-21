@@ -294,8 +294,8 @@ source = "Holds 1,048,576 frame samples (about 4.8 hours at 60 Hz) for renderer 
 status = "active"
 class = "tuning"
 value = 1048576
-copies = [
-    { file = "src/runtime/renderer/metal_renderer.mm", pattern = 'static constexpr size_t kStatsRunCap = size_t\(1\) << 20;' },
+bindings = [
+    "src/runtime/renderer/metal_renderer.mm",
 ]
 
 [limit.runner_series_retained_ring]
@@ -315,8 +315,8 @@ source = "Resyncs past 8,192 unconsumed scene messages (over 2 minutes at 60 Hz)
 status = "active"
 class = "tuning"
 value = 8192
-copies = [
-    { file = "src/runtime/live/scene_queue.h", pattern = 'inline constexpr size_t kSceneQueueMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/scene_queue.h",
 ]
 
 # ---------------------------------------------------------------------------
@@ -844,8 +844,8 @@ source = "Trust-model 250 ms budget (15 times a 16.7 ms frame) documented in doc
 status = "active"
 class = "wait"
 value = 250
-copies = [
-    { file = "src/runtime/instrument_host/frame_watchdog.h", pattern = 'double budget_ms = (?P<value>\d+)\.0,' },
+bindings = [
+    "src/runtime/instrument_host/frame_watchdog.h",
 ]
 
 [limit.frame_watchdog_threshold_frames]
@@ -854,8 +854,8 @@ source = "Three-frame threshold documented in docs/instruments/trust-model.md."
 status = "active"
 class = "wait"
 value = 3
-copies = [
-    { file = "src/runtime/instrument_host/frame_watchdog.h", pattern = 'int threshold = (?P<value>\d+)\)' },
+bindings = [
+    "src/runtime/instrument_host/frame_watchdog.h",
 ]
 
 [limit.program_draw_timeout_ms]
@@ -864,8 +864,8 @@ source = "Matches Chromium GPU watchdog maximum base timeout of 30 s on Windows.
 status = "active"
 class = "wait"
 value = 30000
-copies = [
-    { file = "src/runtime/draw/draw_runtime.h", pattern = 'kHangGuardMs = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/runtime/draw/draw_runtime.h",
 ]
 
 [limit.program_draw_late_ms]
@@ -874,8 +874,8 @@ source = "Draw-runtime safety policy in src/runtime/draw/draw_runtime.cpp."
 status = "active"
 class = "wait"
 value = 1000
-copies = [
-    { file = "src/runtime/draw/draw_runtime.cpp", pattern = 'constexpr double kTimeoutMs = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/runtime/draw/draw_runtime.cpp",
 ]
 
 [limit.program_draw_heavy_ms]
@@ -884,8 +884,8 @@ source = "15 times the 16 ms maximum draw frame budget. Matches FrameWatchdog."
 status = "active"
 class = "wait"
 value = 250
-copies = [
-    { file = "src/runtime/draw/draw_runtime.cpp", pattern = 'constexpr double kHeavyMs = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/runtime/draw/draw_runtime.cpp",
 ]
 
 [limit.program_draw_over_time_window]
@@ -894,8 +894,8 @@ source = "30-frame warning window documented in docs/agents/pieces.md."
 status = "active"
 class = "wait"
 value = 30
-copies = [
-    { file = "src/runtime/draw/draw_runtime.cpp", pattern = 'constexpr std::uint32_t kWindowFrames = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/draw/draw_runtime.cpp",
 ]
 
 [limit.program_draw_late_frames]
@@ -904,8 +904,8 @@ source = "Three-frame late threshold in src/runtime/draw/draw_runtime.cpp."
 status = "active"
 class = "wait"
 value = 3
-copies = [
-    { file = "src/runtime/draw/draw_runtime.cpp", pattern = 'constexpr std::uint32_t kLateFrames = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/draw/draw_runtime.cpp",
 ]
 
 [limit.piece_ui_frame_ms_default]
@@ -916,9 +916,7 @@ class = "wait"
 value = 4
 bindings = [
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kFrameMsDefault = (?P<value>\d+)\.0;' },
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_frame_ms_max]
@@ -927,9 +925,8 @@ source = "Matches one 60 Hz display frame interval (16 ms) and piece_limits::kFr
 status = "active"
 class = "wait"
 value = 16
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kQualityFrameMs = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.vulkan_timeline_wait_ns]
@@ -938,8 +935,8 @@ source = "2 s hang guard in vulkan_renderer.cpp so a stuck GPU never deadlocks t
 status = "active"
 class = "wait"
 value = 2000000000
-copies = [
-    { file = "src/runtime/renderer/vulkan_renderer.cpp", pattern = 'vkWaitSemaphoresKHR\(device_, &wi, (?P<value>\d+)ull\)' },
+bindings = [
+    "src/runtime/renderer/vulkan_renderer.cpp",
 ]
 
 [limit.runner_start_limit_s]
@@ -1018,8 +1015,8 @@ source = "Two-second attach timeout documented in sdk/c/include/caliper/live.h a
 status = "active"
 class = "wait"
 value = 2000
-copies = [
-    { file = "src/runtime/live/live_core.cpp", pattern = 'constexpr int kNetAttachWaitMs = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_core.cpp",
 ]
 
 [limit.live_net_stop_flush_ms]
@@ -1028,8 +1025,8 @@ source = "Short teardown flush wait in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "wait"
 value = 300
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'constexpr int kStopFlushMs = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_net_source.mm",
 ]
 
 [limit.live_net_backoff_first_ms]
@@ -1038,8 +1035,8 @@ source = "Exponential reconnect base delay in src/runtime/live/live_net_source.m
 status = "active"
 class = "wait"
 value = 250
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'constexpr int kBackoffFirstMs = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_net_source.mm",
 ]
 
 [limit.live_net_backoff_max_ms]
@@ -1048,8 +1045,8 @@ source = "Exponential reconnect cap for loopback viewer links in src/runtime/liv
 status = "active"
 class = "wait"
 value = 2000
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'constexpr int kBackoffMaxMs = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_net_source.mm",
 ]
 
 [limit.agent_probe_cache_ttl_s]
@@ -1137,9 +1134,7 @@ bindings = [
     "sdk/python/caliper/_wire_frame.py",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "VIEW_NAME_MAX" },
     "src/core/blueprint/control.h",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelBytes = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.wire_session_id_max]
@@ -1322,9 +1317,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_EVENT_INDICES" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
+    "src/runtime/live/live_views_draw.cpp",
 ]
 
 [limit.wire_default_rate_hz]
@@ -1517,9 +1510,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_UNITS_MAX", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxUnitsBytes = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_entities]
@@ -1532,9 +1523,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ENTITIES", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxEntities = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_batches]
@@ -1547,9 +1536,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCHES", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxBatches = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_batch_points]
@@ -1562,9 +1549,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_POINTS", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxItems = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_batch_items]
@@ -1577,9 +1562,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_ITEMS", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxShapes = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_labels]
@@ -1592,9 +1575,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_LABELS", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelsPerBatch = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_classes]
@@ -1607,9 +1588,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASSES", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxClasses = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_class_id]
@@ -1622,9 +1601,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASS_ID", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxClassId = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_image_side]
@@ -1637,9 +1614,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_IMAGE_SIDE", section = "v32" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxImageSide = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.scene_max_encoded_bytes]
@@ -2075,9 +2050,7 @@ value = 3
 bindings = [
     "sdk/python/caliper/_programs.py",
     "sdk/cpp/src/program_rate.h",
-]
-copies = [
-    { file = "src/runtime/draw/draw_runtime.cpp", pattern = 'constexpr std::size_t kPacedSamples = (?P<value>\d+);' },
+    "src/runtime/draw/draw_runtime.cpp",
 ]
 
 [limit.program_time_ms_max]
@@ -2505,8 +2478,8 @@ source = "Matches the 64-entry retained interpretation reply cap in src/runtime/
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/runtime/live/live_controls.cpp", pattern = 'kMaxEvalAliases = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_controls.cpp",
 ]
 
 [limit.live_shm_max_views]
@@ -2819,9 +2792,7 @@ class = "input_safety"
 value = 524288
 bindings = [
     "src/core/blueprint/blueprint.h",
-]
-copies = [
-    { file = "src/runtime/instrument_host/instrument_loader.h", pattern = 'kMaxBlueprintFileBytes = 512 \* 1024;' },
+    "src/runtime/instrument_host/instrument_loader.h",
 ]
 
 [limit.blueprint_max_values]
@@ -3380,10 +3351,8 @@ class = "input_safety"
 value = 512
 bindings = [
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelsDrawn = (?P<value>\d+);' },
-    { file = "src/runtime/scene/label_layout.h", pattern = 'kMaxLabels = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
+    "src/runtime/scene/label_layout.h",
 ]
 
 [limit.piece_keep_versions_max]
@@ -3453,9 +3422,7 @@ class = "input_safety"
 value = 65536
 bindings = [
     "src/core/session/instrument_files.h",
-]
-copies = [
-    { file = "src/runtime/instrument_host/instrument_loader.h", pattern = 'kMaxBlueprintManifestBytes = 64 \* 1024;' },
+    "src/runtime/instrument_host/instrument_loader.h",
 ]
 
 [limit.demo_bundled_files_max_bytes]
@@ -3476,9 +3443,7 @@ class = "input_safety"
 value = 4096
 bindings = [
     "src/core/session/instrument_files.h",
-]
-copies = [
-    { file = "src/runtime/instrument_host/instrument_loader.h", pattern = 'kMaxBlueprintSubfolders = (?P<value>\d+);' },
+    "src/runtime/instrument_host/instrument_loader.h",
 ]
 
 [limit.piece_manifest_max_bytes]
@@ -3499,9 +3464,7 @@ class = "input_safety"
 value = 262144
 bindings = [
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kSourceBytesMax = (?P<value>\d+);' },
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_memory_bytes_max]
@@ -3510,8 +3473,8 @@ source = "A runaway allocation fails inside the piece with program.ui_over_memor
 status = "active"
 class = "input_safety"
 value = 67108864
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kMemoryBytesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_frame_host_bytes_max]
@@ -3520,8 +3483,8 @@ source = "Guards a real failure: without it, one frame can overflow the int size
 status = "active"
 class = "input_safety"
 value = 134217728
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kFrameHostBytesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_gesture_lasso_vertices_max]
@@ -3530,8 +3493,8 @@ source = "Guards a real failure: the lasso polygon lives in native memory and it
 status = "active"
 class = "input_safety"
 value = 32768
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kGestureLassoVerticesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.ui_source_texture_cache_entries]
@@ -3540,8 +3503,8 @@ source = "The existing 32 widget slots each retain the default 64 source-history
 status = "active"
 class = "input_safety"
 value = 2048
-copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxCachedSourceTextures = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/ui_scene_host.cpp",
 ]
 
 [limit.ui_source_texture_transient_entries]
@@ -3550,8 +3513,8 @@ source = "The source texture cache held 32 widget entries before retained histor
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxTransientSourceTextures = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/ui_scene_host.cpp",
 ]
 
 [limit.ui_source_texture_cache_bytes]
@@ -3560,8 +3523,8 @@ source = "The existing 64 MiB UI memory guard bounds resident source texture all
 status = "active"
 class = "input_safety"
 value = 67108864
-copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kSourceTextureCacheBytes = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/ui_scene_host.cpp",
 ]
 
 [limit.piece_ui_plot_points_max]
@@ -3570,8 +3533,8 @@ source = "Guards a real failure: one plot call copies the rows of a bound source
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kPlotPointsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 
@@ -3581,8 +3544,8 @@ source = "Guards a real failure: retained marks live in native memory outside th
 status = "active"
 class = "input_safety"
 value = 200000
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kCanvasPrimitivesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_commands_per_frame_max]
@@ -3591,8 +3554,8 @@ source = "One quarter of the 1,024-slot CommandQueue capacity (max_waiting in sr
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kCommandsPerFrameMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_input_text_bytes_max]
@@ -3601,8 +3564,8 @@ source = "Matches blueprint::limits::kParamTextBytes (4 KiB) in src/core/bluepri
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kInputTextBytesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_table_columns_max]
@@ -3611,8 +3574,8 @@ source = "Matches blueprint::limits::kColumns (256) in src/core/blueprint/bluepr
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kTableColumnsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_choice_items_max]
@@ -3621,8 +3584,8 @@ source = "Matches blueprint::limits::kChoices (1,024) in src/core/blueprint/blue
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kChoiceItemsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_tensor_values_max]
@@ -3631,8 +3594,8 @@ source = "Guards a real failure: the runtime copies a tensor source of up to thi
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kTensorValuesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_table_rows_max]
@@ -3641,8 +3604,8 @@ source = "Guards a real failure: the runtime copies up to this many rows of a ta
 status = "active"
 class = "input_safety"
 value = 262144
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kTableRowsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_resource_elements_max]
@@ -3651,8 +3614,8 @@ source = "Guards a real failure: the runtime copies up to this many resource ele
 status = "active"
 class = "input_safety"
 value = 131072
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kResourceElementsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_pick_mask_bytes_max]
@@ -3661,8 +3624,8 @@ source = "Estimate. The 8 MiB allowance holds sixteen full 4,194,304-key masks a
 status = "active"
 class = "input_safety"
 value = 8388608
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kPickMaskBytesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_cmd_array_values_max]
@@ -3671,8 +3634,8 @@ source = "Guards a real failure: cmd.run expands numeric array arguments into na
 status = "active"
 class = "input_safety"
 value = 262144
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kCmdArrayValuesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_cmd_buffer_bytes_max]
@@ -3681,8 +3644,8 @@ source = "Bounded to 16 MiB (4,194,304 float32 values) to fit within 25 percent 
 status = "active"
 class = "input_safety"
 value = 16777216
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kCmdBufferBytesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_scene_views_max]
@@ -3691,8 +3654,8 @@ source = "Equals UiSceneHost::kMaxCachedViewports (32) in src/runtime/live/ui_sc
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kSceneViewsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_anim_channels_max]
@@ -3701,8 +3664,8 @@ source = "Guards a real failure: the animation table is an LRU list in native me
 status = "active"
 class = "input_safety"
 value = 262144
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kAnimChannelsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_area_depth_max]
@@ -3711,8 +3674,8 @@ source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_vm_widg
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kAreaDepthMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_source_texture_side_max]
@@ -3721,8 +3684,8 @@ source = "Backend::create_texture in src/compute/gfx/core.cpp refuses a side abo
 status = "active"
 class = "input_safety"
 value = 8192
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kSourceTextureSideMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_source_texture_texels_max]
@@ -3731,8 +3694,8 @@ source = "One RGBA8 texture of 16,777,216 texels fills kSourceTextureCacheBytes 
 status = "active"
 class = "input_safety"
 value = 16777216
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kSourceTextureTexelsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_source_scene_points_max]
@@ -3741,8 +3704,8 @@ source = "Equals Scene::kMaxItems in src/runtime/scene/scene.h and CALIPER_NET_M
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kSourceScenePointsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_vector_batch_triangles_max]
@@ -3751,8 +3714,8 @@ source = "16,384 triangles (at most 49,152 vertices) in src/runtime/interface_en
 status = "active"
 class = "input_safety"
 value = 16384
-copies = [
-    { file = "src/runtime/interface_engine/ui_vector.h", pattern = 'kVectorBatchTrianglesMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_vector.h",
 ]
 
 [limit.line_diff_max_cells]
@@ -4830,8 +4793,8 @@ source = "2.0-point click threshold in src/runtime/live/camera_click.h."
 status = "active"
 class = "tuning"
 value = 2.0
-copies = [
-    { file = "src/runtime/live/camera_click.h", pattern = 'kCameraClickTolerance = (?P<value>\d+\.\d+)f;' },
+bindings = [
+    "src/runtime/live/camera_click.h",
 ]
 
 [limit.camera_orbit_max_elevation_deg]
@@ -4840,8 +4803,8 @@ source = "89-degree polar clamp in src/runtime/scene/camera.h."
 status = "active"
 class = "tuning"
 value = 89
-copies = [
-    { file = "src/runtime/scene/camera.h", pattern = 'kMaxElevation = (?P<value>\d+)\.0 \* kPi / 180\.0;' },
+bindings = [
+    "src/runtime/scene/camera.h",
 ]
 
 [limit.camera_point_atten_min]
@@ -4850,8 +4813,8 @@ source = "0.5x floor keeps distant markers visible in src/runtime/scene/camera.h
 status = "active"
 class = "tuning"
 value = 0.5
-copies = [
-    { file = "src/runtime/scene/camera.h", pattern = 'kPointAttenMin = (?P<value>\d+\.\d+)f;' },
+bindings = [
+    "src/runtime/scene/camera.h",
 ]
 
 [limit.camera_point_atten_max]
@@ -4860,8 +4823,8 @@ source = "2.0x ceiling stops close markers from excess viewport size in src/runt
 status = "active"
 class = "tuning"
 value = 2.0
-copies = [
-    { file = "src/runtime/scene/camera.h", pattern = 'kPointAttenMax = (?P<value>\d+\.\d+)f;' },
+bindings = [
+    "src/runtime/scene/camera.h",
 ]
 
 [limit.hub_rate_burst]
@@ -4880,10 +4843,12 @@ source = "Hardware 16,384-pixel 2D texture limit of Apple Metal."
 status = "active"
 class = "tuning"
 value = 16384
+bindings = [
+    "src/runtime/embed/embed_views.cpp",
+    "src/runtime/live/live_views.cpp",
+]
 copies = [
-    { file = "src/runtime/embed/embed_views.cpp", pattern = 'constexpr int64_t kMaxViewDim = (?P<value>\d+);' },
     { file = "src/cli/cli.h", pattern = 'constexpr int kShotMaxSide = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
 ]
 
 [limit.gfx_max_bind_groups]
@@ -4914,9 +4879,7 @@ class = "tuning"
 value = 256
 bindings = [
     "src/compute/gfx/gfx.h",
-]
-copies = [
-    { file = "src/runtime/scene/scene.h", pattern = 'kStorageOffsetAlign = (?P<value>\d+);' },
+    "src/runtime/scene/scene.h",
 ]
 
 [limit.metal_precompiled_cache_max]
@@ -4935,8 +4898,8 @@ source = "Triple-buffering count of 3 images in src/runtime/renderer/vulkan_rend
 status = "active"
 class = "tuning"
 value = 3
-copies = [
-    { file = "src/runtime/renderer/vulkan_renderer.cpp", pattern = 'static constexpr uint32_t kMinImageCount = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/renderer/vulkan_renderer.cpp",
 ]
 
 [limit.telemetry_feed_period_ms]
@@ -4988,10 +4951,8 @@ class = "tuning"
 value = 8192
 bindings = [
     "src/core/session/panel_data.h",
-]
-copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'series_raw_max = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kSeriesRawMax = (?P<value>\d+);' },
+    "src/runtime/blueprint_runtime/blueprint_prepare.h",
+    "src/runtime/live/live_views_draw.cpp",
 ]
 
 [limit.panel_series_buckets]
@@ -5002,9 +4963,7 @@ class = "tuning"
 value = 2048
 bindings = [
     "src/core/session/panel_data.h",
-]
-copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'series_buckets = (?P<value>\d+);' },
+    "src/runtime/blueprint_runtime/blueprint_prepare.h",
 ]
 
 [limit.panel_series_max_rows]
@@ -5025,9 +4984,7 @@ class = "tuning"
 value = 2048
 bindings = [
     "src/core/session/panel_data.h",
-]
-copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_texture_side = (?P<value>\d+);' },
+    "src/runtime/blueprint_runtime/blueprint_prepare.h",
 ]
 
 [limit.panel_max_points]
@@ -5038,9 +4995,7 @@ class = "tuning"
 value = 100000
 bindings = [
     "src/core/session/panel_data.h",
-]
-copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_points = (?P<value>\d+);' },
+    "src/runtime/blueprint_runtime/blueprint_prepare.h",
 ]
 
 [limit.panel_max_table_rows]
@@ -5051,10 +5006,8 @@ class = "tuning"
 value = 1000
 bindings = [
     "src/core/session/panel_data.h",
-]
-copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_table_rows = (?P<value>\d+);' },
-    { file = "src/runtime/blueprint_runtime/blueprint_runtime.h", pattern = 'size_t max_rows = (?P<value>\d+)\);' },
+    "src/runtime/blueprint_runtime/blueprint_prepare.h",
+    "src/runtime/blueprint_runtime/blueprint_runtime.h",
 ]
 
 [limit.panel_max_cell_chars]
@@ -5065,9 +5018,7 @@ class = "tuning"
 value = 256
 bindings = [
     "src/core/session/panel_data.h",
-]
-copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_cell_chars = (?P<value>\d+);' },
+    "src/runtime/blueprint_runtime/blueprint_prepare.h",
 ]
 
 [limit.history_default_live_depth]
@@ -5097,9 +5048,9 @@ source = "8-pixel resize deadband in live_views_draw.cpp and live_views_scene.cp
 status = "active"
 class = "tuning"
 value = 8
-copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kHysteresisPx = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views_scene.cpp", pattern = 'kHysteresisPx = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_views_draw.cpp",
+    "src/runtime/live/live_views_scene.cpp",
 ]
 
 [limit.live_view_max_target_px]
@@ -5108,9 +5059,9 @@ source = "Matches the WebGPU standard default maxTextureDimension2D of 8,192 pix
 status = "active"
 class = "tuning"
 value = 8192
-copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxTarget = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views_scene.cpp", pattern = 'kMaxTarget = (?P<value>\d+),' },
+bindings = [
+    "src/runtime/live/live_views_draw.cpp",
+    "src/runtime/live/live_views_scene.cpp",
 ]
 
 [limit.live_view_hover_budget]
@@ -5119,8 +5070,8 @@ source = "262,144-point scan budget in src/runtime/live/live_views_draw.cpp befo
 status = "active"
 class = "tuning"
 value = 262144
-copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'constexpr uint64_t kHoverBudget = 1u << 18;' },
+bindings = [
+    "src/runtime/live/live_views_draw.cpp",
 ]
 
 [limit.live_view_click_slop_px]
@@ -5129,8 +5080,8 @@ source = "3.0-pixel drag threshold in src/runtime/live/live_views_draw.cpp."
 status = "active"
 class = "tuning"
 value = 3.0
-copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kClickSlop = (?P<value>\d+\.\d+)f;' },
+bindings = [
+    "src/runtime/live/live_views_draw.cpp",
 ]
 
 [limit.live_program_max_sends]
@@ -5139,8 +5090,8 @@ source = "3-attempt retry cap in src/runtime/live/live_programs.h."
 status = "active"
 class = "tuning"
 value = 3
-copies = [
-    { file = "src/runtime/live/live_programs.h", pattern = 'static constexpr int kMaxSends = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_programs.h",
 ]
 
 [limit.live_net_poll_ms]
@@ -5151,9 +5102,7 @@ class = "tuning"
 value = 50
 bindings = [
     "src/protocol/net/net_sender.h",
-]
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'constexpr int kPollMs = (?P<value>\d+);' },
+    "src/runtime/live/live_net_source.mm",
 ]
 
 [limit.live_net_max_outgoing]
@@ -5162,8 +5111,8 @@ source = "1,024-message outbox bound in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "tuning"
 value = 1024
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxOutgoing = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_net_source.mm",
 ]
 
 [limit.live_net_max_replies]
@@ -5172,8 +5121,8 @@ source = "256-reply queue bound in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "tuning"
 value = 256
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxReplies = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_net_source.mm",
 ]
 
 [limit.live_net_max_program_answers]
@@ -5182,8 +5131,8 @@ source = "64-reply queue bound in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "tuning"
 value = 64
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_net_source.mm",
 ]
 
 [limit.live_pending_retry_ms]
@@ -5192,8 +5141,8 @@ source = "50 ms startup attach retry interval in src/runtime/live/live_core.cpp.
 status = "active"
 class = "tuning"
 value = 50
-copies = [
-    { file = "src/runtime/live/live_core.cpp", pattern = 'constexpr uint64_t kPendingRetryNs = (?P<value>\d+)ull \* 1000 \* 1000;' },
+bindings = [
+    "src/runtime/live/live_core.cpp",
 ]
 
 [limit.live_picker_refresh_ms]
@@ -5202,8 +5151,8 @@ source = "1,000 ms discovery refresh cadence in src/runtime/live/live_core.cpp."
 status = "active"
 class = "tuning"
 value = 1000
-copies = [
-    { file = "src/runtime/live/live_core.cpp", pattern = 'constexpr uint64_t kPickerRefreshNs = (?P<value>\d+)ull \* 1000 \* 1000;' },
+bindings = [
+    "src/runtime/live/live_core.cpp",
 ]
 
 [limit.live_scene_max_notes]
@@ -5212,8 +5161,8 @@ source = "8-note display cap in src/runtime/live/live_scene.cpp."
 status = "active"
 class = "tuning"
 value = 8
-copies = [
-    { file = "src/runtime/live/live_scene.cpp", pattern = 'constexpr size_t kMaxNotes = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_scene.cpp",
 ]
 
 [limit.ws_read_budget_bytes]
@@ -5242,8 +5191,8 @@ source = "250 ms refresh throttle in src/runtime/catalog_providers/metrics_catal
 status = "active"
 class = "tuning"
 value = 250
-copies = [
-    { file = "src/runtime/catalog_providers/metrics_catalog.h", pattern = 'int refresh_ms = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/catalog_providers/metrics_catalog.h",
 ]
 
 [limit.approval_cards_read_interval_s]
@@ -5362,8 +5311,8 @@ source = "2-frame initial autorange window in src/runtime/blueprint_runtime/blue
 status = "active"
 class = "tuning"
 value = 2
-copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_runtime.h", pattern = 'int fit_frames = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/blueprint_runtime/blueprint_runtime.h",
 ]
 
 [limit.live_controls_result_show_s]
@@ -5372,8 +5321,8 @@ source = "15-second UI banner duration in src/runtime/live/live_controls.cpp."
 status = "active"
 class = "tuning"
 value = 15
-copies = [
-    { file = "src/runtime/live/live_controls.cpp", pattern = 'constexpr uint64_t kResultShowNs = (?P<value>\d+)ull \* 1000000000ull;' },
+bindings = [
+    "src/runtime/live/live_controls.cpp",
 ]
 
 [limit.live_controls_notice_show_s]
@@ -5382,8 +5331,8 @@ source = "10-second UI refusal banner duration in src/runtime/live/live_controls
 status = "active"
 class = "tuning"
 value = 10
-copies = [
-    { file = "src/runtime/live/live_controls.cpp", pattern = 'constexpr uint64_t kNoticeShowNs = (?P<value>\d+)ull \* 1000000000ull;' },
+bindings = [
+    "src/runtime/live/live_controls.cpp",
 ]
 
 [limit.live_controls_max_log]
@@ -5392,8 +5341,8 @@ source = "256-entry UI log history bound in src/runtime/live/live_controls.cpp."
 status = "active"
 class = "tuning"
 value = 256
-copies = [
-    { file = "src/runtime/live/live_controls.cpp", pattern = 'constexpr size_t kMaxLog = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/live/live_controls.cpp",
 ]
 
 [limit.piece_ui_lint_text_size_min_px]
@@ -5402,8 +5351,8 @@ source = "ISO 9241-303:2011 minimum 16 arcmin character height at 500-600 mm vie
 status = "active"
 class = "tuning"
 value = 9.0
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintTextSizeMinPx = (?P<value>\d+\.\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_unconditional_plots_max]
@@ -5412,8 +5361,8 @@ source = "Estimate of 2 simultaneous stock ImPlot charts in a piece without cust
 status = "active"
 class = "tuning"
 value = 2
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintUnconditionalPlotsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_run_mutation_cmds_max]
@@ -5422,8 +5371,8 @@ source = "Estimate of 2 discrete run-mutating cmd.run calls per UI piece in src/
 status = "active"
 class = "tuning"
 value = 2
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintRunMutationCmdsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_faders_without_view_max]
@@ -5432,8 +5381,8 @@ source = "Estimate of 2 slider or range controls in a piece with zero geometric 
 status = "active"
 class = "tuning"
 value = 2
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintFadersWithoutViewMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_baked_numeric_literals_max]
@@ -5442,8 +5391,8 @@ source = "Estimate of 128 numeric constants per table literal in src/runtime/int
 status = "active"
 class = "tuning"
 value = 128
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintBakedNumericLiteralsMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_text_clip_tolerance_px]
@@ -5452,8 +5401,8 @@ source = "Estimate of 2.0 logical pixels in src/runtime/interface_engine/ui_limi
 status = "active"
 class = "tuning"
 value = 2.0
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintTextClipTolerancePx = (?P<value>\d+\.\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_text_overlap_ratio_min]
@@ -5462,8 +5411,8 @@ source = "Estimate of 0.25 minimum intersection-over-smaller-box area ratio (aft
 status = "active"
 class = "tuning"
 value = 0.25
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintTextOverlapRatioMin = (?P<value>\d+\.\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 # ===========================================================================
@@ -7433,8 +7382,8 @@ source = "Estimate for a bounded check, with a 20-frame warmup from src/runtime/
 status = "active"
 class = "tuning"
 value = 20
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintHeapSampleFrames = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_heap_samples]
@@ -7443,8 +7392,8 @@ source = "Estimate of four checkpoints to distinguish initial caches from sustai
 status = "active"
 class = "tuning"
 value = 4
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintHeapSamples = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_ui_lint_heap_drift_bytes]
@@ -7453,8 +7402,8 @@ source = "Measured exemplar stack variation of 1360 bytes with a 2 KiB allowance
 status = "active"
 class = "tuning"
 value = 2048
-copies = [
-    { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kLintHeapDriftBytes = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/interface_engine/ui_limits.h",
 ]
 
 [limit.piece_pick_mask_keys_max]
@@ -7463,8 +7412,8 @@ source = "The points@1 and lines@1 resource limit is 4,194,304 marks."
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/draw/pick_mask.h",
 ]
 
 [limit.piece_pick_snapshot_wait_ms]
@@ -7473,8 +7422,8 @@ source = "Estimate. The ten-second hang guard stops an incomplete readback. Repl
 status = "active"
 class = "wait"
 value = 10000
-copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/draw/pick_mask.h",
 ]
 
 [limit.instrument_process_frame_input]
@@ -7483,8 +7432,8 @@ source = "Estimate for one frame of pointer, keyboard, and text input. One batch
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/runtime/instrument_process/input_queue.h", pattern = 'kFrameInputLimit = (?P<value>\d+);' },
+bindings = [
+    "src/runtime/instrument_process/input_queue.h",
 ]
 
 [limit.instrument_service_message_bytes]

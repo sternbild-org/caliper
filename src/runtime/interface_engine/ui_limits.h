@@ -1,52 +1,53 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <cstddef>
 #include <cstdint>
 
 namespace caliper_ui {
 namespace limits {
 
-inline constexpr std::size_t kSourceBytesMax = 262144;
-inline constexpr std::size_t kMemoryBytesMax = 67108864;
-inline constexpr std::size_t kFrameHostBytesMax = 134217728;
-inline constexpr double kFrameMsDefault = 4.0;
-inline constexpr double kFrameMsMax = 16.0;
-inline constexpr double kQualityFrameMs = 16.0;
-inline constexpr std::size_t kPlotPointsMax = 1048576;
-inline constexpr std::size_t kCanvasPrimitivesMax = 200000;
-inline constexpr std::size_t kCommandsPerFrameMax = 256;
-inline constexpr std::size_t kInputTextBytesMax = 4096;
-inline constexpr std::size_t kTableColumnsMax = 256;
-inline constexpr std::size_t kChoiceItemsMax = 1024;
-inline constexpr std::size_t kTensorValuesMax = 1048576;
-inline constexpr std::size_t kTableRowsMax = 262144;
-inline constexpr std::size_t kResourceElementsMax = 131072;
-inline constexpr std::size_t kPickMaskBytesMax = 8388608;
-inline constexpr std::size_t kCmdArrayValuesMax = 262144;
-inline constexpr std::size_t kCmdBufferBytesMax = 16777216;
-inline constexpr std::size_t kSceneViewsMax = 32;
-inline constexpr std::size_t kAnimChannelsMax = 262144;
-inline constexpr std::size_t kAreaDepthMax = 32;
-inline constexpr std::size_t kSourceTextureSideMax = 8192;
-inline constexpr std::size_t kSourceTextureTexelsMax = 16777216;
-inline constexpr std::size_t kSourceScenePointsMax = 4194304;
-inline constexpr std::size_t kGestureLassoVerticesMax = 32768;
+inline constexpr std::size_t kSourceBytesMax = caliper_limits::kPieceUiSourceMax;
+inline constexpr std::size_t kMemoryBytesMax = caliper_limits::kPieceUiMemoryBytesMax;
+inline constexpr std::size_t kFrameHostBytesMax = caliper_limits::kPieceUiFrameHostBytesMax;
+inline constexpr double kFrameMsDefault = caliper_limits::kPieceUiFrameMsDefault;
+inline constexpr double kFrameMsMax = caliper_limits::kPieceUiFrameMsMax;
+inline constexpr double kQualityFrameMs = caliper_limits::kPieceUiFrameMsMax;
+inline constexpr std::size_t kPlotPointsMax = caliper_limits::kPieceUiPlotPointsMax;
+inline constexpr std::size_t kCanvasPrimitivesMax = caliper_limits::kPieceUiCanvasPrimitivesMax;
+inline constexpr std::size_t kCommandsPerFrameMax = caliper_limits::kPieceUiCommandsPerFrameMax;
+inline constexpr std::size_t kInputTextBytesMax = caliper_limits::kPieceUiInputTextBytesMax;
+inline constexpr std::size_t kTableColumnsMax = caliper_limits::kPieceUiTableColumnsMax;
+inline constexpr std::size_t kChoiceItemsMax = caliper_limits::kPieceUiChoiceItemsMax;
+inline constexpr std::size_t kTensorValuesMax = caliper_limits::kPieceUiTensorValuesMax;
+inline constexpr std::size_t kTableRowsMax = caliper_limits::kPieceUiTableRowsMax;
+inline constexpr std::size_t kResourceElementsMax = caliper_limits::kPieceUiResourceElementsMax;
+inline constexpr std::size_t kPickMaskBytesMax = caliper_limits::kPieceUiPickMaskBytesMax;
+inline constexpr std::size_t kCmdArrayValuesMax = caliper_limits::kPieceUiCmdArrayValuesMax;
+inline constexpr std::size_t kCmdBufferBytesMax = caliper_limits::kPieceUiCmdBufferBytesMax;
+inline constexpr std::size_t kSceneViewsMax = caliper_limits::kPieceUiSceneViewsMax;
+inline constexpr std::size_t kAnimChannelsMax = caliper_limits::kPieceUiAnimChannelsMax;
+inline constexpr std::size_t kAreaDepthMax = caliper_limits::kPieceUiAreaDepthMax;
+inline constexpr std::size_t kSourceTextureSideMax = caliper_limits::kPieceUiSourceTextureSideMax;
+inline constexpr std::size_t kSourceTextureTexelsMax = caliper_limits::kPieceUiSourceTextureTexelsMax;
+inline constexpr std::size_t kSourceScenePointsMax = caliper_limits::kPieceUiSourceScenePointsMax;
+inline constexpr std::size_t kGestureLassoVerticesMax = caliper_limits::kPieceUiGestureLassoVerticesMax;
 
 // Static UI lint thresholds (docs/agents/instrument-design.md).
-inline constexpr double kLintTextSizeMinPx = 9.0;
-inline constexpr std::size_t kLintUnconditionalPlotsMax = 2;
-inline constexpr std::size_t kLintRunMutationCmdsMax = 2;
-inline constexpr std::size_t kLintFadersWithoutViewMax = 2;
-inline constexpr std::size_t kLintBakedNumericLiteralsMax = 128;
+inline constexpr double kLintTextSizeMinPx = caliper_limits::kPieceUiLintTextSizeMinPx;
+inline constexpr std::size_t kLintUnconditionalPlotsMax = caliper_limits::kPieceUiLintUnconditionalPlotsMax;
+inline constexpr std::size_t kLintRunMutationCmdsMax = caliper_limits::kPieceUiLintRunMutationCmdsMax;
+inline constexpr std::size_t kLintFadersWithoutViewMax = caliper_limits::kPieceUiLintFadersWithoutViewMax;
+inline constexpr std::size_t kLintBakedNumericLiteralsMax = caliper_limits::kPieceUiLintBakedNumericLiteralsMax;
 
 // Rendered UI layout lint thresholds (docs/agents/instrument-design.md).
-inline constexpr double kLintTextClipTolerancePx = 2.0;
-inline constexpr double kLintTextOverlapRatioMin = 0.25;
+inline constexpr double kLintTextClipTolerancePx = caliper_limits::kPieceUiLintTextClipTolerancePx;
+inline constexpr double kLintTextOverlapRatioMin = caliper_limits::kPieceUiLintTextOverlapRatioMin;
 // Warmup matches the exemplar soak. The sample window is a bounded check,
 // not a proof that every possible long-term allocation pattern is bounded.
-inline constexpr int kLintHeapSampleFrames = 20;
-inline constexpr int kLintHeapSamples = 4;
-inline constexpr std::size_t kLintHeapDriftBytes = 2048;
+inline constexpr int kLintHeapSampleFrames = caliper_limits::kPieceUiLintHeapSampleFrames;
+inline constexpr int kLintHeapSamples = caliper_limits::kPieceUiLintHeapSamples;
+inline constexpr std::size_t kLintHeapDriftBytes = caliper_limits::kPieceUiLintHeapDriftBytes;
 
 }  // namespace limits
 

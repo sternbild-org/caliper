@@ -35,6 +35,7 @@
 // Thread-safe; no function throws.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <core/catalog/catalog.h>
 #include <core/session/resolve.h>
 
@@ -70,7 +71,7 @@ struct MetricsRunSnapshot {
 class MetricsCatalog : public caliper_builder::CatalogProvider, public caliper_builder::CatalogDataSource {
 public:
     struct Options {
-        int refresh_ms = 250;   // the summary is refreshed at most this often
+        int refresh_ms = caliper_limits::kMetricsCatalogRefreshMs;   // the summary is refreshed at most this often
         bool thread = true;     // false: no thread; refresh_now() refreshes (tests)
     };
     explicit MetricsCatalog(MetricsStore& store);

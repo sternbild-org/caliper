@@ -44,6 +44,7 @@
 // any program with program.draw_over_memory. A stopped program releases its
 // objects and draws nothing, while other panel programs keep drawing. Nothing
 // here throws.
+#include "protocol/limits.gen.h"
 #include "compute/gfx/gfx.h"
 
 #include <compute/programs/pieces.h>
@@ -73,7 +74,7 @@ using caliper_builder::programs::Verdict;
 // as a late frame that the driver ended and stops any piece. On Metal the guard is only a backstop.
 // source: Chromium gpu/ipc/common/gpu_watchdog_timeout.h, kGpuWatchdogTimeout (Windows 30 s, macOS
 // 25 s, other platforms 15 s), chromium/src main at 0dc2ecbd5d0c.
-inline constexpr double kHangGuardMs = 30000.0;
+inline constexpr double kHangGuardMs = caliper_limits::kProgramDrawTimeoutMs;
 
 // The checks and the helpers of programs/pieces.h that the runtime runs
 // before it makes anything (Check Order 2, 4 and 5, and the layouts). The

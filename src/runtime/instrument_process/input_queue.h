@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "runtime/instrument_process/protocol.h"
 #include <cstddef>
 #include <vector>
@@ -8,7 +9,7 @@ namespace caliper_surface {
 
 // Estimate for one frame's input burst. See registry/limits.toml.
 // One batch can wait for the child while the next batch collects input.
-inline constexpr std::size_t kFrameInputLimit = 256;
+inline constexpr std::size_t kFrameInputLimit = caliper_limits::kInstrumentProcessFrameInput;
 
 class InputQueue {
 public:

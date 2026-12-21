@@ -9,6 +9,7 @@
 // stays inside the panel wins. A label with no free position shows only its
 // anchor. The same input always gives the same placement, and a panel
 // places at most kMaxLabels labels. Defined in label_layout.cpp.
+#include "protocol/limits.gen.h"
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -17,7 +18,7 @@
 
 namespace caliper_host {
 
-inline constexpr std::size_t kMaxLabels = 512;
+inline constexpr std::size_t kMaxLabels = caliper_limits::kPieceMaxLabels;
 
 struct LabelRect {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;

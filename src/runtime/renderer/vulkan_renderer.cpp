@@ -44,6 +44,7 @@
 // helpers); the CLEAR lives in the render pass load-op with the same color as
 // the GL backend's top-of-frame clear (C1 contract).
 
+#include "protocol/limits.gen.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
 #include "runtime/ui/frame_textures.h"
@@ -857,7 +858,7 @@ public:
     bool dev_bail(const char* why) { dev_note(why); return false; }
 
 private:
-    static constexpr uint32_t kMinImageCount = 3;
+    static constexpr uint32_t kMinImageCount = caliper_limits::kVulkanSwapchainMinImages;
 
     struct Buffer {
         VkBuffer buf = VK_NULL_HANDLE;
@@ -1576,7 +1577,7 @@ private:
         wi.semaphoreCount = 1;
         wi.pSemaphores = &sem;
         wi.pValues = &value;
-        return vkWaitSemaphoresKHR(device_, &wi, 2000000000ull) == VK_SUCCESS;
+        return vkWaitSemaphoresKHR(device_, &wi, caliper_limits::kVulkanTimelineWaitNs) == VK_SUCCESS;
     }
 
     // Retire any in-flight pipelined chain on this texture. Needed before

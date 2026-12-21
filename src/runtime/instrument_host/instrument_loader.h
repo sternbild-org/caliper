@@ -1,4 +1,5 @@
 #pragma once
+#include "protocol/limits.gen.h"
 #include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/instrument_process/surface.h"
 #include "core/platform/crash_guard.h"
@@ -139,11 +140,11 @@ std::string shadowed_reason(const std::string& winner_version,
 // subfolder that is a symbolic link or whose name starts with '.' is skipped,
 // and at most this many subfolders of one folder, and this many manifests in
 // them, are looked at.
-inline constexpr std::size_t kMaxBlueprintSubfolders = 4096;
+inline constexpr std::size_t kMaxBlueprintSubfolders = caliper_limits::kInstrumentSubfoldersMax;
 // The largest manifest read from a subfolder or from the workspace's folder.
-inline constexpr std::uintmax_t kMaxBlueprintManifestBytes = 64 * 1024;
+inline constexpr std::uintmax_t kMaxBlueprintManifestBytes = caliper_limits::kInstrumentManifestMaxBytes;
 // The largest blueprint file: the blueprint format's limit of 512 KiB (blueprint.too_large).
-inline constexpr std::uintmax_t kMaxBlueprintFileBytes = 512 * 1024;
+inline constexpr std::uintmax_t kMaxBlueprintFileBytes = caliper_limits::kBlueprintMaxTextBytes;
 
 // True when this build validates kind = "blueprint" instruments (it was built with the
 // builder's blueprint library); false when every kind = "blueprint" instrument is Refused.

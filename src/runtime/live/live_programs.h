@@ -25,6 +25,7 @@
 // Threads: want(), poll() and take_changes() run on the frame thread;
 // records() may run on any thread.
 #pragma once
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/live/live_net_source.h"
 #include "core/names_gen.h"
@@ -142,7 +143,7 @@ public:
     // The sends of one program in one epoch with the same hash, at most: a
     // script that keeps dropping a program does not make the app resend it
     // without end.
-    static constexpr int kMaxSends = 3;
+    static constexpr int kMaxSends = caliper_limits::kLiveProgramMaxSends;
 
     // The programs to run, in the blueprint's order. Frame thread.
     void want(std::vector<WantedProgram> programs);

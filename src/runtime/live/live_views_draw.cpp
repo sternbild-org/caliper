@@ -43,6 +43,7 @@
 // bins), a shift-click clears the selection, a click picks, and hovers go out
 // at most 30 times a second. Selected points draw over the others, which are
 // dimmed. Without a sink a selection stays in the view.
+#include "protocol/limits.gen.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/live/camera_drag.h"
 #include "runtime/live/camera_input.h"
@@ -79,17 +80,17 @@ namespace caliper_live_views {
 
 namespace {
 
-constexpr int      kHysteresisPx = 8;
-constexpr int      kMaxTarget = 8192;
-constexpr uint64_t kHoverBudget = 1u << 18;
-constexpr size_t   kSeriesRawMax = 8192;
+constexpr int      kHysteresisPx = caliper_limits::kLiveViewResizeHysteresisPx;
+constexpr int      kMaxTarget = caliper_limits::kLiveViewMaxTargetPx;
+constexpr uint64_t kHoverBudget = caliper_limits::kLiveViewHoverBudget;
+constexpr size_t   kSeriesRawMax = caliper_limits::kPanelSeriesRawMax;
 
 std::string window_label(const View& v) { return v.name + "###caliper.view." + v.name; }
 
 // ---- events ------------------------------------------------------------------
-constexpr float  kClickSlop = 3.0f;              // px a press may move and still be a click
+constexpr float  kClickSlop = caliper_limits::kLiveViewClickSlopPx;              // px a press may move and still be a click
 constexpr double kHoverMs = 1000.0 / 30.0;       // at most 30 hovers a second reach the sink
-constexpr size_t kMaxEventIndices = 32768;       // wire protocol v3, Events
+constexpr size_t kMaxEventIndices = caliper_limits::kWireMaxEventIndices;       // wire protocol v3, Events
 const ImU32 kSelLine = sternbild::col::bronze;   // as the browser views
 const ImU32 kSelFill = sternbild::with_alpha(sternbild::col::bronze, 41);
 const ImU32 kSelText = kSelLine;

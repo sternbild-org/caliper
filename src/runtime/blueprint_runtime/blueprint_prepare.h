@@ -19,6 +19,7 @@
 //   - a point cloud of more than max_points points is sampled at a stride;
 //   - a table shows at most max_table_rows rows;
 //   - a text value or table cell is cut at max_cell_chars characters.
+#include "protocol/limits.gen.h"
 #include <core/session/resolve.h>
 #include <core/blueprint/blueprint.h>
 
@@ -42,12 +43,12 @@ class SceneView;
 namespace caliper_host {
 
 struct PrepareLimits {
-    size_t series_raw_max = 8192;
-    size_t series_buckets = 2048;
-    int max_texture_side = 2048;
-    size_t max_points = 100000;
-    size_t max_table_rows = 1000;
-    size_t max_cell_chars = 256;
+    size_t series_raw_max = caliper_limits::kPanelSeriesRawMax;
+    size_t series_buckets = caliper_limits::kPanelSeriesBuckets;
+    int max_texture_side = caliper_limits::kPanelMaxTextureSide;
+    size_t max_points = caliper_limits::kPanelMaxPoints;
+    size_t max_table_rows = caliper_limits::kPanelMaxTableRows;
+    size_t max_cell_chars = caliper_limits::kPanelMaxCellChars;
 };
 
 enum class PanelStateKind {

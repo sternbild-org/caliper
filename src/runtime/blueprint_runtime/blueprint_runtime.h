@@ -34,6 +34,7 @@
 // Threads: everything here runs on the frame thread, where the ImGui context
 // is. resolve() of the source runs there too, when the blueprint or the data
 // changed; nothing else is resolved per frame.
+#include "protocol/limits.gen.h"
 #include "runtime/audio/audio_engine.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
@@ -245,7 +246,7 @@ struct BlueprintSelectionRows {
     size_t total = 0;
 };
 BlueprintSelectionRows blueprint_selection_rows(const PreparedPanel& panel, const BlueprintSelection& selection,
-                                      size_t max_rows = 1000);
+                                      size_t max_rows = caliper_limits::kPanelMaxTableRows);
 
 // Active progress or error overlay drawn in a panel's content area while
 // waiting for loading, tracing, generation, or first render.
@@ -278,7 +279,7 @@ struct BlueprintPanelView {
     BlueprintSelection* selection = nullptr;   // the runtime's selection, which a shift-drag sets
     ImTextureData* texture = nullptr;
     caliper_ui::UiPlot3DView points_view;
-    int fit_frames = 2;          // frames that fit the axes to the data
+    int fit_frames = caliper_limits::kBlueprintAxesFitFrames;          // frames that fit the axes to the data
     uint64_t version = 0;        // grows with each new data
     // Scene provider for stock components; null uses component_scene_provider().
     caliper_ui::UiSceneProvider* scene_provider = nullptr;

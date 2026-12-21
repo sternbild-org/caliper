@@ -1,4 +1,5 @@
 // live_scene.cpp: the scene view of the shared view layer (live_scene.h).
+#include "protocol/limits.gen.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/camera_drag.h"
 #include "runtime/live/scene_piece_form.h"
@@ -82,7 +83,7 @@ bool same_start(const StartingCamera& a, const StartingCamera& b) {
            same_opt(a.elevation_deg, b.elevation_deg) && a.entity == b.entity;
 }
 
-constexpr size_t kMaxNotes = 8;
+constexpr size_t kMaxNotes = caliper_limits::kLiveSceneMaxNotes;
 
 double ms_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

@@ -13,6 +13,7 @@
 // right, y up and depth in [0, 1] with near at 0; matrices are column-major.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "runtime/scene/camera_defaults.h"
 #include "runtime/scene/scene.h"
 #include "runtime/scene/scene_math.h"
@@ -23,12 +24,12 @@
 
 namespace caliper_scene {
 
-inline constexpr float kPointAttenMin = 0.5f;
-inline constexpr float kPointAttenMax = 2.0f;
+inline constexpr float kPointAttenMin = caliper_limits::kCameraPointAttenMin;
+inline constexpr float kPointAttenMax = caliper_limits::kCameraPointAttenMax;
 inline constexpr float kPointFadeFloor = 0.5f;
 
 inline constexpr double kOrbitFovY = 45.0 * kPi / 180.0;
-inline constexpr double kMaxElevation = 89.0 * kPi / 180.0;     // the bound the orbit keeps within
+inline constexpr double kMaxElevation = caliper_limits::kCameraOrbitMaxElevationDeg * kPi / 180.0;     // the bound the orbit keeps within
 
 struct Orbit {
     double target[3] = {0, 0, 0};

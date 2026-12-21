@@ -4,6 +4,7 @@
 // made, the programs and pipelines of each pass, the resources, the draw
 // buffers and the offscreen targets, the passes of one frame, the reset rules,
 // the frame-budget warning and the removal of a hung program.
+#include "protocol/limits.gen.h"
 #include "runtime/draw/draw_runtime.h"
 #include "runtime/draw/draw_runtime_impl.h"
 #if defined(__linux__)
@@ -33,7 +34,7 @@ namespace gfx = caliper_gfx;
 
 namespace {
 
-constexpr std::uint32_t kWindowFrames = 30;      // frames in a row over draw.frame_ms before a warning
+constexpr std::uint32_t kWindowFrames = caliper_limits::kProgramDrawOverTimeWindow;      // frames in a row over draw.frame_ms before a warning
 // A frame not done after kTimeoutMs by the wall clock is late: the program submits nothing until it
 // is done. A training run on the same GPU can delay a correct frame that long, thus a late frame
 // waits for its GPU time. A frame over kHeavyMs of GPU time, more than 15 times the largest
@@ -43,11 +44,11 @@ constexpr std::uint32_t kWindowFrames = 30;      // frames in a row over draw.fr
 // keeps running. Only a frame not done after the hang guard kHangGuardMs (draw_runtime.h) stops
 // such a piece: its pass may never end. A library piece has none of these rules. A late frame that
 // the driver ended stops any piece.
-constexpr double kTimeoutMs = 1000.0;
-constexpr double kHeavyMs = 250.0;
+constexpr double kTimeoutMs = caliper_limits::kProgramDrawLateMs;
+constexpr double kHeavyMs = caliper_limits::kProgramDrawHeavyMs;
 // The frames in the medians of a draw half without frame_ms: the smallest odd median that one slow
 // frame cannot move (sdk/python/caliper/_programs.py, PACED_SAMPLES).
-constexpr std::size_t kPacedSamples = 3;
+constexpr std::size_t kPacedSamples = caliper_limits::kProgramPacedSamples;
 
 double median_of(const std::deque<double>& xs) {
     std::vector<double> s(xs.begin(), xs.end());
@@ -55,7 +56,7 @@ double median_of(const std::deque<double>& xs) {
     const std::size_t n = s.size();
     return n % 2 ? s[n / 2] : (s[n / 2 - 1] + s[n / 2]) / 2.0;
 }
-constexpr std::uint32_t kLateFrames = 3;
+constexpr std::uint32_t kLateFrames = caliper_limits::kProgramDrawLateFrames;
 constexpr std::uint64_t kMiB = 1ull << 20;
 constexpr std::uint32_t kFallbackColormaps = 4;   // the rows of colormap@1: viridis, magma, rdbu, greys
 

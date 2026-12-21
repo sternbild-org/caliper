@@ -1,4 +1,5 @@
 // live_views_scene.cpp: the scene view in the typed live views (live_views_scene.h).
+#include "protocol/limits.gen.h"
 #include "runtime/live/live_views_scene.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -542,7 +543,7 @@ SceneRectResult draw_scene_view_in_rect(SceneView& view, float pixel_scale, cons
     adopt_view(view, state);
     state.rect[0] = p0.x, state.rect[1] = p0.y, state.rect[2] = size.x, state.rect[3] = size.y;
     if (size.x < 4.0f || size.y < 4.0f) return SceneRectResult::too_small;
-    constexpr int kMaxTarget = 8192, kHysteresisPx = 8;
+    constexpr int kMaxTarget = caliper_limits::kLiveViewMaxTargetPx, kHysteresisPx = caliper_limits::kLiveViewResizeHysteresisPx;
     const float scale = pixel_scale > 0.0f ? pixel_scale : 1.0f;
     int want_w = std::clamp(int(size.x * scale), 1, kMaxTarget);
     int want_h = std::clamp(int(size.y * scale), 1, kMaxTarget);

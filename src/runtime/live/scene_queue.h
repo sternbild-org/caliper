@@ -13,6 +13,7 @@
 // scene's next state: the source asks for it again, and everything before its reset is dropped.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "compute/live/live_source.h"
 
 #include <algorithm>
@@ -25,7 +26,7 @@
 
 namespace caliper_live {
 
-inline constexpr size_t kSceneQueueMax = 8192;
+inline constexpr size_t kSceneQueueMax = caliper_limits::kLiveSceneQueueCoalesce;
 
 // ---- what the scene view draws (docs/reference/wire-protocol-3-2.md, "Versioning") ----------
 // The codec decodes every part of the 3.2 draft, and the scene view draws every part but encoded

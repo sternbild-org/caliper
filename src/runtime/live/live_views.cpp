@@ -23,6 +23,7 @@
 //                    (their imports are released then). A CPU payload is copied
 //                    by the layer at apply and is free at once.
 //   SERIES/HISTOGRAM copied at apply; always 1.
+#include "protocol/limits.gen.h"
 #include "caliper/live_net.h"
 #include "caliper/live_views.h"
 
@@ -72,7 +73,7 @@ namespace {
 constexpr uint32_t kKnownFlags = CALIPER_LIVE_APPLY_RAW | CALIPER_LIVE_APPLY_AUTO_VMIN |
                                  CALIPER_LIVE_APPLY_AUTO_VMAX | CALIPER_LIVE_APPLY_WAIT_GPU |
                                  CALIPER_LIVE_APPLY_STAMP_RELATIVE | CALIPER_LIVE_APPLY_HAS_STEP;
-constexpr int64_t kMaxTexDim = 16384;
+constexpr int64_t kMaxTexDim = caliper_limits::kGfxMaxTextureDimMetal;
 
 const char* kind_name(int32_t k) {
     switch (k) {

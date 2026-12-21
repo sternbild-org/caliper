@@ -23,6 +23,7 @@
 //    which depends on the bounds.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "compute/gfx/gfx.h"
 #include "runtime/scene/path.h"
 #include "runtime/scene/scene_math.h"
@@ -48,20 +49,20 @@ bool parse_axis(std::string_view text, Axis* out);
 
 // ---- Limits (docs/reference/wire-protocol-3-2.md, "Limits") ------------------------------------
 
-inline constexpr uint32_t kMaxEntities = 1024;          // the root included
-inline constexpr uint32_t kMaxBatches = 2048;
-inline constexpr uint64_t kMaxItems = 4194304;          // points, line vertices, edges, mesh vertices, triangles
-inline constexpr uint64_t kMaxShapes = 1048576;         // boxes, arrows, line strips
-inline constexpr uint32_t kMaxLabelsPerBatch = 4096;
-inline constexpr uint32_t kMaxLabelBytes = 63;
-inline constexpr uint32_t kMaxLabelsDrawn = 512;        // the nearest 512 (docs/instruments/scene-rendering.md)
-inline constexpr uint32_t kMaxClasses = 4096;
-inline constexpr uint32_t kMaxClassId = 65535;
+inline constexpr uint32_t kMaxEntities = caliper_limits::kSceneMaxEntities;          // the root included
+inline constexpr uint32_t kMaxBatches = caliper_limits::kSceneMaxBatches;
+inline constexpr uint64_t kMaxItems = caliper_limits::kSceneMaxBatchPoints;          // points, line vertices, edges, mesh vertices, triangles
+inline constexpr uint64_t kMaxShapes = caliper_limits::kSceneMaxBatchItems;         // boxes, arrows, line strips
+inline constexpr uint32_t kMaxLabelsPerBatch = caliper_limits::kSceneMaxLabels;
+inline constexpr uint32_t kMaxLabelBytes = caliper_limits::kWireNameMax;
+inline constexpr uint32_t kMaxLabelsDrawn = caliper_limits::kPieceMaxLabels;        // the nearest 512 (docs/instruments/scene-rendering.md)
+inline constexpr uint32_t kMaxClasses = caliper_limits::kSceneMaxClasses;
+inline constexpr uint32_t kMaxClassId = caliper_limits::kSceneMaxClassId;
 inline constexpr uint32_t kClassTableSide = 256;        // 256 x 256 texels: ids 0 to 65,535
-inline constexpr uint32_t kMaxImageSide = 8192;
-inline constexpr uint32_t kMaxUnitsBytes = 15;
+inline constexpr uint32_t kMaxImageSide = caliper_limits::kSceneMaxImageSide;
+inline constexpr uint32_t kMaxUnitsBytes = caliper_limits::kSceneUnitsMax;
 // WebGPU's minStorageBufferOffsetAlignment: arrays the index clamp and the edge gather read.
-inline constexpr uint32_t kStorageOffsetAlign = 256;
+inline constexpr uint32_t kStorageOffsetAlign = caliper_limits::kGfxUniformAlignBytes;
 
 // One unit of a batch's depth offset: the share of the depth range, in normalised device depth,
 // that the offset moves the batch toward the camera.

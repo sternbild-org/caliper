@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <imgui.h>
 
 #include <cstddef>
@@ -12,7 +13,7 @@ namespace caliper_ui {
 
 namespace vector_limits {
 
-inline constexpr std::size_t kVectorBatchTrianglesMax = 16384;
+inline constexpr std::size_t kVectorBatchTrianglesMax = caliper_limits::kPieceUiVectorBatchTrianglesMax;
 
 }  // namespace vector_limits
 

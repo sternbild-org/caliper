@@ -1,6 +1,7 @@
 // live_net_source.mm: the wire protocol v3 Source of live_net_source.h. The
 // network thread speaks the protocol and fills slots; the frame thread claims
 // them through the Source methods. See the header for the rules.
+#include "protocol/limits.gen.h"
 #include "runtime/live/live_net_buffer.h"
 
 #include "protocol/base/thread_safety.h"
@@ -51,10 +52,10 @@ using caliper_net::monotonic_ms;
 
 constexpr uint32_t kNone = CALIPER_LIVE_SLOT_NONE;
 constexpr size_t kStatsFloats = CALIPER_LIVE_STATS_BYTES / sizeof(float);   // 64
-constexpr int kPollMs = 50;
-constexpr int kStopFlushMs = 300;
-constexpr int kBackoffFirstMs = 250;
-constexpr int kBackoffMaxMs = 2000;
+constexpr int kPollMs = caliper_limits::kLiveNetPollMs;
+constexpr int kStopFlushMs = caliper_limits::kLiveNetStopFlushMs;
+constexpr int kBackoffFirstMs = caliper_limits::kLiveNetBackoffFirstMs;
+constexpr int kBackoffMaxMs = caliper_limits::kLiveNetBackoffMaxMs;
 
 uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) / a * a; }
 
@@ -642,7 +643,7 @@ public:
         return out;
     }
 
-    static constexpr size_t kMaxProgramAnswers = 64;   // answers the frame thread has not read
+    static constexpr size_t kMaxProgramAnswers = caliper_limits::kLiveNetMaxProgramAnswers;   // answers the frame thread has not read
 
     void push_program_answer(ProgramAnswer a) {
         std::lock_guard<std::mutex> g(mu_);
@@ -769,8 +770,8 @@ public:
 
 private:
     // ---- 3.1 helpers -----------------------------------------------------------------------------
-    static constexpr size_t kMaxOutgoing = 1024;   // queued for the network thread
-    static constexpr size_t kMaxReplies = 256;     // CONTROL_REPLYs the frame thread has not read
+    static constexpr size_t kMaxOutgoing = caliper_limits::kLiveNetMaxOutgoing;   // queued for the network thread
+    static constexpr size_t kMaxReplies = caliper_limits::kLiveNetMaxReplies;     // CONTROL_REPLYs the frame thread has not read
 
     bool enqueue(Outgoing o) {
         {

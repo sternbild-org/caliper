@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "protocol/base/load_log.h"
 #include "runtime/live/ui_scene_host.h"
 
@@ -54,11 +55,11 @@ constexpr int kViewportIdleEvictFrames = 2;
 constexpr std::size_t kMaxCachedViewports = 32;
 constexpr int kSourceTextureIdleEvictFrames = 120;
 // Preserve the original widget cache bound for source bytes without history ownership.
-constexpr std::size_t kMaxTransientSourceTextures = 32;
+constexpr std::size_t kMaxTransientSourceTextures = caliper_limits::kUiSourceTextureTransientEntries;
 // The existing 32 widget slots each retain the default 64 source-history steps.
-constexpr std::size_t kMaxCachedSourceTextures = 2048;
+constexpr std::size_t kMaxCachedSourceTextures = caliper_limits::kUiSourceTextureCacheEntries;
 // Source texture residency uses the existing 64 MiB UI memory guard.
-constexpr std::size_t kSourceTextureCacheBytes = 67108864;
+constexpr std::size_t kSourceTextureCacheBytes = caliper_limits::kUiSourceTextureCacheBytes;
 
 std::uint32_t float_bits(float v) {
     std::uint32_t bits = 0;

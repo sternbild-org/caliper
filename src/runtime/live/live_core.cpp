@@ -28,6 +28,7 @@
 // frame: the next snapshot is claimed while the current one stays claimed as
 // "previous" until the view layer's read_done says its last frame retired (two
 // claims). SERIES are never claimed.
+#include "protocol/limits.gen.h"
 #include "caliper/live.h"
 #include "caliper/live_views.h"
 
@@ -69,9 +70,9 @@ namespace {
 // SERIES / HISTOGRAM always use caliper_core_live_apply.
 constexpr bool kTextureKindsThroughLiveViews = true;
 
-constexpr uint64_t kPendingRetryNs = 50ull * 1000 * 1000;     // a starting session: retry every 50 ms
-constexpr uint64_t kPickerRefreshNs = 1000ull * 1000 * 1000;  // the picker relists once a second
-constexpr int kNetAttachWaitMs = 2000;                         // attach_url: wait this long for the server
+constexpr uint64_t kPendingRetryNs = caliper_limits::kLivePendingRetryMs * 1000 * 1000;     // a starting session: retry every 50 ms
+constexpr uint64_t kPickerRefreshNs = caliper_limits::kLivePickerRefreshMs * 1000 * 1000;  // the picker relists once a second
+constexpr int kNetAttachWaitMs = caliper_limits::kLiveNetAttachWaitMs;                         // attach_url: wait this long for the server
 
 }  // namespace
 

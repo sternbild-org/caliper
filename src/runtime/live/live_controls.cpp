@@ -1,4 +1,5 @@
 // live_controls.cpp: see live_controls.h.
+#include "protocol/limits.gen.h"
 #include "runtime/live/live_controls.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -21,9 +22,9 @@ using caliper_net::Json;
 namespace {
 
 constexpr uint64_t kSetIntervalNs = 1000000000ull / CALIPER_NET_CONTROL_RATE_HZ;
-constexpr uint64_t kResultShowNs = 15ull * 1000000000ull;   // an action's result stays in the bar
-constexpr uint64_t kNoticeShowNs = 10ull * 1000000000ull;   // and a refusal
-constexpr size_t kMaxLog = 256;
+constexpr uint64_t kResultShowNs = static_cast<uint64_t>(caliper_limits::kLiveControlsResultShowS) * 1000000000ull;   // an action's result stays in the bar
+constexpr uint64_t kNoticeShowNs = static_cast<uint64_t>(caliper_limits::kLiveControlsNoticeShowS) * 1000000000ull;   // and a refusal
+constexpr size_t kMaxLog = caliper_limits::kLiveControlsMaxLog;
 
 std::map<std::string, WidgetRect> g_widgets;   // the bar's widgets, last frame
 std::string g_state_text;                      // the bar's run state, last frame
@@ -276,7 +277,7 @@ uint32_t RunControls::alloc_eval_alias_id() {
 }
 
 void RunControls::record_eval_alias(uint32_t alias_id, uint32_t target_id) {
-    constexpr size_t kMaxEvalAliases = 64;
+    constexpr size_t kMaxEvalAliases = caliper_limits::kLiveEvalAliasesMax;
     for (auto& [key, target] : eval_aliases_) {
         if (target == alias_id) target = target_id;
     }
