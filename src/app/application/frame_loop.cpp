@@ -30,7 +30,6 @@
 #include <vector>
 #if CALIPER_WITH_BUILDER
 #include "app/alive/alive_host.h"
-#include "app/application/demo_feature_probe.h"
 #include "app/builder/chat_pane.h"
 #include "app/builder/demo_open.h"
 #include "app/shell/demo_workspace.h"

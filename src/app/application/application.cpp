@@ -32,9 +32,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#if CALIPER_WITH_BUILDER
-#include "app/application/demo_feature_probe.h"
-#endif
 #if defined(__APPLE__)
 #include "app/platform/desktop_menu.h"
 #endif

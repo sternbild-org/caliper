@@ -247,9 +247,8 @@ BUILDER = {
         core/session/runner_commands.h core/session/session.h runtime/live/live_programs.h <map>
         <optional> <set>
     """,
-    "application.cpp": "app/application/demo_feature_probe.h",
     "frame_loop.cpp": """
-        app/alive/alive_host.h app/application/demo_feature_probe.h app/builder/chat_pane.h
+        app/alive/alive_host.h app/builder/chat_pane.h
         app/builder/demo_open.h app/shell/demo_workspace.h core/blueprint/blueprint.h core/error.h
         core/platform/device_query.h core/session/event.h core/session/runner_commands.h
         core/session/session.h runtime/blueprint_runtime/blueprint_runtime.h
