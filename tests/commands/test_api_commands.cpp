@@ -21,7 +21,6 @@
 #include <core/commands/command_table.h>
 #include <core/session/runner_commands.h>
 #include <core/session/session.h>
-#include "core/session/tests/helpers.h"
 
 #include <nlohmann/json.hpp>
 
@@ -661,7 +660,7 @@ TEST_CASE("api commands: approval.decide from the browser session approves and d
     runner.interp = {python.u8string(), "workspace"};
     fs::create_directories(app.root / "workspace" / "scripts");
     std::ofstream(app.root / "workspace" / "scripts" / "train.py") << "print('train')\n";
-    session_test::on_drain(*app.session, [&] { app.session->set_model_runner(&runner); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_model_runner(&runner); });
     const uint16_t port = app.port();
     open_browser_session(app);
     const json start{{"script", "scripts/train.py"}};
@@ -708,7 +707,7 @@ TEST_CASE("api commands: approval.decide from the browser session approves and d
     REQUIRE(command(port, "approval.decide", {{"approval", second}, {"decision", "deny"}}, "ui")["ok"] == true);
     CHECK(decided_outcome(port, second)["error"]["code"] == "command.denied");
     CHECK(runner.started() == 1);
-    session_test::on_drain(*app.session, [&] { app.session->set_model_runner(nullptr); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_model_runner(nullptr); });
 }
 
 TEST_CASE("api commands: browser review preserves interpreter path bytes") {
@@ -745,7 +744,7 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     runner.interp = {"/opt/python/bin/python", "option"};
     fs::create_directories(app.root / "workspace" / "scripts");
     std::ofstream(app.root / "workspace" / "scripts" / "train.py") << "print('train')\n";
-    session_test::on_drain(*app.session, [&] { app.session->set_model_runner(&runner); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_model_runner(&runner); });
     const uint16_t port = app.port();
     open_browser_session(app);
     const json parked = command(port, "run.start", {{"script", "scripts/train.py"}}, "ui");
@@ -804,7 +803,7 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     CHECK(names("agent").count("approval.decide") == 0);
     CHECK(names("api").count("approval.decide") == 1);
     app.session->registry().cancel_pending();
-    session_test::on_drain(*app.session, [&] { app.session->set_model_runner(nullptr); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_model_runner(nullptr); });
 }
 
 TEST_CASE("api commands: the blueprint page's WebAssembly views come from one folder, by their three names, with either token") {
@@ -906,7 +905,7 @@ TEST_CASE("api commands: with review on, an agent's blueprint edit is held with 
     SessionApp app;
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}}, "mcp")["ok"] == true);
-    session_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
 
     const int held = send_command(port, "panel.create",
                                   {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}}, "mcp");
@@ -1019,8 +1018,8 @@ TEST_CASE("api commands: the origin is the token's, whatever X-Caliper-Origin cl
           "revoked") {
     SessionApp app;
     const uint16_t port = app.port();
-    session_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
-    session_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::agent, true); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::agent, true); });
     CHECK(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
     const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}};
     // An mcp or agent token, with no header or with a header that claims api,
@@ -1064,8 +1063,8 @@ TEST_CASE("api commands: the origin is the token's, whatever X-Caliper-Origin cl
 TEST_CASE("api commands: an agent's mode follows its token's client, and no request sets a mode or a rule") {
     SessionApp app;
     const uint16_t port = app.port();
-    session_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::agent, true); });
-    session_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::agent, true); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
     const std::string chat = app.server->issue_token("agent", "chat");
     const std::string widget = app.server->issue_token("agent", "widget");
     REQUIRE_FALSE(chat.empty());
@@ -1081,7 +1080,7 @@ TEST_CASE("api commands: an agent's mode follows its token's client, and no requ
     const json text = {{"id", "a"}, {"primitive", "text"}, {"options", {{"text", "A"}}}};
 
     // The chat's token under Accept edits: the edit applies at once.
-    REQUIRE(session_test::on_drain(*app.session, [&] { return app.session->set_agent_mode(caliper_builder::AgentPrincipal::chat, caliper_builder::AgentMode::accept_edits); }).ok());
+    REQUIRE(caliper_test::on_drain(*app.session, [&] { return app.session->set_agent_mode(caliper_builder::AgentPrincipal::chat, caliper_builder::AgentMode::accept_edits); }).ok());
     json env = read_response(post(chat, "panel.create", text)).value();
     INFO(env.dump());
     CHECK(env["ok"] == true);
@@ -1100,7 +1099,7 @@ TEST_CASE("api commands: an agent's mode follows its token's client, and no requ
     CHECK(error_code(read_response(post(widget, "panel.create", named)).value()) == "command.invalid_args");
 
     // mcp clients under Read only: refused with the plain message.
-    REQUIRE(session_test::on_drain(*app.session, [&] { return app.session->set_agent_mode(caliper_builder::AgentPrincipal::mcp, caliper_builder::AgentMode::read_only); }).ok());
+    REQUIRE(caliper_test::on_drain(*app.session, [&] { return app.session->set_agent_mode(caliper_builder::AgentPrincipal::mcp, caliper_builder::AgentMode::read_only); }).ok());
     env = command(port, "panel.remove", {{"id", "a"}}, "mcp");
     CHECK(error_code(env) == "command.denied");
     CHECK(env["error"]["message"].get<std::string>().find("Read only") != std::string::npos);
@@ -1122,8 +1121,8 @@ TEST_CASE("api commands: a saved Allow all of mcp applies at launch, and no requ
     const uint16_t port = app.port();
     REQUIRE(app.session->permission_problems().empty());
     REQUIRE(app.session->agent_mode(caliper_builder::AgentPrincipal::mcp) == caliper_builder::AgentMode::allow_all);
-    session_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::agent, true); });
-    session_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::agent, true); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_review(caliper_builder::CommandOrigin::mcp, true); });
     const std::string chat = app.server->issue_token("agent", "chat");
     const std::string widget = app.server->issue_token("agent", "widget");
     auto post = [&](const std::string& token, const std::string& method, const std::string& path, const json& args) {
@@ -1198,7 +1197,7 @@ TEST_CASE("api commands: run.fork refuses over HTTP and caliper-mcp without rais
     parent.state = "running";
     parent.script = "scripts/train.py";
     runner.runs.push_back(parent);
-    session_test::on_drain(*app.session, [&] { app.session->set_model_runner(&runner); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_model_runner(&runner); });
     const uint16_t port = app.port();
     open_browser_session(app);
 
@@ -1248,5 +1247,5 @@ TEST_CASE("api commands: run.fork refuses over HTTP and caliper-mcp without rais
     CHECK(app.session->registry().pending_approvals().empty());
     CHECK(runner.started() == 0);
     CHECK(runner.forked() == 0);
-    session_test::on_drain(*app.session, [&] { app.session->set_model_runner(nullptr); });
+    caliper_test::on_drain(*app.session, [&] { app.session->set_model_runner(nullptr); });
 }
