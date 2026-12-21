@@ -150,7 +150,7 @@ python3 tools/sanitize-summary.py cmake-build-asan/sanitizer-reports-test-cpu
 
 ## WGSL Library Workflow
 
-`.github/workflows/wgsl.yml` builds the `caliper_wgsl` static library (`tools/shaders/caliper-wgsl`) for `macos-15` (`macos-arm64`) and `windows-latest` (`windows-x64`). Each matrix job runs `tools/shaders/caliper-wgsl/build_library.py --out wgsl-out --archive` and `cargo test --locked`. It then configures `cmake --preset release-notorch -DCALIPER_WITH_BUILDER=OFF` with `CALIPER_WGSL_LIBRARY` set to the archive and runs `caliper_wgsl_tests` (`ctest -L wgsl --no-tests=error`). Each job uploads its `.tar.gz` archive and `.sha256` checksum as artifacts.
+`.github/workflows/wgsl.yml` builds the `caliper_wgsl` static library (`tools/shaders/caliper-wgsl`) for `macos-15` (`macos-arm64`) and `windows-latest` (`windows-x64`). Both platforms check pull requests, including drafts. Each matrix job runs `tools/shaders/caliper-wgsl/build_library.py --out wgsl-out --archive` and `cargo test --locked`. It then configures `cmake --preset release-notorch -DCALIPER_WITH_BUILDER=OFF` with `CALIPER_WGSL_LIBRARY` set to the archive and runs `caliper_wgsl_tests` (`ctest -L wgsl --no-tests=error`). Each job uploads its `.tar.gz` archive and `.sha256` checksum as artifacts.
 
 On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu job downloads both archives, writes `SHA256SUMS`, and publishes release `caliper-wgsl-<version>`. The job refuses to overwrite an existing release tag.
 
