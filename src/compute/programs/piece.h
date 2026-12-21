@@ -23,6 +23,7 @@
 // types. The blueprint codec reads and writes them (../../core/blueprint/blueprint.h, ../../core/blueprint/format.h), and
 // programs/pieces.h checks them. Nothing here throws.
 
+#include "protocol/limits.gen.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -37,49 +38,49 @@ namespace caliper_builder::blueprint {
 // Limits of pieces (design/programmable-graphics.md, Limits). The browser's
 // WebGPU defaults set the binding counts.
 namespace piece_limits {
-inline constexpr std::size_t kNameMax = 32;                      // [a-z][a-z0-9_]{0,31}
-inline constexpr std::uint32_t kVersionMax = 1'000'000;
+inline constexpr std::size_t kNameMax = caliper_limits::kWirePieceNameMax;                      // [a-z][a-z0-9_]{0,31}
+inline constexpr std::uint32_t kVersionMax = caliper_limits::kWirePieceVersionMax;
 inline constexpr std::size_t kDescriptionMax = 256;
-inline constexpr std::size_t kInputs = 8;                        // tensors and buffers that a piece reads
-inline constexpr std::size_t kParams = 16;
-inline constexpr std::size_t kResources = 8;                     // published or private resources of a piece
-inline constexpr std::size_t kImports = 8;                       // lib modules
-inline constexpr std::size_t kDepends = 8;
-inline constexpr std::size_t kFields = 16;                       // fields of one layout
-inline constexpr std::uint32_t kStrideMax = 256;                 // bytes of one element
-inline constexpr std::uint32_t kCountMax = 33'554'432;           // elements of one buffer: 128 MiB of 4-byte elements
-inline constexpr std::uint32_t kTextureSideMax = 8192;           // pixels of one texture side: WebGPU's default
-inline constexpr std::uint64_t kResourceBytesMax = 64ull << 20;  // bytes of one private resource or draw buffer
+inline constexpr std::size_t kInputs = caliper_limits::kProgramMaxInputs;                        // tensors and buffers that a piece reads
+inline constexpr std::size_t kParams = caliper_limits::kProgramParamsMax;
+inline constexpr std::size_t kResources = caliper_limits::kWireResourceMaxCount;                     // published or private resources of a piece
+inline constexpr std::size_t kImports = caliper_limits::kPieceMaxImports;                       // lib modules
+inline constexpr std::size_t kDepends = caliper_limits::kPieceMaxDepends;
+inline constexpr std::size_t kFields = caliper_limits::kPieceMaxFields;                       // fields of one layout
+inline constexpr std::uint32_t kStrideMax = caliper_limits::kWireResourceStrideMax;                 // bytes of one element
+inline constexpr std::uint32_t kCountMax = caliper_limits::kPieceBufferCountMax;           // elements of one buffer: 128 MiB of 4-byte elements
+inline constexpr std::uint32_t kTextureSideMax = caliper_limits::kWireResourceSideMax;           // pixels of one texture side: WebGPU's default
+inline constexpr std::uint64_t kResourceBytesMax = caliper_limits::kPiecePrivateResourceBytes;  // bytes of one private resource or draw buffer
 // Published buffers retain WebGPU's 128 MiB storage binding limit. Textures
 // can hold every texel of an 8,192 by 8,192 RGBA8 or R32 image, 256 MiB.
-inline constexpr std::uint64_t kPublishedResourceBytesMax = 128ull << 20;
-inline constexpr std::uint64_t kPublishedTextureBytesMax = 256ull << 20;
+inline constexpr std::uint64_t kPublishedResourceBytesMax = caliper_limits::kWireResourceVersionMaxBytes;
+inline constexpr std::uint64_t kPublishedTextureBytesMax = caliper_limits::kWireResourceTextureVersionMaxBytes;
 // Bytes of all published resources of a piece together, 512 MiB: one version of each fits the step
 // history's resource budget. A version above 8 MiB goes to a viewer in parts of 8 MiB, each while
 // the viewer's queue holds at most 8 MiB and 64 KiB, half of the 16 MiB control queue of either sender
 // (sdk/python/caliper/_programs.py, PUBLISHED_BYTES_MAX, PART_BYTES and RESOURCE_BACKLOG_BYTES).
 inline constexpr std::uint64_t kPublishedBytesMax = 512ull << 20;
-inline constexpr std::uint32_t kKeepDefault = 256;               // kept versions of a resource in the step history
-inline constexpr std::uint32_t kKeepMax = 4096;
-inline constexpr std::size_t kDerivePasses = 8;
-inline constexpr std::size_t kDrawPasses = 16;
-inline constexpr std::size_t kDrawBuffers = 4;                   // buffers that the draw half keeps between frames
-inline constexpr std::size_t kTargets = 4;                       // offscreen targets
-inline constexpr std::size_t kFileBytes = 65536;                 // each WGSL file
-inline constexpr std::size_t kUiFileBytes = 262144;              // ui.luau source file
-inline constexpr std::size_t kSampleBytes = 1u << 20;            // all sample files of a piece
-inline constexpr std::uint32_t kInstancesMax = 4'194'304;
-inline constexpr std::uint32_t kVerticesMax = 65'536;            // vertices of one instance
-inline constexpr std::uint32_t kWorkgroupsMax = 65'535;          // each of three dispatch counts
-inline constexpr double kFrameMsDefault = 4.0;                   // [ui].frame_ms when absent; [draw] has none
-inline constexpr double kFrameMsMax = 16.0;
-inline constexpr std::uint32_t kDrawMemoryMbDefault = 64;        // resources, draw buffers and targets in the viewer
-inline constexpr std::uint32_t kDrawMemoryMbMax = 512;
-inline constexpr std::size_t kPickFields = 8;
-inline constexpr std::size_t kStrings = 4096;                    // strings of the literal text table
-inline constexpr std::size_t kBufferStrings = 8224;              // reference nodes plus token labels
-inline constexpr std::size_t kStringBytes = 64;
-inline constexpr std::size_t kLabels = 512;                      // labels drawn in one frame, as place_labels
+inline constexpr std::uint32_t kKeepDefault = caliper_limits::kHistoryResourceKeepDefault;               // kept versions of a resource in the step history
+inline constexpr std::uint32_t kKeepMax = caliper_limits::kPieceKeepVersionsMax;
+inline constexpr std::size_t kDerivePasses = caliper_limits::kPieceMaxDerivePasses;
+inline constexpr std::size_t kDrawPasses = caliper_limits::kPieceMaxDrawPasses;
+inline constexpr std::size_t kDrawBuffers = caliper_limits::kPieceMaxDrawBuffers;                   // buffers that the draw half keeps between frames
+inline constexpr std::size_t kTargets = caliper_limits::kPieceMaxTargets;                       // offscreen targets
+inline constexpr std::size_t kFileBytes = caliper_limits::kProgramSourceMax;                 // each WGSL file
+inline constexpr std::size_t kUiFileBytes = caliper_limits::kPieceUiSourceMax;              // ui.luau source file
+inline constexpr std::size_t kSampleBytes = caliper_limits::kPieceMaxSampleBytes;            // all sample files of a piece
+inline constexpr std::uint32_t kInstancesMax = caliper_limits::kPieceMaxInstances;
+inline constexpr std::uint32_t kVerticesMax = caliper_limits::kPieceMaxVertices;            // vertices of one instance
+inline constexpr std::uint32_t kWorkgroupsMax = caliper_limits::kProgramWorkgroupsMax;          // each of three dispatch counts
+inline constexpr double kFrameMsDefault = caliper_limits::kPieceUiFrameMsDefault;                   // [ui].frame_ms when absent; [draw] has none
+inline constexpr double kFrameMsMax = caliper_limits::kPieceDrawFrameMsMax;
+inline constexpr std::uint32_t kDrawMemoryMbDefault = caliper_limits::kProgramDefaultMemoryMb;        // resources, draw buffers and targets in the viewer
+inline constexpr std::uint32_t kDrawMemoryMbMax = caliper_limits::kProgramMemoryMbMax;
+inline constexpr std::size_t kPickFields = caliper_limits::kPieceMaxPickFields;
+inline constexpr std::size_t kStrings = caliper_limits::kPieceMaxStrings;                    // strings of the literal text table
+inline constexpr std::size_t kBufferStrings = caliper_limits::kPieceMaxBufferStrings;              // reference nodes plus token labels
+inline constexpr std::size_t kStringBytes = caliper_limits::kPieceMaxStringBytes;
+inline constexpr std::size_t kLabels = caliper_limits::kPieceMaxLabels;                      // labels drawn in one frame, as place_labels
 }  // namespace piece_limits
 
 // The element types of a tensor input. Its `dtype` names one of them, or several joined by "|", such as

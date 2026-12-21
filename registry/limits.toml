@@ -912,9 +912,11 @@ source = "One quarter of the 16.0 ms 60 Hz display frame interval so four UI pan
 status = "active"
 class = "wait"
 value = 4
+bindings = [
+    "src/compute/programs/piece.h",
+]
 copies = [
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kFrameMsDefault = (?P<value>\d+)\.0;' },
-    { file = "src/compute/programs/piece.h", pattern = 'kFrameMsDefault = (?P<value>\d+)\.0;' },
 ]
 
 [limit.piece_ui_frame_ms_max]
@@ -1926,9 +1928,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PROGRAMS", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kPrograms = (?P<value>\d+);' },
+    "src/compute/programs/program.h",
 ]
 
 [limit.program_id_max]
@@ -1941,9 +1941,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_ID_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kProgramIdChars = (?P<value>\d+);' },
+    "src/compute/programs/program.h",
 ]
 
 [limit.program_source_max]
@@ -1956,10 +1954,10 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SOURCE_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/program.h",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kProgramSourceBytes = 64 \* 1024;' },
-    { file = "src/compute/programs/piece.h", pattern = 'kFileBytes = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kSourceBytes = 64 \* 1024;' },
 ]
 
@@ -2021,10 +2019,10 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_INPUTS", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/program.h",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kInputs = (?P<value>\d+);' },
-    { file = "src/compute/programs/piece.h", pattern = 'kInputs = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kInputs = (?P<value>\d+);' },
 ]
 
@@ -2038,9 +2036,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_COUNT", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/program.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kMaxCount = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kMaxCount = (?P<value>\d+);' },
 ]
 
@@ -2054,9 +2052,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SIDE_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/program.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kPixelsSide = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPixelsSide = (?P<value>\d+);' },
 ]
 
@@ -2068,9 +2066,9 @@ class = "input_safety"
 value = 0.01
 bindings = [
     "sdk/python/caliper/_programs.py",
+    "src/compute/programs/sandbox.cpp",
 ]
 copies = [
-    { file = "src/compute/programs/sandbox.cpp", pattern = '\*l\.time_ms >= (?P<value>[0-9.]+) &&' },
     { file = "src/core/commands/command_table.cpp", pattern = '"time_ms": \{"type": "number", "minimum": (?P<value>[0-9.]+),' },
 ]
 
@@ -2098,9 +2096,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_TIME_MS_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/program.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kTimeMsMax = (?P<value>\d+)\.0;' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTimeMsMax = (?P<value>\d+)\.0;' },
 ]
 
@@ -2114,10 +2112,10 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MEMORY_MB_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/program.h",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kMemoryMbMax = (?P<value>\d+);' },
-    { file = "src/compute/programs/piece.h", pattern = 'kDrawMemoryMbMax = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kMemoryMax = uint64_t\((?P<value>\d+)\) << 20;' },
 ]
 
@@ -2131,9 +2129,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_EVERY_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kEveryMax = (?P<value>\d+);' },
+    "src/compute/programs/program.h",
 ]
 
 [limit.program_workgroups_max]
@@ -2146,10 +2142,10 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_WORKGROUPS_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/program.h",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kWorkgroupsPerDimension = (?P<value>\d+);' },
-    { file = "src/compute/programs/piece.h", pattern = "kWorkgroupsMax = 65'535;" },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kWorkgroupsPerDimension = (?P<value>\d+);' },
 ]
 
@@ -2164,10 +2160,10 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "sdk/cpp/src/program_runtime.cpp",
+    "src/compute/programs/program.h",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/program.h", pattern = 'inline constexpr std::size_t kParams = (?P<value>\d+);' },
-    { file = "src/compute/programs/piece.h", pattern = 'inline constexpr std::size_t kParams = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kParamsMax = (?P<value>\d+);' },
 ]
 
@@ -2205,9 +2201,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RESOURCES", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kResources = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kResources = (?P<value>\d+);' },
 ]
 
@@ -2233,9 +2229,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_VERSION_MAX_BYTES", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kPublishedResourceBytesMax = 128ull << 20;' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedResourceBytesMax = uint64_t\(128\) << 20;' },
 ]
 
@@ -2249,9 +2245,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kPublishedTextureBytesMax = 256ull << 20;' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedTextureBytesMax = uint64_t\(256\) << 20;' },
 ]
 
@@ -2289,9 +2285,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_STRIDE_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kStrideMax = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kStrideMax = (?P<value>\d+);' },
 ]
 
@@ -2305,9 +2301,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_SIDE_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kTextureSideMax = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTextureSideMax = (?P<value>\d+);' },
 ]
 
@@ -2321,9 +2317,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_NAME_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kNameMax = (?P<value>\d+);' },
+    "src/compute/programs/piece.h",
 ]
 
 [limit.wire_piece_version_max]
@@ -2336,9 +2330,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_VERSION_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = "kVersionMax = 1'000'000;" },
+    "src/compute/programs/piece.h",
 ]
 
 [limit.wire_piece_common_max]
@@ -2464,12 +2456,12 @@ value = 4096
 bindings = [
     "src/protocol/net/wire_controls.cpp",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_ROWS_MAX" },
+    { file = "examples/mnist/pieces/mnist_probe_scores/2/ui.luau", name = "REPLY_ROWS_MAX" },
+    { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", name = "REPLY_ROWS_MAX" },
+    { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", name = "REPLY_ROWS_MAX" },
+    { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", name = "REPLY_ROWS_MAX" },
 ]
 copies = [
-    { file = "examples/mnist/pieces/mnist_probe_scores/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
-    { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
-    { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
-    { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
 ]
 
@@ -3094,9 +3086,11 @@ source = "1,048,576-item cap shared by blueprint/entity.h and operator_kernels.h
 status = "active"
 class = "input_safety"
 value = 1048576
+bindings = [
+    "src/compute/programs/operator_kernels.h",
+]
 copies = [
     { file = "src/core/blueprint/entity.h", pattern = 'kEntityItems = (?P<value>\d+);' },
-    { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxPointsMax = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_surface_max_cells]
@@ -3105,9 +3099,11 @@ source = "262,144-cell cap shared by blueprint/entity.h and operator_kernels.h."
 status = "active"
 class = "input_safety"
 value = 262144
+bindings = [
+    "src/compute/programs/operator_kernels.h",
+]
 copies = [
     { file = "src/core/blueprint/entity.h", pattern = 'kSurfaceCells = (?P<value>\d+);' },
-    { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxCellsMax = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_surface_max_side]
@@ -3166,9 +3162,11 @@ source = "Prevents ImGui slider range overflow and int64 conversion failure acro
 status = "active"
 class = "input_safety"
 value = 1000000000000000
+bindings = [
+    { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", name = "SLIDER_LIMIT" },
+]
 copies = [
     { file = "src/core/blueprint/validate.cpp", pattern = 'constexpr double kSliderLimit = 1e15;' },
-    { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", pattern = 'local SLIDER_LIMIT = 1e15' },
 ]
 
 [limit.blueprint_bound_text_max_chars]
@@ -3210,9 +3208,9 @@ class = "input_safety"
 value = 16
 bindings = [
     "sdk/cpp/src/program_runtime.cpp",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = '\bkFields = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kFields = (?P<value>\d+);' },
 ]
 
@@ -3222,8 +3220,10 @@ source = "128 MiB WebGPU storage binding divided by 4-byte elements equals 33,55
 status = "active"
 class = "input_safety"
 value = 33554432
+bindings = [
+    "src/compute/programs/piece.h",
+]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = "kCountMax = 33'554'432;" },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr uint32_t kResourceCountMax = (?P<value>\d+);' },
 ]
 
@@ -3233,8 +3233,10 @@ source = "64 MiB cap shared by blueprint/piece.h and producer_runtime.inc."
 status = "active"
 class = "input_safety"
 value = 67108864
+bindings = [
+    "src/compute/programs/piece.h",
+]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kResourceBytesMax = 64ull << 20;' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kResourceBytesMax = uint64_t\(64\) << 20;' },
 ]
 
@@ -3246,9 +3248,9 @@ class = "input_safety"
 value = 8
 bindings = [
     "sdk/cpp/src/program_runtime.cpp",
+    "src/compute/programs/piece.h",
 ]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kDerivePasses = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kDerivePasses = (?P<value>\d+);' },
 ]
 
@@ -3258,8 +3260,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kDrawPasses = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_draw_buffers]
@@ -3268,8 +3270,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 4
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kDrawBuffers = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_targets]
@@ -3278,8 +3280,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 4
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kTargets = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_imports]
@@ -3288,8 +3290,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 8
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kImports = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_depends]
@@ -3298,8 +3300,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 8
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kDepends = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_sample_bytes]
@@ -3308,8 +3310,8 @@ source = "1 MiB sample preview cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kSampleBytes = 1u << 20;' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_instances]
@@ -3318,8 +3320,8 @@ source = "Matches scene_max_batch_points (4,194,304) in src/compute/programs/pie
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = "kInstancesMax = 4'194'304;" },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_vertices]
@@ -3328,8 +3330,8 @@ source = "65,536-vertex draw pass cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = "kVerticesMax = 65'536;" },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_draw_frame_ms_max]
@@ -3338,8 +3340,8 @@ source = "Matches one 60 Hz display frame interval (16 ms) in blueprint/piece.h.
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_pick_fields]
@@ -3348,8 +3350,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 8
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kPickFields = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_strings]
@@ -3358,8 +3360,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kStrings = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_buffer_strings]
@@ -3368,8 +3370,8 @@ source = "Covers 8,192 graph nodes plus 32 token labels (8,224) in blueprint/pie
 status = "active"
 class = "input_safety"
 value = 8224
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kBufferStrings = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_string_bytes]
@@ -3378,8 +3380,8 @@ source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kStringBytes = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_max_labels]
@@ -3388,8 +3390,10 @@ source = "512-label cap shared by blueprint/piece.h, scene/scene.h, and scene/la
 status = "active"
 class = "input_safety"
 value = 512
+bindings = [
+    "src/compute/programs/piece.h",
+]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kLabels = (?P<value>\d+);' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelsDrawn = (?P<value>\d+);' },
     { file = "src/runtime/scene/label_layout.h", pattern = 'kMaxLabels = (?P<value>\d+);' },
 ]
@@ -3400,8 +3404,10 @@ source = "4,096-version cap shared by blueprint/piece.h and session/history.h."
 status = "active"
 class = "input_safety"
 value = 4096
+bindings = [
+    "src/compute/programs/piece.h",
+]
 copies = [
-    { file = "src/compute/programs/piece.h", pattern = 'kKeepMax = (?P<value>\d+);' },
     { file = "src/core/session/history.h", pattern = 'kResourceKeepMax = (?P<value>\d+);' },
 ]
 
@@ -3411,8 +3417,8 @@ source = "Fixed selection array length in src/compute/programs/pieces.h."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/compute/programs/pieces.h", pattern = 'kMaxSelected = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/pieces.h",
 ]
 
 [limit.wgsl_workgroup_invocations_max]
@@ -3421,9 +3427,11 @@ source = "Matches WebGPU standard default maxComputeInvocationsPerWorkgroup of 2
 status = "active"
 class = "input_safety"
 value = 256
+bindings = [
+    "src/compute/programs/piece_reflection.cpp",
+    "src/compute/programs/program.h",
+]
 copies = [
-    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kInvocationsMax = (?P<value>\d+);' },
-    { file = "src/compute/programs/program.h", pattern = 'kWorkgroupInvocations = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kWorkgroupInvocations = (?P<value>\d+);' },
 ]
 
@@ -3433,8 +3441,8 @@ source = "Matches WebGPU standard default maxInterStageShaderVariables of 16."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kInterStageMax = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/piece_reflection.cpp",
 ]
 
 [limit.wgsl_stage_storage_buffers_max]
@@ -3443,10 +3451,12 @@ source = "Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8."
 status = "active"
 class = "input_safety"
 value = 8
+bindings = [
+    "src/compute/programs/piece_reflection.cpp",
+    "src/compute/gfx/gfx.h",
+]
 copies = [
-    { file = "src/compute/programs/piece_reflection.cpp", pattern = 'kStageStorageMax = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassStorageMax = (?P<value>\d+);' },
-    { file = "src/compute/gfx/gfx.h", pattern = 'max_storage_buffers_per_stage = (?P<value>\d+),' },
 ]
 
 [limit.instrument_manifest_max_bytes]
@@ -3497,9 +3507,11 @@ source = "Guards a real failure: the runtime reads an untrusted ui.luau file who
 status = "active"
 class = "input_safety"
 value = 262144
+bindings = [
+    "src/compute/programs/piece.h",
+]
 copies = [
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kSourceBytesMax = (?P<value>\d+);' },
-    { file = "src/compute/programs/piece.h", pattern = 'kUiFileBytes = (?P<value>\d+);' },
 ]
 
 [limit.piece_ui_memory_bytes_max]
@@ -4791,8 +4803,8 @@ source = "4 percent training-overhead target in src/compute/programs/program.h."
 status = "active"
 class = "tuning"
 value = 0.04
-copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kRuntimeShare = (?P<value>\d+\.\d+);' },
+bindings = [
+    "src/compute/programs/program.h",
 ]
 
 [limit.program_default_memory_mb]
@@ -4803,10 +4815,8 @@ class = "tuning"
 value = 64
 bindings = [
     "sdk/cpp/src/program_runtime.cpp",
-]
-copies = [
-    { file = "src/compute/programs/program.h", pattern = 'kMemoryMbDefault = (?P<value>\d+);' },
-    { file = "src/compute/programs/piece.h", pattern = 'kDrawMemoryMbDefault = (?P<value>\d+);' },
+    "src/compute/programs/program.h",
+    "src/compute/programs/piece.h",
 ]
 
 [limit.webgpu_spare_pool_count]
@@ -4815,8 +4825,8 @@ source = "16-buffer pool count in WebGpuBackend inside src/compute/gfx/webgpu_ba
 status = "active"
 class = "tuning"
 value = 16
-copies = [
-    { file = "src/compute/gfx/webgpu_backend.h", pattern = 'static constexpr size_t kSparePoolCount = (?P<value>\d+);' },
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
 ]
 
 [limit.webgpu_min_buffer_capacity]
@@ -4825,8 +4835,8 @@ source = "4,096-byte page floor for power-of-two buffer growth in src/compute/gf
 status = "active"
 class = "tuning"
 value = 4096
-copies = [
-    { file = "src/compute/gfx/webgpu_backend.h", pattern = 'static constexpr uint64_t kMinCapacity = (?P<value>\d+);' },
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
 ]
 
 [limit.camera_click_tolerance_pt]
@@ -4897,8 +4907,8 @@ source = "Matches the WebGPU standard default maxBindGroups of 4 in src/compute/
 status = "active"
 class = "tuning"
 value = 4
-copies = [
-    { file = "src/compute/gfx/gfx.h", pattern = 'kMaxBindGroups = (?P<value>\d+);' },
+bindings = [
+    "src/compute/gfx/gfx.h",
 ]
 
 [limit.gfx_max_vertex_buffers]
@@ -4907,8 +4917,8 @@ source = "Matches the WebGPU standard default maxVertexBuffers of 8 in src/compu
 status = "active"
 class = "tuning"
 value = 8
-copies = [
-    { file = "src/compute/gfx/gfx.h", pattern = 'kMaxVertexBuffers = (?P<value>\d+);' },
+bindings = [
+    "src/compute/gfx/gfx.h",
 ]
 
 [limit.gfx_uniform_align_bytes]
@@ -4917,9 +4927,10 @@ source = "Matches the WebGPU 256-byte uniform, storage, and copy-row alignment r
 status = "active"
 class = "tuning"
 value = 256
+bindings = [
+    "src/compute/gfx/gfx.h",
+]
 copies = [
-    { file = "src/compute/gfx/gfx.h", pattern = 'kUniformAlign = (?P<value>\d+);' },
-    { file = "src/compute/gfx/gfx.h", pattern = 'kCopyRowPitchAlign = (?P<value>\d+);' },
     { file = "src/runtime/scene/scene.h", pattern = 'kStorageOffsetAlign = (?P<value>\d+);' },
 ]
 
@@ -4929,8 +4940,8 @@ source = "8-entry LRU cache bound in src/compute/gfx/metal_backend.mm."
 status = "active"
 class = "tuning"
 value = 8
-copies = [
-    { file = "src/compute/gfx/metal_backend.mm", pattern = 'constexpr size_t kPrecompiledMax = (?P<value>\d+);' },
+bindings = [
+    "src/compute/gfx/metal_backend.mm",
 ]
 
 [limit.vulkan_swapchain_min_images]
@@ -4960,8 +4971,8 @@ source = "32,768-cell default in src/compute/programs/operator_kernels.h."
 status = "active"
 class = "tuning"
 value = 32768
-copies = [
-    { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxCellsDefault = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/operator_kernels.h",
 ]
 
 [limit.operator_path_default_points]
@@ -4970,8 +4981,8 @@ source = "65,536-point default in src/compute/programs/operator_kernels.h."
 status = "active"
 class = "tuning"
 value = 65536
-copies = [
-    { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxPointsDefault = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/operator_kernels.h",
 ]
 
 [limit.operator_workgroup_size]
@@ -4980,8 +4991,8 @@ source = "64-thread workgroup matches SIMD wavefront multiples across Apple and 
 status = "active"
 class = "tuning"
 value = 64
-copies = [
-    { file = "src/compute/programs/operator_kernels.h", pattern = 'kWorkgroupSize = (?P<value>\d+);' },
+bindings = [
+    "src/compute/programs/operator_kernels.h",
 ]
 
 [limit.panel_series_raw_max]
@@ -5078,9 +5089,11 @@ source = "256-version retention default shared by session/history.h and blueprin
 status = "active"
 class = "tuning"
 value = 256
+bindings = [
+    "src/compute/programs/piece.h",
+]
 copies = [
     { file = "src/core/session/history.h", pattern = 'kResourceKeepDefault = (?P<value>\d+);' },
-    { file = "src/compute/programs/piece.h", pattern = 'kKeepDefault = (?P<value>\d+);' },
 ]
 
 [limit.live_view_resize_hysteresis_px]

@@ -20,6 +20,7 @@
 //    form, whose output no float rounding can change).
 //  - An MTLBuffer of this device is imported by retaining it, and page-aligned host memory by
 //    newBufferWithBytesNoCopy: no copy on either route.
+#include "protocol/limits.gen.h"
 #include "compute/gfx/metal_backend.h"
 #include "compute/gfx/backend_impl.h"
 
@@ -134,7 +135,7 @@ struct Precompiled {
 };
 std::mutex g_precompiled_mutex;
 std::deque<Precompiled> g_precompiled;
-constexpr size_t kPrecompiledMax = 8;
+constexpr size_t kPrecompiledMax = caliper_limits::kMetalPrecompiledCacheMax;
 
 // Takes the precompiled library of this text, if one waits.
 Precompiled take_precompiled(uint64_t device, bool fast_math, const char* msl) {

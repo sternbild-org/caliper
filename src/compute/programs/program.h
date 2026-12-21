@@ -16,6 +16,7 @@
 // check and run them. Everything here is a plain value with inline helpers,
 // so that the producer runtime can include this header without the blueprint
 // library. Nothing here throws.
+#include "protocol/limits.gen.h"
 #include <nlohmann/json.hpp>
 
 #include <array>
@@ -33,23 +34,23 @@
 namespace caliper_builder::blueprint {
 
 namespace program_limits {
-inline constexpr std::size_t kPrograms = 16;                    // `program` items; blueprint.too_many
+inline constexpr std::size_t kPrograms = caliper_limits::kProgramMaxPrograms;                    // `program` items; blueprint.too_many
 // A program's id: a pixels output is the live view `program.<id>`, whose name
 // holds at most 63 bytes (CALIPER_NET_NAME_MAX), thus the wire's PROGRAM takes
 // an id of at most 55 bytes (CALIPER_NET_PROGRAM_ID_MAX); blueprint.bad_value.
-inline constexpr std::size_t kProgramIdChars = 55;
-inline constexpr std::size_t kProgramSourceBytes = 64 * 1024;   // a program's `wgsl`
-inline constexpr std::size_t kInputs = 8;                       // a program's `inputs`
-inline constexpr std::uint32_t kMaxCount = 1000000;             // geometry `max_count`
-inline constexpr std::uint32_t kPixelsSide = 2048;              // pixels `width` and `height`
-inline constexpr double kTimeMsMax = 50.0;                      // `limits.time_ms`: the program's wish for its GPU time of a pass
-inline constexpr std::uint32_t kMemoryMbDefault = 64;           // `limits.memory_mb`: outputs and bound tensors
-inline constexpr std::uint32_t kMemoryMbMax = 512;
-inline constexpr std::uint32_t kEveryMax = 10000;               // `limits.every`, and the cadence N
-inline constexpr std::uint32_t kWorkgroupInvocations = 256;     // x * y * z of the entry's workgroup size
-inline constexpr std::uint32_t kWorkgroupsPerDimension = 65535; // `workgroups`, each
+inline constexpr std::size_t kProgramIdChars = caliper_limits::kProgramIdMax;
+inline constexpr std::size_t kProgramSourceBytes = caliper_limits::kProgramSourceMax;   // a program's `wgsl`
+inline constexpr std::size_t kInputs = caliper_limits::kProgramMaxInputs;                       // a program's `inputs`
+inline constexpr std::uint32_t kMaxCount = caliper_limits::kProgramGeometryMaxCount;             // geometry `max_count`
+inline constexpr std::uint32_t kPixelsSide = caliper_limits::kProgramSideMax;              // pixels `width` and `height`
+inline constexpr double kTimeMsMax = caliper_limits::kProgramTimeMsMax;                      // `limits.time_ms`: the program's wish for its GPU time of a pass
+inline constexpr std::uint32_t kMemoryMbDefault = caliper_limits::kProgramDefaultMemoryMb;           // `limits.memory_mb`: outputs and bound tensors
+inline constexpr std::uint32_t kMemoryMbMax = caliper_limits::kProgramMemoryMbMax;
+inline constexpr std::uint32_t kEveryMax = caliper_limits::kProgramEveryMax;               // `limits.every`, and the cadence N
+inline constexpr std::uint32_t kWorkgroupInvocations = caliper_limits::kWgslWorkgroupInvocationsMax;     // x * y * z of the entry's workgroup size
+inline constexpr std::uint32_t kWorkgroupsPerDimension = caliper_limits::kProgramWorkgroupsMax; // `workgroups`, each
 inline constexpr std::uint32_t kFrameUniformBytes = 32;         // the uniform `caliper` (CaliperFrame)
-inline constexpr double kRuntimeShare = 0.04;                   // the runtime's target share of training step time (Cadence; training runs only)
+inline constexpr double kRuntimeShare = caliper_limits::kProgramRuntimeShare;                   // the runtime's target share of training step time (Cadence; training runs only)
 }  // namespace program_limits
 
 // The names that a program's WGSL uses for its fixed bindings.
@@ -156,7 +157,7 @@ inline bool operator==(const ProgramOutput& a, const ProgramOutput& b) {
 // names, each a number or a reference. The WGSL reads them in the uniform
 // struct `Params` (design/instrument-interface.md, Program Parameters).
 using Params = std::map<std::string, ValueOr<double>>;
-inline constexpr std::size_t kParams = 16;
+inline constexpr std::size_t kParams = caliper_limits::kProgramParamsMax;
 inline constexpr const char* kParamsVar = "params";
 
 // The limits of a program. An absent limit takes its default; an absent time_ms is no wish.

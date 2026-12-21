@@ -59,6 +59,7 @@
 //     and a count, stands in for the C++20 span.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <caliper/tensor.h>
 
 #include <cstddef>
@@ -128,17 +129,17 @@ inline constexpr Buffer kArena{(uint64_t(HandleKind::Buffer) << 60) | kHandleSlo
 
 // ---- Fixed sizes of the model ----------------------------------------------------------------
 
-inline constexpr uint32_t kMaxBindGroups = 4;          // 0 frame, 1 draw, 2 images, 3 storage
+inline constexpr uint32_t kMaxBindGroups = caliper_limits::kGfxMaxBindGroups;          // 0 frame, 1 draw, 2 images, 3 storage
 inline constexpr uint32_t kMaxBindingsPerGroup = 8;
 inline constexpr uint32_t kMaxDynamicOffsets = 4;      // per draw or dispatch (decision 7)
-inline constexpr uint32_t kMaxVertexBuffers = 8;       // WebGPU's limit (decision 8)
+inline constexpr uint32_t kMaxVertexBuffers = caliper_limits::kGfxMaxVertexBuffers;       // WebGPU's limit (decision 8)
 // What Backend::submit_gpu_ms gives for a completed submit without a measured time.
 inline constexpr double kGpuMsNone = -1.0;        // a backend without timestamps, or work the driver ended
 inline constexpr double kGpuMsForgotten = -2.0;   // older than the last 1,024 completions, whose times are kept
 inline constexpr uint32_t kMaxAttributesPerBuffer = 4;
 inline constexpr uint32_t kMaxConstants = 8;
-inline constexpr uint32_t kUniformAlign = 256;         // arena slices and dynamic offsets
-inline constexpr uint32_t kCopyRowPitchAlign = 256;    // buffer-to-texture copies (WebGPU)
+inline constexpr uint32_t kUniformAlign = caliper_limits::kGfxUniformAlignBytes;         // arena slices and dynamic offsets
+inline constexpr uint32_t kCopyRowPitchAlign = caliper_limits::kGfxUniformAlignBytes;    // buffer-to-texture copies (WebGPU)
 inline constexpr uint32_t kMetalVertexBufferBase = 16; // decision 5
 inline constexpr uint32_t kMetalSizesIndex = 15;       // Naga's sizes buffer (decision 5)
 inline constexpr uint32_t kNoOffset = 0xffffffffu;     // DrawList::uniform refused
@@ -269,7 +270,7 @@ struct ProgramDesc {
 
 struct Limits {   // WebGPU's defaults are the floor; a native backend reports its own, larger values
     uint32_t max_texture_dimension_2d = 8192, max_bind_groups = 4, max_dynamic_uniform_buffers = 8;
-    uint32_t max_storage_buffers_per_stage = 8, max_storage_buffers_in_vertex_stage = 8;  // 0 in compatibility mode
+    uint32_t max_storage_buffers_per_stage = caliper_limits::kWgslStageStorageBuffersMax, max_storage_buffers_in_vertex_stage = 8;  // 0 in compatibility mode
     uint32_t max_uniform_buffer_binding_size = 65536;
     uint64_t max_storage_buffer_binding_size = 134217728, max_buffer_size = 268435456;
     uint32_t min_uniform_buffer_offset_alignment = 256, min_storage_buffer_offset_alignment = 256;

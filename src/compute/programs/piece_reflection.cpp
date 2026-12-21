@@ -12,6 +12,7 @@
 // the same location, type and interpolation; and the fragment writes exactly
 // the attachments of its target, a vec4<f32> color at location 0 and, in a
 // pass with pick, the vec2<u32> ID of CaliperPicked at location 1.
+#include "protocol/limits.gen.h"
 #include <compute/programs/pieces.h>
 
 #include <algorithm>
@@ -25,10 +26,10 @@ namespace caliper_builder::programs {
 
 namespace {
 
-constexpr std::uint32_t kInvocationsMax = 256;             // WebGPU's maxComputeInvocationsPerWorkgroup
+constexpr std::uint32_t kInvocationsMax = caliper_limits::kWgslWorkgroupInvocationsMax;             // WebGPU's maxComputeInvocationsPerWorkgroup
 constexpr std::uint32_t kWorkgroupAxisMax[3] = {256, 256, 64};
-constexpr std::uint32_t kInterStageMax = 16;               // WebGPU's maxInterStageShaderVariables
-constexpr std::uint32_t kStageStorageMax = 8;              // WebGPU's maxStorageBuffersPerShaderStage
+constexpr std::uint32_t kInterStageMax = caliper_limits::kWgslInterStageVariablesMax;               // WebGPU's maxInterStageShaderVariables
+constexpr std::uint32_t kStageStorageMax = caliper_limits::kWgslStageStorageBuffersMax;              // WebGPU's maxStorageBuffersPerShaderStage
 
 Verdict refuse(const char* code, std::string message, std::string where) {
     Verdict v;

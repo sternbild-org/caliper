@@ -7,6 +7,7 @@
 // the mapping of each hook onto webgpu.h.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "compute/gfx/gfx.h"
 
 #include <algorithm>
@@ -106,8 +107,8 @@ public:
 
     static constexpr uint64_t kSparePoolFloorBytes = 64ull << 20;
     static constexpr uint64_t kSparePoolBytes = kSparePoolFloorBytes;   // backward-compatible alias
-    static constexpr size_t kSparePoolCount = 16;
-    static constexpr uint64_t kMinCapacity = 4096;             // buffers are rounded up to a power of two
+    static constexpr size_t kSparePoolCount = caliper_limits::kWebgpuSparePoolCount;
+    static constexpr uint64_t kMinCapacity = caliper_limits::kWebgpuMinBufferCapacity;             // buffers are rounded up to a power of two
 
 protected:
     bool on_create_buffer(uint32_t slot, const BufferDesc& d, std::string* error) override;

@@ -27,6 +27,7 @@
 // bindings), compose_derive.cpp, compose_draw.cpp and piece_reflection.cpp.
 // A composer or the reflection check answers program.not_built until its
 // part is built. Nothing here throws. Every function is safe from any thread.
+#include "protocol/limits.gen.h"
 #include <compute/programs/reflection.h>
 #include <compute/programs/piece.h>
 
@@ -115,7 +116,7 @@ inline constexpr std::uint32_t kBindingParams = 5;      // var<uniform> params: 
 inline constexpr std::uint32_t kBindingKeyMask = 6;     // pick@2: shared key-space mask
 inline constexpr std::uint32_t kViewBytes = 288;        // the size of CaliperView
 inline constexpr std::uint32_t kSelectedBytes = 32;     // the size of CaliperSelected
-inline constexpr std::uint32_t kMaxSelected = 256;      // entries of caliper_selection
+inline constexpr std::uint32_t kMaxSelected = caliper_limits::kPieceMaxSelected;      // entries of caliper_selection
 
 // The text of src/compute/programs/draw_prelude.wgsl, which the build embeds
 // here and in the browser module from the same file.

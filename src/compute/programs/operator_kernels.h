@@ -11,6 +11,7 @@
 //
 // The layout of the uniform `params` of each operator program is fixed here
 // too: one u32 field for each name, in the order of the WGSL struct.
+#include "protocol/limits.gen.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -22,12 +23,12 @@
 namespace caliper_builder::programs::operator_kernels {
 
 // The defaults and bounds of the operator parameters.
-inline constexpr std::int64_t kMaxCellsDefault = 32768;
-inline constexpr std::int64_t kMaxCellsMax = 262144;
-inline constexpr std::int64_t kMaxPointsDefault = 65536;
-inline constexpr std::int64_t kMaxPointsMax = 1048576;
+inline constexpr std::int64_t kMaxCellsDefault = caliper_limits::kOperatorSurfaceDefaultCells;
+inline constexpr std::int64_t kMaxCellsMax = caliper_limits::kBlueprintSurfaceMaxCells;
+inline constexpr std::int64_t kMaxPointsDefault = caliper_limits::kOperatorPathDefaultPoints;
+inline constexpr std::int64_t kMaxPointsMax = caliper_limits::kBlueprintEntityMaxItems;
 // The workgroup size of both WGSL entry points.
-inline constexpr std::uint32_t kWorkgroupSize = 64;
+inline constexpr std::uint32_t kWorkgroupSize = caliper_limits::kOperatorWorkgroupSize;
 
 // The pools of a surface, as the WGSL's `pool` parameter numbers them.
 inline constexpr std::uint32_t kPoolMean = 0, kPoolMax = 1, kPoolMin = 2;
