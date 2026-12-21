@@ -59,6 +59,7 @@
 //     and a count, stands in for the C++20 span.
 #pragma once
 
+#include "compute/device/external_memory.h"
 #include <caliper/tensor.h>
 
 #include <cstddef>
@@ -356,31 +357,10 @@ private:
 enum class Route : uint32_t { InPlace, CopiedOnGpu, CopiedFromHost, Refused };
 const char* route_name(Route r);   // in-place, copied-on-gpu, copied-from-host, refused
 
-enum class ExternalKind : uint32_t { MetalBuffer, HostMemory, Win32Memory, MetalTexture, VulkanBuffer };
+using caliper::device::ExternalKind;
+using caliper::device::ExternalSync;
+using ExternalBuffer = caliper::device::ExternalMemory;
 
-struct ExternalSync {
-    enum Kind : uint32_t { Drained, MetalEvent, CudaStream } kind = Drained;
-    void* object = nullptr;        // id<MTLSharedEvent>, or a CUstream
-    uint64_t value = 0;            // the event value the producer signals
-};
-
-struct ExternalBuffer {
-    ExternalKind kind = ExternalKind::HostMemory;
-    void* handle = nullptr;        // id<MTLBuffer>, aligned host pointer, Win32 HANDLE or VulkanBufferView*
-    uint64_t size = 0;
-    uint32_t usage = 0;            // kVertex | kIndex | kStorage | kCopySrc
-    bool allow_copy = true;        // false: refuse rather than copy (geometry service instruments ask for this)
-    // true: the memory is valid only until the call returns, so the backend copies it and never
-    // wraps it (a live view's CPU payload, whose producer may free its bytes on return).
-    bool transient = false;
-    // true: the import is read-only for the layer, such as a training tensor of the producer
-    // runtime (design/producer-runtime.md, Read-Only Rule). create_bind_group refuses it in a
-    // StorageReadWrite binding, thus no program of the layer can write it.
-    bool read_only = false;
-    const char* label = nullptr;
-    // Keeps a non-transient allocation accessible through the last device use.
-    std::shared_ptr<void> owner;
-};
 struct ExternalTexture {
     ExternalKind kind = ExternalKind::MetalTexture;
     void* handle = nullptr;
