@@ -254,7 +254,7 @@ Run them with `-s` to see their messages. The layer timing rows run only when re
 
 The colormap by keys ([Colormap by Keys](graphics-and-pieces.md#colormap-by-keys)) is proved at three levels, on one set of boundary cases. `tests/support/shaders/colormap_cases.h` holds fourteen ranges, and for each its keys and their neighbors, special values and 65,536 random bit patterns.
 
-- On the CPU, `caliper_tests --test-case="colormap keys*"` compares the C++ decision of `src/gpu/colormaps/colormap_keys.h` with `map_f32_to_rgba8` on those cases. `caliper_colormap_exhaustive` does so for all 2<sup>32</sup> inputs of each range.
+- On the CPU, `caliper_colormaps_tests --test-case="colormap keys*"` compares the C++ decision of `src/gpu/colormaps/colormap_keys.h` with `map_f32_to_rgba8` on those cases. `caliper_colormap_exhaustive` does so for all 2<sup>32</sup> inputs of each range.
 - On Metal, `caliper_colormap_gpu_exhaustive` runs the generated `colormap_texture` through the layer, compiled as the layer compiles it, on the same 2<sup>32</sup> inputs of each range. It works in 256 chunks of 4,096 x 4,096 texels that it reads back and compares with the reference in up to 6 CPU threads.
 - On the GPU, the `gfx/Metal colormap` rows above and the browser rows of `web/test/shaders.spec.ts` run the same cases through the generated programs.
 

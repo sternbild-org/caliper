@@ -316,6 +316,9 @@ if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
     include(src/core/runner/runner.cmake)
 endif()
+if(CALIPER_BUILD_gpu)
+    add_subdirectory(src/gpu)
+endif()
 if(NOT CALIPER_BUILD_runtime)
     return()
 endif()
@@ -422,15 +425,10 @@ target_include_directories(caliper_new_template PRIVATE "${CMAKE_SOURCE_DIR}/src
 set_target_properties(caliper_new_template PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 
 # ============================================================================
-# Tensor bridge and CPU colormap reference (compiled once)
-# ============================================================================
-# Bridge v1-v1.2 plus the shared CPU colormap reference (colormap_lut,
-# map_f32_to_rgba8, expand_u8_to_rgba8). One static library that libcaliper,
-# the renderer backends, and the tests link, so tensor_bridge.cpp compiles
-# once instead of in every test executable.
+# The tensor bridge uploads the pixels from the shared CPU conversions.
 add_library(caliper_tensor_bridge STATIC src/runtime/tensor_bridge/tensor_bridge.cpp)
 target_include_directories(caliper_tensor_bridge PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_tensor_bridge PUBLIC caliper::sdk)
+target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps)
 set_target_properties(caliper_tensor_bridge PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 

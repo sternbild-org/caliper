@@ -37,6 +37,7 @@ add_library(caliper_view_layer STATIC
     ${CALIPER_ROOT}/src/runtime/live/live_views_draw.cpp
     ${CALIPER_ROOT}/src/runtime/live/live_unsupported.cpp
     ${CALIPER_ROOT}/src/runtime/embed/embed_views.cpp
+    ${CALIPER_ROOT}/src/gpu/colormaps/colormap_ref.cpp
     ${CALIPER_ROOT}/src/runtime/tensor_bridge/tensor_bridge.cpp
     ${CALIPER_ROOT}/src/runtime/renderer/webgpu_renderer.cpp
     ${CALIPER_ROOT}/src/compute/gfx/webgpu_backend.cpp

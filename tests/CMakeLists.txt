@@ -67,12 +67,6 @@ if(TARGET caliper_live_posix)
 endif()
 set_target_properties(caliper_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
-# The graphics layer's core on its recording backend, with no GPU (src/host/gfx).
-target_sources(caliper_tests PRIVATE interface/test_gfx_layer.cpp)
-target_link_libraries(caliper_tests PRIVATE caliper_gfx)
-# The colormap by keys on the CPU (src/gpu/colormaps/colormap_keys.h) on the boundary sets of
-# tests/support/shaders/colormap_cases.h, against the reference compiled into this binary.
-target_sources(caliper_tests PRIVATE interface/test_colormap_keys.cpp)
 target_sources(caliper_tests PRIVATE ../src/runtime/instrument_host/tests/test_loader.cpp
     ${CMAKE_SOURCE_DIR}/src/app/api/process_start.cpp)
 # UI recovery after an instrument fault (src/runtime/ui/ui_recovery.h, header-only):
@@ -309,7 +303,7 @@ find_package(Threads REQUIRED)
 add_executable(caliper_colormap_exhaustive
     interface/test_colormap_exhaustive.cpp)
 target_include_directories(caliper_colormap_exhaustive PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_tensor_bridge caliper::sdk Threads::Threads)
+target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_colormaps Threads::Threads)
 set_target_properties(caliper_colormap_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_exhaustive COMMAND caliper_colormap_exhaustive)
     set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
@@ -320,7 +314,7 @@ if(APPLE)
     add_executable(caliper_colormap_gpu_exhaustive
         interface/test_colormap_gpu_exhaustive.mm)
     set_source_files_properties(interface/test_colormap_gpu_exhaustive.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(caliper_colormap_gpu_exhaustive PRIVATE caliper_gfx caliper_tensor_bridge caliper::sdk Threads::Threads
+    target_link_libraries(caliper_colormap_gpu_exhaustive PRIVATE caliper_gfx caliper_colormaps Threads::Threads
         "-framework Metal" "-framework Foundation")
     set_target_properties(caliper_colormap_gpu_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
@@ -334,7 +328,7 @@ endif()
 add_executable(caliper_colormap_cases
     support/shaders/colormap_cases_tool.cpp)
 target_include_directories(caliper_colormap_cases PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(caliper_colormap_cases PRIVATE caliper_tensor_bridge caliper::sdk)
+target_link_libraries(caliper_colormap_cases PRIVATE caliper_colormaps)
 set_target_properties(caliper_colormap_cases PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 
 # ---------------------------------------------------------------------------
@@ -690,23 +684,6 @@ add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=n
 set_tests_properties(caliper_gfx_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 24 RESOURCE_LOCK gpu
     ENVIRONMENT "CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
 
-# caliper_shader_tests: the generated shader programs (src/gpu/shaders/generated) on
-# Metal, headless. Every MSL program compiles and every entry and checked pair becomes a
-# pipeline, and the colormap by keys matches map_f32_to_rgba8 byte for byte on its boundary
-# cases. Skips (77) without a Metal device, as the gfx suite does.
-if(APPLE)
-    add_executable(caliper_shader_tests
-        ../src/gpu/shaders/tests/shaders_metal.mm)
-    target_include_directories(caliper_shader_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    target_link_libraries(caliper_shader_tests PRIVATE doctest::doctest caliper_tensor_bridge caliper::sdk
-        "-framework Metal" "-framework Foundation")
-    set_source_files_properties(../src/gpu/shaders/tests/shaders_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    set_target_properties(caliper_shader_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
-        OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-    add_test(NAME caliper_shader_tests COMMAND caliper_shader_tests)
-    set_tests_properties(caliper_shader_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
-endif()
-
 # caliper_gfx_texture_tests: the texture path's rows of the graphics suite (tests/interface/gfx/
 # gfx_texture_path.mm). Each case puts a tensor into a texture through the tensor bridge, an embed
 # view or a heatmap or image live view of an offscreen core and reads it back, against the
@@ -915,28 +892,6 @@ endif()  # APPLE (live tests)
 if(CALIPER_WITH_TORCH)
 set_tests_properties(caliper_torch_tests PROPERTIES LABELS "torch")
 endif()
-
-# caliper_wgsl_tests: the runtime WGSL compiler (tools/shaders/caliper-wgsl) through its C
-# interface: one valid compute program validates and translates to MSL and SPIR-V, built-in
-# programs translate byte for byte as the developer-time driver did, invalid sources fail with
-# their message and place, and a caught panic returns an error. The panic check runs only when
-# CALIPER_WGSL_HAS_TEST_HOOKS is ON, that is, for a library built from source with the test
-# hooks; a prebuilt library has no panic hook. No GPU. Labelled wgsl; without
-# the library (cmake/CaliperWgsl.cmake) the test reports a skip.
-if(TARGET caliper::wgsl)
-    add_executable(caliper_wgsl_tests commands/wgsl_tests.cpp)
-    target_include_directories(caliper_wgsl_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(caliper_wgsl_tests PRIVATE doctest::doctest caliper::wgsl)
-    set_target_properties(caliper_wgsl_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-    if(CALIPER_WGSL_HAS_TEST_HOOKS)
-        target_compile_definitions(caliper_wgsl_tests PRIVATE CALIPER_WGSL_TEST_HOOKS)
-    endif()
-    add_test(NAME caliper_wgsl_tests COMMAND caliper_wgsl_tests)
-else()
-    add_test(NAME caliper_wgsl_tests COMMAND ${CMAKE_COMMAND} -E echo "caliper_wgsl_tests skipped: no caliper_wgsl library")
-    set_tests_properties(caliper_wgsl_tests PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no caliper_wgsl library")
-endif()
-set_tests_properties(caliper_wgsl_tests PROPERTIES LABELS "wgsl" TIMEOUT 0)
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
