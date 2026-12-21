@@ -3313,6 +3313,9 @@ private:
 #endif
         int32_t pid = 0;
     };
+    // One hosted core can hold only one session. Keep the old link until
+    // the new handshake succeeds, in case the server refuses the replacement.
+    Previous replaced_;
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false) {
         if (!live_.attached()) return true;
         if (!session.empty() && session == live_.status().session) {
@@ -3508,6 +3511,7 @@ private:
         live_script_ = live_display_text(st.script, st.session.empty() ? shown : st.session);
         live_pid_ = st.pid;
         live_url_ = link;
+        replaced_ = std::move(previous);
 #if CALIPER_WITH_BUILDER
         stream_demo_ = request.intent == caliper_host::StreamAttachIntent::Demo;
 #endif
@@ -3665,6 +3669,7 @@ private:
     // detached (Detach, another session attached, or quitting).
     void note_live_events() {
         using Event = caliper_live::Attachment::Event;
+        if (live_.status().alive && !live_.status().pending) replaced_ = {};
         for (const Event ev : live_.take_events()) {
             const std::string pid = "pid " + std::to_string(live_pid_);
             const char* what = "";
@@ -3680,6 +3685,11 @@ private:
                         landing_.log(what, live_script_, live_.status().failure);
                         caliper_host::StderrLine() << "[live] " << what << ": " << live_script_
                                                   << ": " << live_.status().failure;
+                        const bool was_live = page_ == AppPage::Live;
+                        auto previous = std::exchange(replaced_, Previous{});
+                        detach_live();
+                        restore_previous(previous);
+                        if (was_live) show_live_page();
                         continue;
                     }
                     what = "session ended";
@@ -3690,6 +3700,7 @@ private:
                     what = "detached";
                     landing_.log(what, live_script_, pid);
                     live_url_.clear();
+                    replaced_ = {};
                     break;
             }
             caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << " (" << pid << ")";
