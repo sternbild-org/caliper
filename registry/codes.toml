@@ -33,7 +33,7 @@ copies = []
 [prefixes.app]
 title = "Application Launch"
 summary = "Caliper App and Caliper API emit these codes when instrument lookup or launch fails."
-source = "src/app/application/instrument_launch.h"
+source = "src/app/application/instrument_launch.cpp"
 status = "active"
 copies = []
 
@@ -767,29 +767,29 @@ copies = [
 
 [entries."app.instrument_not_found"]
 summary = "No instrument in the search folders of Caliper App matches the requested manifest ID."
-source = "src/app/application/instrument_launch.h"
+source = "src/app/application/instrument_launch.cpp"
 status = "active"
 copies = [
-    { file = "src/app/application/instrument_launch.h", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
+    { file = "src/app/application/instrument_launch.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
     { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_INSTRUMENT_NOT_FOUND\b' },
 ]
 
 [entries."app.launch_failed"]
 summary = "Caliper App fails to validate or start the requested instrument at launch."
-source = "src/app/application/instrument_launch.h"
+source = "src/app/application/instrument_launch.cpp"
 status = "active"
 copies = [
-    { file = "src/app/application/instrument_launch.h", pattern = '\bcaliper_codes::kAppLaunchFailed\b' },
+    { file = "src/app/application/instrument_launch.cpp", pattern = '\bcaliper_codes::kAppLaunchFailed\b' },
 ]
 
 [entries."app.launch_refused"]
 summary = "The instrument status prevents launch, or the previous host for this instrument still needs cleanup."
-source = "src/app/application/instrument_launch.h"
+source = "src/app/application/instrument_launch.cpp"
 status = "active"
 copies = [
     { file = "src/app/api/process_start.cpp", pattern = '\bkAppLaunchRefused\b' },
-    { file = "src/app/application/instrument_launch.h", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
+    { file = "src/app/application/instrument_launch.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
     { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_LAUNCH_REFUSED\b' },
 ]

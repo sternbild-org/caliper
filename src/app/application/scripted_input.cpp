@@ -1,0 +1,116 @@
+// Feed hidden window input through the desktop controls.
+// CaliperApp owns the state. The frame thread handles errors within the app.
+#include "app/application/application.h"
+#include "app/builder/blueprint_ui_driver.h"
+#include "app/shell/stderr_line.h"
+#include "runtime/live/live_ui_driver.h"
+#include <GLFW/glfw3.h>
+#include <backends/imgui_impl_glfw.h>
+#include <string>
+#include <utility>
+#include <vector>
+#if CALIPER_WITH_BUILDER
+#include "app/builder/blueprint_page.h"
+#include "core/blueprint/blueprint.h"
+#include "core/session/event.h"
+#include "core/session/session.h"
+#include <caliper/embed.h>
+#include <optional>
+#endif
+
+// The UI drivers' presses as the platform delivers them (CALIPER_TEST_UI's and
+// CALIPER_TEST_BLUEPRINT_UI's `stale` drags): through ImGui's GLFW callback, which runs the app's
+// callback above, with (x, y) as the pointer's place in the window, since a hidden window's
+// real cursor is the person's and is not read here.
+void CaliperApp::platform_button(int button, bool down, float x, float y) {
+    press_at_valid_ = true;
+    press_at_[0] = x;
+    press_at_[1] = y;
+    ImGui_ImplGlfw_MouseButtonCallback(window_, button, down ? GLFW_PRESS : GLFW_RELEASE, 0);
+    press_at_valid_ = false;
+}
+
+void CaliperApp::feed_blueprint_ui() {
+    blueprint_ui_->set_page(page_ == AppPage::Blueprint         ? "blueprint"
+                       : page_ == AppPage::Landing    ? "landing"
+                       : page_ == AppPage::Instrument ? "instrument"
+                                                      : "live");
+    blueprint_ui_->set_drop([this](std::vector<std::string> paths) { on_drop(std::move(paths)); });
+    blueprint_ui_->set_choose_folder([this](const std::string& folder) { return landing_.choose_folder(folder); });
+    blueprint_ui_->set_command_line(landing_.command_text());
+    blueprint_ui_->set_cards([this] { return approvals_->shown_waiting(); });
+    blueprint_ui_->set_platform_button([this](int b, bool down, float x, float y) { platform_button(b, down, x, y); });
+    {
+        const int sel = landing_.selected_index();
+        blueprint_ui_->set_landing(landing_, sel >= 0 && sel < loader_->count() ? loader_->at(sel).manifest.id : std::string());
+    }
+    blueprint_ui_->set_save_prompt(&save_prompt_);
+    blueprint_ui_->set_browser_back([this] { take_back_from_browser(); });
+    blueprint_ui_->set_close([this] { request_window_close(); });
+#if CALIPER_WITH_BUILDER
+    blueprint_ui_->set_agent_settings(&agent_settings_);
+#endif
+    blueprint_ui_->feed(*blueprint_page_, *session_, chat_.get(), jobs_tray_.layout_pending());
+    blueprint_ui_->clear_page_items();
+    if (blueprint_ui_->take_shot_request()) captures_.add(caliper_host::BlueprintUiDriver::kShotTicket);
+    for (const std::string& line : blueprint_ui_->take_log()) caliper_host::StderrLine() << "[ui] " << line;
+    if (blueprint_ui_->quit()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+    if (blueprint_ui_->done() && blueprint_ui_->released()) {   // a last click is released first
+        caliper_host::StderrLine() << "[ui] " << (blueprint_ui_->error().empty() ? "done" : "stopped: " + blueprint_ui_->error());
+        blueprint_ui_.reset();
+    }
+}
+
+// CALIPER_TEST_UI's steps on the blueprint page (live_ui_driver.h): a scene
+// panel of the open blueprint that draws its live scene, a pick or a drag in
+// it, and a long poll of events.wait that waits on the event ring.
+void CaliperApp::give_ui_driver_blueprint_hooks() {
+#if CALIPER_WITH_BUILDER
+    caliper_live::UiDriver::BlueprintHooks h;
+    h.scene_ready = [this](const std::string& id) { return scene_panel_ready(id); };
+    h.scene_pick = [this](const std::string& id, float u, float v) {
+        return scene_panel_ready(id) && blueprint_page_->pick_scene(id, u, v);
+    };
+    h.scene_probe = [this](const std::string& id, float rect[4], std::string* probe) {
+        caliper_host::BlueprintPage::ScenePanelProbe p;
+        if (!scene_panel_ready(id) || !blueprint_page_->scene_probe(id, &p)) return false;
+        for (int i = 0; i < 4; ++i) rect[i] = p.rect[i];
+        *probe = "scene " + std::to_string(p.scene_frames) + " programs " + std::to_string(p.program_frames) +
+                 " step " + std::to_string(p.step) + " down " + (p.down ? "1" : "0") + " pick " +
+                 (p.pick_pending ? "1" : "0") + " camera " + p.camera + " drawn " + p.drawn;
+        return true;
+    };
+    h.platform_button = [this](int b, bool down, float x, float y) { platform_button(b, down, x, y); };
+    h.long_poll_held = [this](const std::string& kind) {
+        caliper_builder::Session* s = session_->session();
+        if (!s) return false;
+        if (kind.empty()) return s->events().waiting() > 0;
+        const std::optional<caliper_builder::EventKind> k = caliper_builder::event_kind_from_name(kind);
+        return k && s->events().waiting(k) > 0;
+    };
+    ui_driver_->set_blueprint_hooks(std::move(h));
+#endif
+}
+
+#if CALIPER_WITH_BUILDER
+bool CaliperApp::scene_panel_ready(const std::string& id) {
+    namespace blueprint = caliper_builder::blueprint;
+    caliper_builder::Session* s = session_->session();
+    CaliperCore* core = live_.core();
+    if (page_ != AppPage::Blueprint || !s || !core) return false;
+    const std::optional<caliper_builder::OpenBlueprint> open = s->open_blueprint();
+    const blueprint::Panel* p = open ? open->blueprint.find_panel(id) : nullptr;
+    if (!p || p->primitive != blueprint::Primitive::scene) return false;
+    // A panel of entities draws its own scene, and another one the live scene that it binds.
+    return blueprint_page_->scene_ready(id);
+}
+#endif
+
+void CaliperApp::feed_ui_driver() {
+    ui_driver_->feed(live_.core(), live_.controls());
+    for (const std::string& line : ui_driver_->take_log()) caliper_host::StderrLine() << "[ui] " << line;
+    if (ui_driver_->done()) {
+        caliper_host::StderrLine() << "[ui] " << (ui_driver_->error().empty() ? "done" : "stopped");
+        ui_driver_.reset();
+    }
+}

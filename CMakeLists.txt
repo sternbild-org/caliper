@@ -786,42 +786,45 @@ include(cmake/CaliperAudio.cmake)
 
 add_executable(caliper
     src/app/main.cpp
-    # CaliperApp includes these private headers to keep its methods inline.
-    src/app/application/api_calls.h
-    src/app/application/api_server.h
+    src/app/application/api_calls.cpp
+    src/app/application/api_server.cpp
     src/app/application/application.h
-    src/app/application/blueprint_open.h
-    src/app/application/browser_handoff.h
-    src/app/application/connection_status.h
-    src/app/application/demo_catalog.h
+    src/app/application/blueprint_open.cpp
+    src/app/application/browser_handoff.cpp
+    src/app/application/connection_status.cpp
+    src/app/application/demo_catalog.cpp
+    src/app/application/demo_feature_probe.cpp
     src/app/application/demo_feature_probe.h
-    src/app/application/demo_launch.h
-    src/app/application/desktop_menu.h
-    src/app/application/file_drop.h
-    src/app/application/frame_log.h
-    src/app/application/frame_loop.h
-    src/app/application/instrument_catalog.h
-    src/app/application/instrument_launch.h
-    src/app/application/job_failures.h
-    src/app/application/live_attachment.h
-    src/app/application/live_events.h
+    src/app/application/demo_launch.cpp
+    src/app/application/desktop_menu.cpp
+    src/app/application/file_drop.cpp
+    src/app/application/frame_log.cpp
+    src/app/application/frame_loop.cpp
+    src/app/application/instrument_catalog.cpp
+    src/app/application/instrument_launch.cpp
+    src/app/application/job_failures.cpp
+    src/app/application/live_attachment.cpp
+    src/app/application/live_events.cpp
+    src/app/application/live_look.cpp
     src/app/application/live_look.h
-    src/app/application/live_page.h
-    src/app/application/model_runner.h
-    src/app/application/page_navigation.h
-    src/app/application/page_teardown.h
-    src/app/application/recent_workspaces.h
-    src/app/application/scripted_input.h
-    src/app/application/shutdown.h
-    src/app/application/startup.h
-    src/app/application/window.h
-    src/app/application/window_close.h
+    src/app/application/live_page.cpp
+    src/app/application/model_runner.cpp
+    src/app/application/page_navigation.cpp
+    src/app/application/page_teardown.cpp
+    src/app/application/recent_workspaces.cpp
+    src/app/application/scripted_input.cpp
+    src/app/application/shutdown.cpp
+    src/app/application/startup.cpp
+    src/app/application/window.cpp
+    src/app/application/window_close.cpp
+    src/app/application/window_input.cpp
     src/app/application/window_input.h
+    src/app/application/window_title.cpp
     src/app/application/window_title.h
-    src/app/application/workspace_open.h
-    src/app/application/workspace_paths.h
-    src/app/application/workspace_session.h
-    src/app/application/workspace_start.h
+    src/app/application/workspace_open.cpp
+    src/app/application/workspace_paths.cpp
+    src/app/application/workspace_session.cpp
+    src/app/application/workspace_start.cpp
     src/app/api/process_start.cpp
     # The landing screen, drawn with ImGui on every renderer backend, with its
     # recent projects and the Caliper icon of its rail.

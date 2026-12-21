@@ -6,9 +6,11 @@ This page maps every source directory, native build target, Python module, Calip
 
 The native C++ and Objective-C++ tree for Caliper App starts at `src/app/main.cpp`, `src/protocol/base/app_paths.cpp`, and `src/runtime/`. Public C headers for the Caliper C++ view part sit in `sdk/c/include/caliper/` (`embed.h`, `live.h`, `live_views.h`, `live_net.h`). Caliper SDK headers, CMake rules, and test fixtures sit in `sdk/instrument/` (`sdk/instrument/include/caliper/`, `sdk/instrument/cmake/`, `sdk/instrument/testing/`). Files in `src/core/`, `src/cli/` and `src/runtime/` implement instrument manifests, negotiation, crash guards, Caliper CLI dispatch, `JobSystem`, `tensor_bridge.cpp`, and DuckDB stores (`metrics_store.cpp`, `feed_store.cpp`, `artifact_store.cpp`, `data_store.cpp`). Files in `src/core/platform/` handle Metal and CUDA device queries (`device_query_apple.mm`, `device_query_cuda.cpp`) plus OS sensors (`feed_provider_mac.mm`, `feed_provider_win.cpp`).
 
-The entry point in `src/app/main.cpp` dispatches Caliper CLI and starts the desktop. In `src/app/application/`, the private header `application.h` defines `CaliperApp` and owns the field declarations. It includes the methods by task inside the class. Thus each method keeps its access and inline linkage.
+The entry point in `src/app/main.cpp` dispatches Caliper CLI and starts the desktop. In `src/app/application/`, `application.h` declares the methods, nested types and fields of `CaliperApp`. CMake compiles each task in a separate translation unit. After a change to one method body, the build compiles only that task and links the app again. The headers for window input, window titles, live views and demo probes declare the helpers that other tasks use.
 
-`frame_loop.h` holds `run`, which draws the active page and submits the frame before page teardown. `live_page.h` draws the live page. `page_teardown.h` releases page resources, and `shutdown.h` closes the app. `workspace_open.h`, `instrument_launch.h` and `blueprint_open.h` handle open requests. `live_attachment.h` connects sessions and streams. `api_server.h` starts Caliper API, and `api_calls.h` dispatches requests.
+`startup.cpp` defines the constructor and prepares the desktop. The frame loop in `frame_loop.cpp` draws the active page and submits the frame before page teardown. `live_page.cpp` draws the live page. `page_teardown.cpp` releases page resources, and `shutdown.cpp` closes the app.
+
+`workspace_open.cpp`, `instrument_launch.cpp` and `blueprint_open.cpp` handle open requests. `live_attachment.cpp` connects sessions and streams. `api_server.cpp` starts Caliper API, and `api_calls.cpp` dispatches requests.
 
 Four graphics directories divide GPU responsibilities into clean layers. `src/compute/gfx/` provides `caliper_gfx::Backend`, validation, handle tables, uniform arenas, `metal_backend.mm`, `recording_backend.cpp`, and the backend interface. The generated WGSL tables are in `src/gpu/shaders/`. `src/runtime/renderer/` implements `HostRenderer` for Metal (`metal_renderer.mm`), Vulkan (`vulkan_renderer.cpp`, `cuda_driver.cpp`), and browser WebGPU (`webgpu_renderer.cpp`, `webgpu_backend.cpp`). `src/runtime/scene/` owns `SceneTree`, orbit and pinhole cameras, `label_layout.cpp`, picking, paths, and scale bars in `caliper_scene`. `src/runtime/draw/` connects scene batches and WGSL pieces to `caliper_gfx` through `DrawRuntime`, `DrawHost`, `ScenePieces`, and `library_pieces.cpp`.
 
@@ -18,7 +20,7 @@ Large host translation units split along clear functional seams so builds stay m
 
 | Folder | CMake Targets | Role |
 |---|---|---|
-| `src/app/application/` | `caliper` | Private class definition and task headers for `CaliperApp` |
+| `src/app/application/` | `caliper` | Class declaration, task sources and shared helpers for `CaliperApp` |
 | `src/app/api/` | `caliper_api`, `caliper_api_session` | Caliper API (`/v0`), tokens, `CommandGateway` |
 | `src/app/shell/` | `caliper` | Offscreen capture driver (`shot.cpp`) |
 | `src/app/builder/` | `caliper_builder_pane`, `caliper_side_chat`, `caliper_widget_surface`, `caliper_agent_settings`, `caliper_runs_panel` | `AppSession`, `BlueprintPage`, `BuilderPane`, `SideChat`, approvals |
