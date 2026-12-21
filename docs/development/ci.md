@@ -26,9 +26,9 @@ A newer push to the same branch cancels an active run in the same concurrency gr
 
 GitHub selects most workflows of a pull request from the changed files. Those workflows filter paths with `paths` or `paths-ignore`. A pull request that changes only `site/` runs Site. A pull request that changes only documentation runs Docs. A pull request that changes code runs Build and every other workflow that its files select.
 
-Sanitizers checks drafts. Build starts its native jobs when the pull request is ready.
+Build, Linux and Sanitizers check draft revisions. A change of review state does not require a second build.
 
-Linux and Sanitizers use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed check or an invalid result fails the build. Only an explicit `native=false` result skips it.
+Build, Linux and Sanitizers use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed check or an invalid result fails the build. Only an explicit `native=false` result skips it.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -40,7 +40,7 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
-Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `windows`, `linux` and `identity`. Each of these jobs reports on every pull request that is not a draft. When a scope job finds no native work, the job still reports a result, thus a docs-only pull request is not blocked. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `windows`, `linux` and `identity`. Each required job has a fixed name. GitHub counts a job that skips a documentation change as successful. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
 
 ## Lane Workflows
 
@@ -80,9 +80,8 @@ Both platforms in `.github/workflows/build.yml` use these core steps. The extern
 5. Run CTest with `-LE '^(nightly|manual)$'` for the merge lane or `-L '^nightly$'` for the nightly lane. The nightly pixel comparison step runs the dashboard and UI parity entries separately.
 6. Upload `Testing/Temporary/LastTest.log` on failure.
 7. Install Caliper SDK and build external instruments with `tools/build_instruments_against_sdk.sh`, which builds `examples/hello_world` and, when LibTorch is enabled in Caliper SDK, `examples/mnist`, then run `caliper new starter-check` and build and test that project against the installed Caliper SDK.
-8. Print `sccache --show-stats`.
 
-The macOS job also builds the full `debug` preset because the default Arrow configuration treats warnings as errors in Debug. Caliper sets `BUILD_WARNING_LEVEL=PRODUCTION` only when CMake configures Arrow. The tests use the release build and can run if the debug build fails.
+The macOS job also builds the full `debug` preset because the default Arrow configuration treats warnings as errors in Debug. Caliper sets `BUILD_WARNING_LEVEL=PRODUCTION` only when CMake configures Arrow. The tests use the release build and can run if the debug build fails. Windows and macOS test the same merge commit.
 
 The macOS merge lane adds Python, builder, and interpretability checks:
 
@@ -94,11 +93,11 @@ The macOS merge lane adds Python, builder, and interpretability checks:
 - Runs the `sdk/python/tests/` CPU suite with `pytest -q -rs -p no:cacheprovider sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` and the canonical MNIST example check (`python -m caliper.examples.mnist --mode none --steps 20`).
 - Runs `tests/commands/interp/test_native_capability.py` and `tests/commands/interp/test_command_sidecar.py` against `caliper-interpret-command-host` and Caliper MCP (`caliper-mcp`).
 
-On a pull request, `Browser Fixtures and Module` can use the three Release WebAssembly files from `Browser views`. Build requires a cache hit for the exact merge commit, runner OS and architecture, and Emscripten version. It verifies the files and their checksums. If the files are unavailable or invalid, Build uses the pinned Emscripten version to build them. The `Dashboard Viewer and Browser Session Acceptance` step runs `caliper_dashboard_viewer_acceptance` and `caliper_browser_session_acceptance` by name. It runs after the build, Python modules, and browser fixtures succeed. It reuses the test Python, MNIST cache, web packages, and headless Chromium. It copies the WebAssembly files from the fixture output folder into `sdk/python/caliper/_web/`.
+On a pull request, `Browser Fixtures and Module` can use the three Release WebAssembly files from `Browser views`. Build requires a cache hit for the exact merge commit, runner OS and architecture, and Emscripten version. It verifies the files and their checksums. If the files are unavailable or invalid, Build uses the pinned Emscripten version to build them. The `acceptance` action runs `caliper_dashboard_viewer_acceptance` and `caliper_browser_session_acceptance` by name. It runs after the build, Python modules and browser fixtures succeed. The same action checks the other native suites after the Python modules build. It reuses the test Python, MNIST cache, web packages, and headless Chromium. It copies the WebAssembly files from the fixture output folder into `sdk/python/caliper/_web/`.
 
 The [Viewer test](testing.md#dashboard-viewer-acceptance) and [Browser Session Acceptance](testing.md#browser-session-acceptance) run the MNIST example on PyTorch MPS. Both entries are excluded from the general CTest selection. Hosted macOS runners expose no GPU for PyTorch MPS, thus the step emits a `notice` for a GPU skip. `CTest summary` lists each skipped test and its reason in the CI log and job summary. For either test, a non-GPU prerequisite skip, absent test, or nonzero CTest exit fails the step. Set `CALIPER_REQUIRE_GPU=1` on a GPU machine to fail a skip.
 
-The nightly `macos-package` job in `.github/workflows/build.yml` runs on `macos-15`. It packages `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the wheel, and `install.sh` with `tools/package_macos.py`, then runs the clean-prefix packaged acceptance check (`tests/install/acceptance_packaged_install.py`).
+The nightly `macos-package` job in `.github/workflows/build.yml` runs on `macos-15`. The `package-macos` action packages `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the wheel, and `install.sh` with `tools/package_macos.py`, then runs the clean-prefix packaged acceptance check (`tests/install/acceptance_packaged_install.py`).
 
 Hosted runners do not guarantee a GPU. GPU suites (`gfx`, `embed`, `torch`, `live`) exit with code 77 and report as skipped without a Metal or Vulkan device. On Windows, Caliper has no fallback renderer, so `caliper_gfx_tests`, drawing cases of `caliper_embed_tests`, `caliper_cli_shot_temp`, `caliper_cli_shot_data_dir`, and the offscreen run of `caliper_embed_install` skip with explicit reasons. The refusal suites (`caliper_cli_app_no_renderer`, `caliper_cli_shot_no_renderer`, `caliper_cli_app_renderer_gl`, `caliper_cli_shot_renderer_gl`, and `embed/refusal`) need no GPU and pass on both lanes. Set `CALIPER_REQUIRE_GPU=1` on a dedicated GPU lane to make skips fail.
 
@@ -204,7 +203,7 @@ The second step runs the `canvas2d` project with WebGPU off on two workers acros
 
 Build, Linux, Sanitizers and the wheel job save the archive after the last compile step succeeds. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
 
-The `macos-build` job saves the cache only if both presets succeed because they share one compiler archive.
+The `macos` job saves the cache only if both presets succeed because they share one compiler archive.
 
 The last compile step in the merge lane builds the Python modules on macOS and the starter project on Windows. The Windows step also runs the fixture test. The nightly lane skips these steps. Thus the save checks the parity build on macOS and the release build on Windows.
 
