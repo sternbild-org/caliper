@@ -50,6 +50,7 @@ copies = [
 ]
 bindings = [
     { file = "src/compute/programs/piece.h", field = "floor_bytes" },
+    { file = "sdk/python/caliper/_programs.py", field = "floor_bytes" },
 ]
 
 [limit.ws_send_queue_budget]
@@ -1134,6 +1135,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_META_BYTES" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_max_sections]
@@ -1173,6 +1175,9 @@ bindings = [
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "VIEW_NAME_MAX" },
     "src/core/blueprint/control.h",
     "src/runtime/scene/scene.h",
+    "sdk/python/caliper/_controls_types.py",
+    "sdk/python/caliper/_dataview.py",
+    "sdk/cpp/include/caliper/caliper.hpp",
 ]
 
 [limit.wire_session_id_max]
@@ -1229,6 +1234,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SOURCES" },
     "sdk/python/caliper/_wire_frame.py",
     "sdk/cpp/include/caliper/torch.hpp",
+    "sdk/python/caliper/_dataview.py",
 ]
 
 [limit.wire_max_dims]
@@ -1242,6 +1248,8 @@ bindings = [
     "sdk/python/caliper/_wire_frame.py",
     "src/core/loaders/tensor.h",
     "src/core/blueprint/blueprint.h",
+    "sdk/python/caliper/_dataview.py",
+    "web/src/protocol/controls.ts",
 ]
 
 [limit.wire_max_subscriptions]
@@ -1264,6 +1272,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_STATS" },
     "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/frame.ts",
 ]
 
 [limit.wire_default_max_extent]
@@ -1275,6 +1284,7 @@ value = 512
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_EXTENT" },
     "sdk/python/caliper/_wire_frame.py",
+    "sdk/python/caliper/_dataview.py",
 ]
 
 [limit.wire_limit_max_extent]
@@ -1286,6 +1296,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_EXTENT" },
     "sdk/python/caliper/_wire_frame.py",
+    "sdk/python/caliper/_dataview.py",
 ]
 
 [limit.wire_default_max_points]
@@ -1297,6 +1308,7 @@ value = 100000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_POINTS" },
     "sdk/python/caliper/_wire_frame.py",
+    "sdk/python/caliper/_dataview.py",
 ]
 
 [limit.wire_limit_max_points]
@@ -1308,6 +1320,7 @@ value = 1000000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_POINTS" },
     "sdk/python/caliper/_wire_frame.py",
+    "sdk/python/caliper/_dataview.py",
 ]
 
 [limit.wire_max_bins]
@@ -1359,6 +1372,7 @@ bindings = [
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/runtime/live/live_views_draw.cpp",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_default_rate_hz]
@@ -1375,6 +1389,7 @@ bindings = [
     { file = "examples/embed_host/main.mm", name = "EXAMPLE_FRAME_HZ" },
     "src/core/session/session_blueprint.cpp",
     "src/core/session/session.h",
+    "web/wasm/src/net_source.h",
 ]
 
 [limit.wire_limit_rate_hz]
@@ -1410,6 +1425,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PARAMS" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_max_actions]
@@ -1422,6 +1438,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ACTIONS" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_max_choices]
@@ -1434,6 +1451,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CHOICES" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_text_max]
@@ -1447,6 +1465,7 @@ bindings = [
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/core/blueprint/state.h",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_param_text_max]
@@ -1460,6 +1479,7 @@ bindings = [
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "src/core/blueprint/state.h",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_control_rate_hz]
@@ -1486,6 +1506,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ITEM_SPACES" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_max_detail_items]
@@ -1498,6 +1519,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_ITEMS" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_max_detail_fields]
@@ -1510,6 +1532,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_FIELDS" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.wire_detail_text_max]
@@ -1522,6 +1545,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAIL_TEXT_MAX" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.scene_path_max]
@@ -2000,6 +2024,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_POINT_MAX", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.program_max_points_listed]
@@ -2012,6 +2037,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_POINTS_LISTED", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.program_max_interventions]
@@ -2024,6 +2050,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_INTERVENTIONS", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_controls_types.py",
 ]
 
 [limit.program_max_inputs]
@@ -2038,6 +2065,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kInputs = (?P<value>\d+);' },
@@ -2114,6 +2142,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece_checks.cpp",
+    "sdk/python/caliper/_programs.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTimeMsMax = (?P<value>\d+)\.0;' },
@@ -2131,6 +2160,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kMemoryMax = uint64_t\((?P<value>\d+)\) << 20;' },
@@ -2147,6 +2177,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
+    "sdk/python/caliper/_programs.py",
 ]
 
 [limit.program_workgroups_max]
@@ -2161,6 +2192,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs_types.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kWorkgroupsPerDimension = (?P<value>\d+);' },
@@ -2179,6 +2211,7 @@ bindings = [
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
+    "sdk/python/caliper/_programs.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kParamsMax = (?P<value>\d+);' },
@@ -2219,6 +2252,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs_types.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kResources = (?P<value>\d+);' },
@@ -2249,6 +2283,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedResourceBytesMax = uint64_t\(128\) << 20;' },
@@ -2265,6 +2300,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedTextureBytesMax = uint64_t\(256\) << 20;' },
@@ -2321,6 +2357,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs_types.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTextureSideMax = (?P<value>\d+);' },
@@ -3220,6 +3257,7 @@ value = 16
 bindings = [
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
+    "sdk/python/caliper/_programs_types.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kFields = (?P<value>\d+);' },
@@ -3233,6 +3271,7 @@ class = "input_safety"
 value = 33554432
 bindings = [
     "src/compute/programs/piece.h",
+    "sdk/python/caliper/_programs_types.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr uint32_t kResourceCountMax = (?P<value>\d+);' },
@@ -3260,6 +3299,7 @@ value = 8
 bindings = [
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
+    "sdk/python/caliper/_programs_types.py",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kDerivePasses = (?P<value>\d+);' },
@@ -4820,6 +4860,7 @@ bindings = [
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
+    "sdk/python/caliper/_programs.py",
 ]
 
 [limit.webgpu_spare_pool_count]
@@ -5562,10 +5603,8 @@ status = "active"
 class = "result_cap"
 derive = { rule = "stream_parts", part_bytes = "8 MiB" }
 copies = [
-    { file = "sdk/python/caliper/_programs.py", pattern = '^PART_BYTES = 8 << 20$' },
     { file = "sdk/python/caliper/_scene_pieces.py", pattern = '_wire\.resource_parts\(r, next\(_programs\._VERSIONS\), _programs\.PART_BYTES\)' },
     { file = "sdk/python/caliper/_programs_pieces.py", pattern = '_wire\.resource_parts\(msg, next\(_VERSIONS\), _mod\.PART_BYTES\)' },
-    { file = "sdk/cpp/src/scene_packer.cpp", pattern = '^constexpr size_t kResourcePartBytes = size_t\(8\) << 20;' },
 ]
 
 [limit.py_scene_split_update]
@@ -5613,7 +5652,6 @@ status = "active"
 class = "result_cap"
 derive = { rule = "backpressure", formula = "PART_BYTES plus 64 KiB header headroom per viewer outbox" }
 copies = [
-    { file = "sdk/python/caliper/_programs.py", pattern = '^RESOURCE_BACKLOG_BYTES = PART_BYTES \+ \(64 << 10\)$' },
     { file = "sdk/python/caliper/_programs_pieces.py", pattern = '^def _chunks\(frames: list\) -> list:$' },
 ]
 
@@ -9414,4 +9452,35 @@ class = "wait"
 value = 5.0
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_HUB_MIN_SECONDS" },
+]
+
+[limit.resource_part_bytes]
+summary = "Bytes in one part of a published piece resource."
+source = "Caliper Net 3.2. A 256 MiB texture fits in the 32 parts of wire_resource_max_parts."
+status = "active"
+class = "input_safety"
+value = 8388608
+bindings = [
+    "sdk/python/caliper/_programs.py",
+    "sdk/cpp/src/scene_packer.cpp",
+]
+
+[limit.resource_backlog_overhead]
+summary = "Bytes for other messages beside a queued resource part."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 65536
+bindings = [
+    "sdk/python/caliper/_programs.py",
+]
+
+[limit.pressure_sample_age_s]
+summary = "Age in seconds before the next memory pressure sample."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.25
+bindings = [
+    "sdk/python/caliper/_memory_pressure.py",
 ]

@@ -608,7 +608,7 @@ def sample_pressure(*, tracker=None) -> PressureLevel:
     return level
 
 
-def current_pressure(*, max_age: float = 0.25) -> PressureLevel:
+def current_pressure(*, max_age: float = _limits.PRESSURE_SAMPLE_AGE_S) -> PressureLevel:
     """Fast cached pressure check for high-frequency snapshot rings.
 
     Honors ``CALIPER_MEMORY_PRESSURE_OVERRIDE`` immediately without polluting the

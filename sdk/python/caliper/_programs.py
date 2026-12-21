@@ -202,19 +202,19 @@ WAIT_EMPTY = _limits.PY_CADENCE_EMPTY_WAIT_S       # a first sync point shorter 
 RATE_PASSES = _limits.PY_CADENCE_COST_SAMPLES         # the last passes of a program over which its status gives passes a second
 FLOOR_S = _limits.PY_CADENCE_FLOOR_S           # the views take a pass at least this often while their own work is cheap
 VIEW_SAMPLES = _limits.PY_CADENCE_COST_SAMPLES        # passes in the median of the views' own time in a pass
-EVERY_MAX = 10000
-TIME_MS_MIN, TIME_MS_MAX = _limits.PROGRAM_TIME_MS_MIN, 50.0   # a stated limits.time_ms: the wish for the GPU time of a pass
+EVERY_MAX = _limits.PROGRAM_EVERY_MAX
+TIME_MS_MIN, TIME_MS_MAX = _limits.PROGRAM_TIME_MS_MIN, float(_limits.PROGRAM_TIME_MS_MAX)   # a stated limits.time_ms: the wish for the GPU time of a pass
 PRODUCER_ABI = 6        # the ABI of caliper._producer that this library needs (caliper_producer.h)
-MEMORY_MB_DEFAULT, MEMORY_MB_MAX = 64, 512
-INPUTS_MAX = 8
-PARAMS_MAX = 16
+MEMORY_MB_DEFAULT, MEMORY_MB_MAX = _limits.PROGRAM_DEFAULT_MEMORY_MB, _limits.PROGRAM_MEMORY_MB_MAX
+INPUTS_MAX = _limits.PROGRAM_MAX_INPUTS
+PARAMS_MAX = _limits.PROGRAM_PARAMS_MAX
 
 # Published piece resource limits and chunking budgets (see _programs_pieces.py).
-PUBLISHED_BYTES_MAX = 512 << 20
-PUBLISHED_RESOURCE_MAX = 128 << 20
-PUBLISHED_TEXTURE_MAX = 256 << 20
-PART_BYTES = 8 << 20
-RESOURCE_BACKLOG_BYTES = PART_BYTES + (64 << 10)
+PUBLISHED_BYTES_MAX = _limits.HISTORY_RESOURCE_BUDGET_FLOOR_BYTES
+PUBLISHED_RESOURCE_MAX = _limits.WIRE_RESOURCE_VERSION_MAX_BYTES
+PUBLISHED_TEXTURE_MAX = _limits.WIRE_RESOURCE_TEXTURE_VERSION_MAX_BYTES
+PART_BYTES = _limits.RESOURCE_PART_BYTES
+RESOURCE_BACKLOG_BYTES = PART_BYTES + (_limits.RESOURCE_BACKLOG_OVERHEAD)
 
 _LOCK = threading.RLock()
 _WATCH_EPOCH = 0  # publication admission, protected by _LOCK
@@ -226,7 +226,7 @@ try:
     from ._machine_budget import program_output_bytes
     _OUTPUT_BYTES_MAX = program_output_bytes()
 except ImportError:
-    _OUTPUT_BYTES_MAX = 64 << 20  # the default program memory budget
+    _OUTPUT_BYTES_MAX = MEMORY_MB_DEFAULT << 20  # the default program memory budget
 _PROGS: dict = {}       # id -> _Program, in the order of installation
 _DRAWN: dict = {}       # id -> _Program of a piece without a derive half, only relayed
 _IMPORTS: dict = {}     # input name -> its newest _Import

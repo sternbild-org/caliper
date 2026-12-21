@@ -13,6 +13,7 @@ inline constexpr auto kWireAudioMaxFrames = 16760832;
 inline constexpr auto kWireAudioMaxRateHz = 192000;
 inline constexpr auto kWireAudioMinRateHz = 8000;
 inline constexpr auto kWireMaxSources = 64;
+inline constexpr auto kWireNameMax = 63;
 inline constexpr auto kWireResourceMaxBytes = 67043328;
 inline constexpr auto kWireSeriesRetainMin = 4096;
 }  // namespace caliper_sdk_limits

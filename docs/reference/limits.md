@@ -288,6 +288,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_tick_slack_s` | `0.001` | None | Slack for an offer to join a network tick. | no reason, goes with Whole Publication |
 | `mnist_linger_s` | `3.0` | None | Keep the last training frame on screen. | no reason, goes with Whole Publication |
 | `mnist_hub_min_s` | `5.0` | None | Minimum wait for a hub connection. | no reason, goes with Teardown and Stated Ends |
+| `pressure_sample_age_s` | `0.25` | None | Age in seconds before the next memory pressure sample. | no reason, goes with Whole Publication |
 
 ## Input Safety Limits
 
@@ -708,6 +709,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wasm_audiojson_bytes` | `1048576` | None | Maximum byte count in a browser AudioJson input. | no reason, goes with Whole Publication |
 | `wasm_base64_bytes` | `33554432` | None | Maximum byte count in a browser Base64 input. | no reason, goes with Whole Publication |
 | `probe_response_bytes` | `1048576` | None | Maximum response size of a local model probe. | no reason, goes with Slow Commands as Jobs |
+| `resource_part_bytes` | `8388608` | None | Bytes in one part of a published piece resource. | Caliper Net 3.2. A 256 MiB texture fits in the 32 parts of wire_resource_max_parts. |
 
 ## Tuning Constants
 
@@ -887,6 +889,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `duckdb_workspace_memory_ceiling_mb` | `16000` | None | Maximum DuckDB memory in decimal megabytes for the workspace store. | no reason, goes with Slow Commands as Jobs |
 | `subscription_min_hz` | `0.001` | None | Lower bound of a subscription rate. | no reason, goes with Whole Publication |
 | `py_retire_probes` | `2000` | None | Probes before the native bridge abandons a previous payload. | no reason, goes with Whole Publication |
+| `resource_backlog_overhead` | `65536` | None | Bytes for other messages beside a queued resource part. | no reason, goes with Whole Publication |
 
 ## Retired Limits
 

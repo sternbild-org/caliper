@@ -398,6 +398,7 @@ inline constexpr auto kResolveCacheMaxEntries = 64;
 inline constexpr auto kResolveMaxCells = 4194304;
 inline constexpr auto kResolveMaxRows = 100000;
 inline constexpr auto kResolveMaxTensorBytes = 268435456;
+inline constexpr auto kResourcePartBytes = 8388608;
 inline constexpr auto kResourceReadMaxElements = 1024;
 inline constexpr auto kRunnerClosePollMs = 10;
 inline constexpr auto kRunnerDrainMs = 250;

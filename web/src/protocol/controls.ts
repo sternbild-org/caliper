@@ -1,6 +1,7 @@
 // Wire protocol 3.1 controls, linked selection, interpretation, and 3.2
 // interventions message validators, decoders, and encoders.
 
+import * as limits from '../limits.gen';
 import {
   CONTROL_OPS, INTERPRET_LIMITS, INTERVENTION_LIMITS, INTERVENTION_STATES, LIMITS, LIMITS_31,
   MAX_INTERVENTIONS, MAX_POINTS_LISTED, MSG, POINT_MAX, RUN_STATES,
@@ -16,7 +17,7 @@ import {
 } from './frame.js';
 
 const INT_EXACT = 2 ** 53;
-const MAX_SHAPE_DIMS = 8;
+const MAX_SHAPE_DIMS = limits.WIRE_MAX_DIMS;
 const isPoint = boundedText(POINT_MAX);
 
 const fitsType = (p: ParamInfo, v: unknown) => {

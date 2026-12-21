@@ -43,7 +43,7 @@ constexpr int kAudioMaxSampleRateHz = caliper_sdk_limits::kWireAudioMaxRateHz;
 constexpr int kAudioMaxChannels = caliper_sdk_limits::kWireAudioMaxChannels;
 constexpr size_t kAudioMaxFrames = caliper_sdk_limits::kWireAudioMaxFrames;
 constexpr size_t kAudioMaxBytes = caliper_sdk_limits::kWireResourceMaxBytes;
-constexpr size_t kViewNameMaxBytes = 63;
+constexpr size_t kViewNameMaxBytes = caliper_sdk_limits::kWireNameMax;
 
 // ---- Tensor types and views -------------------------------------------------
 

@@ -1,4 +1,5 @@
 // scene_packer.cpp: 3.2 library-piece binary packers and scene state/frame encoding.
+#include "protocol/limits.gen.h"
 #include "scene_packer.h"
 #include "protocol/net/net_sender.h"
 #include "tensor_ops.h"
@@ -21,7 +22,7 @@ namespace {
 constexpr uint32_t kPointStride = 32;
 constexpr uint32_t kInfoStride = 80;
 constexpr uint32_t kNanBits = 0x7FC00000u;
-constexpr size_t kResourcePartBytes = size_t(8) << 20;   // 8 MiB parts matching _programs.PART_BYTES
+constexpr size_t kResourcePartBytes = caliper_limits::kResourcePartBytes;   // 8 MiB parts matching _programs.PART_BYTES
 
 int part_order(const std::string& part) {
     if (part == CALIPER_NET_PART_POINTS) return 0;

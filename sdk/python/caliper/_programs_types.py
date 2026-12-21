@@ -1,6 +1,7 @@
 """Shared constants and data structures for GPU programs and programmable pieces."""
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 from collections import deque
 
 from ._codes_gen import PROGRAM_IMPORT_REFUSED, PROGRAM_LAYER_REFUSED
@@ -12,13 +13,13 @@ _STOP_TEXT = {
 }
 
 RESOURCE_TYPE = 0x0082  # RESOURCE (sdk/c/include/caliper/live_net.h), one published resource
-PIECE_PASSES_MAX = 8
-PIECE_RESOURCES_MAX = 8
-PIECE_FIELDS_MAX = 16
-PIECE_COUNT_MAX = 33554432      # blueprint/piece.h, kCountMax: 128 MiB of 4-byte elements
-PIECE_SIDE_MAX = 8192          # blueprint/piece.h, kTextureSideMax: WebGPU's default largest 2-D texture
+PIECE_PASSES_MAX = _limits.PIECE_MAX_DERIVE_PASSES
+PIECE_RESOURCES_MAX = _limits.WIRE_RESOURCE_MAX_COUNT
+PIECE_FIELDS_MAX = _limits.PIECE_MAX_FIELDS
+PIECE_COUNT_MAX = _limits.PIECE_BUFFER_COUNT_MAX      # blueprint/piece.h, kCountMax: 128 MiB of 4-byte elements
+PIECE_SIDE_MAX = _limits.WIRE_RESOURCE_SIDE_MAX          # blueprint/piece.h, kTextureSideMax: WebGPU's default largest 2-D texture
 TEXTURE_FORMATS = ("rgba8unorm", "r8unorm", "r32uint")
-WORKGROUPS_MAX = 65535
+WORKGROUPS_MAX = _limits.PROGRAM_WORKGROUPS_MAX
 _DTYPES = ("f32", "i32", "u32")
 _TENSOR_DTYPES = ("f32", "i32", "u32", "u8", "u16")
 

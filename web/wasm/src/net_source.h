@@ -51,7 +51,7 @@ public:
         std::string url;    // ws://127.0.0.1:<port>/v3/stream?token=<token>
         std::string view;   // the one view to show; "" = every view of the session
         int32_t kind = 0;   // the expected kind of `view`, 0 = any
-        double max_rate = 60.0;
+        double max_rate = caliper_limits::kWireDefaultRateHz;
     };
     // What the page host hears about (all on the main thread).
     struct Callbacks {
