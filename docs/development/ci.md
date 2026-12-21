@@ -189,7 +189,7 @@ The `site-build` action prepares the generated pages. Deploy Pages uses the same
 
 ## Caliper JS Tests
 
-The module check requires a draw, a snapshot update and the heatmap comparison for heatmap cases. The browser jobs use the pinned Emscripten compiler. The pull request artifact lasts one day because only the concurrent native build needs it.
+The module check requires a draw, a snapshot update and a pixel comparison for each texture and labeled points view. The browser jobs use the pinned Emscripten compiler. The pull request artifact lasts one day because only the concurrent native build needs it.
 
 The Caliper JS Playwright tests run in two steps on a hosted macOS runner.
 

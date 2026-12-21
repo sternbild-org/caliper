@@ -101,7 +101,7 @@ jobs:
           npm ci
           npx playwright-core install chromium-headless-shell
           mkdir -p "$RUNNER_TEMP/shots"
-          # check.mjs requires an update and checks heatmap pixels. One draw suffices
+          # check.mjs requires an update and checks texture and labeled points pixels. One draw suffices
           # to prove that the module presented a frame. The embedding fixture has two axes.
           node check.mjs --build ../build --out "$RUNNER_TEMP/shots/views.png" --frames 1
           node check.mjs --build ../build --out "$RUNNER_TEMP/shots/edges.png" --view edges --kind heatmap --frames 1
