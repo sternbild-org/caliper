@@ -1,4 +1,5 @@
 // The API file of Caliper API (api_file.h).
+#include "protocol/limits.gen.h"
 #include <agent/mcp/api_file.h>
 
 #include "protocol/caliper_versions.gen.h"
@@ -163,7 +164,7 @@ ApiFileRead read_api_file(const std::string& path) {
         }
         out = parse_api_file(text, path);
         if (out.error.ok() || attempt == 1) return out;
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kEndpointRereadMs));
     }
     return out;
 }

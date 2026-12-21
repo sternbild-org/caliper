@@ -575,7 +575,7 @@ std::string tilde(const std::string& path) {
 // never needs a clock and never shows a time zone (VS Code Output, Datadog logs).
 std::string ago(double seconds) {
     char buf[32];
-    if (seconds < 5.0) return "just now";
+    if (seconds < caliper_limits::kRecentLabelS) return "just now";
     if (seconds < 60.0)
         std::snprintf(buf, sizeof buf, "%d s ago", (int)seconds);
     else if (seconds < 3600.0)

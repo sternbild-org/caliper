@@ -1,5 +1,6 @@
 // inline_chat_acp.cpp: the widget agent over ACP and the caliper-agent
 // sidecar (inline_chat_acp.h).
+#include "protocol/limits.gen.h"
 #include "app/builder/inline_chat_acp.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -316,7 +317,7 @@ void AcpWidgetAgent::close() {
             // The turn's end arrives as an event; wait for it within the
             // cancel timeout before closing.
             for (int i = 0; i < options_.cancel_timeout_ms / 20 && client->turn_active(); ++i)
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kChatTurnPollMs));
         }
         (void)client->close_session();
     });

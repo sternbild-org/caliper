@@ -31,7 +31,7 @@ namespace caliper_host {
 inline constexpr int64_t kProtocolHeartbeatMs = caliper_limits::kProgressHeartbeatMs;
 
 // Default progress silence window.
-inline constexpr int64_t kDefaultSilenceMs = 3 * kProtocolHeartbeatMs;
+inline constexpr int64_t kDefaultSilenceMs = caliper_limits::kSilenceHeartbeats * kProtocolHeartbeatMs;
 
 // Monotonic steady-clock timestamp in nanoseconds.
 inline int64_t steady_clock_ns() {

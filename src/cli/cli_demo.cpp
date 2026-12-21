@@ -740,7 +740,7 @@ bool run_capture_stdout(const std::vector<std::string>& args,
         }
         const auto remaining_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        int wait_ms = 1;
+        int wait_ms = caliper_limits::kProcessMinWaitMs;
         if (remaining_ms >= static_cast<long long>(std::numeric_limits<int>::max())) {
             wait_ms = std::numeric_limits<int>::max();
         } else if (remaining_ms > 0) {
@@ -805,7 +805,7 @@ bool run_capture_stdout(const std::vector<std::string>& args,
             return false;
         }
         if (Clock::now() >= deadline) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kProcessPipePollMs));
     }
     if (!reaped) {
         kill_and_reap(pid);
@@ -1029,7 +1029,7 @@ int run_process_ex(const std::vector<std::string>& args,
                 err << "caliper: cancelled\n";
                 return 1;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kDemoProcessPollMs));
         }
     } else {
         while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {

@@ -1433,7 +1433,7 @@ void ModelRunner::shutdown() {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
         if (!r->proc->wait(static_cast<int>(std::max<std::int64_t>(0, left)), &code)) {
             r->proc->kill();
-            r->proc->wait(2000, &code);
+            r->proc->wait(caliper_limits::kRunnerReapMs, &code);
         }
         append_output(*r->proc, r->output);
         r->entry.exit_code = code;
@@ -1595,7 +1595,7 @@ void ModelRunner::loop() {
                     // checkpoint reply that came in this pass still starts
                     // its fork.
                     const auto until = Clock::now() + std::chrono::milliseconds(kDrainMs);
-                    while (r.conn->state() != RunConnection::State::closed && Clock::now() < until) r.conn->poll(10);
+                    while (r.conn->state() != RunConnection::State::closed && Clock::now() < until) r.conn->poll(caliper_limits::kRunnerClosePollMs);
                     take_checkpoints(r, id);
                     sync_sources(r);
                     r.conn->close();
@@ -1687,7 +1687,7 @@ void ModelRunner::loop() {
             lock.lock();
             continue;
         }
-        s.wake.wait_for(lock, std::chrono::milliseconds(20));
+        s.wake.wait_for(lock, std::chrono::milliseconds(caliper_limits::kRunnerWakeMs));
     }
 }
 

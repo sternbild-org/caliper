@@ -449,9 +449,325 @@ def sdk():
     )
 
 
+def host():
+    f = "src/agent/acp/acp_client.cpp"
+    bind(
+        f,
+        "acp_exit_ms",
+        1000,
+        "Wait for an agent process to exit.",
+        "process->wait_for([1000],",
+    )
+    bind(
+        f,
+        "acp_min_stall_ms",
+        1000,
+        "Reject a stall window below this bound.",
+        "stall_timeout_ms < [1000]",
+        reason=JOB,
+    )
+    bind(
+        f,
+        "acp_wait_slice_ms",
+        100,
+        "Check cancellation during an agent turn.",
+        "milliseconds([100])",
+    )
+    bind(
+        f,
+        "acp_min_slice_ms",
+        1,
+        "Wait for at least one clock unit on a positive remainder.",
+        "milliseconds([1])",
+        reason="The wait API takes whole milliseconds. Zero requests an immediate probe.",
+    )
+    bind(
+        "src/agent/mcp/api_file.cpp",
+        "endpoint_reread_ms",
+        100,
+        "Read the endpoint file again after a parse error.",
+        "milliseconds([100])",
+        reason=FRAME,
+    )
+    bind(
+        "src/app/alive/alive_host.cpp",
+        "store_poll_ns",
+        1000000000,
+        "Check for new store samples.",
+        "kStorePollIntervalNs = [1'000'000'000LL]",
+        reason=FRAME,
+    )
+    f = "src/app/alive/heartbeat.h"
+    bind(
+        f,
+        "step_pulse_hold_ns",
+        250000000,
+        "Keep the step indicator visible after a step.",
+        "kStepPulseHoldNs = [250'000'000LL]",
+        reason=FRAME,
+    )
+    bind(
+        f,
+        "step_pulse_break_ns",
+        50000000,
+        "Separate consecutive step pulses.",
+        "kStepPulseBreakNs = [50'000'000LL]",
+        reason=FRAME,
+    )
+    bind(
+        "src/app/alive/load_log.cpp",
+        "load_elapsed_display_s",
+        1e12,
+        "Upper bound of the elapsed time display.",
+        "kMaxFormatSeconds = [1.0e12]",
+        reason=FRAME,
+    )
+    f = "src/app/builder/agent_settings.cpp"
+    bind(
+        f,
+        "feature_child_poll_ms",
+        50,
+        "Check a feature installation for cancellation.",
+        "p->wait_for([50],",
+        reason=JOB,
+    )
+    bind(
+        f,
+        "feature_install_ms",
+        1800000,
+        "End an installation without a completion event.",
+        "kFeatureInstallTimeoutMs = [30 * 60 * 1000]",
+        reason=JOB,
+    )
+    bind(
+        f,
+        "feature_reap_s",
+        5,
+        "Wait for the child after a stop request.",
+        "seconds([5])",
+    )
+    bind(
+        "src/app/builder/agent_settings.h",
+        "local_offer_probe_ms",
+        500,
+        "Wait for the local endpoint to report available models.",
+        "timeout_ms = [500]",
+        reason=JOB,
+    )
+    bind(
+        "src/app/builder/blueprint_ui_driver.h",
+        "gesture_wait_s",
+        86400.0,
+        "Reject a longer gesture wait.",
+        "seconds > [86400.0]",
+        reason=JOB,
+    )
+    bind(
+        "src/app/builder/inline_chat_acp.cpp",
+        "chat_turn_poll_ms",
+        20,
+        "Check the active chat turn.",
+        "milliseconds([20])",
+        reason=JOB,
+    )
+    bind(
+        "src/app/pages/landing_screen.cpp",
+        "recent_label_s",
+        5.0,
+        "Show the most recent time as just now.",
+        "seconds < [5.0]",
+        reason=FRAME,
+    )
+    for f in (
+        "src/app/platform/login_shell_env.cpp",
+        "src/cli/cli_setup.cpp",
+        "src/cli/cli_demo.cpp",
+    ):
+        bind(
+            f,
+            "process_min_wait_ms",
+            1,
+            "Round up a positive wait to the next millisecond.",
+            "wait_ms = [1];",
+            reason="The platform poll interface has whole millisecond units. Zero requests an immediate probe.",
+        )
+        bind(
+            f,
+            "process_pipe_poll_ms",
+            2,
+            "Inspect the child pipes for data and termination.",
+            "milliseconds([2])",
+        )
+    bind(
+        "src/cli/cli_setup.cpp",
+        "demo_git_probe_timeout_ms",
+        10000,
+        "",
+        "kProbeTimeoutMs = [10000]",
+    )
+    bind(
+        "src/cli/cli_demo.cpp",
+        "demo_process_poll_ms",
+        10,
+        "Check for the end of the demo.",
+        "milliseconds([10])",
+    )
+    f = "src/core/jobs/progress_watchdog.h"
+    bind(
+        f,
+        "silence_heartbeats",
+        3,
+        "Count consecutive missed heartbeat intervals.",
+        "kDefaultSilenceMs = [3] *",
+        reason=JOB,
+    )
+    bind(
+        "src/core/jobs/job_system.cpp",
+        "job_shutdown_poll_ms",
+        1,
+        "Check for a job to finish after shutdown.",
+        "milliseconds([1])",
+    )
+    bind(
+        "src/core/platform/child_process_posix.cpp",
+        "child_exit_poll_ms",
+        5,
+        "Check whether a child process exited.",
+        "milliseconds([5])",
+    )
+    for f in (
+        "src/core/platform/feed_provider_mac.mm",
+        "src/core/platform/feed_provider_win.cpp",
+    ):
+        bind(
+            f,
+            "feed_stop_poll_ms",
+            20,
+            "Check for a stop request between samples.",
+            "milliseconds([20])",
+        )
+    bind(
+        "src/core/platform/feed_provider_win.cpp",
+        "feed_windows_poll_ms",
+        50,
+        "Check the Windows feed during startup.",
+        "Sleep([50])",
+    )
+    f = "src/core/platform/subprocess.cpp"
+    bind(
+        f,
+        "process_poll_first_ms",
+        1,
+        "First wait before a child exit check.",
+        "nap_ms = [1];",
+    )
+    bind(
+        f,
+        "process_poll_max_ms",
+        20,
+        "Last interval between child exit checks.",
+        "nap_ms < [20]",
+        "nap_ms * 2 : [20]",
+    )
+    bind(
+        f,
+        "process_io_poll_ms",
+        100,
+        "Check the child status between pipe reads.",
+        "wait_ms < [100]",
+        "wait_ms : [100]);",
+    )
+    f = "src/core/runner/model_runner.cpp"
+    bind(
+        f,
+        "runner_reap_ms",
+        2000,
+        "Wait for the model process to exit after a kill.",
+        "proc->wait([2000],",
+    )
+    bind(
+        f,
+        "runner_close_poll_ms",
+        10,
+        "Check for the final message from the run.",
+        "r.conn->poll([10])",
+    )
+    bind(
+        f,
+        "runner_wake_ms",
+        20,
+        "Check the runner for work or a closed connection.",
+        "milliseconds([20])",
+    )
+    discard_patterns("kDefaultSilenceMs = 3")
+    f = "src/compute/programs/piece_checks.cpp"
+    bind(f, "program_time_ms_min", 0.01, "", "*d.time_ms >= [0.01]")
+    bind(f, "program_time_ms_max", 50, "", "*d.time_ms <= [50.0]")
+    bind(
+        f,
+        "piece_draw_frame_ms_min",
+        0.1,
+        "Minimum draw pass duration in milliseconds.",
+        "*d.frame_ms >= [0.1]",
+        reason="Piece manifest draw.frame_ms range in the piece schema, minimum 0.1 ms.",
+        kind="input_safety",
+    )
+    discard("py_net_reconnect_backoff", "web_viewer_reconnect_backoff")
+    for file, initial, maximum in (
+        (
+            "src/protocol/net/net_sender.cpp",
+            "backoff_ms = [500]",
+            "backoff_ms * 2, [30000]",
+        ),
+        (
+            "web/src/client/socket.ts",
+            "RECONNECT_BASE_MS = [500]",
+            "RECONNECT_CAP_MS = [30_000]",
+        ),
+    ):
+        bind(
+            file,
+            "reconnect_initial_ms",
+            500,
+            "Delay before a disconnected stream tries to reconnect.",
+            initial,
+        )
+        bind(
+            file,
+            "reconnect_cap_ms",
+            30000,
+            "Longest delay between reconnect attempts.",
+            maximum,
+        )
+    f = "src/protocol/net/hub.cpp"
+    bind(
+        f,
+        "hub_expire_ms",
+        100,
+        "Inspect ended sessions for expiry.",
+        "last_expire_ms >= [100]",
+    )
+    bind(
+        f,
+        "hub_publish_ms",
+        20,
+        "Publish a new session list.",
+        "last_publish_ms < [20]",
+        reason=FRAME,
+    )
+    bind(
+        "src/protocol/net/net_sender.h",
+        "subscription_interval_ns",
+        16666667,
+        "Initial frame interval in nanoseconds.",
+        "interval_ns = [16666667]",
+        reason="Caliper Net default rate of 60 Hz. One second divided by 60 rounds to 16666667 ns.",
+    )
+
+
 def main():
     for group in sys.argv[1:]:
-        {"sdk": sdk}[group]()
+        {"sdk": sdk, "host": host}[group]()
     tomllib.loads(registry)
     for file, text in sources.items():
         Path(file).write_text(text)

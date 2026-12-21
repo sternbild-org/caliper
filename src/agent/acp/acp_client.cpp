@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include <agent/acp/acp_client.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -590,7 +591,7 @@ void AcpClient::State::on_closed(const Error& reason) {
     AcpEvent ev;
     ev.kind = AcpEventKind::agent_exited;
     ExitStatus st;
-    if (process && process->wait_for(1000, &st)) {
+    if (process && process->wait_for(caliper_limits::kAcpExitMs, &st)) {
         ev.has_exit_status = true;
         ev.exit_status = st;
         ev.error = {caliper_codes::kAcpAgentExited, "The agent exited with " + st.describe() + "."};
@@ -616,7 +617,7 @@ void AcpClient::State::check_watchdogs() {
     ev.kind = AcpEventKind::stalled;
     ev.session_id = session_id;
     std::string span;
-    if (options.stall_timeout_ms < 1000) {
+    if (options.stall_timeout_ms < caliper_limits::kAcpMinStallMs) {
         span = std::to_string(options.stall_timeout_ms) + " ms";
     } else {
         const int secs = std::max(1, options.stall_timeout_ms / 1000);
@@ -1052,9 +1053,9 @@ bool AcpClient::wait(AcpEvent* event, int timeout_ms) {
         if (poll(event)) return true;
         const auto now = clock_type::now();
         if (timeout_ms >= 0 && now >= deadline) return false;
-        auto slice = std::chrono::milliseconds(100);
+        auto slice = std::chrono::milliseconds(caliper_limits::kAcpWaitSliceMs);
         if (timeout_ms >= 0) slice = std::min(slice, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now) +
-                                                         std::chrono::milliseconds(1));
+                                                         std::chrono::milliseconds(caliper_limits::kAcpMinSliceMs));
         std::unique_lock<std::mutex> lock(s.mutex);
         s.cv.wait_for(lock, slice, [&] { return !s.events.empty() || s.dropped > 0; });
     }

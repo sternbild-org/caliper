@@ -2,6 +2,7 @@
 // when Caliper App starts with a minimal GUI environment (Finder, Dock, or
 // launchd). On non-Apple platforms every entry point is a no-op.
 
+#include "protocol/limits.gen.h"
 #include "app/platform/login_shell_env.h"
 #include "protocol/env_gen.h"
 
@@ -405,7 +406,7 @@ LoginShellResult load_login_shell_environment(const LoginShellOptions& opts) {
         }
         const auto remaining_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        int wait_ms = 1;
+        int wait_ms = caliper_limits::kProcessMinWaitMs;
         if (remaining_ms >= static_cast<long long>(std::numeric_limits<int>::max())) {
             wait_ms = std::numeric_limits<int>::max();
         } else if (remaining_ms > 0) {
@@ -495,7 +496,7 @@ LoginShellResult load_login_shell_environment(const LoginShellOptions& opts) {
         if (Clock::now() >= deadline) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kProcessPipePollMs));
     }
 
     if (!reaped) {

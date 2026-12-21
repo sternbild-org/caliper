@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include <core/platform/subprocess.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -349,12 +350,12 @@ bool Process::try_wait(ExitStatus* status) {
 bool Process::wait_for(int timeout_ms, ExitStatus* status) {
     using clock = std::chrono::steady_clock;
     const auto deadline = clock::now() + std::chrono::milliseconds(timeout_ms < 0 ? 0 : timeout_ms);
-    int nap_ms = 1;
+    int nap_ms = caliper_limits::kProcessPollFirstMs;
     for (;;) {
         if (try_wait(status)) return true;
         if (timeout_ms >= 0 && clock::now() >= deadline) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(nap_ms));
-        nap_ms = nap_ms < 20 ? nap_ms * 2 : 20;
+        nap_ms = nap_ms < caliper_limits::kProcessPollMaxMs ? nap_ms * 2 : caliper_limits::kProcessPollMaxMs;
     }
 }
 
@@ -414,7 +415,7 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
         if (out_open) { fds[n] = {im.out, POLLIN, 0}; out_i = static_cast<int>(n++); }
         if (err_open) { fds[n] = {im.err, POLLIN, 0}; err_i = static_cast<int>(n++); }
         if (im.in >= 0) { fds[n] = {im.in, POLLOUT, 0}; in_i = static_cast<int>(n++); }
-        const int r = poll(fds, n, wait_ms < 100 ? wait_ms : 100);
+        const int r = poll(fds, n, wait_ms < caliper_limits::kProcessIoPollMs ? wait_ms : caliper_limits::kProcessIoPollMs);
         if (r < 0 && errno != EINTR) break;
         if (r <= 0) continue;
         if (out_i >= 0 && fds[out_i].revents) take(im.out, result.out, result.out_truncated, out_open);

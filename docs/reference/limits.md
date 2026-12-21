@@ -114,7 +114,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_probe_cache_ttl_s` | `2592000` | None | Cache lifetime in seconds for cached model capability probe results in Caliper App. | 30-day probe cache TTL that matches the Caliper AI sidecar cache. |
 | `undo_merge_window_ms` | `1000` | None | Time window in milliseconds within which adjacent same-key edits merge into one undo step. | One-second edit merge window in HistoryLimits. |
 | `py_watchdog_default_silence` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window for shared progress watchdogs in Caliper Py. | The default silence window is 30 s. Progress resets the timer. |
-| `py_net_reconnect_backoff` | exponential_backoff (base=500 ms, cap=30 s) | None | Exponential reconnect backoff for the native producer hub link in Caliper Py. | Starts at 500 ms and doubles up to 30 s to match `docs/python/stream-links.md`. |
 | `py_flush_timeout_s` | `5.0` | None | Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots. | Public docstring default in `sdk/python/caliper/__init__.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls. |
 | `py_close_flush_timeout_s` | `1.0` | None | Maximum flush wait in seconds during route shutdown in Caliper Py. | Bounds pending snapshot drain on close across live, window, and network routes. |
 | `py_net_close_final_s` | `0.5` | None | Maximum drain wait in seconds for final control frames during server shutdown. | Chosen teardown grace in `sdk/python/caliper/_net.py` so final replies leave before close. |
@@ -134,7 +133,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_provider_http_timeout_s` | `600.0` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | Transport timeout in `sdk/python/caliper/agent/claude.py` and `sdk/python/caliper/agent/openai_compat.py` with 10 s connect timeout. |
 | `agent_capability_cache_ttl_s` | `2592000` | None | Expiry age for cached model capability probe results in Caliper AI. | Matches the 30-day probe expiry documented in `docs/agents/inline-chat-startup.md`. |
 | `agent_ollama_keep_alive` | `60s` | None | Default Ollama model keep-alive duration sent by Caliper AI. | Default unload delay in `sdk/python/caliper/agent/ollama_native.py`. |
-| `web_viewer_reconnect_backoff` | exponential_backoff (base=500 ms, cap=30 s) | None | Exponential reconnect backoff for disconnected browser streams in Caliper JS. | Retries indefinitely from 500 ms up to 30 s to match `caliper.connect()`. |
 | `web_shared_socket_release_ms` | `2000` | None | Grace period in milliseconds before a shared browser socket closes after the last element detaches. | Reuses the stream socket across rapid page remounts in `web/src/client/socket.ts`. |
 | `web_docs_embed_ready_deadline_ms` | `30000` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | Hang guard in `web/src/docs-embed.ts` set to 75 times the measured 0.4 s SwiftShader mount time. |
 | `web_error_notice_clear_ms` | `5000` | None | Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS. | Overlay clear timer in `web/src/element.ts`. |
@@ -184,6 +182,41 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_pressure_poll_s` | `0.5` | None | Check for pressure while the monitor has no signal. | no reason, goes with Teardown and Stated Ends |
 | `psi_trigger_us` | `2000000` | None | Window for a full stall trigger in microseconds. | Linux kernel Documentation/accounting/psi.rst, maximum supported trigger window of two seconds on unprivileged descriptors. |
 | `progress_heartbeat_ms` | `10000` | None | Time between progress reports. | no reason, goes with Slow Commands as Jobs |
+| `acp_exit_ms` | `1000` | None | Wait for an agent process to exit. | no reason, goes with Teardown and Stated Ends |
+| `acp_min_stall_ms` | `1000` | None | Reject a stall window below this bound. | no reason, goes with Slow Commands as Jobs |
+| `acp_wait_slice_ms` | `100` | None | Check cancellation during an agent turn. | no reason, goes with Teardown and Stated Ends |
+| `acp_min_slice_ms` | `1` | None | Wait for at least one clock unit on a positive remainder. | The wait API takes whole milliseconds. Zero requests an immediate probe. |
+| `endpoint_reread_ms` | `100` | None | Read the endpoint file again after a parse error. | no reason, goes with Whole Publication |
+| `store_poll_ns` | `1000000000` | None | Check for new store samples. | no reason, goes with Whole Publication |
+| `step_pulse_hold_ns` | `250000000` | None | Keep the step indicator visible after a step. | no reason, goes with Whole Publication |
+| `step_pulse_break_ns` | `50000000` | None | Separate consecutive step pulses. | no reason, goes with Whole Publication |
+| `load_elapsed_display_s` | `1000000000000.0` | None | Upper bound of the elapsed time display. | no reason, goes with Whole Publication |
+| `feature_child_poll_ms` | `50` | None | Check a feature installation for cancellation. | no reason, goes with Slow Commands as Jobs |
+| `feature_install_ms` | `1800000` | None | End an installation without a completion event. | no reason, goes with Slow Commands as Jobs |
+| `feature_reap_s` | `5` | None | Wait for the child after a stop request. | no reason, goes with Teardown and Stated Ends |
+| `local_offer_probe_ms` | `500` | None | Wait for the local endpoint to report available models. | no reason, goes with Slow Commands as Jobs |
+| `gesture_wait_s` | `86400.0` | None | Reject a longer gesture wait. | no reason, goes with Slow Commands as Jobs |
+| `chat_turn_poll_ms` | `20` | None | Check the active chat turn. | no reason, goes with Slow Commands as Jobs |
+| `recent_label_s` | `5.0` | None | Show the most recent time as just now. | no reason, goes with Whole Publication |
+| `process_min_wait_ms` | `1` | None | Round up a positive wait to the next millisecond. | The platform poll interface has whole millisecond units. Zero requests an immediate probe. |
+| `process_pipe_poll_ms` | `2` | None | Inspect the child pipes for data and termination. | no reason, goes with Teardown and Stated Ends |
+| `demo_process_poll_ms` | `10` | None | Check for the end of the demo. | no reason, goes with Teardown and Stated Ends |
+| `silence_heartbeats` | `3` | None | Count consecutive missed heartbeat intervals. | no reason, goes with Slow Commands as Jobs |
+| `job_shutdown_poll_ms` | `1` | None | Check for a job to finish after shutdown. | no reason, goes with Teardown and Stated Ends |
+| `child_exit_poll_ms` | `5` | None | Check whether a child process exited. | no reason, goes with Teardown and Stated Ends |
+| `feed_stop_poll_ms` | `20` | None | Check for a stop request between samples. | no reason, goes with Teardown and Stated Ends |
+| `feed_windows_poll_ms` | `50` | None | Check the Windows feed during startup. | no reason, goes with Teardown and Stated Ends |
+| `process_poll_first_ms` | `1` | None | First wait before a child exit check. | no reason, goes with Teardown and Stated Ends |
+| `process_poll_max_ms` | `20` | None | Last interval between child exit checks. | no reason, goes with Teardown and Stated Ends |
+| `process_io_poll_ms` | `100` | None | Check the child status between pipe reads. | no reason, goes with Teardown and Stated Ends |
+| `runner_reap_ms` | `2000` | None | Wait for the model process to exit after a kill. | no reason, goes with Teardown and Stated Ends |
+| `runner_close_poll_ms` | `10` | None | Check for the final message from the run. | no reason, goes with Teardown and Stated Ends |
+| `runner_wake_ms` | `20` | None | Check the runner for work or a closed connection. | no reason, goes with Teardown and Stated Ends |
+| `reconnect_initial_ms` | `500` | None | Delay before a disconnected stream tries to reconnect. | no reason, goes with Teardown and Stated Ends |
+| `reconnect_cap_ms` | `30000` | None | Longest delay between reconnect attempts. | no reason, goes with Teardown and Stated Ends |
+| `hub_expire_ms` | `100` | None | Inspect ended sessions for expiry. | no reason, goes with Teardown and Stated Ends |
+| `hub_publish_ms` | `20` | None | Publish a new session list. | no reason, goes with Whole Publication |
+| `subscription_interval_ns` | `16666667` | None | Initial frame interval in nanoseconds. | Caliper Net default rate of 60 Hz. One second divided by 60 rounds to 16666667 ns. |
 
 ## Input Safety Limits
 
@@ -593,6 +626,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `instrument_service_string_bytes` | `65536` | None | Maximum bytes in a service name, SQL statement, or log line. | Estimate for diagnostic text and SQL in a local service request. |
 | `instrument_service_log_entries` | `256` | None | Maximum log lines in the instrument host queue. | Estimate for a burst while the worker waits for the app. |
 | `instrument_remote_job_entries` | `256` | None | Maximum number of remote job entries in the app tray across all instruments. | Estimate for concurrent jobs and recent job history in the app. |
+| `piece_draw_frame_ms_min` | `0.1` | None | Minimum draw pass duration in milliseconds. | Piece manifest draw.frame_ms range in the piece schema, minimum 0.1 ms. |
 
 ## Tuning Constants
 

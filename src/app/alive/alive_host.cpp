@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "app/alive/alive_host.h"
 
 #include "core/session/retained_evaluation.h"
@@ -1156,7 +1157,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     }
     if (!updated_live_sparkline) {
         if (!attached && !eff_managed_id.empty()) {
-            constexpr std::int64_t kStorePollIntervalNs = 1'000'000'000LL;
+            constexpr std::int64_t kStorePollIntervalNs = caliper_limits::kStorePollNs;
             if (eff_managed_id != last_store_sparkline_run_id_ ||
                 steady_now - last_store_sparkline_poll_ns_ >= kStorePollIntervalNs) {
                 last_store_sparkline_run_id_ = eff_managed_id;

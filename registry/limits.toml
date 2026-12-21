@@ -326,7 +326,6 @@ class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
 env = "CALIPER_WATCHDOG_SILENCE_MS"
 copies = [
-    { file = "src/core/jobs/progress_watchdog.h", pattern = 'inline constexpr int64_t kDefaultSilenceMs = 3 \* kProtocolHeartbeatMs;' },
     { file = "sdk/python/caliper/_watchdog.py", pattern = 'DEFAULT_SILENCE_S: float = 3\.0 \* PROTOCOL_HEARTBEAT_S' },
 ]
 
@@ -2032,6 +2031,7 @@ value = 0.01
 bindings = [
     "sdk/python/caliper/_programs.py",
     "src/compute/programs/sandbox.cpp",
+    "src/compute/programs/piece_checks.cpp",
 ]
 copies = [
     { file = "src/core/commands/command_table.cpp", pattern = '"time_ms": \{"type": "number", "minimum": (?P<value>[0-9.]+),' },
@@ -2060,6 +2060,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
+    "src/compute/programs/piece_checks.cpp",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTimeMsMax = (?P<value>\d+)\.0;' },
@@ -5568,17 +5569,6 @@ copies = [
     { file = "sdk/python/caliper/_watchdog.py", pattern = '^DEFAULT_SILENCE_S: float = 3\.0 \* PROTOCOL_HEARTBEAT_S$' },
 ]
 
-[limit.py_net_reconnect_backoff]
-summary = "Exponential reconnect backoff for the native producer hub link in Caliper Py."
-source = "Starts at 500 ms and doubles up to 30 s to match `docs/python/stream-links.md`."
-status = "active"
-class = "wait"
-derive = { rule = "exponential_backoff", base = "500 ms", cap = "30 s" }
-copies = [
-    { file = "src/protocol/net/net_sender.cpp", pattern = 'int backoff_ms = 500;' },
-    { file = "src/protocol/net/net_sender.cpp", pattern = 'backoff_ms = std::min\(backoff_ms \* 2, 30000\);' },
-]
-
 [limit.py_flush_timeout_s]
 summary = "Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots."
 source = "Public docstring default in `sdk/python/caliper/__init__.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls."
@@ -5797,17 +5787,6 @@ class = "wait"
 value = "60s"
 bindings = [
     "sdk/python/caliper/agent/ollama_native.py",
-]
-
-[limit.web_viewer_reconnect_backoff]
-summary = "Exponential reconnect backoff for disconnected browser streams in Caliper JS."
-source = "Retries indefinitely from 500 ms up to 30 s to match `caliper.connect()`."
-status = "active"
-class = "wait"
-derive = { rule = "exponential_backoff", base = "500 ms", cap = "30 s" }
-copies = [
-    { file = "web/src/client/socket.ts", pattern = '^export const RECONNECT_BASE_MS = 500;$' },
-    { file = "web/src/client/socket.ts", pattern = '^export const RECONNECT_CAP_MS = 30_000;$' },
 ]
 
 [limit.web_shared_socket_release_ms]
@@ -7241,6 +7220,7 @@ class = "wait"
 value = 10000
 bindings = [
     "src/cli/cli_demo.cpp",
+    "src/cli/cli_setup.cpp",
 ]
 
 [limit.demo_probe_output_cap_bytes]
@@ -7882,4 +7862,371 @@ value = 10000
 bindings = [
     "sdk/python/caliper/_watchdog.py",
     "src/core/jobs/progress_watchdog.h",
+]
+
+[limit.acp_exit_ms]
+summary = "Wait for an agent process to exit."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1000
+bindings = [
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.acp_min_stall_ms]
+summary = "Reject a stall window below this bound."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 1000
+bindings = [
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.acp_wait_slice_ms]
+summary = "Check cancellation during an agent turn."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.acp_min_slice_ms]
+summary = "Wait for at least one clock unit on a positive remainder."
+source = "The wait API takes whole milliseconds. Zero requests an immediate probe."
+status = "active"
+class = "wait"
+value = 1
+bindings = [
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.endpoint_reread_ms]
+summary = "Read the endpoint file again after a parse error."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    "src/agent/mcp/api_file.cpp",
+]
+
+[limit.store_poll_ns]
+summary = "Check for new store samples."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1000000000
+bindings = [
+    "src/app/alive/alive_host.cpp",
+]
+
+[limit.step_pulse_hold_ns]
+summary = "Keep the step indicator visible after a step."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 250000000
+bindings = [
+    "src/app/alive/heartbeat.h",
+]
+
+[limit.step_pulse_break_ns]
+summary = "Separate consecutive step pulses."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 50000000
+bindings = [
+    "src/app/alive/heartbeat.h",
+]
+
+[limit.load_elapsed_display_s]
+summary = "Upper bound of the elapsed time display."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1000000000000.0
+bindings = [
+    "src/app/alive/load_log.cpp",
+]
+
+[limit.feature_child_poll_ms]
+summary = "Check a feature installation for cancellation."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 50
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.feature_install_ms]
+summary = "End an installation without a completion event."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 1800000
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.feature_reap_s]
+summary = "Wait for the child after a stop request."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.local_offer_probe_ms]
+summary = "Wait for the local endpoint to report available models."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 500
+bindings = [
+    "src/app/builder/agent_settings.h",
+]
+
+[limit.gesture_wait_s]
+summary = "Reject a longer gesture wait."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 86400.0
+bindings = [
+    "src/app/builder/blueprint_ui_driver.h",
+]
+
+[limit.chat_turn_poll_ms]
+summary = "Check the active chat turn."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 20
+bindings = [
+    "src/app/builder/inline_chat_acp.cpp",
+]
+
+[limit.recent_label_s]
+summary = "Show the most recent time as just now."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 5.0
+bindings = [
+    "src/app/pages/landing_screen.cpp",
+]
+
+[limit.process_min_wait_ms]
+summary = "Round up a positive wait to the next millisecond."
+source = "The platform poll interface has whole millisecond units. Zero requests an immediate probe."
+status = "active"
+class = "wait"
+value = 1
+bindings = [
+    "src/app/platform/login_shell_env.cpp",
+    "src/cli/cli_setup.cpp",
+    "src/cli/cli_demo.cpp",
+]
+
+[limit.process_pipe_poll_ms]
+summary = "Inspect the child pipes for data and termination."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2
+bindings = [
+    "src/app/platform/login_shell_env.cpp",
+    "src/cli/cli_setup.cpp",
+    "src/cli/cli_demo.cpp",
+]
+
+[limit.demo_process_poll_ms]
+summary = "Check for the end of the demo."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    "src/cli/cli_demo.cpp",
+]
+
+[limit.silence_heartbeats]
+summary = "Count consecutive missed heartbeat intervals."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 3
+bindings = [
+    "src/core/jobs/progress_watchdog.h",
+]
+
+[limit.job_shutdown_poll_ms]
+summary = "Check for a job to finish after shutdown."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1
+bindings = [
+    "src/core/jobs/job_system.cpp",
+]
+
+[limit.child_exit_poll_ms]
+summary = "Check whether a child process exited."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "src/core/platform/child_process_posix.cpp",
+]
+
+[limit.feed_stop_poll_ms]
+summary = "Check for a stop request between samples."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 20
+bindings = [
+    "src/core/platform/feed_provider_mac.mm",
+    "src/core/platform/feed_provider_win.cpp",
+]
+
+[limit.feed_windows_poll_ms]
+summary = "Check the Windows feed during startup."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 50
+bindings = [
+    "src/core/platform/feed_provider_win.cpp",
+]
+
+[limit.process_poll_first_ms]
+summary = "First wait before a child exit check."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1
+bindings = [
+    "src/core/platform/subprocess.cpp",
+]
+
+[limit.process_poll_max_ms]
+summary = "Last interval between child exit checks."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 20
+bindings = [
+    "src/core/platform/subprocess.cpp",
+]
+
+[limit.process_io_poll_ms]
+summary = "Check the child status between pipe reads."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    "src/core/platform/subprocess.cpp",
+]
+
+[limit.runner_reap_ms]
+summary = "Wait for the model process to exit after a kill."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2000
+bindings = [
+    "src/core/runner/model_runner.cpp",
+]
+
+[limit.runner_close_poll_ms]
+summary = "Check for the final message from the run."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    "src/core/runner/model_runner.cpp",
+]
+
+[limit.runner_wake_ms]
+summary = "Check the runner for work or a closed connection."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 20
+bindings = [
+    "src/core/runner/model_runner.cpp",
+]
+
+[limit.piece_draw_frame_ms_min]
+summary = "Minimum draw pass duration in milliseconds."
+source = "Piece manifest draw.frame_ms range in the piece schema, minimum 0.1 ms."
+status = "active"
+class = "input_safety"
+value = 0.1
+bindings = [
+    "src/compute/programs/piece_checks.cpp",
+]
+
+[limit.reconnect_initial_ms]
+summary = "Delay before a disconnected stream tries to reconnect."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 500
+bindings = [
+    "src/protocol/net/net_sender.cpp",
+    "web/src/client/socket.ts",
+]
+
+[limit.reconnect_cap_ms]
+summary = "Longest delay between reconnect attempts."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 30000
+bindings = [
+    "src/protocol/net/net_sender.cpp",
+    "web/src/client/socket.ts",
+]
+
+[limit.hub_expire_ms]
+summary = "Inspect ended sessions for expiry."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    "src/protocol/net/hub.cpp",
+]
+
+[limit.hub_publish_ms]
+summary = "Publish a new session list."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 20
+bindings = [
+    "src/protocol/net/hub.cpp",
+]
+
+[limit.subscription_interval_ns]
+summary = "Initial frame interval in nanoseconds."
+source = "Caliper Net default rate of 60 Hz. One second divided by 60 rounds to 16666667 ns."
+status = "active"
+class = "wait"
+value = 16666667
+bindings = [
+    "src/protocol/net/net_sender.h",
 ]

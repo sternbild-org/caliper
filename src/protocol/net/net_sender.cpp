@@ -1,5 +1,6 @@
 // net_sender.cpp: portable C++17 producer network sender (wire protocol v3),
 // shared by caliper._netio and Caliper::Caliper.
+#include "protocol/limits.gen.h"
 #include "protocol/net/net_sender.h"
 
 #include "protocol/base/load_log.h"
@@ -1671,7 +1672,7 @@ SharedBytes NetSender::next_data(Link& l, uint64_t now, bool final, bool& requir
 }
 
 void NetSender::up_loop() {
-    int backoff_ms = 500;
+    int backoff_ms = caliper_limits::kReconnectInitialMs;
     while (!up_stop_.load()) {
         std::string url;
         Json hello_id;
@@ -1722,7 +1723,7 @@ void NetSender::up_loop() {
                     up_session_ = got.id;
                     up_state_ = "connected";
                     ++up_connects_;
-                    backoff_ms = 500;
+                    backoff_ms = caliper_limits::kReconnectInitialMs;
                     Link l;
                     l.id = cid;
                     l.upstream = true;
@@ -1807,7 +1808,7 @@ void NetSender::up_loop() {
         if (up_stop_.load() || up_replaced_) break;
         std::unique_lock<std::mutex> lk(up_mu_);
         up_cv_.wait_for(lk, std::chrono::milliseconds(backoff_ms), [this] { return up_stop_.load(); });
-        backoff_ms = std::min(backoff_ms * 2, 30000);
+        backoff_ms = std::min(backoff_ms * 2, caliper_limits::kReconnectCapMs);
     }
 }
 

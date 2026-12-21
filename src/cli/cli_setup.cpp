@@ -1,5 +1,6 @@
 // cli_setup.cpp: platform-neutral feature catalog and setup driver for
 // `caliper setup` and the app settings surface.
+#include "protocol/limits.gen.h"
 #include "cli/cli_setup.h"
 
 #include "protocol/base/app_paths.h"
@@ -40,7 +41,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kProbeTimeoutMs = 10000;
+constexpr int kProbeTimeoutMs = caliper_limits::kDemoGitProbeTimeoutMs;
 constexpr size_t kMaxProbeOutputBytes = 256u * 1024u;
 
 const SetupFeatureSpec* find_feature_by_id(const std::string& id) {
@@ -326,7 +327,7 @@ bool run_probe_python(const std::string& python_exe,
         }
         const auto remaining_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        int wait_ms = 1;
+        int wait_ms = caliper_limits::kProcessMinWaitMs;
         if (remaining_ms >= static_cast<long long>(std::numeric_limits<int>::max())) {
             wait_ms = std::numeric_limits<int>::max();
         } else if (remaining_ms > 0) {
@@ -391,7 +392,7 @@ bool run_probe_python(const std::string& python_exe,
             return false;
         }
         if (Clock::now() >= deadline) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kProcessPipePollMs));
     }
     if (!reaped) {
         kill_and_reap(pid);

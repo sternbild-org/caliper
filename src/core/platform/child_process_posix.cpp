@@ -2,6 +2,7 @@
 // file (mode 0600, never through a link) or pipe as stdout and stderr, /dev/null as
 // stdin, a process group of its own and the default handlers of the common
 // signals. A signal goes to the child's whole process group.
+#include "protocol/limits.gen.h"
 #include "core/platform/child_process.h"
 
 #include <cerrno>
@@ -99,7 +100,7 @@ public:
         for (;;) {
             if (poll(exit_code)) return true;
             if (std::chrono::steady_clock::now() >= until) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kChildExitPollMs));
         }
     }
 

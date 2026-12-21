@@ -29,9 +29,9 @@ interface Sub {
 }
 
 /** Initial reconnect delay in milliseconds (matches the native producer's 0.5 s base). */
-export const RECONNECT_BASE_MS = 500;
+export const RECONNECT_BASE_MS = limits.RECONNECT_INITIAL_MS;
 /** Maximum reconnect delay in milliseconds (matches the native producer's 30 s cap). */
-export const RECONNECT_CAP_MS = 30_000;
+export const RECONNECT_CAP_MS = limits.RECONNECT_CAP_MS;
 
 /** Close codes after which reconnecting cannot help. */
 const FINAL_CODES = new Set<number>([

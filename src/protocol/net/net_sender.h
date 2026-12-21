@@ -228,7 +228,7 @@ private:
         int64_t kind = 0;
         int64_t group = -1;
         bool series = false;
-        uint64_t interval_ns = 16666667;
+        uint64_t interval_ns = caliper_limits::kSubscriptionIntervalNs;
         uint64_t last_sent_ns = 0;
         std::shared_ptr<const Snap> snap;
         uint64_t snapshots_sent = 0;

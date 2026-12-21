@@ -5,6 +5,7 @@
 // module compiles it too. Every size is bounded before it is multiplied, and
 // every product is computed in 64 bits from factors below 2^32, so that no
 // sum or product can wrap.
+#include "protocol/limits.gen.h"
 #include <compute/programs/pieces.h>
 
 #if defined(CALIPER_HAVE_UI_VM)
@@ -472,7 +473,7 @@ private:
                                 at(where + ".writes", k));
             }
         }
-        if (d.time_ms && !(*d.time_ms >= 0.01 && *d.time_ms <= 50.0))
+        if (d.time_ms && !(*d.time_ms >= caliper_limits::kProgramTimeMsMin && *d.time_ms <= caliper_limits::kProgramTimeMsMax))
             return fail(kPieceBadManifest, "derive.time_ms is from 0.01 to 50.", "derive.time_ms");
         if (d.memory_mb && (*d.memory_mb < 1 || *d.memory_mb > 512))
             return fail(kPieceBadManifest, "derive.memory_mb is from 1 to 512.", "derive.memory_mb");
@@ -493,7 +494,7 @@ private:
     Verdict draw() {
         if (!p_.draw) return {};
         const blueprint::Draw& d = *p_.draw;
-        if (d.frame_ms && !(*d.frame_ms >= 0.1 && *d.frame_ms <= pl::kFrameMsMax))
+        if (d.frame_ms && !(*d.frame_ms >= caliper_limits::kPieceDrawFrameMsMin && *d.frame_ms <= pl::kFrameMsMax))
             return fail(kPieceBadManifest, "draw.frame_ms is from 0.1 to 16.", "draw.frame_ms");
         if (d.memory_mb && (*d.memory_mb < 1 || *d.memory_mb > pl::kDrawMemoryMbMax))
             return fail(kPieceBadManifest, "draw.memory_mb is from 1 to 512.", "draw.memory_mb");

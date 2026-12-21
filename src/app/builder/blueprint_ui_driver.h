@@ -226,6 +226,7 @@
 //
 // Header-only; frame thread. Call feed() once per frame BEFORE ImGui::NewFrame.
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include "app/builder/app_session.h"
 #include "app/builder/chat_pane.h"
 #include "app/builder/save_prompt.h"
@@ -1225,7 +1226,7 @@ public:
             }
             char* end = nullptr;
             const double seconds = std::strtod(s.arg.c_str(), &end);
-            if (s.arg.empty() || !end || *end != '\0' || !(seconds >= 0.0) || seconds > 86400.0)
+            if (s.arg.empty() || !end || *end != '\0' || !(seconds >= 0.0) || seconds > caliper_limits::kGestureWaitS)
                 return void(error_ = "patience takes a number of seconds from 0 to 86400");
             patience_s_ = seconds;
             next(seconds > 0.0 ? "patience " + s.arg + " s" : "patience " + std::to_string(kPatience) + " frames");

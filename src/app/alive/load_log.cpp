@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "app/alive/load_log.h"
 
 #include <algorithm>
@@ -122,7 +123,7 @@ bool parse_program_count(std::string_view item, int* out) {
 
 std::string format_elapsed_seconds(double seconds) {
     if (!std::isfinite(seconds) || seconds <= 0.0) return "0.0 s";
-    constexpr double kMaxFormatSeconds = 1.0e12;
+    constexpr double kMaxFormatSeconds = caliper_limits::kLoadElapsedDisplayS;
     if (seconds > kMaxFormatSeconds) seconds = kMaxFormatSeconds;
     const auto tenths = static_cast<std::int64_t>(std::llround(seconds * 10.0));
     return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " s";

@@ -1145,7 +1145,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
             // bounded reaping window, and end it if the settings go meanwhile.
             const std::int64_t reap_ms = timeout_ms > 0 ? std::min<std::int64_t>(timeout_ms, 5000) : 5000;
             watchdog.reset(reap_ms);
-            while (!p->wait_for(50, &r.status)) {
+            while (!p->wait_for(caliper_limits::kFeatureChildPollMs, &r.status)) {
                 bool c = false;
                 {
                     std::lock_guard<std::mutex> lock(shared->m);
@@ -1165,7 +1165,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
 }
 
 constexpr const char* kUvMissingNote = "uv was not found in the managed runtime or on PATH";
-constexpr int kFeatureInstallTimeoutMs = 30 * 60 * 1000;
+constexpr int kFeatureInstallTimeoutMs = caliper_limits::kFeatureInstallMs;
 
 std::string trim_ascii(const std::string& s) {
     size_t a = 0;
@@ -1412,8 +1412,8 @@ struct AgentSettings::FeatureInstallShared {
                 } else if (r.timed_out) {
                     r.status = p->terminate(2000);
                 } else {
-                    const auto reap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-                    while (!p->wait_for(50, &r.status)) {
+                    const auto reap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_limits::kFeatureReapS);
+                    while (!p->wait_for(caliper_limits::kFeatureChildPollMs, &r.status)) {
                         if (shared->cancel.load()) {
                             cancelled = true;
                             r.status = p->terminate(0);
