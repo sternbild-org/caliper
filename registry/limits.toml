@@ -7960,16 +7960,6 @@ bindings = [
     "src/agent/acp/acp_client.cpp",
 ]
 
-[limit.endpoint_reread_ms]
-summary = "Read the endpoint file again after a parse error."
-source = "no reason, goes with Whole Publication"
-status = "active"
-class = "wait"
-value = 100
-bindings = [
-    "src/agent/mcp/api_file.cpp",
-]
-
 [limit.store_poll_ns]
 summary = "Check for new store samples."
 source = "no reason, goes with Whole Publication"
@@ -8144,17 +8134,6 @@ bindings = [
     "src/core/platform/child_process_posix.cpp",
 ]
 
-[limit.feed_stop_poll_ms]
-summary = "Check for a stop request between samples."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 20
-bindings = [
-    "src/core/platform/feed_provider_mac.mm",
-    "src/core/platform/feed_provider_win.cpp",
-]
-
 [limit.feed_windows_poll_ms]
 summary = "Check the Windows feed during startup."
 source = "no reason, goes with Teardown and Stated Ends"
@@ -8193,16 +8172,6 @@ class = "wait"
 value = 100
 bindings = [
     "src/core/platform/subprocess.cpp",
-]
-
-[limit.runner_reap_ms]
-summary = "Wait for the model process to exit after a kill."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 2000
-bindings = [
-    "src/core/runner/model_runner.cpp",
 ]
 
 [limit.runner_close_poll_ms]

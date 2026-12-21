@@ -1433,7 +1433,8 @@ void ModelRunner::shutdown() {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
         if (!r->proc->wait(static_cast<int>(std::max<std::int64_t>(0, left)), &code)) {
             r->proc->kill();
-            r->proc->wait(caliper_limits::kRunnerReapMs, &code);
+            // The process exit signal releases the handle and supplies the exit code.
+            if (!r->proc->wait(-1, &code)) code = -1;
         }
         append_output(*r->proc, r->output);
         r->entry.exit_code = code;

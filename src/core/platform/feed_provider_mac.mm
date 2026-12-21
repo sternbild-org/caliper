@@ -12,8 +12,9 @@
 #include <mach/processor_info.h>
 #include <sys/sysctl.h>
 
-#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -99,7 +100,9 @@ bool smc_read_flt(io_connect_t conn, const char* key4, float* out) {
 struct Provider {
     FeedStore*        store = nullptr;
     std::thread       th;
-    std::atomic<bool> stop{false};
+    std::mutex stop_mutex;
+    std::condition_variable stopped;
+    bool stop = false;
     bool              running = false;   // lifecycle-thread only (no data race)
 
     // Which signals proved readable at start() → which channels exist.
@@ -263,7 +266,9 @@ void warn_once(bool* latch, const char* channel) {
 // single shared timestamp per tick; a read failure skips only that channel
 // (stale = visible via timestamps), never a faked value.
 void sample_loop() {
-    while (!g_prov.stop.load(std::memory_order_relaxed)) {
+    std::unique_lock lock(g_prov.stop_mutex);
+    while (!g_prov.stop) {
+        lock.unlock();
         const int64_t t = now_ns();
         @autoreleasepool {
             float v;
@@ -296,10 +301,8 @@ void sample_loop() {
                 else warn_once(&g_prov.warned_power, "sys.power.battery");
             }
         }
-        // Sleep the period in short slices so stop() joins within ~20 ms.
-        for (int i = 0; i < kPeriodMs / caliper_limits::kFeedStopPollMs &&
-                        !g_prov.stop.load(std::memory_order_relaxed); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kFeedStopPollMs));
+        lock.lock();
+        g_prov.stopped.wait_for(lock, std::chrono::milliseconds(kPeriodMs), [] { return g_prov.stop; });
     }
 }
 
@@ -308,7 +311,7 @@ void sample_loop() {
 void feed_provider_start(FeedStore& store) {
     if (g_prov.running) return;   // already live (idempotent)
     g_prov.store = &store;
-    g_prov.stop.store(false, std::memory_order_relaxed);
+    g_prov.stop = false;
 
     // --- probe availability + prime baselines (all sudo-free) ---
     // CPU: baseline the tick counters so the first sample is a real delta.
@@ -400,7 +403,11 @@ void feed_provider_start(FeedStore& store) {
 
 void feed_provider_stop() {
     if (!g_prov.running) return;
-    g_prov.stop.store(true, std::memory_order_relaxed);
+    {
+        std::lock_guard lock(g_prov.stop_mutex);
+        g_prov.stop = true;
+    }
+    g_prov.stopped.notify_one();
     if (g_prov.th.joinable()) g_prov.th.join();
     g_prov.running = false;
 

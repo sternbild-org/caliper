@@ -180,7 +180,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `acp_min_stall_ms` | `1000` | None | Reject a stall window below this bound. | no reason, goes with Slow Commands as Jobs |
 | `acp_wait_slice_ms` | `100` | None | Check cancellation during an agent turn. | no reason, goes with Teardown and Stated Ends |
 | `acp_min_slice_ms` | `1` | None | Wait for at least one clock unit on a positive remainder. | The wait API takes whole milliseconds. Zero requests an immediate probe. |
-| `endpoint_reread_ms` | `100` | None | Read the endpoint file again after a parse error. | no reason, goes with Whole Publication |
 | `store_poll_ns` | `1000000000` | None | Check for new store samples. | no reason, goes with Whole Publication |
 | `step_pulse_hold_ns` | `250000000` | None | Keep the step indicator visible after a step. | no reason, goes with Whole Publication |
 | `step_pulse_break_ns` | `50000000` | None | Separate consecutive step pulses. | no reason, goes with Whole Publication |
@@ -198,12 +197,10 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `silence_heartbeats` | `3` | None | Count consecutive missed heartbeat intervals. | no reason, goes with Slow Commands as Jobs |
 | `job_shutdown_poll_ms` | `1` | None | Check for a job to finish after shutdown. | no reason, goes with Teardown and Stated Ends |
 | `child_exit_poll_ms` | `5` | None | Check whether a child process exited. | no reason, goes with Teardown and Stated Ends |
-| `feed_stop_poll_ms` | `20` | None | Check for a stop request between samples. | no reason, goes with Teardown and Stated Ends |
 | `feed_windows_poll_ms` | `50` | None | Check the Windows feed during startup. | no reason, goes with Teardown and Stated Ends |
 | `process_poll_first_ms` | `1` | None | First wait before a child exit check. | no reason, goes with Teardown and Stated Ends |
 | `process_poll_max_ms` | `20` | None | Last interval between child exit checks. | no reason, goes with Teardown and Stated Ends |
 | `process_io_poll_ms` | `100` | None | Check the child status between pipe reads. | no reason, goes with Teardown and Stated Ends |
-| `runner_reap_ms` | `2000` | None | Wait for the model process to exit after a kill. | no reason, goes with Teardown and Stated Ends |
 | `runner_close_poll_ms` | `10` | None | Check for the final message from the run. | no reason, goes with Teardown and Stated Ends |
 | `runner_wake_ms` | `20` | None | Check the runner for work or a closed connection. | no reason, goes with Teardown and Stated Ends |
 | `reconnect_initial_ms` | `500` | None | Delay before a disconnected stream tries to reconnect. | no reason, goes with Teardown and Stated Ends |

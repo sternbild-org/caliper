@@ -39,7 +39,6 @@ static constexpr auto MNIST_HUB_MIN_SECONDS = 5.0;
 #include <cstring>
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <iomanip>
 #include <iostream>
@@ -131,72 +130,40 @@ bool write_text_atomic(const std::string& path_str, const std::string& content, 
             fs::create_directories(target.parent_path(), ec);
         }
         const std::string base = utf8_path_bytes(target.filename());
+        const std::string tmp_name = "." + base + ".tmp." + std::to_string(current_pid()) + "." + random_hex_8();
+        const fs::path tmp = target.parent_path() / fs::u8path(tmp_name);
 #if defined(_WIN32)
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(current_pid()) + "." + random_hex_8();
-            const fs::path tmp = target.has_parent_path()
-                                     ? (target.parent_path() / fs::u8path(tmp_name))
-                                     : fs::u8path(tmp_name);
-            std::error_code ec;
-            if (fs::exists(tmp, ec)) continue;
-            {
-                std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-                if (!out) {
-                    if (err) *err = "could not open temporary file " + utf8_path_bytes(tmp);
-                    return false;
-                }
-                out.write(content.data(), static_cast<std::streamsize>(content.size()));
-                out.flush();
-                if (!out.good()) {
-                    out.close();
-                    fs::remove(tmp, ec);
-                    if (err) *err = "failed writing temporary file " + utf8_path_bytes(tmp);
-                    return false;
-                }
-            }
-            const std::wstring tmp_w = tmp.wstring();
-            const std::wstring target_w = target.wstring();
-            bool moved = false;
-            for (int retry = 0; retry < 5; ++retry) {
-                if (MoveFileExW(tmp_w.c_str(), target_w.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) {
-                    moved = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_TRAIN_MS));
-            }
-            if (!moved) {
-                fs::remove(tmp, ec);
-                if (err) *err = "failed replacing " + utf8_path_bytes(target);
-                return false;
-            }
-            return true;
+        // A collision is an open failure. Never truncate another writer's temporary file.
+        HANDLE file = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            if (err) *err = "could not open temporary file " + utf8_path_bytes(tmp);
+            return false;
         }
-        if (err) *err = "could not allocate unique temporary file beside " + utf8_path_bytes(target);
-        return false;
+        DWORD written = 0;
+        const bool ok = content.size() <= MAXDWORD &&
+                        WriteFile(file, content.data(), static_cast<DWORD>(content.size()), &written, nullptr) &&
+                        written == content.size();
+        std::error_code ec;
+        if (!CloseHandle(file) || !ok) {
+            fs::remove(tmp, ec);
+            if (err) *err = "failed writing temporary file " + utf8_path_bytes(tmp);
+            return false;
+        }
+        if (!MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            fs::remove(tmp, ec);
+            if (err) *err = "failed replacing " + utf8_path_bytes(target);
+            return false;
+        }
+        return true;
 #else
-        int fd = -1;
-        std::string tmp_str;
+        const std::string tmp_str = tmp.string();
         int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
 #  ifdef O_CLOEXEC
         flags |= O_CLOEXEC;
 #  endif
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(current_pid()) + "." + random_hex_8();
-            const fs::path tmp = target.has_parent_path()
-                                     ? (target.parent_path() / fs::u8path(tmp_name))
-                                     : fs::u8path(tmp_name);
-            tmp_str = tmp.string();
-            fd = ::open(tmp_str.c_str(), flags, 0600);
-            if (fd >= 0) break;
-            if (errno != EEXIST) {
-                if (err) *err = "could not open temporary file " + tmp_str + ": " + std::strerror(errno);
-                return false;
-            }
-        }
+        const int fd = ::open(tmp_str.c_str(), flags, 0600);
         if (fd < 0) {
-            if (err) *err = "could not allocate unique temporary file beside " + target.string();
+            if (err) *err = "could not open temporary file " + tmp_str + ": " + std::strerror(errno);
             return false;
         }
 

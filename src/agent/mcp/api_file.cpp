@@ -10,13 +10,11 @@
 
 #include <nlohmann/json.hpp>
 
-#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <filesystem>
 #include <string>
-#include <thread>
 
 #if defined(__APPLE__)
 #include <crt_externs.h>
@@ -145,28 +143,22 @@ ApiFileRead read_api_file(const std::string& path) {
                      ""};
         return out;
     }
-    // The app may be writing the file at this moment; a file that does not
-    // parse is read once more after a short pause.
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        std::string text, why;
-        std::error_code ec;
-        if (!std::filesystem::exists(path, ec)) {
-            out.error = {caliper_codes::kMcpNoApiFile,
-                         std::string(caliper_names::kProductHttpApiTitle) +
-                             " is not running: there is no API file. Start the app with --api, or pass "
-                             "--api-file with the file it writes.",
-                         path};
-            return out;
-        }
-        if (!detail::read_small_file(path, caliper_limits::kAgentApiFileMaxBytes, &text, &why)) {
-            out.error = {caliper_codes::kMcpBadApiFile, "The API file cannot be read: " + why + ".", path};
-            return out;
-        }
-        out = parse_api_file(text, path);
-        if (out.error.ok() || attempt == 1) return out;
-        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kEndpointRereadMs));
+    // write_api_file publishes a complete file with an atomic rename.
+    std::string text, why;
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        out.error = {caliper_codes::kMcpNoApiFile,
+                     std::string(caliper_names::kProductHttpApiTitle) +
+                         " is not running: there is no API file. Start the app with --api, or pass "
+                         "--api-file with the file it writes.",
+                     path};
+        return out;
     }
-    return out;
+    if (!detail::read_small_file(path, caliper_limits::kAgentApiFileMaxBytes, &text, &why)) {
+        out.error = {caliper_codes::kMcpBadApiFile, "The API file cannot be read: " + why + ".", path};
+        return out;
+    }
+    return parse_api_file(text, path);
 }
 
 }  // namespace caliper_builder::mcp
