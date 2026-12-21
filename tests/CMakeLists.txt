@@ -109,6 +109,9 @@ if(TARGET caliper_live_posix)
     target_link_libraries(caliper_tests PRIVATE caliper_live_posix)
     target_compile_definitions(caliper_tests PRIVATE CALIPER_TESTS_HAVE_LIVE_POSIX=1)
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_tests PRIVATE ../src/core/platform/tests/test_feed_provider_linux.cpp)
+endif()
 set_target_properties(caliper_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
 # The graphics layer's core on its recording backend, with no GPU (src/host/gfx).

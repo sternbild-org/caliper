@@ -19,7 +19,7 @@ The caller holds its own cursor. Thus the service needs no callbacks across Inst
 
 ## Semantics
 
-A **channel** is one named f32 time series. It has an `id` such as `"sys.cpu.util"`, a display name, units and a nominal rate hint. A **sample** is `{ seq, t_ns, value, reserved0 }`. All channels share the same epoch, so a reader can align series on one timeline. With no provider (Linux) or no channels, `caps()` returns `0` and every read yields nothing. The service never returns fake data. Enumerate the channels dynamically and never assume a fixed set, because other machines vend fewer channels or none.
+A **channel** is one named f32 time series. It has an `id` such as `"sys.cpu.util"`, a display name, units and a nominal rate hint. A **sample** is `{ seq, t_ns, value, reserved0 }`. All channels share the same epoch, so a reader can align series on one timeline. With no provider or no channels, `caps()` returns `0` and every read yields nothing. The service never returns fake data. Enumerate the channels dynamically and never assume a fixed set, because other machines vend fewer channels or none.
 
 ### Honest-Loss Contract
 
@@ -31,9 +31,25 @@ Every entry point is callable from any thread and never blocks. Instrument job t
 
 ## Providers
 
-The macOS (Apple Silicon) provider and the Windows provider each register their channels at host start. Linux has no provider, so `caps()` is `0` and every read yields nothing. Every provider is **privilege-honest**: it reads each signal without elevated rights. A channel that needs root, entitlements or a kernel driver does not exist. Each channel is sampled at a nominal 10 Hz.
+Each provider registers readable channels at host start and samples them at a nominal 10 Hz. The provider uses the permissions of the user. If a sensor read fails, the provider omits that sample.
 
-macOS channels:
+### Linux
+
+The CPU channel uses the difference between two sets of counters. Its first sample needs two reads.
+The GPU channels use the device adapter for the first visible device, as the app does.
+The CUDA adapter uses the device UUID to select the same device in NVML.
+These channels require NVML headers at build time and a driver with the applicable counters at run time.
+
+| Channel id | Name | Units | Source |
+|---|---|---|---|
+| `sys.cpu.util` | CPU Utilization | `%` | Busy ticks from `/proc/stat`. Idle and I/O wait count as idle. |
+| `sys.mem.used` | Memory Used | `%` | Total minus available memory from `/proc/meminfo` |
+| `sys.fan.rpm` | Fan Speed | `rpm` | First readable fan in hardware monitor path order |
+| `sys.gpu.util` | GPU Utilization | `%` | Device utilization |
+| `sys.gpu.temp` | GPU Temperature | `degC` | Device temperature |
+| `sys.gpu.power` | GPU Power | `W` | Device power |
+
+### macOS
 
 | Channel id | Name | Units | Source |
 |---|---|---|---|
@@ -47,7 +63,7 @@ macOS channels:
 
 The thermal channel always registers. Every other channel registers only when its source reads successfully on the machine.
 
-Windows channels:
+### Windows
 
 | Channel id | Name | Units | Source |
 |---|---|---|---|

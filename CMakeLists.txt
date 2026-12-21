@@ -291,6 +291,8 @@ if(APPLE)
     # test binary) link them too.
     target_link_libraries(caliper_host_lib PUBLIC
         "-framework Metal" "-framework Foundation" "-framework IOKit")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_host_lib PRIVATE src/core/platform/feed_provider_linux.cpp)
 else()
     if(WIN32)
         target_sources(caliper_host_lib PRIVATE
@@ -298,6 +300,8 @@ else()
         # powrprof backs CallNtPowerInformation (sys.power.battery). PUBLIC so
         # consumers of the static lib (the exe, the test binary) link it too.
         target_link_libraries(caliper_host_lib PUBLIC powrprof)
+    else()
+        target_sources(caliper_host_lib PRIVATE src/core/platform/feed_provider_none.cpp)
     endif()
 endif()
 set_target_properties(caliper_host_lib PROPERTIES

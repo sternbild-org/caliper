@@ -4,11 +4,7 @@
 #include "core/platform/device_query.h"
 #include "core/stores/metrics_store.h"
 #include "core/stores/feed_store.h"
-#ifdef __APPLE__
-#include "core/platform/feed_provider_mac.h"   // macOS telemetry provider (T2); Apple-only
-#elif defined(_WIN32)
-#include "core/platform/feed_provider_win.h"   // Windows telemetry provider (feed spec §6.2)
-#endif
+#include "core/platform/feed_provider.h"
 #include "core/stores/artifact_store.h"
 #include "core/stores/data_store.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"
@@ -399,31 +395,13 @@ void services_init() {
     // (retires the C4 stderr placeholder inside ../tensor_bridge/tensor_bridge.cpp).
     set_bridge_log_sink(&log_impl);
 
-#if defined(__APPLE__) || defined(_WIN32)
-    // Start the platform telemetry provider (feed spec §4 / T2 on macOS, §6.2
-    // on Windows): it probes the privilege-free sensors and registers the
-    // readable ones into g_feed, then samples at 10 Hz. g_feed is a
-    // process-lifetime static, so it exists here; the provider is JOINED in
-    // services_shutdown BEFORE any teardown (below). Both the exe (main.cpp)
-    // and the embed core (embed_core.cpp) reach this, and the start/stop pair
-    // survives the embed create/shutdown/create cycling. Hosts with no
-    // provider (Linux/other) — g_feed keeps zero channels (honest degradation,
-    // the T1 default).
     feed_provider_start(g_feed);
-#endif
 }
 
 void services_shutdown() {
-    // Workers first (they may still be writing metrics/artifacts), then the
-    // stores. Flags flip first so any thunk racing the close no-ops.
-#if defined(__APPLE__) || defined(_WIN32)
-    // Stop + JOIN the telemetry provider before anything else: its thread writes
-    // into g_feed, so it must be joined here (BEFORE teardown, and before g_feed's
-    // own process-exit static dtor). Safe if never started; re-startable on the
-    // next services_init — so the embed create/shutdown/create battery cycles the
-    // provider cleanly, twice, with no lingering thread across a shutdown.
+    // Join the sampler before any store can go away. The next embed core
+    // starts a new sampler on the same process-wide store.
     feed_provider_stop();
-#endif
     g_jobs.cancel_all_and_join();
     g_metrics_open = false;
     g_artifacts_open = false;
