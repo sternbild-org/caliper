@@ -129,7 +129,13 @@ class _Clock:
         return getattr(time, name)
 
 
-def test_rate_limit(fake, monkeypatch):
+@pytest.fixture
+def normal_pressure(monkeypatch):
+    # A warning can shed a frame even when the rate and slot both permit it.
+    monkeypatch.setattr(_ring, "current_pressure", lambda: _ring.PressureLevel.NORMAL)
+
+
+def test_rate_limit(fake, monkeypatch, normal_pressure):
     x = torch.rand(8, 8)
     clock = _Clock()
     monkeypatch.setattr(caliper, "time", clock)
@@ -149,7 +155,7 @@ def test_rate_limit(fake, monkeypatch):
 # ---------------------------------------------------------------------------
 # slot choice
 # ---------------------------------------------------------------------------
-def test_slot_choice_skips_published_reading_and_pending():
+def test_slot_choice_skips_published_reading_and_pending(normal_pressure):
     tr = FakeTransport()
     ring = _ring.SnapshotRing(tr, rate=0)
     x = torch.rand(4, 4)
@@ -343,7 +349,7 @@ def test_series_appends_every_call_and_wraps(fake, device, monkeypatch):
     assert fake.allocs[0][4] == 1                      # one slot (ViewSpec.slots == 1)
 
 
-def test_series_never_consults_reading_slot():
+def test_series_never_consults_reading_slot(normal_pressure):
     tr = FakeTransport(reading={0})
     route = caliper._attach_transport(tr, rate=0)
     try:
