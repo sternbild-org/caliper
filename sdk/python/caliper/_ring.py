@@ -149,7 +149,7 @@ class RingSlot(Slot):
 
 
 class _StreamWrite:
-    """One submission on the calling thread's Writer stream."""
+    """One submission on the calling thread's stream."""
     def __init__(self, stream, event, inputs):
         self.stream = stream
         self.event = event

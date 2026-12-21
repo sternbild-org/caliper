@@ -850,7 +850,7 @@ def payload_plan(p: Program, y, call: DataCall, *, stream=False):
             # Check the original tensor device before take_rows converts or copies labels.
             source_device = call.original().device if stream else o.get("source_device")
             if (source_device is not None and isinstance(lab, torch.Tensor)
-                    and not _device.tensor(lab).host and lab.device != source_device):
+                    and not _device.of(lab.device).host and lab.device != source_device):
                 raise ValueError(f"points: labels on {lab.device} but points on {source_device}")
             lab = take_rows(lab, p, stream=stream)
         return plan_points(y, lab, o.get("classes"), o.get("cmap", 0), o.get("vmin"), o.get("vmax"),

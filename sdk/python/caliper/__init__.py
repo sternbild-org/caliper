@@ -373,7 +373,8 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
          dims=None, data_view=None, items=None, _raw: bool = False):
     """Show or update view `name` with tensor `t` as a heatmap or an RGBA image.
 
-    A local session can write a snapshot directly into a shared slot on the source device.
+    A [local session](zero-copy-tensors.md#linux-cuda-session) can write a snapshot
+    directly into a shared slot on the source device.
     A route that needs a host copy can delay the call. With `dims` or `data_view`,
     the view shows a data view of `t` instead of the layouts below
     ([Data Views](data-view-calls.md#data-views)).
@@ -451,8 +452,9 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
 
     `z` is `(N, 2)` (pan and zoom) or `(N, 3)` (orbit). N must be at least 1.
     The snapshot plan casts the data to float32 and computes the bounding box for auto-fit.
-    A local session keeps the points on the device when the device can write shared slots.
-    Other routes can require a host copy. With `dims` or `data_view`, `z` is a source of data views and `labels` follows its kept dimension. Above
+    A [local session](zero-copy-tensors.md#linux-cuda-session) keeps the points on the
+    device when it can write shared slots. Other routes can require a host copy.
+    With `dims` or `data_view`, `z` is a source of data views and `labels` follows its kept dimension. Above
     the point budget, points and labels are sampled with a stride. See
     [Data Views](data-view-calls.md#data-views).
 

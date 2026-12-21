@@ -280,7 +280,9 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None,
         if lab.device != z.device:
             if _device.uses_stream(source_device) and lab.device == source_device:
                 lab = lab.to(z.device)
-            elif _device.tensor(lab).host:
+            elif _device.of(lab.device).host:
+                # Both pinned and pageable labels need an owned copy. A DLPack
+                # pin query here can wait for the caller's pending stream.
                 if not stream:
                     lab = _upload(lab, z.device)
             else:
@@ -313,7 +315,7 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None,
         torch.aminmax(z, dim=0, out=(slot.axis_min[:d], slot.axis_max[:d]))
         if lab is not None:
             src = lab
-            if stream and _device.tensor(lab).host:
+            if stream and _device.of(lab.device).host:
                 # Own the upload's host bytes even if the caller reuses its labels.
                 host = lab.clone()
                 slot.stream_inputs.append(host)
