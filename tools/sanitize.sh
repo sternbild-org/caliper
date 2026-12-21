@@ -15,7 +15,7 @@
 # test-stress repeats the suites of the threaded modules (STRESS_LABELS) for the nightly lane. A sanitizer
 # reports a race only in a run that takes the bad order of the threads, thus each pass is one more chance to
 # take it. Two passes are the minimum that exercises a repeat.
-# The configure arguments after the step go to the first configure of the build folder. They hold
+# The configure arguments after the step go to each configure of the build folder. They hold
 # what belongs to the machine: the compiler launcher (-DCMAKE_<LANG>_COMPILER_LAUNCHER=ccache or
 # sccache), a LibTorch folder (-DTorch_DIR=...) and the test Python (-DCALIPER_ACCEPTANCE_PYTHON=...).
 # cmake and ninja must be on PATH. Each test step also writes <build>/sanitize-junit-<step>.xml.
@@ -34,10 +34,7 @@ case $STEP in
 esac
 # Keep frame pointers and line tables for report attribution.
 case $KIND in
-  # Apple Clang 17 adds vptr checks to undefined. In run 50854589902
-  # ui_imgui.cpp then needed RunControl typeinfo in the standalone UI tests.
-  # Those tests do not link the application that supplies it.
-  asan) SAN="-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer -gline-tables-only" ;;
+  asan) SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -gline-tables-only" ;;
   tsan) SAN="-fsanitize=thread -fno-omit-frame-pointer -gline-tables-only" ;;
   *) echo "kind must be asan or tsan" >&2; exit 2 ;;
 esac
@@ -53,13 +50,13 @@ B=cmake-build-$KIND
 mkdir -p $B
 echo "HEAD $(git rev-parse --short HEAD) $KIND $STEP"
 if [ $STEP = build ]; then
-  if [ ! -f $B/CMakeCache.txt ]; then
-    cmake --preset release -B $B \
+  # Refresh existing trees too. Keep the factor of four until Old Test
+  # Conversion removes scaled_wait and its deadlines together.
+  cmake --preset release -B $B -DCALIPER_TEST_TIMEOUT_SCALE:STRING=4 \
       "-DCMAKE_C_FLAGS=$SAN" "-DCMAKE_CXX_FLAGS=$SAN" "-DCMAKE_OBJC_FLAGS=$SAN" "-DCMAKE_OBJCXX_FLAGS=$SAN" \
       "-DCMAKE_EXE_LINKER_FLAGS=$SAN" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN" "-DCMAKE_MODULE_LINKER_FLAGS=$SAN" \
       "$@" \
       > $B/sanitize-configure.log 2>&1 || { echo "configure failed"; cat $B/sanitize-configure.log; exit 1; }
-  fi
   cmake --build $B --parallel $JOBS > $B/sanitize-build.log 2>&1 || {
     # Keep linker diagnostics such as undefined symbols. They can span
     # several lines before the compiler prints the word "error".
@@ -109,7 +106,7 @@ case $STEP in
   test-gpu-other) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS|$BLUEPRINT_LABEL" -E "$SKIP_TESTS" ;;
   test) run_ctest -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
   test-stress)
-    # One initial pass and one repeat allow a second thread order. Keep all logs.
+    # Two passes are the minimum for repetition. A new thread order is possible, never guaranteed.
     # Stop at the first failure or report because a new pass would replace its JUnit file.
     for pass in initial repeat; do
       echo "== stress pass $pass" >> "$LOG"

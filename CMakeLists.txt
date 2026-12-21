@@ -1108,6 +1108,9 @@ endif()
 # components do not change.
 if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
+    # UBSan checks virtual calls in ui_imgui.cpp. Standalone UI tests need
+    # the RunControl type information from run_control.cpp at link time.
+    target_link_libraries(caliper_ui_imgui PRIVATE "$<LINK_ONLY:caliper_builder_session>")
     # The draw half of programs in a viewer (src/runtime/draw/draw_runtime.h,
     # design/programmable-graphics.md): the render graph on the graphics
     # layer, over the composer of the builder's programs library. The browser

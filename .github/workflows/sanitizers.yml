@@ -47,7 +47,7 @@ jobs:
         uses: ./.github/actions/native-scope
 
   # Median of eight hosted runs: 3948 s for TSan, 2587 s for ASan. Split serial blueprint
-  # cases from other TSan tests. This fits the five Mac slots with Build and Browser views.
+  # cases from other TSan tests to reduce the longer of the two runs.
   asan:
     needs: scope
     # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
