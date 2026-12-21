@@ -1,0 +1,12 @@
+name: Documentation build
+description: Check headings and build with the documentation dependencies of this revision.
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/pip-cache
+    - shell: bash
+      # The heading standard applies to both a preview and a published page.
+      run: sternbild-docs check-headings
+    - shell: bash
+      # A missing snippet or broken link makes the published reference incomplete.
+      run: mkdocs build --strict

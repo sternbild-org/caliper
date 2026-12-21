@@ -7,70 +7,28 @@ on:
     # the sources the docs embed as snippets, the docstrings and headers
     # the API reference is built from, and the command table, piece
     # definitions, and root docs checked here.
-    paths: ['docs/**', 'docs-theme/**', 'mkdocs.yml',
-            'sdk/instrument/include/**', 'sdk/c/include/caliper/**', 'sdk/python/caliper/**', 'examples/**',
-            'pyproject.toml', '.gitmodules', 'third_party/*',
-            'cmake/Dependencies.cmake', 'web/package.json', 'web/docs-embed/**',
-            'web/wasm/emscripten-version.txt', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md',
-            'src/core/commands/command_table.json',
-            'src/compute/programs/piece.h',
-            'src/compute/programs/pieces.h',
-            'src/compute/programs/piece_checks.cpp',
-            'src/core/blueprint/schema/caliper-blueprint-v4.schema.json',
-            'src/cli/cli.h',
-            'tools/check_api_reference.py', 'tests/commands/tools/test_check_api_reference.py',
-            'tools/generate_mcp_reference.py',
-            'tools/generate_piece_reference.py',
-            'tools/generate_examples_docs.py',
-            'tools/generate_packages_reference.py', 'tools/check_doc_references.py',
-            'tests/commands/tools/test_doc_generators.py', 'tools/ctest_summary.py', 'tests/commands/tools/test_ctest_summary.py',
-            'tools/sanitizer-expectations.txt',
-            'tools/sanitizer_expectations.py', 'tests/commands/tools/test_sanitizer_expectations.py',
-            'tools/sanitize-summary.py', 'tests/commands/tools/test_sanitize_summary.py',
-            'tests/commands/tools/test_check_doc_references.py',
-            'registry/**', 'tools/codebase-structure-map.tsv', 'tools/registry.py', 'tools/registry_binding.py',
-            'tools/registry_env_binding.py', 'tools/registry_codes.py',
-            'tools/registry_examples.py', 'tools/registry_demos.py',
-            'tests/commands/tools/test_registry.py', 'tests/commands/tools/test_registry_env_binding.py',
-            'tests/commands/tools/test_registry_codes.py', 'tests/commands/tools/test_registry_examples.py',
-            'tests/commands/tools/test_registry_demos.py',
-            'src/protocol/caliper_versions.gen.h', 'src/protocol/env_gen.h', 'src/core/names_gen.h',
-            'src/cli/demos_gen.h', 'src/cli/demos.gen.json',
-            'src/protocol/caliper_codes.gen.h',
-            'web/src/versions.gen.ts', 'web/src/env.gen.ts', 'web/src/names.gen.ts',
-            'web/src/codes.gen.ts',
-            '.github/pull_request_template.md', '.github/workflows/docs.yml']
+    # Registry checks read manual mirrors across languages. Directory globs include new mirrors.
+    paths: ['docs/**', 'docs-theme/**', 'mkdocs.yml', '*.md', 'registry/**',
+            'sdk/**', 'src/**', 'examples/**', 'web/**', 'tools/**', 'tests/commands/tools/**',
+            'pyproject.toml', '.gitmodules', 'third_party/*', 'cmake/**', 'CMakeLists.txt',
+            '.github/pull_request_template.md', '.github/workflows/docs.yml',
+            '.github/actions/docs-build/**', '.github/actions/pip-cache/**']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  # Supersede revisions of one pull request. Other runs have independent results.
+  group: docs-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Builds the docs site with --strict, so a broken link,
   # anchor or snippet fails the pull request. Nothing is published here; the
   # Deploy Pages workflow publishes the docs site from main.
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # Python tools require no native build.
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - uses: ./.github/actions/pip-cache
-      # The versions are pinned in [project.optional-dependencies].docs in pyproject.toml, which a
-      # local build reads too.
-      - name: Install documentation dependencies
-        run: |
-          python - <<'PY'
-          import subprocess, sys, tomllib
-          with open("pyproject.toml", "rb") as f:
-              deps = tomllib.load(f)["project"]["optional-dependencies"]["docs"]
-          subprocess.check_call([sys.executable, "-m", "pip", "install", *deps])
-          PY
-      # Fails on docs headings that break the title rule (Title Case, no leading article or Your,
-      # no colon, no question).
-      - run: sternbild-docs check-headings
+      - uses: ./.github/actions/docs-build
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/generate_mcp_reference.py --check
       - run: python tools/generate_piece_reference.py --check
@@ -79,4 +37,3 @@ jobs:
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/check_doc_references.py
       - run: python -m unittest tests/commands/tools/test_doc_generators.py tests/commands/tools/test_check_doc_references.py tests/commands/tools/test_registry.py tests/commands/tools/test_registry_demos.py tests/commands/tools/test_ctest_summary.py tests/commands/tools/test_sanitizer_expectations.py tests/commands/tools/test_sanitize_summary.py -v
-      - run: mkdocs build --strict
