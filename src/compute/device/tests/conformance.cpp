@@ -1,0 +1,129 @@
+#define DOCTEST_CONFIG_IMPLEMENT
+#include <doctest/doctest.h>
+
+#include "compute/device/device_adapter.h"
+
+#include <array>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+
+namespace caliper::device {
+DeviceAdapter* find_test(CaliperDeviceKind);
+}
+
+namespace {
+using namespace caliper::device;
+
+DeviceAdapter* adapter;
+SegmentSpec spec;
+std::string error;
+
+// Different payloads in each direction expose a stale mapping or a local copy.
+using Payload = std::array<unsigned char, 2>;
+constexpr Payload request{'a', 'b'}, reply{'b', 'a'};
+
+TEST_CASE("A registered adapter reports a named device for its public kind") {
+    const auto devices = adapter->probe();
+    REQUIRE_FALSE(devices.empty());
+    CHECK_FALSE(devices.front().name.empty());
+    CHECK(adapter->capabilities(spec.index).shared_segments);
+}
+
+TEST_CASE("A tensor view respects its offset and the advertised copy policy") {
+    auto storage = adapter->create_segment(spec, error);
+    REQUIRE_MESSAGE(storage, error);
+    REQUIRE(adapter->copy_from_host(request.data(), *storage, error));
+    // Select only the second element. Mutating the source then distinguishes
+    // an alias from a staged copy without comparing addresses across devices.
+    TensorMemory tensor{dlpack_type(adapter->kind()), spec.index, storage->data,
+                        sizeof(request.front()), sizeof(request.back()), storage->memory.owner};
+    auto view = adapter->wrap_tensor(tensor, error);
+    REQUIRE_MESSAGE(view, error);
+    REQUIRE(view->bytes == sizeof(request.back()));
+    CHECK(view->memory.read_only);
+    unsigned char value{};
+    REQUIRE(adapter->copy_to_host(*view, &value, error));
+    CHECK(value == request.back());
+    REQUIRE(adapter->copy_from_host(reply.data(), *storage, error));
+    storage.reset();
+    tensor.owner.reset();
+    REQUIRE(adapter->copy_to_host(*view, &value, error));
+    CHECK(value == (adapter->capabilities(spec.index).wraps_in_place ? reply.back() : request.back()));
+}
+
+TEST_CASE("A failed submission cannot report a complete read") {
+    auto slot = adapter->create_segment(spec, error);
+    REQUIRE_MESSAGE(slot, error);
+    ReadSpec read{{}, nullptr, [](const Segment&, void*) { return false; }};
+    CHECK_FALSE(adapter->read(*slot, read, error));
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("A synchronous adapter refuses an outstanding writer before submission") {
+    if (adapter->capabilities(spec.index).stream_ordered) return;
+    auto slot = adapter->create_segment(spec, error);
+    REQUIRE_MESSAGE(slot, error);
+    bool submitted = false;
+    ReadSpec read{{}, slot.get(), [&](const Segment&, void*) { return submitted = true; }};
+    CHECK_FALSE(adapter->read(*slot, read, error));
+    CHECK_FALSE(submitted);
+}
+
+TEST_CASE("A completed read includes all work on the claimed segment") {
+    auto slot = adapter->create_segment(spec, error);
+    REQUIRE_MESSAGE(slot, error);
+    REQUIRE(adapter->copy_from_host(request.data(), *slot, error));
+    Payload result{};
+    ReadSpec read{{}, nullptr, [&](const Segment& input, void*) {
+        return adapter->copy_to_host(input, result.data(), error);
+    }};
+    auto completion = adapter->read(*slot, read, error);
+    REQUIRE_MESSAGE(completion, error);
+    slot.reset();
+    if (completion->poll() == ReadStatus::Complete) CHECK(result == request);
+    REQUIRE(completion->wait());
+    CHECK(completion->poll() == ReadStatus::Complete);
+    CHECK(result == request);
+}
+
+bool round_trip(bool producer) {
+    auto slot = producer ? adapter->create_segment(spec, error) : adapter->open_segment(spec, error);
+    if (!slot) return false;
+    if (producer) {
+        if (!adapter->copy_from_host(request.data(), *slot, error)) return false;
+        std::cout << "published" << std::endl;
+        std::string response;
+        if (!std::getline(std::cin, response) || response != "complete") return false;
+    }
+    Payload value{};
+    if (!adapter->copy_to_host(*slot, value.data(), error) || value != (producer ? reply : request))
+        return false;
+    return producer || adapter->copy_from_host(reply.data(), *slot, error);
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    // round_trip.py passes the registered folder, segment name and role.
+    if (argc != 4) return EXIT_FAILURE;
+    const std::string folder = argv[1], role = argv[3];
+    if (folder == "test_adapter") {
+        adapter = find_test(CALIPER_DEV_CPU);
+        if (adapter == find(CALIPER_DEV_CPU)) return EXIT_FAILURE;
+    } else {
+        for (const auto& row : device_kinds) {
+            if (row.adapter != folder) continue;
+            adapter = find(row.kind);
+            if (!adapter || adapter->kind() != row.kind) return EXIT_FAILURE;
+        }
+    }
+    if (!adapter || adapter->probe().empty()) {
+        std::cerr << "No device for " << folder << '\n';
+        return EXIT_FAILURE;
+    }
+    spec = {argv[2], sizeof(Payload), adapter->probe().front().index};
+    if (role == "unit") return doctest::Context().run();
+    if (round_trip(role == "producer")) return EXIT_SUCCESS;
+    std::cerr << role << " failed to exchange the payload. " << error << '\n';
+    return EXIT_FAILURE;
+}

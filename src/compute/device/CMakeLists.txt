@@ -33,3 +33,8 @@ endfunction()
 
 include("${device_root}/src/compute/devices.gen.cmake")
 caliper_device_registry(find)
+
+if(BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
