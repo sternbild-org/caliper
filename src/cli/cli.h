@@ -84,6 +84,7 @@
 // needs the renderer, so only its parsing is here and main() runs it
 // (run_shot in shot.h).
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_versions.gen.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -190,7 +191,7 @@ inline int parse_count(const std::string& s, int lo, int hi) {
 
 // The largest side `shot --size` accepts: the largest texture side that Metal
 // supports on Apple GPUs, and that desktop Vulkan drivers commonly support.
-constexpr int kShotMaxSide = 16384;
+constexpr int kShotMaxSide = caliper_limits::kGfxMaxTextureDimMetal;
 
 // The port `caliper serve` listens on without --port.
 constexpr int kDefaultHubPort = 7340;

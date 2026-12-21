@@ -4847,9 +4847,7 @@ value = 16384
 bindings = [
     "src/runtime/embed/embed_views.cpp",
     "src/runtime/live/live_views.cpp",
-]
-copies = [
-    { file = "src/cli/cli.h", pattern = 'constexpr int kShotMaxSide = (?P<value>\d+);' },
+    "src/cli/cli.h",
 ]
 
 [limit.gfx_max_bind_groups]
@@ -7287,8 +7285,8 @@ source = "Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (
 status = "active"
 class = "wait"
 value = 10000
-copies = [
-    { file = "src/cli/cli_demo.cpp", pattern = 'constexpr int kGitProbeTimeoutMs = (?P<value>\d+);' },
+bindings = [
+    "src/cli/cli_demo.cpp",
 ]
 
 [limit.demo_probe_output_cap_bytes]
@@ -7297,8 +7295,8 @@ source = "Matches the 256 KiB subprocess probe output ceiling in `src/cli/cli_se
 status = "active"
 class = "input_safety"
 value = 262144
-copies = [
-    { file = "src/cli/cli_demo.cpp", pattern = 'constexpr size_t kMaxProbeOutputBytes = 256u \* 1024u;' },
+bindings = [
+    "src/cli/cli_demo.cpp",
 ]
 
 # ---------------------------------------------------------------------------

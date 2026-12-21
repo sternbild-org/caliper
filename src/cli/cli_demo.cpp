@@ -1,5 +1,6 @@
 // cli_demo.cpp: Demo Manager catalog loader, local install/update/remove engine,
 // and `caliper demo` CLI driver.
+#include "protocol/limits.gen.h"
 #include "cli/cli_demo.h"
 
 #include "protocol/base/app_paths.h"
@@ -49,8 +50,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kGitProbeTimeoutMs = 10000;
-constexpr size_t kMaxProbeOutputBytes = 256u * 1024u;
+constexpr int kGitProbeTimeoutMs = caliper_limits::kDemoGitProbeTimeoutMs;
+constexpr size_t kMaxProbeOutputBytes = caliper_limits::kDemoProbeOutputCapBytes;
 
 std::string safe_str(const char* s) { return s ? std::string(s) : std::string(); }
 
