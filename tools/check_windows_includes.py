@@ -62,6 +62,10 @@ MACOS_ONLY = {
     # The Mac instrument session transfers a private socket over its inherited descriptor.
     "src/core/stores/service_channel.cpp",
     "tests/commands/test_service_proxies.cpp",
+    # The POSIX client maps shared memory. Windows builds live_unsupported.cpp.
+    "src/compute/live/live_client.cpp",
+    "src/compute/live/live_run.cpp",
+    "src/compute/live/tests/test_live_posix.cpp",
     "src/runtime/live/live_core.cpp",
     "src/runtime/live/live_attach.cpp",
     "src/protocol/net/tests/test_net_ws.cpp",
@@ -127,7 +131,8 @@ WINDOWS_ONLY = {
     "src/runtime/live/live_unsupported.cpp": "src/runtime/live/live_controls.cpp",
     "src/runtime/renderer/vulkan_renderer.cpp": "src/runtime/embed/core_lifecycle.cpp",
     "examples/embed_host/main_win32.cpp": "tests/interface/test_embed.cpp",
-    "tests/install/sdk_install_probe/probe.cpp": "sdk/instrument/tests/test_sugar.cpp",
+    # Both fixtures use doctest, the SDK fixture host and the full UI stack.
+    "tests/install/sdk_install_probe/probe.cpp": "tests/interface/test_ui_recovery.cpp",
 }
 # tests/install/sdk_install_probe/no_embed/no_embed.cpp is left out: it is built to fail
 # (an instrument that includes <caliper/embed.h> must not compile).
@@ -304,7 +309,10 @@ def flags_of(entry: dict, build: str) -> tuple[list[str], str]:
     while i < len(args):
         a = args[i]
         if a in ("-I", "-isystem", "-iquote") and i + 1 < len(args):
-            if args[i + 1].startswith(ROOT) or args[i + 1].startswith(build):
+            # The LibTorch headers can live in the shared dependency cache.
+            # Keep both Torch include roots, but omit the macOS SDK headers.
+            path = args[i + 1]
+            if path.startswith((ROOT, build)) or os.path.isdir(os.path.join(path, "torch")):
                 out += [a, args[i + 1]]
             i += 2
             continue
@@ -375,7 +383,7 @@ SUSPECT_SET = set(SUSPECT)
 NOT_A_CALL_AFTER = {".", "->", ">", "*", "&", "~"}
 # Sites read and found harmless: file, identifier and a piece of the source line.
 REVIEWED = {
-    ("src/protocol/net/ws.cpp", "poll", "ev = poll((int)"),   # Server::poll, called inside the class
+    ("src/protocol/net/ws.cpp", "poll", "ev = poll(-1);"),  # Server::poll takes one argument. POSIX poll takes three.
     # caliper_gfx::Backend::poll(), with no arguments, called inside the class
     # (src/compute/gfx/gfx.h); POSIX poll takes three.
     ("src/compute/gfx/core.cpp", "poll", "poll();"),
