@@ -1,6 +1,7 @@
 // The WebSocket implementation of StreamClient, and the registry that lets
 // every element on a page with the same src share one socket.
 
+import * as limits from '../limits.gen';
 import { hasAudioQueryFlag } from '../audio/player.js';
 import { decode, encode, MessageError, WireError } from '../protocol/codec.js';
 import {
@@ -400,7 +401,7 @@ export class SocketClient implements StreamClient {
         const end = this.send({ type: 'ping', nonce });
         if (end !== null) this.ping = { nonce, end, deadline: null };
       }
-    }, 1000);
+    }, limits.WEB_SOCKET_WATCHDOG_POLL_MS);
   }
 
   private failConnection(ws: WebSocket, reason: string, code?: number): void {
@@ -630,6 +631,6 @@ export function release(src: string): void {
         shared.delete(key);
         e.client.close();
       }
-    }, 2000);
+    }, limits.WEB_SHARED_SOCKET_RELEASE_MS);
   }
 }

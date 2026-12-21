@@ -33,6 +33,7 @@ extension loads on first use.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import atexit
 import os
 import sys
@@ -146,7 +147,7 @@ class _Route:
                 return
             self.closed = True
             try:
-                self.ring.flush(timeout=1.0)
+                self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
             except Exception:
                 pass
             self.ring.close()
@@ -1253,7 +1254,7 @@ def run(fn, *args, **kwargs):
     return fn(*args, **kwargs)
 
 
-def flush(timeout: float = 5.0) -> int:
+def flush(timeout: float = _limits.PY_FLUSH_TIMEOUT_S) -> int:
     """Publish every pending snapshot and poll their GPU events.
 
     The call is not for the training loop.

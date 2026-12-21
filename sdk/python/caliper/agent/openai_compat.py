@@ -41,6 +41,7 @@ the model in `Capabilities` and lowers it when the server says no:
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -58,7 +59,7 @@ from .presets import MAX_BASE_URL, BaseUrlError, check_base_url  # noqa: F401  (
 from .provider import Capabilities, ModelInfo, Settings
 
 KEY_ENV = CALIPER_MODEL_API_KEY
-MAX_TOKENS = 16384
+MAX_TOKENS = _limits.AGENT_OPENAI_COMPAT_MAX_TOKENS
 PROVIDER_NAME = "caliper-openai-compatible"
 
 
@@ -86,7 +87,7 @@ class OpenAICompatProvider:
             base_url=self.base_url,
             api_key=key.reveal() if key is not None else "not-needed",
             max_retries=0,
-            timeout=httpx2.Timeout(600.0, connect=10.0),
+            timeout=httpx2.Timeout(_limits.AGENT_PROVIDER_HTTP_TIMEOUT_S, connect=10.0),
             # Offline, the client ignores the environment's proxy settings (offline.trust_env).
             http_client=(httpx2.AsyncClient(transport=transport, trust_env=trust_env())
                          if transport is not None or not trust_env() else None),
@@ -135,7 +136,7 @@ class OpenAICompatProvider:
         """The most output tokens a request asks for: at most half a known context length."""
         chosen = self.context_length(model_id, role)
         if chosen:
-            return max(256, min(self._max_tokens, chosen // 2))
+            return max(_limits.AGENT_OPENAI_COMPAT_OUTPUT_FLOOR, min(self._max_tokens, chosen // 2))
         caps = self.capabilities(model_id)
         if caps.context_length and caps.sources.get("context_length") not in (None, "default", "unknown"):
             return max(256, min(self._max_tokens, caps.context_length // 2))

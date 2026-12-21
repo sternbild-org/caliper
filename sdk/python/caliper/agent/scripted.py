@@ -36,6 +36,7 @@ model, the settings, the tools and the messages as Pydantic AI serializes them.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import asyncio
 import json
 import threading
@@ -58,7 +59,7 @@ from .keyguard import scrub
 from .provider import Capabilities, Settings
 
 SCRIPT_ENV = CALIPER_AGENT_TEST_SCRIPT
-MAX_SCRIPT_BYTES = 4 << 20
+MAX_SCRIPT_BYTES = _limits.AGENT_SCRIPT_MAX_BYTES
 
 _FINISH = {"end_turn": "stop", "stop_sequence": "stop", "tool_use": "tool_call", "max_tokens": "length",
            "model_context_window_exceeded": "length", "refusal": "content_filter", "pause_turn": "stop"}

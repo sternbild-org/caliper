@@ -39,6 +39,7 @@ supported and raise NotImplementedError.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import math
 import threading
 import time
@@ -55,7 +56,7 @@ __all__ = ["scene", "Scene", "SceneState", "Batch", "Transform", "Classes", "Cle
 
 KIND_SCENE = int(_wire.Kind.SCENE)
 _CMAPS = dict(LIVE_COLORMAPS)
-DEFAULT_RATE_HZ = 60.0
+DEFAULT_RATE_HZ = _limits.PY_DEFAULT_RATE_HZ
 PART_ORDER = {p: i for i, p in enumerate(_wire.PARTS)}
 PRIMITIVES = tuple(p for p in _wire.PARTS if p != _wire.PART_CAMERA)
 IMAGE_FORMS = {b"\x89PNG\r\n\x1a\n": _wire.FORMAT_PNG, b"\xff\xd8\xff": _wire.FORMAT_JPEG}

@@ -62,6 +62,7 @@ scrubber, and the key reaches the SDK client as an explicit argument only.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import asyncio
 import base64
 import inspect
@@ -100,15 +101,15 @@ from .offline import OfflineError, check_provider, is_loopback_host, trust_env
 
 PROBE_VERSION = 1
 PROBE_SILENCE_S = DEFAULT_SILENCE_S  # silence limit per probe stream (no fixed total wall cap)
-LIST_TIMEOUT_S = 10.0                # the list of models and the server's own model entry
-CONNECT_TIMEOUT_S = 10.0
-PROBE_MAX_TOKENS = 1024              # enough for a short thought and one tool call
-MAX_LISTED_MODELS = 1000
-MAX_ID_CHARS = 256
-MAX_ERROR_CHARS = 300
-MAX_STREAM_CHARS = 64 << 10          # what the probe reads of one streamed reply
+LIST_TIMEOUT_S = _limits.AGENT_PROBE_LIST_TIMEOUT_S                # the list of models and the server's own model entry
+CONNECT_TIMEOUT_S = _limits.AGENT_PROBE_CONNECT_TIMEOUT_S
+PROBE_MAX_TOKENS = _limits.AGENT_PROBE_MAX_TOKENS              # enough for a short thought and one tool call
+MAX_LISTED_MODELS = _limits.AGENT_PROBE_MAX_LISTED_MODELS
+MAX_ID_CHARS = _limits.AGENT_PROBE_MAX_ID_CHARS
+MAX_ERROR_CHARS = _limits.AGENT_PROBE_MAX_ERROR_CHARS
+MAX_STREAM_CHARS = _limits.AGENT_PROBE_MAX_STREAM_CHARS          # what the probe reads of one streamed reply
 
-_TOKEN_HEARTBEAT_INTERVAL_S = 0.25
+_TOKEN_HEARTBEAT_INTERVAL_S = _limits.AGENT_PROBE_HEARTBEAT_INTERVAL_S
 _last_token_heartbeat: float | None = None
 
 PROBE_TOOL = "record_number"

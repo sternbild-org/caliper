@@ -6,8 +6,10 @@ import sys as _sys
 from typing import Any, ClassVar
 
 if __package__:
+    from . import _limits_gen as _limits
     from . import _interpret_protocol, _wire_frame as _f, _wire_programs as _p
 else:
+    _limits = _sys.modules[__name__.rpartition(".")[0] + "._limits_gen"]
     _prefix = __name__.rpartition(".")[0]
     _interpret_protocol = _sys.modules[f"{_prefix}._interpret_protocol"]
     _f = _sys.modules[f"{_prefix}._wire_frame"]
@@ -52,26 +54,26 @@ OP_INTERPRET = "interpret"
 CAP_INTERPRETATION = "interpretation"
 CAP_TEXT_PARAMS = "text_params"
 PARAM_TEXT = "text"
-INTERPRET_MAX_BYTES = 262144
-INTERPRET_STRING_MAX = 4096
+INTERPRET_MAX_BYTES = _limits.WIRE_INTERPRET_MAX_BYTES
+INTERPRET_STRING_MAX = _limits.WIRE_INTERPRET_STRING_MAX
 OPS = (OP_PAUSE, OP_RESUME, OP_STEP, OP_SET, OP_RUN, OP_INTERVENE, OP_INTERPRET)
 PARAM_NUMBER, PARAM_INTEGER, PARAM_BOOLEAN, PARAM_CHOICE = "number", "integer", "boolean", "choice"
 PARAM_TYPES = (PARAM_NUMBER, PARAM_INTEGER, PARAM_BOOLEAN, PARAM_CHOICE, PARAM_TEXT)
 STATUS_OK, STATUS_QUEUED, STATUS_ERROR = "ok", "queued", "error"
 STATUSES = (STATUS_OK, STATUS_QUEUED, STATUS_ERROR)
 
-MAX_PARAMS = 64                            # 3.1
-MAX_ACTIONS = 64
-MAX_CHOICES = 64
-PARAM_TEXT_MAX = 4096
-CONTROL_RATE_HZ = 30
-ACTION_WAIT_MS = 600_000
-MAX_ITEM_SPACES = 16
-MAX_DETAIL_ITEMS = 32
-MAX_DETAIL_FIELDS = 16
-DETAIL_TEXT_MAX = 256
-DETAILS_TIMEOUT_MS = 2000
-REPLY_WAIT_MS = 60_000
+MAX_PARAMS = _limits.WIRE_MAX_PARAMS                            # 3.1
+MAX_ACTIONS = _limits.WIRE_MAX_ACTIONS
+MAX_CHOICES = _limits.WIRE_MAX_CHOICES
+PARAM_TEXT_MAX = _limits.WIRE_PARAM_TEXT_MAX
+CONTROL_RATE_HZ = _limits.WIRE_CONTROL_RATE_HZ
+ACTION_WAIT_MS = _limits.WIRE_ACTION_WAIT_MS
+MAX_ITEM_SPACES = _limits.WIRE_MAX_ITEM_SPACES
+MAX_DETAIL_ITEMS = _limits.WIRE_MAX_DETAIL_ITEMS
+MAX_DETAIL_FIELDS = _limits.WIRE_MAX_DETAIL_FIELDS
+DETAIL_TEXT_MAX = _limits.WIRE_DETAIL_TEXT_MAX
+DETAILS_TIMEOUT_MS = _limits.WIRE_DETAILS_TIMEOUT_MS
+REPLY_WAIT_MS = _limits.WIRE_REPLY_WAIT_MS
 RELEASE_GRACE_MS = 10_000  # Legacy constant. A route holds a pause without a deadline.
 ORDER_WAIT_MS = 2000      # Legacy constant. Earlier data precedes pause without a deadline.
 

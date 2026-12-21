@@ -1,7 +1,8 @@
 """Feature labels for a pruned graph before identity and publication."""
+from .. import _limits_gen as _limits
 from ._graph import LARGE_NODE_CAP, bounded_integer
 
-MAX_LABEL_BATCH = 512
+MAX_LABEL_BATCH = _limits.PY_INTERP_LABEL_BATCH
 
 
 def label_graph_nodes(nodes, index=None, *, check=None):

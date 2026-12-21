@@ -41,6 +41,7 @@ What is translated:
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import json
 import time
 import uuid
@@ -49,8 +50,8 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-DEFAULT_KEEP_ALIVE = "60s"
-MAX_ERROR_CHARS = 500
+DEFAULT_KEEP_ALIVE = _limits.AGENT_OLLAMA_KEEP_ALIVE
+MAX_ERROR_CHARS = _limits.AGENT_ERROR_MAX_CHARS
 
 
 def native_chat_url(base_url: str) -> str:

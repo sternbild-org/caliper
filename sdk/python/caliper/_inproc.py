@@ -38,6 +38,7 @@ and draw any frame due. Thus view readbacks are deterministic.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import ctypes
 import math
 import os
@@ -53,7 +54,7 @@ from ._ring import (LOCK, ROLE_AUX, ROLE_PAYLOAD, ROLE_STATS, SnapshotRing, Slot
 
 __all__ = ["Window", "WindowTransport"]
 
-_FRAME_INTERVAL = 1.0 / 60.0
+_FRAME_INTERVAL = 1.0 / _limits.PY_DEFAULT_RATE_HZ
 
 
 def _native():
@@ -376,7 +377,7 @@ class Window:
                 return
             self._closed = True
             try:
-                self.ring.flush(timeout=1.0)
+                self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
             except Exception:
                 pass
             self.ring.close()

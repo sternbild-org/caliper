@@ -1,6 +1,7 @@
 """Machine-derived process and accelerator memory guards with OS pressure handling."""
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 from contextlib import contextmanager
 from functools import lru_cache
 import json
@@ -156,7 +157,7 @@ def _coerce_pressure(value) -> PressureLevel:
 class MemoryGuard:
     """Enforce machine-derived memory budgets and OS memory-pressure reactions."""
 
-    def __init__(self, limit_gb: float | None = None, device="cpu", *, interval=15,
+    def __init__(self, limit_gb: float | None = None, device="cpu", *, interval=_limits.PY_INTERP_MEMORY_CHECK_INTERVAL_S,
                  pressure=None, resident=resident_bytes, footprint=physical_footprint,
                  peak=peak_resident_bytes, driver=None, cuda_memory=None,
                  ram_bytes: int | None = None, gpu_bytes: int | None = None,

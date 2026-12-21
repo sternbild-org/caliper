@@ -1,5 +1,6 @@
 // program_runtime.cpp: lazy dlopen loader for libcaliper_producer.dylib and
 // GPU program manager for Caliper::Caliper.
+#include "protocol/limits.gen.h"
 #include "program_runtime.h"
 #include "program_rate.h"
 
@@ -40,11 +41,11 @@ namespace wire = caliper_net::wire;
 
 namespace {
 
-constexpr uint64_t kProgramDefaultMemoryMb = 64;
+constexpr uint64_t kProgramDefaultMemoryMb = caliper_limits::kProgramDefaultMemoryMb;
 constexpr int kReaperPollMs = 10;
-constexpr size_t kPieceMaxPasses = 8;
-constexpr size_t kPieceMaxFields = 16;
-constexpr size_t kProgramMaxParams = 16;
+constexpr size_t kPieceMaxPasses = caliper_limits::kPieceMaxDerivePasses;
+constexpr size_t kPieceMaxFields = caliper_limits::kPieceMaxFields;
+constexpr size_t kProgramMaxParams = caliper_limits::kProgramParamsMax;
 
 struct ProducerApi {
     void* lib = nullptr;

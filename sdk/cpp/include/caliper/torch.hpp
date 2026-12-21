@@ -11,6 +11,7 @@
 //     live:<name> publications, automatic serve(), loss/lr series, live lr
 //     control, pause/step checkpoint at backward end (before optimizer.step()),
 //     torch::mps::commit() GPU sync before programs, and the 3-D `model` scene.
+#include <caliper/limits.gen.hpp>
 #include <caliper/caliper.hpp>
 
 #include <torch/torch.h>
@@ -408,8 +409,8 @@ inline std::array<uint8_t, 4> viridis_rgba(float t) {
     };
 }
 
-constexpr size_t kWatchMaxSources = 64;
-constexpr double kWatchSceneRateHz = 10.0;
+constexpr size_t kWatchMaxSources = caliper_sdk_limits::kWireMaxSources;
+constexpr double kWatchSceneRateHz = caliper_sdk_limits::kPyWatchSceneRateHz;
 constexpr int64_t kWatchSceneIntervalMs = static_cast<int64_t>(1000.0 / kWatchSceneRateHz);
 
 struct WatchState : public std::enable_shared_from_this<WatchState> {

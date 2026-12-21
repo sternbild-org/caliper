@@ -8,8 +8,10 @@ from typing import Any, ClassVar
 import numpy as np
 
 if __package__:
+    from . import _limits_gen as _limits
     from . import _interpret_protocol, _intervention_protocol, _wire_frame as _f
 else:
+    _limits = _sys.modules[__name__.rpartition(".")[0] + "._limits_gen"]
     _prefix = __name__.rpartition(".")[0]
     _interpret_protocol = _sys.modules[f"{_prefix}._interpret_protocol"]
     _intervention_protocol = _sys.modules[f"{_prefix}._intervention_protocol"]
@@ -50,26 +52,26 @@ PROGRAM_SET, PROGRAM_REMOVE, PROGRAM_PARAMS = "set", "remove", "params"
 SECTION_WGSL = "wgsl"
 INTERVENE_ABLATE = "ablate"
 INTERVENE_OPS = ("ablate", "add", "scale", "clamp", "patch")
-MAX_PROGRAMS = 16
-PROGRAM_ID_MAX = 55
-PROGRAM_SOURCE_MAX = 65536
-PROGRAM_STATE_RATE_HZ = 2
-POINT_MAX = 255
-MAX_POINTS_LISTED = 4096
-MAX_INTERVENTIONS = 64
-PROGRAM_MAX_INPUTS = 8
-PROGRAM_MAX_COUNT = 1000000
-PROGRAM_SIDE_MAX = 2048
-PROGRAM_TIME_MS_MAX = 50
-PROGRAM_MEMORY_MB_MAX = 512
-PROGRAM_EVERY_MAX = 10000
-PROGRAM_WORKGROUPS_MAX = 65535
-TENSOR_NAME_MAX = 255
-PROGRAM_PARAMS_MAX = 16
+MAX_PROGRAMS = _limits.PROGRAM_MAX_PROGRAMS
+PROGRAM_ID_MAX = _limits.PROGRAM_ID_MAX
+PROGRAM_SOURCE_MAX = _limits.PROGRAM_SOURCE_MAX
+PROGRAM_STATE_RATE_HZ = _limits.PROGRAM_STATE_RATE_HZ
+POINT_MAX = _limits.PROGRAM_POINT_MAX
+MAX_POINTS_LISTED = _limits.PROGRAM_MAX_POINTS_LISTED
+MAX_INTERVENTIONS = _limits.PROGRAM_MAX_INTERVENTIONS
+PROGRAM_MAX_INPUTS = _limits.PROGRAM_MAX_INPUTS
+PROGRAM_MAX_COUNT = _limits.PROGRAM_GEOMETRY_MAX_COUNT
+PROGRAM_SIDE_MAX = _limits.PROGRAM_SIDE_MAX
+PROGRAM_TIME_MS_MAX = _limits.PROGRAM_TIME_MS_MAX
+PROGRAM_MEMORY_MB_MAX = _limits.PROGRAM_MEMORY_MB_MAX
+PROGRAM_EVERY_MAX = _limits.PROGRAM_EVERY_MAX
+PROGRAM_WORKGROUPS_MAX = _limits.PROGRAM_WORKGROUPS_MAX
+TENSOR_NAME_MAX = _limits.WIRE_TENSOR_NAME_MAX
+PROGRAM_PARAMS_MAX = _limits.PROGRAM_PARAMS_MAX
 PROGRAM_PARAM_NAME_MAX = 63
-PROGRAM_BUILTIN_MAX = 32
+PROGRAM_BUILTIN_MAX = _limits.PROGRAM_BUILTIN_MAX
 TENSOR_AXES_MAX = 4
-TENSOR_ELEMENTS_MAX = 1000000
+TENSOR_ELEMENTS_MAX = _limits.PROGRAM_TENSOR_ELEMENTS_MAX
 # 3.2 draft, programmable graphics (design/programmable-graphics.md, Resource Message):
 # the capability "resources", RESOURCE and the instance form of PROGRAM.
 CAP_RESOURCES = "resources"
@@ -78,27 +80,27 @@ CAP_RESOURCES = "resources"
 CAP_SCENE_PIECES = "scene_pieces"
 SCENE_PROGRAM_PREFIX = "scene."
 SECTION_DERIVE, SECTION_DRAW, SECTION_COMMON, SECTION_RESOURCE = "derive", "draw", "common", "resource"
-MAX_RESOURCES = 8
-RESOURCE_MAX_BYTES = 67043328      # 64 MiB less 64 KiB: the section fits one frame with its metadata
-RESOURCE_VERSION_MAX_BYTES = 134217728   # buffer: 128 MiB, WebGPU's default largest storage binding
-RESOURCE_TEXTURE_VERSION_MAX_BYTES = 268435456  # texture: 8192 by 8192 four-byte texels
-RESOURCE_MAX_PARTS = 32            # texture versions use at most 32 parts of 8 MiB
-RESOURCE_PART_WAIT = 256           # RESOURCE frames a receiver waits for the next part of a version
-RESOURCE_STRIDE_MAX = 256
-RESOURCE_SIDE_MAX = 8192           # a texture's width and height: WebGPU's default largest 2-D texture
+MAX_RESOURCES = _limits.WIRE_RESOURCE_MAX_COUNT
+RESOURCE_MAX_BYTES = _limits.WIRE_RESOURCE_MAX_BYTES      # 64 MiB less 64 KiB: the section fits one frame with its metadata
+RESOURCE_VERSION_MAX_BYTES = _limits.WIRE_RESOURCE_VERSION_MAX_BYTES   # buffer: 128 MiB, WebGPU's default largest storage binding
+RESOURCE_TEXTURE_VERSION_MAX_BYTES = _limits.WIRE_RESOURCE_TEXTURE_VERSION_MAX_BYTES  # texture: 8192 by 8192 four-byte texels
+RESOURCE_MAX_PARTS = _limits.WIRE_RESOURCE_MAX_PARTS            # texture versions use at most 32 parts of 8 MiB
+RESOURCE_PART_WAIT = _limits.WIRE_RESOURCE_PART_WAIT           # RESOURCE frames a receiver waits for the next part of a version
+RESOURCE_STRIDE_MAX = _limits.WIRE_RESOURCE_STRIDE_MAX
+RESOURCE_SIDE_MAX = _limits.WIRE_RESOURCE_SIDE_MAX           # a texture's width and height: WebGPU's default largest 2-D texture
 TEXTURE_RGBA8, TEXTURE_R8, TEXTURE_R32UINT = "rgba8unorm", "r8unorm", "r32uint"   # "format"
 ELEMENT_U8, ELEMENT_U16 = "u8", "u16"   # "element": four or two elements a word
-PIECE_NAME_MAX = 32
-PIECE_VERSION_MAX = 1000000
-PIECE_COMMON_MAX = 589824          # 8 lib modules and common.wgsl of 64 KiB each
-PIECE_SEGMENTS_MAX = 16
+PIECE_NAME_MAX = _limits.WIRE_PIECE_NAME_MAX
+PIECE_VERSION_MAX = _limits.WIRE_PIECE_VERSION_MAX
+PIECE_COMMON_MAX = _limits.WIRE_PIECE_COMMON_MAX          # 8 lib modules and common.wgsl of 64 KiB each
+PIECE_SEGMENTS_MAX = _limits.WIRE_PIECE_SEGMENTS_MAX
 STATUS_PIECE = "piece"
 OUTPUT_GEOMETRY, OUTPUT_PIXELS, OUTPUT_TENSOR = "geometry", "pixels", "tensor"
 STATUS_OPERATOR = "operator"
 PROGRAM_STATES = ("waiting", "review", "compiled", "running", "refused", "stopped")
 PROGRAM_ARRAYS = ("positions", "colors", "values", "radii")
 INTERVENTION_STATES = ("pending", "active", "ended")
-MAX_INCOMPLETE_UPDATES = 2
+MAX_INCOMPLETE_UPDATES = _limits.WIRE_MAX_INCOMPLETE_UPDATES
 _ID_TAIL = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_-")
 _DIGITS = frozenset("0123456789")
 _PARAM_HEAD = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")

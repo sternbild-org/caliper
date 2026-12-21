@@ -43,6 +43,7 @@ before ``.py``, so a ``_live.py`` next to it would be shadowed by the .so.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import atexit
 import os
 import subprocess
@@ -512,7 +513,7 @@ class SessionTransport:
             time.sleep(0.05)
         return True
 
-    def wait_attached(self, timeout: float = 10.0) -> bool:
+    def wait_attached(self, timeout: float = _limits.PY_NET_WAIT_CONNECTED_S) -> bool:
         """Wait for a viewer heartbeat.
 
         The wait ends early when the spawned viewer has exited.

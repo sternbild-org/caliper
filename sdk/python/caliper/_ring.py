@@ -18,6 +18,7 @@ The names and field meanings below mirror caliper/live_views.h
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -112,7 +113,7 @@ import weakref
 
 from ._memory_pressure import PressureLevel, current_pressure, register_warning_handler
 
-DEFAULT_RATE_HZ = 60.0
+DEFAULT_RATE_HZ = _limits.PY_DEFAULT_RATE_HZ
 """Default snapshots per second of a view on the session and the window."""
 
 # caliper's module lock: serialises every ring, the publisher thread and the
@@ -255,7 +256,7 @@ class SnapshotRing:
     Not thread-safe: the owner serialises every call (caliper's module lock).
     """
 
-    def __init__(self, transport: Transport, rate: float = DEFAULT_RATE_HZ, slots: int = 3,
+    def __init__(self, transport: Transport, rate: float = DEFAULT_RATE_HZ, slots: int = _limits.PY_NET_RING_STAGE_SETS,
                  on_pending=None):
         if slots < 3:
             raise ValueError("a ring needs at least 3 slots (published, reading, writing)")
@@ -497,7 +498,7 @@ class SnapshotRing:
     def has_pending(self) -> bool:
         return bool(self._pending or self._retiring)
 
-    def flush(self, name: str | None = None, timeout: float = 5.0) -> int:
+    def flush(self, name: str | None = None, timeout: float = _limits.PY_FLUSH_TIMEOUT_S) -> int:
         """Publish what is pending, polling the events until they completed (or
         ``timeout`` s): for spin()/close() and the synchronous offscreen mode, not
         the training loop. Series values appended since the last snapshot get a

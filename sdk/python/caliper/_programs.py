@@ -69,6 +69,7 @@ otherwise it compiles the program again.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 from collections import deque
 from contextlib import contextmanager
 import math
@@ -182,27 +183,27 @@ listeners: list = []
 """Callables that get a status item after each change of a program's state; the wire path's
 PROGRAM_STATE uses them. An error in a listener is warned once and never stops the step."""
 
-SHARE = 0.04            # the runtime's share of the step time (design/producer-runtime.md, Budget)
-VIEWS_SHARE = 0.02      # the share while views are attached: the sender's and the viewer's own work
+SHARE = _limits.PY_CADENCE_PROGRAM_SHARE            # the runtime's share of the step time (design/producer-runtime.md, Budget)
+VIEWS_SHARE = _limits.PY_CADENCE_VIEWS_SHARE      # the share while views are attached: the sender's and the viewer's own work
                         # on the snapshots costs the run about as much again as the measured passes
-N_MIN = 3               # a cycle keeps two steps without a pass, which the measurement needs
-BASE_SAMPLES = 9        # stretches without a pass in the median of the base step time b
-COST_SAMPLES = 8        # cycles in the trimmed mean of the overhead D
-PACED_SAMPLES = 3       # passes before a paced run's N may rise: the smallest odd median that one
+N_MIN = _limits.PY_CADENCE_N_MIN               # a cycle keeps two steps without a pass, which the measurement needs
+BASE_SAMPLES = _limits.PY_CADENCE_BASE_SAMPLES        # stretches without a pass in the median of the base step time b
+COST_SAMPLES = _limits.PY_CADENCE_COST_SAMPLES        # cycles in the trimmed mean of the overhead D
+PACED_SAMPLES = _limits.PROGRAM_PACED_SAMPLES       # passes before a paced run's N may rise: the smallest odd median that one
                         # slow pass cannot move
-CHANGE = 0.25           # N moves down only when it is more than this share above the wanted value
+CHANGE = _limits.PY_CADENCE_CHANGE_BAND           # N moves down only when it is more than this share above the wanted value
 GROW, SHRINK = 2.0, 1.5 # the largest factors of one change of N, up and down
 CEILING_S = 10.0        # N is at most the steps of this many seconds of training
 OVER_UPDATES = 3        # updates over budget at the ceiling before the warning fires
-DRAINED_STEPS = 16      # steps in a row with torch's queue empty before the marks become sparse
-SPARSE = 8              # the steps between two marks while the loop waits for the GPU by itself
+DRAINED_STEPS = _limits.PY_CADENCE_DRAINED_STEPS      # steps in a row with torch's queue empty before the marks become sparse
+SPARSE = _limits.PY_CADENCE_SPARSE_STEPS              # the steps between two marks while the loop waits for the GPU by itself
 SHORT_WAITS = 2         # passes in a row whose first sync point found torch's queue empty
 WAIT_EMPTY = 2e-4       # a first sync point shorter than this found torch's queue empty
-RATE_PASSES = 8         # the last passes of a program over which its status gives passes a second
-FLOOR_S = 0.5           # the views take a pass at least this often while their own work is cheap
-VIEW_SAMPLES = 8        # passes in the median of the views' own time in a pass
+RATE_PASSES = _limits.PY_CADENCE_COST_SAMPLES         # the last passes of a program over which its status gives passes a second
+FLOOR_S = _limits.PY_CADENCE_FLOOR_S           # the views take a pass at least this often while their own work is cheap
+VIEW_SAMPLES = _limits.PY_CADENCE_COST_SAMPLES        # passes in the median of the views' own time in a pass
 EVERY_MAX = 10000
-TIME_MS_MIN, TIME_MS_MAX = 0.01, 50.0   # a stated limits.time_ms: the wish for the GPU time of a pass
+TIME_MS_MIN, TIME_MS_MAX = _limits.PROGRAM_TIME_MS_MIN, 50.0   # a stated limits.time_ms: the wish for the GPU time of a pass
 PRODUCER_ABI = 6        # the ABI of caliper._producer that this library needs (caliper_producer.h)
 MEMORY_MB_DEFAULT, MEMORY_MB_MAX = 64, 512
 INPUTS_MAX = 8
@@ -219,8 +220,8 @@ _LOCK = threading.RLock()
 _WATCH_EPOCH = 0  # publication admission, protected by _LOCK
 _OUTPUT_EVENTS = deque()  # callbacks in program state order, protected by _LOCK
 _OUTPUT_DRAINING = False
-_OUTPUT_PENDING_MAX = 16  # the wire's MAX_PROGRAMS
-_OUTPUT_CONTROL_MAX = 16  # installed programs plus pending removals reserve control slots
+_OUTPUT_PENDING_MAX = _limits.PY_PROGRAMS_OUTPUT_CONTROL_SLOTS  # the wire's MAX_PROGRAMS
+_OUTPUT_CONTROL_MAX = _limits.PY_PROGRAMS_OUTPUT_CONTROL_SLOTS  # installed programs plus pending removals reserve control slots
 try:
     from ._machine_budget import program_output_bytes
     _OUTPUT_BYTES_MAX = program_output_bytes()

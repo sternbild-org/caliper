@@ -1,4 +1,5 @@
 // net_source.cpp: the browser's Source over wire protocol v3 (net_source.h).
+#include "protocol/limits.gen.h"
 #include "net_source.h"
 
 #include "runtime/live/live_series_ring.h"
@@ -28,7 +29,7 @@ namespace {
 
 constexpr unsigned short kWebSocketConnecting = 0;   // WebSocket.CONNECTING
 constexpr unsigned short kWebSocketOpen = 1;         // WebSocket.OPEN
-constexpr int kWebSocketOpenTimeoutMs = 10000;
+constexpr int kWebSocketOpenTimeoutMs = caliper_limits::kWsConnectTimeoutMs;
 
 double now_ms() { return emscripten_get_now(); }
 

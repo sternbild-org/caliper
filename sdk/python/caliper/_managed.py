@@ -68,6 +68,7 @@ at the next step.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import json
 import os
 import secrets
@@ -110,23 +111,23 @@ FORMAT = "caliper.checkpoint"
 """The ``format`` field of a checkpoint file."""
 VERSION = 1
 """The ``version`` field of a checkpoint file."""
-FLUSH_S = 2.0
+FLUSH_S = _limits.PY_MANAGED_FLUSH_S
 """Seconds that a stop waits at most for pending snapshots before the script ends."""
 # How often the run checks that the app that started it still runs, and the exit code when it
 # does not.
-PARENT_POLL_S = 0.5
+PARENT_POLL_S = _limits.PY_MANAGED_PARENT_POLL_S
 PARENT_GONE_EXIT = 1
 NONE = object()
 """What ``value`` returns for a parameter that the runner gives no value."""
 KEEP_DIR = "kept"
 """The folder of the kept checkpoints in the run folder."""
-KEEP_MAX = 32
+KEEP_MAX = _limits.PY_MANAGED_KEEP_MAX
 """The most kept checkpoints; one more thins them."""
-KEEP_SHARE = 0.01
+KEEP_SHARE = _limits.PY_MANAGED_KEEP_SHARE
 """The most share of the run's wall clock that the kept checkpoints take."""
 KEEP_BYTES = keep_bytes()
 """The most bytes of the kept checkpoints together."""
-INTERVENTIONS_MAX = 16
+INTERVENTIONS_MAX = _limits.PY_MANAGED_MAX_INTERVENTIONS
 """The most interventions of ``CALIPER_RUN_INTERVENTIONS``."""
 
 

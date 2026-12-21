@@ -1,6 +1,7 @@
 """Bounded feature examples and promoted-token labels over Backend and disk indexes."""
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 from collections import Counter, OrderedDict
 from copy import deepcopy
 import hashlib
@@ -18,12 +19,12 @@ from ._labels import token_label
 from ._memory import CleanStop, MemoryGuard, autorelease_scope as _device_scope
 
 INDEX_VERSION = 1
-TOP_EXAMPLES = 16
-WINDOW_TOKENS = 33
-CACHE_FEATURES = 256
-LABEL_FEATURES = 512
-LABEL_VOCAB_CHUNK = 4096
-MAX_TOKENS = 2_000_000
+TOP_EXAMPLES = _limits.PY_INTERP_TOP_EXAMPLES
+WINDOW_TOKENS = _limits.PY_INTERP_WINDOW_TOKENS
+CACHE_FEATURES = _limits.PY_INTERP_INDEX_CACHE_FEATURES
+LABEL_FEATURES = _limits.PY_INTERP_LABEL_BATCH
+LABEL_VOCAB_CHUNK = _limits.PY_INTERP_LABEL_VOCAB_CHUNK
+MAX_TOKENS = _limits.PY_INTERP_INDEX_MAX_TOKENS
 _TABLE = np.dtype([("activation", "<f8"), ("offset", "<i8")])
 _DOCUMENT = np.dtype([("id", "S128"), ("start", "<i8"), ("length", "<i8"), ("truncated", "?")])
 _FILES = ("table.npy", "counts.npy", "tokens.bin", "documents.bin")

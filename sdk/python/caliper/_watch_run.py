@@ -49,6 +49,7 @@ host to the device after the first time: on MPS such a copy waits for torch's wh
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import math
 import time
 import warnings
@@ -62,7 +63,7 @@ SCENE_NAME = "model"
 """The name of the scene of the watched modules."""
 ENTITY = "modules"
 """The entity of the scene that holds one box per watched module."""
-SCENE_RATE_HZ = 10.0
+SCENE_RATE_HZ = _limits.PY_WATCH_SCENE_RATE_HZ
 """How often the scene's colors are computed and sent while a viewer watches it."""
 LR_DOWN = 1000.0
 """The range of ``lr`` goes down to the start value divided by this."""

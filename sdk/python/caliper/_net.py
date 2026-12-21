@@ -31,6 +31,7 @@ The pieces, from the training loop outwards:
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import asyncio
 import collections
 import copy
@@ -71,15 +72,15 @@ if TYPE_CHECKING:
 
 __all__ = ["serve", "current_server", "NetServer", "NetTransport", "Link"]
 
-SERIES_RETAIN = 1 << 20            # values of each series the producer keeps (>= SERIES_RETAIN_MIN)
-MAX_CONNECTIONS = 64
+SERIES_RETAIN = _limits.PY_SERIES_RETAINED_RING            # values of each series the producer keeps (>= SERIES_RETAIN_MIN)
+MAX_CONNECTIONS = _limits.PY_NET_MAX_CONNECTIONS
 WRITE_LIMIT = 1 << 16              # the socket buffer a send waits to drain below
-POLL_S = 0.004                     # the pump's event poll while snapshots are in flight
+POLL_S = _limits.PY_NET_PUMP_POLL_MS / 1000                     # the pump's event poll while snapshots are in flight
                                    # (they spend ~15 ms in torch's queue; every wake of
                                    # this thread costs the training loop GIL time)
-IDLE_S = 0.25                      # the pump's poll while idle: values of unwatched
+IDLE_S = _limits.PY_NET_PUMP_IDLE_MS / 1000                      # the pump's poll while idle: values of unwatched
                                    # series reach the history this often
-SCRIPT_MAX = 127
+SCRIPT_MAX = _limits.PY_NET_SCRIPT_NAME_MAX
 
 _log = logging.getLogger("caliper.net")
 _log.addHandler(logging.NullHandler())
@@ -115,10 +116,10 @@ _NOT_BUILT = (b"<!doctype html><meta charset=utf-8><title>Caliper</title>"
 
 
 # The control frames waiting to be sent on one connection (as caliper._netio).
-MAX_CONTROL_FRAMES = 65536
+MAX_CONTROL_FRAMES = _limits.PY_NET_MAX_CONTROL_FRAMES
 MAX_CONTROL_BYTES = control_queue_bytes()
 CLOSE_OVERFLOW = 1008                # as the hub closes an overflowing send queue
-FINAL_S = 0.5                        # close(): what the controls held back goes out within this
+FINAL_S = _limits.PY_NET_CLOSE_FINAL_S                        # close(): what the controls held back goes out within this
 
 
 class _Fatal(Exception):
@@ -1537,7 +1538,7 @@ class _Listener:
             compression=None, ping_interval=None, ping_timeout=None,
             max_size=_wire.MAX_FRAME_BYTES, max_queue=16, write_limit=WRITE_LIMIT,
             server_header=None, open_timeout=_wire.HANDSHAKE_TIMEOUT_MS / 1000,
-            close_timeout=2, logger=_log)
+            close_timeout=_limits.PY_NET_SHUTDOWN_WAIT_S, logger=_log)
         self.port = self.ws_server.sockets[0].getsockname()[1]
 
     def process_request(self, connection, request):
@@ -1873,7 +1874,7 @@ class NetServer:
                 for t in left:
                     t.cancel()
                 if left:
-                    self._loop.run_until_complete(asyncio.wait(left, timeout=2.0))
+                    self._loop.run_until_complete(asyncio.wait(left, timeout=_limits.PY_NET_SHUTDOWN_WAIT_S))
                 self._loop.run_until_complete(self._loop.shutdown_asyncgens())
             except Exception:
                 pass
@@ -2037,7 +2038,7 @@ class NetServer:
             try:
                 # gathered series values (moved only if this thread gathered
                 # them) and queued snapshots
-                self.ring.flush(timeout=1.0)
+                self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
                 asyncio.run_coroutine_threadsafe(self._drain(1.0), self._loop).result(3)
             except Exception:
                 self._finished = False

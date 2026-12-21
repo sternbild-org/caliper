@@ -55,6 +55,7 @@ Importing this module does not import torch.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import json
 import math
 import threading
@@ -84,8 +85,8 @@ MAX_SOURCES = 64
 MAX_DIMS = 8
 DTYPES = ("f32", "f16", "bf16", "f64", "i64", "i32", "i16", "i8", "u8", "bool")
 
-REQUEST_BYTES_LIMIT = 64 * 1024    # JSON text of one request given to parse_request
-PENDING_LIMIT = 64                 # requests kept for views that do not exist yet
+REQUEST_BYTES_LIMIT = _limits.PY_DATAVIEW_REQUEST_BYTES    # JSON text of one request given to parse_request
+PENDING_LIMIT = _limits.PY_DATAVIEW_PENDING_LIMIT                 # requests kept for views that do not exist yet
 _MEMBERS = ("source", "index", "reduce", "tile")
 
 
@@ -650,7 +651,7 @@ def _mosaic(x, rows, cols):
 # upload) once per (count, size, device) and cached.
 _INDEX_LOCK = threading.Lock()
 _INDEX_CACHE: OrderedDict = OrderedDict()
-_INDEX_CACHE_SIZE = 64
+_INDEX_CACHE_SIZE = _limits.PY_DATAVIEW_INDEX_CACHE
 
 
 def _clear_index_cache() -> None:

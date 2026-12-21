@@ -3,6 +3,7 @@
 // sections arrive as typed arrays. Everything outside protocol/codec.ts works
 // on these objects only.
 
+import * as limits from '../limits.gen';
 import { WIRE_PROTOCOL_3_1_MINOR, WIRE_PROTOCOL_MAJOR, WIRE_PROTOCOL_MINOR } from '../versions.gen.js';
 
 export const PROTOCOL_MAJOR = WIRE_PROTOCOL_MAJOR;
@@ -82,16 +83,16 @@ export const CLOSE = {
 } as const;
 
 export const LIMITS = {
-  maxFrameBytes: 64 << 20,
-  maxMetaBytes: 1 << 20,
-  maxSections: 8,
-  maxJsonDepth: 16,
-  maxEventIndices: 32768,
-  handshakeTimeoutMs: 10000,
-  pingIntervalMs: 20000,
-  pongTimeoutMs: 20000,
-  idleTimeoutMs: 30000, // Legacy default for callers.
-  seriesRetainMin: 4096,
+  maxFrameBytes: limits.WIRE_MAX_FRAME_BYTES,
+  maxMetaBytes: limits.WIRE_MAX_META_BYTES,
+  maxSections: limits.WIRE_MAX_SECTIONS,
+  maxJsonDepth: limits.WIRE_MAX_JSON_DEPTH,
+  maxEventIndices: limits.WIRE_MAX_EVENT_INDICES,
+  handshakeTimeoutMs: limits.WIRE_HANDSHAKE_TIMEOUT_MS,
+  pingIntervalMs: limits.WIRE_PING_INTERVAL_MS,
+  pongTimeoutMs: limits.WIRE_PONG_TIMEOUT_MS,
+  idleTimeoutMs: limits.WIRE_IDLE_TIMEOUT_MS, // Legacy default for callers.
+  seriesRetainMin: limits.WIRE_SERIES_RETAIN_MIN,
 } as const;
 
 /** Capabilities in HELLO and WELCOME. */
@@ -102,15 +103,15 @@ export const CAP = {
 
 /** 3.1 limits of controls and linked selection. */
 export const LIMITS_31 = {
-  maxParams: 64,
-  maxActions: 64,
-  maxChoices: 64,
-  textMax: 1024,
-  controlRateHz: 30,
-  maxItemSpaces: 16,
-  maxDetailItems: 32,
-  maxDetailFields: 16,
-  detailTextMax: 256,
+  maxParams: limits.WIRE_MAX_PARAMS,
+  maxActions: limits.WIRE_MAX_ACTIONS,
+  maxChoices: limits.WIRE_MAX_CHOICES,
+  textMax: limits.WIRE_TEXT_MAX,
+  controlRateHz: limits.WIRE_CONTROL_RATE_HZ,
+  maxItemSpaces: limits.WIRE_MAX_ITEM_SPACES,
+  maxDetailItems: limits.WIRE_MAX_DETAIL_ITEMS,
+  maxDetailFields: limits.WIRE_MAX_DETAIL_FIELDS,
+  detailTextMax: limits.WIRE_DETAIL_TEXT_MAX,
 } as const;
 
 export type Reduction = 'mean' | 'sum' | 'max' | 'min' | 'norm';
@@ -299,7 +300,7 @@ export interface EventMsg extends Omit<ViewerEvent, 'type'> {
 
 export type RunState = 'none' | 'running' | 'pausing' | 'paused' | 'stepping' | 'finished';
 export const RUN_STATES: readonly RunState[] = ['none', 'running', 'pausing', 'paused', 'stepping', 'finished'];
-export const PARAM_TEXT_MAX = 4096;
+export const PARAM_TEXT_MAX = limits.WIRE_PARAM_TEXT_MAX;
 export type ParamType = 'number' | 'integer' | 'boolean' | 'choice' | 'text';
 export type ParamValue = number | boolean | string;
 /** The extension ops require the corresponding peer capability. */
@@ -308,7 +309,7 @@ export const CONTROL_OPS: readonly ControlOp[] = ['pause', 'resume', 'step', 'se
 
 /** Structured metadata limits (sdk/python/caliper/_interpret_protocol.py). */
 export const INTERPRET_LIMITS = {
-  maxBytes: 262144, maxString: 4096, maxList: 512, maxFields: 64, maxDepth: 8, maxValues: 16384,
+  maxBytes: limits.WIRE_INTERPRET_MAX_BYTES, maxString: limits.WIRE_INTERPRET_STRING_MAX, maxList: 512, maxFields: 64, maxDepth: 8, maxValues: 16384,
 } as const;
 export type InterpretationValue = null | boolean | number | string | InterpretationValue[] | InterpretationResult;
 export interface InterpretationResult { [key: string]: InterpretationValue }
@@ -435,24 +436,24 @@ export const SPACE_2D = '2d';
 export const UP_AXES_3D: readonly string[] = ['+x', '-x', '+y', '-y', '+z', '-z'];
 export const UP_AXES_2D: readonly string[] = ['-y', '+y'];
 
-export const MAX_LABELS = 4096;
-export const MAX_CLASSES = 4096;
-export const MAX_CLASS_ID = 65535;
-export const MAX_IMAGE_SIDE = 8192;
-export const MAX_ENCODED_BYTES = 16777216;
-export const MAX_TRANSFORMS = 1024;
-export const MAX_TIMELINES = 8;
+export const MAX_LABELS = limits.SCENE_MAX_LABELS;
+export const MAX_CLASSES = limits.SCENE_MAX_CLASSES;
+export const MAX_CLASS_ID = limits.SCENE_MAX_CLASS_ID;
+export const MAX_IMAGE_SIDE = limits.SCENE_MAX_IMAGE_SIDE;
+export const MAX_ENCODED_BYTES = limits.SCENE_MAX_ENCODED_BYTES;
+export const MAX_TRANSFORMS = limits.SCENE_MAX_TRANSFORMS;
+export const MAX_TIMELINES = limits.WIRE_MAX_TIMELINES;
 /** A stamp value: absent on that timeline. */
 export const STAMP_ABSENT = -(1n << 63n);
 
 export const LIMITS_32 = {
-  pathMax: 255,
-  pathSegmentsMax: 16,
-  unitsMax: 15,
-  maxEntities: 1024,
-  maxBatches: 2048,
-  maxBatchPoints: 4194304,
-  maxBatchItems: 1048576,
+  pathMax: limits.SCENE_PATH_MAX,
+  pathSegmentsMax: limits.SCENE_PATH_SEGMENTS_MAX,
+  unitsMax: limits.SCENE_UNITS_MAX,
+  maxEntities: limits.SCENE_MAX_ENTITIES,
+  maxBatches: limits.SCENE_MAX_BATCHES,
+  maxBatchPoints: limits.SCENE_MAX_BATCH_POINTS,
+  maxBatchItems: limits.SCENE_MAX_BATCH_ITEMS,
   maxLabels: MAX_LABELS,
   maxClasses: MAX_CLASSES,
   maxClassId: MAX_CLASS_ID,
@@ -709,22 +710,22 @@ export const PACE_EVEN = 'even';
 export const TIME_FOLLOWING = 'following';
 export const TIME_PAUSED = 'paused';
 export const TIME_PLAYING = 'playing';
-export const STAMP_TEXT_MAX = 20;
-export const MAX_PIECES = 16;
-export const MAX_UPDATE_BYTES = 536870912;
-export const MAX_INCOMPLETE_UPDATES = 2;
-export const TEXT_LINE_MAX = 4096;
-export const TEXT_MAX_LINES = 65536;
-export const TEXT_RETAIN_MIN = 4096;
-export const MAX_BARS = 4096;
-export const MAX_RECORDINGS = 1024;
-export const MAX_RECORDED = 64;
-export const MAX_CURSOR_STEP = 1000;
-export const CURSOR_RATE_HZ = 30;
-export const TIME_STATE_RATE_HZ = 30;
-export const MIN_SPEED = 0.0625;
-export const MAX_SPEED = 64;
-export const RECORDING_LINGER_MS = 600000;
+export const STAMP_TEXT_MAX = limits.WIRE_STAMP_TEXT_MAX;
+export const MAX_PIECES = limits.WIRE_MAX_PIECES;
+export const MAX_UPDATE_BYTES = limits.WIRE_MAX_UPDATE_BYTES;
+export const MAX_INCOMPLETE_UPDATES = limits.WIRE_MAX_INCOMPLETE_UPDATES;
+export const TEXT_LINE_MAX = limits.WIRE_TEXT_LINE_MAX;
+export const TEXT_MAX_LINES = limits.WIRE_TEXT_MAX_LINES;
+export const TEXT_RETAIN_MIN = limits.WIRE_TEXT_RETAIN_MIN;
+export const MAX_BARS = limits.WIRE_MAX_BARS;
+export const MAX_RECORDINGS = limits.WIRE_MAX_RECORDINGS;
+export const MAX_RECORDED = limits.WIRE_MAX_RECORDED;
+export const MAX_CURSOR_STEP = limits.WIRE_MAX_CURSOR_STEP;
+export const CURSOR_RATE_HZ = limits.WIRE_CURSOR_RATE_HZ;
+export const TIME_STATE_RATE_HZ = limits.WIRE_TIME_STATE_RATE_HZ;
+export const MIN_SPEED = limits.WIRE_MIN_SPEED;
+export const MAX_SPEED = limits.WIRE_MAX_SPEED;
+export const RECORDING_LINGER_MS = limits.WIRE_RECORDING_LINGER_MS;
 
 // --- 3.2 draft: audio live view kind (sdk/c/include/caliper/live_net.h, capability "audio") ---
 
@@ -752,33 +753,33 @@ export const SECTION_WGSL = 'wgsl';
 /** The only intervention op; scale, steer and patch are reserved. */
 export const INTERVENE_ABLATE = 'ablate';
 /** Programs of a producer, and the most items of a PROGRAM_STATE. */
-export const MAX_PROGRAMS = 16;
+export const MAX_PROGRAMS = limits.PROGRAM_MAX_PROGRAMS;
 /** Bytes of a program id; "program.<id>" fits a view name. */
-export const PROGRAM_ID_MAX = 55;
+export const PROGRAM_ID_MAX = limits.PROGRAM_ID_MAX;
 /** Bytes of the section "wgsl". */
-export const PROGRAM_SOURCE_MAX = 65536;
+export const PROGRAM_SOURCE_MAX = limits.PROGRAM_SOURCE_MAX;
 /** Unrequested PROGRAM_STATE messages a second, at most. */
-export const PROGRAM_STATE_RATE_HZ = 2;
+export const PROGRAM_STATE_RATE_HZ = limits.PROGRAM_STATE_RATE_HZ;
 /** Bytes of an intervention point. */
-export const POINT_MAX = 255;
+export const POINT_MAX = limits.PROGRAM_POINT_MAX;
 /** Most entries of CONTROLS "interventions" "points". */
-export const MAX_POINTS_LISTED = 4096;
+export const MAX_POINTS_LISTED = limits.PROGRAM_MAX_POINTS_LISTED;
 /** Most entries of CONTROLS "interventions" "active". */
-export const MAX_INTERVENTIONS = 64;
+export const MAX_INTERVENTIONS = limits.PROGRAM_MAX_INTERVENTIONS;
 /** Most entries of a declaration's "inputs". */
-export const PROGRAM_MAX_INPUTS = 8;
+export const PROGRAM_MAX_INPUTS = limits.PROGRAM_MAX_INPUTS;
 /** Most elements of a geometry output ("max_count"). */
-export const PROGRAM_MAX_COUNT = 1000000;
+export const PROGRAM_MAX_COUNT = limits.PROGRAM_GEOMETRY_MAX_COUNT;
 /** Most pixels of the width and of the height of a pixels output. */
-export const PROGRAM_SIDE_MAX = 2048;
+export const PROGRAM_SIDE_MAX = limits.PROGRAM_SIDE_MAX;
 /** Most milliseconds of "limits" "time_ms". */
-export const PROGRAM_TIME_MS_MAX = 50;
+export const PROGRAM_TIME_MS_MAX = limits.PROGRAM_TIME_MS_MAX;
 /** Most megabytes of "limits" "memory_mb". */
-export const PROGRAM_MEMORY_MB_MAX = 512;
+export const PROGRAM_MEMORY_MB_MAX = limits.PROGRAM_MEMORY_MB_MAX;
 /** Most of "limits" "every", the cadence in steps. */
-export const PROGRAM_EVERY_MAX = 10000;
+export const PROGRAM_EVERY_MAX = limits.PROGRAM_EVERY_MAX;
 /** Most of each of the three "workgroups". */
-export const PROGRAM_WORKGROUPS_MAX = 65535;
+export const PROGRAM_WORKGROUPS_MAX = limits.PROGRAM_WORKGROUPS_MAX;
 
 // --- 3.2 draft: programmable graphics (sdk/c/include/caliper/live_net.h, capability "resources") ---
 
@@ -794,37 +795,37 @@ export const SECTION_DRAW = 'draw';
 export const SECTION_COMMON = 'common';
 export const SECTION_RESOURCE = 'resource';
 /** Resources of one program. */
-export const MAX_RESOURCES = 8;
+export const MAX_RESOURCES = limits.WIRE_RESOURCE_MAX_COUNT;
 /** Bytes of the section "resource": 64 MiB less 64 KiB, so that a resource fits one frame with its metadata. */
-export const RESOURCE_MAX_BYTES = 67043328;
+export const RESOURCE_MAX_BYTES = limits.WIRE_RESOURCE_MAX_BYTES;
 /** Bytes of a buffer version in parts, within the default WebGPU storage binding limit. */
-export const RESOURCE_VERSION_MAX_BYTES = 134217728;
+export const RESOURCE_VERSION_MAX_BYTES = limits.WIRE_RESOURCE_VERSION_MAX_BYTES;
 /** Bytes of a full 8,192 by 8,192 RGBA8 or R32 texture version in parts. */
-export const RESOURCE_TEXTURE_VERSION_MAX_BYTES = 268435456;
+export const RESOURCE_TEXTURE_VERSION_MAX_BYTES = limits.WIRE_RESOURCE_TEXTURE_VERSION_MAX_BYTES;
 /** At most 32 chunks of 8 MiB for one texture version. */
-export const RESOURCE_MAX_PARTS = 32;
+export const RESOURCE_MAX_PARTS = limits.WIRE_RESOURCE_MAX_PARTS;
 /** RESOURCE frames a receiver waits for the next part of a version in parts before it drops the version. */
-export const RESOURCE_PART_WAIT = 256;
+export const RESOURCE_PART_WAIT = limits.WIRE_RESOURCE_PART_WAIT;
 /** Most bytes of one element of a resource, the "stride" (a multiple of 4). */
-export const RESOURCE_STRIDE_MAX = 256;
+export const RESOURCE_STRIDE_MAX = limits.WIRE_RESOURCE_STRIDE_MAX;
 /** Most texels of the "width" and of the "height" of a texture resource. */
-export const RESOURCE_SIDE_MAX = 8192;
+export const RESOURCE_SIDE_MAX = limits.WIRE_RESOURCE_SIDE_MAX;
 /** The values of the key "format" of a texture resource. */
 export const TEXTURE_FORMATS = ['rgba8unorm', 'r8unorm', 'r32uint'] as const;
 /** The values of the key "element" of a buffer of narrow elements. */
 export const RESOURCE_ELEMENTS = ['u8', 'u16'] as const;
 /** Most bytes of the "name" of a piece pin, [a-z][a-z0-9_]*. */
-export const PIECE_NAME_MAX = 32;
+export const PIECE_NAME_MAX = limits.WIRE_PIECE_NAME_MAX;
 /** Most of the "version" of a piece pin, counted from 1. */
-export const PIECE_VERSION_MAX = 1000000;
+export const PIECE_VERSION_MAX = limits.WIRE_PIECE_VERSION_MAX;
 /** Most bytes of the section "common": 8 lib modules and common.wgsl of 64 KiB each. */
-export const PIECE_COMMON_MAX = 589824;
+export const PIECE_COMMON_MAX = limits.WIRE_PIECE_COMMON_MAX;
 /** Most items of the "segments" of an instance of a piece. */
-export const PIECE_SEGMENTS_MAX = 16;
+export const PIECE_SEGMENTS_MAX = limits.WIRE_PIECE_SEGMENTS_MAX;
 /** The kind of a status item for an instance of a piece. */
 export const STATUS_PIECE = 'piece';
 /** Bytes of an input's "source" tensor name. */
-export const TENSOR_NAME_MAX = 255;
+export const TENSOR_NAME_MAX = limits.WIRE_TENSOR_NAME_MAX;
 /** A declaration's output kinds. */
 export const OUTPUT_GEOMETRY = 'geometry';
 export const OUTPUT_PIXELS = 'pixels';
@@ -832,12 +833,12 @@ export const OUTPUT_TENSOR = 'tensor';
 /** The kind of a status item for the program of a built-in operator. */
 export const STATUS_OPERATOR = 'operator';
 /** Most names of a params object, bytes of a params name and bytes of a declaration's "builtin". */
-export const PROGRAM_PARAMS_MAX = 16;
+export const PROGRAM_PARAMS_MAX = limits.PROGRAM_PARAMS_MAX;
 export const PROGRAM_PARAM_NAME_MAX = 63;
-export const PROGRAM_BUILTIN_MAX = 32;
+export const PROGRAM_BUILTIN_MAX = limits.PROGRAM_BUILTIN_MAX;
 /** Most axes and most elements of a tensor output's shape. */
 export const TENSOR_AXES_MAX = 4;
-export const TENSOR_ELEMENTS_MAX = 1000000;
+export const TENSOR_ELEMENTS_MAX = limits.PROGRAM_TENSOR_ELEMENTS_MAX;
 /** The states of a program in a PROGRAM_STATE status item. */
 export const PROGRAM_STATES: readonly string[] = ['waiting', 'review', 'compiled', 'running', 'refused', 'stopped'];
 /** The arrays a geometry output may list; "positions" is required. */

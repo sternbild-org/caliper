@@ -9,19 +9,22 @@ import struct
 CAPABILITY = "interpretation"
 OP = "interpret"
 VERSION = 1
+# BEGIN generated limits
+VIEW_NAME_MAX = 63
+EVAL_INPUT_ELEMENTS_MAX = 4194304
+EVAL_INPUT_RANK_MAX = 8
+EVAL_B64_CHUNKS_MAX = 22
+EVAL_REPLY_TAG_MAX = 16777215
+EVAL_REPLY_ROWS_MAX = 4096
 MAX_BYTES = 262144
 MAX_STRING = 4096
 MAX_LIST = 512
 MAX_FIELDS = 64
 MAX_DEPTH = 8
 MAX_VALUES = 16384
+# END generated limits
 EVAL_METHOD = "run.eval"
-EVAL_INPUT_ELEMENTS_MAX = 4194304
 EVAL_B64_ELEMENTS_MAX = 16384
-EVAL_INPUT_RANK_MAX = 8
-EVAL_B64_CHUNKS_MAX = 22
-EVAL_REPLY_TAG_MAX = 16777215
-EVAL_REPLY_ROWS_MAX = 4096
 EVAL_REPLY_FULL = "full"
 EVAL_REPLY_SCORES = "scores"
 # The view of a scores reply. A request with a key replies in the view eval.reply.<key> (reply_view).
@@ -29,7 +32,6 @@ EVAL_REPLY_VIEW = "eval.reply"
 EVAL_OWNED_VIEW = "eval.owned"
 EVAL_OWNED_SINGLE_VIEW = "eval.own1"
 # The byte limit of a view name (limit wire_name_max), which eval.reply.<key> must fit.
-VIEW_NAME_MAX = 63
 EVAL_KEY_MAX = VIEW_NAME_MAX - len(EVAL_REPLY_VIEW) - 1
 # The key takes the grammar of a view name, as caliper.show names it (_publish._NAME).
 _EVAL_KEY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")

@@ -47,6 +47,7 @@ fits again, and nothing raises on the training thread.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -123,7 +124,7 @@ def snap_flags(flags: int) -> int:
 _SOURCE = "data"
 _PLAIN_DIMS = {KIND_HEATMAP: ("row", "col"), KIND_IMAGE: ("row", "col"), KIND_POINTS: ("point",),
                KIND_HISTOGRAM: ()}
-_PROGRAMS = 256                 # compiled data views kept by an engine
+_PROGRAMS = _limits.PY_DATAVIEW_COMPILED_CACHE                 # compiled data views kept by an engine
 
 
 def _bad(e: Exception):

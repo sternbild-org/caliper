@@ -1,6 +1,7 @@
 """Library adapter over TransformerLens, circuit-tracer, and SAELens."""
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 from collections.abc import Sequence
 from contextlib import contextmanager
 import gc
@@ -36,7 +37,7 @@ from ._memory import autorelease_scope, mps_batch_pool_scope
 
 os.environ.setdefault("TRANSFORMERLENS_ALLOW_MPS", "1")
 
-WINDOW_TOKENS = 33
+WINDOW_TOKENS = _limits.PY_INTERP_WINDOW_TOKENS
 DEFAULT_CORPUS = (
     "Fact: the capital of the state containing Dallas is",
     "Fact: the capital of the state containing Oakland is",

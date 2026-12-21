@@ -1,6 +1,7 @@
 """Bounded attribution graph records and fixed device tensor publication."""
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 from dataclasses import dataclass, field
 import json
 import math
@@ -10,18 +11,18 @@ import torch
 from ._labels import display_text, pack_labels, token_label
 
 
-NODE_CAP = 512
-EDGE_CAP = 8192
-LARGE_NODE_CAP = 8192
-LARGE_EDGE_CAP = 262144
-TOKEN_CAP = 32
+NODE_CAP = _limits.PY_INTERP_NODE_CAP
+EDGE_CAP = _limits.PY_INTERP_EDGE_CAP
+LARGE_NODE_CAP = _limits.PY_INTERP_LARGE_NODE_CAP
+LARGE_EDGE_CAP = _limits.PY_INTERP_LARGE_EDGE_CAP
+TOKEN_CAP = _limits.PY_INTERP_TOKEN_CAP
 KINDS = {"token": 0, "feature": 1, "error": 2, "logit": 3}
 
 DEFAULT_NODE_THRESHOLD = 0.7
 DEFAULT_EDGE_THRESHOLD = 0.9
 SHOW_MORE_NODE_THRESHOLD = 0.78
 SHOW_MORE_EDGE_THRESHOLD = 0.93
-LAYOUT_PAIR_BUDGET = 50_000_000
+LAYOUT_PAIR_BUDGET = _limits.PY_INTERP_LAYOUT_PAIR_BUDGET
 
 
 def bounded_integer(value, name, low, high):

@@ -12,11 +12,12 @@ unified diff as text instead.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import re
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _NO_NEWLINE = "\\ No newline at end of file"
-MAX_DIFF_CHARS = 4 << 20
+MAX_DIFF_CHARS = _limits.AGENT_DIFF_MAX_CHARS
 
 
 def apply_unified_diff(old: str, diff: str) -> str | None:

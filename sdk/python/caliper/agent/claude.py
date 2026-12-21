@@ -35,6 +35,7 @@ retries are off (`max_retries=0`): the loop retries through Pydantic AI's
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 from typing import Any, Callable
 
 import anthropic
@@ -67,7 +68,7 @@ SERVER_SIDE_FALLBACKS = False
 NO_SERVER_FALLBACK = frozenset({"claude-haiku-5-5"})
 BETA_FALLBACK = "server-side-fallback-2026-07-01"
 
-MAX_TOKENS = 64000
+MAX_TOKENS = _limits.AGENT_CLAUDE_MAX_TOKENS
 COMPACTION = {"edits": [{"type": "compact_20260112"}]}
 
 
@@ -117,7 +118,7 @@ class ClaudeProvider:
             api_key=key.reveal(),
             base_url=API_BASE_URL,
             max_retries=0,
-            timeout=anthropic.Timeout(600.0, connect=10.0),
+            timeout=anthropic.Timeout(_limits.AGENT_PROVIDER_HTTP_TIMEOUT_S, connect=10.0),
             open_telemetry=False,
             http_client=http_client,
         )

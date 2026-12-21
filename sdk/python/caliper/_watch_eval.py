@@ -1,6 +1,7 @@
 """Read-only model evaluation service (``run.eval``) for ``caliper.watch``."""
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 import itertools
@@ -24,11 +25,11 @@ from ._wire_frame import MAX_VIEWS, STAMP_ABSENT
 
 __all__ = ["WatchEvalService", "Refused", "EVAL_MODULES_MAX", "EVAL_WAITERS_MAX", "EVAL_KEYS_MAX"]
 
-EVAL_MODULES_MAX = 60
-EVAL_WAITERS_MAX = 256
+EVAL_MODULES_MAX = _limits.EVAL_MODULES_MAX
+EVAL_WAITERS_MAX = _limits.EVAL_WAITERS_MAX
 # The most keys, the key without a name included, that wait at one time: the requests that RunControls keeps
 # in flight with their replies (limit live_interpretations_max), so that the app and the run agree.
-EVAL_KEYS_MAX = 64
+EVAL_KEYS_MAX = _limits.LIVE_INTERPRETATIONS_MAX
 REPLY_VIEW = protocol.EVAL_REPLY_VIEW
 _OWNED_REPLY_PREFIXES = (f"{protocol.EVAL_OWNED_VIEW}.", f"{protocol.EVAL_OWNED_SINGLE_VIEW}.")
 FLOAT32_MIN_NORMAL = 1.17549435e-38

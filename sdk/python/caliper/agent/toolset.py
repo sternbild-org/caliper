@@ -18,6 +18,7 @@ pane's updates.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import json
 from typing import Any
 
@@ -30,7 +31,7 @@ from .tools import ToolSpec
 
 # A call that fails only uses the tool's retry budget when the model asked for
 # an unknown tool; everything else fails with ToolFailed, which uses none.
-MAX_TOOL_RETRIES = 50
+MAX_TOOL_RETRIES = _limits.AGENT_TOOL_RETRIES
 
 
 def invalid_json(raw: Any, problem: str) -> str:

@@ -24,6 +24,7 @@
 // with details, the selection's item details show under the view it was made
 // in. docs/web/browser-elements.md has the whole interface.
 
+import * as limits from './limits.gen';
 import { acquire, release } from './client/socket.js';
 import { ReplaySource } from './client/replay.js';
 import type { StreamClient, StreamListener } from './client/stream.js';
@@ -1043,7 +1044,7 @@ export class CaliperView extends HTMLElement {
     const span = document.createElement('span');
     span.textContent = text;
     m.append(span);
-    if (error) this.msgTimer = setTimeout(() => this.message(this.gotData ? null : this.client?.reconnecting ? 'Reconnecting to stream…' : 'Waiting for data'), 5000);
+    if (error) this.msgTimer = setTimeout(() => this.message(this.gotData ? null : this.client?.reconnecting ? 'Reconnecting to stream…' : 'Waiting for data'), limits.WEB_ERROR_NOTICE_CLEAR_MS);
   }
 
   private report(type: 'select' | 'pick' | 'hover', detail: Record<string, unknown>): void {

@@ -18,16 +18,17 @@ Other keywords are annotations and are ignored.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import json
 import math
 import re
 from functools import lru_cache
 from typing import Any
 
-MAX_DEPTH = 64
-MAX_VALUES = 1_048_576
-MAX_SCHEMA_DEPTH = 32
-PATTERN_MAX_BYTES = 4096
+MAX_DEPTH = _limits.AGENT_SCHEMA_MAX_DEPTH
+MAX_VALUES = _limits.AGENT_SCHEMA_MAX_VALUES
+MAX_SCHEMA_DEPTH = _limits.AGENT_SCHEMA_MAX_SCHEMA_DEPTH
+PATTERN_MAX_BYTES = _limits.AGENT_SCHEMA_PATTERN_MAX_BYTES
 
 
 def measure(value: Any) -> tuple[int, int]:

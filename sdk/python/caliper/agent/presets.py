@@ -25,6 +25,7 @@ page's.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import hashlib
 import json
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ from .._env_gen import CALIPER_MODEL_API_KEY
 from .offline import is_loopback_host
 
 PRESETS_FILE = Path(__file__).resolve().with_name("presets.json")
-MAX_PRESETS_BYTES = 64 << 10
+MAX_PRESETS_BYTES = _limits.AGENT_PRESETS_MAX_BYTES
 KEY_NEEDS = ("required", "optional", "none")
 APIS = ("claude", "openai-compatible")
 CHAT_APIS = ("openai", "ollama")
@@ -46,7 +47,7 @@ class BaseUrlError(ValueError):
     pass
 
 
-MAX_BASE_URL = 2048
+MAX_BASE_URL = _limits.AGENT_BASE_URL_MAX_CHARS
 
 
 def check_base_url(url: str) -> str:

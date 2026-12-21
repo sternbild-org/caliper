@@ -1,4 +1,5 @@
 """Bounded local checkpoint admission without hosted runtime dependencies."""
+from .. import _limits_gen as _limits
 from itertools import islice
 import json
 import math
@@ -16,10 +17,10 @@ def _admit_load(memory, required, stage):
 
 def _admit_model_load(snapshot, memory, device):
     """Reserve float32 weights, source pages, conversion work, and a device copy."""
-    header_limit = 4 * 1024 * 1024
+    header_limit = _limits.PY_INTERP_SAFETENSORS_HEADER_BYTES
     _admit_load(memory, 128 * 1024 * 1024, "model header admission")
     files = list(islice(Path(snapshot).glob("*.safetensors"), 65))
-    if not files or len(files) > 64:
+    if not files or len(files) > _limits.PY_INTERP_SAFETENSORS_MAX_SHARDS:
         raise ValueError("model admission requires one to 64 local safetensors shards")
     sizes = {"BOOL": 1, "U8": 1, "I8": 1, "U16": 2, "I16": 2, "F16": 2, "BF16": 2,
              "U32": 4, "I32": 4, "F32": 4, "U64": 8, "I64": 8, "F64": 8}
@@ -32,7 +33,7 @@ def _admit_model_load(snapshot, memory, device):
             if len(prefix) != 8 or not 2 <= length <= min(header_limit, size - 8):
                 raise ValueError("model safetensors header exceeds the admission bounds")
             entries = json.loads(source.read(length))
-        if type(entries) is not dict or len(entries) > 4096:
+        if type(entries) is not dict or len(entries) > _limits.PY_INTERP_SAFETENSORS_MAX_ENTRIES:
             raise ValueError("model safetensors header has too many entries")
         for name, entry in entries.items():
             if name == "__metadata__":
@@ -58,11 +59,11 @@ def _admit_model_load(snapshot, memory, device):
         raise ValueError("model admission requires nonempty weights")
     copies = 1 if torch.device(device).type == "cpu" else 2
     # The reserve covers loader metadata, tokenizer data, and allocator overhead.
-    _admit_load(memory, copies * loaded + stored + largest + 512_000_000, "model load admission")
+    _admit_load(memory, copies * loaded + stored + largest + _limits.PY_INTERP_ADMISSION_OVERHEAD_BYTES, "model load admission")
     return loaded, largest
 
 
 def _admit_model_transfer(memory, estimate, device):
     loaded, largest = estimate
     required = 0 if torch.device(device).type == "cpu" else loaded + largest
-    _admit_load(memory, required + 512_000_000, "model device admission")
+    _admit_load(memory, required + _limits.PY_INTERP_ADMISSION_OVERHEAD_BYTES, "model device admission")

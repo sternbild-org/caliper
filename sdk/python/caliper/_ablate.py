@@ -7,6 +7,7 @@ and :func:`ablate`. ``caliper._controls`` validates and installs structured inte
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -51,13 +52,13 @@ __all__ = [
 ]
 
 HEAD_SEPARATOR = "#"
-MAX_PROMPT_BYTES = 4096
-MAX_SOURCE_BYTES = 16 * 1024 * 1024
-MAX_SOURCE_ENTRIES = 64
+MAX_PROMPT_BYTES = _limits.PY_ABLATE_MAX_PROMPT_BYTES
+MAX_SOURCE_BYTES = _limits.PY_ABLATE_MAX_SOURCE_BYTES
+MAX_SOURCE_ENTRIES = _limits.PY_ABLATE_MAX_SOURCE_ENTRIES
 
 _HEAD_COUNTS = ("num_heads", "n_heads", "n_head")
 _PROJECTIONS = ("out_proj", "o_proj", "c_proj", "proj")
-_MAX_CHANNELS = 256
+_MAX_CHANNELS = _limits.PY_ABLATE_MAX_CHANNELS
 _TL_PROBES = (
     ("resid_pre", "hook_resid_pre"),
     ("attn_out", "hook_attn_out"),

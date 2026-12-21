@@ -13,6 +13,7 @@ Every drawable part uses this form. Links without the capability receive scene s
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import itertools
 import threading
 
@@ -26,7 +27,7 @@ PINS = {name: {"name": name, "version": 1} for name in
         ("points", "lines", "arrows", "boxes", "mesh", "image", "depth", "segmentation")}
 POINT_STRIDE = 32           # points@1 resource "points": Point {position: vec4<f32>, bits: u32, index: u32}
 POINTS_MAX = 4194304        # its count
-PIXELS_MAX = 67108864       # image@1 resource "pixels": an rgba8unorm texture, its most texels
+PIXELS_MAX = _limits.PY_SCENE_PIECE_PIXELS_MAX       # image@1 resource "pixels": an rgba8unorm texture, its most texels
 INFO_STRIDE = 80            # image@1 resource "info": ImageInfo {size: vec4<u32>, c0..c3: vec4<f32>}
 NAN_BITS = 0x7FC00000       # the bits of a point without a color source, as the scene view writes them
 

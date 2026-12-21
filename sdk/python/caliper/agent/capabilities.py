@@ -35,6 +35,7 @@ context length of 8,192 tokens for an OpenAI-compatible model.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import json
 import os
 import tempfile
@@ -48,12 +49,12 @@ from .probe import MAX_ID_CHARS, Capability, ProbeResult
 
 CACHE_FILE = "model-capabilities.json"
 CACHE_VERSION = 1
-MAX_ENTRIES = 256
-MAX_FILE_BYTES = 1 << 20
-MAX_URL_CHARS = 2048
-TTL_S = 30 * 24 * 3600
-DEFAULT_CONTEXT_LENGTH = 8192
-MAX_CONTEXT_LENGTH = 100_000_000
+MAX_ENTRIES = _limits.AGENT_CAPABILITY_CACHE_MAX_ENTRIES
+MAX_FILE_BYTES = _limits.AGENT_CAPABILITY_CACHE_MAX_BYTES
+MAX_URL_CHARS = _limits.AGENT_BASE_URL_MAX_CHARS
+TTL_S = _limits.AGENT_CAPABILITY_CACHE_TTL_S
+DEFAULT_CONTEXT_LENGTH = _limits.AGENT_DEFAULT_CONTEXT_LENGTH
+MAX_CONTEXT_LENGTH = _limits.AGENT_MAX_CONTEXT_LENGTH
 CAPABILITY_NAMES = ("tools", "vision", "context_length")
 QUIRK_KEYS = ("strict", "max_tokens_field", "reasoning_field", "streamed_arguments")
 # What the probe learned of the model's memory: the bytes of context cache one

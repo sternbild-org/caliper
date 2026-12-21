@@ -21,6 +21,7 @@
 //   fallback, alt  the static screenshot shown without WebGPU, and its text
 //   fallback-text  text that replaces the notice above the screenshot
 
+import * as limits from './limits.gen';
 import { ReplaySource, resolvePageUrl } from './client/replay.js';
 import { CaliperView, define as defineView } from './element.js';
 import { kindName } from './protocol/messages.js';
@@ -38,8 +39,8 @@ const SCREENSHOT_TEXT = 'The image below is a static screenshot of the replay.';
 // headless Chromium on Apple silicon, five runs each (web/test/replay.spec.ts prints it): ready at the
 // first 200 ms poll on Metal WebGPU and at the second, 0.4 s, on SwiftShader. 30 s is 75 times the
 // slowest run, generous for slower machines.
-const HEALTH_POLL_MS = 200;
-const READY_DEADLINE_MS = 30_000;
+const HEALTH_POLL_MS = limits.WEB_DOCS_EMBED_HEALTH_POLL_MS;
+const READY_DEADLINE_MS = limits.WEB_DOCS_EMBED_READY_DEADLINE_MS;
 
 /** The first sentence of the fallback notice: why the live replay does not show. */
 function fallbackCause(reason: string): string {

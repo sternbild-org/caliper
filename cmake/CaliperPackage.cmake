@@ -47,6 +47,7 @@ endif()
 
 install(FILES
     "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/caliper.hpp"
+    "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/limits.gen.hpp"
     "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/torch.hpp"
     "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/live_net.h"
     DESTINATION include/caliper-cpp/caliper

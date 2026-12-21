@@ -45,9 +45,10 @@ def reference(file, key):
     return f"{namespace}::{cpp_const_name(key)}"
 
 
-def markers(file):
+def markers(file, section=""):
     prefix = {".h": "//", ".py": "#", ".luau": "--"}[PurePosixPath(file).suffix]
-    return f"{prefix} BEGIN generated limits", f"{prefix} END generated limits"
+    label = "generated " + (section + " " if section else "") + "limits"
+    return f"{prefix} BEGIN {label}", f"{prefix} END {label}"
 
 
 def entries(data):
@@ -66,8 +67,15 @@ def validate(data, validate_path):
             ident = table(file), reference(file, key)
             if file in TABLES:
                 raise ValueError(f"{key}: a generated table cannot consume itself")
-        elif isinstance(binding, dict) and binding.keys() == {"file", "name"}:
+        elif isinstance(binding, dict) and binding.keys() in (
+            {"file", "name"},
+            {"file", "name", "section"},
+        ):
             file = validate_path(key, binding["file"])
+            if "section" in binding and not re.fullmatch(
+                r"[a-zA-Z0-9_]+", binding["section"]
+            ):
+                raise ValueError(f"{key}: invalid section name")
             name = binding["name"]
             if not isinstance(name, str) or not re.fullmatch("[A-Z][A-Z0-9_]*", name):
                 raise ValueError(f"{key}: invalid local constant name")
@@ -121,6 +129,6 @@ def blocks(data):
         else:
             prefix = "local " if file.endswith(".luau") else ""
             line = f"{prefix}{name} = {json.dumps(value)}"
-        groups[file].append(line)
-    for file, lines in groups.items():
-        yield file, *markers(file), "\n".join(lines) + "\n"
+        groups[file, binding.get("section", "")].append(line)
+    for (file, section), lines in groups.items():
+        yield file, *markers(file, section), "\n".join(lines) + "\n"

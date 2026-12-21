@@ -28,6 +28,14 @@ RESERVED = (
     "src/core/session/event",
     "src/core/commands/command_table.cpp",
     "src/core/commands/queue.",
+    "src/core/session/command_server.",
+    "src/agent/mcp/app_client.",
+    "src/agent/mcp/server.",
+    "src/agent/mcp/loopback_http.",
+    "src/app/api/api_server.",
+    "src/app/builder/app_session.",
+    "sdk/python/caliper/agent/caliper_api.py",
+    "sdk/python/caliper/agent/loop.py",
     "src/app/builder/approval",
     "src/app/main.cpp",
     "src/app/application/",
@@ -150,7 +158,7 @@ def migrate(prefix):
     for key, x in data.items():
         if x["status"] != "active" or "value" not in x or key in EXTERNAL:
             continue
-        for copy in x["copies"]:
+        for copy in x.get("copies", []):
             name = copy["file"]
             if not name.startswith(tuple(prefix)) or name.startswith(RESERVED):
                 continue
@@ -171,12 +179,16 @@ def migrate(prefix):
                 symbol = re.search(r"(?:#define |local )?([A-Z][A-Z_0-9]+)", match[0])[
                     1
                 ]
-                embedded[file].append(a)
+                section = ""
+                if file.name == "live_net.h" and a > text.index("PROTOCOL 3.2 DRAFT:"):
+                    section = "v32"
+                embedded[file, section].append(a)
                 binding = (
                     "{ file = "
                     + json.dumps(name)
                     + ", name = "
                     + json.dumps(symbol)
+                    + (', section = "v32"' if section else "")
                     + " }"
                 )
                 replacement = ""
@@ -206,15 +218,18 @@ def migrate(prefix):
             index[key].append((copy, binding))
     for file, edits in changes.items():
         text = sources[file]
-        if file in embedded:
-            begin, end = markers(str(file))
-            a = min(embedded[file])
-            edits[a, a] = begin + "\n" + end + "\n"
+        local = False
+        for (owner, section), positions in embedded.items():
+            if file == owner:
+                local = True
+                begin, end = markers(str(file), section)
+                a = min(positions)
+                edits[a, a] = begin + "\n" + end + "\n"
         for (a, b), new in sorted(edits.items(), reverse=True):
             if not new and b - a > len(text[a:].splitlines()[0]) + 1:
                 raise ValueError(file)
             text = text[:a] + new + text[b:]
-        if file not in embedded:
+        if not local:
             text = add_import(file, text)
         if file.suffix == ".py":
             ast.parse(text)

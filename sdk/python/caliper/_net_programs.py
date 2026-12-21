@@ -22,6 +22,7 @@ refused status item with the code ``program.unavailable``; nothing here raises i
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import hashlib
 import queue
 import threading
@@ -33,7 +34,7 @@ from ._codes_gen import PROGRAM_UNAVAILABLE
 
 __all__ = ["enable", "disable", "enabled", "capabilities", "ProgramsPort", "LINGER_S"]
 
-LINGER_S = 5.0                     # programs outlive the last viewer with ``programs`` this long
+LINGER_S = _limits.PY_PROGRAMS_LINGER_S                     # programs outlive the last viewer with ``programs`` this long
 UNAVAILABLE = PROGRAM_UNAVAILABLE
 _PERIOD_S = 1.0 / _wire.PROGRAM_STATE_RATE_HZ
 
@@ -179,7 +180,7 @@ class ProgramsPort:
     def _run(self) -> None:
         while True:
             try:
-                link, msg = self._jobs.get(timeout=_PERIOD_S if self._installed else 5.0)
+                link, msg = self._jobs.get(timeout=_PERIOD_S if self._installed else _limits.PY_PROGRAMS_IDLE_POLL_S)
             except queue.Empty:
                 if self._installed or self._local:
                     self._tick()

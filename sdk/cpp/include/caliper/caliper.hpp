@@ -4,6 +4,7 @@
 // Headless, pure C++17, zero GPU, window, or LibTorch headers. All internal
 // transport, protocol, and optional lazy GPU-producer state sits behind PIMPL
 // boundaries in libcaliper_cpp.
+#include <caliper/limits.gen.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -32,11 +33,11 @@
 namespace caliper {
 
 constexpr size_t kSeriesLocalCapacity = 4096;
-constexpr size_t kSeriesNetworkRetain = size_t(1) << 20;
-constexpr double kDefaultRateHz = 60.0;
-constexpr int kDefaultMaxConnections = 64;
-constexpr int kDefaultHistogramBins = 64;
-constexpr int kDefaultWaitConnectedMs = 10000;
+constexpr size_t kSeriesNetworkRetain = caliper_sdk_limits::kPySeriesRetainedRing;
+constexpr double kDefaultRateHz = caliper_sdk_limits::kPyDefaultRateHz;
+constexpr int kDefaultMaxConnections = caliper_sdk_limits::kPyNetMaxConnections;
+constexpr int kDefaultHistogramBins = caliper_sdk_limits::kCppDefaultHistogramBins;
+constexpr int kDefaultWaitConnectedMs = static_cast<int>(caliper_sdk_limits::kPyNetWaitConnectedS * 1000);
 constexpr int kAudioMinSampleRateHz = 8000;
 constexpr int kAudioMaxSampleRateHz = 192000;
 constexpr int kAudioMaxChannels = 2;

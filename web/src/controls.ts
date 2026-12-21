@@ -13,6 +13,7 @@
 // Events: caliper-controls-change (the state changed; detail: the CONTROLS message or
 // null) and caliper-reply (a reply to this element's request).
 
+import * as limits from './limits.gen';
 import { acquire, release } from './client/socket.js';
 import type { StreamClient, StreamListener } from './client/stream.js';
 import { RunBar, sendControl } from './controls/run.js';
@@ -57,7 +58,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 `;
 
 const SLIDER = 1000;
-const MAX_SLIDER_STEPS = 10000;
+const MAX_SLIDER_STEPS = limits.WEB_CONTROLS_SLIDER_STEPS;
 
 /** What a parameter's control shows while a request of this element is open. */
 interface Local { value: ParamValue; error?: string }

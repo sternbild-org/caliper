@@ -13,6 +13,7 @@ lines are dropped and reported on stderr; a line longer than 8 MiB is refused.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import asyncio
 import itertools
 import json
@@ -24,8 +25,8 @@ from .keyguard import scrub
 
 log = logging.getLogger("caliper.agent.acp")
 
-MAX_LINE_BYTES = 8 << 20
-SHUTDOWN_GRACE_S = 2.0
+MAX_LINE_BYTES = _limits.AGENT_ACP_MAX_LINE_BYTES
+SHUTDOWN_GRACE_S = _limits.AGENT_ACP_SHUTDOWN_GRACE_S
 
 # JSON-RPC and ACP error codes.
 PARSE_ERROR = -32700

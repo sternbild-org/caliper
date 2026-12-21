@@ -1,6 +1,7 @@
 """Control constants, validation helpers, Param, Action, and Route types."""
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import json
 import logging
 import math
@@ -45,7 +46,7 @@ IV_PENDING, IV_ACTIVE, IV_ENDED = "pending", "active", "ended"
 
 _ITEM_KINDS = ("heatmap", "image", "points", "series")
 _INT_EXACT = 1 << 53
-_LIFECYCLE_HEADROOM = 1280
+_LIFECYCLE_HEADROOM = _limits.PY_CONTROLS_LIFECYCLE_HEADROOM_BYTES
 _NO = object()
 _FIRST, _LAST = 0, -1
 

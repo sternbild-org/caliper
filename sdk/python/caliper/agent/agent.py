@@ -40,6 +40,7 @@ Everything else is answered with method-not-found.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import asyncio
 import logging
 import os
@@ -72,11 +73,11 @@ from .inline_chat import ScopeRule, WidgetError, parse_widget_meta, prompt_conte
 log = logging.getLogger("caliper.agent.agent")
 
 PROTOCOL_VERSION = 1
-MAX_SESSIONS = 16
-MAX_PROMPT_CHARS = 200_000
+MAX_SESSIONS = _limits.AGENT_MAX_SESSIONS
+MAX_PROMPT_CHARS = _limits.AGENT_MAX_PROMPT_CHARS
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-CLOSE_WAIT_S = 10.0
+CLOSE_WAIT_S = _limits.AGENT_CLOSE_WAIT_S
 
 # A widget session's defaults on the Claude API (design/widget-agent.md, The turn
 # budget, the model and the effort): the fastest and cheapest model of the

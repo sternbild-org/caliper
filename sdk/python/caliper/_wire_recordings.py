@@ -9,8 +9,10 @@ from typing import Any, ClassVar
 import numpy as np
 
 if __package__:
+    from . import _limits_gen as _limits
     from . import _wire_frame as _f
 else:
+    _limits = _sys.modules[__name__.rpartition(".")[0] + "._limits_gen"]
     _prefix = __name__.rpartition(".")[0]
     _f = _sys.modules[f"{_prefix}._wire_frame"]
 
@@ -60,19 +62,19 @@ CURSOR_SEEK, CURSOR_PLAY, CURSOR_PAUSE, CURSOR_STEP, CURSOR_FOLLOW = (
 CURSOR_OPS = (CURSOR_SEEK, CURSOR_PLAY, CURSOR_PAUSE, CURSOR_STEP, CURSOR_FOLLOW)
 PACE_RECORDED, PACE_EVEN = "recorded", "even"
 TIME_FOLLOWING, TIME_PAUSED, TIME_PLAYING = "following", "paused", "playing"
-STAMP_TEXT_MAX = 20
-TEXT_LINE_MAX = 4096
-TEXT_MAX_LINES = 65536
-TEXT_RETAIN_MIN = 4096
-MAX_BARS = 4096
-MAX_RECORDINGS = 1024
-MAX_RECORDED = 64
-MAX_CURSOR_STEP = 1000
-CURSOR_RATE_HZ = 30
-TIME_STATE_RATE_HZ = 30
-MIN_SPEED = 0.0625
-MAX_SPEED = 64
-RECORDING_LINGER_MS = 600_000
+STAMP_TEXT_MAX = _limits.WIRE_STAMP_TEXT_MAX
+TEXT_LINE_MAX = _limits.WIRE_TEXT_LINE_MAX
+TEXT_MAX_LINES = _limits.WIRE_TEXT_MAX_LINES
+TEXT_RETAIN_MIN = _limits.WIRE_TEXT_RETAIN_MIN
+MAX_BARS = _limits.WIRE_MAX_BARS
+MAX_RECORDINGS = _limits.WIRE_MAX_RECORDINGS
+MAX_RECORDED = _limits.WIRE_MAX_RECORDED
+MAX_CURSOR_STEP = _limits.WIRE_MAX_CURSOR_STEP
+CURSOR_RATE_HZ = _limits.WIRE_CURSOR_RATE_HZ
+TIME_STATE_RATE_HZ = _limits.WIRE_TIME_STATE_RATE_HZ
+MIN_SPEED = _limits.WIRE_MIN_SPEED
+MAX_SPEED = _limits.WIRE_MAX_SPEED
+RECORDING_LINGER_MS = _limits.WIRE_RECORDING_LINGER_MS
 
 _TIMELINE_NAME = re.compile(r"[A-Za-z0-9_.\-]{1,63}")
 _STAMP_TEXT = re.compile(r"-?[0-9]+")

@@ -2,4 +2,11 @@
 #pragma once
 
 namespace caliper_sdk_limits {
+inline constexpr auto kCppDefaultHistogramBins = 64;
+inline constexpr auto kPyDefaultRateHz = 60.0;
+inline constexpr auto kPyNetMaxConnections = 64;
+inline constexpr auto kPyNetWaitConnectedS = 10.0;
+inline constexpr auto kPySeriesRetainedRing = 1048576;
+inline constexpr auto kPyWatchSceneRateHz = 10.0;
+inline constexpr auto kWireMaxSources = 64;
 }  // namespace caliper_sdk_limits

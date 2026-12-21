@@ -35,6 +35,7 @@ left out.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import base64
 import binascii
 import json
@@ -48,15 +49,15 @@ from pydantic_ai import BinaryContent
 from .tools import PREVIEW_ARG, Command, ToolSpec, choose_strict, derive_tools
 
 SCOPE_FILE = "widget_scopes.json"
-MAX_SCOPE_FILE_BYTES = 64 << 10
-MAX_META_BYTES = 64 << 10
-MAX_META_DEPTH = 16
-MAX_SCOPE = 64
-MAX_CATALOG_IDS = 16
-MAX_PROMPT_IMAGES = 4
+MAX_SCOPE_FILE_BYTES = _limits.AGENT_WIDGET_META_MAX_BYTES
+MAX_META_BYTES = _limits.AGENT_WIDGET_META_MAX_BYTES
+MAX_META_DEPTH = _limits.AGENT_WIDGET_META_MAX_DEPTH
+MAX_SCOPE = _limits.AGENT_WIDGET_MAX_SCOPE
+MAX_CATALOG_IDS = _limits.AGENT_WIDGET_MAX_CATALOG_IDS
+MAX_PROMPT_IMAGES = _limits.AGENT_WIDGET_MAX_PROMPT_IMAGES
 # The most a prompt image may hold: the base64 text of one then stays under the
 # 5 MB that one image of a Claude API request takes (caliper_api.py has the same).
-MAX_PROMPT_IMAGE_BYTES = (5 * 1000 * 1000 * 3) // 4
+MAX_PROMPT_IMAGE_BYTES = _limits.AGENT_API_IMAGE_MAX_BYTES
 
 TARGET_KINDS = ("panel", "selection", "dropped_file", "property")
 
@@ -64,15 +65,15 @@ TARGET_KINDS = ("panel", "selection", "dropped_file", "property")
 # six model requests, enough for a model that makes the edits of a selection's
 # table one call at a time (three edits, a check and the reply), a few tool
 # calls and a bounded reply. `caliper-agent --widget-requests` sets another.
-WIDGET_MAX_REQUESTS = 6
-WIDGET_MAX_TOOL_CALLS = 8
-WIDGET_MAX_TOKENS = 8000
+WIDGET_MAX_REQUESTS = _limits.AGENT_WIDGET_TURN_REQUESTS
+WIDGET_MAX_TOOL_CALLS = _limits.AGENT_WIDGET_TURN_TOOL_CALLS
+WIDGET_MAX_TOKENS = _limits.AGENT_WIDGET_TURN_TOKENS
 
 # Why a request leaves the widget agent for the side chat, as the `handoff`
 # tool names it; the app turns each into "Ask in chat".
 HANDOFF_KINDS = ("build_from_scratch", "loader", "project_code", "explanation", "another_target", "outside_scope")
 HANDOFF_TOOL = "handoff"
-MAX_HANDOFF_REASON = 500
+MAX_HANDOFF_REASON = _limits.AGENT_WIDGET_MAX_HANDOFF_REASON
 
 _ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")              # blueprint ids: panels, sources, instruments
 _LOADER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")

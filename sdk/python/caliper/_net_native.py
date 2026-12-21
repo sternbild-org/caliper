@@ -25,6 +25,7 @@ encoding and the sends, all without the GIL. Python keeps three jobs:
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import collections
 import json
 import math
@@ -46,8 +47,8 @@ if TYPE_CHECKING:
 
 __all__ = ["NativeServer"]
 
-POLL_MS = 4             # the pump's event poll while snapshots or chunks are in flight
-IDLE_MS = 250           # otherwise: retained series of unwatched views drain this often
+POLL_MS = _limits.PY_NET_PUMP_POLL_MS             # the pump's event poll while snapshots or chunks are in flight
+IDLE_MS = _limits.PY_NET_PUMP_IDLE_MS           # otherwise: retained series of unwatched views drain this often
 _SERVERS = weakref.WeakSet()
 
 
@@ -58,7 +59,7 @@ def refresh_interpretation() -> None:
             server._refresh_interpretation()
 
 
-PUMP_END_S = 2.0        # the longest close() waits for the pump thread to hand over and end
+PUMP_END_S = _limits.PY_NET_SHUTDOWN_WAIT_S        # the longest close() waits for the pump thread to hand over and end
 _DTYPE = {"torch.float32": _wire.DType.F32, "torch.uint8": _wire.DType.U8,
           "float32": _wire.DType.F32, "uint8": _wire.DType.U8,
           "<f4": _wire.DType.F32}
@@ -546,7 +547,7 @@ class NativeServer(NetServer):
         finished = self._finished and not pump and sys.exception() is None
         if not pump:
             try:
-                self.ring.flush(timeout=1.0)
+                self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
                 end = time.monotonic() + 1.0
                 while self.producer.busy() and time.monotonic() < end:
                     time.sleep(0.002)
@@ -636,7 +637,7 @@ class HubConnection:
         d.pop("url", None)
         return d
 
-    def wait_connected(self, timeout: float = 10.0) -> bool:
+    def wait_connected(self, timeout: float = _limits.PY_NET_WAIT_CONNECTED_S) -> bool:
         """Wait, with polls, until the connection is open.
 
         Use it in tests and scripts, not in the training loop.

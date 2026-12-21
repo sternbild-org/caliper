@@ -38,6 +38,7 @@ number of commands, names, nesting and types are all checked.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import copy
 import json
 import re
@@ -45,10 +46,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
-MAX_TABLE_BYTES = 8 << 20
-MAX_COMMANDS = 512
-MAX_SUMMARY = 8192
-MAX_SCHEMA_DEPTH = 32
+MAX_TABLE_BYTES = _limits.AGENT_TOOLS_TABLE_MAX_BYTES
+MAX_COMMANDS = _limits.AGENT_TOOLS_MAX_COMMANDS
+MAX_SUMMARY = _limits.AGENT_TOOLS_MAX_SUMMARY_CHARS
+MAX_SCHEMA_DEPTH = _limits.AGENT_SCHEMA_MAX_SCHEMA_DEPTH
 
 _NAME = re.compile(r"^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$")
 
@@ -337,9 +338,9 @@ def load_command_table(path: str | Path) -> list[Command]:
     return parse_command_table(data)
 
 
-MAX_STRICT_TOOLS = 20
-MAX_STRICT_OPTIONAL = 24
-MAX_STRICT_UNION = 16
+MAX_STRICT_TOOLS = _limits.AGENT_TOOLS_MAX_STRICT_TOOLS
+MAX_STRICT_OPTIONAL = _limits.AGENT_TOOLS_MAX_STRICT_OPTIONAL
+MAX_STRICT_UNION = _limits.AGENT_TOOLS_MAX_STRICT_UNION
 
 
 def strict_counts(schema: Any, depth: int = 0) -> tuple[int, int]:

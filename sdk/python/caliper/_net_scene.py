@@ -30,6 +30,7 @@ Nothing here touches a device: the copies were queued on the training thread.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import collections
 import math
 import threading
@@ -44,7 +45,7 @@ from ._scene import (KIND_SCENE, PART_ORDER, SCENES, Batch, Classes, Clear, Scen
 __all__ = ["route_of", "SceneRoute", "LinkScenes", "SubQueue"]
 
 _routes_lock = threading.Lock()
-NATIVE_BACKLOG = 2                       # scene frames a native link may have waiting at once
+NATIVE_BACKLOG = _limits.PY_NET_SCENE_BACKLOG                       # scene frames a native link may have waiting at once
                                          # (caliper._netio.MAX_SCENE_BYTES is this many frames)
 
 

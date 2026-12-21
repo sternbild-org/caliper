@@ -1,6 +1,7 @@
 """Resource loading, fixture setup, and checkpoint validation for hosted inference."""
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 from inspect import Parameter, signature
 import json
 import math
@@ -15,8 +16,8 @@ from ._index import FeatureIndex, LiveFeatureIndex, build_index
 from ._memory import MemoryGuard, autorelease_scope
 
 CHECKPOINT_FORMAT = "caliper.inference"
-CHECKPOINT_BYTES = 4 * 1024 * 1024
-CHECKPOINT_VALUES = 262144
+CHECKPOINT_BYTES = _limits.PY_INTERP_CHECKPOINT_BYTES
+CHECKPOINT_VALUES = _limits.PY_INTERP_CHECKPOINT_VALUES
 DEFAULT_PROMPT = "He saw a carrot and had to grab it, his hunger was like a starving"
 READ_ONLY_PARAMS = frozenset({
     "output.baseline",

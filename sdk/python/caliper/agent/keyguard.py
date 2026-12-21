@@ -15,6 +15,7 @@ exceptions and log records through it.
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import logging
 import os
 import re
@@ -60,7 +61,7 @@ OVERRIDE_ENV = (
     "LOGFIRE_TOKEN",
 )
 
-MAX_KEY_LENGTH = 1024
+MAX_KEY_LENGTH = _limits.AGENT_KEY_MAX_LENGTH
 REDACTED = "[redacted]"
 
 # Anything shaped like a provider's key, even one that is not ours; each

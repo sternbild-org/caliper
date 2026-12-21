@@ -3,6 +3,7 @@
 // sdk/python/caliper/_programs_cadence.py (_note_pass_time).
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -14,7 +15,7 @@ namespace caliper::detail {
 
 // The passes in the median of a program's own rate: the smallest odd median that one slow pass
 // cannot move (sdk/python/caliper/_programs.py, PACED_SAMPLES).
-inline constexpr std::size_t kPacedSamples = 3;
+inline constexpr std::size_t kPacedSamples = caliper_limits::kProgramPacedSamples;
 
 // The median of `xs`, which is not empty.
 inline double median_of(const std::deque<double>& xs) {

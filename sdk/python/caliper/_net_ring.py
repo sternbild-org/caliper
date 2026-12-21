@@ -57,6 +57,7 @@ no viewer connected never gets here: the route's ``attached()`` is False and
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import collections
 from contextlib import contextmanager
 import json
@@ -71,15 +72,15 @@ from ._net_dataview import Call, Reduced, make_engine
 from ._programs import FLOOR_S
 from ._ring import DEFAULT_RATE_HZ, KIND_SERIES, rate_interval
 
-OFFER_REFRESH_S = 1.0          # an unsubscribed view's offer is rechecked this often
-STAGE_SETS = 3                 # pinned staging sets per group: in flight, pending, free
-SERIES_CHUNK = 64              # tensor values gathered before a chunk is moved to the host
-SERIES_IDLE_FLUSH_S = 1.0      # chunk cadence of a series nobody watches
+OFFER_REFRESH_S = _limits.PY_NET_RING_IDLE_INTERVALS_S          # an unsubscribed view's offer is rechecked this often
+STAGE_SETS = _limits.PY_NET_RING_STAGE_SETS                 # pinned staging sets per group: in flight, pending, free
+SERIES_CHUNK = _limits.PY_NET_RING_SERIES_CHUNK              # tensor values gathered before a chunk is moved to the host
+SERIES_IDLE_FLUSH_S = _limits.PY_NET_RING_IDLE_INTERVALS_S      # chunk cadence of a series nobody watches
 SERIES_CAPACITY = 4096         # values kept of one huge tensor call (as caliper.series)
-TICK_MAX_AGE_S = 1.0           # a tick still open after this closes at the next call
-STEP_IDLE_S = 1.0              # without a checkpoint for this long, the ticks follow the clock again
-PASS_RATE_SAMPLES = 8          # the last passes over which the status gives snapshots a second
-PASS_SLACK = 0.9               # a view wants a pass at this share of its interval: the snapshot
+TICK_MAX_AGE_S = _limits.PY_NET_RING_IDLE_INTERVALS_S           # a tick still open after this closes at the next call
+STEP_IDLE_S = _limits.PY_NET_RING_IDLE_INTERVALS_S              # without a checkpoint for this long, the ticks follow the clock again
+PASS_RATE_SAMPLES = _limits.PY_NET_RING_PASS_RATE_SAMPLES          # the last passes over which the status gives snapshots a second
+PASS_SLACK = _limits.PY_NET_RING_PASS_SLACK               # a view wants a pass at this share of its interval: the snapshot
                                # itself comes later, in the next step's view call
 
 
