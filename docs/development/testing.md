@@ -41,7 +41,7 @@ A required GPU or real-model test that cannot run reports "not run" or fails. It
 
 ### Sanitizer Runs
 
-In the design, the unit and command-level suites run under ASan, UBSan and TSan on Linux with no window. A Mac sanitizer job keeps ASan and UBSan for the Mac platform files and the Metal backend. That job runs when a change touches the platform folders of `core` and `app` or the Metal backend file in `compute`. Thus the code that the Mac demo depends on keeps its memory checks. All sanitizer jobs run on macOS, as [Sanitizers and Thread Safety](#sanitizers-and-thread-safety) describes.
+The headless unit and command suites run under ASan, UBSan and TSan on Linux without a window. The Mac jobs keep the platform files and Metal backend. [Sanitizers and Thread Safety](#sanitizers-and-thread-safety) gives the selection rules.
 
 ### Design Checks
 
@@ -126,6 +126,15 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 ## Sanitizers and Thread Safety
 
 The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
+
+The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The merge lane excludes the nightly, manual, acceptance, slow and soak labels.
+
+On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM and zsh. Set `PYTHON` to the Python executable with the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
+
+```sh
+CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build -DCALIPER_BUILDER_TEST_PYTHON="$PYTHON"
+tools/sanitize.sh "$PWD" asan test-cpu
+```
 
 The `Sanitizers` workflow runs `asan` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while `asan` accepts only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
 

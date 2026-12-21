@@ -91,6 +91,7 @@ jobs:
           tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
@@ -195,6 +196,76 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: save
+
+  # Match the aarch64 Linux build. These jobs use the CPU only. Each job
+  # reports its own stable name to branch protection, including on drafts.
+  linux-asan:
+    needs: scope
+    if: *shard-check
+    runs-on: ubuntu-24.04-arm
+    env:
+      SANITIZER: asan
+    steps: &linux-steps
+      - if: needs.scope.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: restore
+      - uses: ./.github/actions/linux-dependencies
+      # Ubuntu supplies matching Clang runtimes and the LLVM symbolizer.
+      # The shared sanitizer driver uses zsh for pipeline exit status.
+      - run: sudo apt-get install -y clang libclang-rt-dev llvm zsh
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # Minimum supported by the sidecar and loader.
+      - uses: ./.github/actions/agent-python
+      - id: sccache
+        uses: ./.github/actions/compiler-cache
+      - id: build
+        name: Headless Build
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          CC: clang
+          CXX: clang++
+        run: >-
+          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/agent-py/bin/python"
+      - uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      # A clean exit alone cannot establish that the binaries ran or that
+      # no process wrote a sanitizer report. Check both sources of evidence.
+      - name: Headless Tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          build="cmake-build-$SANITIZER"
+          rc=0
+          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu || rc=$?
+          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
+            "$build/sanitize-junit-test-cpu.xml" --require-doctest \
+            --reports-dir "$build/sanitizer-reports-test-cpu" --ctest-exit-code "$rc"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: sanitizer-${{ github.job }}
+          path: |
+            cmake-build-${{ env.SANITIZER }}/sanitizer-reports-*
+            cmake-build-${{ env.SANITIZER }}/sanitize-*.log
+            cmake-build-${{ env.SANITIZER }}/sanitize-junit-*.xml
+          if-no-files-found: error
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: save
+
+  linux-tsan:
+    needs: scope
+    if: *shard-check
+    runs-on: ubuntu-24.04-arm
+    env:
+      SANITIZER: tsan
+    steps: *linux-steps
 
   tsan-main:
     needs: scope
