@@ -3544,7 +3544,7 @@ bindings = [
 
 [limit.instrument_subfolders_max]
 summary = "Maximum workspace or search subfolders scanned for blueprint instruments."
-source = "4,096-folder directory scan guard shared by instrument_loader.h and instrument_files.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 4096
@@ -4094,7 +4094,7 @@ bindings = [
 
 [limit.query_max_json_bytes]
 summary = "Maximum serialized JSON bytes returned in one data.query or chat.get page before the next page."
-source = "8 MiB page payload bound that matches Caliper MCP message size in session_internal.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 8388608
@@ -4104,7 +4104,7 @@ bindings = [
 
 [limit.resolve_max_rows]
 summary = "Default tabular row bound for blueprint panel resolution and served catalog reads."
-source = "100,000-row resolver bound in ResolveLimits and ServedRequest (session/resolve.h)."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 100000
@@ -4114,7 +4114,7 @@ bindings = [
 
 [limit.resolve_max_cells]
 summary = "Maximum tabular cells materialized for one source during panel resolution."
-source = "4,194,304-cell bound in ResolveLimits and ServedRequest (session/resolve.h)."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 4194304
@@ -4124,7 +4124,7 @@ bindings = [
 
 [limit.resolve_max_tensor_bytes]
 summary = "Maximum byte size of one intermediate transformed tensor during panel resolution."
-source = "256 MiB transform safety bound in ResolveLimits and ServedRequest (session/resolve.h)."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "input_safety"
 value = 268435456
@@ -4150,6 +4150,7 @@ class = "input_safety"
 value = 1000
 bindings = [
     "src/core/catalog/catalog.h",
+    "src/core/loaders/store.cpp",
 ]
 
 [limit.catalog_max_cell_bytes]
@@ -9870,4 +9871,35 @@ value = 123
 bindings = [
     "sdk/python/caliper/_net.py",
     "src/protocol/net/ws.cpp",
+]
+
+[limit.catalog_default_list]
+summary = "Default entries per catalog list page."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 100
+bindings = [
+    "src/core/catalog/catalog.h",
+]
+
+[limit.catalog_stats_elements]
+summary = "Elements per tensor statistics sample."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 67108864
+bindings = [
+    "src/core/catalog/catalog.h",
+]
+
+[limit.query_page_rows]
+summary = "Rows in a data query page when the caller omits its limit."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "tuning"
+value = 1000
+bindings = [
+    "src/core/session/session_catalog.cpp",
+    "src/core/loaders/store.h",
 ]

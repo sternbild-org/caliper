@@ -35,11 +35,11 @@ namespace caliper_builder {
 struct CatalogFilter {
     std::optional<CatalogKind> kind;
     std::string prefix;       // matched against the start of the name, case-sensitive
-    std::size_t limit = 100;  // 1 to 1000
+    std::size_t limit = caliper_limits::kCatalogDefaultList;  // 1 to 1000
 };
 
 struct CatalogSampleRequest {
-    std::size_t limit = 20;            // rows of a tabular source, 1 to 1000
+    std::size_t limit = caliper_limits::kCatalogDefaultRows;            // rows of a tabular source, 1 to 1000
     std::vector<std::int64_t> start;   // per axis of a tensor; empty means zeros
     std::vector<std::int64_t> count;   // per axis of a tensor; empty means the default box
 };
@@ -47,14 +47,14 @@ struct CatalogSampleRequest {
 // The bounds of samples and lists.
 struct CatalogSampleLimits {
     static constexpr std::size_t max_list = caliper_limits::kCatalogMaxList;
-    static constexpr std::size_t default_list = 100;
+    static constexpr std::size_t default_list = caliper_limits::kCatalogDefaultList;
     static constexpr std::size_t max_rows = caliper_limits::kCatalogMaxSampleRows;
     static constexpr std::size_t default_rows = caliper_limits::kCatalogDefaultRows;
     static constexpr std::size_t max_cell_bytes = caliper_limits::kCatalogMaxCellBytes;
     static constexpr std::size_t max_sample_json = caliper_limits::kCatalogMaxSampleJsonBytes;  // 4 MiB
     static constexpr std::int64_t max_slice_axis = caliper_limits::kCatalogSliceAxis;
     static constexpr std::int64_t max_slice_values = caliper_limits::kCatalogMaxSliceValues;
-    static constexpr std::uint64_t max_stats_elements = std::uint64_t(1) << 26;
+    static constexpr std::uint64_t max_stats_elements = caliper_limits::kCatalogStatsElements;
     static constexpr std::size_t max_providers = caliper_limits::kCatalogMaxProviders;
 };
 

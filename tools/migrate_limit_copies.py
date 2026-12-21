@@ -518,9 +518,97 @@ def wire():
         )
 
 
+def catalog():
+    global_file = "src/core/session/session_catalog.cpp"
+    defaults = "src/core/catalog/catalog.h"
+    m.bind(
+        defaults,
+        "catalog_default_list",
+        100,
+        "Default entries per catalog list page.",
+        "limit = [100];",
+        "default_list = [100];",
+        reason=m.FRAME,
+        kind="tuning",
+    )
+    m.bind(defaults, "catalog_default_rows", 20, "", "limit = [20];")
+    m.bind(
+        defaults,
+        "catalog_stats_elements",
+        1 << 26,
+        "Elements per tensor statistics sample.",
+        "max_stats_elements = [std::uint64_t(1) << 26];",
+        reason=m.FRAME,
+        kind="tuning",
+    )
+    m.change(
+        global_file,
+        'int_arg(a, "limit", 100)',
+        'int_arg(a, "limit", CatalogSampleLimits::default_list)',
+    )
+    m.change(
+        global_file,
+        'int_arg(a, "limit", 20)',
+        'int_arg(a, "limit", CatalogSampleLimits::default_rows)',
+    )
+    m.bind(
+        global_file,
+        "query_page_rows",
+        1000,
+        "Rows in a data query page when the caller omits its limit.",
+        'int_arg(a, "limit", [1000])',
+        reason=m.JOB,
+        kind="tuning",
+    )
+    same("src/core/loaders/store.h", row_limit="query_page_rows")
+    m.bind(
+        "src/core/loaders/store.cpp",
+        "catalog_max_sample_rows",
+        1000,
+        "",
+        "if (limit > [1000]) limit =",
+        ") limit = [1000];",
+    )
+    m.bind(
+        "src/core/session/resolve.h",
+        "resolve_max_rows",
+        100000,
+        "",
+        "max_rows = [100000];",
+    )
+    m.bind(
+        "src/core/session/resolve.h",
+        "resolve_max_cells",
+        1 << 22,
+        "",
+        "max_cells = [std::uint64_t(1) << 22];",
+    )
+    m.change(
+        "src/core/session/loader_catalog.cpp",
+        "request.limit, 10000);",
+        "request.limit);",
+    )
+    for key in (
+        "instrument_subfolders_max",
+        "query_max_json_bytes",
+        "resolve_max_rows",
+        "resolve_max_cells",
+        "resolve_max_tensor_bytes",
+    ):
+        start = m.registry.index("source = ", m.registry.index("[limit." + key + "]"))
+        end = m.registry.index("\n", start)
+        m.registry = m.registry[:start] + f'source = "{m.FRAME}"' + m.registry[end:]
+
+
 def main():
     for group in sys.argv[1:]:
-        {"wire": wire, "sdk": sdk, "graphics": graphics, "host": host}[group]()
+        {
+            "catalog": catalog,
+            "wire": wire,
+            "sdk": sdk,
+            "graphics": graphics,
+            "host": host,
+        }[group]()
     for file, text in m.sources.items():
         Path(file).write_text(text)
     m.REGISTRY.write_text(m.registry)

@@ -486,7 +486,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wgsl_stage_storage_buffers_max` | `8` | None | Maximum storage buffers bound in a single WGSL shader stage. | Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8. |
 | `instrument_manifest_max_bytes` | `65536` | None | Maximum byte size of an instrument .caliper.toml manifest file. | 64 KiB manifest cap shared by instrument_loader.h and instrument_files.h. |
 | `demo_bundled_files_max_bytes` | `2097152` | None | Maximum size of the bundled file list in a demo workspace. | no reason, goes with Slow Commands as Jobs |
-| `instrument_subfolders_max` | `4096` | None | Maximum workspace or search subfolders scanned for blueprint instruments. | 4,096-folder directory scan guard shared by instrument_loader.h and instrument_files.h. |
+| `instrument_subfolders_max` | `4096` | None | Maximum workspace or search subfolders scanned for blueprint instruments. | no reason, goes with Whole Publication |
 | `piece_manifest_max_bytes` | `262144` | None | Maximum byte size of one piece.toml manifest file in a workspace. | 256 KiB manifest read guard in src/core/session/piece_commands.cpp. |
 | `piece_ui_source_max` | `262144` | None | Maximum UTF-8 byte length of one ui.luau UI piece script source file. | Guards a real failure: the runtime reads an untrusted ui.luau file whole into memory (src/core/session/piece_commands.cpp, src/compute/programs/piece_checks.cpp). The value is carried over from an earlier calibration. |
 | `piece_ui_memory_bytes_max` | `67108864` | None | Maximum Luau VM heap allocation in bytes enforced by budgeted_alloc for one UI piece. | A runaway allocation fails inside the piece with program.ui_over_memory (budgeted_alloc in src/runtime/interface_engine/ui_vm.cpp). Without the guard, it exhausts the app process or the 2,048 MiB wasm32 heap (-sMAXIMUM_MEMORY in web/wasm/CMakeLists.txt). The value covers the measured peak heap of the MNIST exemplar pieces (3.68 MiB over 2,000 frames) and of a 10,000-point stress piece (12.02 MiB). |
@@ -540,10 +540,10 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `python_loader_max_warnings` | `64` | None | Maximum warnings recorded per output or run by a Python loader. | 64-warning cap in PythonOutputLimits (loaders/python_loader.h). |
 | `python_loader_max_csv_columns` | `10000` | None | Maximum typed columns accepted in a CSV table from a Python loader. | 10,000-column cap in PythonOutputLimits (loaders/python_loader.h). |
 | `python_loader_max_output_bytes` | `1048576` | None | Maximum stdout or stderr bytes captured from a Python loader subprocess. | 1 MiB stream capture cap in PythonProcessOptions (loaders/python_loader.h). |
-| `query_max_json_bytes` | `8388608` | None | Maximum serialized JSON bytes returned in one data.query or chat.get page before the next page. | 8 MiB page payload bound that matches Caliper MCP message size in session_internal.h. |
-| `resolve_max_rows` | `100000` | None | Default tabular row bound for blueprint panel resolution and served catalog reads. | 100,000-row resolver bound in ResolveLimits and ServedRequest (session/resolve.h). |
-| `resolve_max_cells` | `4194304` | None | Maximum tabular cells materialized for one source during panel resolution. | 4,194,304-cell bound in ResolveLimits and ServedRequest (session/resolve.h). |
-| `resolve_max_tensor_bytes` | `268435456` | None | Maximum byte size of one intermediate transformed tensor during panel resolution. | 256 MiB transform safety bound in ResolveLimits and ServedRequest (session/resolve.h). |
+| `query_max_json_bytes` | `8388608` | None | Maximum serialized JSON bytes returned in one data.query or chat.get page before the next page. | no reason, goes with Whole Publication |
+| `resolve_max_rows` | `100000` | None | Default tabular row bound for blueprint panel resolution and served catalog reads. | no reason, goes with Whole Publication |
+| `resolve_max_cells` | `4194304` | None | Maximum tabular cells materialized for one source during panel resolution. | no reason, goes with Whole Publication |
+| `resolve_max_tensor_bytes` | `268435456` | None | Maximum byte size of one intermediate transformed tensor during panel resolution. | no reason, goes with Whole Publication |
 | `catalog_max_list` | `1000` | None | Maximum catalog entries returned by one catalog.list call. | Catalog pagination bound in CatalogSampleLimits (catalog/catalog.h). |
 | `catalog_max_sample_rows` | `1000` | None | Maximum table rows returned by one catalog.sample call. | Catalog sample bound in CatalogSampleLimits (catalog/catalog.h). |
 | `catalog_max_cell_bytes` | `1024` | None | Maximum UTF-8 bytes kept for one string cell in catalog.sample output. | 1,024-byte cell cap in CatalogSampleLimits (catalog/catalog.h). |
@@ -925,6 +925,9 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_retire_probes` | `2000` | None | Probes before the native bridge abandons a previous payload. | no reason, goes with Whole Publication |
 | `resource_backlog_overhead` | `65536` | None | Bytes for other messages beside a queued resource part. | no reason, goes with Whole Publication |
 | `ui_sync_instructions` | `16000000` | None | Instruction count before a synchronous script stops. | no reason, goes with Slow Commands as Jobs |
+| `catalog_default_list` | `100` | None | Default entries per catalog list page. | no reason, goes with Whole Publication |
+| `catalog_stats_elements` | `67108864` | None | Elements per tensor statistics sample. | no reason, goes with Whole Publication |
+| `query_page_rows` | `1000` | None | Rows in a data query page when the caller omits its limit. | no reason, goes with Slow Commands as Jobs |
 
 ## Retired Limits
 

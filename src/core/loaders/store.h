@@ -158,7 +158,7 @@ public:
     // back, up to row_limit rows (at least 1) starting at zero-based row offset
     // cursor, interrupted when the query makes no progress for timeout_ms
     // (0 uses default_query_silence_ms()).
-    QueryResult query(const std::string& sql, uint64_t row_limit = 1000,
+    QueryResult query(const std::string& sql, uint64_t row_limit = caliper_limits::kQueryPageRows,
                       uint32_t timeout_ms = default_query_silence_ms(), uint64_t cursor = 0);
 
     // Recreates the database rows from the workspace files: drops the
