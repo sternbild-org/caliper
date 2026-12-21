@@ -15,8 +15,8 @@
 // removed on exit). The token in that file is for one origin, --origin (mcp
 // unless given), and every call runs under it: a request's X-Caliper-Origin
 // that names another origin is refused with 400, so a caller cannot raise its
-// origin by leaving the header out or by naming another. The main thread drains the command queue, as the app's
-// frame thread will. --review names the origins whose blueprint edits wait for
+// origin by leaving the header out or by naming another. One headless thread
+// drains commands. --review names the origins whose blueprint edits wait for
 // review, such as agent,mcp as the app has it by default; it is none unless
 // given, so that a test written before review keeps its flow. A command that
 // needs approval returns its ID, and the host prints one JSON line per pending approval
@@ -44,7 +44,8 @@
 
 #ifndef _WIN32
 #include <csignal>
-#include <poll.h>
+#include <pthread.h>
+#include <sys/select.h>
 #include <unistd.h>
 #endif
 
@@ -128,6 +129,13 @@ int main(int argc, char** argv) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGTERM, &sa, nullptr);
     sigaction(SIGINT, &sa, nullptr);
+    // Workers inherit the blocked signals. Only the input wait can receive
+    // a stop, including one that arrives between the loop test and pselect.
+    sigset_t stopped, previous;
+    sigemptyset(&stopped);
+    sigaddset(&stopped, SIGTERM);
+    sigaddset(&stopped, SIGINT);
+    if (pthread_sigmask(SIG_BLOCK, &stopped, &previous) != 0) return 1;
 
     SessionOptions session_options;
 #ifdef CALIPER_TEST_CHECKPOINT
@@ -168,8 +176,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     Session& session = *opened.session;
-    // The main thread drains the queue, so it is the frame thread here.
-    session.registry().set_frame_thread(std::this_thread::get_id());
 
     CommandServerOptions options;
     options.port = static_cast<std::uint16_t>(port);
@@ -193,10 +199,7 @@ int main(int argc, char** argv) {
                  review.c_str());
 
     std::set<std::string> announced;
-    std::string input;
-    bool stdin_open = approve == "ask";
-    while (!g_stop) {
-        session.queue().drain();
+    session.queue().start_headless([&] {
         for (const PendingApproval& p : session.registry().pending_approvals()) {
             if (!announced.insert(p.approval).second) continue;
             nlohmann::json line{{"approval", p.approval},
@@ -215,9 +218,14 @@ int main(int argc, char** argv) {
             std::printf("%s\n", line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).c_str());
             std::fflush(stdout);
         }
-        pollfd p{0, POLLIN, 0};
-        const int ready = stdin_open ? ::poll(&p, 1, 5) : (::poll(nullptr, 0, 5), 0);
-        if (ready > 0) {
+    });
+    std::string input;
+    bool stdin_open = approve == "ask";
+    while (!g_stop) {
+        fd_set input_ready;
+        FD_ZERO(&input_ready);
+        if (stdin_open) FD_SET(STDIN_FILENO, &input_ready);
+        if (::pselect(STDIN_FILENO + 1, &input_ready, nullptr, nullptr, nullptr, &previous) > 0) {
             char buf[1024];
             const ssize_t n = ::read(0, buf, sizeof buf);
             if (n <= 0) {

@@ -62,6 +62,7 @@ struct FrameThread {
                 ++frames;
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));   // one frame
             }
+            s.queue().shutdown(); // The owner must still exist to publish final replies.
         });
     }
     ~FrameThread() {

@@ -218,6 +218,27 @@ TEST_CASE("frame writes report the job that reserves the resource without losing
     CHECK(session.registry().history_state().can_redo);
 }
 
+TEST_CASE("a foreign close waits for the owner to publish a job end") {
+    Bench bench("foreign-close");
+    bench.critical = true; // The refusal posts a reply before the close request.
+    auto& queue = bench.session->queue();
+    CommandInvocation query;
+    query.name = "data.query";
+    query.args = {{"sql", "SELECT 1"}};
+    auto result = queue.submit_following(std::move(query));
+    REQUIRE(queue.drain(1) == 1);
+    std::thread closer([&] { queue.shutdown(); });
+    while (!queue.is_shut_down()) {
+        queue.wait_for_work();
+        queue.drain();
+    }
+    closer.join();
+    const auto end = result.get();
+    const auto page = bench.ring->snapshot({{EventKind::job}});
+    REQUIRE(page.events.size() == 1);
+    CHECK(page.events.front().fields.at("code") == end.error.code);
+}
+
 TEST_CASE("shutdown resolves a local follower and publishes the same query cancellation") {
     Bench bench("query-shutdown");
     auto& queue = bench.session->queue();

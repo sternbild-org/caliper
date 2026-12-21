@@ -36,7 +36,22 @@ CommandQueue::CommandQueue(CommandRegistry& registry, Options options) : registr
 
 CommandQueue::~CommandQueue() {
     shutdown();
+    if (headless_.joinable()) headless_.join();
     registry_.queue_ = nullptr;
+}
+
+void CommandQueue::check_sequence() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Setup precedes publication. The host binds on adoption and detaches after the last reply.
+    if (owner_ != std::thread::id{} && owner_ != std::this_thread::get_id())
+        throw std::logic_error(caliper_codes::kCommandWrongThread);
+}
+
+const DrainToken& CommandQueue::token() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (owner_ != std::this_thread::get_id() || !draining_)
+        throw std::logic_error(caliper_codes::kCommandWrongThread);
+    return token_;
 }
 
 void CommandQueue::check_owner() {
@@ -61,18 +76,18 @@ bool CommandQueue::can_follow_job() const {
     return owner_ == std::this_thread::get_id() && !frame_ready_ && !draining_;
 }
 
-void CommandQueue::start_headless() {
+void CommandQueue::start_headless(std::function<void()> after_drain) {
     std::lock_guard<std::mutex> lock(mutex_);
     // A second owner could run a command while the first applies a reply.
-    if (shut_ || owner_ != std::thread::id{}) throw std::logic_error(caliper_codes::kCommandWrongThread);
-    headless_ = std::thread([this] {
+    if (closing_ || owner_ != std::thread::id{}) throw std::logic_error(caliper_codes::kCommandWrongThread);
+    headless_ = std::thread([this, after_drain = std::move(after_drain)] {
         bind_to_current_thread();
         for (;;) {
             wait_for_work();
-            if (is_shut_down()) break;
             drain();
+            if (is_shut_down()) break;
+            if (after_drain) after_drain();
         }
-        finish_shutdown();
     });
     owner_ = headless_.get_id();
 }
@@ -84,7 +99,7 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
     }
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = item.kind == Kind::invoke ? item.invocation.id : std::string();
-    if (shut_) return ready(shutdown_result(id));
+    if (closing_) return ready(shutdown_result(id));
     const bool local = !headless_.joinable() || owner_ == std::this_thread::get_id();
     if (position && local) {
         if (owner_ != std::thread::id{} && owner_ != std::this_thread::get_id())
@@ -93,12 +108,11 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         if (draining_)
             return ready(CommandResult::failure(id, Error(caliper_codes::kCommandReentrant,
                 "A handler cannot drain its own queue.")));
-        // A synchronous frame call cannot draw the frame it waits for. Refuse
-        // before admission, or a failed call could still apply after readback.
-        if (frame_ready_ && (item.barrier || std::any_of(items_.begin(), items_.end(),
-                [](const Item& pending) { return pending.barrier; })))
+        // Only a headless owner may pump earlier work. A frame may take one
+        // immediately available turn, never a backlog or its own readback.
+        if (frame_ready_ && (item.barrier || !items_.empty()))
             return ready(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
-                "Submit the command asynchronously while a frame awaits readback.")));
+                "Submit the command asynchronously while the frame has pending work.")));
     }
     if (items_.size() >= options_.max_waiting)
         return ready(CommandResult::failure(
@@ -161,7 +175,7 @@ void CommandQueue::post_reply(std::function<void()> reply) {
 
 void CommandQueue::wait_for_work() {
     std::unique_lock<std::mutex> lock(mutex_);
-    changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
+    changed_.wait(lock, [&] { return closing_ || !items_.empty(); });
 }
 
 void CommandQueue::job_ended(std::uint64_t job, const CommandResult& result) {
@@ -206,13 +220,13 @@ std::size_t CommandQueue::drain(std::size_t max) {
         Item item;
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            if (shut_ || items_.empty()) break;
+            if (closing_ || items_.empty()) break;
             if (items_.front().barrier && frame_ready_) {
                 // A renderer callback can submit work. Only this drain can remove the front.
                 lock.unlock();
                 if (!frame_ready_()) break;
                 lock.lock();
-                if (shut_) break;
+                if (closing_) break;
             }
             item = std::move(items_.front());
             items_.pop_front();
@@ -235,6 +249,11 @@ std::size_t CommandQueue::drain(std::size_t max) {
         case Kind::deny: item.promise.set_value(registry_.dispatch_denial(item.approval)); break;
         }
     }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!closing_) return ran;
+    }
+    finish_shutdown();
     return ran;
 }
 
@@ -242,12 +261,16 @@ void CommandQueue::shutdown() {
     {
         std::unique_lock<std::mutex> lock(mutex_);
         if (shut_) return;
-        shut_ = true;
+        closing_ = true;
         changed_.notify_all();
-        changed_.wait(lock, [&] { return !draining_; });
+        if (owner_ != std::thread::id{} && owner_ != std::this_thread::get_id()) {
+            // A foreign caller requests the close. The owner still owes every job its end.
+            changed_.wait(lock, [&] { return shut_ && !draining_; });
+            return;
+        }
+        if (draining_) return; // This drain finishes the close when its handler returns.
     }
-    if (headless_.joinable()) headless_.join();
-    else finish_shutdown();
+    drain();
 }
 
 void CommandQueue::finish_shutdown() {
@@ -260,16 +283,13 @@ void CommandQueue::finish_shutdown() {
         std::lock_guard<std::mutex> lock(mutex_);
         items.swap(items_);
     }
-    // A foreign close can wake clients, but it cannot commit a worker result.
-    // The app and the headless loop close on their owner to publish final replies.
-    const bool owner = owner_ == std::this_thread::get_id();
     for (auto& item : items) {
-        if (item.reply) {
-            if (owner) item.reply();
-        } else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
+        if (item.reply) item.reply();
+        else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
     }
-    for (auto& follower : followers_) follower.second.set_value(shutdown_result({}));
-    followers_.clear();
+    std::lock_guard<std::mutex> lock(mutex_);
+    owner_ = {};
+    shut_ = true;
 }
 
 std::optional<QueuedItem> CommandQueue::peek() const {

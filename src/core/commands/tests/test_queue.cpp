@@ -173,8 +173,7 @@ TEST_CASE("shutdown completes every future, and later submits complete at once")
     auto queued = queue.submit(inv("toy.noop"));
     CHECK(registry.pending_approvals().size() == 1);
 
-    std::thread other([&] { queue.shutdown(); });
-    other.join();
+    queue.shutdown();
     CHECK(queue.is_shut_down());
     CHECK(queue.approval_outcome(parked.get().approval)->error.code == "command.shutdown");
     CHECK(queued.get().error.code == "command.shutdown");

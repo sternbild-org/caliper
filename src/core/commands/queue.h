@@ -30,6 +30,14 @@
 
 namespace caliper_builder {
 
+class DrainToken {
+    friend class CommandQueue;
+    DrainToken() = default;
+public:
+    DrainToken(const DrainToken&) = delete;
+    DrainToken& operator=(const DrainToken&) = delete;
+};
+
 // The item that drain() runs next: an invocation, or the person's decision on
 // a pending approval, with its approval id.
 struct QueuedItem {
@@ -56,7 +64,10 @@ public:
     CommandResult invoke(CommandInvocation invocation);
     void bind_to_current_thread(std::function<bool()> frame_ready = {});
     // A headless server with blocking clients needs an independent drain.
-    void start_headless();
+    void start_headless(std::function<void()> after_drain = {});
+    // A token is available only inside a queue item on this sequence.
+    const DrainToken& token() const;
+    void check_sequence() const;
     // A local job wait reads the drain's records and can pump its replies.
     bool can_follow_job() const;
     // The caller can subscribe when it submits, before a fast job can finish.
@@ -102,6 +113,7 @@ private:
     Options options_;
     mutable std::mutex mutex_;
     std::thread::id owner_;
+    DrainToken token_;
     std::thread headless_;
     bool draining_ = false;
     std::function<bool()> frame_ready_;
@@ -110,6 +122,7 @@ private:
     std::function<void()> stop_;
     // Only the drain resolves a job. A submission can have one local follower.
     std::map<std::uint64_t, std::promise<CommandResult>> followers_;
+    bool closing_ = false;
     bool shut_ = false;
 };
 
