@@ -113,7 +113,7 @@ The HTTP interface serves no arbitrary file named by a request. It serves the bu
 
 Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the `X-Caliper-Group`, `X-Caliper-Turn`, and `X-Caliper-Preview` headers. No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
 
-**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, and `POST /v0/commands/{name}` for the four read commands of the page: `blueprint.get`, `instrument.list`, `panel.data`, and `page.snapshot`. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
+**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, and `POST /v0/commands/{name}` for `blueprint.get`, `instrument.list`, `panel.data`, `page.snapshot` and `events.wait`. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
 
 ### Browser Session
 
@@ -137,7 +137,7 @@ The browser session token runs these commands, which match what the app's own UI
 | Family | Commands |
 |---|---|
 | Transport and cursor | `cursor.get`, `cursor.set`, `cursor.step` |
-| Session events | [`events.wait`](run-control-and-events.md#events) |
+| Session events | [`events.wait`](run-control-and-events.md#events), `job.cancel` |
 | Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
 | State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
 | Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
@@ -247,7 +247,7 @@ Returns the command layer descriptor table. Each entry gives a summary, examples
 `caliper-mcp` and `caliper-agent` build their tool lists from this table. For the token in `api.json` or an agent token, the table omits commands with `agents` false (`history.undo`, `history.redo` and `approval.decide`). The command layer refuses those tokens with `command.not_allowed`, and an agent reverts changes through reviewed edits instead.
 
 ```json
-{"commands":[{"agents":true,"args":{"additionalProperties":false,"properties":{},"required":[],"type":"object"},"destructive":false,"effect":"read","examples":[{}],"frame_thread":false,"mutates":false,"name":"instrument.list","result":{"...":"..."},"summary":"..."}],"version":0}
+{"commands":[{"agents":true,"args":{"additionalProperties":false,"properties":{},"required":[],"type":"object"},"destructive":false,"effect":"read","examples":[{}],"frame_thread":false,"mutates":false,"name":"instrument.list","job_result":{"...":"..."},"result":{"...":"..."},"summary":"..."}],"version":0}
 ```
 
 ### `POST /v0/commands/{name}`
@@ -270,6 +270,11 @@ An automatic agent turn starts a new step before another edit would exceed the h
 Caliper MCP sends a private token for each connection and a turn hint when the client supplies one. Without a turn signal, consecutive edits can share one step across prompts. A command from the person, including Undo or Redo, or an explicit group ends the run. The side chat uses its own token and ACP turn boundaries. Each command keeps its approval rule.
 
 The response carries the command layer result envelope with HTTP 200 whether the command succeeded or failed. The server assigns each invocation an id, `api-<n>`.
+
+A command with a `job_result` schema returns a job ID in this envelope.
+For example, `instrument.list` returns `{"id":"api-9","ok":true,"result":{"job":12}}`.
+Read [job events](run-control-and-events.md#command-jobs) for the instruments or the reason for failure.
+An approval can also return a job ID in `response.result`.
 
 Commands act on the builder session workspace (`--workspace` or `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder, as [Caliper CLI](../reference/cli.md#workspace) describes). The first command opens the default workspace, and concurrent commands wait for it. If the workspace fails to open, the command answers `command.not_available` with the reason. `GET /v0/commands` needs no workspace. When `instrument.open` succeeds from any origin, the app opens that instrument on the blueprint page. With no blueprint open, `blueprint.get` answers `{"open": false}` rather than an error, and with one open it answers `"open": true` with the blueprint.
 

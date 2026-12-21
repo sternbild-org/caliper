@@ -79,9 +79,15 @@ On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `Scen
 
 ## Command and Blueprint Pipeline
 
-Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. Four clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, and direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`). Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, or `viewer`) and ignores any client-supplied origin header. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and holds `mcp` and `agent` commands that need user approval.
+Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. Four clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, and direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`). Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, or `viewer`) and ignores any client-supplied origin header. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and returns an approval ID for each command that needs review.
 
-`ApiServer` and UI panels push invocations into `CommandQueue` (`src/core/commands/queue.h`). Once per frame, `AppSession::frame()` (`src/app/builder/app_session.cpp`) drains queued commands inside a 4 ms time budget and a 256-command cap. It runs at least one command per frame so the queue always advances. Fast commands run on the frame thread against `caliper_builder::Session` (`src/core/session/session.cpp`), which updates the open blueprint, stacked preview, event ring, undo history, and journal. Slow file or query commands (`data.import`, `data.query`, `loader.run`, and `loader.create` or `loader.update` with `run = true`) dispatch to the `JobSystem` worker thread. While `worker_busy()` is true, the frame thread skips the queue, registry, store, and catalog so frame display never waits on DuckDB or file I/O.
+`ApiServer` and UI panels push invocations into `CommandQueue` (`src/core/commands/queue.h`). Once per frame, `AppSession::frame()` (`src/app/builder/app_session.cpp`) drains queued commands inside a 4 ms time budget and a 256-command cap. It runs at least one command per frame so the queue always advances. Fast commands run on the frame thread against `caliper_builder::Session` (`src/core/session/session.cpp`), which updates the open blueprint, stacked preview, event ring, undo history, and journal.
+
+A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
+The workspace owns one command worker because a loader run or file change can depend on the previous write.
+The worker uses a separate DuckDB connection for each query or run.
+It posts a reply to the queue, then the drain applies the change and publishes the end.
+The app can accept other commands and draw the open document during the job.
 
 Rendered instruments read resolved data from `Session` on two display paths. In the app, `BlueprintRuntime` checks panel generations and resolves changed panels on the frame thread. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
 
@@ -125,7 +131,7 @@ Before publication, the service opens `_publication_scope` (`sdk/python/caliper/
 
 [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the ownership rules for every thread. This section gives the objects, locks and queues of each thread.
 
-The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/main.cpp`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread. When `worker_busy()` reports an active `JobSystem` loader task, the frame thread skips session access completely.
+The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/main.cpp`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread.
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
 
@@ -139,10 +145,11 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 
 | Thread | Owner | Responsibility | Synchronization |
 |---|---|---|---|
-| Desktop frame thread | `CaliperApp` (`src/app/main.cpp`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Single-thread owner, skips session while `worker_busy()` |
+| Desktop frame thread | `CaliperApp` (`src/app/main.cpp`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Sole owner of changes to the session |
 | Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
 | Browser page thread | Caliper Web | Browser events, Luau slices, and WebGPU replay | Keeps each private context across slices |
-| Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | `data.import`, `data.query`, `loader.run`, instrument `caliper.jobs.v1` tasks | One queued loader job at a time, future delivers result |
+| Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | Instrument `caliper.jobs.v1` tasks | Job events |
+| Command worker | `CommandJobs` (`src/core/session/command_jobs.h`) | Queries, imports, loaders, instrument files and piece scans or removal | Queue reply and job end |
 | Wire hub thread | `Hub` (`src/protocol/net/hub.cpp`) | Asynchronous `poll(2)` over WebSocket streams and HTTP endpoints | Single-thread socket owner, thread-safe `respond()` and `stop()` |
 | Capture encoder thread | `ApiServer` (`src/app/api/api_server.cpp`) | Off-frame RGBA8 to PNG conversion for `/v0/capture.png` and `capture.frame` | Mutex-guarded capture queue, answers through `Hub::respond()` |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | Child process monitor, `RunConnection` I/O, log rotation, series retention | One mutex over run table, `RunConnection` on runner thread |

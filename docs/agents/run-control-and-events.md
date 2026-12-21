@@ -156,6 +156,26 @@ A `chat` event has the origin `ui` and holds no text of the conversation. Its `s
 
 A `blueprint` event comes from the journal. Its `event` is `do`, `undo` or `redo`, and `instrument` is the id of the blueprint that is open after the command.
 
+### Command Jobs
+
+The [command table](../reference/mcp-commands.md) gives each job two schemas.
+The `result` schema describes the receipt with the job ID.
+The `job_result` schema describes the output of the command.
+
+After a receipt such as `{"job":12}`, call `events.wait` with `{"snapshot":true,"job":12}`.
+Read the current state first because the command can finish before you receive the ID.
+For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
+The request waits for the next event. If `lost` is positive, request a new snapshot.
+
+Read `result` from the `done` event.
+A `failed` or `cancelled` event gives the error code, reason and location.
+Each job has one end. Two clients can follow the same ID independently.
+
+Use `job.cancel` with `{"job":12}` to request a stop.
+The reply says whether the job accepted the request.
+A query can stop during a scan. A file operation can stop before publication.
+After an irreversible change starts, the job must report its actual outcome.
+
 ### Approval Events
 
 A command that needs review returns `command.needs_approval` with its ID in `error.approval`.
