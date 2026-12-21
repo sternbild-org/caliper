@@ -260,8 +260,39 @@ from ._dataview_request import (
                     + "".join("    " + line for line in checks.splitlines(keepends=True)) + after)
 
 
+def features():
+    module = Path("sdk/python/caliper/interp/_backend.py")
+    imports, dictionary, model = sections(module.read_text(), "class _LayerWeightsShim:", "class Backend:")
+    create(module.with_name("_features.py"), '''"""Expose dictionary weights and apply live edits on the model thread.
+
+The backend owns each hook group. Hooks report failures through their callbacks.
+"""
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+import torch
+
+from .._codes_gen import INTERVENE_BAD_REQUEST
+from .._intervention_protocol import InterventionError
+from ._memory import autorelease_scope
+
+if TYPE_CHECKING:
+    from ._backend import Backend
+
+
+''' + dictionary.rstrip() + "\n")
+    imports = imports.replace("INTERVENE_BAD_REQUEST, INTERVENE_UNKNOWN_DICTIONARY",
+                              "INTERVENE_UNKNOWN_DICTIONARY")
+    module.write_text(imports.replace("from ._graph import (",
+                                     "from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup\n"
+                                     "from ._graph import (") + model)
+
+
 if __name__ == "__main__":
     interface_engine()
     cli()
     torch()
     dataview()
+    features()
