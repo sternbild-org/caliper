@@ -1,5 +1,6 @@
 // wire_programs.cpp: protocol 3.2 GPU programs, piece instances, resources,
 // and SplitResources reassembly (wire_internal.h).
+#include "protocol/limits.gen.h"
 #include "protocol/net/wire_internal.h"
 
 #include <cstring>
@@ -15,10 +16,10 @@ using namespace detail;
 constexpr const char* kOutputGeometry = "geometry";
 constexpr const char* kOutputPixels = "pixels";
 constexpr const char* kOutputTensor = "tensor";
-constexpr size_t kParamsMax = 16;          // names in a params object
+constexpr size_t kParamsMax = caliper_limits::kProgramParamsMax;          // names in a params object
 constexpr size_t kParamNameMax = 63;       // bytes of a params name
-constexpr size_t kBuiltinMax = 32;         // bytes of a declaration's "builtin"
-constexpr uint64_t kTensorElementsMax = 1000000;
+constexpr size_t kBuiltinMax = caliper_limits::kProgramBuiltinMax;         // bytes of a declaration's "builtin"
+constexpr uint64_t kTensorElementsMax = caliper_limits::kProgramTensorElementsMax;
 
 bool lower(char c) { return c >= 'a' && c <= 'z'; }
 bool digit(char c) { return c >= '0' && c <= '9'; }

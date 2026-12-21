@@ -2,6 +2,7 @@
 // hub_internal.h: private data structures and Hub::Impl declaration shared by
 // the hub translation units (src/protocol/net/hub*.cpp). Not part of the public
 // interface; external callers include net/hub.h.
+#include "protocol/limits.gen.h"
 #include "protocol/net/hub.h"
 
 #include "caliper/live_net.h"
@@ -42,9 +43,9 @@ constexpr double kLimitRate = CALIPER_NET_LIMIT_RATE_HZ;
 // Each viewer subscription gets max_rate messages per second on average, with
 // bursts of two: a producer that sends at exactly the rate, with some jitter,
 // then passes through without waiting for an interval it just missed.
-constexpr double kBurst = 2.0;
+constexpr double kBurst = caliper_limits::kHubRateBurst;
 constexpr size_t kSeriesKeep = CALIPER_NET_SERIES_RETAIN_MIN;   // a history never shrinks below this
-constexpr size_t kEventQueueLimit = size_t(1) << 20;            // producer send queue that drops events
+constexpr size_t kEventQueueLimit = caliper_limits::kHubEventQueueLimitBytes;            // producer send queue that drops events
 constexpr size_t kWsFrameOverhead = 14;                         // max RFC 6455 frame header bytes (ws.cpp)
 constexpr uint16_t kCloseOverflow = 1008;                        // RFC 6455 policy violation
 
@@ -536,9 +537,9 @@ struct Hub::Impl {
     void request(hub_detail::Session& s, const std::string& view, const Json& requested,
                  const hub_detail::Waiter& w);
 
-    static constexpr size_t kMaxControlsWaiting = 64;       // per viewer connection
-    static constexpr size_t kMaxRoutes = 1024;              // per session
-    static constexpr uint64_t kReplyWaitMs = 60000;         // a reply the producer owes
+    static constexpr size_t kMaxControlsWaiting = caliper_limits::kHubMaxControlsWaiting;       // per viewer connection
+    static constexpr size_t kMaxRoutes = caliper_limits::kHubMaxRoutes;              // per session
+    static constexpr uint64_t kReplyWaitMs = caliper_limits::kWireReplyWaitMs;         // a reply the producer owes
     static constexpr uint64_t kQueuedWaitMs = CALIPER_NET_ACTION_WAIT_MS + kReplyWaitMs;
 
     void viewer_subscribe(hub_detail::Peer& p, const wire::Subscribe& m);
@@ -554,7 +555,7 @@ struct Hub::Impl {
     void on_viewer_message(hub_detail::Peer& p, const wire::DecodeResult& r, wire::Message& m);
 
     // ---- flow control & delivery (hub_flow.cpp) ------------------------------------
-    static constexpr size_t kMetaQueueLimit = size_t(256) << 10;
+    static constexpr size_t kMetaQueueLimit = caliper_limits::kHubMetaQueueLimitBytes;
 
     static bool has_pending_meta(const hub_detail::Peer& p);
     void offer_sessions(hub_detail::Peer& p, const SharedBytes& frame);

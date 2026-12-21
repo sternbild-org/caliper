@@ -8,6 +8,7 @@
 // snapshots per subscription group, coalesced series histories, and bounded
 // control/scene queues. Inbound SUBSCRIBE, UNSUBSCRIBE, VIEW_REQUEST, EVENT,
 // CONTROL, and PROGRAM frames are queued for the session's pump via wait_control().
+#include "protocol/limits.gen.h"
 #include "caliper/live_net.h"
 #include "protocol/base/machine_budget.h"
 #include "protocol/net/json.h"
@@ -37,17 +38,17 @@
 namespace caliper_net {
 
 constexpr size_t kRoom = 64 * 1024;          // send the next frame when less than this is queued
-constexpr size_t kMaxControlPerConn = 256;   // inbound messages waiting per connection
+constexpr size_t kMaxControlPerConn = caliper_limits::kWireMaxQueuedEvents;   // inbound messages waiting per connection
 // Control frames waiting to be sent on one connection (replies, state, errors;
 // a PONG is kept apart, at most one). Past either limit the connection closes
 // with 1008.
-constexpr size_t kMaxControlFrames = 65536;
+constexpr size_t kMaxControlFrames = caliper_limits::kPyNetMaxControlFrames;
 // Scene frames travel in order with control frames, bounded apart by
 // kMaxSceneBytes so valid scene frames never trigger overflow close.
-constexpr size_t kSceneBacklog = 2;
+constexpr size_t kSceneBacklog = caliper_limits::kPyNetSceneBacklog;
 constexpr size_t kMaxSceneBytes = kSceneBacklog * size_t(CALIPER_NET_MAX_FRAME_BYTES);
 constexpr uint16_t kCloseOverflow = 1008;
-constexpr int kMaxPollMs = 50;
+constexpr int kMaxPollMs = caliper_limits::kLiveNetPollMs;
 
 // Control-frame queue budget per connection: 0.1% of physical RAM with a
 // 16 MiB floor; override with CALIPER_CONTROL_QUEUE_BYTES.
@@ -214,7 +215,7 @@ private:
         std::vector<int64_t> stamps = std::vector<int64_t>(4096 * 2);
         bool has_stamps = false;
         uint64_t total = 0, stamp_ns = 0;
-        size_t retain = 1 << 20;
+        size_t retain = caliper_limits::kPySeriesRetainedRing;
         uint64_t first() const { return total > buf.size() ? total - buf.size() : 0; }
         void append(const float* v, size_t n, uint64_t stamp, const int64_t* s = nullptr);
         void values(uint64_t start, uint64_t stop, std::vector<float>* out) const;

@@ -23,6 +23,7 @@
 // decimal, and doubles as Python's repr() writes them (the shortest digits that
 // read back to the same double: "1.0", "0.25", "1e-05", "1.5e+20"). A
 // non-finite double is written as null.
+#include "protocol/limits.gen.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -100,7 +101,7 @@ public:
 
     // Strict parse of [p, p + n). False with *err (and *out untouched) on any
     // violation of the rules above.
-    static bool parse(const char* p, size_t n, Json* out, std::string* err, unsigned max_depth = 16);
+    static bool parse(const char* p, size_t n, Json* out, std::string* err, unsigned max_depth = caliper_limits::kWireMaxJsonDepth);
 
     bool operator==(const Json& o) const;
     bool operator!=(const Json& o) const { return !(*this == o); }

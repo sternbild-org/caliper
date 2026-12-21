@@ -65,6 +65,7 @@
 // ws.cpp. The Windows branch has been checked against the documented Winsock
 // declarations but not yet compiled with MSVC; WSAPoll gets no entry for a
 // connection that asks for no event.
+#include "protocol/limits.gen.h"
 #include "protocol/base/machine_budget.h"
 
 #include <algorithm>
@@ -122,27 +123,27 @@ enum : uint16_t {
 struct HttpRequest;
 
 struct Options {
-    size_t max_message_bytes = size_t(64) << 20;   // CALIPER_NET_MAX_FRAME_BYTES
-    size_t max_header_bytes = 16 * 1024;           // the HTTP head of the handshake
+    size_t max_message_bytes = caliper_limits::kWireMaxFrameBytes;   // CALIPER_NET_MAX_FRAME_BYTES
+    size_t max_header_bytes = caliper_limits::kWsMaxHeaderBytes;           // the HTTP head of the handshake
     // Per connection; send() refuses beyond. 1% of physical RAM with a 512 MiB
     // floor (8 max-size 64 MiB frames); override with CALIPER_WS_QUEUE_BYTES.
     size_t max_queued_bytes = static_cast<size_t>(std::min<uint64_t>(
         caliper_host::ws_queue_budget_bytes(), std::numeric_limits<size_t>::max()));
     size_t send_fragment_bytes = 0;    // >0: split outgoing data messages into
                                        // fragments of this size (tests, interop)
-    int header_timeout_ms = 60000;     // nginx 1.28.0: complete HTTP request head
-    int close_timeout_ms = 10000;      // websockets 15.0.1: peer close after local output
+    int header_timeout_ms = caliper_limits::kWsHeaderTimeoutMs;     // nginx 1.28.0: complete HTTP request head
+    int close_timeout_ms = caliper_limits::kWsCloseTimeoutMs;      // websockets 15.0.1: peer close after local output
     // The most bytes that one poll reads from one connection (fairness between
     // connections). After a write that fails because the peer reset the
     // connection, what the peer sent before is read up to this limit once more,
     // before Closed.
-    size_t read_budget_bytes = size_t(4) << 20;
-    size_t max_connections = 1024;     // server: TCP connections beyond are closed at once
+    size_t read_budget_bytes = caliper_limits::kWsReadBudgetBytes;
+    size_t max_connections = caliper_limits::kWsMaxConnections;     // server: TCP connections beyond are closed at once
     // Server: the most body bytes to read for a request head (see REQUEST
     // BODIES above); null or 0 reads no body. Called on the polling thread.
     std::function<size_t(HttpRequest&)> body_limit;
-    int body_timeout_ms = 60000;       // nginx 1.28.0: idle interval between body reads
-    int write_timeout_ms = 60000;      // nginx 1.28.0: HTTP or blocked socket write interval
+    int body_timeout_ms = caliper_limits::kWsBodyTimeoutMs;       // nginx 1.28.0: idle interval between body reads
+    int write_timeout_ms = caliper_limits::kWsWriteTimeoutMs;      // nginx 1.28.0: HTTP or blocked socket write interval
 };
 
 // What the server parsed from a request head (Event::Request).
@@ -280,7 +281,7 @@ public:
     // Stops listening and drains queued output before each WebSocket close.
     // timeout_ms bounds only the peer close after local output drains.
     // Polls until every connection ends and returns the final events.
-    std::vector<Event> shutdown(uint16_t code = kCloseGoingAway, int timeout_ms = 10000);
+    std::vector<Event> shutdown(uint16_t code = kCloseGoingAway, int timeout_ms = caliper_limits::kWsShutdownTimeoutMs);
 
 private:
     Conn* find(ConnId c) const;
@@ -311,7 +312,7 @@ public:
     // complete opening exchange, including the TCP connect and HTTP upgrade.
     bool connect(const std::string& url, std::string* err, const std::string& origin = {},
                  const std::vector<std::pair<std::string, std::string>>& extra_headers = {},
-                 int connect_timeout_ms = 10000);
+                 int connect_timeout_ms = caliper_limits::kWsConnectTimeoutMs);
     State state() const;
 
     std::vector<Event> poll(int timeout_ms);

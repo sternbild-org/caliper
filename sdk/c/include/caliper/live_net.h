@@ -329,48 +329,115 @@ typedef enum CaliperNetEncoding {
 #define CALIPER_NET_STATUS_ERROR  "error"      /* refused or failed: see "error"            */
 
 /* --- limits and defaults ---------------------------------------------------- */
-#define CALIPER_NET_MAX_FRAME_BYTES     (64u << 20)  /* any frame                          */
-#define CALIPER_NET_MAX_META_BYTES      (1u << 20)   /* the metadata of any frame          */
-#define CALIPER_NET_MAX_SECTIONS        8u
-#define CALIPER_NET_MAX_JSON_DEPTH      16u          /* nested objects and arrays          */
-#define CALIPER_NET_NAME_MAX            63u          /* bytes: view, source, dim names     */
-#define CALIPER_NET_SESSION_ID_MAX      63u          /* bytes of [A-Za-z0-9._-]            */
-#define CALIPER_NET_TOKEN_MIN           22u          /* chars of [A-Za-z0-9_-], >= 128 bits */
-#define CALIPER_NET_TOKEN_MAX           128u
-#define CALIPER_NET_MAX_VIEWS           256u         /* per session                        */
-#define CALIPER_NET_MAX_SOURCES         64u          /* per view                           */
-#define CALIPER_NET_MAX_DIMS            8u           /* per source                         */
-#define CALIPER_NET_MAX_SUBSCRIPTIONS   256u         /* per connection                     */
-#define CALIPER_NET_MAX_STATS           64u          /* "stats" entries of a snapshot      */
-#define CALIPER_NET_DEFAULT_MAX_EXTENT  512u         /* heatmap/image rows and columns     */
-#define CALIPER_NET_LIMIT_MAX_EXTENT    4096u
-#define CALIPER_NET_DEFAULT_MAX_POINTS  100000u
-#define CALIPER_NET_LIMIT_MAX_POINTS    1000000u
-#define CALIPER_NET_MAX_BINS            65536u
-#define CALIPER_NET_SERIES_RETAIN_MIN   4096u        /* values a producer retains, at least */
-#define CALIPER_NET_SERIES_MAX_VALUES   262144u      /* values in one SERIES message       */
-#define CALIPER_NET_MAX_EVENT_INDICES   32768u       /* entries of an event index list     */
-#define CALIPER_NET_DEFAULT_RATE_HZ     60u          /* subscribe "max_rate" default       */
-#define CALIPER_NET_LIMIT_RATE_HZ       240u         /* larger rates are clamped           */
-#define CALIPER_NET_MAX_QUEUED_EVENTS   256u         /* a producer drops the oldest beyond */
+// BEGIN generated limits
 #define CALIPER_NET_HANDSHAKE_TIMEOUT_MS 10000u
-#define CALIPER_NET_PING_INTERVAL_MS    20000u
-#define CALIPER_NET_PONG_TIMEOUT_MS     20000u
-#define CALIPER_NET_IDLE_TIMEOUT_MS     30000u       /* legacy default for callers */
+#define CALIPER_NET_PING_INTERVAL_MS 20000u
+#define CALIPER_NET_PONG_TIMEOUT_MS 20000u
+#define CALIPER_NET_IDLE_TIMEOUT_MS 30000u
+#define CALIPER_NET_ACTION_WAIT_MS 600000u
+#define CALIPER_NET_DETAILS_TIMEOUT_MS 2000u
+#define CALIPER_NET_REPLY_WAIT_MS 60000u
+#define CALIPER_NET_RECORDING_LINGER_MS 600000u
+#define CALIPER_NET_MAX_FRAME_BYTES 67108864u
+#define CALIPER_NET_MAX_META_BYTES 1048576u
+#define CALIPER_NET_MAX_SECTIONS 8u
+#define CALIPER_NET_MAX_JSON_DEPTH 16u
+#define CALIPER_NET_NAME_MAX 63u
+#define CALIPER_NET_SESSION_ID_MAX 63u
+#define CALIPER_NET_TOKEN_MIN 22u
+#define CALIPER_NET_TOKEN_MAX 128u
+#define CALIPER_NET_MAX_VIEWS 256u
+#define CALIPER_NET_MAX_SOURCES 64u
+#define CALIPER_NET_MAX_DIMS 8u
+#define CALIPER_NET_MAX_SUBSCRIPTIONS 256u
+#define CALIPER_NET_MAX_STATS 64u
+#define CALIPER_NET_DEFAULT_MAX_EXTENT 512u
+#define CALIPER_NET_LIMIT_MAX_EXTENT 4096u
+#define CALIPER_NET_DEFAULT_MAX_POINTS 100000u
+#define CALIPER_NET_LIMIT_MAX_POINTS 1000000u
+#define CALIPER_NET_MAX_BINS 65536u
+#define CALIPER_NET_SERIES_RETAIN_MIN 4096u
+#define CALIPER_NET_SERIES_MAX_VALUES 262144u
+#define CALIPER_NET_MAX_EVENT_INDICES 32768u
+#define CALIPER_NET_DEFAULT_RATE_HZ 60u
+#define CALIPER_NET_LIMIT_RATE_HZ 240u
+#define CALIPER_NET_MAX_QUEUED_EVENTS 256u
+#define CALIPER_NET_MAX_PARAMS 64u
+#define CALIPER_NET_MAX_ACTIONS 64u
+#define CALIPER_NET_MAX_CHOICES 64u
+#define CALIPER_NET_TEXT_MAX 1024u
+#define CALIPER_NET_PARAM_TEXT_MAX 4096u
+#define CALIPER_NET_CONTROL_RATE_HZ 30u
+#define CALIPER_NET_MAX_ITEM_SPACES 16u
+#define CALIPER_NET_MAX_DETAIL_ITEMS 32u
+#define CALIPER_NET_MAX_DETAIL_FIELDS 16u
+#define CALIPER_NET_DETAIL_TEXT_MAX 256u
+#define CALIPER_NET_PATH_MAX 255u
+#define CALIPER_NET_PATH_SEGMENTS_MAX 16u
+#define CALIPER_NET_UNITS_MAX 15u
+#define CALIPER_NET_MAX_ENTITIES 1024u
+#define CALIPER_NET_MAX_BATCHES 2048u
+#define CALIPER_NET_MAX_BATCH_POINTS 4194304u
+#define CALIPER_NET_MAX_BATCH_ITEMS 1048576u
+#define CALIPER_NET_MAX_LABELS 4096u
+#define CALIPER_NET_MAX_CLASSES 4096u
+#define CALIPER_NET_MAX_CLASS_ID 65535u
+#define CALIPER_NET_MAX_IMAGE_SIDE 8192u
+#define CALIPER_NET_MAX_ENCODED_BYTES 16777216u
+#define CALIPER_NET_MAX_TRANSFORMS 1024u
+#define CALIPER_NET_MAX_TIMELINES 8u
+#define CALIPER_NET_SCENE_DEFAULT_MAX_ITEMS 100000u
+#define CALIPER_NET_SCENE_LIMIT_MAX_ITEMS 1048576u
+#define CALIPER_NET_SCENE_DEFAULT_MAX_VERTICES 1000000u
+#define CALIPER_NET_SCENE_LIMIT_MAX_VERTICES 4194304u
+#define CALIPER_NET_SCENE_DEFAULT_MAX_EXTENT 1024u
+#define CALIPER_NET_SCENE_LIMIT_MAX_EXTENT 8192u
+#define CALIPER_NET_STAMP_TEXT_MAX 20u
+#define CALIPER_NET_MAX_PIECES 16u
+#define CALIPER_NET_MAX_UPDATE_BYTES 536870912u
+#define CALIPER_NET_MAX_INCOMPLETE_UPDATES 2u
+#define CALIPER_NET_TEXT_LINE_MAX 4096u
+#define CALIPER_NET_TEXT_MAX_LINES 65536u
+#define CALIPER_NET_TEXT_RETAIN_MIN 4096u
+#define CALIPER_NET_MAX_BARS 4096u
+#define CALIPER_NET_MAX_RECORDINGS 1024u
+#define CALIPER_NET_MAX_RECORDED 64u
+#define CALIPER_NET_MAX_CURSOR_STEP 1000u
+#define CALIPER_NET_CURSOR_RATE_HZ 30u
+#define CALIPER_NET_TIME_STATE_RATE_HZ 30u
+#define CALIPER_NET_MAX_SPEED 64u
+#define CALIPER_NET_MAX_PROGRAMS 16u
+#define CALIPER_NET_PROGRAM_ID_MAX 55u
+#define CALIPER_NET_PROGRAM_SOURCE_MAX 65536u
+#define CALIPER_NET_PROGRAM_STATE_RATE_HZ 2u
+#define CALIPER_NET_POINT_MAX 255u
+#define CALIPER_NET_MAX_POINTS_LISTED 4096u
+#define CALIPER_NET_MAX_INTERVENTIONS 64u
+#define CALIPER_NET_PROGRAM_MAX_INPUTS 8u
+#define CALIPER_NET_PROGRAM_MAX_COUNT 1000000u
+#define CALIPER_NET_PROGRAM_SIDE_MAX 2048u
+#define CALIPER_NET_PROGRAM_TIME_MS_MAX 50u
+#define CALIPER_NET_PROGRAM_MEMORY_MB_MAX 512u
+#define CALIPER_NET_PROGRAM_EVERY_MAX 10000u
+#define CALIPER_NET_PROGRAM_WORKGROUPS_MAX 65535u
+#define CALIPER_NET_MAX_RESOURCES 8u
+#define CALIPER_NET_RESOURCE_MAX_BYTES 67043328u
+#define CALIPER_NET_RESOURCE_VERSION_MAX_BYTES 134217728u
+#define CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES 268435456u
+#define CALIPER_NET_RESOURCE_MAX_PARTS 32u
+#define CALIPER_NET_RESOURCE_PART_WAIT 256u
+#define CALIPER_NET_RESOURCE_STRIDE_MAX 256u
+#define CALIPER_NET_RESOURCE_SIDE_MAX 8192u
+#define CALIPER_NET_PIECE_NAME_MAX 32u
+#define CALIPER_NET_PIECE_VERSION_MAX 1000000u
+#define CALIPER_NET_PIECE_COMMON_MAX 589824u
+#define CALIPER_NET_PIECE_SEGMENTS_MAX 16u
+#define CALIPER_NET_TENSOR_NAME_MAX 255u
+#define CALIPER_NET_INTERPRET_MAX_BYTES 262144u
+#define CALIPER_NET_INTERPRET_STRING_MAX 4096u
+#define CALIPER_NET_MIN_SPEED 0.0625
+// END generated limits
 /* 3.1 */
-#define CALIPER_NET_MAX_PARAMS          64u          /* parameters of a session            */
-#define CALIPER_NET_MAX_ACTIONS         64u          /* actions of a session               */
-#define CALIPER_NET_MAX_CHOICES         64u          /* choices of a choice parameter      */
-#define CALIPER_NET_TEXT_MAX            1024u        /* bytes: help texts, reply messages  */
-#define CALIPER_NET_PARAM_TEXT_MAX      4096u        /* UTF-8 bytes: free-text values      */
-#define CALIPER_NET_CONTROL_RATE_HZ     30u          /* "set" requests per parameter, at most */
-#define CALIPER_NET_ACTION_WAIT_MS      600000u      /* a queued action not started by then fails */
-#define CALIPER_NET_MAX_ITEM_SPACES     16u          /* item spaces of a session           */
-#define CALIPER_NET_MAX_DETAIL_ITEMS    32u          /* items in a selection's details     */
-#define CALIPER_NET_MAX_DETAIL_FIELDS   16u          /* fields in a selection's details    */
-#define CALIPER_NET_DETAIL_TEXT_MAX     256u         /* bytes of a string in the details   */
-#define CALIPER_NET_DETAILS_TIMEOUT_MS  2000u        /* the script's details callback, at most */
-#define CALIPER_NET_REPLY_WAIT_MS       60000u       /* a hub answers an unanswered CONTROL timeout */
 #define CALIPER_NET_RELEASE_GRACE_MS    10000u       /* legacy value; pause release has no deadline */
 #define CALIPER_NET_ORDER_WAIT_MS       2000u        /* legacy value; pause order has no deadline */
 
@@ -454,29 +521,9 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 #define CALIPER_NET_SPACE_3D             "3d"
 #define CALIPER_NET_SPACE_2D             "2d"
 
-#define CALIPER_NET_PATH_MAX             255u         /* bytes of an entity path            */
-#define CALIPER_NET_PATH_SEGMENTS_MAX    16u          /* segments of an entity path         */
-#define CALIPER_NET_UNITS_MAX            15u          /* bytes of a scene's unit note       */
-#define CALIPER_NET_MAX_ENTITIES         1024u        /* entities of a scene                */
-#define CALIPER_NET_MAX_BATCHES          2048u        /* batches of a scene                 */
-#define CALIPER_NET_MAX_BATCH_POINTS     4194304u     /* points, line or mesh vertices, edges, triangles */
-#define CALIPER_NET_MAX_BATCH_ITEMS      1048576u     /* boxes, arrows or line strips of a batch */
-#define CALIPER_NET_MAX_LABELS           4096u        /* labels of a batch, of NAME_MAX bytes */
-#define CALIPER_NET_MAX_CLASSES          4096u        /* entries of a class table           */
-#define CALIPER_NET_MAX_CLASS_ID         65535u       /* the largest class id               */
-#define CALIPER_NET_MAX_IMAGE_SIDE       8192u        /* pixels on a side of an image or texture */
-#define CALIPER_NET_MAX_ENCODED_BYTES    16777216u    /* bytes of an encoded frame          */
-#define CALIPER_NET_MAX_TRANSFORMS       1024u        /* entity transforms in one SCENE_TRANSFORMS */
-#define CALIPER_NET_MAX_TIMELINES        8u           /* timelines of a session: values of a stamp */
 #define CALIPER_NET_STAMP_ABSENT         (-0x7fffffffffffffffLL - 1)   /* a stamp value: absent on that timeline */
 /* the scene data view's budget: default and largest value of each key
  * (max_points shares CALIPER_NET_DEFAULT_MAX_POINTS and _LIMIT_MAX_POINTS) */
-#define CALIPER_NET_SCENE_DEFAULT_MAX_ITEMS    100000u
-#define CALIPER_NET_SCENE_LIMIT_MAX_ITEMS      1048576u
-#define CALIPER_NET_SCENE_DEFAULT_MAX_VERTICES 1000000u
-#define CALIPER_NET_SCENE_LIMIT_MAX_VERTICES   4194304u
-#define CALIPER_NET_SCENE_DEFAULT_MAX_EXTENT   1024u
-#define CALIPER_NET_SCENE_LIMIT_MAX_EXTENT     8192u
 
 /* --- timelines, text logs, bar charts, split updates and recordings -------- */
 #define CALIPER_NET_CAP_TIMELINES        "timelines"  /* VIEWS "timelines", stamps, "static"  */
@@ -510,22 +557,6 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 #define CALIPER_NET_TIME_FOLLOWING       "following"  /* TIME_STATE "state"                 */
 #define CALIPER_NET_TIME_PAUSED          "paused"
 #define CALIPER_NET_TIME_PLAYING         "playing"
-#define CALIPER_NET_STAMP_TEXT_MAX       20u          /* characters of stamp text           */
-#define CALIPER_NET_MAX_PIECES           16u          /* pieces of a split update           */
-#define CALIPER_NET_MAX_UPDATE_BYTES     536870912u   /* bytes of a whole split update      */
-#define CALIPER_NET_MAX_INCOMPLETE_UPDATES 2u         /* split updates a receiver holds per subscription */
-#define CALIPER_NET_TEXT_LINE_MAX        4096u        /* bytes of a text line               */
-#define CALIPER_NET_TEXT_MAX_LINES       65536u       /* lines in one TEXT                  */
-#define CALIPER_NET_TEXT_RETAIN_MIN      4096u        /* lines a producer retains per text log */
-#define CALIPER_NET_MAX_BARS             4096u        /* bars of a snapshot                 */
-#define CALIPER_NET_MAX_RECORDINGS       1024u        /* recordings in RECORDINGS           */
-#define CALIPER_NET_MAX_RECORDED         64u          /* VIEWS "recorded": data views of a view */
-#define CALIPER_NET_MAX_CURSOR_STEP      1000u        /* CURSOR "count", either way         */
-#define CALIPER_NET_CURSOR_RATE_HZ       30u          /* CURSOR messages a viewer sends a second */
-#define CALIPER_NET_TIME_STATE_RATE_HZ   30u          /* TIME_STATE a server sends a second while playing */
-#define CALIPER_NET_MIN_SPEED            0.0625       /* playback speed, 1/16                */
-#define CALIPER_NET_MAX_SPEED            64u
-#define CALIPER_NET_RECORDING_LINGER_MS  600000u      /* an opened recording without viewers stays listed */
 
 /* --- GPU programs and interventions (design/gpu-programs.md) ---------------
  * "programs": a viewer sends PROGRAM (set or remove one program) only to a
@@ -561,21 +592,7 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 #define CALIPER_NET_SECTION_WGSL         "wgsl"       /* u8 (B,): the WGSL source as UTF-8  */
 #define CALIPER_NET_OP_INTERVENE         "intervene"  /* CONTROL "op", key "intervene"      */
 #define CALIPER_NET_INTERVENE_ABLATE     "ablate"     /* legacy zero-output intervention */
-#define CALIPER_NET_MAX_PROGRAMS         16u          /* programs of a producer; items of PROGRAM_STATE */
-#define CALIPER_NET_PROGRAM_ID_MAX       55u          /* bytes of an id, [a-z0-9_-] from a letter, or operator.<id>.<n>: "program.<id>" fits NAME_MAX */
-#define CALIPER_NET_PROGRAM_SOURCE_MAX   65536u       /* bytes of the section "wgsl"        */
-#define CALIPER_NET_PROGRAM_STATE_RATE_HZ 2u          /* unrequested PROGRAM_STATE a second, at most */
-#define CALIPER_NET_POINT_MAX            255u         /* bytes of an intervention point     */
-#define CALIPER_NET_MAX_POINTS_LISTED    4096u        /* CONTROLS "interventions" "points"  */
-#define CALIPER_NET_MAX_INTERVENTIONS    64u          /* CONTROLS "interventions" "active"  */
 /* the PROGRAM set declaration's bounds: each count that sizes a buffer */
-#define CALIPER_NET_PROGRAM_MAX_INPUTS   8u           /* "inputs"                           */
-#define CALIPER_NET_PROGRAM_MAX_COUNT    1000000u     /* geometry "max_count"               */
-#define CALIPER_NET_PROGRAM_SIDE_MAX     2048u        /* pixels "width" and "height"        */
-#define CALIPER_NET_PROGRAM_TIME_MS_MAX  50u          /* "limits" "time_ms"                 */
-#define CALIPER_NET_PROGRAM_MEMORY_MB_MAX 512u        /* "limits" "memory_mb"               */
-#define CALIPER_NET_PROGRAM_EVERY_MAX    10000u       /* "limits" "every", and the cadence N */
-#define CALIPER_NET_PROGRAM_WORKGROUPS_MAX 65535u     /* each of the three "workgroups"     */
 /* 3.2 draft, programmable graphics (design/programmable-graphics.md, Resource Message).
  * "resources": a producer under caliper.watch(model, optimizer) announces it
  * beside "programs", a viewer that draws pieces announces it in HELLO, and a
@@ -627,26 +644,13 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 #define CALIPER_NET_SECTION_COMMON       "common"     /* u8 (B,): the lib modules and common.wgsl */
 #define CALIPER_NET_SECTION_RESOURCE     "resource"   /* u8 (B,): the valid bytes of one resource */
 #define CALIPER_NET_STATUS_PIECE         "piece"      /* PROGRAM_STATE "kind" of an instance */
-#define CALIPER_NET_MAX_RESOURCES        8u           /* resources of one program           */
 /* A resource of 64 MiB less 64 KiB fits one frame of CALIPER_NET_MAX_FRAME_BYTES with its metadata. */
-#define CALIPER_NET_RESOURCE_MAX_BYTES   67043328u    /* bytes of the section "resource"    */
 /* A buffer version stays within the default WebGPU storage binding limit. */
-#define CALIPER_NET_RESOURCE_VERSION_MAX_BYTES 134217728u /* bytes of a buffer version in parts */
-#define CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES 268435456u /* bytes of a texture version in parts */
-#define CALIPER_NET_RESOURCE_MAX_PARTS   32u          /* 8 MiB chunks of a full RGBA8 texture */
-#define CALIPER_NET_RESOURCE_PART_WAIT   256u         /* RESOURCE frames a receiver waits for the next part */
-#define CALIPER_NET_RESOURCE_STRIDE_MAX  256u         /* "stride": the bytes of one element */
-#define CALIPER_NET_RESOURCE_SIDE_MAX    8192u        /* a texture's "width" and "height": WebGPU's default largest 2-D texture */
 #define CALIPER_NET_TEXTURE_RGBA8        "rgba8unorm" /* "format": four 8-bit channels, one word a texel */
 #define CALIPER_NET_TEXTURE_R8           "r8unorm"    /* "format": one 8-bit channel, four texels a word */
 #define CALIPER_NET_TEXTURE_R32UINT      "r32uint"    /* "format": one 32-bit unsigned integer a texel */
 #define CALIPER_NET_ELEMENT_U8           "u8"         /* "element": four elements a word     */
 #define CALIPER_NET_ELEMENT_U16          "u16"        /* "element": two elements a word      */
-#define CALIPER_NET_PIECE_NAME_MAX       32u          /* bytes of "piece" "name", [a-z][a-z0-9_]* */
-#define CALIPER_NET_PIECE_VERSION_MAX    1000000u     /* "piece" "version", from 1          */
-#define CALIPER_NET_PIECE_COMMON_MAX     589824u      /* bytes of "common": 8 lib modules and common.wgsl of 64 KiB each */
-#define CALIPER_NET_PIECE_SEGMENTS_MAX   16u          /* items of "segments"                */
-#define CALIPER_NET_TENSOR_NAME_MAX      255u         /* bytes of an input's "source"       */
 
 /* Structured interpretation metadata uses CONTROL and CONTROL_REPLY framing.
  * Both peers announce interpretation. Requests carry interpretation={version:1,
@@ -656,8 +660,6 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 #define CALIPER_NET_PARAM_TEXT "text"
 #define CALIPER_NET_CAP_INTERPRETATION "interpretation"
 #define CALIPER_NET_OP_INTERPRET "interpret"
-#define CALIPER_NET_INTERPRET_MAX_BYTES 262144u
-#define CALIPER_NET_INTERPRET_STRING_MAX 4096u
 
 /* 3.2 draft, audio live view kind (frames-first little-endian float32 PCM). */
 #define CALIPER_NET_CAP_AUDIO            "audio"

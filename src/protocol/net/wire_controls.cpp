@@ -1,5 +1,6 @@
 // wire_controls.cpp: protocol 3.1 controls and linked selection, plus 3.2
 // interventions and interpretation messages (wire_internal.h).
+#include "protocol/limits.gen.h"
 #include "protocol/net/wire_internal.h"
 
 #include <algorithm>
@@ -123,13 +124,13 @@ bool run_obj(const Json& r) {
 
 // ---- 3.2 draft: interventions and interpretation ------------------------------------------------
 
-constexpr size_t kEvalInputElementsMax = 4194304;
+constexpr size_t kEvalInputElementsMax = caliper_limits::kEvalInputElementsMax;
 constexpr size_t kEvalB64ElementsMax = 16384;
-constexpr size_t kEvalInputRankMax = 8;
-constexpr size_t kEvalInputChunksMax = 22;
-constexpr uint64_t kEvalReplyTagMax = 16777215;
+constexpr size_t kEvalInputRankMax = caliper_limits::kEvalInputRankMax;
+constexpr size_t kEvalInputChunksMax = caliper_limits::kEvalB64ChunksMax;
+constexpr uint64_t kEvalReplyTagMax = caliper_limits::kEvalReplyTagMax;
 // A scores reply keeps every row in its view only up to the largest heatmap extent, CALIPER_NET_LIMIT_MAX_EXTENT.
-constexpr uint64_t kEvalReplyRowsMax = 4096;
+constexpr uint64_t kEvalReplyRowsMax = caliper_limits::kEvalReplyRowsMax;
 // The view of a scores reply. A request with a key replies in eval.reply.<key>, which fits the view name limit.
 constexpr std::string_view kEvalReplyView = "eval.reply";
 constexpr size_t kEvalKeyMax = CALIPER_NET_NAME_MAX - kEvalReplyView.size() - 1;

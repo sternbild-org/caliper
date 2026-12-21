@@ -2,4 +2,45 @@
 #pragma once
 
 namespace caliper_limits {
+inline constexpr auto kEvalB64ChunksMax = 22;
+inline constexpr auto kEvalInputElementsMax = 4194304;
+inline constexpr auto kEvalInputRankMax = 8;
+inline constexpr auto kEvalReplyRowsMax = 4096;
+inline constexpr auto kEvalReplyTagMax = 16777215;
+inline constexpr auto kHubEndedSessionTtlMs = 86400000;
+inline constexpr auto kHubEventQueueLimitBytes = 1048576;
+inline constexpr auto kHubMaxControlsWaiting = 64;
+inline constexpr auto kHubMaxEndedSessions = 32;
+inline constexpr auto kHubMaxIdleChannels = 64;
+inline constexpr auto kHubMaxProducers = 64;
+inline constexpr auto kHubMaxRoutes = 1024;
+inline constexpr auto kHubMaxTcpConnections = 512;
+inline constexpr auto kHubMaxViewers = 256;
+inline constexpr auto kHubMetaQueueLimitBytes = 262144;
+inline constexpr auto kHubRateBurst = 2.0;
+inline constexpr auto kHubSeriesRetainedRing = 1048576;
+inline constexpr auto kHubShutdownTimeoutMs = 10000;
+inline constexpr auto kLiveNetPollMs = 50;
+inline constexpr auto kProgramBuiltinMax = 32;
+inline constexpr auto kProgramParamsMax = 16;
+inline constexpr auto kProgramTensorElementsMax = 1000000;
+inline constexpr auto kPyNetMaxControlFrames = 65536;
+inline constexpr auto kPyNetSceneBacklog = 2;
+inline constexpr auto kPySeriesRetainedRing = 1048576;
+inline constexpr auto kWireHandshakeTimeoutMs = 10000;
+inline constexpr auto kWireMaxFrameBytes = 67108864;
+inline constexpr auto kWireMaxJsonDepth = 16;
+inline constexpr auto kWireMaxQueuedEvents = 256;
+inline constexpr auto kWirePingIntervalMs = 20000;
+inline constexpr auto kWirePongTimeoutMs = 20000;
+inline constexpr auto kWireReplyWaitMs = 60000;
+inline constexpr auto kWsBodyTimeoutMs = 60000;
+inline constexpr auto kWsCloseTimeoutMs = 10000;
+inline constexpr auto kWsConnectTimeoutMs = 10000;
+inline constexpr auto kWsHeaderTimeoutMs = 60000;
+inline constexpr auto kWsMaxConnections = 1024;
+inline constexpr auto kWsMaxHeaderBytes = 16384;
+inline constexpr auto kWsReadBudgetBytes = 4194304;
+inline constexpr auto kWsShutdownTimeoutMs = 10000;
+inline constexpr auto kWsWriteTimeoutMs = 60000;
 }  // namespace caliper_limits
