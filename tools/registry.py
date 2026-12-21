@@ -99,6 +99,11 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
         validate_codes,
     )
 
+if __package__:
+    from . import registry_limits
+else:
+    import registry_limits
+
 try:
     from registry_examples import validate_examples, validate_examples_paths
 except ModuleNotFoundError:  # pragma: no cover - package import fallback
@@ -145,11 +150,6 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
         validate_offerings,
         validate_offerings_paths,
     )
-
-if __package__:
-    from . import registry_limits
-else:
-    import registry_limits
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (

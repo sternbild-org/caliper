@@ -129,6 +129,8 @@ def add_import(file, text):
             else text.index("\n", text.index("#pragma once")) + 1
         )
         inc = '#include "protocol/limits.gen.h"\n'
+        if str(file) == "src/compute/gfx/gfx.h":
+            offset = text.index("\n", text.index("#include <caliper/tensor.h>")) + 1
         if str(file).startswith("sdk/cpp/include/"):
             inc = "#include <caliper/limits.gen.hpp>\n"
     return text[:offset] + inc + text[offset:]

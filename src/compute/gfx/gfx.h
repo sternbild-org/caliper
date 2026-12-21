@@ -59,8 +59,8 @@
 //     and a count, stands in for the C++20 span.
 #pragma once
 
-#include "protocol/limits.gen.h"
 #include <caliper/tensor.h>
+#include "protocol/limits.gen.h"
 
 #include <cstddef>
 #include <cstdint>
