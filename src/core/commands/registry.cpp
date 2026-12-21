@@ -1,4 +1,5 @@
 #include <core/commands/registry.h>
+#include <core/commands/queue.h>
 #include <core/commands/schema.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -281,23 +282,21 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 }
 
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
-    {
-        std::lock_guard<std::mutex> lock(answers_mutex_);
-        answers_.emplace_back(card.approval, result);
-        // Retain enough answers for every card that can close in one batch.
-        while (answers_.size() > options_.max_pending) answers_.pop_front();
-    }
+    // Decision and publication share the registry lock. Keep the answers
+    // for every card that can close in one batch.
+    answers_.emplace_back(card.approval, result);
+    while (answers_.size() > options_.max_pending) answers_.pop_front();
     return result;
 }
 
 bool CommandRegistry::approval_decided(const std::string& id) const {
     // A status lookup must not copy a potentially large command response.
-    std::lock_guard<std::mutex> lock(answers_mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     return std::any_of(answers_.begin(), answers_.end(), [&](const auto& answer) { return answer.first == id; });
 }
 
 std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string& id) const {
-    std::lock_guard<std::mutex> lock(answers_mutex_);
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     for (auto it = answers_.rbegin(); it != answers_.rend(); ++it)
         if (it->first == id) return it->second;
     return std::nullopt;
@@ -311,11 +310,6 @@ void CommandRegistry::set_journal(CommandJournal* journal) {
 void CommandRegistry::set_frame_thread(std::optional<std::thread::id> id) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     frame_thread_ = id;
-}
-
-bool CommandRegistry::on_frame_thread() const {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-    return !frame_thread_ || *frame_thread_ == std::this_thread::get_id();
 }
 
 Error CommandRegistry::journal_error() const {
@@ -483,6 +477,10 @@ CommandOutput CommandRegistry::call(const Entry& entry, const CommandInvocation&
 }
 
 CommandResult CommandRegistry::invoke(CommandInvocation inv) {
+    return queue_ ? queue_->invoke(std::move(inv)) : dispatch(std::move(inv));
+}
+
+CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
     if (g_in_handler)
         return CommandResult::failure(inv.id, Error(caliper_codes::kCommandReentrant,
                                                     "A handler cannot invoke a command; it calls library functions.",
@@ -614,6 +612,10 @@ CommandResult CommandRegistry::finish_refused(const CommandInvocation& inv, cons
 }
 
 CommandResult CommandRegistry::approve(const std::string& approval_id, bool reissue) {
+    return queue_ ? queue_->decide(approval_id, true, reissue) : dispatch_approval(approval_id, reissue);
+}
+
+CommandResult CommandRegistry::dispatch_approval(const std::string& approval_id, bool reissue) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (stopped_) return CommandResult::failure({}, Error(caliper_codes::kCommandShutdown, "The session is closed."));
     const auto it = std::find_if(pending_.begin(), pending_.end(),
@@ -669,6 +671,10 @@ CommandResult CommandRegistry::approve(const std::string& approval_id, bool reis
 }
 
 CommandResult CommandRegistry::deny(const std::string& approval_id) {
+    return queue_ ? queue_->decide(approval_id, false, false) : dispatch_denial(approval_id);
+}
+
+CommandResult CommandRegistry::dispatch_denial(const std::string& approval_id) {
     return decide(approval_id, ApprovalState::Denied, Error(caliper_codes::kCommandDenied, "The person denied the command."));
 }
 

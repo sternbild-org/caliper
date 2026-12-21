@@ -31,8 +31,6 @@ namespace {
 struct Served {
     std::unique_ptr<Session> s;
     std::unique_ptr<CommandServer> server;
-    std::atomic<bool> stop{false};
-    std::thread drainer;
     std::string token = generate_session_token();
     int port = 0;
 
@@ -43,18 +41,11 @@ struct Served {
         server = std::make_unique<CommandServer>(*s, options);
         REQUIRE(server->start().ok());
         port = server->port();
-        if (auto_drain) drainer = std::thread([this] {
-            while (!stop.load()) {
-                s->queue().drain();
-                std::this_thread::yield();
-            }
-        });
+        if (auto_drain) s->queue().start_headless();
     }
     ~Served() {
         s->queue().shutdown();
         server->stop();
-        stop.store(true);
-        if (drainer.joinable()) drainer.join();
     }
 
     HttpReply post(const std::string& name, const json& args, const std::vector<std::string>& extra = {}) {

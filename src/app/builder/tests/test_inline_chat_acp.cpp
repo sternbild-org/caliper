@@ -33,7 +33,6 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
-#include <atomic>
 #include <filesystem>
 #include <chrono>
 #include <cstdio>
@@ -73,8 +72,6 @@ struct AcpRig {
     std::string root, ws, api_file, script, record;
     std::unique_ptr<caliper_builder::Session> s;
     std::unique_ptr<caliper_builder::CommandServer> server;
-    std::atomic<bool> stop{false};
-    std::thread drainer;
     std::unique_ptr<AcpWidgetAgent> agent;
     std::unique_ptr<SessionWidgetSession> host;
     std::unique_ptr<WidgetSurface> surface;
@@ -93,12 +90,6 @@ struct AcpRig {
         options.origin = caliper_builder::CommandOrigin::agent;  // the token is the sidecar's
         server = std::make_unique<caliper_builder::CommandServer>(*s, options);
         REQUIRE(server->start().ok());
-        drainer = std::thread([this] {
-            while (!stop.load()) {
-                s->queue().drain();
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            }
-        });
         REQUIRE(caliper_builder::write_api_file(root + "/api", server->port(), options.token, &api_file).ok());
         script = root + "/script.json";
         record = root + "/requests.jsonl";
@@ -147,18 +138,16 @@ struct AcpRig {
         agent.reset();
         s->queue().shutdown();
         server->stop();
-        stop.store(true);
-        drainer.join();
         server.reset();
         s->close();
     }
 
-    // Updates the surface until it leaves `running`, at most `seconds`.
-    void wait(int seconds = 90) {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_test::scaled_wait(seconds));
-        while (surface->state() == WidgetState::running && std::chrono::steady_clock::now() < end) {
+    // The surface and the sidecar share the frame drain until the turn ends.
+    void wait() {
+        while (surface->state() == WidgetState::running) {
+            s->queue().drain();
             surface->update();
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::yield();
         }
     }
 

@@ -181,7 +181,6 @@ struct Session::Impl {
     std::atomic<ProgramHost*> program_host{nullptr};
     std::atomic<DrawStatusHost*> draw_host{nullptr};
     // What the program host was last given (reconcile_hosts()).
-    std::mutex reconcile_mutex;
     std::optional<blueprint::Blueprint> reconciled;
     ProgramHost* reconciled_program_host = nullptr;
     std::atomic<bool> hosts_dirty{false};

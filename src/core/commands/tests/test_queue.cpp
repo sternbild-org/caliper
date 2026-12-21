@@ -146,6 +146,23 @@ TEST_CASE("an approval request returns its ID before a decision from another thr
     CHECK(queue.approval_outcome(asked.approval)->ok);
 }
 
+TEST_CASE("a second thread cannot drain or run past the owner") {
+    CommandRegistry registry;
+    REQUIRE(registry.add(descriptor("toy.noop"), [](const CommandContext&) { return CommandOutput::ok({}); }).ok());
+    CommandQueue queue(registry);
+    queue.bind_to_current_thread();
+    auto waiting = queue.submit(inv("toy.noop"));
+    std::thread second([&] {
+        CHECK_THROWS_WITH_AS(queue.drain(), "command.wrong_thread", std::logic_error);
+        CHECK(queue.invoke(inv("toy.noop")).error.code == "command.wrong_thread");
+    });
+    second.join();
+    CHECK(queue.waiting() == 1);
+    REQUIRE(queue.invoke(inv("toy.noop")).ok);
+    REQUIRE(ready(waiting));
+    CHECK(waiting.get().ok);
+}
+
 TEST_CASE("shutdown completes every future, and later submits complete at once") {
     CommandRegistry registry;
     REQUIRE(registry.add(descriptor("toy.noop"), [](const CommandContext&) { return CommandOutput::ok({}); }).ok());

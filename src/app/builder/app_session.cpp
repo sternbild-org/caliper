@@ -625,7 +625,6 @@ struct AppSession::Impl {
 
     // capture.frame: touched on the frame thread only.
     Capture cap = Capture::none;
-    Clock::time_point armed_at;
     uint32_t cap_w = 0, cap_h = 0;
     std::vector<uint8_t> cap_px;
     std::string cap_why;
@@ -834,7 +833,15 @@ struct AppSession::Impl {
             return;
         }
         if (!s) return;
-        s->registry().set_frame_thread(frame_thread);
+        s->queue().bind_to_current_thread([this] {
+            // An unsupported renderer must reach the handler to report its reason.
+            if (!hooks.capture_unavailable.empty() || !hooks.request_capture) return true;
+            if (cap == Capture::none) {
+                cap = Capture::armed;
+                hooks.request_capture();
+            }
+            return cap != Capture::armed;
+        });
         binding = std::make_shared<HostBinding>(this);
         s->set_host(binding);
         s->set_run_control(&run_ctl);
@@ -940,26 +947,11 @@ struct AppSession::Impl {
 
     void pump(cb::Session& s) {
         cb::CommandQueue& q = s.queue();
-        if (cap == Capture::armed) {
-            const double waited = std::chrono::duration<double>(Clock::now() - armed_at).count();
-            if (waited < opt.capture_timeout_s) return;
-            cap = Capture::failed;
-            cap_why = "No frame was read back within the capture's time limit.";
-        }
         const auto deadline =
             Clock::now() + std::chrono::microseconds((int64_t)(opt.budget_ms * 1000.0));
         std::size_t ran = 0;
-        while (ran < opt.max_per_frame) {
-            const std::optional<cb::QueuedItem> next = q.peek();
-            if (!next) break;
-            if (next->kind == cb::QueuedItem::Kind::invoke && next->invocation.name == "capture.frame" &&
-                cap == Capture::none && hooks.capture_unavailable.empty() && hooks.request_capture) {
-                cap = Capture::armed;
-                armed_at = Clock::now();
-                hooks.request_capture();
-                break;
-            }
-            q.drain(1);
+        // Check the frame budget between commands. A pending readback stops the drain.
+        while (ran < opt.max_per_frame && q.drain(1)) {
             ++ran;
             if (Clock::now() >= deadline) break;
         }

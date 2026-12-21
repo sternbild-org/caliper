@@ -98,8 +98,7 @@
 // session reloads when the file changes on disk; no command reads or sets
 // them. The modes and the saved rules are kept in that file when it is given.
 //
-// Threads. Commands run where the registry runs them: invoke() on the calling
-// thread, or the queue's drain(). open_blueprint() and resolve() may be called
+// Threads. CommandQueue owns command execution. open_blueprint() and resolve() may be called
 // from any thread; they read the open blueprint under the session's own lock. No
 // function here throws.
 #include <core/catalog/catalog.h>
@@ -364,7 +363,7 @@ public:
     Catalog& catalog();
     LoaderCatalogProvider& loader_catalog();
 
-    // Runs one invocation on the calling thread (registry().invoke()).
+    // Synchronous queue call for the drain owner or a client of a headless server.
     CommandResult invoke(CommandInvocation invocation);
     // Only a headless drain owner can wait here. It services queue replies
     // while a script needs a job result for its next command.
@@ -415,8 +414,7 @@ public:
     void set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices);
     DrawStatusHost* draw_host() const;
 
-    // Runs pending host reconciliation on the frame thread.
-    // Journal callbacks on other threads only mark the hosts dirty.
+    // Reconcile a newly attached host on the frame thread.
     void reconcile_hosts();
 
     // The ring of events that events.wait reads (events.h). The session feeds

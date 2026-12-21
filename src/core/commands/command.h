@@ -81,6 +81,7 @@ struct CommandDescriptor {
     bool needs_approval = false;
     CommandEffect effect = CommandEffect::unset;  // what it does (above)
     nlohmann::json job_result;  // The end event carries this value. Null for an immediate result.
+    bool barrier = false;  // Only a command that needs a rendered frame suspends the drain.
 };
 
 Error check_command_name(std::string_view name);

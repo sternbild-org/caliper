@@ -11,9 +11,6 @@
 
 #include <doctest/doctest.h>
 
-#include <atomic>
-#include <chrono>
-#include <thread>
 
 #include "core/session/tests/helpers.h"
 
@@ -66,14 +63,8 @@ TEST_CASE("an agent cannot undo or redo, and the person's undo takes back an age
 #ifndef _WIN32
 TEST_CASE("over the stand-in's server an agent's token neither sees nor runs history.undo and history.redo") {
     auto s = open_session(fresh_dir("history-refusal-http") + "/workspace");
+    s->queue().start_headless();
     ok(*s, "blueprint.new");
-    std::atomic<bool> stop{false};
-    std::thread drainer([&] {
-        while (!stop.load()) {
-            s->queue().drain();
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    });
     for (CommandOrigin origin : {CommandOrigin::mcp, CommandOrigin::agent, CommandOrigin::api}) {
         CAPTURE(command_origin_name(origin));
         CommandServerOptions options;
@@ -99,7 +90,5 @@ TEST_CASE("over the stand-in's server an agent's token neither sees nor runs his
         server.stop();
     }
     s->queue().shutdown();
-    stop.store(true);
-    drainer.join();
 }
 #endif

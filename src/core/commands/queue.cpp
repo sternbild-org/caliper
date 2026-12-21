@@ -1,10 +1,12 @@
 // The queue owns pending submissions under its mutex. The drain releases
 // the mutex before the registry runs a command or publishes a decision.
 #include <core/commands/queue.h>
+#include <core/commands/command_table.h>
 
 #include "protocol/caliper_codes.gen.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -27,22 +29,103 @@ std::future<CommandResult> ready(CommandResult result) {
 CommandQueue::CommandQueue(CommandRegistry& registry) : CommandQueue(registry, Options{}) {}
 
 CommandQueue::CommandQueue(CommandRegistry& registry, Options options) : registry_(registry), options_(options) {
+    if (registry_.queue_) throw std::logic_error("A registry can have only one drain.");
+    registry_.queue_ = this;
     if (options_.max_waiting == 0) options_.max_waiting = 1;
 }
 
-CommandQueue::~CommandQueue() { shutdown(); }
+CommandQueue::~CommandQueue() {
+    shutdown();
+    registry_.queue_ = nullptr;
+}
 
-std::future<CommandResult> CommandQueue::enqueue(Item item) {
+void CommandQueue::check_owner() {
+    const auto here = std::this_thread::get_id();
+    if (owner_ == std::thread::id{}) owner_ = here;  // A headless caller can bind on its first drain.
+    if (owner_ != here) throw std::logic_error(caliper_codes::kCommandWrongThread);
+    if (draining_) throw std::logic_error(caliper_codes::kCommandReentrant);
+}
+
+void CommandQueue::bind_to_current_thread(std::function<bool()> frame_ready) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        check_owner();
+        frame_ready_ = std::move(frame_ready);
+    }
+    registry_.set_frame_thread(std::this_thread::get_id());
+}
+
+void CommandQueue::start_headless() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // A second owner could run a command while the first applies a reply.
+    if (shut_ || owner_ != std::thread::id{}) throw std::logic_error(caliper_codes::kCommandWrongThread);
+    headless_ = std::thread([this] {
+        bind_to_current_thread();
+        for (;;) {
+            wait_for_work();
+            if (is_shut_down()) break;
+            drain();
+        }
+        finish_shutdown();
+    });
+    owner_ = headless_.get_id();
+}
+
+std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* position) {
+    if (item.kind == Kind::invoke) {
+        const auto* descriptor = find_command_descriptor(item.invocation.name);
+        item.barrier = descriptor && descriptor->barrier;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = item.kind == Kind::invoke ? item.invocation.id : std::string();
     if (shut_) return ready(shutdown_result(id));
+    const bool local = !headless_.joinable() || owner_ == std::this_thread::get_id();
+    if (position && local) {
+        if (owner_ != std::thread::id{} && owner_ != std::this_thread::get_id())
+            return ready(CommandResult::failure(id, Error(caliper_codes::kCommandWrongThread,
+                "Submit the command to the session thread.")));
+        if (draining_)
+            return ready(CommandResult::failure(id, Error(caliper_codes::kCommandReentrant,
+                "A handler cannot drain its own queue.")));
+        // A synchronous frame call cannot draw the frame it waits for. Refuse
+        // before admission, or a failed call could still apply after readback.
+        if (frame_ready_ && (item.barrier || std::any_of(items_.begin(), items_.end(),
+                [](const Item& pending) { return pending.barrier; })))
+            return ready(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
+                "Submit the command asynchronously while a frame awaits readback.")));
+    }
     if (items_.size() >= options_.max_waiting)
         return ready(CommandResult::failure(
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));
     std::future<CommandResult> f = item.promise.get_future();
     items_.push_back(std::move(item));
+    if (position && local) {
+        owner_ = std::this_thread::get_id();
+        *position = items_.size();  // Stop at this call even if another client submits during the drain.
+    }
     changed_.notify_one();
     return f;
+}
+
+CommandResult CommandQueue::invoke(CommandInvocation invocation) {
+    Item item;
+    item.invocation = std::move(invocation);
+    return synchronous(std::move(item));
+}
+
+CommandResult CommandQueue::decide(const std::string& id, bool allow, bool reissue) {
+    Item item;
+    item.kind = allow ? Kind::approve : Kind::deny;
+    item.approval = id;
+    item.reissue = reissue;
+    return synchronous(std::move(item));
+}
+
+CommandResult CommandQueue::synchronous(Item item) {
+    std::size_t position = 0;
+    auto result = enqueue(std::move(item), &position);
+    if (position) drain(position);
+    return result.get();
 }
 
 std::future<CommandResult> CommandQueue::submit(CommandInvocation invocation) {
@@ -98,13 +181,33 @@ std::future<CommandResult> CommandQueue::deny(std::string approval_id) {
 }
 
 std::size_t CommandQueue::drain(std::size_t max) {
-    std::lock_guard<std::mutex> drain_lock(consumer_);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (shut_) return 0;
+        check_owner();
+        draining_ = true;
+    }
+    struct EndDrain {
+        CommandQueue& queue;
+        ~EndDrain() {
+            std::lock_guard<std::mutex> lock(queue.mutex_);
+            queue.draining_ = false;
+            queue.changed_.notify_all();  // Shutdown can now release the job records.
+        }
+    } end{*this};
     std::size_t ran = 0;
     while (ran < max) {
         Item item;
         {
-            std::lock_guard<std::mutex> lock(mutex_);
+            std::unique_lock<std::mutex> lock(mutex_);
             if (shut_ || items_.empty()) break;
+            if (items_.front().barrier && frame_ready_) {
+                // A renderer callback can submit work. Only this drain can remove the front.
+                lock.unlock();
+                if (!frame_ready_()) break;
+                lock.lock();
+                if (shut_) break;
+            }
             item = std::move(items_.front());
             items_.pop_front();
         }
@@ -115,29 +218,34 @@ std::size_t CommandQueue::drain(std::size_t max) {
         case Kind::invoke: {
             // A replacement card still needs consent. Only an accepted job
             // can replace a local subscriber's receipt with its end.
-            auto result = item.kind == Kind::approve ? registry_.approve(item.approval, true)
-                                                     : registry_.invoke(std::move(item.invocation));
+            auto result = item.kind == Kind::approve ? registry_.dispatch_approval(item.approval, item.reissue)
+                                                     : registry_.dispatch(std::move(item.invocation));
             if (item.follow && result.ok && result.result.contains("job"))
                 followers_.emplace(result.result.at("job").get<std::uint64_t>(), std::move(item.promise));
             else
                 item.promise.set_value(std::move(result));
             break;
         }
-        case Kind::deny: item.promise.set_value(registry_.deny(item.approval)); break;
+        case Kind::deny: item.promise.set_value(registry_.dispatch_denial(item.approval)); break;
         }
     }
     return ran;
 }
 
 void CommandQueue::shutdown() {
-    std::deque<Item> items;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(mutex_);
         if (shut_) return;
         shut_ = true;
         changed_.notify_all();
+        changed_.wait(lock, [&] { return !draining_; });
     }
-    std::lock_guard<std::mutex> drain_lock(consumer_);
+    if (headless_.joinable()) headless_.join();
+    else finish_shutdown();
+}
+
+void CommandQueue::finish_shutdown() {
+    std::deque<Item> items;
     // Stop the registry under its own lock so an in-flight invocation
     // cannot park a new card after shutdown collects the open ones.
     registry_.stop_commands();
@@ -150,22 +258,6 @@ void CommandQueue::shutdown() {
         if (item.reply) item.reply();
         else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
     }
-}
-
-void CommandQueue::reject_next(Error error) {
-    std::lock_guard<std::mutex> drain_lock(consumer_);
-    Item item;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        // A reply already has a job. Only its end can resolve it.
-        if (shut_ || items_.empty() || items_.front().kind == Kind::reply) return;
-        item = std::move(items_.front());
-        items_.pop_front();
-    }
-    auto result = item.kind == Kind::invoke
-        ? CommandResult::failure(item.invocation.id, std::move(error))
-        : registry_.cancel_approval(item.approval, std::move(error));
-    item.promise.set_value(std::move(result));
 }
 
 std::optional<QueuedItem> CommandQueue::peek() const {

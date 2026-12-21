@@ -21,7 +21,7 @@
 // The frame loop. frame() runs once per frame, where the app takes the calls
 // of Caliper API. It drains the queue within a time budget (4 ms by default,
 // at least one command per frame), so a long queue cannot stall drawing. It
-// looks at the next command before running it (CommandQueue::peek()):
+// uses the queue's frame barrier for readback.
 // - A worker command returns a job ID. Only the drain applies its reply.
 //   The frame can draw the session and accept more calls during the work.
 // - capture.frame arms a read-back of the frame drawn next and waits, without
@@ -259,7 +259,6 @@ public:
         std::string from;          // "--workspace", "CALIPER_WORKSPACE" or "default", for the log
         double budget_ms = 4.0;    // the queue's time per frame
         std::size_t max_per_frame = 256;
-        double capture_timeout_s = 5.0;   // a read-back that never arrives fails then
         std::string script;        // CALIPER_COMMAND_SCRIPT
         std::string results;       // CALIPER_COMMAND_RESULTS
         // The saved agent permissions (Session's SessionOptions::
@@ -406,8 +405,7 @@ public:
     // first use as wait_open() does, and goes to the queue once the frame
     // thread has adopted the session; when the workspace cannot be opened it
     // answers command.not_available with the reason. GET /v0/approvals/{id}
-    // reads the pending approvals as the last frame without a worker left
-    // them, so a lookup never waits for a loader that holds the registry.
+    // reads the last frame's cards and the registry's decisions.
     // After close() its commands answer command.shutdown. The app clears it
     // from the API before the session closes. Null without the builder.
     std::shared_ptr<caliper_api::CommandGateway> command_gateway();

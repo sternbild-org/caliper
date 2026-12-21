@@ -35,8 +35,6 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <mutex>
 #include <thread>
@@ -77,8 +75,6 @@ struct WidgetWorkspace {
     std::string root, ws, api_file, script, record;
     std::unique_ptr<Session> session;
     std::unique_ptr<CommandServer> server;
-    std::atomic<bool> stop{false};
-    std::thread drainer;
     std::string before;
     std::size_t steps_before = 0;
 
@@ -95,6 +91,7 @@ struct WidgetWorkspace {
         auto opened = Session::open(ws);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
+        session->queue().start_headless();
         invoke("data.import", {{"paths", {"data/run42_metrics.parquet", "data/attn.safetensors"}}}, CommandOrigin::ui);
         invoke("blueprint.open", {{"path", "dashboard.blueprint.toml"}}, CommandOrigin::ui);
         // The app's side of ⌘K: a preview of the panel, opened before the session.
@@ -108,12 +105,6 @@ struct WidgetWorkspace {
         options.origin = CommandOrigin::agent;  // the token is the sidecar's
         server = std::make_unique<CommandServer>(*session, options);
         REQUIRE(server->start().ok());
-        drainer = std::thread([this] {
-            while (!stop.load()) {
-                session->queue().drain();
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            }
-        });
         REQUIRE(write_api_file(root + "/api", server->port(), options.token, &api_file).ok());
         script = root + "/script.json";
         record = root + "/requests.jsonl";
@@ -126,8 +117,6 @@ struct WidgetWorkspace {
         if (!server) return;
         // Stop the server only. The person still needs the session to commit the preview.
         server->stop();
-        stop.store(true);
-        drainer.join();
         server.reset();
     }
 
@@ -136,7 +125,7 @@ struct WidgetWorkspace {
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = origin;
-        CommandResult r = session->follow_job(session->invoke(std::move(inv)));
+        CommandResult r = session->queue().submit_following(std::move(inv)).get();
         INFO(name << ": " << r.error.code << " " << r.error.message);
         REQUIRE(r.ok);
         return r.result;

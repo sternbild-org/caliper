@@ -130,6 +130,7 @@ json command_descriptor_to_json(const CommandDescriptor& d) {
                 {"agents", d.agents},
                 {"effect", command_effect_name(d.effect)}};
     if (!d.job_result.is_null()) out["job_result"] = d.job_result;
+    if (d.barrier) out["barrier"] = true;  // Only barriers need a client to wait for a frame.
     return out;
 }
 

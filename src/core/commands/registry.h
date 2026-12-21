@@ -28,10 +28,8 @@
 // steps that depend on it and answers history.undo_failed or
 // history.redo_failed (history.inconsistent if the rollback fails too).
 //
-// The registry runs one invocation at a time under one lock that also covers
-// the history, the journal and the approvals. It is safe to call from any
-// thread, and invoke() runs the command on the calling thread; the queue
-// (queue.h) brings invocations to the frame thread. No function here throws.
+// The registry lock protects history, journal and approval reads. A session
+// routes invocations and decisions through its queue, including local calls.
 #include <core/commands/approval.h>
 #include <core/commands/command.h>
 #include <core/commands/history.h>
@@ -166,8 +164,6 @@ public:
     void set_approval_observer(ApprovalObserver observer);   // empty: nobody hears
     void set_journal(CommandJournal* journal);        // not owned; may be null
     void set_frame_thread(std::optional<std::thread::id> id);
-    // True on the named frame thread, or on every thread until one is named.
-    bool on_frame_thread() const;
 
     CommandResult invoke(CommandInvocation invocation);
     // Runs a parked invocation the person approved. When the approval check
@@ -205,6 +201,13 @@ public:
     void stop_commands();
 
 private:
+    // A session installs a queue before it publishes the registry. Only the
+    // queue can dispatch. A standalone registry has no session to serialize.
+    friend class CommandQueue;
+    class CommandQueue* queue_ = nullptr;
+    CommandResult dispatch(CommandInvocation inv);
+    CommandResult dispatch_approval(const std::string& id, bool reissue);
+    CommandResult dispatch_denial(const std::string& id);
     struct Entry {
         CommandDescriptor descriptor;
         CommandHandler handler;
@@ -256,8 +259,6 @@ private:
     std::map<std::string, UndoBinding, std::less<>> undo_handlers_;
     std::vector<std::string> order_;
     std::vector<Parked> pending_;
-    // A lookup on the frame thread must not wait for a worker in run().
-    mutable std::mutex answers_mutex_;
     std::deque<std::pair<std::string, CommandResult>> answers_;
     CommandHistory history_;
     std::function<void(bool)> history_observer_;

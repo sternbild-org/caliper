@@ -81,11 +81,23 @@ On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `Scen
 
 Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. Four clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, and direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`). Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, or `viewer`) and ignores any client-supplied origin header. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and returns an approval ID for each command that needs review.
 
-`ApiServer` and UI panels push invocations into `CommandQueue` (`src/core/commands/queue.h`). Once per frame, `AppSession::frame()` (`src/app/builder/app_session.cpp`) drains queued commands inside a 4 ms time budget and a 256-command cap. It runs at least one command per frame so the queue always advances. Fast commands run on the frame thread against `caliper_builder::Session` (`src/core/session/session.cpp`), which updates the open blueprint, stacked preview, event ring, undo history, and journal.
+Caliper API, interface controls and scripts submit commands to `CommandQueue` (`src/core/commands/queue.h`).
+Only the frame thread drains the queue because it owns the renderer and the session.
+A headless session uses one thread for the same work.
+The queue checks the thread before it removes an item.
+It processes commands, approval decisions and job replies in order.
+
+The command table marks `capture.frame` as a barrier.
+The drain stops at the barrier because the renderer needs the state after all earlier commands.
+The renderer returns the pixels or reports a failure.
+Then the drain answers the capture and resumes with the next item.
+For a job, the start and the reply occupy separate positions in the queue.
+A capture includes the result only if the reply precedes the barrier.
 
 A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
 The workspace owns one command worker because a loader run or file change can depend on the previous write.
-The worker uses a separate DuckDB connection for each query or run.
+The worker uses its input data and private resources, with a separate DuckDB connection for each query or run.
+It can report progress but cannot change the session.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
 The app can accept other commands and draw the open document during the job.
 

@@ -455,12 +455,10 @@ std::string Session::Impl::open_instrument_id() const {
 // journaled command (an edit, an undo, a redo, an open), each host's
 // reconcile() gets the open blueprint when it differs from what the hosts got
 // last, or when a host was set since; with no blueprint open, an empty one.
-// A journal callback off the frame thread only marks the hosts dirty. The
-// frame thread reconciles them after the worker finishes.
+// Journal callbacks and host reconciliation share the drain thread.
 void Session::Impl::reconcile_hosts() {
     reset_instruments();
     ProgramHost* programs = program_host.load();
-    std::lock_guard<std::mutex> lock(reconcile_mutex);
     if (!programs && !reconciled) return;
     blueprint::Blueprint now;
     {
@@ -623,10 +621,9 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             // the open blueprint is not locked here.
             note_journal_event(*ring, e, self->open_instrument_id());
             self->reset_instruments();
-            // The program host may send and compile, thus only the frame
-            // thread reconciles it. A worker leaves that work for the next frame.
+            // The drain owns the host and the journal, including job replies.
             self->hosts_dirty.store(true, std::memory_order_release);
-            if (self->registry->on_frame_thread()) self->reconcile_hosts_on_frame();
+            self->reconcile_hosts_on_frame();
             if (app) app(e);
         };
         const std::string journal_file = (im.ws() / "journal" / "commands.jsonl").u8string();
@@ -732,13 +729,7 @@ Catalog& Session::catalog() { return *impl_->catalog; }
 LoaderCatalogProvider& Session::loader_catalog() { return *impl_->provider; }
 
 CommandResult Session::invoke(CommandInvocation invocation) {
-    {
-        std::lock_guard<std::mutex> lock(impl_->close_mutex);
-        if (impl_->closed)
-            return CommandResult::failure(invocation.id,
-                                          Error(caliper_codes::kCommandShutdown, "The session is closed."));
-    }
-    return impl_->registry->invoke(std::move(invocation));
+    return queue().invoke(std::move(invocation));
 }
 
 CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->follow(std::move(receipt)); }

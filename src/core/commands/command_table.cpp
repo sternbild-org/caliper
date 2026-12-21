@@ -594,6 +594,7 @@ struct Row {
     const char* result;
     const char* example;
     bool agents = true;   // false: the person's own command, which no agent runs and no agent is shown
+    bool barrier = false; // A regular command needs no renderer handoff.
 };
 
 constexpr const char* kNoArgs = R"json({"type": "object", "additionalProperties": false, "required": [], "properties": {}})json";
@@ -1697,9 +1698,9 @@ const Row kRows[] = {
     // capture
     {"capture.frame", false, false, true,
      "Captures the current Caliper App window frame and returns it as a PNG image.",
-     "Returns the frame the app draws, the whole window, as a PNG image, so that you can see the app as the person "
-     "does. It changes nothing.",
-     kNoArgs, R"json({"$use": "png"})json", "{}"},
+     "Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands "
+     "and before any later command. It changes nothing.",
+     kNoArgs, R"json({"$use": "png"})json", "{}", true, true}, // All clients can read the frame at this barrier.
 
     // control (design/instruments.md)
     {"control.create", true, false, true,
@@ -2899,6 +2900,7 @@ Table build() {
             d.destructive = row.destructive;
             d.frame_thread = row.frame_thread;
             d.agents = row.agents;
+            d.barrier = row.barrier;
             d.args = expand(parse_or_note(row.args, d.name + " args", t.errors), fragments, t.errors);
             d.result = expand(parse_or_note(row.result, d.name + " result", t.errors), fragments, t.errors);
             d.examples.push_back(parse_or_note(row.example, d.name + " example", t.errors));

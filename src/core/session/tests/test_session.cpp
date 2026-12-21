@@ -1206,22 +1206,86 @@ TEST_CASE("session: the program host reconciles after each change of the open bl
     CHECK(programs.programs.back() == 1);   // no host, no call
 }
 
-TEST_CASE("session: a worker journal leaves program host reconciliation to the frame thread") {
+TEST_CASE("session: the frame applies the worker reply before it reconciles the program host") {
     Fixture f("session_worker_reconcile");
     RecordingProgramHost programs;
     f.s->set_program_host(&programs);
-    f.s->registry().set_frame_thread(std::this_thread::get_id());
-
-    CommandResult imported;
+    auto& queue = f.s->queue();
+    queue.bind_to_current_thread();
+    std::future<CommandResult> imported;
     std::thread worker([&] {
-        imported = invoke(*f.s, "data.import", {{"paths", {"data/metrics.csv"}}, {"run", false}});
+        CommandInvocation call;
+        call.name = "data.import";
+        call.args = {{"paths", {"data/metrics.csv"}}, {"run", false}};
+        call.origin = CommandOrigin::ui;
+        imported = queue.submit(std::move(call));
     });
     worker.join();
-    REQUIRE(imported.ok);
+    REQUIRE(queue.drain(1) == 1); // Only the receipt, before the worker reply.
     CHECK(programs.programs.empty());
 
-    f.s->reconcile_hosts();
+    REQUIRE(f.s->follow_job(imported.get()).ok);
     CHECK(programs.programs == std::vector<std::size_t>{0});
+}
+
+TEST_CASE("capture.frame holds the ordered session prefix across submitting threads") {
+    Fixture f("capture-order");
+    struct CaptureHost : FakeHost {
+        CommandOutput capture_frame() override {
+            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1}});
+        }
+    };
+    f.s->set_host(std::make_shared<CaptureHost>());
+    auto& q = f.s->queue();
+    bool ready = false;
+    std::vector<std::string> snapshot;
+    q.bind_to_current_thread([&] {
+        if (snapshot.empty()) {
+            const auto open = f.s->open_blueprint();
+            for (const auto& source : open->blueprint.sources)
+                snapshot.push_back(source.id);
+        }
+        return ready;
+    });
+    auto submit = [&](std::string name, json args = json::object()) {
+        CommandInvocation call;
+        call.name = std::move(name);
+        call.args = std::move(args);
+        call.origin = CommandOrigin::ui;
+        return q.submit(std::move(call));
+    };
+    auto add = [&](const char* id) { return submit("source.add", {{"id", id}, {"sql", "SELECT 1"}}); };
+    // The handoff fixes the order independently of the thread scheduler.
+    std::promise<void> first;
+    auto turn = first.get_future();
+    std::future<CommandResult> create, a, b, capture, later;
+    std::thread left([&] {
+        create = submit("blueprint.new");
+        a = add("left");
+        first.set_value();
+    });
+    std::thread right([&] {
+        turn.wait();
+        b = add("right");
+        capture = submit("capture.frame");
+        later = add("later");
+    });
+    left.join();
+    right.join();
+    CHECK(q.drain() == 3); // The blueprint and both earlier edits.
+    REQUIRE(create.get().ok);
+    REQUIRE(a.get().ok);
+    REQUIRE(b.get().ok);
+    CHECK(snapshot == std::vector<std::string>{"left", "right"});
+    CHECK(q.drain() == 0);
+    CHECK_FALSE(f.s->open_blueprint()->blueprint.find_source("later"));
+    CHECK(read_journal(f.ws + "/journal/commands.jsonl").events.size() == 3);
+    ready = true;
+    CHECK(q.drain() == 2); // The capture and the later edit.
+    CHECK(capture.get().ok);
+    CHECK(later.get().ok);
+    CHECK(f.s->open_blueprint()->blueprint.find_source("later"));
+    CHECK(read_journal(f.ws + "/journal/commands.jsonl").events.size() == 4);
 }
 
 TEST_CASE("each registered undo record preserves its fields through JSON text") {
