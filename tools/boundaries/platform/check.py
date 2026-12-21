@@ -11,7 +11,7 @@ FOLDERS = ("src", "sdk", "examples", "web", "tests", "tools", "cmake")
 # and adapter interface live one level above the implementations and are
 # shared. The recording backend implements no graphics interface.
 PLATFORMS = (Path("src/core/platform"), Path("src/app/platform"))
-ADAPTERS = tuple(Path("src/compute/device", name) for name in ("metal", "cuda", "host"))
+DEVICE = Path("src/compute/device")
 BACKENDS = {"metal_backend", "vulkan_backend", "webgpu_backend"}
 
 # Match components of compiler and build macros, including vendor header
@@ -36,7 +36,7 @@ CONDITION = re.compile(r"^[ \t]*#[ \t]*((?:if|elif)(?:n?def)?\b[^\n]*)", re.M)
 
 
 def shared(path):
-    if any(folder in path.parents for folder in PLATFORMS + ADAPTERS):
+    if DEVICE in path.parent.parents or any(folder in path.parents for folder in PLATFORMS):
         return False
     return not (path.parent == Path("src/compute/gfx") and path.stem in BACKENDS)
 

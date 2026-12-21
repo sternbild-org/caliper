@@ -82,6 +82,10 @@ class Includes(BoundaryCases, unittest.TestCase):
         self.write(self.source, '#include "../../app/window.h"\n')
         self.assertIn((self.source, "app/window.h"), self.findings())
 
+    def test_app_can_use_the_public_interface_of_agent(self):
+        self.write("src/app/probe.cpp", '#include "agent/mcp/server.h"\n')
+        self.assertFalse(self.findings())
+
     def test_app_cannot_use_private_headers_from_agent(self):
         self.write("src/app/probe.cpp", '#include "agent/mcp/codec.h"\n')
         self.assertIn(("src/app/probe.cpp", "agent/mcp/codec.h"), self.findings())
@@ -163,6 +167,7 @@ class PlatformConditions(BoundaryCases, unittest.TestCase):
     def test_only_implementation_paths_are_exempt(self):
         for path in ("src/core/platform/mac.mm", "src/app/platform/win.cpp",
                      "src/compute/device/metal/memory.mm", "src/compute/device/host/probe.cpp",
+                     "src/compute/device/new/kernels/probe.cpp",
                      "src/compute/device/cuda/kernel.cu", "src/compute/gfx/webgpu_backend.cpp"):
             self.write(path, self.bad)
         self.assertFalse(self.findings())

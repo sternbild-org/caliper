@@ -37,8 +37,8 @@ The layers of [System Architecture](system-architecture.md#layers) decide where 
 
 - **OS conditions.** New shared code adds no OS conditions, and every change builds on macOS and on Windows.
 - **Include roots.** In the layer tree, every include of a file under `src/` starts at the `src/` root, as in `#include "core/commands/queue.h"`. Public headers keep the `<caliper/...>` spelling. In the current tree, new code follows the include style of its folder, and it adds no include that climbs out of its folder with `../`.
-- **Python imports.** Only `caliper.agent` modules import `caliper.agent`. The base modules of Caliper Py must work without the optional dependencies of Caliper AI and `caliper.interp`. Thus `caliper.interp` can import the base modules, but the base modules cannot import `caliper.interp`.
-- **TypeScript imports.** Caliper Web can import Caliper JS. Code in `sdk/js/` cannot import from `web/` because the elements also run in notebooks and standalone pages.
+- **Python imports.** Only modules in `caliper.agent` can import that package or its modules. The interpretation package `caliper.interp` sits above the base modules of Caliper Py. It can import them, but they cannot import it. The base includes `caliper/__init__.py` and all modules outside these two packages. These rules keep optional dependencies out of base imports.
+- **TypeScript imports.** Caliper Web can import Caliper JS. The restriction applies to all of `sdk/js/` because the elements also run in notebooks and standalone pages. No module there can import from `web/`, even for types.
 
 ### Current Build Boundaries
 

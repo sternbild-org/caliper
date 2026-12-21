@@ -189,9 +189,8 @@ Run the commands from the repository root in a Python environment.
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
-The check also compares each file of rules with the Layers tables and the path map of the move.
+The check compares the generated rules with the Layers tables and the public headers in `src/DEPS`.
 Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
-The path map identifies the public headers that left an `include/` folder.
 
 Import Linter checks [Caliper Py imports](code-conventions.md#file-placement-and-includes).
 Each violation fails the check because the base package must work without the optional dependencies.
