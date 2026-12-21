@@ -1,6 +1,32 @@
 // Dispatch Caliper CLI or run Caliper App on the main thread. The entry
 // point owns the app and returns the command or startup status to the OS.
 #include "app/application/application.h"
+#include "app/api/app_api.h"
+#include "app/platform/login_shell_env.h"
+#include "app/shell/shot.h"
+#include "cli/cli.h"
+#include "core/names_gen.h"
+#include "protocol/base/app_paths.h"
+#include "protocol/env_gen.h"
+#include "runtime/instrument_host/negotiation.h"
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <system_error>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#ifdef __APPLE__
+#include "runtime/live/live_net_source.h"
+#include <algorithm>
+#include <utility>
+#endif
+#endif
 
 extern "C" void caliper_app_on_signal(int) { g_app_stop = 1; }
 

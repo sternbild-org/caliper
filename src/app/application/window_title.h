@@ -1,12 +1,7 @@
-// Format the window title for a page.
-// CaliperApp owns the state. The frame thread handles errors within the app.
+// The caller owns the title. An empty detail gives the product name.
+// This function uses no mutable shared state.
 #pragma once
 
-static std::string app_window_title(const std::string& detail = {}) {
-    std::string title(caliper_names::kProductAppTitle);
-    if (!detail.empty()) {
-        title += " - ";
-        title += detail;
-    }
-    return title;
-}
+#include <string>
+
+std::string app_window_title(const std::string& detail = {});

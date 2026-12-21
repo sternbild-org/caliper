@@ -1,123 +1,67 @@
-// Private definition of CaliperApp. The frame thread owns its state and
-// reports failures through the app or the return value of initialize().
-// Keep the task headers inside the class to preserve inline definitions,
-// their access and the object symbols in the entry translation unit.
+// The frame thread owns the desktop state and handles startup failures.
+// Field order fixes construction and reverse destruction order.
 #pragma once
 
-#include <iostream>
-#include <GLFW/glfw3.h>
-#include <imgui.h>
-#include <imgui_internal.h>   // the input events of a frame, for CALIPER_FRAME_LOG
-#include <backends/imgui_impl_glfw.h>   // the backend's mouse button callback, for the UI drivers' presses
-#include <implot.h>
-#include <implot3d.h>
-
+#include "app/api/api_server.h"
+#include "app/api/app_api.h"
+#include "app/api/command_gateway.h"
+#include "app/api/window_captures.h"
+#include "app/application/window_input.h"
+#include "app/builder/app_providers.h"
+#include "app/builder/app_session.h"
+#include "app/builder/approval_cards.h"
+#include "app/builder/blueprint_page.h"
+#include "app/builder/blueprint_ui_driver.h"
+#include "app/builder/chat_pane.h"
+#include "app/builder/save_prompt.h"
 #include "app/pages/instrument_page.h"
-#include "app/shell/stderr_line.h"
-#include "runtime/ui/dock_layout.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/folder_picker.h"
-#ifdef __APPLE__
-#include "app/platform/desktop_menu.h"
-#endif
-#include "app/pages/workspace_restore.h"
-#include "runtime/ui/sternbild_fonts.h"
-#include "runtime/ui/sternbild_theme.h"
-#include "runtime/ui/ui_recovery.h"
-#include "runtime/instrument_host/instrument_loader.h"
-#include "app/api/process_start.h"
-#include "app/shell/demo_workspace.h"
-#include "app/builder/demo_files.h"
-#include "cli/cli.h"
-#include "app/platform/login_shell_env.h"
-#include "protocol/caliper_codes.gen.h"
-#include "protocol/env_gen.h"
-#include "core/names_gen.h"
-#include "app/platform/background_process.h"
 #include "app/shell/desktop_settings.h"
-#include "app/shell/shot.h"
-#include "app/shell/stream_attach.h"
-#include "runtime/instrument_host/host_services.h"
-#include "runtime/embed/core_lifecycle.h"
-#include "core/jobs/job_system.h"
-#include "runtime/instrument_host/host_version.h"
-#include "runtime/renderer/host_renderer.h"
 #include "app/shell/frame_log.h"
-#include "protocol/base/load_log.h"
-#include "core/platform/mouse_latency.h"
-#include "runtime/embed/embed_core.h"   // caliper_live_set_event_tap
+#include "app/shell/stream_attach.h"
+#include "cli/cli.h"
+#include "core/jobs/job_system.h"
+#include "protocol/base/app_paths.h"
+#include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/instrument_host/negotiation.h"
 #include "runtime/live/live_attach.h"
-#ifdef __APPLE__
-#include <sys/resource.h>
-#include "runtime/live/live_net_source.h"   // parse_stream_url
-#endif
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_ui_driver.h"
-#include "runtime/live/live_views_scene.h"   // scene_view, for CALIPER_TEST_UI's blueprint page steps
-#include "runtime/live/live_views_state.h"   // the views' header look
-#include "runtime/live/live_scene.h"
-#include "app/api/app_api.h"
-#include "caliper/live_net.h"
-#include "app/api/window_captures.h"
-#include "app/platform/open_url.h"
-#include "app/builder/app_hooks.h"
-#include "app/builder/app_providers.h"
-#include "app/builder/approval_cards.h"
-#include "app/builder/chat_pane.h"
-#include "app/builder/save_prompt.h"
-#include "app/builder/blueprint_page.h"
-#if CALIPER_WITH_BUILDER
-#include "cli/cli_setup.h"
-#include "app/builder/agent_settings.h"
-#ifdef __APPLE__
-#include "app/builder/builder_pane.h"
-#endif
-#include "app/builder/demo_open.h"
-#include "app/builder/inline_chat_app.h"
-#include "runtime/loading/loading_run.h"
-#include "core/runner/model_runner.h"
-#include <core/session/piece_commands.h>
-#include <core/session/session.h>
-#include "runtime/blueprint_runtime/blueprint_runtime.h"
-#include "runtime/blueprint_runtime/stroke_evidence.h"
-#include "runtime/live/live_programs.h"
-#endif
-#include "app/builder/blueprint_ui_driver.h"
-#include "protocol/base/app_paths.h"
-
-#include <string>
-#include <string_view>
-#include <vector>
-#include <cstdint>
-#include <cstdio>
-#include <algorithm>
-#include <atomic>
-#include <cfloat>
-#include <cmath>
+#include "runtime/renderer/host_renderer.h"
+#include <GLFW/glfw3.h>
 #include <condition_variable>
 #include <csignal>
-#include <cstdlib>
-#include <fstream>
-#include <cstring>
+#include <cstdint>
+#include <deque>
 #include <filesystem>
-#include <map>
 #include <memory>
 #include <mutex>
-#include <deque>
-#include <optional>
-#include <set>
-#include <system_error>
-#include <chrono>
+#include <string>
 #include <thread>
 #include <utility>
-#ifdef _WIN32
-#include <io.h>
+#include <vector>
+#if CALIPER_WITH_BUILDER
+#include "app/application/demo_feature_probe.h"
+#include "app/builder/agent_settings.h"
+#include "app/builder/demo_open.h"
+#include "app/shell/demo_workspace.h"
+#include "core/blueprint/blueprint.h"
+#include "core/runner/model_runner.h"
+#include "core/session/runner_commands.h"
+#include "core/session/session.h"
+#include "runtime/live/live_programs.h"
+#include <map>
+#include <optional>
+#include <set>
 #endif
-#include "app/alive/alive_host.h"
+#if defined(__APPLE__)
+#include "app/platform/desktop_menu.h"
+#endif
 
 // SIGTERM requests normal teardown and a checkpoint flush. The hidden app also handles SIGINT.
-static volatile std::sig_atomic_t g_app_stop = 0;
+inline volatile std::sig_atomic_t g_app_stop = 0;
 
 enum class AppPage {
     Landing,
@@ -126,50 +70,181 @@ enum class AppPage {
     Blueprint,     // the builder session's open blueprint (builder/blueprint_page.h)
 };
 
-#include "app/application/window_title.h"
-#include "app/application/live_look.h"
-#include "app/application/demo_feature_probe.h"
-#include "app/application/window_input.h"
-
 class CaliperApp {
 public:
     // `instrument_dirs`: the --instruments folders, searched first. `hidden`:
     // the window is never shown (--hidden, CALIPER_HIDDEN=1), a testing aid.
-    explicit CaliperApp(std::vector<std::string> instrument_dirs, bool hidden = false)
-        : instrument_dirs_(std::move(instrument_dirs)), hidden_(hidden) {}
+    explicit CaliperApp(std::vector<std::string> instrument_dirs, bool hidden = false);
 
-#include "app/application/startup.h"
-#include "app/application/frame_loop.h"
-#include "app/application/frame_log.h"
-#include "app/application/workspace_start.h"
-#include "app/application/workspace_session.h"
-#include "app/application/api_server.h"
-#include "app/application/browser_handoff.h"
-#include "app/application/shutdown.h"
+    bool initialize();
+    void attach_at_start(const std::string& link);
+    void cleanup();
+
+    void run();
+#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+    std::string pen_frame(int width, int height, std::int64_t submit_ns);
+#endif
+    // CALIPER_FRAME_LOG: the columns of each frame's line (kFrameLogHeader), after the frame is
+    // rendered. Times are milliseconds of the monotonic clock; frame_ms is the time since the
+    // last frame began, work_ms the time this frame took after its start, wait_ms the live page's
+    // wait for its 60 Hz tick (wait names it), poll_ms the time in glfwPollEvents, drawable_ms the
+    // renderer's wait for the window's drawable and drawable 0 a frame that got none. moves,
+    // buttons, wheel and other count the input events that ImGui handled in this frame, and popup
+    // is 1 while a popup is open, which takes the press that would start a drag elsewhere. The
+    // panel columns describe the blueprint page's scene panel that holds a drag, else the one under
+    // the pointer: whether it holds a drag, whether a pick waits for its readback, its scene
+    // view's frame count, whether it redrew since the last line, its programs' frame count, the
+    // newest step of the resources they drew, whether its last frame drew the camera it has now,
+    // and that camera. The last column gives the scene height in window points.
+    // "-" stands for a value that does not apply.
+    static constexpr const char* kFrameLogHeader =
+        "frame\tt_ms\tframe_ms\twork_ms\twait_ms\twait\tpoll_ms\tdrawable_ms\tdrawable\tpage\tfocused\toccluded\t"
+        "moves\tbuttons\twheel\tother\tmouse_x\tmouse_y\tmouse_down\tpopup\tpanel\tpanel_down\tpick_pending\t"
+        "scene_frames\tredrew\tprogram_frames\tstep\tdrawn_is_now\tcamera\tsources\tscene_height";
+    void log_frame();
+
+    void set_workspace(std::string dir);
+    void choose_launch_workspace(const caliper_host::CommandLine& cl);
+    void reopen_at_launch();
+    void start_session(const caliper_host::CommandLine& cl);
+    void configure_workspace_session(caliper_host::AppSession::Options so);
+
+    void start_api(const caliper_host::CommandLine& cl);
+    // Who uses a Caliper API that the app started without --api: the side
+    // chat's agent, or Open in browser.
+    enum class ApiUser { chat, browser };
+    bool api_for(ApiUser user, std::string* started);
+    bool start_api_here(ApiUser user, std::string* started);
+    std::string open_in_browser(const std::string& instrument);
+    void take_back_from_browser();
 
 private:
-#include "app/application/window.h"
-#include "app/application/desktop_menu.h"
-#include "app/application/recent_workspaces.h"
-#include "app/application/workspace_open.h"
-#include "app/application/workspace_paths.h"
-#include "app/application/instrument_catalog.h"
-#include "app/application/demo_catalog.h"
-#include "app/application/demo_launch.h"
-#include "app/application/instrument_launch.h"
-#include "app/application/blueprint_open.h"
-#include "app/application/file_drop.h"
-#include "app/application/page_navigation.h"
-#include "app/application/page_teardown.h"
-#include "app/application/live_attachment.h"
-#include "app/application/live_events.h"
-#include "app/application/live_page.h"
-#include "app/application/model_runner.h"
-#include "app/application/connection_status.h"
-#include "app/application/job_failures.h"
-#include "app/application/scripted_input.h"
-#include "app/application/api_calls.h"
-#include "app/application/window_close.h"
+    bool create_window_and_init(int ww, int wh);
+#ifdef __APPLE__
+    bool desktop_menu_enabled(caliper_host::DesktopMenu::Action action);
+#endif
+    void request_window_close();
+    void on_close_request();
+
+    void sync_alive_host();
+    void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
+    void platform_button(int button, bool down, float x, float y);
+    void feed_blueprint_ui();
+    void give_ui_driver_blueprint_hooks();
+#if CALIPER_WITH_BUILDER
+    bool scene_panel_ready(const std::string& id);
+#endif
+    void feed_ui_driver();
+
+    void request_project(const std::string& folder, const char* from);
+    void open_project_now(const std::string& folder, const std::string& from);
+    std::string project_name() const;
+    void show_project_workspace();
+    void show_open_workspace();
+    void resume_project_instrument();
+    void open_first_instrument();
+    void switch_workspace(const std::string& new_workspace, const std::string& from);
+    std::string workspace_relative(const std::string& path) const;
+    static std::string home_relative(const std::string& path);
+    static bool demo_workspace(const std::string& dir);
+    void remember_project(const std::string& dir);
+    struct RecentUpdate {
+        std::string folder;
+        int64_t opened = 0;
+        bool remove = false;
+    };
+    struct RecentUpdates {
+        explicit RecentUpdates(const caliper_host::RecentProjects& value);
+        ~RecentUpdates();
+        void run();
+
+        std::mutex mutex;
+        std::condition_variable wake;
+        caliper_host::RecentProjects projects;
+        std::deque<RecentUpdate> pending;
+        std::deque<std::pair<caliper_host::RecentProjects, std::string>> completed;
+        bool ready = true;
+        bool stopping = false;
+        std::thread worker;
+    };
+    void queue_recent_update(const std::string& folder, int64_t opened, bool remove);
+    void poll_recent_updates();
+    bool recent_updates_pending() const;
+    void on_drop(std::vector<std::string> paths);
+    void note_drops();
+
+    void scan_instruments();
+    std::string workspace_instrument_id(const caliper_host::InstrumentEntry& a) const;
+    void note_blueprint_instruments();
+    void refresh_workspace_instruments();
+    std::string listed_instruments_json();
+    int workspace_blueprint_entry(const std::string& id) const;
+    void log_scan(const std::string& dir, int added);
+    void launch_from_landing(int idx);
+    caliper_host::LaunchOutcome launch_by_id(const std::string& id, const caliper_api::CommandSource& source);
+    void launch_instrument(int idx);
+    void restart_instrument(int idx);
+    void enter_instrument(int idx);
+    void request_new_instrument();
+    bool launch_blueprint_instrument(int idx, std::string* why, const caliper_api::CommandSource& source = {"ui"});
+    void note_blueprint_open_answers();
+    void new_blueprint(const std::string& title);
+    void show_live_page();
+    void open_blueprint_page();
+    void mark_blueprint_entry(int idx);
+    void note_agent_blueprint();
+    bool agent_settings_open() const;
+    bool blueprint_escape_pressed() const;
+    void leave_instrument_page(int idx);
+    void leave_live_page();
+    void leave_blueprint_page();
+
+#if CALIPER_WITH_BUILDER
+    void refresh_external_demos();
+    const caliper_host::BuiltInDemo* find_builtin_demo(const std::string& id) const;
+    bool python_uses_managed(const std::string& python_exe) const;
+    void refresh_demo_python_state();
+    std::vector<LandingScreen::DemoEntry> build_landing_demos() const;
+    void request_install_feature(const std::string& feature_id);
+    std::string demo_for_instrument(const caliper_host::InstrumentEntry& entry) const;
+#endif
+#if CALIPER_WITH_BUILDER
+    void request_launch_demo(const std::string& demo_id, const std::string& instrument = {}, bool by_person = true,
+                             bool mnist_script = false);
+#ifdef __APPLE__
+    bool can_open_live_mnist();
+#endif
+    void launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument = {},
+                                 const std::string& stream = {}, bool mnist_script = false);
+#else
+    void launch_builtin_demo_now(const std::string&, const std::string&, const std::string&, bool);
+#endif
+
+    void detach_live();
+    struct Previous;
+    bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
+    void restore_previous(const Previous& p);
+    void attach_session(const std::string& token);
+    void attach_stream(const std::string& link);
+    void attach_stream(caliper_host::StreamAttachRequest request);
+    void autoattach();
+    void set_live_title();
+    void wait_for_live_frame();
+    void draw_live_page();
+    std::string live_display_text(const std::string& text, const std::string& fallback) const;
+    void note_control_lines();
+    void tap_live_events();
+    void note_live_events();
+#if CALIPER_WITH_BUILDER
+    void frame_runner();
+    void close_runner();
+#endif
+
+    void serve_api();
+    void api_audio(const caliper_api::Call& c);
+    void api_launch(const caliper_api::Call& c);
+    void capture_error(uint64_t t, int status, const std::string& why);
+    std::string api_address() const;
 
     std::vector<std::string> instrument_dirs_;  // --instruments, in order
     bool hidden_ = false;                       // --hidden: the window is never shown

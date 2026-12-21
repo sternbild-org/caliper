@@ -601,7 +601,7 @@ Several test-only environment variables control scripted UI input, approval deci
 
 - `CALIPER_TEST_UI` and `CALIPER_TEST_BLUEPRINT_UI` accept scripted interaction grammars defined in `src/runtime/live/live_ui_driver.h` and `src/app/builder/blueprint_ui_driver.h`. `CALIPER_TEST_BLUEPRINT_UI_SHOTS` saves captures from scripted blueprint UI steps (`src/app/builder/blueprint_ui_driver.h`).
 - `CALIPER_TEST_APPROVALS` reads decision lines (`approve`, `deny`, `session`, and `always`) defined in `src/app/builder/approval_cards.h`.
-- `CALIPER_TEST_OPEN_URL` intercepts browser opens in app tests (`src/app/application/browser_handoff.h`), and `CALIPER_AGENT_TEST_SCRIPT` supplies scripted agent turns (`src/app/builder/agent_settings.h`).
+- `CALIPER_TEST_OPEN_URL` intercepts browser opens in app tests (`src/app/application/api.cpp`), and `CALIPER_AGENT_TEST_SCRIPT` supplies scripted agent turns (`src/app/builder/agent_settings.h`).
 - Python suites read `CALIPER_TEST_NO_WINDOW`, `CALIPER_REQUIRE_WEB_VIEWS`, `CALIPER_PY_LIVE_APPLY`, and `CALIPER_THROWING_WHERE`.
 - `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset.
 - `tools/fetch_wasm.py` reads `GITHUB_TOKEN` or `GH_TOKEN` to download CI artifacts.
