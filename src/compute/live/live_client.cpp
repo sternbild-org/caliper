@@ -9,6 +9,7 @@
 #include "caliper/live.h"
 #include "caliper/live_net.h"
 #include "compute/device/device_adapter.h"
+#include "compute/live/platform/publication.h"
 #include "compute/live/live_shm.h"
 
 static_assert(sizeof(CaliperLiveSlotMeta) == 72, "CaliperLiveSlotMeta size must match protocol v2");
@@ -132,6 +133,7 @@ struct CaliperLiveSegment {
     std::string      view_name;
     std::shared_ptr<void> mapping;       // this process's mapping
     CaliperLiveSegmentHeader* hdr = nullptr;
+    uint32_t* publication = nullptr;  // The client owns the control until it removes the segment.
     void* buffer = nullptr;  // the mapping retains this native view
     Layout           layout;
     uint32_t         kind = 0;
@@ -185,6 +187,7 @@ struct CaliperLiveClient {
     void table_end() {
         const uint64_t g = __atomic_load_n(&ctl->generation, __ATOMIC_RELAXED);
         __atomic_store_n(&ctl->generation, g + 1, __ATOMIC_RELEASE);   // even
+        notify_publication(&ctl->reserved0);
     }
 
     // Rewrite the session file with the current views (best effort: a failed
@@ -481,6 +484,7 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
 
     s->layout = L;
     s->kind = d->kind;
+    s->publication = &c->ctl->reserved0;
     s->hdr = static_cast<CaliperLiveSegmentHeader*>(s->mapping.get());
     std::memset(s->hdr, 0, (size_t)L.header_bytes);   // new backing is zero-filled
     CaliperLiveSegmentHeader* h = s->hdr;
@@ -737,6 +741,7 @@ static int publish_impl(CaliperLiveSegment* s, int slot, const CaliperLivePublis
     store_seqcst(&h->published_slot, (uint32_t)slot);   // releases the meta above
     store_release(&h->stamp_ns, m->stamp_ns);
     store_release(&h->seq, seq);
+    notify_publication(s->publication);
     s->inflight &= ~(1u << slot);
     return 1;
 }

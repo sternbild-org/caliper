@@ -9,6 +9,9 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 The Linux viewer uses the same Vulkan renderer as Caliper App. The window needs a display session.
 Use `--headless` with a session or stream for an offscreen GPU canvas.
+The viewer waits between frames for a publication, a stream event, a stop signal or the next deadline.
+It renews the session heartbeat before it expires.
+With an older producer or macOS before 14.4, the viewer checks the slots at the next deadline.
 The macOS viewer uses Metal.
 
 ## Options

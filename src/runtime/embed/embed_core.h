@@ -182,6 +182,8 @@ void caliper_live_shutdown(CaliperCore* core);
 namespace caliper_live { class Source; class RunControls; }
 caliper_live::RunControls* caliper_live_controls(CaliperCore* core);
 caliper_live::Source* caliper_live_stream(CaliperCore* core);
+// Valid for a shared-memory or network source until the next poll or detach.
+uint32_t* caliper_live_publication_word(CaliperCore* core);
 // The latest round-trip sample for the attached stream.
 std::optional<double> caliper_live_rtt_ms(CaliperCore* core);
 // The source's key of the attached view `name` (Source::send_event,

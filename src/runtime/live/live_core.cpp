@@ -1191,6 +1191,11 @@ caliper_live::Source* caliper_live_stream(CaliperCore* core) {
     return core->live->source.get();
 }
 
+uint32_t* caliper_live_publication_word(CaliperCore* core) {
+    if (!core || !core->live || !core->live->source) return nullptr;
+    return core->live->source->publication_word();
+}
+
 std::optional<double> caliper_live_rtt_ms(CaliperCore* core) {
     if (!core || !core->live || !core->live->attached || !core->live->net) return std::nullopt;
     return core->live->net->rtt_ms();

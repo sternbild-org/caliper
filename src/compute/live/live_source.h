@@ -358,6 +358,8 @@ public:
     // Once per poll: tell the producer a consumer is alive (its attached()
     // turns true; it snapshots only while this keeps coming).
     virtual void heartbeat() = 0;
+    // Headless viewers can wait on this word while the source is attached.
+    virtual uint32_t* publication_word() { return nullptr; }
 
     // ---- outbound: what the viewer tells the producer ------------------------
     // A Source that cannot send keeps these defaults (the shared-memory session

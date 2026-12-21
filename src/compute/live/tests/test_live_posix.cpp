@@ -5,6 +5,7 @@
 #include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
+#include "compute/live/platform/publication.h"
 #ifdef __linux__
 #include "compute/live/stream_slot.h"
 #endif
@@ -720,6 +721,28 @@ TEST_CASE("live/posix: close removes only its own write-only record") {
     CHECK((st.st_mode & 0777) == S_IWUSR);
     client.reset();
     CHECK_FALSE(std::filesystem::exists(path));
+}
+
+TEST_CASE("live/posix: a publication before the reader waits cancels its wait") {
+    auto device = reader_device();
+#ifdef __APPLE__
+    if (!device) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
+#endif
+    Session test;
+    auto client = open_client(test.root.c_str(), test.token.c_str());
+    REQUIRE(client);
+    auto reader = open_reader(test, device.get());
+    auto* word = reader->publication_word();
+    REQUIRE(word);
+    arm_publication(word);
+    REQUIRE(load_acquire(word) != 0);
+    auto d = points(1);
+    auto* segment = caliper_live_client_add_view(client.get(), &d);
+    REQUIRE(segment);
+    CHECK(load_acquire(word) == 0);
+    arm_publication(word);
+    REQUIRE(publish(segment, 1));
+    CHECK(load_acquire(word) == 0);
 }
 
 TEST_CASE("live/posix: malformed ranges are rejected before a claim") {

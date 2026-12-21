@@ -13,6 +13,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/caliper_versions.gen.h"
+#include "compute/live/platform/publication.h"
 #include "compute/live/audio_gate.h"
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
@@ -748,6 +749,8 @@ public:
         return failed_ ? problem_ : std::string{};
     }
 
+    uint32_t* publication_word() override { return &publication_; }
+
     bool pending() const override {
         std::lock_guard<std::mutex> g(mu_);
         return !ever_attached_ && !failed_;
@@ -1024,6 +1027,7 @@ private:
             bool attached_this_time = false;
             const bool final = run_connection(&attached_this_time);
             retire_connection();
+            notify_publication(&publication_);
             if (stop_ || final) break;
             if (attached_this_time) backoff = kBackoffFirstMs;
             // Wait before the next attempt; wake() (the destructor) ends the wait.
@@ -1110,6 +1114,7 @@ private:
                         break;
                 }
             }
+            if (!events.empty()) notify_publication(&publication_);
             drain_outbox();
             if (client_->state() != Client::State::Open) continue;
             const uint64_t now = monotonic_ms();
@@ -2254,6 +2259,7 @@ private:
     }
 
     // ---- state ------------------------------------------------------------------------------
+    uint32_t publication_ = 0;  // No wait until a headless reader requests one.
     const StreamUrl url_;
     std::string attach_refusal_;  // network thread only, terminal for this source
     std::shared_ptr<Retention> retention_;

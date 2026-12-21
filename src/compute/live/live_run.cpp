@@ -176,6 +176,8 @@ public:
 #endif
     }
 
+    uint32_t* publication_word() override { return &ctl_->reserved0; }
+
     void heartbeat() override {
         if (!admitted()) return;
         store_release(&ctl_->viewer_pid, (int32_t)getpid());

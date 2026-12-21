@@ -191,7 +191,8 @@ typedef struct CaliperLiveControl {
      * The viewer writes it with atomic operations, and a detaching viewer sets it and `viewer_heartbeat_ns` to 0.
      */
     int32_t  viewer_pid;
-    /** Reserved. */
+    /** Optional atomic publication wait. The reader sets 1 and the writer clears it on change.
+     *  A zero word keeps the original poll-only protocol and layout. */
     uint32_t reserved0;
     /** The time of the last viewer poll from `caliper_live_now_ns`, or 0 for no viewer. */
     uint64_t viewer_heartbeat_ns;

@@ -2,6 +2,7 @@
 // A missing session fails before a window exists. Both window systems use
 // the same offscreen core and copy counters.
 #include "app/platform/viewer.h"
+#include "compute/live/platform/publication.h"
 #include "compute/live/live_clock.h"
 #include "protocol/net/json.h"
 #include <chrono>
@@ -292,23 +293,40 @@ CaliperCore* make_core(const std::string& data_dir) {
 static volatile sig_atomic_t stopped = 0;
 static void on_stop(int) { stopped = 1; }
 void install_stop_signals() {
-    signal(SIGTERM, on_stop);
-    signal(SIGINT, on_stop);
+    // Leave SA_RESTART clear so a stop interrupts the publication wait.
+    struct sigaction action{};
+    sigemptyset(&action.sa_mask);
+    action.sa_handler = on_stop;
+    sigaction(SIGTERM, &action, nullptr);
+    sigaction(SIGINT, &action, nullptr);
 }
 static bool stop_requested() { return stopped != 0; }
 
 void run_frames(const std::function<bool()>& frame) {
     const auto start = std::chrono::steady_clock::now();
     auto last = start;
-    while (!stop_requested() && frame()) {
-        const auto now = std::chrono::steady_clock::now();
+    using namespace std::chrono;
+    // --stats specifies a two-second reporting window. Renew the heartbeat
+    // at half its lease to leave one interval for a delayed frame.
+    constexpr auto window = seconds(2);
+    constexpr auto renewal = nanoseconds(CALIPER_LIVE_ATTACH_WINDOW_NS) / 2;
+    while (!stop_requested()) {
+        auto deadline = steady_clock::now() + renewal;
+        if (g_opt.headless) caliper_live::arm_publication(caliper_live_publication_word(g_core));
+        if (!frame() || stop_requested()) break;
+        const auto now = steady_clock::now();
         const double elapsed = std::chrono::duration<double>(now - start).count();
-        // --stats reports a two-second window as specified by Caliper Viewer.
-        if (g_opt.stats && now - last >= std::chrono::seconds(2)) {
+        if (g_opt.stats && now - last >= window) {
             print_stats(elapsed);
             last = now;
         }
         if (g_opt.exit_after > 0 && elapsed >= g_opt.exit_after) break;
+        if (g_opt.headless) {
+            if (g_opt.stats) deadline = std::min(deadline, last + window);
+            if (g_opt.exit_after > elapsed && duration<double>(g_opt.exit_after - elapsed) < renewal)
+                deadline = std::min(deadline, now + ceil<steady_clock::duration>(duration<double>(g_opt.exit_after - elapsed)));
+            caliper_live::wait_publication(caliper_live_publication_word(g_core), deadline);
+        }
     }
     if (g_opt.stats) print_stats(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
 }
