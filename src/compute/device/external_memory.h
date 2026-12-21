@@ -7,11 +7,15 @@ namespace caliper::device {
 
 // The handle describes the allocation that a backend can import. Its kind can
 // differ from the tensor device, e.g. a device tensor on mapped host pages.
+// BEGIN generated memory kinds
 enum class ExternalKind : uint32_t { HostMemory, NativeBuffer, BackendBuffer, NativeTexture };
+// END generated memory kinds
 
 struct ExternalSync {
     // A synchronous publisher has no outstanding work for the reader.
+    // BEGIN generated sync kinds
     enum Kind : uint32_t { Drained, Event } kind = Drained;
+    // END generated sync kinds
     void* object = nullptr;
     uint64_t value = 0;  // event value to wait for
 };

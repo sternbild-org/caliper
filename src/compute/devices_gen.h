@@ -9,9 +9,10 @@ namespace Export {
 inline constexpr unsigned HostMemory = 1u << 0;
 inline constexpr unsigned NativeBuffer = 1u << 1;
 inline constexpr unsigned BackendBuffer = 1u << 2;
-inline constexpr unsigned Event = 1u << 3;
-inline constexpr unsigned Stream = 1u << 4;
-inline constexpr unsigned SharedHandle = 1u << 5;
+inline constexpr unsigned NativeTexture = 1u << 3;
+inline constexpr unsigned Event = 1u << 4;
+inline constexpr unsigned Stream = 1u << 5;
+inline constexpr unsigned SharedHandle = 1u << 6;
 }
 
 struct DeviceKind {
@@ -26,7 +27,7 @@ struct DeviceKind {
 
 inline constexpr DeviceKind device_kinds[] = {
     {CALIPER_DEV_CPU, 1, "host", Export::HostMemory},
-    {CALIPER_DEV_CUDA, 2, "cuda", Export::HostMemory | Export::BackendBuffer | Export::Stream | Export::SharedHandle},
+    {CALIPER_DEV_CUDA, 2, "cuda", Export::HostMemory | Export::Stream | Export::SharedHandle},
     {CALIPER_DEV_METAL, 8, "metal", Export::NativeBuffer | Export::Event},
 };
 

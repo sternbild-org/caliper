@@ -2754,6 +2754,24 @@ HANDLERS: dict[str, RegistryHandler] = {
         ),
         block_targets=(
             BlockTarget(
+                "src/compute/device/external_memory.h",
+                "// BEGIN generated memory kinds",
+                "// END generated memory kinds",
+                registry_devices.memory_kinds,
+            ),
+            BlockTarget(
+                "src/compute/device/external_memory.h",
+                "    // BEGIN generated sync kinds",
+                "    // END generated sync kinds",
+                registry_devices.sync_kinds,
+            ),
+            BlockTarget(
+                "docs/development/system-architecture.md",
+                "<!-- BEGIN generated device mechanisms -->",
+                "<!-- END generated device mechanisms -->",
+                registry_devices.reference,
+            ),
+            BlockTarget(
                 "sdk/instrument/include/caliper/services/device_v1.h",
                 "    // BEGIN generated device kinds",
                 "    // END generated device kinds",

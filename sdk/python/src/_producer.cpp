@@ -52,7 +52,9 @@ std::shared_ptr<RegisteredDeviceState> device_state(int ordinal, DeviceAdapter* 
     std::string error;
     if (!adapter) {
         using namespace caliper::device;
-        adapter = select(Export::BackendBuffer | Export::SharedHandle, error);
+        // Graphics owns the buffer. The adapter imports its handles and
+        // orders access on the producer stream.
+        adapter = select(Export::SharedHandle | Export::Stream, error);
         if (!adapter) raise(CALIPER_PRODUCER_UNSUPPORTED, caliper_codes::kProgramUnavailable, error);
     }
     collect_cuda();

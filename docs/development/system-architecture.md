@@ -34,7 +34,7 @@ Nine properties define a clean Caliper codebase. A change that breaks one of the
 5. **One name per concept.** Code, commands, formats, docs and the interface use one term for each concept. `registry/names.toml` and the [Glossary](../reference/glossary.md) define the terms, and the check for retired terms passes.
 6. **Generated surfaces.** The command table and `registry/` generate every surface that names a command, a code, a limit or a product name. Nobody edits a generated file or copies a registered value by hand.
 7. **Tests as product code.** Each module has its tests beside it and its own test target, under the same layer rules, names and file shape rules as product code. A test proves one behavior and waits for events. It has no time limit, no sleep and no retry. Behavior is tested at the command level against a headless session, and interface tests remain only for focus, input and pixels.
-8. **Platform code in platform folders.** OS code sits only in platform folders. GPU code for one vendor or one graphics interface sits only in a device adapter folder or in a graphics backend file named after its graphics interface. Shared code has no condition on an OS or a GPU. Shared types describe memory and synchronization mechanisms. A new GPU adds one adapter folder and one registry row. Copy, in-place import and ordered reads require no shared code changes.
+8. **Platform code in platform folders.** OS code sits only in platform folders. GPU code for one vendor or one graphics interface sits only in a device adapter folder or in a graphics backend file named after its graphics interface. Shared code has no condition on an OS or a GPU. Shared types describe memory and synchronization mechanisms. A GPU that uses existing mechanisms needs one adapter folder and one registry row. A new mechanism also needs graphics support.
 9. **No unused or repeated code.** A build target, a test or a package reaches every file. Tools check for unused code and report repeated code. Each product file and test file holds a cohesive area that a maintainer works on as a unit. [Code Conventions](code-conventions.md#file-shape-unused-code-and-repeated-code) gives the file shape rule.
 
 ## Layers
@@ -71,7 +71,7 @@ Standard tools check the boundaries, and the project writes no checker of its ow
 
 ## Device Adapters
 
-GPU code differs along two axes, and each axis has one interface in `compute`. The draw axis is the graphics interface that draws a frame: Metal, Vulkan or WebGPU. The graphics layer covers it with one backend file for each graphics interface. The memory axis identifies the device that holds the framework tensors. It includes CPU memory, Metal and CUDA. A device adapter covers it. The two axes meet in one neutral description of external memory. A device adapter exports that description, and a graphics backend imports it in place when it can and copies when it cannot. This is the design of the execution providers of ONNX Runtime and of the backend folders of Dawn: one interface in shared code, one folder for each implementation, and a registry.
+GPU code differs along two axes, and each axis has one interface in `compute`. The draw axis is the graphics interface that draws a frame: Metal, Vulkan or WebGPU. The graphics layer covers it with one backend file for each graphics interface. The memory axis identifies the device that holds the framework tensors. It includes CPU memory, Metal and CUDA. A device adapter covers it. The two axes meet in one neutral description of external memory. A graphics backend imports a compatible allocation in place. A caller that permits a copy can request host bytes from the adapter. This is the design of the execution providers of ONNX Runtime and of the backend folders of Dawn: one interface in shared code, one folder for each implementation, and a registry.
 
 A device adapter is one folder, `src/compute/device/<name>/`. It implements one interface, `DeviceAdapter`, with these parts:
 
@@ -82,8 +82,22 @@ A device adapter is one folder, `src/compute/device/<name>/`. It implements one 
 | Tensor memory | Wraps the memory of a framework tensor in place, from its DLPack description, with no copy |
 | Synchronization | Reports when a write of the producer is complete. A reader thus never sees a partial snapshot |
 | Registered Storage | Associates a tensor with its allocation generation and transfers a pool segment between queues |
-| Kernels | Runs the compute kernels of the vendor on device memory, as an optional part |
+| Interoperation | Pairs devices by identity and imports graphics resources when the adapter supports them |
 | Capabilities | States which of these parts work in place and which need a copy |
+
+The registry defines the mechanisms below. The `exports` field lists the memory, synchronization and access services that an adapter offers. For example, Vulkan owns a pool buffer and exports its handles. The CUDA adapter provides `SharedHandle` access to that buffer. The buffer returns to Vulkan as a `BackendBuffer`.
+
+<!-- BEGIN generated device mechanisms -->
+| Mechanism | Meaning |
+|---|---|
+| `HostMemory` | A CPU address and byte count. The backend can wrap stable pages or copy the bytes. |
+| `NativeBuffer` | A native buffer object. The backend checks its type, device and length before import. |
+| `BackendBuffer` | A retained buffer from the graphics allocator. The backend imports its own buffer after the device releases it. |
+| `NativeTexture` | A native texture object. Its device, dimensions and format must match the import request. |
+| `Event` | A native event and a value. The graphics queue waits for that value before it reads the allocation. |
+| `Stream` | The adapter can submit a read on a consumer queue and report completion. |
+| `SharedHandle` | The adapter can import memory or synchronization handles from a graphics backend. |
+<!-- END generated device mechanisms -->
 
 The `host` adapter wraps CPU tensors in place. A view copies the data at upload. This adapter supports machines without a GPU and views from Caliper Net. Caliper Web uses the WebGPU backend with the `host` adapter.
 
@@ -111,7 +125,11 @@ Data flows one way, from tensors to pixels. A Python run computes on its run thr
 
 The layers tell a contributor where new work goes. A new module or file goes into the lowest layer whose allowed dependencies cover all of its includes. A new generated table goes to the root of the lowest layer that uses it, and `registry/` is its only source.
 
-A file for one OS carries the OS in its name, such as `_mac`, `_win`, `_linux` or `_posix`. A new platform adds such files to the platform folder of `core` or `app`. A new graphics backend adds one file to the graphics layer in `compute`, named after its graphics interface, such as `metal_backend.mm`. A new GPU adds one device adapter folder, `src/compute/device/<name>/`, one row in the registry file, and a runner or a machine with that GPU for the conformance suite. It edits no shared file. The adapter declares its exports in the registry. A backend declares which mechanisms it accepts. A match permits direct import on the same device. Otherwise the adapter supplies host bytes for upload. An event orders a queue read after a producer write. A synchronous publisher needs no event. No folder on the include path takes the name of a graphics interface, because a folder named `vulkan` hides the system header `<vulkan/vulkan.h>`.
+A file for one OS carries the OS in its name, such as `_mac`, `_win`, `_linux` or `_posix`. A new platform adds such files to the platform folder of `core` or `app`. A new graphics backend adds one file to the graphics layer in `compute`, named after its graphics interface, such as `metal_backend.mm`. A GPU that uses existing mechanisms needs one adapter folder and one registry row. The conformance suite needs a machine with that GPU.
+
+A new memory mechanism also changes the graphics interface. Define it in `registry/devices.toml` and regenerate `external_memory.h`. Extend `Caps::imports` in `gfx.h` and each backend that accepts the new kind. A backend can import a compatible object on the same device. A synchronous publisher needs no event because its writes finish before publication.
+
+No folder on the include path takes the name of a graphics interface, because a folder named `vulkan` hides the system header `<vulkan/vulkan.h>`.
 
 A new interface for other code, such as a language binding, goes to `sdk/<language>/`. It uses only `protocol`, `compute` and the public headers. It reaches a running app through Caliper API and Caliper Net, never through app internals.
 

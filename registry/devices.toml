@@ -2,6 +2,21 @@
 # frozen device.v1 values. DLPack DLDeviceType defines dlpack.
 schema_version = 1
 
+# The generator uses these names for the descriptor kinds, adapter flags
+# and reference. Access services do not identify a memory allocation.
+[mechanisms.memory]
+HostMemory = "A CPU address and byte count. The backend can wrap stable pages or copy the bytes."
+NativeBuffer = "A native buffer object. The backend checks its type, device and length before import."
+BackendBuffer = "A retained buffer from the graphics allocator. The backend imports its own buffer after the device releases it."
+NativeTexture = "A native texture object. Its device, dimensions and format must match the import request."
+
+[mechanisms.sync]
+Event = "A native event and a value. The graphics queue waits for that value before it reads the allocation."
+
+[mechanisms.access]
+Stream = "The adapter can submit a read on a consumer queue and report completion."
+SharedHandle = "The adapter can import memory or synchronization handles from a graphics backend."
+
 [devices.CPU]
 value = 0
 dlpack = 1
@@ -14,7 +29,8 @@ description = "The CPU, which is the fallback when the host finds no other devic
 value = 1
 dlpack = 2
 adapter = "cuda"
-exports = ["HostMemory", "BackendBuffer", "Stream", "SharedHandle"]
+# The graphics allocator owns the pool buffer. This adapter imports its handles.
+exports = ["HostMemory", "Stream", "SharedHandle"]
 cpp = "CUDA"
 description = "An NVIDIA GPU that the CUDA driver reports."
 
