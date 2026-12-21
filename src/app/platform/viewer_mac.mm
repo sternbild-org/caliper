@@ -306,13 +306,13 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     }
     caliper_core_live_poll(g_core);
     [self updateTitle];
+    [self installSignals];
     // The CGWindowID, for screenshots / automation (screencapture -l <id>).
     std::fprintf(stderr, "[caliper-viewer] ready pid=%d window=%ld session=%s data_root=%s\n", (int)getpid(),
                  (long)self.window.windowNumber,
                  !g_opt.url.empty() ? url_display(g_opt.url).c_str() : g_opt.session.empty() ? "-" : g_opt.session.c_str(),
                  g_opt.data_root.c_str());
 
-    [self installSignals];
     self.t0 = self.lastStats = CACurrentMediaTime();
     self.pump = [NSTimer timerWithTimeInterval:1.0 / 60.0 target:self selector:@selector(tick:)
                                       userInfo:nil repeats:YES];
@@ -337,6 +337,10 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     }
     caliper_live::end_viewer_activity(self.activity);
     self.activity = nullptr;
+    // AppKit does not count a window that never entered the window list
+    // for applicationShouldTerminateAfterLastWindowClosed.
+    if (!caliper::app_data_guard_reason().empty())
+        dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
 }
 @end
 int caliper_viewer::run_window() {
