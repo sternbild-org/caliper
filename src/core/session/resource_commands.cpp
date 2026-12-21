@@ -4,6 +4,7 @@
 // read inside the version's bytes: an element's offset is its index times the
 // stride, both bounded by the wire (2^32 elements of at most 256 bytes), and a
 // field ends inside its element.
+#include "protocol/limits.gen.h"
 #include <compute/programs/pieces.h>
 #include <compute/programs/sandbox.h>
 #include <core/session/history.h>
@@ -20,7 +21,7 @@ namespace {
 using json = nlohmann::json;
 
 constexpr std::uint64_t kReadDefault = 16;
-constexpr std::uint64_t kReadMax = 1024;
+constexpr std::uint64_t kReadMax = caliper_limits::kResourceReadMaxElements;
 
 // The components and the scalar kind of a field type; 0 components for a type
 // that program.read does not know.

@@ -50,6 +50,7 @@
 // model will see it. Nothing here throws; an unknown target or an unusable
 // argument is an Error (bundle.bad_target, blueprint.no_open_blueprint,
 // panel.not_found, source.not_found, loader.not_found).
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <core/error.h>
 
@@ -88,13 +89,13 @@ struct WidgetSelection {
 
 struct ContextBundleOptions {
     std::string preview;                    // read the blueprint of this stacked preview; empty: the open blueprint
-    std::size_t max_text_bytes = 64 * 1024;
+    std::size_t max_text_bytes = caliper_limits::kContextBundleMaxTextBytes;
     std::uint64_t context_tokens = 0;       // the model's context length; 0: unknown, only max_text_bytes holds
     bool vision = true;                     // the model reads images; false leaves the render out
     bool embedded_context = true;           // parts as `resource` blocks; false: as `text` blocks
     int render_width = 640;
     int render_height = 400;
-    std::size_t max_image_bytes = 1u << 20;
+    std::size_t max_image_bytes = caliper_limits::kContextBundleMaxImageBytes;
     std::optional<WidgetSelection> selection;
     CommandOrigin origin = CommandOrigin::ui;
 };

@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include <core/commands/command_table.h>
 #include <core/commands/permissions.h>
 
@@ -48,8 +49,8 @@ void stamp_of(const struct stat& st, AgentPermissionsStamp& out) {
 }
 #endif
 
-constexpr std::size_t kMaxFileBytes = std::size_t(1) << 20;  // far more than any person's rules
-constexpr std::size_t kMaxRules = 4096;
+constexpr std::size_t kMaxFileBytes = caliper_limits::kPermissionsMaxFileBytes;  // far more than any person's rules
+constexpr std::size_t kMaxRules = caliper_limits::kPermissionsMaxRules;
 
 // The commands whose rule names one target: the parameter or the action of
 // the argument `name` (design/instruments.md, Run Effect Class), or the

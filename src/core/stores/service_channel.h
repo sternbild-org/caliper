@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -15,11 +16,11 @@ enum class Op : uint32_t {
     feed_info, feed_read, job
 };
 
-constexpr uint32_t kMessageBytes = 67108864;
-constexpr uint32_t kStringBytes = 65536;
-constexpr int kCallTimeoutMs = 10000;
-constexpr int kRefreshMs = 100;
-constexpr size_t kLogEntries = 256;
+constexpr uint32_t kMessageBytes = caliper_limits::kInstrumentServiceMessageBytes;
+constexpr uint32_t kStringBytes = caliper_limits::kInstrumentServiceStringBytes;
+constexpr int kCallTimeoutMs = caliper_limits::kInstrumentServiceCallTimeoutMs;
+constexpr int kRefreshMs = caliper_limits::kInstrumentServiceRefreshMs;
+constexpr size_t kLogEntries = caliper_limits::kInstrumentServiceLogEntries;
 
 struct Message {
     Op op{};

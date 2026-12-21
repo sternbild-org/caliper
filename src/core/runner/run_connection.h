@@ -16,6 +16,7 @@
 //
 // Threads: one RunConnection belongs to the runner's thread; only wake() may
 // be called from another thread. Nothing here throws.
+#include "protocol/limits.gen.h"
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -91,7 +92,7 @@ public:
     };
 
     // `max_values`: the newest values kept for each series.
-    explicit RunConnection(std::size_t max_values = 262144);
+    explicit RunConnection(std::size_t max_values = caliper_limits::kRunnerSeriesRetainedRing);
     // `max_snapshots_per_view`: the newest stamped snapshots kept per view.
     // `max_snapshot_history_bytes`: the byte cap for stamped snapshot history across this run.
     RunConnection(std::size_t max_values, std::size_t max_snapshots_per_view,

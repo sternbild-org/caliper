@@ -1,4 +1,5 @@
 #pragma once
+#include "protocol/limits.gen.h"
 #include "protocol/base/memory_pressure.h"
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
@@ -128,7 +129,7 @@ public:
     // running at the deadline are reported on stderr and detached (their Job
     // is leaked on purpose; see the .cpp). Workers that do honor cancel are
     // joined for real, however long their cleanup takes within the deadline.
-    static constexpr std::chrono::milliseconds kShutdownDeadline{5000};
+    static constexpr std::chrono::milliseconds kShutdownDeadline{caliper_limits::kJobShutdownDeadlineMs};
     // The child can retain the completed local views for its final publish.
     // This mode also stops new local submissions for the rest of its lifetime.
     bool cancel_all_and_join(std::chrono::milliseconds deadline = kShutdownDeadline,

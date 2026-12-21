@@ -1,4 +1,5 @@
 // The context bundle of the widget agent (context_bundle.h).
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/session/context_bundle.h>
@@ -22,8 +23,8 @@ using nlohmann::json;
 
 constexpr std::size_t kFragmentBytes = 16 * 1024;
 constexpr std::size_t kSourceBytes = 8 * 1024;
-constexpr std::size_t kSelectionBytes = 32 * 1024;
-constexpr std::size_t kSelectionRows = 1000;
+constexpr std::size_t kSelectionBytes = caliper_limits::kContextBundleMaxSelectionBytes;
+constexpr std::size_t kSelectionRows = caliper_limits::kContextBundleMaxSelectionRows;
 constexpr std::size_t kMaxRoots = 4;
 constexpr std::size_t kMaxOtherPanels = 64;
 constexpr std::size_t kMaxHops = 64;

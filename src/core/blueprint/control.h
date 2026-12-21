@@ -11,6 +11,7 @@
 // The blueprint library reads and writes these types, and the control edits and
 // the blueprint runtime edit and draw them. The functions are declared here and
 // defined in src/core/blueprint/control.cpp. Nothing here throws.
+#include "protocol/limits.gen.h"
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -27,9 +28,9 @@
 namespace caliper_builder::blueprint {
 
 namespace limits {
-inline constexpr std::size_t kControls = 64;           // blueprint.too_many
-inline constexpr std::size_t kScenePatterns = 64;      // include and exclude, each
-inline constexpr std::size_t kTargetNameBytes = 63;    // a parameter's or an action's name, as caliper.param allows
+inline constexpr std::size_t kControls = caliper_limits::kBlueprintMaxControls;           // blueprint.too_many
+inline constexpr std::size_t kScenePatterns = caliper_limits::kBlueprintMaxScenePatterns;      // include and exclude, each
+inline constexpr std::size_t kTargetNameBytes = caliper_limits::kWireNameMax;    // a parameter's or an action's name, as caliper.param allows
 }  // namespace limits
 
 // The slot of a scene panel, and the prefix of the live scene it binds.

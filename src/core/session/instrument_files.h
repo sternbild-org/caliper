@@ -2,6 +2,7 @@
 // The files of a saved instrument written as a blueprint (design/blueprint-format.md,
 // The manifest of an instrument): instruments/<id>/<id>.caliper.toml and
 // <id>.blueprint.toml. Not a public header.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <cstddef>
@@ -13,8 +14,8 @@
 
 namespace caliper_builder::session_detail {
 
-inline constexpr std::size_t kMaxInstrumentFolders = 4096;
-constexpr std::size_t kMaxManifestBytes = 64 * 1024;
+inline constexpr std::size_t kMaxInstrumentFolders = caliper_limits::kInstrumentSubfoldersMax;
+constexpr std::size_t kMaxManifestBytes = caliper_limits::kInstrumentManifestMaxBytes;
 
 struct ManifestInfo {
     Error error;

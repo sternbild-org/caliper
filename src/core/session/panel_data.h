@@ -26,6 +26,7 @@
 // JSON, the catalog's revision and the panel's generation (resolve.h), so a
 // page that sends the version it has gets "unchanged" without a resolve
 // until one of the three changes. Nothing here throws.
+#include "protocol/limits.gen.h"
 #include <core/session/resolve.h>
 #include <core/source_gate.h>
 #include <core/blueprint/blueprint.h>
@@ -77,13 +78,13 @@ inline nlohmann::json panel_audio_source_json(const PanelAudioSource& source) {
 
 // The native blueprint runtime's bounds (PrepareLimits in blueprint_prepare.h).
 struct PanelDataLimits {
-    std::size_t series_raw_max = 8192;   // a line longer than this is decimated
-    std::size_t series_buckets = 2048;   // into this many buckets
-    std::size_t series_rows = 64;        // lines of one rank-2 y tensor
-    std::int64_t max_texture_side = 2048;
-    std::size_t max_points = 100000;
-    std::size_t max_table_rows = 1000;
-    std::size_t max_cell_chars = 256;
+    std::size_t series_raw_max = caliper_limits::kPanelSeriesRawMax;   // a line longer than this is decimated
+    std::size_t series_buckets = caliper_limits::kPanelSeriesBuckets;   // into this many buckets
+    std::size_t series_rows = caliper_limits::kPanelSeriesMaxRows;        // lines of one rank-2 y tensor
+    std::int64_t max_texture_side = caliper_limits::kPanelMaxTextureSide;
+    std::size_t max_points = caliper_limits::kPanelMaxPoints;
+    std::size_t max_table_rows = caliper_limits::kPanelMaxTableRows;
+    std::size_t max_cell_chars = caliper_limits::kPanelMaxCellChars;
 };
 
 // The version of the data of panel `panel_id` under `blueprint`, from the
@@ -140,7 +141,7 @@ struct ViewerInputs {
 
 // At most this many programs of one panel, and this many bytes of resources
 // in one answer, within the resource history budget.
-inline constexpr std::size_t kViewerProgramsMax = 64;
+inline constexpr std::size_t kViewerProgramsMax = caliper_limits::kViewerProgramsMax;
 inline constexpr std::uint64_t kViewerResourceBytesMax = blueprint::piece_limits::kPublishedBytesMax;
 
 // The instances of pieces whose draw half targets the scene panel

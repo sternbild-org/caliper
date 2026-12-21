@@ -3,6 +3,7 @@
 // session_preview.cpp, and session_permissions.cpp.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <core/session/session.h>
 
 #include <core/catalog/catalog_entry.h>
@@ -52,7 +53,7 @@ namespace session_internal {
 namespace fs = std::filesystem;
 using nlohmann::json;
 
-inline constexpr std::size_t kMaxQueryJson = std::size_t(8) << 20;  // data.query rows, as the table says
+inline constexpr std::size_t kMaxQueryJson = caliper_limits::kQueryMaxJsonBytes;  // data.query rows, as the table says
 
 inline CommandOutput fail(std::string code, std::string message, std::string where = {}) {
     return CommandOutput::fail(Error(std::move(code), std::move(message), std::move(where)));

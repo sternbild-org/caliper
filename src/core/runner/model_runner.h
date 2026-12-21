@@ -25,6 +25,7 @@
 // Threads: the interface functions and frame() run on the frame thread, the
 // runner's own thread polls the children and the connections, and the run
 // sources may be read from any thread. One mutex guards the run table.
+#include "protocol/limits.gen.h"
 #include "core/platform/child_process.h"
 
 #include <core/catalog/catalog.h>
@@ -55,12 +56,12 @@ public:
         std::string python_source;
         // Workspace-specific values, such as an installed demo's model caches.
         std::vector<std::pair<std::string, std::string>> environment;
-        double start_limit_s = 120.0;          // the wait for a link file, and for a fork's checkpoint
-        double kill_grace_s = 2.0;             // from the request to end to the forced end
-        std::size_t max_series_values = 262144;   // the newest values kept for each series
+        double start_limit_s = caliper_limits::kRunnerStartLimitS;          // the wait for a link file, and for a fork's checkpoint
+        double kill_grace_s = caliper_limits::kRunnerKillGraceS;             // from the request to end to the forced end
+        std::size_t max_series_values = caliper_limits::kRunnerSeriesRetainedRing;   // the newest values kept for each series
         // The size at which output.log moves to output.log.1 and starts again
         // (design/hosted-runs.md, Process Contract).
-        std::uint64_t output_limit_bytes = 8ull << 20;
+        std::uint64_t output_limit_bytes = caliper_limits::kRunnerOutputLogBytes;
         // Tests only: the runner's thread calls it before each pass, without
         // the runner's lock, so that a test can hold the passes and force an
         // order of events, such as a child's exit and its last reply seen in

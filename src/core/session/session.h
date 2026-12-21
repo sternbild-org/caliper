@@ -102,6 +102,7 @@
 // thread, or the queue's drain(). open_blueprint() and resolve() may be called
 // from any thread; they read the open blueprint under the session's own lock. No
 // function here throws.
+#include "protocol/limits.gen.h"
 #include <core/catalog/catalog.h>
 #include <core/commands/journal.h>
 #include <core/commands/permissions.h>
@@ -139,10 +140,10 @@
 namespace caliper_builder {
 
 // Bounds on scripted gesture replay in blueprint.check (registry/limits.toml).
-inline constexpr std::size_t kBlueprintCheckGesturesMax = 64;
-inline constexpr int kBlueprintCheckGestureDragFramesMax = 32;
+inline constexpr std::size_t kBlueprintCheckGesturesMax = caliper_limits::kBlueprintCheckGesturesMax;
+inline constexpr int kBlueprintCheckGestureDragFramesMax = caliper_limits::kBlueprintCheckGestureDragFramesMax;
 inline constexpr int kBlueprintCheckGestureSettleFramesDefault = 60;
-inline constexpr int kBlueprintCheckGestureSettleFramesMax = 240;
+inline constexpr int kBlueprintCheckGestureSettleFramesMax = caliper_limits::kBlueprintCheckGestureSettleFramesMax;
 
 // One scripted input step replayed offscreen by blueprint.check.
 struct BlueprintGestureStep {
@@ -265,10 +266,10 @@ struct ReviewSettings {
 
 // The bounds of stacked previews.
 struct PreviewLimits {
-    std::size_t max_previews = 16;                  // open at once (preview.too_many)
-    std::size_t max_edits = 64;                     // stacked on one preview (preview.too_many_edits)
-    std::size_t max_bytes = std::size_t(4) << 20;   // the arguments of one preview's edits as JSON (preview.too_large)
-    std::chrono::milliseconds idle{30 * 60 * 1000};  // dropped after this long without use (preview.expired)
+    std::size_t max_previews = caliper_limits::kPreviewMaxCount;                  // open at once (preview.too_many)
+    std::size_t max_edits = caliper_limits::kPreviewMaxEdits;                     // stacked on one preview (preview.too_many_edits)
+    std::size_t max_bytes = caliper_limits::kPreviewMaxBytes;   // the arguments of one preview's edits as JSON (preview.too_large)
+    std::chrono::milliseconds idle{caliper_limits::kPreviewIdleTimeoutMs};  // dropped after this long without use (preview.expired)
     std::function<std::chrono::steady_clock::time_point()> now;  // for the idle time; tests set it
 };
 

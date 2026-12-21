@@ -15,6 +15,7 @@
 //
 // Catalog is thread-safe. A provider must be safe to call from any thread.
 // No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/catalog/catalog_entry.h>
 #include <core/error.h>
 
@@ -45,16 +46,16 @@ struct CatalogSampleRequest {
 
 // The bounds of samples and lists.
 struct CatalogSampleLimits {
-    static constexpr std::size_t max_list = 1000;
+    static constexpr std::size_t max_list = caliper_limits::kCatalogMaxList;
     static constexpr std::size_t default_list = 100;
-    static constexpr std::size_t max_rows = 1000;
+    static constexpr std::size_t max_rows = caliper_limits::kCatalogMaxSampleRows;
     static constexpr std::size_t default_rows = 20;
-    static constexpr std::size_t max_cell_bytes = 1024;
-    static constexpr std::size_t max_sample_json = 4u << 20;  // 4 MiB
+    static constexpr std::size_t max_cell_bytes = caliper_limits::kCatalogMaxCellBytes;
+    static constexpr std::size_t max_sample_json = caliper_limits::kCatalogMaxSampleJsonBytes;  // 4 MiB
     static constexpr std::int64_t max_slice_axis = 64;
-    static constexpr std::int64_t max_slice_values = 4096;
+    static constexpr std::int64_t max_slice_values = caliper_limits::kCatalogMaxSliceValues;
     static constexpr std::uint64_t max_stats_elements = std::uint64_t(1) << 26;
-    static constexpr std::size_t max_providers = 32;
+    static constexpr std::size_t max_providers = caliper_limits::kCatalogMaxProviders;
 };
 
 struct CatalogTensorStats {

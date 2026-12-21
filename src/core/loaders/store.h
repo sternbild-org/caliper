@@ -30,6 +30,7 @@
 // One LoaderStore per workspace per process. Every method locks one mutex, so
 // the store can be shared between threads; a long query blocks the others
 // until its time limit. No method throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 #include <core/loaders/loaded_source.h>
 #include <core/loaders/loader.h>
@@ -48,10 +49,10 @@
 namespace caliper_builder {
 
 struct StoreOptions {
-    int threads = 2;
+    int threads = caliper_limits::kDuckdbWorkspaceThreads;
     std::string memory_limit;  // empty derives from kWorkspaceDuckDBLimits (10% RAM, 1000 MB floor)
     ReaderLimits limits;
-    uint64_t max_sources_per_run = 10000;
+    uint64_t max_sources_per_run = caliper_limits::kLoaderMaxSourcesPerRun;
     PythonProcessOptions python;       // how a Python loader's process starts
     PythonOutputLimits python_limits;  // what a Python loader may hand back
 };

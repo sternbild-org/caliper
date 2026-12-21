@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <cstddef>
 #include <filesystem>
 #include <cstdio>
@@ -12,7 +13,7 @@ namespace caliper_workspace {
 
 inline constexpr char kBundledFiles[] = ".caliper-bundled-files.json";
 // Estimate for the compact path/digest map of a demo with thousands of files.
-inline constexpr std::size_t kBundledFilesBytes = 2 * 1024 * 1024;
+inline constexpr std::size_t kBundledFilesBytes = caliper_limits::kDemoBundledFilesMaxBytes;
 // A member of the list named kRemovedPrefix + <instrument id> says that an update deleted that instrument from a
 // demo workspace. Its value is the SHA-256 of the id, so that the member has the shape of every other entry
 // (a relative path and a digest) and older readers accept it. A saved session reads it to tell that deletion from

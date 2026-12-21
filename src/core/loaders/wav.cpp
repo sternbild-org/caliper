@@ -1,5 +1,6 @@
 // The WAV reader: RIFF chunks, PCM 8, 16, 24 and 32 bit, IEEE float 32 and 64
 // bit, and WAVE_FORMAT_EXTENSIBLE, into [frames, channels] with rate_hz.
+#include "protocol/limits.gen.h"
 #include <core/loaders/tensor_readers.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -18,7 +19,7 @@ constexpr uint16_t kFloat = 3;
 constexpr uint16_t kExtensible = 0xFFFE;
 // The bytes 2 to 15 of the KSDATAFORMAT_SUBTYPE GUIDs; bytes 0 and 1 hold the format.
 const uint8_t kGuidTail[14] = {0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
-constexpr int kMaxChunks = 4096;
+constexpr int kMaxChunks = caliper_limits::kReaderMaxWavChunks;
 
 }  // namespace
 

@@ -27,6 +27,7 @@
 // the open blueprint's programs, under "<program>/<resource>"
 // (design/programmable-graphics.md, Kept Versions), beside the sources'
 // kept steps, so that the step cursor scrubs them too.
+#include "protocol/limits.gen.h"
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -45,7 +46,7 @@ namespace caliper_builder {
 
 class ValueStore;
 
-inline constexpr std::int64_t kDefaultLiveDepth = 64;
+inline constexpr std::int64_t kDefaultLiveDepth = caliper_limits::kHistoryDefaultLiveDepth;
 // Total history memory budget floor: 768 MiB (512 MiB published resources +
 // 256 MiB step sources). At runtime StepHistory scales as 2% of physical RAM
 // with this floor and no upper ceiling; override with CALIPER_HISTORY_BUDGET.
@@ -61,8 +62,8 @@ inline constexpr std::uint64_t kHistorySourceBytes = std::uint64_t(128) << 20;
 
 // The kept versions of one published resource: `keep` of the piece's
 // resource, 256 when absent and at most 4,096.
-inline constexpr std::uint32_t kResourceKeepDefault = 256;
-inline constexpr std::uint32_t kResourceKeepMax = 4096;
+inline constexpr std::uint32_t kResourceKeepDefault = caliper_limits::kHistoryResourceKeepDefault;
+inline constexpr std::uint32_t kResourceKeepMax = caliper_limits::kPieceKeepVersionsMax;
 // All resources together keep at most 512 MiB. Sources share at least the
 // remaining 256 MiB. Over the resource limit, the
 // largest rings thin first, then rings drop their oldest versions down to

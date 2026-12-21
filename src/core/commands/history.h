@@ -22,6 +22,7 @@
 // dropping the oldest undo steps first and always keeping the newest step.
 //
 // Not thread-safe: the registry guards it with its lock. No function throws.
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <core/error.h>
 
@@ -48,9 +49,9 @@ struct UndoRecord {
 };
 
 struct HistoryLimits {
-    std::size_t max_steps = 200;
-    std::size_t max_bytes = std::size_t(64) << 20;
-    std::chrono::milliseconds merge_window{1000};
+    std::size_t max_steps = caliper_limits::kUndoHistoryMaxSteps;
+    std::size_t max_bytes = caliper_limits::kUndoHistoryMaxBytes;
+    std::chrono::milliseconds merge_window{caliper_limits::kUndoMergeWindowMs};
     std::size_t max_merged = 4096;
 };
 

@@ -11,6 +11,7 @@
 // The codec reads and writes the top-level array `state` into Blueprint::states.
 // The validator's checks of state variables are in validate_states.cpp.
 // Nothing here throws.
+#include "protocol/limits.gen.h"
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -22,11 +23,11 @@
 namespace caliper_builder::blueprint {
 
 namespace limits {
-inline constexpr std::size_t kStates = 64;            // blueprint.too_many
-inline constexpr std::size_t kStateChoices = 1024;
-inline constexpr std::size_t kStateTextBytes = 1024;
-inline constexpr std::size_t kParamTextBytes = 4096;
-inline constexpr std::size_t kStateListItems = 256;
+inline constexpr std::size_t kStates = caliper_limits::kBlueprintMaxStates;            // blueprint.too_many
+inline constexpr std::size_t kStateChoices = caliper_limits::kBlueprintMaxStateChoices;
+inline constexpr std::size_t kStateTextBytes = caliper_limits::kWireTextMax;
+inline constexpr std::size_t kParamTextBytes = caliper_limits::kWireParamTextMax;
+inline constexpr std::size_t kStateListItems = caliper_limits::kBlueprintMaxStateListItems;
 }  // namespace limits
 
 // The built-in state variable of the time cursor (history.h). No state

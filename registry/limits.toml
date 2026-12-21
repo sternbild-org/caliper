@@ -124,7 +124,7 @@ floor = "512 MB"
 derive = { rule = "ram_share", share = 0.02 }
 env = ["CALIPER_DUCKDB_METRICS_MEMORY_LIMIT", "CALIPER_DUCKDB_MEMORY_LIMIT"]
 copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kMetricsDuckDBLimits\s*\{0\.02,\s*512,\s*4000,\s*4,\s*1,\s*4\};' },
+    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kMetricsDuckDBLimits\s*\{0\.02,\s*512,\s*4000,\s*4,\s*1,\s*caliper_limits::kDuckdbMetricsThreads\};' },
     { file = "src/core/stores/metrics_store.cpp", pattern = 'duckdb_apply_resolved_limits\(\s*"METRICS",\s*caliper_env::kDuckdbMetricsThreads,\s*caliper_env::kDuckdbMetricsMemoryLimit,\s*kMetricsDuckDBLimits,' },
 ]
 
@@ -137,7 +137,7 @@ floor = "256 MB"
 derive = { rule = "ram_share", share = 0.01 }
 env = ["CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT", "CALIPER_DUCKDB_MEMORY_LIMIT"]
 copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kArtifactsDuckDBLimits\s*\{0\.01,\s*256,\s*2000,\s*16,\s*1,\s*2\};' },
+    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kArtifactsDuckDBLimits\s*\{0\.01,\s*256,\s*2000,\s*16,\s*1,\s*caliper_limits::kDuckdbArtifactsThreads\};' },
     { file = "src/core/stores/artifact_store.cpp", pattern = 'duckdb_apply_resolved_limits\(\s*"ARTIFACTS",\s*caliper_env::kDuckdbArtifactsThreads,\s*caliper_env::kDuckdbArtifactsMemoryLimit,\s*kArtifactsDuckDBLimits,' },
 ]
 
@@ -150,7 +150,7 @@ floor = "2000 MB"
 derive = { rule = "ram_share", share = 0.25 }
 env = ["CALIPER_DUCKDB_DATA_MEMORY_LIMIT", "CALIPER_DUCKDB_MEMORY_LIMIT"]
 copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kDataDuckDBLimits\s*\{0\.25,\s*2000,\s*32000,\s*2,\s*2,\s*16\};' },
+    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kDataDuckDBLimits\s*\{0\.25,\s*2000,\s*32000,\s*2,\s*2,\s*caliper_limits::kDuckdbDataThreads\};' },
     { file = "src/core/stores/data_store.cpp", pattern = 'duckdb_apply_resolved_limits\(\s*"DATA",\s*caliper_env::kDuckdbDataThreads,\s*caliper_env::kDuckdbDataMemoryLimit,\s*kDataDuckDBLimits,' },
 ]
 
@@ -263,9 +263,9 @@ source = "Holds 4,096 samples per channel, covering more than 6 minutes at the 1
 status = "active"
 class = "tuning"
 value = 4096
-copies = [
-    { file = "src/core/platform/feed_provider_mac.mm", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
-    { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
+bindings = [
+    "src/core/platform/feed_provider_mac.mm",
+    "src/core/platform/feed_provider_win.cpp",
 ]
 
 [limit.side_chat_items_ring]
@@ -304,9 +304,9 @@ source = "Matches CALIPER_NET_SERIES_MAX_VALUES (262,144) in the Caliper Net wir
 status = "active"
 class = "tuning"
 value = 262144
-copies = [
-    { file = "src/core/runner/model_runner.h", pattern = 'std::size_t max_series_values = (?P<value>\d+);' },
-    { file = "src/core/runner/run_connection.h", pattern = 'explicit RunConnection\(std::size_t max_values = (?P<value>\d+)\);' },
+bindings = [
+    "src/core/runner/model_runner.h",
+    "src/core/runner/run_connection.h",
 ]
 
 [limit.live_scene_queue_coalesce]
@@ -561,9 +561,11 @@ source = "Bounded shutdown grace period shared by acp::Process, Python loader, a
 status = "active"
 class = "wait"
 value = 2000
+bindings = [
+    "src/core/platform/subprocess.h",
+    "src/core/loaders/python_loader.h",
+]
 copies = [
-    { file = "src/core/platform/subprocess.h", pattern = 'int kill_grace_ms = (?P<value>\d+);' },
-    { file = "src/core/loaders/python_loader.h", pattern = 'int kill_grace_ms = (?P<value>\d+);' },
     { file = "src/agent/mcp/server.h", pattern = 'int shutdown_grace_ms = (?P<value>\d+);' },
 ]
 
@@ -573,8 +575,8 @@ source = "Bounded run limit in RunLimits for one-shot helper subprocesses."
 status = "active"
 class = "wait"
 value = 60000
-copies = [
-    { file = "src/core/platform/subprocess.h", pattern = 'int timeout_ms = (?P<value>\d+);' },
+bindings = [
+    "src/core/platform/subprocess.h",
 ]
 
 [limit.mcp_command_approval_timeout_ms]
@@ -832,8 +834,8 @@ source = "Trust-model 5 s shutdown rule documented in docs/instruments/trust-mod
 status = "active"
 class = "wait"
 value = 5000
-copies = [
-    { file = "src/core/jobs/job_system.h", pattern = 'kShutdownDeadline\{(?P<value>\d+)\};' },
+bindings = [
+    "src/core/jobs/job_system.h",
 ]
 
 [limit.frame_watchdog_budget_ms]
@@ -946,8 +948,8 @@ source = "Two-minute startup wait in ModelRunner::Options."
 status = "active"
 class = "wait"
 value = 120
-copies = [
-    { file = "src/core/runner/model_runner.h", pattern = 'double start_limit_s = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/core/runner/model_runner.h",
 ]
 
 [limit.runner_kill_grace_s]
@@ -956,8 +958,8 @@ source = "Two-second stop grace period in ModelRunner::Options."
 status = "active"
 class = "wait"
 value = 2
-copies = [
-    { file = "src/core/runner/model_runner.h", pattern = 'double kill_grace_s = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/core/runner/model_runner.h",
 ]
 
 [limit.runner_drain_ms]
@@ -966,8 +968,8 @@ source = "Final socket drain interval in src/core/runner/model_runner.cpp."
 status = "active"
 class = "wait"
 value = 250
-copies = [
-    { file = "src/core/runner/model_runner.cpp", pattern = 'constexpr int kDrainMs = (?P<value>\d+);' },
+bindings = [
+    "src/core/runner/model_runner.cpp",
 ]
 
 [limit.python_loader_default_timeout_s]
@@ -976,8 +978,8 @@ source = "Default two-minute run limit in src/core/loaders/python_loader.h."
 status = "active"
 class = "wait"
 value = 120
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'kPythonDefaultTimeoutS = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.python_loader_max_timeout_s]
@@ -986,8 +988,8 @@ source = "One-hour maximum run limit in src/core/loaders/python_loader.h."
 status = "active"
 class = "wait"
 value = 3600
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'kPythonMaxTimeoutS = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.preview_idle_timeout_ms]
@@ -996,8 +998,8 @@ source = "30-minute idle expiration in PreviewLimits inside src/core/session/ses
 status = "active"
 class = "wait"
 value = 1800000
-copies = [
-    { file = "src/core/session/session.h", pattern = 'idle\{30 \* 60 \* 1000\};' },
+bindings = [
+    "src/core/session/session.h",
 ]
 
 [limit.app_capture_timeout_s]
@@ -1066,8 +1068,8 @@ source = "One-second edit merge window in HistoryLimits."
 status = "active"
 class = "wait"
 value = 1000
-copies = [
-    { file = "src/core/commands/history.h", pattern = 'merge_window\{(?P<value>\d+)\};' },
+bindings = [
+    "src/core/commands/history.h",
 ]
 
 # ---------------------------------------------------------------------------
@@ -1134,9 +1136,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_NAME_MAX" },
     "sdk/python/caliper/_wire_frame.py",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "VIEW_NAME_MAX" },
+    "src/core/blueprint/control.h",
 ]
 copies = [
-    { file = "src/core/blueprint/control.h", pattern = 'kTargetNameBytes = (?P<value>\d+);' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelBytes = (?P<value>\d+);' },
 ]
 
@@ -1205,10 +1207,8 @@ value = 8
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DIMS" },
     "sdk/python/caliper/_wire_frame.py",
-]
-copies = [
-    { file = "src/core/loaders/tensor.h", pattern = 'constexpr int kMaxTensorRank = (?P<value>\d+);' },
-    { file = "src/core/blueprint/blueprint.h", pattern = 'constexpr int kMaxRank = (?P<value>\d+);' },
+    "src/core/loaders/tensor.h",
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.wire_max_subscriptions]
@@ -1286,9 +1286,7 @@ value = 65536
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BINS" },
     "sdk/python/caliper/_wire_frame.py",
-]
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kMaxBins = (?P<value>\d+);' },
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.wire_series_retain_min]
@@ -1409,9 +1407,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_MAX" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/core/blueprint/state.h", pattern = 'kStateTextBytes = (?P<value>\d+);' },
+    "src/core/blueprint/state.h",
 ]
 
 [limit.wire_param_text_max]
@@ -1424,9 +1420,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PARAM_TEXT_MAX" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
-]
-copies = [
-    { file = "src/core/blueprint/state.h", pattern = 'kParamTextBytes = (?P<value>\d+);' },
+    "src/core/blueprint/state.h",
 ]
 
 [limit.wire_control_rate_hz]
@@ -2402,9 +2396,7 @@ value = 4194304
 bindings = [
     "src/protocol/net/wire_controls.cpp",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_INPUT_ELEMENTS_MAX" },
-]
-copies = [
-    { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalInputElementsMax = (?P<value>\d+);' },
+    "src/core/session/intervene_commands.cpp",
 ]
 
 [limit.eval_input_rank_max]
@@ -2416,9 +2408,7 @@ value = 8
 bindings = [
     "src/protocol/net/wire_controls.cpp",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_INPUT_RANK_MAX" },
-]
-copies = [
-    { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalInputRankMax = (?P<value>\d+);' },
+    "src/core/session/intervene_commands.cpp",
 ]
 
 [limit.eval_b64_chunks_max]
@@ -2441,9 +2431,9 @@ value = 16777215
 bindings = [
     "src/protocol/net/wire_controls.cpp",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_TAG_MAX" },
+    "src/core/session/intervene_commands.cpp",
 ]
 copies = [
-    { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyTagMax = (?P<value>\d+);' },
     { file = "src/core/commands/command_table.cpp", pattern = '"tag": \{"type": "integer", "minimum": 0, "maximum": (?P<value>\d+),' },
 ]
 
@@ -2460,9 +2450,7 @@ bindings = [
     { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", name = "REPLY_ROWS_MAX" },
     { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", name = "REPLY_ROWS_MAX" },
     { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", name = "REPLY_ROWS_MAX" },
-]
-copies = [
-    { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
+    "src/core/session/intervene_commands.cpp",
 ]
 
 [limit.eval_modules_max]
@@ -2504,9 +2492,11 @@ source = "Derived from 63-byte wire_name_max minus the 11-byte eval.reply. view 
 status = "active"
 class = "input_safety"
 value = 52
+bindings = [
+    "src/core/session/intervene_commands.cpp",
+]
 copies = [
     { file = "src/core/commands/command_table.cpp", pattern = '"key": \{"type": "string", "maxLength": (?P<value>\d+),' },
-    { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalKeyMax = (?P<value>\d+);' },
 ]
 
 [limit.live_eval_aliases_max]
@@ -2791,8 +2781,10 @@ source = "Offscreen replay bound in src/core/session/session.h and src/core/comm
 status = "active"
 class = "input_safety"
 value = 64
+bindings = [
+    "src/core/session/session.h",
+]
 copies = [
-    { file = "src/core/session/session.h", pattern = 'kBlueprintCheckGesturesMax = (?P<value>\d+);' },
     { file = "src/core/commands/command_table.cpp", pattern = '"gestures": \{"type": "array", "maxItems": (?P<value>\d+),' },
 ]
 
@@ -2802,8 +2794,8 @@ source = "Offscreen replay bound in src/core/session/session.h."
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/core/session/session.h", pattern = 'kBlueprintCheckGestureDragFramesMax = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/session.h",
 ]
 
 [limit.blueprint_check_gesture_settle_frames_max]
@@ -2812,8 +2804,10 @@ source = "Offscreen motion settle bound (4 seconds at 60 Hz) in src/core/session
 status = "active"
 class = "input_safety"
 value = 240
+bindings = [
+    "src/core/session/session.h",
+]
 copies = [
-    { file = "src/core/session/session.h", pattern = 'kBlueprintCheckGestureSettleFramesMax = (?P<value>\d+);' },
     { file = "src/core/commands/command_table.cpp", pattern = '"frames": \{"type": "integer", "minimum": 1, "maximum": (?P<value>\d+),' },
 ]
 
@@ -2823,8 +2817,10 @@ source = "Half of the 1 MiB Caliper API request body limit in blueprint.h and in
 status = "active"
 class = "input_safety"
 value = 524288
+bindings = [
+    "src/core/blueprint/blueprint.h",
+]
 copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kTextBytes = 512 \* 1024;' },
     { file = "src/runtime/instrument_host/instrument_loader.h", pattern = 'kMaxBlueprintFileBytes = 512 \* 1024;' },
 ]
 
@@ -2834,8 +2830,8 @@ source = "Blueprint parser complexity cap in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kValues = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_json_depth]
@@ -2844,8 +2840,8 @@ source = "Blueprint parser depth guard in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kDepth = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_sources]
@@ -2854,8 +2850,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kSources = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_panels]
@@ -2864,8 +2860,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kPanels = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_transforms]
@@ -2874,8 +2870,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kTransforms = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_y_bindings]
@@ -2884,8 +2880,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kYBindings = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_columns]
@@ -2894,8 +2890,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kColumns = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_layout_depth]
@@ -2904,8 +2900,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 8
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kLayoutDepth = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_layout_nodes]
@@ -2914,8 +2910,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kLayoutNodes = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_layout_children]
@@ -2924,8 +2920,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kLayoutChildren = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_id_chars]
@@ -2934,8 +2930,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kIdChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_title_chars]
@@ -2944,9 +2940,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kTitleChars = (?P<value>\d+);' },
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kCatalogChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_description_chars]
@@ -2955,8 +2950,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kDescriptionChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_sql_chars]
@@ -2965,8 +2960,8 @@ source = "64 KiB SQL text bound that matches loader_max_sql_bytes in blueprint.h
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kSqlChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_text_chars]
@@ -2975,8 +2970,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16384
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kTextChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_string_chars]
@@ -2985,8 +2980,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kStringChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_safe_integer]
@@ -2995,8 +2990,8 @@ source = "IEEE 754 binary64 exact integer ceiling (2^53 minus 1) in blueprint.h.
 status = "active"
 class = "input_safety"
 value = 9007199254740991
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kMaxSafeInteger = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_diagnostics]
@@ -3005,8 +3000,8 @@ source = "Bounds validation error output in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kDiagnostics = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_history_steps]
@@ -3015,8 +3010,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kHistorySteps = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_max_saved_views]
@@ -3025,8 +3020,8 @@ source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kSavedViews = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
 ]
 
 [limit.blueprint_leaf_min_cells]
@@ -3035,9 +3030,9 @@ source = "Layout validation bound shared by blueprint.h and validate_layout.cpp.
 status = "active"
 class = "input_safety"
 value = 400
-copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = 'kLeafMinimum = (?P<value>\d+);' },
-    { file = "src/core/blueprint/validate_layout.cpp", pattern = 'constexpr std::int64_t kMaxCells = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/blueprint.h",
+    "src/core/blueprint/validate_layout.cpp",
 ]
 
 [limit.blueprint_max_controls]
@@ -3046,8 +3041,8 @@ source = "Blueprint control bound in src/core/blueprint/control.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/control.h", pattern = 'kControls = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/control.h",
 ]
 
 [limit.blueprint_max_scene_patterns]
@@ -3056,8 +3051,8 @@ source = "Blueprint scene filter bound in src/core/blueprint/control.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/control.h", pattern = 'kScenePatterns = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/control.h",
 ]
 
 [limit.blueprint_max_entities]
@@ -3066,8 +3061,8 @@ source = "Blueprint entity bound in src/core/blueprint/entity.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/entity.h", pattern = 'kEntities = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/entity.h",
 ]
 
 [limit.blueprint_entity_path_segments]
@@ -3076,8 +3071,8 @@ source = "Blueprint entity bound in src/core/blueprint/entity.h."
 status = "active"
 class = "input_safety"
 value = 8
-copies = [
-    { file = "src/core/blueprint/entity.h", pattern = 'kEntityPathSegments = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/entity.h",
 ]
 
 [limit.blueprint_entity_max_items]
@@ -3088,9 +3083,7 @@ class = "input_safety"
 value = 1048576
 bindings = [
     "src/compute/programs/operator_kernels.h",
-]
-copies = [
-    { file = "src/core/blueprint/entity.h", pattern = 'kEntityItems = (?P<value>\d+);' },
+    "src/core/blueprint/entity.h",
 ]
 
 [limit.blueprint_surface_max_cells]
@@ -3101,9 +3094,7 @@ class = "input_safety"
 value = 262144
 bindings = [
     "src/compute/programs/operator_kernels.h",
-]
-copies = [
-    { file = "src/core/blueprint/entity.h", pattern = 'kSurfaceCells = (?P<value>\d+);' },
+    "src/core/blueprint/entity.h",
 ]
 
 [limit.blueprint_surface_max_side]
@@ -3112,8 +3103,8 @@ source = "Blueprint entity bound in src/core/blueprint/entity.h."
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "src/core/blueprint/entity.h", pattern = 'kSurfaceSide = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/entity.h",
 ]
 
 [limit.blueprint_panel_array_bytes]
@@ -3122,8 +3113,8 @@ source = "64 MiB cap that matches the wire frame bound in src/core/blueprint/ent
 status = "active"
 class = "input_safety"
 value = 67108864
-copies = [
-    { file = "src/core/blueprint/entity.h", pattern = 'kPanelArrayBytes = 64ll << 20;' },
+bindings = [
+    "src/core/blueprint/entity.h",
 ]
 
 [limit.blueprint_max_states]
@@ -3132,8 +3123,8 @@ source = "Blueprint state bound in src/core/blueprint/state.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/blueprint/state.h", pattern = 'kStates = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/state.h",
 ]
 
 [limit.blueprint_max_state_choices]
@@ -3142,8 +3133,8 @@ source = "Blueprint state bound in src/core/blueprint/state.h."
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/core/blueprint/state.h", pattern = 'kStateChoices = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/state.h",
 ]
 
 [limit.blueprint_max_state_list_items]
@@ -3152,8 +3143,8 @@ source = "Blueprint state bound in src/core/blueprint/state.h."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/blueprint/state.h", pattern = 'kStateListItems = (?P<value>\d+);' },
+bindings = [
+    "src/core/blueprint/state.h",
 ]
 
 [limit.blueprint_slider_abs_max]
@@ -3164,9 +3155,7 @@ class = "input_safety"
 value = 1000000000000000
 bindings = [
     { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", name = "SLIDER_LIMIT" },
-]
-copies = [
-    { file = "src/core/blueprint/validate.cpp", pattern = 'constexpr double kSliderLimit = 1e15;' },
+    "src/core/blueprint/validate.cpp",
 ]
 
 [limit.blueprint_bound_text_max_chars]
@@ -3175,9 +3164,8 @@ source = "Bound text formatter caps in src/core/text/bound_text.cpp."
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/text/bound_text.cpp",
 ]
 
 [limit.blueprint_bound_text_max_fields]
@@ -3186,8 +3174,8 @@ source = "Bound text formatter cap in src/core/text/bound_text.cpp."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFields = (?P<value>\d+);' },
+bindings = [
+    "src/core/text/bound_text.cpp",
 ]
 
 [limit.blueprint_bound_text_max_precision]
@@ -3196,8 +3184,8 @@ source = "Bound text formatter cap in src/core/text/bound_text.cpp."
 status = "active"
 class = "input_safety"
 value = 20
-copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr int kMaxPrecision = (?P<value>\d+);' },
+bindings = [
+    "src/core/text/bound_text.cpp",
 ]
 
 [limit.piece_max_fields]
@@ -3406,9 +3394,7 @@ class = "input_safety"
 value = 4096
 bindings = [
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/core/session/history.h", pattern = 'kResourceKeepMax = (?P<value>\d+);' },
+    "src/core/session/history.h",
 ]
 
 [limit.piece_max_selected]
@@ -3465,9 +3451,11 @@ source = "64 KiB manifest cap shared by instrument_loader.h and instrument_files
 status = "active"
 class = "input_safety"
 value = 65536
+bindings = [
+    "src/core/session/instrument_files.h",
+]
 copies = [
     { file = "src/runtime/instrument_host/instrument_loader.h", pattern = 'kMaxBlueprintManifestBytes = 64 \* 1024;' },
-    { file = "src/core/session/instrument_files.h", pattern = 'kMaxManifestBytes = 64 \* 1024;' },
 ]
 
 [limit.demo_bundled_files_max_bytes]
@@ -3476,8 +3464,8 @@ source = "Estimate of 512 bytes per path and digest for the demo limit of 4,096 
 status = "active"
 class = "input_safety"
 value = 2097152
-copies = [
-    { file = "src/core/workspace/workspace_files.h", pattern = 'kBundledFilesBytes = 2 \* 1024 \* 1024;' },
+bindings = [
+    "src/core/workspace/workspace_files.h",
 ]
 
 [limit.instrument_subfolders_max]
@@ -3486,9 +3474,11 @@ source = "4,096-folder directory scan guard shared by instrument_loader.h and in
 status = "active"
 class = "input_safety"
 value = 4096
+bindings = [
+    "src/core/session/instrument_files.h",
+]
 copies = [
     { file = "src/runtime/instrument_host/instrument_loader.h", pattern = 'kMaxBlueprintSubfolders = (?P<value>\d+);' },
-    { file = "src/core/session/instrument_files.h", pattern = 'kMaxInstrumentFolders = (?P<value>\d+);' },
 ]
 
 [limit.piece_manifest_max_bytes]
@@ -3497,8 +3487,8 @@ source = "256 KiB manifest read guard in src/core/session/piece_commands.cpp."
 status = "active"
 class = "input_safety"
 value = 262144
-copies = [
-    { file = "src/core/session/piece_commands.cpp", pattern = 'kManifestBytes = 256 \* 1024;' },
+bindings = [
+    "src/core/session/piece_commands.cpp",
 ]
 
 [limit.piece_ui_source_max]
@@ -3771,8 +3761,8 @@ source = "Bounds worst-case LCS memory at 4,194,304 cells in src/core/session/li
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/core/session/line_diff.cpp", pattern = 'kMaxCells = std::size_t\(1\) << 22;' },
+bindings = [
+    "src/core/session/line_diff.cpp",
 ]
 
 # ---------------------------------------------------------------------------
@@ -3785,8 +3775,8 @@ source = "1 MiB loader recipe cap in src/core/loaders/loader.h."
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/core/loaders/loader.h", pattern = 'kMaxLoaderText = 1u << 20;' },
+bindings = [
+    "src/core/loaders/loader.h",
 ]
 
 [limit.loader_max_sql_bytes]
@@ -3795,8 +3785,8 @@ source = "64 KiB SQL text cap that matches blueprint_max_sql_chars in loaders/lo
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/loaders/loader.h", pattern = 'kMaxLoaderSql = 64u << 10;' },
+bindings = [
+    "src/core/loaders/loader.h",
 ]
 
 [limit.loader_max_outputs]
@@ -3805,8 +3795,8 @@ source = "Loader recipe bound in src/core/loaders/loader.h."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/loaders/loader.h", pattern = 'kMaxLoaderOutputs = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/loader.h",
 ]
 
 [limit.loader_max_transforms]
@@ -3815,8 +3805,8 @@ source = "Loader recipe bound in src/core/loaders/loader.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/loaders/loader.h", pattern = 'kMaxLoaderTransforms = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/loader.h",
 ]
 
 [limit.loader_max_toml_depth]
@@ -3825,8 +3815,8 @@ source = "Parser recursion guard in src/core/loaders/loader.cpp."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/core/loaders/loader.cpp", pattern = 'constexpr int kMaxDepth = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/loader.cpp",
 ]
 
 [limit.loader_max_inputs_text_bytes]
@@ -3835,8 +3825,8 @@ source = "4 MiB grant-file read guard in src/core/loaders/store.cpp."
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/core/loaders/store.cpp", pattern = 'kMaxInputsText = 4u << 20;' },
+bindings = [
+    "src/core/loaders/store.cpp",
 ]
 
 [limit.loader_max_sources_per_run]
@@ -3845,9 +3835,9 @@ source = "10,000-output cap shared by loaders/store.h and loaders/python_loader.
 status = "active"
 class = "input_safety"
 value = 10000
-copies = [
-    { file = "src/core/loaders/store.h", pattern = 'uint64_t max_sources_per_run = (?P<value>\d+);' },
-    { file = "src/core/loaders/python_loader.h", pattern = 'uint64_t max_outputs = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/store.h",
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.reader_max_derived_bytes]
@@ -3856,8 +3846,8 @@ source = "4 GiB per-tensor allocation guard in ReaderLimits inside loaders/tenso
 status = "active"
 class = "input_safety"
 value = 4294967296
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_derived_bytes = 4ULL << 30;' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_npy_header_bytes]
@@ -3866,8 +3856,8 @@ source = "1 MiB header guard in ReaderLimits inside loaders/tensor_readers.h."
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_npy_header = 1ULL << 20;' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_safetensors_header_bytes]
@@ -3876,8 +3866,8 @@ source = "Matches the 100 MiB header cap of the reference safetensors format."
 status = "active"
 class = "input_safety"
 value = 104857600
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_safetensors_header = 100ULL << 20;' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_json_depth]
@@ -3886,9 +3876,9 @@ source = "64-level JSON guard shared by loaders/tensor_readers.h and loaders/pyt
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'int max_json_depth = (?P<value>\d+);' },
-    { file = "src/core/loaders/python_loader.h", pattern = 'int max_json_depth = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.reader_max_zip_members]
@@ -3897,8 +3887,8 @@ source = "ZIP bomb guard in ReaderLimits inside loaders/tensor_readers.h."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_zip_members = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_zip_directory_bytes]
@@ -3907,8 +3897,8 @@ source = "64 MiB ZIP directory guard in ReaderLimits inside loaders/tensor_reade
 status = "active"
 class = "input_safety"
 value = 67108864
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_zip_directory = 64ULL << 20;' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_tensors]
@@ -3917,8 +3907,8 @@ source = "Container fan-out guard in ReaderLimits inside loaders/tensor_readers.
 status = "active"
 class = "input_safety"
 value = 100000
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_tensors = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_image_side]
@@ -3927,8 +3917,8 @@ source = "32,768-pixel image dimension guard in ReaderLimits inside loaders/tens
 status = "active"
 class = "input_safety"
 value = 32768
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint32_t max_image_side = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_image_pixels]
@@ -3937,8 +3927,8 @@ source = "256-megapixel decompression bomb guard in ReaderLimits inside loaders/
 status = "active"
 class = "input_safety"
 value = 268435456
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_image_pixels = 1ULL << 28;' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_image_file_bytes]
@@ -3947,8 +3937,8 @@ source = "512 MiB file size guard in ReaderLimits inside loaders/tensor_readers.
 status = "active"
 class = "input_safety"
 value = 536870912
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint64_t max_image_file = 512ULL << 20;' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_wav_channels]
@@ -3957,8 +3947,8 @@ source = "Header validation guard in ReaderLimits inside loaders/tensor_readers.
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/core/loaders/tensor_readers.h", pattern = 'uint32_t max_wav_channels = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/tensor_readers.h",
 ]
 
 [limit.reader_max_wav_chunks]
@@ -3967,8 +3957,8 @@ source = "Malformed RIFF loop guard in src/core/loaders/wav.cpp."
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "src/core/loaders/wav.cpp", pattern = 'constexpr int kMaxChunks = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/wav.cpp",
 ]
 
 [limit.python_loader_max_manifest_bytes]
@@ -3977,9 +3967,8 @@ source = "1 MiB manifest and CSV header guard in PythonOutputLimits (loaders/pyt
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'uint64_t max_manifest_bytes = 1ULL << 20;' },
-    { file = "src/core/loaders/python_loader.h", pattern = 'uint64_t max_csv_header_bytes = 1ULL << 20;' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.python_loader_max_file_bytes]
@@ -3988,8 +3977,8 @@ source = "4 GiB per-file output guard in PythonOutputLimits (loaders/python_load
 status = "active"
 class = "input_safety"
 value = 4294967296
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'uint64_t max_file_bytes = 4ULL << 30;' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.python_loader_max_total_bytes]
@@ -3998,8 +3987,8 @@ source = "16 GiB total-output guard in PythonOutputLimits (loaders/python_loader
 status = "active"
 class = "input_safety"
 value = 17179869184
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'uint64_t max_total_bytes = 16ULL << 30;' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.python_loader_max_warnings]
@@ -4008,8 +3997,8 @@ source = "64-warning cap in PythonOutputLimits (loaders/python_loader.h)."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'std::size_t max_warnings = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.python_loader_max_csv_columns]
@@ -4018,8 +4007,8 @@ source = "10,000-column cap in PythonOutputLimits (loaders/python_loader.h)."
 status = "active"
 class = "input_safety"
 value = 10000
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'std::size_t max_csv_columns = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.python_loader_max_output_bytes]
@@ -4028,8 +4017,8 @@ source = "1 MiB stream capture cap in PythonProcessOptions (loaders/python_loade
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/core/loaders/python_loader.h", pattern = 'std::size_t max_output_bytes = 1u << 20;' },
+bindings = [
+    "src/core/loaders/python_loader.h",
 ]
 
 [limit.query_max_json_bytes]
@@ -4038,8 +4027,8 @@ source = "8 MiB page payload bound that matches Caliper MCP message size in sess
 status = "active"
 class = "input_safety"
 value = 8388608
-copies = [
-    { file = "src/core/session/session_internal.h", pattern = 'kMaxQueryJson = std::size_t\(8\) << 20;' },
+bindings = [
+    "src/core/session/session_internal.h",
 ]
 
 [limit.resolve_max_rows]
@@ -4048,8 +4037,8 @@ source = "100,000-row resolver bound in ResolveLimits and ServedRequest (session
 status = "active"
 class = "input_safety"
 value = 100000
-copies = [
-    { file = "src/core/session/resolve.h", pattern = 'std::uint64_t max_rows = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/resolve.h",
 ]
 
 [limit.resolve_max_cells]
@@ -4058,8 +4047,8 @@ source = "4,194,304-cell bound in ResolveLimits and ServedRequest (session/resol
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/core/session/resolve.h", pattern = 'std::uint64_t max_cells = std::uint64_t\(1\) << 22;' },
+bindings = [
+    "src/core/session/resolve.h",
 ]
 
 [limit.resolve_max_tensor_bytes]
@@ -4068,9 +4057,8 @@ source = "256 MiB transform safety bound in ResolveLimits and ServedRequest (ses
 status = "active"
 class = "input_safety"
 value = 268435456
-copies = [
-    { file = "src/core/session/resolve.h", pattern = 'std::uint64_t max_tensor_bytes = std::uint64_t\(256\) << 20;' },
-    { file = "src/core/session/resolve.h", pattern = 'std::uint64_t max_bytes = std::uint64_t\(256\) << 20;' },
+bindings = [
+    "src/core/session/resolve.h",
 ]
 
 [limit.catalog_max_list]
@@ -4079,8 +4067,8 @@ source = "Catalog pagination bound in CatalogSampleLimits (catalog/catalog.h)."
 status = "active"
 class = "input_safety"
 value = 1000
-copies = [
-    { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::size_t max_list = (?P<value>\d+);' },
+bindings = [
+    "src/core/catalog/catalog.h",
 ]
 
 [limit.catalog_max_sample_rows]
@@ -4089,8 +4077,8 @@ source = "Catalog sample bound in CatalogSampleLimits (catalog/catalog.h)."
 status = "active"
 class = "input_safety"
 value = 1000
-copies = [
-    { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::size_t max_rows = (?P<value>\d+);' },
+bindings = [
+    "src/core/catalog/catalog.h",
 ]
 
 [limit.catalog_max_cell_bytes]
@@ -4099,8 +4087,8 @@ source = "1,024-byte cell cap in CatalogSampleLimits (catalog/catalog.h)."
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::size_t max_cell_bytes = (?P<value>\d+);' },
+bindings = [
+    "src/core/catalog/catalog.h",
 ]
 
 [limit.catalog_max_sample_json_bytes]
@@ -4109,8 +4097,8 @@ source = "4 MiB sample cap in CatalogSampleLimits (catalog/catalog.h)."
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::size_t max_sample_json = 4u << 20;' },
+bindings = [
+    "src/core/catalog/catalog.h",
 ]
 
 [limit.catalog_max_slice_values]
@@ -4119,8 +4107,8 @@ source = "4,096-element slice cap in CatalogSampleLimits (catalog/catalog.h)."
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::int64_t max_slice_values = (?P<value>\d+);' },
+bindings = [
+    "src/core/catalog/catalog.h",
 ]
 
 [limit.catalog_max_providers]
@@ -4129,8 +4117,8 @@ source = "32-provider bound in CatalogSampleLimits (catalog/catalog.h)."
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/core/catalog/catalog.h", pattern = 'static constexpr std::size_t max_providers = (?P<value>\d+);' },
+bindings = [
+    "src/core/catalog/catalog.h",
 ]
 
 # ---------------------------------------------------------------------------
@@ -4215,8 +4203,8 @@ source = "Decision: one-sentence cap chosen by the tool-budget design so all too
 status = "active"
 class = "tuning"
 value = 90
-copies = [
-    { file = "src/core/commands/command.h", pattern = 'inline constexpr std::size_t kMaxCommandBriefChars = (?P<value>\d+);' },
+bindings = [
+    "src/core/commands/command.h",
 ]
 
 [limit.mcp_tool_declarations_bytes]
@@ -4327,8 +4315,8 @@ source = "16 MiB stream output cap in RunLimits inside acp/subprocess.h."
 status = "active"
 class = "input_safety"
 value = 16777216
-copies = [
-    { file = "src/core/platform/subprocess.h", pattern = 'std::size_t max_output_bytes = 16u << 20;' },
+bindings = [
+    "src/core/platform/subprocess.h",
 ]
 
 [limit.probe_max_output_bytes]
@@ -4448,8 +4436,8 @@ source = "64 KiB text bound in ContextBundleOptions (session/context_bundle.h)."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/session/context_bundle.h", pattern = 'std::size_t max_text_bytes = 64 \* 1024;' },
+bindings = [
+    "src/core/session/context_bundle.h",
 ]
 
 [limit.context_bundle_max_image_bytes]
@@ -4458,8 +4446,8 @@ source = "1 MiB PNG attachment cap in ContextBundleOptions (session/context_bund
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/core/session/context_bundle.h", pattern = 'std::size_t max_image_bytes = 1u << 20;' },
+bindings = [
+    "src/core/session/context_bundle.h",
 ]
 
 [limit.context_bundle_max_selection_bytes]
@@ -4468,8 +4456,8 @@ source = "32 KiB selection cap in src/core/session/context_bundle.cpp."
 status = "active"
 class = "input_safety"
 value = 32768
-copies = [
-    { file = "src/core/session/context_bundle.cpp", pattern = 'constexpr std::size_t kSelectionBytes = 32 \* 1024;' },
+bindings = [
+    "src/core/session/context_bundle.cpp",
 ]
 
 [limit.context_bundle_max_selection_rows]
@@ -4478,8 +4466,8 @@ source = "1,000-row selection cap in src/core/session/context_bundle.cpp."
 status = "active"
 class = "input_safety"
 value = 1000
-copies = [
-    { file = "src/core/session/context_bundle.cpp", pattern = 'constexpr std::size_t kSelectionRows = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/context_bundle.cpp",
 ]
 
 [limit.preview_max_count]
@@ -4488,8 +4476,8 @@ source = "16-preview bound in PreviewLimits inside src/core/session/session.h."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/core/session/session.h", pattern = 'std::size_t max_previews = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/session.h",
 ]
 
 [limit.preview_max_edits]
@@ -4498,8 +4486,8 @@ source = "64-edit bound in PreviewLimits inside src/core/session/session.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/session/session.h", pattern = 'std::size_t max_edits = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/session.h",
 ]
 
 [limit.preview_max_bytes]
@@ -4508,8 +4496,8 @@ source = "4 MiB preview size bound in PreviewLimits inside session/session.h."
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/core/session/session.h", pattern = 'std::size_t max_bytes = std::size_t\(4\) << 20;' },
+bindings = [
+    "src/core/session/session.h",
 ]
 
 [limit.events_max_waits]
@@ -4548,8 +4536,8 @@ source = "16 MiB journal rotation size in JournalOptions inside commands/journal
 status = "active"
 class = "input_safety"
 value = 16777216
-copies = [
-    { file = "src/core/commands/journal.h", pattern = 'std::uint64_t max_bytes = std::uint64_t\(16\) << 20;' },
+bindings = [
+    "src/core/commands/journal.h",
 ]
 
 [limit.command_journal_redact_over_bytes]
@@ -4558,8 +4546,8 @@ source = "64 KiB journal argument redaction limit in JournalOptions inside comma
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/commands/journal.h", pattern = 'std::size_t redact_over = std::size_t\(64\) << 10;' },
+bindings = [
+    "src/core/commands/journal.h",
 ]
 
 [limit.permissions_max_file_bytes]
@@ -4568,8 +4556,8 @@ source = "1 MiB file size guard in src/core/commands/permissions.cpp."
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/core/commands/permissions.cpp", pattern = 'constexpr std::size_t kMaxFileBytes = std::size_t\(1\) << 20;' },
+bindings = [
+    "src/core/commands/permissions.cpp",
 ]
 
 [limit.permissions_max_rules]
@@ -4578,8 +4566,8 @@ source = "4,096-rule cap in src/core/commands/permissions.cpp."
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "src/core/commands/permissions.cpp", pattern = 'constexpr std::size_t kMaxRules = (?P<value>\d+);' },
+bindings = [
+    "src/core/commands/permissions.cpp",
 ]
 
 [limit.runner_max_args]
@@ -4588,8 +4576,8 @@ source = "64-argument review-card bound in session/runner_commands.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxArgs = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/runner_commands.h",
 ]
 
 [limit.runner_max_params]
@@ -4598,8 +4586,8 @@ source = "Matches wire_max_params (64) in session/runner_commands.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxParams = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/runner_commands.h",
 ]
 
 [limit.runner_max_id_bytes]
@@ -4608,8 +4596,8 @@ source = "40-byte run identifier cap in session/runner_commands.h."
 status = "active"
 class = "input_safety"
 value = 40
-copies = [
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxIdBytes = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/runner_commands.h",
 ]
 
 [limit.runner_max_arg_bytes]
@@ -4618,9 +4606,8 @@ source = "256-byte review-card bound so every argument displays in full in runne
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxArgBytes = (?P<value>\d+);' },
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxParamValueBytes = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/runner_commands.h",
 ]
 
 [limit.runner_max_args_bytes]
@@ -4629,10 +4616,8 @@ source = "1,024-byte review-card bound in session/runner_commands.h."
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxArgsBytes = (?P<value>\d+);' },
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxParamsBytes = (?P<value>\d+);' },
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxInterventionsBytes = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/runner_commands.h",
 ]
 
 [limit.runner_max_fork_interventions]
@@ -4641,8 +4626,8 @@ source = "16-intervention review-card cap in session/runner_commands.h."
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/core/session/runner_commands.h", pattern = 'kRunMaxForkInterventions = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/runner_commands.h",
 ]
 
 [limit.runner_output_log_bytes]
@@ -4651,8 +4636,8 @@ source = "8 MiB log rotation size in ModelRunner::Options inside src/core/runner
 status = "active"
 class = "input_safety"
 value = 8388608
-copies = [
-    { file = "src/core/runner/model_runner.h", pattern = 'std::uint64_t output_limit_bytes = 8ull << 20;' },
+bindings = [
+    "src/core/runner/model_runner.h",
 ]
 
 [limit.runner_log_tail_bytes]
@@ -4661,8 +4646,8 @@ source = "256 KiB log-tail cap in src/core/runner/model_runner.cpp."
 status = "active"
 class = "input_safety"
 value = 262144
-copies = [
-    { file = "src/core/runner/model_runner.cpp", pattern = 'constexpr std::uint64_t kLogTailBytes = 256 \* 1024;' },
+bindings = [
+    "src/core/runner/model_runner.cpp",
 ]
 
 [limit.runner_log_line_bytes]
@@ -4671,8 +4656,8 @@ source = "2,000-byte line cap in src/core/runner/model_runner.cpp."
 status = "active"
 class = "input_safety"
 value = 2000
-copies = [
-    { file = "src/core/runner/model_runner.cpp", pattern = 'constexpr std::size_t kLogLineBytes = (?P<value>\d+);' },
+bindings = [
+    "src/core/runner/model_runner.cpp",
 ]
 
 [limit.resource_read_max_elements]
@@ -4681,8 +4666,8 @@ source = "1,024-element inspection cap in src/core/session/resource_commands.cpp
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/core/session/resource_commands.cpp", pattern = 'constexpr std::uint64_t kReadMax = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/resource_commands.cpp",
 ]
 
 [limit.viewer_programs_max]
@@ -4691,8 +4676,8 @@ source = "64-program viewer response cap in src/core/session/panel_data.h."
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'kViewerProgramsMax = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/panel_data.h",
 ]
 
 [limit.live_stream_file_max_bytes]
@@ -4712,8 +4697,8 @@ status = "active"
 class = "input_safety"
 value = 1024
 env = "CALIPER_DUCKDB_THREADS"
-copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = "if \\(end == s \\|\\| \\*end != '\\\\0' \\|\\| v < 1 \\|\\| v > (?P<value>\\d+)\\) return false;" },
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
 ]
 
 
@@ -4740,8 +4725,8 @@ status = "active"
 class = "tuning"
 value = 4
 env = ["CALIPER_DUCKDB_METRICS_THREADS", "CALIPER_DUCKDB_THREADS"]
-copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kMetricsDuckDBLimits\s*\{0\.02,\s*512,\s*4000,\s*4,\s*1,\s*(?P<value>\d+)\};' },
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
 ]
 
 [limit.duckdb_artifacts_threads]
@@ -4751,8 +4736,8 @@ status = "active"
 class = "tuning"
 value = 2
 env = ["CALIPER_DUCKDB_ARTIFACTS_THREADS", "CALIPER_DUCKDB_THREADS"]
-copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kArtifactsDuckDBLimits\s*\{0\.01,\s*256,\s*2000,\s*16,\s*1,\s*(?P<value>\d+)\};' },
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
 ]
 
 [limit.duckdb_data_threads]
@@ -4762,8 +4747,8 @@ status = "active"
 class = "tuning"
 value = 16
 env = ["CALIPER_DUCKDB_DATA_THREADS", "CALIPER_DUCKDB_THREADS"]
-copies = [
-    { file = "src/core/stores/duckdb_sizing.h", pattern = 'kDataDuckDBLimits\s*\{0\.25,\s*2000,\s*32000,\s*2,\s*2,\s*(?P<value>\d+)\};' },
+bindings = [
+    "src/core/stores/duckdb_sizing.h",
 ]
 
 [limit.duckdb_workspace_threads]
@@ -4772,9 +4757,9 @@ source = "2-thread default in LoaderStore::StoreOptions and Db::Options to avoid
 status = "active"
 class = "tuning"
 value = 2
-copies = [
-    { file = "src/core/loaders/store.h", pattern = 'int threads = (?P<value>\d+);' },
-    { file = "src/core/loaders/db.h", pattern = 'int threads = (?P<value>\d+);' },
+bindings = [
+    "src/core/loaders/store.h",
+    "src/core/loaders/db.h",
 ]
 
 [limit.app_command_frame_budget_ms]
@@ -4960,9 +4945,9 @@ source = "10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provi
 status = "active"
 class = "tuning"
 value = 100
-copies = [
-    { file = "src/core/platform/feed_provider_mac.mm", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
-    { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
+bindings = [
+    "src/core/platform/feed_provider_mac.mm",
+    "src/core/platform/feed_provider_win.cpp",
 ]
 
 [limit.operator_surface_default_cells]
@@ -5001,8 +4986,10 @@ source = "8,192-point decimation threshold shared by panel_data.h, blueprint_pre
 status = "active"
 class = "tuning"
 value = 8192
+bindings = [
+    "src/core/session/panel_data.h",
+]
 copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'series_raw_max = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'series_raw_max = (?P<value>\d+);' },
     { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kSeriesRawMax = (?P<value>\d+);' },
 ]
@@ -5013,8 +5000,10 @@ source = "2,048 buckets match typical 2K horizontal pixel resolution across pane
 status = "active"
 class = "tuning"
 value = 2048
+bindings = [
+    "src/core/session/panel_data.h",
+]
 copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'series_buckets = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'series_buckets = (?P<value>\d+);' },
 ]
 
@@ -5024,8 +5013,8 @@ source = "64-line display limit in PanelDataLimits inside src/core/session/panel
 status = "active"
 class = "tuning"
 value = 64
-copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'series_rows = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/panel_data.h",
 ]
 
 [limit.panel_max_texture_side]
@@ -5034,8 +5023,10 @@ source = "2,048-pixel panel downsample cap shared by panel_data.h and blueprint_
 status = "active"
 class = "tuning"
 value = 2048
+bindings = [
+    "src/core/session/panel_data.h",
+]
 copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'max_texture_side = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_texture_side = (?P<value>\d+);' },
 ]
 
@@ -5045,8 +5036,10 @@ source = "100,000-point interactive budget shared by panel_data.h and blueprint_
 status = "active"
 class = "tuning"
 value = 100000
+bindings = [
+    "src/core/session/panel_data.h",
+]
 copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'max_points = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_points = (?P<value>\d+);' },
 ]
 
@@ -5056,8 +5049,10 @@ source = "1,000-row table display cap shared by panel_data.h, blueprint_prepare.
 status = "active"
 class = "tuning"
 value = 1000
+bindings = [
+    "src/core/session/panel_data.h",
+]
 copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'max_table_rows = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_table_rows = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_runtime.h", pattern = 'size_t max_rows = (?P<value>\d+)\);' },
 ]
@@ -5068,8 +5063,10 @@ source = "256-character cell truncation cap shared by panel_data.h and blueprint
 status = "active"
 class = "tuning"
 value = 256
+bindings = [
+    "src/core/session/panel_data.h",
+]
 copies = [
-    { file = "src/core/session/panel_data.h", pattern = 'max_cell_chars = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_cell_chars = (?P<value>\d+);' },
 ]
 
@@ -5079,8 +5076,8 @@ source = "64-step default depth in src/core/session/history.h."
 status = "active"
 class = "tuning"
 value = 64
-copies = [
-    { file = "src/core/session/history.h", pattern = 'kDefaultLiveDepth = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/history.h",
 ]
 
 [limit.history_resource_keep_default]
@@ -5091,9 +5088,7 @@ class = "tuning"
 value = 256
 bindings = [
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/core/session/history.h", pattern = 'kResourceKeepDefault = (?P<value>\d+);' },
+    "src/core/session/history.h",
 ]
 
 [limit.live_view_resize_hysteresis_px]
@@ -5287,8 +5282,8 @@ source = "200-step undo stack limit in src/core/commands/history.h."
 status = "active"
 class = "tuning"
 value = 200
-copies = [
-    { file = "src/core/commands/history.h", pattern = 'std::size_t max_steps = (?P<value>\d+);' },
+bindings = [
+    "src/core/commands/history.h",
 ]
 
 [limit.session_state_max_nodes]
@@ -5297,8 +5292,8 @@ source = "One million nodes is an estimate to bound memory for a shallow manifes
 status = "active"
 class = "tuning"
 value = 1048576
-copies = [
-    { file = "src/core/session/session_state_files.h", pattern = 'kSessionStateNodes = 1 << 20;' },
+bindings = [
+    "src/core/session/session_state_files.h",
 ]
 
 [limit.session_state_max_bytes]
@@ -5307,8 +5302,8 @@ source = "256 MiB estimate for both history stacks, all preview arguments, and d
 status = "active"
 class = "tuning"
 value = 268435456
-copies = [
-    { file = "src/core/session/session_state_files.h", pattern = 'kSessionStateBytes = std::size_t\(256\) << 20;' },
+bindings = [
+    "src/core/session/session_state_files.h",
 ]
 
 [limit.undo_history_max_bytes]
@@ -5317,8 +5312,8 @@ source = "64 MiB undo stack byte cap in src/core/commands/history.h."
 status = "active"
 class = "tuning"
 value = 67108864
-copies = [
-    { file = "src/core/commands/history.h", pattern = 'std::size_t max_bytes = std::size_t\(64\) << 20;' },
+bindings = [
+    "src/core/commands/history.h",
 ]
 
 [limit.resolve_cache_max_entries]
@@ -5327,8 +5322,8 @@ source = "64-entry transform cache limit in src/core/session/resolve.h."
 status = "active"
 class = "tuning"
 value = 64
-copies = [
-    { file = "src/core/session/resolve.h", pattern = 'std::size_t max_cache_entries = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/resolve.h",
 ]
 
 [limit.resolve_cache_max_bytes]
@@ -5337,8 +5332,8 @@ source = "256 MiB transform cache budget in src/core/session/resolve.h."
 status = "active"
 class = "tuning"
 value = 268435456
-copies = [
-    { file = "src/core/session/resolve.h", pattern = 'std::uint64_t max_cache_bytes = std::uint64_t\(256\) << 20;' },
+bindings = [
+    "src/core/session/resolve.h",
 ]
 
 [limit.agent_settings_max_rules_shown]
@@ -7498,8 +7493,8 @@ source = "Estimate for a bounded Arrow table, checkpoint, image, or histogram."
 status = "active"
 class = "input_safety"
 value = 67108864
-copies = [
-    { file = "src/core/stores/service_channel.h", pattern = 'kMessageBytes = (?P<value>\d+);' },
+bindings = [
+    "src/core/stores/service_channel.h",
 ]
 
 [limit.instrument_service_string_bytes]
@@ -7508,8 +7503,8 @@ source = "Estimate for diagnostic text and SQL in a local service request."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/core/stores/service_channel.h", pattern = 'kStringBytes = (?P<value>\d+);' },
+bindings = [
+    "src/core/stores/service_channel.h",
 ]
 
 [limit.instrument_service_call_timeout_ms]
@@ -7518,8 +7513,8 @@ source = "Estimate for a worker that waits for the app store or the service sock
 status = "active"
 class = "wait"
 value = 10000
-copies = [
-    { file = "src/core/stores/service_channel.h", pattern = 'kCallTimeoutMs = (?P<value>\d+);' },
+bindings = [
+    "src/core/stores/service_channel.h",
 ]
 
 [limit.instrument_service_refresh_ms]
@@ -7528,8 +7523,8 @@ source = "The Mac telemetry provider samples at 10 Hz."
 status = "active"
 class = "tuning"
 value = 100
-copies = [
-    { file = "src/core/stores/service_channel.h", pattern = 'kRefreshMs = (?P<value>\d+);' },
+bindings = [
+    "src/core/stores/service_channel.h",
 ]
 
 [limit.instrument_service_log_entries]
@@ -7538,8 +7533,8 @@ source = "Estimate for a burst while the worker waits for the app."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/stores/service_channel.h", pattern = 'kLogEntries = (?P<value>\d+);' },
+bindings = [
+    "src/core/stores/service_channel.h",
 ]
 
 [limit.instrument_remote_job_entries]
@@ -7548,6 +7543,6 @@ source = "Estimate for concurrent jobs and recent job history in the app."
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/jobs/job_system.cpp", pattern = 'kRemoteJobEntries = (?P<value>\d+);' },
+bindings = [
+    "src/core/jobs/job_system.cpp",
 ]

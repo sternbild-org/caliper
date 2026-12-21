@@ -1,6 +1,7 @@
 // Validation of a blueprint: ids, lengths and ranges; references, cycles and the
 // layout; slot rules; and shape propagation through `from` and the tensor
 // transforms when a SourceResolver knows the catalog sources.
+#include "protocol/limits.gen.h"
 #include <core/blueprint/validate.h>
 
 #include <compute/programs/pieces.h>
@@ -24,7 +25,7 @@ using namespace detail;
 // The largest size of a slider's number. The app's slider clamps to the same
 // value (blueprint_controls.cpp): beyond it, its range overflows, and an integer
 // parameter's value no longer fits the int64 that carries it.
-constexpr double kSliderLimit = 1e15;
+constexpr double kSliderLimit = caliper_limits::kBlueprintSliderAbsMax;
 
 const std::vector<std::string>& dtypes() {
     static const std::vector<std::string> v = {"u8",  "i8",  "u16", "i16", "u32", "i32",

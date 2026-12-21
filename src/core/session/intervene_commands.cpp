@@ -10,6 +10,7 @@
 // `interventions`, the connection takes control for a change, the op is
 // built, the point is one the script listed (when it listed any), and the
 // step range is not empty or past. The script checks again.
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 #include <core/session/evaluation_scope.h>
 
@@ -37,14 +38,14 @@ namespace {
 
 using nlohmann::json;
 
-constexpr std::size_t kEvalInputElementsMax = 4194304;
+constexpr std::size_t kEvalInputElementsMax = caliper_limits::kEvalInputElementsMax;
 constexpr std::size_t kEvalB64ElementsMax = 16384;
-constexpr std::size_t kEvalInputRankMax = 8;
-constexpr std::int64_t kEvalReplyTagMax = 16777215;
+constexpr std::size_t kEvalInputRankMax = caliper_limits::kEvalInputRankMax;
+constexpr std::int64_t kEvalReplyTagMax = caliper_limits::kEvalReplyTagMax;
 // A scores reply keeps every row in its view only up to the largest heatmap extent, CALIPER_NET_LIMIT_MAX_EXTENT.
-constexpr std::uint64_t kEvalReplyRowsMax = 4096;
+constexpr std::uint64_t kEvalReplyRowsMax = caliper_limits::kEvalReplyRowsMax;
 // The key of a scores request: eval.reply.<key> fits the 63-byte view name limit (CALIPER_NET_NAME_MAX).
-constexpr std::size_t kEvalKeyMax = 52;
+constexpr std::size_t kEvalKeyMax = caliper_limits::kEvalKeyMax;
 static_assert(kEvalKeyMax == CALIPER_NET_NAME_MAX - sizeof("eval.reply.") + 1, "eval.reply.<key> is a view name");
 
 // True for a key of a scores request: a view name as caliper.show names it, [A-Za-z0-9_][A-Za-z0-9_.-]*.

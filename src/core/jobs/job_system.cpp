@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "core/jobs/job_system.h"
 #include "core/platform/crash_guard.h"
 #include <algorithm>
@@ -23,7 +24,7 @@ std::string JobOwner::fault() const {
 
 namespace {
 thread_local const std::shared_ptr<JobOwner>* t_owner = nullptr;
-constexpr std::size_t kRemoteJobEntries = 256;
+constexpr std::size_t kRemoteJobEntries = caliper_limits::kInstrumentRemoteJobEntries;
 constexpr char kPressureStopped[] = "refused: stopped due to critical system memory pressure";
 } // namespace
 

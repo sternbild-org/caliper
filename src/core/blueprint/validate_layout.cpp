@@ -5,6 +5,7 @@
 // `ratio`, so a split with both is blueprint.bad_layout, as are shares on tabs or
 // shares of the wrong count. A leaf's `min` is [columns, lines] of the text
 // scale, each from 4 to 400.
+#include "protocol/limits.gen.h"
 #include "core/blueprint/validate_additions.h"
 
 #include <cmath>
@@ -15,7 +16,7 @@ namespace caliper_builder::blueprint::detail {
 namespace {
 
 constexpr std::int64_t kMinCells = 4;
-constexpr std::int64_t kMaxCells = 400;
+constexpr std::int64_t kMaxCells = caliper_limits::kBlueprintLeafMinCells;
 
 void walk(const AdditionsCheck& c, const LayoutNode& node, const std::string& path, int depth) {
     if (depth > 64) return;   // the format allows 8 levels; a guard, not a rule

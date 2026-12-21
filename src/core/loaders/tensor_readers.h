@@ -19,6 +19,7 @@
 // "loader.unsupported", "loader.too_large", "loader.pickle_refused",
 // "loader.hdf5_not_available", and the "tensor.*" codes of check_shape. Their
 // `where` is the file's path. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 #include <core/loaders/tensor.h>
 
@@ -31,17 +32,17 @@
 namespace caliper_builder {
 
 struct ReaderLimits {
-    uint64_t max_derived_bytes = 4ULL << 30;        // one converted, inflated or decoded tensor
-    uint64_t max_npy_header = 1ULL << 20;
-    uint64_t max_safetensors_header = 100ULL << 20;
-    int max_json_depth = 64;
-    uint64_t max_zip_members = 65536;
-    uint64_t max_zip_directory = 64ULL << 20;       // bytes of an archive's central directory
-    uint64_t max_tensors = 100000;                  // tensors in one file
-    uint32_t max_image_side = 32768;
-    uint64_t max_image_pixels = 1ULL << 28;
-    uint64_t max_image_file = 512ULL << 20;
-    uint32_t max_wav_channels = 1024;
+    uint64_t max_derived_bytes = caliper_limits::kReaderMaxDerivedBytes;        // one converted, inflated or decoded tensor
+    uint64_t max_npy_header = caliper_limits::kReaderMaxNpyHeaderBytes;
+    uint64_t max_safetensors_header = caliper_limits::kReaderMaxSafetensorsHeaderBytes;
+    int max_json_depth = caliper_limits::kReaderMaxJsonDepth;
+    uint64_t max_zip_members = caliper_limits::kReaderMaxZipMembers;
+    uint64_t max_zip_directory = caliper_limits::kReaderMaxZipDirectoryBytes;       // bytes of an archive's central directory
+    uint64_t max_tensors = caliper_limits::kReaderMaxTensors;                  // tensors in one file
+    uint32_t max_image_side = caliper_limits::kReaderMaxImageSide;
+    uint64_t max_image_pixels = caliper_limits::kReaderMaxImagePixels;
+    uint64_t max_image_file = caliper_limits::kReaderMaxImageFileBytes;
+    uint32_t max_wav_channels = caliper_limits::kReaderMaxWavChannels;
 };
 
 struct ReadTensor {

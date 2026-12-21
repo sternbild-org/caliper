@@ -1,4 +1,5 @@
 // LoaderStore: saved loaders, their runs and their outputs in a workspace.
+#include "protocol/limits.gen.h"
 #include <core/loaders/store.h>
 
 #include <core/loaders/inference.h>
@@ -32,7 +33,7 @@ using namespace detail;
 namespace {
 
 const char* kLoaderSuffix = ".loader.toml";
-constexpr std::size_t kMaxInputsText = 4u << 20;
+constexpr std::size_t kMaxInputsText = caliper_limits::kLoaderMaxInputsTextBytes;
 
 std::string now_utc() {
     const std::time_t t = std::time(nullptr);

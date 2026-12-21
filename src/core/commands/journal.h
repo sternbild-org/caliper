@@ -25,6 +25,7 @@
 // effect after every undo and redo, and applies those in seq order.
 //
 // CommandJournal is thread-safe. Paths are UTF-8. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <core/error.h>
 
@@ -44,9 +45,9 @@ namespace caliper_builder {
 struct JournalEvent;
 
 struct JournalOptions {
-    std::uint64_t max_bytes = std::uint64_t(16) << 20;  // rotate before the file passes this
+    std::uint64_t max_bytes = caliper_limits::kCommandJournalMaxBytes;  // rotate before the file passes this
     int keep = 4;                                       // rotated files kept
-    std::size_t redact_over = std::size_t(64) << 10;    // 64 KiB
+    std::size_t redact_over = caliper_limits::kCommandJournalRedactOverBytes;    // 64 KiB
     bool include_read_only = false;                     // the registry also writes read-only commands
     // Called with each event once its line is written, on the appending
     // thread and under the journal's lock: it must be quick and must not call

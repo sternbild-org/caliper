@@ -19,6 +19,7 @@
 // carries "approval". The writers repair invalid UTF-8 in the envelope's own
 // strings; `args` and `result` pass through as they are, so a caller dumps
 // with nlohmann::json::error_handler_t::replace. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <nlohmann/json.hpp>
@@ -60,7 +61,7 @@ enum class CommandEffect { unset, read, edit, change, run };
 const char* command_effect_name(CommandEffect effect);
 std::optional<CommandEffect> command_effect_from_name(std::string_view name);
 
-inline constexpr std::size_t kMaxCommandBriefChars = 90;
+inline constexpr std::size_t kMaxCommandBriefChars = caliper_limits::kCommandBriefChars;
 
 struct CommandDescriptor {
     std::string name;     // group.verb

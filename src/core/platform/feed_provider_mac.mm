@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "core/platform/feed_provider_mac.h"
 #include "core/stores/feed_store.h"
 
@@ -28,8 +29,8 @@ namespace {
 
 // Spec §2: 4096 samples ≈ 6+ minutes at 10 Hz. This ring capacity is the
 // provider's (call-site) responsibility — made explicit here, once.
-constexpr uint32_t kRingCapacity = 4096;
-constexpr int      kPeriodMs     = 100;    // 10 Hz (spec §4)
+constexpr uint32_t kRingCapacity = caliper_limits::kTelemetryFeedRing;
+constexpr int      kPeriodMs     = caliper_limits::kTelemetryFeedPeriodMs;    // 10 Hz (spec §4)
 
 // Host steady clock in ns (mach_absolute-derived), the same epoch across
 // channels so instruments can align series (spec §2). 128-bit intermediate so the

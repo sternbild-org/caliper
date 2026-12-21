@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include <core/session/line_diff.h>
 
 #include <algorithm>
@@ -9,7 +10,7 @@ namespace caliper_builder {
 
 namespace {
 
-constexpr std::size_t kMaxCells = std::size_t(1) << 22;
+constexpr std::size_t kMaxCells = caliper_limits::kLineDiffMaxCells;
 
 struct Lines {
     std::vector<std::string_view> lines;

@@ -17,6 +17,7 @@
 // the key path either way. The canonical writer emits the keys in a fixed
 // order and keeps no comments. The JSON form is the TOML tables as JSON
 // objects. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 #include <core/loaders/readers.h>
 #include <core/loaders/tensor_ops.h>
@@ -29,10 +30,10 @@
 
 namespace caliper_builder {
 
-constexpr std::size_t kMaxLoaderText = 1u << 20;
-constexpr std::size_t kMaxLoaderSql = 64u << 10;
-constexpr std::size_t kMaxLoaderOutputs = 256;
-constexpr std::size_t kMaxLoaderTransforms = 64;
+constexpr std::size_t kMaxLoaderText = caliper_limits::kLoaderMaxTextBytes;
+constexpr std::size_t kMaxLoaderSql = caliper_limits::kLoaderMaxSqlBytes;
+constexpr std::size_t kMaxLoaderOutputs = caliper_limits::kLoaderMaxOutputs;
+constexpr std::size_t kMaxLoaderTransforms = caliper_limits::kLoaderMaxTransforms;
 
 struct LoaderOutput {
     std::string name;

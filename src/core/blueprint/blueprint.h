@@ -16,6 +16,7 @@
 // with a stable code ("blueprint.unknown_key"), one plain sentence, the document path
 // of the value it concerns ("panel[2].bind.y") and, for a blueprint read from TOML,
 // the line and column of that value (0 when not known).
+#include "protocol/limits.gen.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -45,34 +46,34 @@ inline constexpr std::int64_t kLatestFormatVersion = caliper_versions::kBlueprin
 
 // The limits of the blueprint format. Each one has the error code the design page lists.
 namespace limits {
-inline constexpr std::size_t kTextBytes = 512 * 1024;        // blueprint.too_large
-inline constexpr std::size_t kValues = 65536;                 // blueprint.too_many
-inline constexpr int kDepth = 32;                             // blueprint.too_deep
-inline constexpr std::size_t kSources = 64;
-inline constexpr std::size_t kPanels = 64;
-inline constexpr std::size_t kTransforms = 16;
-inline constexpr std::size_t kYBindings = 16;
-inline constexpr std::size_t kColumns = 256;
+inline constexpr std::size_t kTextBytes = caliper_limits::kBlueprintMaxTextBytes;        // blueprint.too_large
+inline constexpr std::size_t kValues = caliper_limits::kBlueprintMaxValues;                 // blueprint.too_many
+inline constexpr int kDepth = caliper_limits::kBlueprintMaxJsonDepth;                             // blueprint.too_deep
+inline constexpr std::size_t kSources = caliper_limits::kBlueprintMaxSources;
+inline constexpr std::size_t kPanels = caliper_limits::kBlueprintMaxPanels;
+inline constexpr std::size_t kTransforms = caliper_limits::kBlueprintMaxTransforms;
+inline constexpr std::size_t kYBindings = caliper_limits::kBlueprintMaxYBindings;
+inline constexpr std::size_t kColumns = caliper_limits::kBlueprintMaxColumns;
 inline constexpr std::size_t kReduceAxes = 8;
-inline constexpr int kLayoutDepth = 8;
-inline constexpr std::size_t kLayoutNodes = 256;
-inline constexpr std::size_t kLayoutChildren = 64;
-inline constexpr std::size_t kIdChars = 64;
-inline constexpr std::size_t kTitleChars = 256;
-inline constexpr std::size_t kDescriptionChars = 4096;
-inline constexpr std::size_t kCatalogChars = 256;
+inline constexpr int kLayoutDepth = caliper_limits::kBlueprintMaxLayoutDepth;
+inline constexpr std::size_t kLayoutNodes = caliper_limits::kBlueprintMaxLayoutNodes;
+inline constexpr std::size_t kLayoutChildren = caliper_limits::kBlueprintMaxLayoutChildren;
+inline constexpr std::size_t kIdChars = caliper_limits::kBlueprintMaxIdChars;
+inline constexpr std::size_t kTitleChars = caliper_limits::kBlueprintMaxTitleChars;
+inline constexpr std::size_t kDescriptionChars = caliper_limits::kBlueprintMaxDescriptionChars;
+inline constexpr std::size_t kCatalogChars = caliper_limits::kBlueprintMaxTitleChars;
 inline constexpr std::size_t kColumnChars = 255;
-inline constexpr std::size_t kSqlChars = 65536;
-inline constexpr std::size_t kTextChars = 16384;
-inline constexpr std::size_t kStringChars = 65536;
-inline constexpr std::int64_t kMaxSafeInteger = 9007199254740991;  // 2^53 - 1
-inline constexpr int kMaxRank = 8;
-inline constexpr std::int64_t kMaxBins = 65536;
-inline constexpr std::size_t kDiagnostics = 256;  // one report keeps at most this many
+inline constexpr std::size_t kSqlChars = caliper_limits::kBlueprintMaxSqlChars;
+inline constexpr std::size_t kTextChars = caliper_limits::kBlueprintMaxTextChars;
+inline constexpr std::size_t kStringChars = caliper_limits::kBlueprintMaxStringChars;
+inline constexpr std::int64_t kMaxSafeInteger = caliper_limits::kBlueprintMaxSafeInteger;  // 2^53 - 1
+inline constexpr int kMaxRank = caliper_limits::kWireMaxDims;
+inline constexpr std::int64_t kMaxBins = caliper_limits::kWireMaxBins;
+inline constexpr std::size_t kDiagnostics = caliper_limits::kBlueprintMaxDiagnostics;  // one report keeps at most this many
 // Version 1 (design/instrument-interface.md).
-inline constexpr std::int64_t kHistorySteps = 65536;         // a source's `history` and a window's `steps`
-inline constexpr std::size_t kSavedViews = 16;
-inline constexpr std::int64_t kLeafMinimum = 400;            // a layout leaf's `min`, from 4
+inline constexpr std::int64_t kHistorySteps = caliper_limits::kBlueprintMaxHistorySteps;         // a source's `history` and a window's `steps`
+inline constexpr std::size_t kSavedViews = caliper_limits::kBlueprintMaxSavedViews;
+inline constexpr std::int64_t kLeafMinimum = caliper_limits::kBlueprintLeafMinCells;            // a layout leaf's `min`, from 4
 }  // namespace limits
 
 // The primitives of a panel. The eight declarative panel primitives

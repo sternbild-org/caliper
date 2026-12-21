@@ -12,6 +12,7 @@
 // Panel::entities. The options keep their JSON, because each draw kind takes
 // a subset and several of them take references; entity_style() gives the
 // typed view, and validate_entities.cpp checks them. Nothing here throws.
+#include "protocol/limits.gen.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,12 +29,12 @@
 namespace caliper_builder::blueprint {
 
 namespace limits {
-inline constexpr std::size_t kEntities = 64;                    // in one panel, blueprint.too_many
-inline constexpr std::size_t kEntityPathSegments = 8;
-inline constexpr std::int64_t kEntityItems = 1048576;           // points and lines
-inline constexpr std::int64_t kSurfaceCells = 262144;
-inline constexpr std::int64_t kSurfaceSide = 4096;
-inline constexpr std::int64_t kPanelArrayBytes = 64ll << 20;
+inline constexpr std::size_t kEntities = caliper_limits::kBlueprintMaxEntities;                    // in one panel, blueprint.too_many
+inline constexpr std::size_t kEntityPathSegments = caliper_limits::kBlueprintEntityPathSegments;
+inline constexpr std::int64_t kEntityItems = caliper_limits::kBlueprintEntityMaxItems;           // points and lines
+inline constexpr std::int64_t kSurfaceCells = caliper_limits::kBlueprintSurfaceMaxCells;
+inline constexpr std::int64_t kSurfaceSide = caliper_limits::kBlueprintSurfaceMaxSide;
+inline constexpr std::int64_t kPanelArrayBytes = caliper_limits::kBlueprintPanelArrayBytes;
 }  // namespace limits
 
 // The root of the entities in a panel's scene.

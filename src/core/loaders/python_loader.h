@@ -41,6 +41,7 @@
 // loader.too_large, loader.bad_value, loader.unknown_key, loader.missing_key,
 // loader.io. Process spawning is POSIX only for now; on Windows every run fails
 // with loader.python_not_available. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 #include <core/loaders/query.h>
 #include <core/loaders/tensor.h>
@@ -56,8 +57,8 @@
 
 namespace caliper_builder {
 
-constexpr int kPythonDefaultTimeoutS = 120;
-constexpr int kPythonMaxTimeoutS = 3600;
+constexpr int kPythonDefaultTimeoutS = caliper_limits::kPythonLoaderDefaultTimeoutS;
+constexpr int kPythonMaxTimeoutS = caliper_limits::kPythonLoaderMaxTimeoutS;
 
 // The [reader] table of a Python loader.
 struct PythonReaderOptions {
@@ -94,16 +95,16 @@ const std::string& embedded_loader_host();
 
 // Bounds on what a run may hand back.
 struct PythonOutputLimits {
-    uint64_t max_manifest_bytes = 1ULL << 20;
-    int max_json_depth = 64;
-    uint64_t max_outputs = 10000;
-    uint64_t max_file_bytes = 4ULL << 30;    // one output file
-    uint64_t max_total_bytes = 16ULL << 30;  // all of them
-    std::size_t max_warnings = 64;           // per output, and for the run
+    uint64_t max_manifest_bytes = caliper_limits::kPythonLoaderMaxManifestBytes;
+    int max_json_depth = caliper_limits::kReaderMaxJsonDepth;
+    uint64_t max_outputs = caliper_limits::kLoaderMaxSourcesPerRun;
+    uint64_t max_file_bytes = caliper_limits::kPythonLoaderMaxFileBytes;    // one output file
+    uint64_t max_total_bytes = caliper_limits::kPythonLoaderMaxTotalBytes;  // all of them
+    std::size_t max_warnings = caliper_limits::kPythonLoaderMaxWarnings;           // per output, and for the run
     std::size_t max_text_chars = 1024;       // one warning; a title has at most 256
     uint64_t max_error_bytes = 64ULL << 10;  // error.json
-    uint64_t max_csv_header_bytes = 1ULL << 20;
-    std::size_t max_csv_columns = 10000;
+    uint64_t max_csv_header_bytes = caliper_limits::kPythonLoaderMaxManifestBytes;
+    std::size_t max_csv_columns = caliper_limits::kPythonLoaderMaxCsvColumns;
 };
 
 // One output in manifest.json.
@@ -152,8 +153,8 @@ TypedCsvHeader read_typed_csv_header(const std::string& path, const PythonOutput
 // How a run's process is started.
 struct PythonProcessOptions {
     std::string host_script;                  // empty: write the embedded copy next to the run
-    std::size_t max_output_bytes = 1u << 20;  // kept of each output stream
-    int kill_grace_ms = 2000;
+    std::size_t max_output_bytes = caliper_limits::kPythonLoaderMaxOutputBytes;  // kept of each output stream
+    int kill_grace_ms = caliper_limits::kSubprocessKillGraceMs;
 };
 
 // One run of a script.

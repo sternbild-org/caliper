@@ -17,6 +17,7 @@
 //
 // Threads: the commands are frame_thread commands, as the run commands are;
 // a ModelRunner is safe to call from any thread. Nothing here throws.
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/commands/registry.h>
@@ -47,17 +48,17 @@ inline constexpr const char* kRunNotManaged = caliper_codes::kRunNotManaged;    
 inline constexpr const char* kRunStartFailed = caliper_codes::kRunStartFailed;      // the interpreter or the process failed
 
 // The most arguments and parameters of a start, and the longest run id.
-inline constexpr std::size_t kRunMaxArgs = 64;
-inline constexpr std::size_t kRunMaxParams = 64;
-inline constexpr std::size_t kRunMaxIdBytes = 40;
+inline constexpr std::size_t kRunMaxArgs = caliper_limits::kRunnerMaxArgs;
+inline constexpr std::size_t kRunMaxParams = caliper_limits::kRunnerMaxParams;
+inline constexpr std::size_t kRunMaxIdBytes = caliper_limits::kRunnerMaxIdBytes;
 // The byte limits of the arguments and of the parameters, which keep the card
 // short enough to show them in full: one argument, all arguments, one string
 // value, and all parameter names and string values. The handlers refuse a
 // start or a fork past a limit before it gets a card.
-inline constexpr std::size_t kRunMaxArgBytes = 256;
-inline constexpr std::size_t kRunMaxArgsBytes = 1024;
-inline constexpr std::size_t kRunMaxParamValueBytes = 256;
-inline constexpr std::size_t kRunMaxParamsBytes = 1024;
+inline constexpr std::size_t kRunMaxArgBytes = caliper_limits::kRunnerMaxArgBytes;
+inline constexpr std::size_t kRunMaxArgsBytes = caliper_limits::kRunnerMaxArgsBytes;
+inline constexpr std::size_t kRunMaxParamValueBytes = caliper_limits::kRunnerMaxArgBytes;
+inline constexpr std::size_t kRunMaxParamsBytes = caliper_limits::kRunnerMaxArgsBytes;
 
 // One run of run.list (the schema run_entry of the command table).
 struct RunEntry {
@@ -165,8 +166,8 @@ struct RunStartRequest {
 
 // The most interventions of a fork, and the byte limit of all their points
 // together, which keeps the card short enough to show each point in full.
-inline constexpr std::size_t kRunMaxForkInterventions = 16;
-inline constexpr std::size_t kRunMaxInterventionsBytes = 1024;
+inline constexpr std::size_t kRunMaxForkInterventions = caliper_limits::kRunnerMaxForkInterventions;
+inline constexpr std::size_t kRunMaxInterventionsBytes = caliper_limits::kRunnerMaxArgsBytes;
 
 // A fork of run.fork, after the handler checked it.
 struct RunForkRequest {

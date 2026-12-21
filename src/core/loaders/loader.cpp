@@ -1,5 +1,6 @@
 // The loader format v0: strict parsing from TOML or JSON, validation and the
 // canonical TOML writer.
+#include "protocol/limits.gen.h"
 #include <core/loaders/loader.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -21,7 +22,7 @@ namespace {
 // Key paths ("output[0].mode") to the line and column where TOML wrote them.
 using Positions = std::map<std::string, std::string>;
 
-constexpr int kMaxDepth = 16;
+constexpr int kMaxDepth = caliper_limits::kLoaderMaxTomlDepth;
 
 std::string position_of(const toml::source_region& r) {
     return std::to_string(r.begin.line) + ":" + std::to_string(r.begin.column);

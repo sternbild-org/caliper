@@ -29,6 +29,7 @@
 //
 // Error codes: process.bad_argument, process.not_found, process.spawn_failed,
 // process.unsupported.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <cstddef>
@@ -110,9 +111,9 @@ private:
 
 // What run_process() collects.
 struct RunLimits {
-    int timeout_ms = 60000;                      // then the child is terminated
-    std::size_t max_output_bytes = 16u << 20;    // per stream; the rest is read and dropped
-    int kill_grace_ms = 2000;
+    int timeout_ms = caliper_limits::kSubprocessRunTimeoutMs;                      // then the child is terminated
+    std::size_t max_output_bytes = caliper_limits::kSubprocessMaxOutputBytes;    // per stream; the rest is read and dropped
+    int kill_grace_ms = caliper_limits::kSubprocessKillGraceMs;
     std::string stdin_data;                      // written to the child's input, which is then closed
 };
 

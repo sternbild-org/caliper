@@ -24,6 +24,7 @@
 //
 // DuckDB-free on purpose: duckdb_config.h applies the result to a DBConfig,
 // and the tests pin the rule here without DuckDB on their include path.
+#include "protocol/limits.gen.h"
 #include "protocol/env_gen.h"
 #include "protocol/base/machine_budget.h"
 
@@ -54,9 +55,9 @@ struct DuckDBSizing {
     int64_t threads_ceiling;
 };
 
-inline constexpr DuckDBSizing kMetricsDuckDBLimits   {0.02,  512,  4000,  4, 1,  4};
-inline constexpr DuckDBSizing kArtifactsDuckDBLimits {0.01,  256,  2000, 16, 1,  2};
-inline constexpr DuckDBSizing kDataDuckDBLimits      {0.25, 2000, 32000,  2, 2, 16};
+inline constexpr DuckDBSizing kMetricsDuckDBLimits   {0.02,  512,  4000,  4, 1,  caliper_limits::kDuckdbMetricsThreads};
+inline constexpr DuckDBSizing kArtifactsDuckDBLimits {0.01,  256,  2000, 16, 1,  caliper_limits::kDuckdbArtifactsThreads};
+inline constexpr DuckDBSizing kDataDuckDBLimits      {0.25, 2000, 32000,  2, 2, caliper_limits::kDuckdbDataThreads};
 inline constexpr DuckDBSizing kWorkspaceDuckDBLimits {0.10, 1000, 16000,  4, 2,  8};
 
 // What the rule is computed from; 0 = could not be read (the floors apply).
@@ -97,7 +98,7 @@ inline const char* env_first(const char* a, const char* b) {
 inline bool parse_threads(const char* s, int64_t& out) {
     char* end = nullptr;
     const long long v = std::strtoll(s, &end, 10);
-    if (end == s || *end != '\0' || v < 1 || v > 1024) return false;
+    if (end == s || *end != '\0' || v < 1 || v > caliper_limits::kDuckdbThreadsOverrideMax) return false;
     out = v;
     return true;
 }

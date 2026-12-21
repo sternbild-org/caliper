@@ -8,6 +8,7 @@
 // <workspace>/pieces/ and its size is inside its limit. Writes go to a fresh
 // hidden folder beside the version's folder and become the version with one
 // rename. The workspace lock serializes publication with demo updates.
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <compute/programs/sandbox.h>
@@ -40,7 +41,7 @@ namespace cp = programs;
 namespace {
 
 constexpr const char* kPiecesFolder = "pieces";
-constexpr std::size_t kManifestBytes = 256 * 1024;  // a piece.toml
+constexpr std::size_t kManifestBytes = caliper_limits::kPieceManifestMaxBytes;  // a piece.toml
 constexpr std::size_t kFolderEntries = 64;          // files and folders of one version's folder
 constexpr std::size_t kVersionsListed = 4096;       // versions of one name that a listing reads
 

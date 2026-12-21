@@ -1,4 +1,5 @@
 // The app's model runner (model_runner.h, design/hosted-runs.md).
+#include "protocol/limits.gen.h"
 #include "core/runner/model_runner.h"
 
 #include "protocol/base/app_paths.h"
@@ -40,11 +41,11 @@ namespace {
 
 constexpr const char* kCheckpointAction = "caliper.checkpoint";
 constexpr const char* kStopAction = "caliper.stop";
-constexpr std::uint64_t kLogTailBytes = 256 * 1024;
-constexpr std::size_t kLogLineBytes = 2000;
+constexpr std::uint64_t kLogTailBytes = caliper_limits::kRunnerLogTailBytes;
+constexpr std::size_t kLogLineBytes = caliper_limits::kRunnerLogLineBytes;
 // How long the runner reads a connection after its process ended, for the
 // last values and replies that the process sent before its end.
-constexpr int kDrainMs = 250;
+constexpr int kDrainMs = caliper_limits::kRunnerDrainMs;
 
 cb::Error fail(std::string code, std::string message, std::string where = {}) {
     return cb::Error(std::move(code), std::move(message), std::move(where));

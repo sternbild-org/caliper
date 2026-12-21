@@ -12,6 +12,7 @@
 //
 // On Windows the file is read into memory instead of mapped; the tensor still
 // records its file and offset. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <cstddef>
@@ -26,7 +27,7 @@ namespace caliper_builder {
 // The dtypes of the catalog: u8 i8 u16 i16 u32 i32 u64 i64 f16 f32 f64 bool.
 enum class DType : uint8_t { u8, i8, u16, i16, u32, i32, u64, i64, f16, f32, f64, boolean };
 
-constexpr int kMaxTensorRank = 8;
+constexpr int kMaxTensorRank = caliper_limits::kWireMaxDims;
 
 // The catalog name of a dtype ("f32", "bool").
 const char* dtype_name(DType dtype);

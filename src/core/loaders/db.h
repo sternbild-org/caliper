@@ -11,6 +11,7 @@
 // and query() runs it read-only inside a transaction that is rolled back,
 // with a row limit and a time limit. Not thread-safe: the caller serialises.
 // Internal to the loaders module.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 #include <core/loaders/query.h>
 
@@ -28,7 +29,7 @@ struct DbOptions {
     std::vector<std::string> allowed_directories;  // canonical paths; a separator is appended
     std::vector<std::string> allowed_files;        // canonical paths
     std::string temp_directory;                    // empty: DuckDB's default
-    int threads = 2;
+    int threads = caliper_limits::kDuckdbWorkspaceThreads;
     std::string memory_limit;  // empty derives from kWorkspaceDuckDBLimits (10% RAM, 1000 MB floor)
 };
 

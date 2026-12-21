@@ -41,6 +41,7 @@
 // resolve.unavailable, resolve.too_large, resolve.query_failed,
 // resolve.timeout and the transform.* and loader.* codes of the libraries
 // below. Nothing here throws.
+#include "protocol/limits.gen.h"
 #include <core/source_gate.h>
 #include <core/session/evaluation_scope.h>
 #include <core/catalog/catalog_entry.h>
@@ -69,9 +70,9 @@ namespace caliper_builder {
 class LoaderStore;   // loaders/store.h; resolve_panel() reads it, the rest of this header does not
 
 struct ResolveLimits {
-    std::uint64_t max_rows = 100000;                       // rows read from one tabular source
-    std::uint64_t max_cells = std::uint64_t(1) << 22;      // rows times columns of one tabular source
-    std::uint64_t max_tensor_bytes = std::uint64_t(256) << 20;  // one tensor made by a transform
+    std::uint64_t max_rows = caliper_limits::kResolveMaxRows;                       // rows read from one tabular source
+    std::uint64_t max_cells = caliper_limits::kResolveMaxCells;      // rows times columns of one tabular source
+    std::uint64_t max_tensor_bytes = caliper_limits::kResolveMaxTensorBytes;  // one tensor made by a transform
     std::uint32_t query_timeout_ms = default_query_silence_ms();
 };
 
@@ -138,7 +139,7 @@ struct PanelData {
 struct ServedRequest {
     std::uint64_t max_rows = 100000;                       // rows of a tabular source
     std::uint64_t max_cells = std::uint64_t(1) << 22;      // rows times columns
-    std::uint64_t max_bytes = std::uint64_t(256) << 20;    // bytes of a tensor
+    std::uint64_t max_bytes = caliper_limits::kResolveMaxTensorBytes;    // bytes of a tensor
 };
 
 // The current data of one served source.
@@ -192,8 +193,8 @@ public:
 class DataSources {
 public:
     struct Options {
-        std::size_t max_cache_entries = 64;                       // transformed tensors kept
-        std::uint64_t max_cache_bytes = std::uint64_t(256) << 20;  // their bytes in all
+        std::size_t max_cache_entries = caliper_limits::kResolveCacheMaxEntries;                       // transformed tensors kept
+        std::uint64_t max_cache_bytes = caliper_limits::kResolveCacheMaxBytes;  // their bytes in all
     };
     DataSources();
     explicit DataSources(Options options);
