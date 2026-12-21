@@ -172,7 +172,7 @@ The `site-build` action prepares the generated pages. Deploy Pages uses the same
 
 - The `site-build` action checks the index and generates the interfaces, offerings and examples before the link check.
 - `python tools/check_site.py`: Fails when a site script does not parse with `node --check`, or when a page or module names a local file that does not exist. Links into `docs/` are left to the Docs workflow, because the deploy adds the docs site there.
-- The site unit tests check the list and example generators and their templates.
+- The `site` extra in `pyproject.toml` pins the Python driver for Chrome. The site unit tests check the list and example generators and their templates.
 - `python tools/smoke_site.py`: Serves `site/`, opens the landing page in the Chrome of the runner image, scrolls through every section, and fails on an uncaught page error.
 
 ## Documentation Checks

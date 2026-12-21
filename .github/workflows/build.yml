@@ -79,9 +79,17 @@ jobs:
       - name: Make the agent and parity Python
         run: |
           uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/agent-py"
+          # Select only the sidecar and parity tools from the test extra.
+          python3 - <<'PY' > "$RUNNER_TEMP/agent-tools.txt"
+          import re, tomllib
+          with open("pyproject.toml", "rb") as source:
+              tools = tomllib.load(source)["project"]["optional-dependencies"]["test"]
+          for requirement in tools:
+              if re.match(r"^(agent-client-protocol|pyarrow|pytest|pytest-xdist)(?![\w.-])", requirement):
+                  print(requirement)
+          PY
           uv pip install --python "$RUNNER_TEMP/agent-py/bin/python" \
-            -r pyproject.toml --extra agent "agent-client-protocol>=1.1.0,<2" \
-            pyarrow "pytest>=9.2.0" "pytest-xdist>=3.8.0"
+            -r pyproject.toml --extra agent -r "$RUNNER_TEMP/agent-tools.txt"
           "$RUNNER_TEMP/agent-py/bin/python" - <<'PY'
           import os, pathlib, sysconfig
           purelib = pathlib.Path(sysconfig.get_path("purelib"))

@@ -21,6 +21,7 @@ agent = [
     "anthropic>=2.17.0,<3",
     "openai>=3.63.0,<4",
 ]
+site = ["playwright==1.65.2"]
 docs = [
     "mkdocs==1.6.1",
     "mkdocs-material==9.8.2",

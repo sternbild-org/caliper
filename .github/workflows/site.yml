@@ -3,11 +3,11 @@ name: Site
 on:
   pull_request:
     # The landing site, and the generated pages that site/build_examples.py and site/build_lists.py build from examples/ and registry/.
-    paths: ['site/**', 'examples/**', 'registry/**', 'web/package.json', 'tools/registry.py',
+    paths: ['site/**', 'examples/**', 'registry/**', 'pyproject.toml', 'tools/registry.py',
             'tools/registry_examples.py', 'tools/registry_offerings.py', 'tools/registry_demos.py',
             'tools/check_site.py', 'tools/smoke_site.py',
             'tests/commands/tools/test_site_examples.py', 'tests/commands/tools/test_site_lists.py',
-            '.github/actions/site-build/**', '.github/workflows/site.yml']
+            '.github/actions/site-build/**', '.github/actions/pip-cache/**', '.github/workflows/site.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,14 +20,11 @@ jobs:
     runs-on: ubuntu-latest  # The image provides Chrome and Node for the script checks.
     steps:
       - uses: actions/checkout@v7
-      # The registry readers require the project minimum Python version.
-      - uses: actions/setup-python@v7
+      # The runner provides Chrome. Only the Python driver needs installation.
+      - uses: ./.github/actions/pip-cache
         with:
-          python-version: '3.12'
+          extra: site
       - uses: ./.github/actions/site-build
       - run: python tools/check_site.py
       - run: python -m unittest tests/commands/tools/test_site_examples.py tests/commands/tools/test_site_lists.py
-      # The runner image provides Google Chrome, so Playwright downloads no browser.
-      # Use the Chromium protocol revision of the Caliper JS test dependency.
-      - run: python -m pip install "playwright==$(node -p "require('./web/package.json').devDependencies['@playwright/test']")"
       - run: python tools/smoke_site.py
