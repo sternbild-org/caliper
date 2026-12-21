@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -18,11 +19,15 @@ import torch
 from caliper.interp._memory import CleanStop
 
 
+# The checkpoint identifies the exact corpus revision and split below.
+# A different revision can change the document at a saved row.
 DATASET_ID = "HuggingFaceFW/fineweb-edu"
 DATASET_CONFIG = "sample-10BT"
 DATASET_REVISION = "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
-_CHECKSUM_CHUNK_BYTES = 8 * 1024 * 1024
+# The decode allowance in _parquet_units includes fixed decoder workspace.
 _PARQUET_RESERVE_BYTES = 32 * 1024 * 1024
+# These bucket ranges, budgets, document filter and token order are part of
+# the v1 cursor. Changing any field invalidates saved offsets and partitions.
 PARTITIONS = {
     "algorithm": "sha256-utf8-text-mod10000-v1",
     "train": [0, 9400], "quality": [9400, 9500], "index": [9500, 10000],
@@ -40,9 +45,10 @@ def partition_metadata():
 def document_identity(text):
     """Return the partition and a stable signed-int64 document ID."""
     digest = hashlib.sha256(text.encode("utf-8")).digest()
-    bucket = int.from_bytes(digest, "big") % 10000
+    bucket = int.from_bytes(digest, "big") % PARTITIONS["index"][1]
     partition = next(name for name in ("train", "quality", "index")
                      if PARTITIONS[name][0] <= bucket < PARTITIONS[name][1])
+    # The token batch carries nonnegative IDs in signed int64 tensors.
     return partition, int.from_bytes(digest[:8], "big") & ((1 << 63) - 1)
 
 
@@ -155,7 +161,8 @@ class LocalParquetDocuments:
                 while True:
                     if health is not None:
                         health()
-                    chunk = source.read(_CHECKSUM_CHUNK_BYTES)
+                    # Keep the health check between buffered reads of large shards.
+                    chunk = source.read(io.DEFAULT_BUFFER_SIZE)
                     if not chunk:
                         break
                     digest.update(chunk)

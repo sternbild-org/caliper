@@ -3,7 +3,9 @@ on:
   push:
     branches: [main]
     # The Python interface, fixture tools, tests, pieces and package constraints supply this suite.
-    paths: &fixture-inputs ['sdk/python/**', 'tools/interp/**', 'tests/commands/interp/**', 'src/compute/programs/library/pieces/**', 'pyproject.toml', '.github/workflows/interp.yml']
+    paths: &fixture-inputs ['sdk/python/**', 'tools/interp/**', 'tests/commands/interp/**',
+                            'src/compute/programs/library/pieces/**', 'pyproject.toml',
+                            '.github/actions/pip-cache/**', '.github/workflows/interp.yml']
   pull_request:
     paths: *fixture-inputs
   workflow_dispatch:
