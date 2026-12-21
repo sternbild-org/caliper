@@ -11,7 +11,7 @@ flowchart LR
     rec["recording.calrec"] -->|fetch| replay["caliper-replay"]
     wasm["caliper-views.wasm"] -->|load| replay
     replay -->|WebGPU ready| grid["caliper-view Grid and Scrubber"]
-    replay -->|no WebGPU or timeout| fallback["Notice and Fallback Image"]
+    replay -->|no WebGPU or renderer failure| fallback["Notice and Fallback Image"]
 ```
 
 ## Recording File Format
