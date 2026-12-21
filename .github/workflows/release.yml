@@ -11,7 +11,7 @@ on:
         required: true
         type: string
 permissions:
-  contents: write  # The final step uploads draft assets.
+  contents: read
 concurrency:
   # Serialize writes to each draft. An interrupted upload can leave a partial asset set.
   group: release-${{ inputs.tag || github.ref_name }}
@@ -46,8 +46,20 @@ jobs:
           name: caliper-macos-arm64
           path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
+
+  upload:
+    needs: macos-arm64
+    runs-on: ubuntu-latest  # The upload needs only the GitHub CLI and the tested assets.
+    permissions:
+      contents: write  # Only this job can create a draft and replace its assets.
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: caliper-macos-arm64
+          path: ${{ runner.temp }}/dist
       - name: Create or update draft GitHub release
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
@@ -90,7 +102,9 @@ jobs:
             fi
             gh release upload "$TAG" --clobber "${ASSETS[@]}"
           else
-            if [ "$EVENT_NAME" = "push" ] || git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            # Tag pushes must still have a tag. A manual request can create
+            # a missing tag at the tested revision. Existing tags keep their target.
+            if [ "$EVENT_NAME" = "push" ]; then
               gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes "${ASSETS[@]}"
             else
               gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes "${ASSETS[@]}"
