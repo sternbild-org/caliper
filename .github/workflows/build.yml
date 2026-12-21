@@ -162,30 +162,9 @@ jobs:
           name: macos-cpp-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
-      # Install the SDK and build hello_world and the MNIST instrument against it
-      # in their own build folders, as a developer outside this repository would.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && (!inputs.nightly) }}
-        run: tools/build_instruments_against_sdk.sh cmake-build-release "$RUNNER_TEMP/instruments"
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      # Generate a starter instrument with `caliper new`, configure and build it
-      # against the installed SDK, and run its fixture test.
-      - name: Starter project build against installed SDK
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (!inputs.nightly) }}
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-        run: |
-          set -euo pipefail
-          rm -rf "$RUNNER_TEMP/starter-check" "$RUNNER_TEMP/starter-check-build"
-          cmake-build-release/caliper new starter-check "$RUNNER_TEMP/starter-check"
-          cmake -S "$RUNNER_TEMP/starter-check" -B "$RUNNER_TEMP/starter-check-build" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/instruments/caliper-sdk"
-          cmake --build "$RUNNER_TEMP/starter-check-build" --parallel
-          ctest --test-dir "$RUNNER_TEMP/starter-check-build" --output-on-failure -V
+      # The merge lane checks external projects. Nightly tests use the core build.
+      - uses: ./.github/actions/sdk-instruments
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly }}
       # What was built against the installed packages carries their minimum
       # macOS too: the instruments above, and the copies of examples/hello_world and
       # examples/embed_host that the install tests built.
@@ -193,7 +172,6 @@ jobs:
         run: >-
           python3 tools/check_macos_min.py 14.0
           "$RUNNER_TEMP"/instruments/build/*/instruments/*.dylib
-          "$RUNNER_TEMP/starter-check-build/instruments/libstarter_check.dylib"
           "$RUNNER_TEMP/sdk-probe/hello_world-build/instruments/libhello_world.dylib"
           "$RUNNER_TEMP/embed-probe/embed_host-build/embed_host"
           "$RUNNER_TEMP/cpp-probe/sending_only-build/sending_only"
@@ -749,35 +727,9 @@ jobs:
           name: windows-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
-      # Build hello_world and the MNIST instrument against the installed SDK, as on macOS.
-      - if: ${{ !inputs.nightly }}
-        run: >-
-          tools/build_instruments_against_sdk.sh cmake-build-release
-          "$(cygpath -m "$RUNNER_TEMP")/instruments"
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      # Generate a starter instrument with `caliper new`, configure and build it
-      # against the installed SDK, and run its fixture test.
-      - name: Starter project build against installed SDK
+      - uses: ./.github/actions/sdk-instruments
         id: starter
         if: ${{ !inputs.nightly }}
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-        run: |
-          set -euo pipefail
-          starter_dir="$(cygpath -m "$RUNNER_TEMP")/starter-check"
-          starter_build="$(cygpath -m "$RUNNER_TEMP")/starter-check-build"
-          sdk_prefix="$(cygpath -m "$RUNNER_TEMP")/instruments/caliper-sdk"
-          rm -rf "$RUNNER_TEMP/starter-check" "$RUNNER_TEMP/starter-check-build"
-          cmake-build-release/caliper.exe new starter-check "$starter_dir"
-          cmake -S "$starter_dir" -B "$starter_build" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$sdk_prefix"
-          cmake --build "$starter_build" --parallel
-          ctest --test-dir "$starter_build" --output-on-failure -V
       # The starter project adds the last objects. The nightly lane builds only the release targets.
       # Check cancellation explicitly because a nightly test failure leaves the release objects valid.
       - uses: ./.github/actions/save-compiler-cache

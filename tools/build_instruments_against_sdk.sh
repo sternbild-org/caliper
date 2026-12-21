@@ -4,7 +4,7 @@
 # outside this repository would: the only link to the core is
 # -DCMAKE_PREFIX_PATH=<prefix>.
 #
-#   tools/build_instruments_against_sdk.sh <core build folder> <work folder> [instrument folder...]
+#   tools/build_instruments_against_sdk.sh <core build folder> <work folder> [--require-starter | instrument folder...]
 #
 # Without instrument folders it builds examples/hello_world, examples/mnist
 # (when torch is enabled in the installed SDK), and a fresh `caliper new`
@@ -15,12 +15,18 @@
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
-    echo "usage: $0 <core build folder> <work folder> [instrument folder...]" >&2
+    echo "usage: $0 <core build folder> <work folder> [--require-starter | instrument folder...]" >&2
     exit 2
 fi
 core_build="$1"
 work="$2"
 shift 2
+# Local SDK-only builds can omit the app. CI needs the CLI and a real fixture test.
+require_starter=false
+if [ "$#" -eq 1 ] && [ "$1" = --require-starter ]; then
+    require_starter=true
+    shift
+fi
 # Under Git Bash on Windows, pwd -W gives the folder as D:/a/b, which native
 # programs such as cmake read without MSYS path conversion; elsewhere it fails
 # and pwd gives the usual path.
@@ -48,6 +54,9 @@ if [ $# -eq 0 ]; then
         rm -rf "$work/demo-starter" "$work/build/demo-starter"
         "$caliper_exe" new demo-starter "$work/demo-starter"
         set -- "$@" "$work/demo-starter"
+    elif "$require_starter"; then
+        echo "The starter check requires the caliper executable." >&2
+        exit 1
     fi
 fi
 
@@ -58,7 +67,9 @@ for dir in "$@"; do
         -DCMAKE_PREFIX_PATH="$prefix" \
         -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
     cmake --build "$work/build/$name" --parallel
-    if [ -f "$work/build/$name/CTestTestfile.cmake" ]; then
+    if "$require_starter" && [ "$dir" = "$work/demo-starter" ]; then
+        ctest --test-dir "$work/build/$name" -C "${CMAKE_BUILD_TYPE:-Release}" --no-tests=error --output-on-failure
+    elif [ -f "$work/build/$name/CTestTestfile.cmake" ]; then
         ctest --test-dir "$work/build/$name" -C "${CMAKE_BUILD_TYPE:-Release}" --output-on-failure
     fi
     ls "$work/build/$name/instruments"
