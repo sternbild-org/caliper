@@ -643,7 +643,7 @@ int  caliper_core_live_attach_pid(CaliperCore* core, int32_t pid, const char* da
  * Attach to a Caliper Net wire protocol v3 stream on this machine. The stream comes from a producer, which is `caliper.serve()`, or from a hub, which is `caliper serve`.
  * The `url` is the stream link `ws://127.0.0.1:<port>/v3/stream?token=<token>` or the page link
  * `http://127.0.0.1:<port>/?token=<token>`, and `localhost` works for `127.0.0.1`. An optional `session=<id>` parameter
- * names the session of a hub. The call waits up to 2 seconds for the server. It returns 0 with a reason in the last
+ * names the session of a hub. The call waits for the server to report a session, a pending state or a refusal. It returns 0 with a reason in the last
  * error in four cases. The link is not a loopback stream link, nothing listens, the server refuses with HTTP 403 for
  * the token, the Host header or the Origin header, or the server breaks the protocol. It returns 1 once attached,
  * or while the server holds no session yet, with `status.pending` set to 1. The call subscribes every view of the

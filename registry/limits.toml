@@ -1008,16 +1008,6 @@ copies = [
     { file = "src/app/builder/app_session.h", pattern = 'double capture_timeout_s = (?P<value>\d+)\.0;' },
 ]
 
-[limit.live_net_attach_wait_ms]
-summary = "Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server."
-source = "Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp."
-status = "active"
-class = "wait"
-value = 2000
-copies = [
-    { file = "src/runtime/live/live_core.cpp", pattern = 'constexpr int kNetAttachWaitMs = (?P<value>\d+);' },
-]
-
 [limit.live_net_stop_flush_ms]
 summary = "Flush wait in milliseconds when the native network viewer source stops."
 source = "Short teardown flush wait in src/runtime/live/live_net_source.mm."
