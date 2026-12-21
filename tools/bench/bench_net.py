@@ -11,7 +11,7 @@ One heatmap size per invocation (as in bench_show.py); the log goes to
 python/bench/results/N-<transport>-<device>-<size>[-<host copy>].txt as well as
 stdout. Stand-in results always carry "standin" in their name.
 
-Workload (bench_show.py's): the TinyCNN of examples/python/train_show.py on
+Workload: the shared TinyCNN in workload.py on
 64-image batches plus a weight W (size x size, f32, updated in place every
 step). The points views show E (100,000 x 3 f32, static) with 4-class labels;
 the 10,000-point view is its first 10,000 rows. The series view is the loss.
@@ -77,7 +77,6 @@ from typing import NamedTuple
 
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +84,7 @@ RESULTS = os.path.join(HERE, "results")
 NET_CLIENT = os.path.join(HERE, "net_client.py")
 sys.path.insert(0, HERE)
 from net_client import standin_encode, standin_decode   # noqa: E402  (the stand-in codec)
+from workload import Workload as TrainingWorkload
 
 
 class Calls(NamedTuple):
@@ -113,57 +113,15 @@ def stream_url(server) -> str:
     return f"ws://127.0.0.1:{server.port}/v3/stream?token={server.token}"
 
 
-# ---------------------------------------------------------------------------
-# the training workload (examples/python/train_show.py's TinyCNN + a weight W)
-# ---------------------------------------------------------------------------
-class TinyCNN(nn.Module):
-    def __init__(self, classes: int = 4):
-        super().__init__()
-        self.conv1 = nn.Conv2d(1, 8, 3, padding=1)
-        self.conv2 = nn.Conv2d(8, 16, 3, padding=1)
-        self.fc1 = nn.Linear(16 * 7 * 7, 64)
-        self.fc2 = nn.Linear(64, classes)
-
-    def forward(self, x):
-        x = F.max_pool2d(F.relu(self.conv1(x)), 2)
-        x = F.max_pool2d(F.relu(self.conv2(x)), 2)
-        return self.fc2(F.relu(self.fc1(x.flatten(1))))
-
-
-def make_batch(n, device):
-    labels = torch.randint(0, 4, (n,), device=device)
-    cy = 7.0 + 14.0 * (labels // 2).float() + torch.randn(n, device=device) * 2
-    cx = 7.0 + 14.0 * (labels % 2).float() + torch.randn(n, device=device) * 2
-    g = torch.arange(28, device=device, dtype=torch.float32)
-    yy = (g[None, :, None] - cy[:, None, None]) ** 2
-    xx = (g[None, None, :] - cx[:, None, None]) ** 2
-    img = torch.exp(-(yy + xx) / 18.0) + 0.15 * torch.randn(n, 28, 28, device=device)
-    return img[:, None], labels
-
-
-class Workload:
+class Workload(TrainingWorkload):
     def __init__(self, device, size, n_points, dim):
-        torch.manual_seed(0)
-        self.device = torch.device(device)
-        self.model = TinyCNN().to(self.device)
-        self.opt = torch.optim.Adam(self.model.parameters(), lr=1e-3)
-        self.W = torch.randn(size, size, device=self.device)
+        super().__init__(device, size)
         self.E = torch.randn(n_points, dim, device=self.device)
         self.labels = torch.randint(0, 4, (n_points,), device=self.device)
         self.loss = None
 
     def step(self):
-        x, y = make_batch(64, self.device)
-        loss = F.cross_entropy(self.model(x), y)
-        self.opt.zero_grad(set_to_none=True)
-        loss.backward()
-        self.opt.step()
-        self.W.add_(0.001)
-        self.loss = loss.detach()
-
-    def sync(self):
-        if self.device.type == "mps":
-            torch.mps.synchronize()
+        self.loss = super().step().detach()
 
 
 def train(wl, seconds, hook=None, marks=None, lock=None):

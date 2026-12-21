@@ -66,7 +66,7 @@ method when several are compared), as well as to stdout.
 ## The workload
 
 The loop is the one of `bench_show.py`: the TinyCNN of
-`examples/python/train_show.py` on 64-image batches with Adam, plus a weight
+`workload.py` on 64-image batches with Adam, plus a weight
 `W` (size x size, float32) updated in place every step. The points views show a
 static embedding `E` of 100,000 x 3 float32 values with 4-class labels; the
 10,000-point view is its first 10,000 rows, a contiguous slice, so the points
