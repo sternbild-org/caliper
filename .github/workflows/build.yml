@@ -507,6 +507,14 @@ jobs:
         if: ${{ !cancelled() && steps.browser-assets.outcome == 'success' }}
         with:
           suites: caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance
+      # The end-to-end fixture needs the native binary and PyArrow.
+      - name: Browser Instrument From Caliper App
+        if: ${{ !inputs.nightly }}
+        working-directory: web
+        env:
+          CALIPER_BIN: ${{ github.workspace }}/cmake-build-release/caliper
+          CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
+        run: npx playwright test --project=swiftshader --reporter=list,./check-results.mjs test/blueprint-e2e.spec.ts
       - name: Browser Layout and Selection
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' && (!inputs.nightly) }}
         working-directory: web
@@ -514,7 +522,7 @@ jobs:
           CALIPER_WASM_DIR: ${{ runner.temp }}/draw-parity-views
           CALIPER_REQUIRE_PARITY_APP: '1'
           PLAYWRIGHT_HTML_OPEN: never
-        run: npx playwright test --project=swiftshader --grep-invert @nightly --reporter=list test/interp_pieces.spec.ts
+        run: npx playwright test --project=swiftshader --grep-invert @nightly --reporter=list,./check-results.mjs test/interp_pieces.spec.ts
       - name: Pixel comparison of the app and the browser module
         id: pixel-parity
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' && (inputs.nightly) }}
@@ -559,7 +567,7 @@ jobs:
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DRAW_PARITY_DIR="$out" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
           CALIPER_PYTHON="$RUNNER_TEMP/agent-py/bin/python" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
+            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
           grep -q "draw parity: ok" "$log"
           grep -q "live tower:" "$log"
           grep -q "head_pattern: interior" "$log"
@@ -593,7 +601,7 @@ jobs:
           dlog="$RUNNER_TEMP/dashboard-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DASHBOARD_PARITY_DIR="$dash" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list test/session_page_parity.spec.ts | tee "$dlog"
+            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/session_page_parity.spec.ts | tee "$dlog"
           # Require both dashboard cases and the single interface case, plus each stage marker.
           grep -q "2 passed" "$dlog"
           grep -Fq "dashboard: interior" "$dlog"
@@ -607,7 +615,7 @@ jobs:
           ulog="$RUNNER_TEMP/ui-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_UI_PARITY_DIR="$uipar" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list test/session_ui_parity.spec.ts | tee "$ulog"
+            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/session_ui_parity.spec.ts | tee "$ulog"
           grep -q "1 passed" "$ulog"
           for stage in healthy_before healthy_after error_card interaction_before interaction_after vector_before vector_after; do
             grep -Fq "ui parity: interior $stage," "$ulog"
@@ -621,7 +629,7 @@ jobs:
           # lane cannot run this case, so the Metal parity runner owns it.
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" \
           CALIPER_PYTHON="$RUNNER_TEMP/agent-py/bin/python" \
-            npx playwright test --project=webgpu --grep @nightly --reporter=list test/wasm.spec.ts
+            npx playwright test --project=webgpu --grep @nightly --reporter=list,./check-results.mjs test/wasm.spec.ts
       # The figures of the pixel comparison that are reported, not gated (the shares of differing edge pixels, the
       # largest ΔE*ab, the gap of a picked position), also when a test failed: the `metrics` lines of both browser
       # logs in the job summary, and the parity-metrics-*.json files as an artifact.
