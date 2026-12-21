@@ -1271,7 +1271,6 @@ TEST_CASE("api: a command's body is a JSON object, checked without building it")
 
 TEST_CASE("api: the command endpoints hand requests to the gateway on the frame thread, with every refusal") {
     caliper_api::Options o;
-    o.command_approval_wait_ms = 4321;
     o.mcp_token = "api_mcp_token-0123456789abcdefghij";
     const std::string mcp = o.mcp_token;
     FakeApp app(o);
@@ -1310,18 +1309,15 @@ TEST_CASE("api: the command endpoints hand requests to the gateway on the frame 
     CHECK(env.find("result")->find("preview")->as_string() == "try-2");
     CHECK(env.find("result")->find("args")->as_string() == args);
     REQUIRE(gw->submitted() == 1);
-    CHECK(gw->requests[0].approval_wait_ms == 4321);
     CHECK(gw->threads[0] == app.frame.get_id());
     // From api the command answers at once when it needs approval; agent waits as mcp does.
     CHECK(post_command(port, "blueprint.get", "{}").status == 200);
     CHECK(post_as(agent, "blueprint.get", "{}").status == 200);
     REQUIRE(gw->submitted() == 3);
     CHECK(gw->requests[1].origin == "api");
-    CHECK(gw->requests[1].approval_wait_ms == 0);
     CHECK(gw->requests[1].group.empty());
     CHECK(gw->requests[1].preview.empty());
     CHECK(gw->requests[2].origin == "agent");
-    CHECK(gw->requests[2].approval_wait_ms == 4321);
     // A body that is JSON but not an object, or too deep, is the command layer's
     // invalid_args with 200; the gateway never sees it.
     for (const std::string& body : {std::string("[1,2]"), "{\"a\":" + std::string(70, '[') + std::string(70, ']') + "}"}) {

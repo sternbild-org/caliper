@@ -973,8 +973,6 @@ struct Server::Impl {
                 }
                 layer.request.group = r.header("x-caliper-group");
                 layer.request.preview = r.header("x-caliper-preview");
-                layer.request.approval_wait_ms =
-                    v.origin == "mcp" || v.origin == "agent" ? opt.command_approval_wait_ms : 0;
                 if (v.origin == "ui") {
                     layer.session_generation = tokens.session_generation;
                     layer.request.session = std::to_string(tokens.session_generation);
@@ -1046,7 +1044,7 @@ struct Server::Impl {
                 busy = "the app is busy: " + std::to_string(waiting) + " requests are waiting for it";
             } else if (to_layer && !layer.lookup && commands >= opt.max_commands) {
                 busy = "the command layer is busy: " + std::to_string(commands) +
-                       " commands are running or waiting for approval";
+                       " commands are active or queued";
             } else {
                 const uint64_t ticket = next_ticket++;
                 Pending& p = pending[ticket];

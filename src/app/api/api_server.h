@@ -31,9 +31,8 @@
 // TOKENS), never a header: X-Caliper-Origin is ignored, so no request can
 // claim an origin its token does not have. X-Caliper-Group gives its group,
 // and X-Caliper-Preview the id of a stacked preview that its edits apply to.
-// A command that needs approval is held for the origins mcp and agent while
-// the person decides, up to Options::command_approval_wait_ms, and answers
-// command.needs_approval at once for api, whose caller reads the outcome from
+// All origins receive command.needs_approval and the ID at once. Read
+// the decision through events.wait and the command result through
 // GET /v0/approvals/{id}.
 //
 // TOKENS. Each token has a fixed origin. Options::token is the person's own
@@ -359,7 +358,6 @@ struct Options {
     int frame_timeout_ms = 5000;       // a call waits this long for the frame thread (504)
     size_t max_pending = 8;            // calls waiting for the frame thread at once (503)
     // The command layer (set_command_gateway()).
-    int command_approval_wait_ms = 120000;   // mcp, agent: a command held for approval waits this long
     int command_timeout_ms = 600000;         // a command the frame thread took answers within this (504)
     size_t max_commands = 32;                // command requests held or waiting at once (503)
     // The viewer token (caliper_net::valid_token, not the session token), or

@@ -100,7 +100,7 @@ public:
         try {
             RequestInvocation r = request_invocation(std::move(request));
             if (!r.refused.empty()) return ready_command(std::move(r.refused));
-            return session_command(session_, std::move(r.invocation), r.options, &encoder_);
+            return session_command(session_, std::move(r.invocation), &encoder_);
         } catch (...) {
             return ready_command(refused(request.id, caliper_codes::kCommandHandlerFailed,
                                          "The command could not be handed to the command layer.", ""));
@@ -138,12 +138,12 @@ private:
 
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
-                                                caliper_builder::SubmitOptions options, SnapshotEncoder* encoder) {
+                                                SnapshotEncoder* encoder) {
     if (encoder && invocation.name == "page.snapshot") {
         std::string slot = snapshot_slot(invocation);
-        return encoder->pending(session.queue().submit(std::move(invocation), options), std::move(slot));
+        return encoder->pending(session.queue().submit(std::move(invocation)), std::move(slot));
     }
-    if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation), options));
+    if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation)));
     // A long poll (design/instruments.md, Long Poll): the server holds the
     // request until its PendingCommand is ready, and a thread of its own waits
     // in wait_for_events(), so that neither the server nor the frame thread
@@ -202,8 +202,6 @@ RequestInvocation request_invocation(CommandRequest request) {
     r.invocation.turn_open = std::move(request.turn_open);
     r.invocation.group = std::move(request.group);
     r.invocation.preview = std::move(request.preview);
-    r.options.wait_for_approval = request.approval_wait_ms > 0;
-    r.options.approval_timeout = std::chrono::milliseconds(request.approval_wait_ms > 0 ? request.approval_wait_ms : 0);
     return r;
 }
 

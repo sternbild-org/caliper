@@ -969,7 +969,7 @@ struct AppSession::Impl {
 
     WorkerTask queued_worker_task(cb::Session& s, const cb::QueuedItem& item) {
         if (item.kind == cb::QueuedItem::Kind::invoke) return worker_task(item.invocation);
-        if (item.kind == cb::QueuedItem::Kind::deny) return WorkerTask::none;
+        if (item.kind != cb::QueuedItem::Kind::approve) return WorkerTask::none;
         for (const cb::PendingApproval& p : s.registry().pending_approvals())
             if (p.approval == item.approval) return worker_task(p.invocation);
         return WorkerTask::none;
@@ -996,7 +996,6 @@ struct AppSession::Impl {
 
     void pump(cb::Session& s) {
         cb::CommandQueue& q = s.queue();
-        q.drain(0);   // withdraws the approvals whose wait ran out
         if (cap == Capture::armed) {
             const double waited = std::chrono::duration<double>(Clock::now() - armed_at).count();
             if (waited < opt.capture_timeout_s) return;
@@ -1228,9 +1227,7 @@ struct AppSession::Impl {
                 if (p.error) {
                     r = cb::CommandResult::failure("", p.error);
                 } else {
-                    cb::SubmitOptions so;
-                    so.wait_for_approval = false;
-                    r = s.queue().submit(std::move(p.invocation), so).get();
+                    r = s.queue().submit(std::move(p.invocation)).get();
                     if (approve && !r.ok && r.error.code == caliper_codes::kCommandNeedsApproval && !r.approval.empty()) {
                         approved = r.approval;
                         r = s.queue().approve(approved).get();
@@ -1326,8 +1323,8 @@ std::string shutdown_envelope(const std::string& id) {
 // session is there, by whichever thread asks first whether it is ready.
 class AppCommand final : public caliper_api::PendingCommand {
 public:
-    AppCommand(std::shared_ptr<GatewayCore> core, cb::CommandInvocation inv, cb::SubmitOptions options)
-        : core_(std::move(core)), inv_(std::move(inv)), options_(options) {}
+    AppCommand(std::shared_ptr<GatewayCore> core, cb::CommandInvocation inv)
+        : core_(std::move(core)), inv_(std::move(inv)) {}
 
     bool ready() override {
         std::lock_guard<std::mutex> lock(m_);
@@ -1337,7 +1334,7 @@ public:
                 inner_ = caliper_api::ready_command(shutdown_envelope(inv_.id));
             } else if (cb::Session* s = core_->im->ready_session()) {
                 // events.wait: a long poll; page.snapshot: written on the encoder's thread
-                inner_ = caliper_api::session_command(*s, std::move(inv_), options_, &core_->encoder);
+                inner_ = caliper_api::session_command(*s, std::move(inv_), &core_->encoder);
             } else {
                 const std::string why = core_->im->open_failure();
                 if (why.empty()) return false;   // still opening
@@ -1357,7 +1354,6 @@ private:
     std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
-    cb::SubmitOptions options_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;
 };
 
@@ -1382,7 +1378,7 @@ public:
             if (!core_->im) return caliper_api::ready_command(shutdown_envelope(r.invocation.id));
             core_->im->ensure_open();
         }
-        auto cmd = std::make_unique<AppCommand>(core_, std::move(r.invocation), r.options);
+        auto cmd = std::make_unique<AppCommand>(core_, std::move(r.invocation));
         cmd->ready();   // to the queue now when the session is there
         return cmd;
     }

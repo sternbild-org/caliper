@@ -43,9 +43,6 @@ struct CommandRequest : CommandSource {
     std::string name;          // the command's name, from the path
     std::string args;          // the body: JSON text whose value is an object, at most 1 MiB
     std::string preview;       // from X-Caliper-Preview: a stacked preview's id; "" for none
-    // How long a command that needs approval waits for the person's decision
-    // (mcp and agent); 0 answers command.needs_approval at once (api).
-    int approval_wait_ms = 0;
 };
 
 // A command handed to the command layer, whose result may not be there yet.

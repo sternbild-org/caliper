@@ -590,7 +590,7 @@ TEST_CASE("app session: critical pressure refuses queue workers and leaves the s
     CHECK(cb::Session::open(workspace).session != nullptr);
 }
 
-TEST_CASE("app session: a refused worker settles the approval and the original save call") {
+TEST_CASE("app session: a refused worker cancels the approval with the save failure") {
     TempDir t("refused-approval");
     FrameLoop loop;
     loop.run(options(t.str("ws")));
@@ -601,22 +601,15 @@ TEST_CASE("app session: a refused worker settles the approval and the original s
     auto save_call = inv("instrument.save", {{"id", "draft"}, {"overwrite", true}}, cb::CommandOrigin::mcp);
     save_call.id = "approved-save-under-pressure";
     auto save = s.queue().submit(std::move(save_call));
-    std::string approval;
-    while (approval.empty()) {
-        // An answered save means no approval card can come.
-        REQUIRE_MESSAGE(save.wait_for(0s) != std::future_status::ready, "the save ended without an approval card");
-        for (const auto& pending : s.registry().pending_approvals()) approval = pending.approval;
-        std::this_thread::sleep_for(2ms);
-    }
+    const auto request = save.get();
+    REQUIRE(request.error.code == "command.needs_approval");
+    const auto& approval = request.approval;
     REQUIRE_FALSE(approval.empty());
     loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
     auto decide = s.queue().approve(approval);
-    decide.wait();
-    save.wait();
     const auto decision = decide.get();
     CHECK(decision.id == "approved-save-under-pressure");
     CHECK(decision.error.code == "command.failed");
-    CHECK(save.get().error.code == decision.error.code);
     CHECK(s.registry().pending_approvals().empty());
     const auto saved = s.queue().approval_outcome(approval);
     REQUIRE(saved);
@@ -966,21 +959,14 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
     auto held = s.queue().submit(
         inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}},
             cb::CommandOrigin::mcp));
-    std::string id;
-    json pending;
-    while (id.empty()) {
-        // An answered edit means no approval card can come.
-        REQUIRE_MESSAGE(held.wait_for(0s) != std::future_status::ready, "the edit ended without an approval card");
-        for (const auto& p : s.registry().pending_approvals()) {
-            id = p.approval;
-            pending = cb::pending_approval_to_json(p);
-        }
-        std::this_thread::sleep_for(2ms);
-    }
-    REQUIRE_FALSE(id.empty());
-    // The queue runs in order, so this answer shows the held edit is parked.
+    const auto request = held.get();
+    REQUIRE(request.error.code == "command.needs_approval");
+    const auto& id = request.approval;
+    const auto approvals = s.registry().pending_approvals();
+    REQUIRE(approvals.size() == 1);
+    CHECK(approvals.front().approval == id);
+    const json pending = cb::pending_approval_to_json(approvals.front());
     REQUIRE(call(s, inv("blueprint.get")).ok);
-    CHECK(held.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
     INFO(pending.dump());
     CHECK(pending["invocation"]["name"] == "panel.create");
     REQUIRE(pending["review"].is_object());
@@ -990,12 +976,7 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // GET /v0/approvals/{id} gives the same review, read from the pending
     // approvals of the last frame.
-    json looked = json::object();
-    while (looked.value("state", "") != "pending") {
-        REQUIRE_MESSAGE(held.wait_for(0s) != std::future_status::ready, "the edit ended before its card showed");
-        looked = json::parse(gateway->approval_json(id));
-        std::this_thread::sleep_for(2ms);
-    }
+    const json looked = json::parse(gateway->approval_json(id));
     CHECK(looked["state"] == "pending");
     CHECK(looked["name"] == "panel.create");
     CHECK(looked["origin"] == "mcp");
@@ -1003,8 +984,8 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // Approved, it runs as it was shown.
     REQUIRE(s.queue().approve(id).get().ok);
-    held.wait();
-    CHECK(held.get().ok);
+    REQUIRE(s.queue().approval_outcome(id));
+    CHECK(s.queue().approval_outcome(id)->ok);
     CHECK(s.open_blueprint()->blueprint.panels.size() == 1);
     CHECK(json::parse(gateway->approval_json(id))["state"] == "decided");
 }
@@ -2413,26 +2394,19 @@ TEST_CASE("app session: the session holds the app's run control, and the run com
 
     // An mcp client's request waits for the person's card, then runs.
     auto held = s.queue().submit(inv("run.set_param", {{"name", "lr"}, {"value", 0.03}}, cb::CommandOrigin::mcp));
-    std::string id;
-    while (id.empty()) {
-        // An answered request means no approval card can come.
-        REQUIRE_MESSAGE(held.wait_for(0s) != std::future_status::ready, "the request ended without an approval card");
-        for (const auto& p : s.registry().pending_approvals())
-            if (p.invocation.name == "run.set_param") id = p.approval;
-        std::this_thread::sleep_for(2ms);
-    }
+    const auto request = held.get();
+    REQUIRE(request.error.code == "command.needs_approval");
+    const auto& id = request.approval;
     REQUIRE_FALSE(id.empty());
-    // The queue runs in order, so this answer shows the held request is parked.
     REQUIRE(call(s, inv("run.state")).ok);
-    CHECK(held.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
     {
         std::lock_guard<std::mutex> lock(link.m);
         REQUIRE(link.sent.size() == 1);
         CHECK(link.sent[0].value == "0.02");
     }
     REQUIRE(s.queue().approve(id).get().ok);
-    held.wait();
-    CHECK(held.get().ok);
+    REQUIRE(s.queue().approval_outcome(id));
+    CHECK(s.queue().approval_outcome(id)->ok);
     std::lock_guard<std::mutex> lock(link.m);
     REQUIRE(link.sent.size() == 2);
     CHECK(link.sent[1].value == "0.03");

@@ -287,21 +287,21 @@ The command layer reports command errors inside the same envelope:
 
 Request-level faults keep their HTTP status codes ([Errors](#errors)).
 
-**Approval.** A command that deletes or overwrites saved data, or executes a Python loader, requires approval in the app when sent by an agent or program. For origins `mcp` and `agent`, the HTTP interface holds the request for up to 120 seconds while you decide, then answers in one of three ways:
-
-- The command result when approved.
-- `command.denied` when denied.
-- `command.approval_timeout` when the card expires and withdraws.
-
-A client must allow at least 130 seconds for such calls, as `caliper-mcp` does. For origin `api` (your session token), the request returns `command.needs_approval` at once with the approval id in `approval`, and your program polls `GET /v0/approvals/{id}`:
+**Approval.** When a command needs review, every origin gets HTTP 200 with `command.needs_approval` and `error.approval` at once.
+The command waits for the person to decide.
+The request releases its connection.
 
 ```json
 {"id":"api-9","ok":false,"error":{"approval":"ap-3","code":"command.needs_approval","message":"...","where":""}}
 ```
 
-A held request blocks no other traffic, and the HTTP interface serves other requests concurrently. Blueprint edits from `mcp` and `agent` wait in the same way.
+Read [approval events](run-control-and-events.md#approval-events) for this ID.
+Each request starts with `requested` and ends with `allowed`, `denied` or `cancelled`.
+The card has no time limit.
+Cancellation of the command or closure of the session cancels the request.
+Read `approval.result` or `GET /v0/approvals/{id}` for the command response.
 
-The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command, its target, and the remaining wait time. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).
+The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command and its target. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).
 
 **`approval.decide`.** The command approves or denies one pending card by its id, as the card's Approve and Deny buttons do: `{"approval": "ap-3", "decision": "approve"}` or `"deny"`. It answers at once, the decided command runs or is refused at the next frame, and `GET /v0/approvals/{id}` reads its outcome. An id that no card waits under answers `command.unknown_approval`. Only the app's own UI and the browser session token, both origin `ui`, run it. The browser session token decides only the card of a `run.start` that it sent itself, in the same session, and gets `command.not_allowed` for any other card. `run.fork` refuses and shows no card. The command layer refuses `approval.decide` to every other origin with `command.not_allowed`, and the HTTP interface refuses it to the viewer token with 403. The journal records each command of the browser session with `"client": "browser"`.
 
@@ -310,7 +310,7 @@ The app displays each pending approval as a card above the jobs tray on every pa
 Returns the state of a pending or decided approval `{id}`. `state` takes one of three values:
 
 - `pending` while undecided.
-- `decided` after a decision, with the command result envelope in `result`. The app retains the last 64 decisions.
+- `decided` after a decision, with the command result envelope in `result`. The app retains the last 64 answers to cover one full batch of pending requests.
 - `unknown` for an unknown or evicted id.
 
 A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null. While a loader runs on the app worker, lookups read the snapshot captured before the loader started and never block.
@@ -393,7 +393,7 @@ The app frame thread compares versions and resolves panels when their data chang
 
 ## Threads and Limits
 
-Requests that read or change app state wait for the app frame thread, which processes them between frames. These requests are instrument list, launch, capture, command execution, and approval lookups. The frame limit applies before command acceptance, except for [event requests](run-control-and-events.md#events). After acceptance, the request waits for the command result, and requests held for approval wait as described under [`POST /v0/commands/{name}`](#post-v0commandsname).
+Requests that read or change app state wait for the app frame thread, which processes them between frames. These requests are instrument list, launch, capture, command execution, and approval lookups. The frame limit applies before command acceptance, except for [event requests](run-control-and-events.md#events). After acceptance, the request waits for execution or the [approval ID](#post-v0commandsname).
 
 | Limit | Value | Response Beyond Limit |
 |---|---|---|
@@ -404,8 +404,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Complete request head | 60 s | 408 |
 | Idle interval between command body reads that transfer bytes | 60 s | 408 |
 | Idle interval between response writes that transfer bytes | 60 s | Connection closes |
-| Held commands (active, pending approval, or queued) | 32 | 503 with `Retry-After: 1` |
-| Approval wait for `mcp` or `agent` command | 120 s | 200 with `command.approval_timeout` |
+| Held commands (active or queued) | 32 | 503 with `Retry-After: 1` |
 | Result wait for a held command except `events.wait` with `follow` | 600 s | 504. The command may still complete |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 

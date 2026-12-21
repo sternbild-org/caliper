@@ -175,6 +175,14 @@ std::string error_code(const json& env) {
     return env["error"]["code"].get<std::string>();
 }
 
+std::string approval_id(int fd) {
+    const Response response = read_response(fd);
+    REQUIRE(response.status == 200);
+    const json env = response.value();
+    REQUIRE(error_code(env) == "command.needs_approval");
+    return env.at("error").at("approval").get<std::string>();
+}
+
 bool wait_for(const std::function<bool()>& done, int ms = 10000) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
     while (std::chrono::steady_clock::now() < end) {
@@ -746,7 +754,7 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
         return r.value();
     };
     const int held = send_command(port, "run.start", {{"script", "scripts/train.py"}}, "mcp");
-    const std::string agents = app.pending_approval("run.start", "mcp");
+    const std::string agents = approval_id(held);
     REQUIRE_FALSE(agents.empty());
     const json agent_card = lookup(agents);
     CHECK(agent_card["state"] == "pending");
@@ -758,8 +766,7 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     CHECK(old_card["state"] == "pending");
     CHECK(old_card["review"].is_null());
     CHECK(error_code(command(port, "approval.decide", decide, "ui")) == "command.not_allowed");
-    app.session->queue().deny(agents);
-    CHECK(read_response(held).status == 200);
+    CHECK(app.session->queue().deny(agents).get().error.code == "command.denied");
     CHECK(runner.started() == 0);
     // The table an agent's token is shown leaves it out; the person's has it.
     auto names = [&](const std::string& origin) {
@@ -824,16 +831,20 @@ TEST_CASE("api commands: a build without the views' files answers 404 for them")
           404);
 }
 
-TEST_CASE("api commands: a destructive command from mcp or agent is held while the person decides") {
+TEST_CASE("api commands: mcp and agent receive IDs before the person decides") {
     SessionApp app;
     const uint16_t port = app.port();
     save_one_instrument(port);
 
-    // Overwriting the saved instrument from mcp: held until the person approves.
+    // An MCP request leaves a card and releases its connection.
     const int held = send_command(port, "instrument.save", {{"overwrite", true}}, "mcp");
-    const std::string id = app.pending_approval("instrument.save", "mcp");
+    const std::string id = approval_id(held);
     REQUIRE_FALSE(id.empty());
-    CHECK(app.server->stats().commands_held == 1);
+    CHECK(app.server->stats().commands_held == 0);
+    const json snapshot = command(port, "events.wait", {{"snapshot", true}, {"kinds", {"approval"}}}, "api")["result"];
+    REQUIRE(snapshot["events"].size() == 1);
+    CHECK(snapshot["events"][0]["approval"] == id);
+    CHECK(snapshot["events"][0]["state"] == "requested");
     // Meanwhile API v0, the stream, the table, approvals and other commands answer.
     CHECK(get(port, "/v0/info").status == 200);
     CHECK(get(port, "/v0/instruments").status == 200);
@@ -847,9 +858,12 @@ TEST_CASE("api commands: a destructive command from mcp or agent is held while t
     CHECK(command(port, "instrument.list", json::object(), "mcp")["result"]["instruments"].size() == 1);
     // Approved in the app, it runs and answers.
     CHECK(app.session->queue().approve(id).get().ok);
-    const Response approved = read_response(held);
-    REQUIRE(approved.status == 200);
-    const json env = approved.value();
+    const json changes = command(port, "events.wait", {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}},
+                                                        {"follow", true}}, "api")["result"];
+    REQUIRE(changes["events"].size() == 1);
+    CHECK(changes["events"][0]["approval"] == id);
+    CHECK(changes["events"][0]["state"] == "allowed");
+    const json env = get(port, "/v0/approvals/" + id).value()["result"];
     INFO(env.dump());
     CHECK(env["ok"] == true);
     CHECK(env["result"]["id"] == "dash");
@@ -858,12 +872,9 @@ TEST_CASE("api commands: a destructive command from mcp or agent is held while t
 
     // Deleting a loader from agent: denied in the app.
     const int denied_fd = send_command(port, "loader.delete", {{"id", "nope"}}, "agent");
-    const std::string id2 = app.pending_approval("loader.delete", "agent");
-    REQUIRE_FALSE(id2.empty());
-    app.session->queue().deny(id2);
-    const Response denied = read_response(denied_fd);
-    REQUIRE(denied.status == 200);
-    CHECK(error_code(denied.value()) == "command.denied");
+    const std::string id2 = approval_id(denied_fd);
+    CHECK(app.session->queue().deny(id2).get().error.code == "command.denied");
+    CHECK(error_code(get(port, "/v0/approvals/" + id2).value()["result"]) == "command.denied");
     CHECK(app.session->registry().pending_approvals().empty());
 }
 
@@ -875,7 +886,7 @@ TEST_CASE("api commands: with review on, an agent's blueprint edit is held with 
 
     const int held = send_command(port, "panel.create",
                                   {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}}, "mcp");
-    const std::string id = app.pending_approval("panel.create", "mcp");
+    const std::string id = approval_id(held);
     REQUIRE_FALSE(id.empty());
     // The approval's state carries the change for the person's card: the
     // command, its origin and the diff of the blueprint's canonical text.
@@ -890,27 +901,8 @@ TEST_CASE("api commands: with review on, an agent's blueprint edit is held with 
     // The open blueprint is unchanged while the edit waits.
     CHECK(command(port, "blueprint.get", json::object(), "api")["result"]["json"].value("panel", json::array()).empty());
     CHECK(app.session->queue().approve(id).get().ok);
-    const Response approved = read_response(held);
-    REQUIRE(approved.status == 200);
-    CHECK(approved.value()["ok"] == true);
+    CHECK(get(port, "/v0/approvals/" + id).value()["result"]["ok"] == true);
     CHECK(command(port, "blueprint.get", json::object(), "api")["result"]["json"]["panel"].size() == 1);
-}
-
-TEST_CASE("api commands: a held command that nobody decides is withdrawn with command.approval_timeout") {
-    caliper_api::Options o;
-    o.command_approval_wait_ms = 300;
-    SessionApp app(o);
-    const uint16_t port = app.port();
-    const auto t0 = std::chrono::steady_clock::now();
-    const json env = command(port, "loader.delete", {{"id", "nope"}}, "mcp");
-    const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    CHECK(error_code(env) == "command.approval_timeout");
-    // The queue withdraws the command when its steady clock reaches
-    // command_approval_wait_ms after the submit, which came after t0. The
-    // error code proves that this wait expired, thus no upper time bound.
-    CHECK(waited >= o.command_approval_wait_ms / 1000.0);
-    CHECK(app.session->registry().pending_approvals().empty());
-    CHECK(app.server->stats().commands_held == 0);
 }
 
 TEST_CASE("api commands: events.wait is a long poll that the server holds until a matching event comes") {
@@ -1023,12 +1015,9 @@ TEST_CASE("api commands: the origin is the token's, whatever X-Caliper-Origin cl
                                     "Authorization: Bearer " + c.token + "\r\nContent-Type: application/json\r\n" +
                                         "Content-Length: " + std::to_string(body.size()) + "\r\n" + c.claim,
                                     body);
-        const std::string id = app.pending_approval("panel.create", c.origin);
-        REQUIRE_FALSE(id.empty());
-        app.session->queue().deny(id);
-        const Response r = read_response(fd);
-        REQUIRE(r.status == 200);
-        CHECK(error_code(r.value()) == "command.denied");
+        const std::string id = approval_id(fd);
+        CHECK(app.pending_approval("panel.create", c.origin) == id);
+        CHECK(app.session->queue().deny(id).get().error.code == "command.denied");
     }
     CHECK(app.session->open_blueprint()->blueprint.panels.empty());
     // The person's token runs the edit at once, as api.
@@ -1074,10 +1063,10 @@ TEST_CASE("api commands: an agent's mode follows its token's client, and no requ
     json w = text;
     w["id"] = "b";
     const int held = post(widget, "panel.create", w, "X-Caliper-Client: chat\r\n");
-    const std::string id = app.pending_approval("panel.create", "agent");
+    const std::string id = approval_id(held);
+    CHECK(app.pending_approval("panel.create", "agent") == id);
     REQUIRE_FALSE(id.empty());
-    app.session->queue().deny(id);
-    CHECK(error_code(read_response(held).value()) == "command.denied");
+    CHECK(app.session->queue().deny(id).get().error.code == "command.denied");
     // An argument cannot name a client either: the schema refuses it.
     json named = text;
     named["id"] = "c";
@@ -1128,10 +1117,9 @@ TEST_CASE("api commands: a saved Allow all of mcp applies at launch, and no requ
                                   "Authorization: Bearer " + std::string(kMcpToken) +
                                       "\r\nContent-Type: application/json\r\nContent-Length: 18\r\n",
                                   R"({"overwrite":true})");
-    const std::string id = app.pending_approval("instrument.save", "mcp");
+    const std::string id = approval_id(held);
     REQUIRE_FALSE(id.empty());
-    app.session->queue().deny(id);
-    CHECK(error_code(read_response(held).value()) == "command.denied");
+    CHECK(app.session->queue().deny(id).get().error.code == "command.denied");
     // The chat's agent is in Ask: its edit is held.
     json b = text;
     b["id"] = "b";
@@ -1139,10 +1127,9 @@ TEST_CASE("api commands: a saved Allow all of mcp applies at launch, and no requ
                                    "Authorization: Bearer " + chat + "\r\nContent-Type: application/json\r\nContent-Length: " +
                                        std::to_string(b.dump().size()) + "\r\n",
                                    b.dump());
-    const std::string chat_id = app.pending_approval("panel.create", "agent");
-    REQUIRE_FALSE(chat_id.empty());
-    app.session->queue().deny(chat_id);
-    CHECK(error_code(read_response(asked).value()) == "command.denied");
+    const std::string chat_id = approval_id(asked);
+    CHECK(app.pending_approval("panel.create", "agent") == chat_id);
+    CHECK(app.session->queue().deny(chat_id).get().error.code == "command.denied");
 
     // No command and no endpoint sets or widens a mode, for any token: the
     // chat's agent's, the widget agent's, mcp's, the person's api token and
@@ -1191,30 +1178,6 @@ TEST_CASE("api commands: run.fork refuses over HTTP and caliper-mcp without rais
 
     const json fork_args{{"run", "train-1"}, {"params", json::array({{{"name", "lr"}, {"value", 0.001}}})}};
 
-    // Deny any unexpected parked run.fork card so a regression fails immediately instead of waiting on approval.
-    std::atomic<bool> watch_stop{false};
-    std::atomic<bool> saw_card{false};
-    std::thread card_guard([&] {
-        while (!watch_stop.load()) {
-            for (const auto& p : app.session->registry().pending_approvals()) {
-                if (p.invocation.name == "run.fork") {
-                    saw_card.store(true);
-                    app.session->queue().deny(p.approval);
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-    });
-
-    struct CardGuardJoin {
-        std::atomic<bool>& stop;
-        std::thread& thread;
-        ~CardGuardJoin() {
-            stop.store(true);
-            if (thread.joinable()) thread.join();
-        }
-    } join_guard{watch_stop, card_guard};
-
     // HTTP callers: api, ui (browser session), and mcp tokens.
     for (const char* origin : {"api", "ui", "mcp"}) {
         CAPTURE(origin);
@@ -1256,9 +1219,6 @@ TEST_CASE("api commands: run.fork refuses over HTTP and caliper-mcp without rais
     CHECK(mcp_err["message"] == kExpectedMessage);
     CHECK(child.finish().success());
 
-    watch_stop.store(true);
-    card_guard.join();
-    CHECK_FALSE(saw_card.load());
     CHECK(app.session->registry().pending_approvals().empty());
     CHECK(runner.started() == 0);
     CHECK(runner.forked() == 0);
