@@ -44,7 +44,7 @@ jobs:
       - if: needs.scope.result != 'success'
         run: exit 1
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: restore
       # The packages of the Linux build guide (docs/development/setup-and-build.md).
@@ -56,8 +56,6 @@ jobs:
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libwayland-dev wayland-protocols libxkbcommon-dev \
             libsecret-1-dev gnome-keyring
-      - name: Fetch the submodule pins
-        run: git submodule update --init --recursive
       # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
       - name: Fetch the crates of the WGSL compiler
         run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
@@ -97,6 +95,6 @@ jobs:
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure -R '^caliper_cpp_controls_tests$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure -R '^builder_agent_secret_service$'
-      - uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: save
