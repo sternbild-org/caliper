@@ -1536,9 +1536,9 @@ class _Listener:
         self.ws_server = await serve(
             self.handler, "127.0.0.1", port, process_request=self.process_request,
             compression=None, ping_interval=None, ping_timeout=None,
-            max_size=_wire.MAX_FRAME_BYTES, max_queue=16, write_limit=WRITE_LIMIT,
+            max_size=_wire.MAX_FRAME_BYTES, write_limit=WRITE_LIMIT,
             server_header=None, open_timeout=_wire.HANDSHAKE_TIMEOUT_MS / 1000,
-            close_timeout=_limits.PY_NET_SHUTDOWN_WAIT_S, logger=_log)
+            logger=_log)
         self.port = self.ws_server.sockets[0].getsockname()[1]
 
     def process_request(self, connection, request):
@@ -1679,7 +1679,7 @@ class _Listener:
                     except Exception:
                         pass
                 try:                                 # a peer that reads nothing cannot take the close
-                    await asyncio.wait_for(ws.close(exc.code, exc.reason[:120]), _limits.PY_PEER_CLOSE_S)
+                    await ws.close(exc.code, exc.reason[:120])
                 except asyncio.TimeoutError:
                     ws.transport.abort()
             elif exc is not None:
@@ -1777,16 +1777,13 @@ class _Listener:
                 if finished:
                     await ws.close(_wire.CLOSE_NORMAL, reason)
                     return
-                await asyncio.wait_for(ws.close(_wire.CLOSE_GOING_AWAY, "shutdown"), _limits.PY_NET_SHUTDOWN_WAIT_S)
+                await ws.close(_wire.CLOSE_GOING_AWAY, "shutdown")
             except Exception:
                 pass
         await asyncio.gather(*(close_one(ws, link) for ws, link in self.conns.items()), return_exceptions=True)
         if self.ws_server is not None:
             self.ws_server.close()
-            try:
-                await asyncio.wait_for(self.ws_server.wait_closed(), _limits.PY_PEER_CLOSE_S)
-            except asyncio.TimeoutError:
-                pass
+            await self.ws_server.wait_closed()
 
 
 # ===========================================================================
@@ -1838,7 +1835,7 @@ class NetServer:
         self._thread.start()
         fut = asyncio.run_coroutine_threadsafe(self._start(port), self._loop)
         try:
-            fut.result(_limits.PY_LISTEN_WAIT_S)
+            fut.result()
         except BaseException:
             self._stop_loop()
             raise
@@ -1874,7 +1871,7 @@ class NetServer:
                 for t in left:
                     t.cancel()
                 if left:
-                    self._loop.run_until_complete(asyncio.wait(left, timeout=_limits.PY_NET_SHUTDOWN_WAIT_S))
+                    self._loop.run_until_complete(asyncio.gather(*left, return_exceptions=True))
                 self._loop.run_until_complete(self._loop.shutdown_asyncgens())
             except Exception:
                 pass
@@ -2039,7 +2036,7 @@ class NetServer:
                 # gathered series values (moved only if this thread gathered
                 # them) and queued snapshots
                 self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
-                asyncio.run_coroutine_threadsafe(self._drain(_limits.PY_CLOSE_FLUSH_TIMEOUT_S), self._loop).result(_limits.PY_DRAIN_WAIT_S)
+                asyncio.run_coroutine_threadsafe(self._drain(_limits.PY_CLOSE_FLUSH_TIMEOUT_S), self._loop).result()
             except Exception:
                 self._finished = False
         else:
@@ -2050,13 +2047,17 @@ class NetServer:
         self.ring.close()
         self.transport.n_attached = 0
         _unroute(self)
-        if self._loop.is_running():
-            fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
-            try:
-                fut.result(_limits.PY_STOP_WAIT_S)
-            except Exception:
-                pass
-        self._stop_loop()
+        if self._loop.is_running() and threading.current_thread() is self._thread:
+            # A callback on this loop cannot wait for its own shutdown coroutine.
+            self._loop.create_task(self._shutdown()).add_done_callback(lambda _: self._loop.stop())
+        else:
+            if self._loop.is_running():
+                fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
+                try:
+                    fut.result()
+                except Exception:
+                    pass
+            self._stop_loop()
         q = self.producer._event_q
         if q is not None:
             q.put(None)
@@ -2095,7 +2096,7 @@ class NetServer:
         if self._loop.is_running():
             self._loop.call_soon_threadsafe(self._loop.stop)
         if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(_limits.PY_NETWORK_JOIN_S)
+            self._thread.join()
 
     def __enter__(self):
         return self

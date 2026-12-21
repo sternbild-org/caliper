@@ -117,11 +117,9 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_flush_timeout_s` | `5.0` | None | Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots. | no reason, goes with Teardown and Stated Ends |
 | `py_close_flush_timeout_s` | `1.0` | None | Maximum flush wait in seconds during route shutdown in Caliper Py. | no reason, goes with Teardown and Stated Ends |
 | `py_net_close_final_s` | `0.5` | None | Maximum drain wait in seconds for final control frames during server shutdown. | no reason, goes with Teardown and Stated Ends |
-| `py_net_shutdown_wait_s` | `2.0` | None | Maximum shutdown join wait in seconds for network sender threads in Caliper Py. | no reason, goes with Teardown and Stated Ends |
 | `py_net_wait_connected_s` | `10.0` | None | Default wait timeout in seconds for viewer attachment and hub connection helpers. | no reason, goes with Teardown and Stated Ends |
 | `py_managed_flush_s` | `2.0` | None | Maximum flush wait in seconds when a managed run stops. | no reason, goes with Teardown and Stated Ends |
 | `py_programs_linger_s` | `5.0` | None | Seconds that installed GPU programs stay active after the last viewer disconnects. | Matches `docs/reference/wire-protocol-3-2.md` and `docs/agents/gpu-programs.md` so a viewer reload keeps active programs. |
-| `py_programs_idle_poll_s` | `5.0` | None | Idle queue wait in seconds for the GPU program worker thread in Caliper Py. | no reason, goes with Teardown and Stated Ends |
 | `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | no reason, goes with Slow Commands as Jobs |
 | `agent_acp_shutdown_grace_s` | `2.0` | None | Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI. | no reason, goes with Teardown and Stated Ends |
 | `agent_close_wait_s` | `10.0` | None | Maximum wait in seconds for a cancelled turn to end during `session/close`. | no reason, goes with Teardown and Stated Ends |
@@ -156,11 +154,8 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_adapter_spin_s` | `0.0005` | None | Switch the adapter from a yield to a timed wait. | no reason, goes with Teardown and Stated Ends |
 | `py_event_slice_s` | `0.1` | None | Check for a training thread exit. | no reason, goes with Teardown and Stated Ends |
 | `py_event_return_s` | `0.25` | None | Return from the frame loop if the worker finished before entry. | no reason, goes with Teardown and Stated Ends |
-| `py_training_join_s` | `0.1` | None | Check for a training thread exit after the window closes. | no reason, goes with Teardown and Stated Ends |
 | `py_final_send_s` | `1.0` | None | Wait for an error or shutdown frame to leave the socket. | no reason, goes with Teardown and Stated Ends |
-| `py_peer_close_s` | `3.0` | None | Wait for the server or a rejected connection to close. | no reason, goes with Teardown and Stated Ends |
 | `py_net_stop_poll_s` | `0.005` | None | Inspect the outgoing queue during shutdown. | no reason, goes with Teardown and Stated Ends |
-| `py_network_join_s` | `5` | None | Wait for the network thread to exit. | no reason, goes with Teardown and Stated Ends |
 | `py_native_drain_poll_s` | `0.002` | None | Inspect the native queue at shutdown. | no reason, goes with Teardown and Stated Ends |
 | `py_native_ready_poll_s` | `0.01` | None | Check the native connection state. | no reason, goes with Teardown and Stated Ends |
 | `py_net_copy_poll_s` | `0.001` | None | Inspect the network ring for a complete copy. | no reason, goes with Teardown and Stated Ends |
@@ -169,7 +164,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_cadence_empty_wait_s` | `0.0002` | None | Classify a short synchronization as an empty queue. | no reason, goes with Whole Publication |
 | `py_ring_copy_poll_s` | `5e-05` | None | Check for a complete device copy. | no reason, goes with Teardown and Stated Ends |
 | `py_ring_check_s` | `0.002` | None | Check for work in a local ring. | no reason, goes with Teardown and Stated Ends |
-| `py_stub_stall_s` | `3600` | None | Hold a scripted reply until cancellation. | no reason, goes with Teardown and Stated Ends |
 | `py_demo_control_poll_s` | `0.05` | None | Check for a demo control action. | no reason, goes with Teardown and Stated Ends |
 | `py_hosted_blocked_s` | `0.05` | None | Check pending controls while the interpreter blocks. | no reason, goes with Teardown and Stated Ends |
 | `py_hosted_idle_s` | `1.0` | None | Check for interpreter work when idle. | no reason, goes with Teardown and Stated Ends |
@@ -268,9 +262,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `app_probe_poll_ms` | `25` | None | Check for a canceled interpreter probe. | no reason, goes with Teardown and Stated Ends |
 | `app_probe_terminate_ms` | `1000` | None | Terminate the interpreter after a probe. | no reason, goes with Teardown and Stated Ends |
 | `producer_copy_poll_us` | `20` | None | Probe the producer for a complete copy. | no reason, goes with Whole Publication |
-| `py_listen_wait_s` | `15` | None | Wait for the listener startup result. | no reason, goes with Teardown and Stated Ends |
-| `py_drain_wait_s` | `3` | None | Wait for the final network drain result. | no reason, goes with Teardown and Stated Ends |
-| `py_stop_wait_s` | `10` | None | Wait for the listener shutdown result. | no reason, goes with Teardown and Stated Ends |
 | `probe_connect_max_ms` | `250` | None | Connect to the local model service. | no reason, goes with Slow Commands as Jobs |
 | `probe_min_ms` | `50` | None | Minimum duration of a model probe. | no reason, goes with Slow Commands as Jobs |
 | `probe_max_ms` | `5000` | None | Maximum duration of a local probe. | no reason, goes with Slow Commands as Jobs |

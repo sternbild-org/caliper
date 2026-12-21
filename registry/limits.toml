@@ -5731,17 +5731,6 @@ bindings = [
     "sdk/python/caliper/_net.py",
 ]
 
-[limit.py_net_shutdown_wait_s]
-summary = "Maximum shutdown join wait in seconds for network sender threads in Caliper Py."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 2.0
-bindings = [
-    "sdk/python/caliper/_net_native.py",
-    "sdk/python/caliper/_net.py",
-]
-
 [limit.py_netio_close_flush_ms]
 summary = "Former total close flush limit for the native producer hub link."
 source = "The sender drains local output without a queue-age limit. Only blocked socket writes and the peer close exchange have limits."
@@ -5776,16 +5765,6 @@ bindings = [
 [limit.py_programs_linger_s]
 summary = "Seconds that installed GPU programs stay active after the last viewer disconnects."
 source = "Matches `docs/reference/wire-protocol-3-2.md` and `docs/agents/gpu-programs.md` so a viewer reload keeps active programs."
-status = "active"
-class = "wait"
-value = 5.0
-bindings = [
-    "sdk/python/caliper/_net_programs.py",
-]
-
-[limit.py_programs_idle_poll_s]
-summary = "Idle queue wait in seconds for the GPU program worker thread in Caliper Py."
-source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
@@ -7718,32 +7697,12 @@ bindings = [
     "sdk/python/caliper/_inproc.py",
 ]
 
-[limit.py_training_join_s]
-summary = "Check for a training thread exit after the window closes."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 0.1
-bindings = [
-    "sdk/python/caliper/_inproc.py",
-]
-
 [limit.py_final_send_s]
 summary = "Wait for an error or shutdown frame to leave the socket."
 source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1.0
-bindings = [
-    "sdk/python/caliper/_net.py",
-]
-
-[limit.py_peer_close_s]
-summary = "Wait for the server or a rejected connection to close."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 3.0
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -7756,17 +7715,6 @@ class = "wait"
 value = 0.005
 bindings = [
     "sdk/python/caliper/_net.py",
-]
-
-[limit.py_network_join_s]
-summary = "Wait for the network thread to exit."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 5
-bindings = [
-    "sdk/python/caliper/_net.py",
-    "sdk/python/caliper/_net_native.py",
 ]
 
 [limit.py_native_drain_poll_s]
@@ -7847,17 +7795,6 @@ class = "wait"
 value = 0.002
 bindings = [
     "sdk/python/caliper/_ring.py",
-]
-
-[limit.py_stub_stall_s]
-summary = "Hold a scripted reply until cancellation."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 3600
-bindings = [
-    "sdk/python/caliper/agent/scripted.py",
-    "sdk/python/caliper/agent/stub_transport.py",
 ]
 
 [limit.py_demo_control_poll_s]
@@ -9204,36 +9141,6 @@ class = "wait"
 value = 20
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'sleep_for\(std::chrono::microseconds\((?P<value>20)\)\)' },
-]
-
-[limit.py_listen_wait_s]
-summary = "Wait for the listener startup result."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 15
-bindings = [
-    "sdk/python/caliper/_net.py",
-]
-
-[limit.py_drain_wait_s]
-summary = "Wait for the final network drain result."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 3
-bindings = [
-    "sdk/python/caliper/_net.py",
-]
-
-[limit.py_stop_wait_s]
-summary = "Wait for the listener shutdown result."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 10
-bindings = [
-    "sdk/python/caliper/_net.py",
 ]
 
 [limit.duckdb_metrics_memory_ceiling_mb]

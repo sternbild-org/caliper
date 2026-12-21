@@ -655,9 +655,7 @@ def test_close_releases_a_paused_run(make_server, ctl):
 
 
 def test_close_leaves_the_controls_to_a_pump_thread_that_still_runs(monkeypatch):
-    """The native sender's close flushes the controls only after its pump thread ended: a pump
-    thread that did not end within PUMP_END_S flushes them itself, and two flushes at once
-    would hand over the same stored messages twice."""
+    """A pump that still owns the controls must not hand over the same replies twice."""
     import types
     import weakref
     from caliper import _net, _net_native
@@ -677,7 +675,7 @@ def test_close_leaves_the_controls_to_a_pump_thread_that_still_runs(monkeypatch)
                      ring=ns(flush=lambda timeout: 0, close=lambda: None),
                      producer=ns(busy=lambda: False, controls=ctl, _event_q=None),
                      nio=ns(wake=lambda: None, close=lambda finished: closes.append(finished)),
-                     _thread=ns(join=lambda timeout=None: None, is_alive=lambda: alive))
+                     _thread=ns(join=lambda: None, is_alive=lambda: alive))
         _net_native._SERVERS.add(srv)
         assert srv in _net_native._SERVERS
         _net_native.NativeServer.close(srv)

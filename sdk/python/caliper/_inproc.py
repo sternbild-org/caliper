@@ -301,14 +301,14 @@ class Window:
         try:
             while worker.is_alive():
                 if self.offscreen or self._closed or user_closed:
-                    worker.join(_limits.PY_TRAINING_JOIN_S)
-                    continue
+                    break
                 # Bounded: run_event_loop clears its stop flag on entry, so a
                 # worker that finished just before re-entry must not be missed.
                 if self.core.run_event_loop(_limits.PY_EVENT_SLICE_S, _limits.PY_EVENT_RETURN_S):
                     user_closed = True
                     with LOCK:
                         self.transport.close()   # show() becomes a no-op at once
+            worker.join()
         except KeyboardInterrupt:
             ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(worker.ident),
                                                        ctypes.py_object(KeyboardInterrupt))
@@ -316,7 +316,6 @@ class Window:
             raise
         finally:
             self._in_run = False
-        worker.join()
         if user_closed:
             self.close()
         if "error" in result:
