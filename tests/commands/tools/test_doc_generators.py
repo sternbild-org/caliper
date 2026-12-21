@@ -129,6 +129,14 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
         problems, _ = gen_piece.run(self.root, write=False)
         self.assertEqual(problems, [])
 
+    def test_generated_limit_value(self):
+        self._write(gen_piece.LIMITS_H_REL, "inline constexpr auto kCount = 8;\n")
+        header = self.root / gen_piece.PIECE_H_REL
+        header.write_text(header.read_text().replace("kInputs = 8", "kInputs = caliper_limits::kCount"))
+        problems, rendered = gen_piece.run(self.root, write=True)
+        self.assertEqual(problems, [])
+        self.assertIn("| `kInputs` | `8` |", rendered)
+
     def test_undocumented_check_code_fails(self):
         self._write(gen_piece.CHECKS_CPP_REL, 'Verdict f() { return fail(kPieceMystery, "bad"); }\n')
         problems, _ = gen_piece.run(self.root, write=True)

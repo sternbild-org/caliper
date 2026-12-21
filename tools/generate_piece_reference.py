@@ -26,6 +26,7 @@ import pathlib
 import re
 import sys
 
+LIMITS_H_REL = "src/protocol/limits.gen.h"
 PIECE_H_REL = "src/compute/programs/piece.h"
 PIECES_H_REL = "src/compute/programs/pieces.h"
 CODES_H_REL = "src/protocol/caliper_codes.gen.h"
@@ -97,7 +98,12 @@ def parse_piece_h(text: str) -> tuple[list[tuple[str, str, str]], dict[str, list
                 note = (m.group(3) or "").strip()
                 if not note and pending_comment:
                     note = " ".join(pending_comment)
-                limits.append((m.group(1), eval_cpp_expr(m.group(2)), note))
+                value = eval_cpp_expr(m[2])
+                if "Bytes" in m[1] and m[2].isdigit() and int(m[2]) % (1 << 20) == 0:
+                    value += f" ({int(m[2]) >> 20} MiB)"
+                if "constexpr double" in line and m[2].isdigit():
+                    value += ".0"
+                limits.append((m[1], value, note))
                 pending_comment.clear()
             elif not stripped:
                 pending_comment.clear()
@@ -276,6 +282,12 @@ def load_and_check(root: pathlib.Path) -> tuple[dict, list[str]]:
     if codes_h_path.is_file():
         codes_map = parse_codes_gen_h(codes_h_path.read_text(encoding="utf-8"))
 
+    if "caliper_limits::" in piece_h or "caliper_limits::" in pieces_h:
+        table = (root / LIMITS_H_REL).read_text(encoding="utf-8")
+        values = {m[1]: m[2] for line in table.splitlines() if (m := LIMIT_RE.match(line))}
+        symbol = re.compile(r"caliper_limits::(k\w+)")
+        piece_h = symbol.sub(lambda m: values[m[1]], piece_h)
+        pieces_h = symbol.sub(lambda m: values[m[1]], pieces_h)
     limits, arrays, enums = parse_piece_h(piece_h)
     try:
         codes, bindings = parse_pieces_h(pieces_h, codes_map=codes_map)
