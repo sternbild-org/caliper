@@ -178,6 +178,7 @@ public:
     std::size_t cancel_pending();
     bool approval_decided(const std::string& id) const;
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
+    CommandOutput approval_result(const std::string& id, const CommandInvocation& caller) const;
     std::vector<PendingApproval> pending_approvals() const;
 
     // The last error from writing the journal; commands do not fail for it.
@@ -250,7 +251,12 @@ private:
     std::vector<Parked> pending_;
     // A lookup on the frame thread must not wait for a worker in run().
     mutable std::mutex answers_mutex_;
-    std::deque<std::pair<std::string, CommandResult>> answers_;
+    struct Answer {
+        std::string id;
+        ApprovalOwner owner;
+        CommandResult result;
+    };
+    std::deque<Answer> answers_;
     CommandHistory history_;
     std::function<void(bool)> history_observer_;
     bool stopped_ = false;

@@ -60,6 +60,24 @@ struct ApprovalNote {
 };
 using ApprovalNotes = std::function<ApprovalNote(const CommandDescriptor&, const CommandInvocation&)>;
 
+// Retain only the caller identity with an answer. The command can carry large buffers.
+struct ApprovalOwner {
+    CommandOrigin origin;
+    std::string client;
+    std::string session;
+
+    explicit ApprovalOwner(const CommandInvocation& request)
+        : origin(request.origin), client(request.client), session(request.session) {}
+
+    bool allows(const CommandInvocation& caller) const {
+        // Only the local window represents the person. Browser pages share
+        // the UI origin and need the session identity from the server.
+        if (caller.origin == CommandOrigin::ui && caller.client.empty() && caller.session.empty()) return true;
+        return origin == caller.origin && client == caller.client && session == caller.session &&
+               (client != "browser" || !session.empty());
+    }
+};
+
 // One invocation waiting for the person's decision, as the UI shows it.
 struct PendingApproval {
     std::string approval;  // the approval id, "ap-<n>"

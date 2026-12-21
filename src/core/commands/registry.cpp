@@ -283,7 +283,7 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     {
         std::lock_guard<std::mutex> lock(answers_mutex_);
-        answers_.emplace_back(card.approval, result);
+        answers_.push_back({card.approval, ApprovalOwner(card.invocation), result});
         // Retain enough answers for every card that can close in one batch.
         while (answers_.size() > options_.max_pending) answers_.pop_front();
     }
@@ -293,14 +293,28 @@ CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult re
 bool CommandRegistry::approval_decided(const std::string& id) const {
     // A status lookup must not copy a potentially large command response.
     std::lock_guard<std::mutex> lock(answers_mutex_);
-    return std::any_of(answers_.begin(), answers_.end(), [&](const auto& answer) { return answer.first == id; });
+    return std::any_of(answers_.begin(), answers_.end(), [&](const auto& answer) { return answer.id == id; });
 }
 
 std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string& id) const {
     std::lock_guard<std::mutex> lock(answers_mutex_);
     for (auto it = answers_.rbegin(); it != answers_.rend(); ++it)
-        if (it->first == id) return it->second;
+        if (it->id == id) return it->result;
     return std::nullopt;
+}
+
+CommandOutput CommandRegistry::approval_result(const std::string& id, const CommandInvocation& caller) const {
+    std::lock_guard<std::mutex> lock(answers_mutex_);
+    for (const auto& answer : answers_) {
+        if (answer.id != id) continue;
+        // The public decision event identifies a card but grants no access to its output.
+        if (!answer.owner.allows(caller))
+            return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+                "Only the caller or the person can read this response.", "args.approval"));
+        return CommandOutput::ok({{"response", command_result_to_json(answer.result)}});
+    }
+    return CommandOutput::fail(Error(caliper_codes::kCommandUnknownApproval,
+        "No result is available for this approval ID.", "args.approval"));
 }
 
 void CommandRegistry::set_journal(CommandJournal* journal) {
