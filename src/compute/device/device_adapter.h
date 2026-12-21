@@ -114,7 +114,7 @@ public:
 
     // Pointer-based devices have no object to retain. Object-based devices
     // resolve the caller's device, the buffer's device or the system default.
-    virtual NativeDevice native_device(void* device, void* buffer) const { return {}; }
+    virtual NativeDevice native_device(void*, void*) const { return {}; }
     virtual std::unique_ptr<Segment> allocate(uint64_t bytes, void* device, std::string& error) = 0;
 
     virtual std::unique_ptr<Segment> create_segment(const SegmentSpec&, std::string& error) = 0;

@@ -28,7 +28,7 @@ std::unique_ptr<Segment> describe(id<MTLBuffer> buffer, uint64_t offset, uint64_
                                   bool read_only, std::string& error) {
     // Check subtraction before forming a pointer. Private buffers have no CPU view.
     if (!buffer || !bytes || offset > buffer.length || bytes > buffer.length - offset) {
-        error = !buffer ? "null MTLBuffer" : "The MTLBuffer is shorter than the size claimed. The view exceeds the MTLBuffer length " +
+        error = !buffer ? "null MTLBuffer" : "the MTLBuffer is shorter than the size claimed. The view exceeds the MTLBuffer length " +
             std::to_string(buffer.length) + ".";
         return {};
     }
@@ -118,7 +118,11 @@ public:
             error = "Invalid Metal tensor device.";
             return {};
         }
-        return describe(buffer_object(tensor.data), tensor.byte_offset, tensor.bytes, true, error);
+        // The caller can be a C++ thread with no autorelease pool. Only the
+        // view may extend the lifetime of a borrowed buffer and its mapping.
+        @autoreleasepool {
+            return describe(buffer_object(tensor.data), tensor.byte_offset, tensor.bytes, true, error);
+        }
     }
     std::unique_ptr<Read> read(const Segment& s, const ReadSpec& spec, std::string& error) override {
         return host().read(s, spec, error);

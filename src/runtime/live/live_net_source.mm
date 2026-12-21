@@ -2373,7 +2373,13 @@ std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device,
         if (err) *err = "no renderer device";
         return nullptr;
     }
-    return std::make_unique<NetSourceImpl>(u, net_device(device), std::move(retention));
+    auto native = net_device(device);
+    // A rejected renderer handle must not allocate slots on the default device.
+    if (!native.handle && caliper::device::buffer_adapter().capabilities(0).buffer_handle) {
+        if (err) *err = "invalid renderer device";
+        return nullptr;
+    }
+    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention));
 }
 
 }  // namespace caliper_live

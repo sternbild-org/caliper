@@ -518,6 +518,12 @@ bool TensorBridge::set_mapping(CaliperTextureId tex, int32_t colormap,
 }
 
 bool TensorBridge::upload_into(Entry& e, const CaliperTensor* t) {
+    // The renderer owns its opaque texture input. Only the host conversion
+    // below needs a CPU span. A device update must preserve the stream token.
+    if (t->device != CALIPER_DEV_CPU) {
+        const uint32_t* lut = e.mapped ? colormap_lut(e.colormap) : nullptr;
+        return renderer_.tex_update_from_device(e.tex, *t, lut, e.vmin, e.vmax);
+    }
     const uint64_t pixels = uint64_t(e.w) * uint64_t(e.h);
     const uint64_t bytes = pixels * (e.mapped ? sizeof(float) : e.channels);
     std::string error;
@@ -525,10 +531,6 @@ bool TensorBridge::upload_into(Entry& e, const CaliperTensor* t) {
     if (!input) {
         bridge_log(error.c_str());
         return false;
-    }
-    if (input->memory.kind != caliper::device::ExternalKind::HostMemory) {
-        const uint32_t* lut = e.mapped ? colormap_lut(e.colormap) : nullptr;
-        return renderer_.tex_update_from_device(e.tex, *t, lut, e.vmin, e.vmax);
     }
     const auto* data = input->host_pointer;
     // A backend that colormaps host memory on its GPU (the browser's WebGPU
