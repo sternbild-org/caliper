@@ -200,6 +200,8 @@ if(BUILD_TESTS)
 endif()
 
 include_directories("${_caliper_repo_root}/src")
+# Standalone builder targets also use the protocol clocks and process services.
+include(../protocol/platform/services.cmake)
 
 if(CALIPER_BUILDER_STANDALONE)
     set(_module_build_root "${CMAKE_CURRENT_BINARY_DIR}")

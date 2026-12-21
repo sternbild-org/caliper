@@ -138,6 +138,7 @@ set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_points.cpp APPEND PROP
 
 # ---- the wire protocol v3 codec (shared with the native NetSource) ---------------
 include(${CALIPER_ROOT}/src/protocol/net/wire.cmake)
+include(${CALIPER_ROOT}/src/protocol/platform/services.cmake)
 
 # ---- the app's instrument page ---------------------------------------------------
 # The blueprint runtime of the app (src/runtime/blueprint_runtime), which draws an instrument page in
@@ -187,7 +188,7 @@ set_source_files_properties(src/fonts.cpp PROPERTIES
     COMPILE_OPTIONS "--embed-dir=${_sternbild_fonts_dir};-Wno-c23-extensions"
     OBJECT_DEPENDS "${_sternbild_fonts_dir}/IBMPlexSansCondensed-Regular.ttf;${_sternbild_fonts_dir}/SourceCodePro-Regular.ttf")
 target_compile_options(caliper-views PRIVATE -fwasm-exceptions)
-target_link_libraries(caliper-views PRIVATE caliper_page_runtime caliper_view_layer caliper_wire websocket.js)
+target_link_libraries(caliper-views PRIVATE caliper_page_runtime caliper_view_layer caliper_wire caliper_system websocket.js)
 target_link_options(caliper-views PRIVATE
     --use-port=emdawnwebgpu
     -fwasm-exceptions

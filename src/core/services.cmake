@@ -11,12 +11,12 @@ foreach(target caliper_workspace_files caliper_crash_guard caliper_jobs caliper_
     target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR}/src)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
-target_link_libraries(caliper_jobs PUBLIC caliper::sdk PRIVATE caliper_crash_guard)
+target_link_libraries(caliper_jobs PUBLIC caliper::sdk caliper_system PRIVATE caliper_crash_guard)
 # DuckDB types stay behind the store implementations. The image exporter
 # uses stb, and the artifact store names content by its digest.
 target_include_directories(caliper_stores PRIVATE ${THIRD_PARTY_DIR}/stb)
 target_link_libraries(caliper_stores PUBLIC caliper::sdk
-    PRIVATE caliper_sha256 ${CALIPER_DUCKDB_LIBS})
+    PRIVATE caliper_system caliper_sha256 ${CALIPER_DUCKDB_LIBS})
 
 # The model runner and the instrument host start children through the
 # native process API. Neither needs the other's session or rendering code.
@@ -66,7 +66,24 @@ if(BUILD_TESTS)
     caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
+
+
     # The pressure cases coordinate jobs and the network relay in one process.
     caliper_module_tests(machine_budget SOURCES tests/commands/test_machine_budget.cpp
         LIBS caliper_jobs caliper_net)
+
+    target_include_directories(caliper_machine_budget_tests PRIVATE tests)
+    # The device override applies to both Metal limits or to the CUDA total.
+    if(APPLE)
+        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/budget_mac.cpp)
+    else()
+        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/budget_cuda.cpp)
+    endif()
+    # The relay fixture uses POSIX sockets. Only Linux can poll PSI descriptors.
+    if(UNIX)
+        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_pressure_posix.cpp)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_pressure_linux.cpp)
+    endif()
 endif()

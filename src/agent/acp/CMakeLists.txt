@@ -12,7 +12,7 @@ add_library(caliper_builder_acp STATIC
 target_include_directories(caliper_builder_acp
     PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}"
     PRIVATE "${_caliper_repo_root}/src")
-target_link_libraries(caliper_builder_acp PUBLIC nlohmann_json::nlohmann_json Threads::Threads caliper_subprocess)
+target_link_libraries(caliper_builder_acp PUBLIC nlohmann_json::nlohmann_json Threads::Threads caliper_subprocess PRIVATE caliper_system)
 target_compile_features(caliper_builder_acp PUBLIC cxx_std_17)
 
 add_executable(caliper-acp-harness harness_main.cpp)

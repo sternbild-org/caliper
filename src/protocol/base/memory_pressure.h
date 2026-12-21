@@ -22,7 +22,7 @@
 //   - Windows: CreateMemoryResourceNotification(LowMemoryResourceNotification)
 //              and QueryMemoryResourceNotification (first signaled check ->
 //              kWarning; consecutive sustained signal -> kCritical; cleared ->
-//              kNormal). Forward-declared without <windows.h>.
+//              kNormal).
 //   - Emscripten / other: kNormal unless overridden.
 //
 // Override: CALIPER_MEMORY_PRESSURE_OVERRIDE ("normal", "warning", "critical",
@@ -49,32 +49,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-
-#if defined(__EMSCRIPTEN__)
-// WebAssembly has no OS memory-pressure notification source.
-#elif defined(__APPLE__)
-#include <dispatch/dispatch.h>
-#include <sys/sysctl.h>
-#elif defined(__linux__)
-#include <array>
-#include <cerrno>
-#include <fcntl.h>
-#include <fstream>
-#include <poll.h>
-#include <sys/sysinfo.h>
-#include <unistd.h>
-#elif defined(_WIN32)
-// Exact Win32 SDK prototypes for HANDLE (void*) and PBOOL (int*) without
-// including <windows.h>. CreateMemoryResourceNotification takes the SDK enum
-// _MEMORY_RESOURCE_NOTIFICATION_TYPE, so it is resolved from kernel32.dll
-// via GetProcAddress to avoid C2733/redefinition collisions in translation
-// units that also include <windows.h> or <winsock2.h>.
-extern "C" {
-__declspec(dllimport) int __stdcall QueryMemoryResourceNotification(
-    void* ResourceNotificationHandle, int* ResourceState);
-__declspec(dllimport) int __stdcall CloseHandle(void* hObject);
-}
-#endif
 
 namespace caliper_host {
 
@@ -196,42 +170,6 @@ inline std::string_view trim_sv(std::string_view sv) {
     }
     return sv;
 }
-
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-inline bool update_linux_cgroup_v2_directory(std::istream& input, std::string& directory) {
-    std::string membership;
-    // Read the complete proc text. A failed read cannot confirm a move.
-    std::getline(input, membership, '\0');
-    if (!input.eof() || input.bad()) return false;
-
-    std::string next = machine_budget_detail::parse_cgroup_v2_path(membership);
-    if (!next.empty()) {
-        if (next.front() != '/') next.insert(next.begin(), '/');
-        while (!next.empty() && next.back() == '/') next.pop_back();
-        next.insert(0, "/sys/fs/cgroup");
-    }
-    if (next == directory) return false;
-    directory = std::move(next);
-    return true;
-}
-
-inline std::string linux_cgroup_memory_events_path(const std::string& dir) {
-    return dir.empty() ? "/sys/fs/cgroup/memory.events" : dir + "/memory.events";
-}
-#endif
-
-#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
-inline void* win_create_low_memory_notification() {
-    using CreateMemNotifFn = void*(__stdcall*)(int);
-    static const CreateMemNotifFn fn = []() -> CreateMemNotifFn {
-        struct HINSTANCE__* k32 = GetModuleHandleA("kernel32.dll");
-        if (!k32) return nullptr;
-        return reinterpret_cast<CreateMemNotifFn>(GetProcAddress(k32, "CreateMemoryResourceNotification"));
-    }();
-    // 0 = LowMemoryResourceNotification in Win32 MEMORY_RESOURCE_NOTIFICATION_TYPE.
-    return fn ? fn(0) : nullptr;
-}
-#endif
 
 }  // namespace pressure_detail
 
@@ -459,106 +397,6 @@ inline MemoryPressureLevel read_linux_memory_pressure(LinuxPsiSource& source) {
     return source.sample().level();
 }
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-inline constexpr char kLinuxSystemPsiPath[] = "/proc/pressure/memory";
-
-inline bool decode_linux_psi_poll_events(const std::array<pollfd, 3>& fds, LinuxPsiEvents& events) {
-    for (const auto& fd : fds) {
-        if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
-    }
-    events.low = (fds[0].revents & POLLPRI) != 0;
-    events.medium = (fds[1].revents & POLLPRI) != 0;
-    events.critical = (fds[2].revents & POLLPRI) != 0;
-    return true;
-}
-
-class LinuxPsiTriggers {
-public:
-    LinuxPsiTriggers() = default;
-    ~LinuxPsiTriggers() { close_all(); }
-    LinuxPsiTriggers(const LinuxPsiTriggers&) = delete;
-    LinuxPsiTriggers& operator=(const LinuxPsiTriggers&) = delete;
-
-    LinuxPsiEvents read_events() {
-        LinuxPsiEvents events;
-        {
-            // Release the discovery descriptor before registering PSI triggers.
-            std::ifstream membership("/proc/self/cgroup", std::ios::binary);
-            events.source_changed = update_linux_cgroup_v2_directory(membership, dir_);
-        }
-        if (events.source_changed) close_all();
-        events.cgroup_dir = dir_;
-        // A failed registration leaves all descriptors closed.
-        if (fds_.front().fd < 0) {
-            // low-memory-monitor 2.1 uses the system-wide PSI file.
-            // https://sources.debian.org/src/low-memory-monitor/2.1-1/src/memory-pressure-monitor.c/
-            if (dir_.empty() || !open_all((dir_ + "/memory.pressure").c_str())) {
-                open_all(kLinuxSystemPsiPath);
-            }
-        }
-        if (::poll(fds_.data(), fds_.size(), 0) <= 0) return events;
-        if (!decode_linux_psi_poll_events(fds_, events)) {
-            close_all();
-            open_all(kLinuxSystemPsiPath);
-            events.source_changed = true;
-            return events;
-        }
-        if (events.low || events.medium || events.critical) {
-            struct sysinfo info{};
-            if (::sysinfo(&info) == 0 && info.totalram != 0) {
-                events.free_ram_ratio = static_cast<double>(info.freeram) / static_cast<double>(info.totalram);
-            }
-        }
-        return events;
-    }
-
-private:
-    bool open_all(const char* path) {
-        const std::string window = std::to_string(kLinuxPsiTriggerWindow.count());
-        // Low, medium, and critical thresholds from GLib 2.86.0.
-        const std::array triggers{"some 70000 " + window, "some 100000 " + window, "full 100000 " + window};
-        for (size_t i = 0; i < triggers.size(); ++i) {
-            auto& fd = fds_[i].fd;
-            do {
-                fd = ::open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-            } while (fd < 0 && errno == EINTR);
-            if (fd < 0 || !write_trigger(fd, triggers[i])) {
-                close_all();
-                return false;
-            }
-        }
-        return true;
-    }
-
-    static bool write_trigger(int fd, const std::string& trigger) {
-        const auto size = trigger.size() + 1;
-        ssize_t written;
-        do {
-            written = ::write(fd, trigger.c_str(), size);
-        } while (written < 0 && errno == EINTR);
-        return written == static_cast<ssize_t>(size);
-    }
-
-    void close_all() {
-        for (auto& fd : fds_) {
-            if (fd.fd >= 0) ::close(fd.fd);
-            fd.fd = -1;
-        }
-    }
-
-    std::string dir_;
-    std::array<pollfd, 3> fds_{{{-1, POLLPRI, 0}, {-1, POLLPRI, 0}, {-1, POLLPRI, 0}}};
-};
-
-inline LinuxPsiSource& linux_psi_source() {
-    static LinuxPsiTriggers triggers;
-    // The timed safeguard still reads system-wide PSI even with cgroup triggers.
-    static LinuxPsiSource source(
-        [] { return machine_budget_detail::read_small_file(kLinuxSystemPsiPath); },
-        linux_monotonic_seconds, [] { return triggers.read_events(); });
-    return source;
-}
-#endif
 
 }  // namespace pressure_detail
 
@@ -630,34 +468,15 @@ private:
     int consecutive_low_ = 0;
 };
 
+namespace pressure_detail {
+MemoryPressureLevel system_pressure();
+}
+
 // Synchronous OS memory-pressure probe (honoring CALIPER_MEMORY_PRESSURE_OVERRIDE).
 inline MemoryPressureLevel current_memory_pressure_level() {
     MemoryPressureLevel ov = MemoryPressureLevel::kNormal;
     if (memory_pressure_override(&ov)) return ov;
-
-#if defined(__EMSCRIPTEN__)
-    return MemoryPressureLevel::kNormal;
-#elif defined(__APPLE__)
-    int vm_level = 0;
-    size_t len = sizeof(vm_level);
-    if (sysctlbyname("kern.memorystatus_vm_pressure_level", &vm_level, &len, nullptr, 0) != 0) {
-        return MemoryPressureLevel::kNormal;
-    }
-    if (vm_level >= 4) return MemoryPressureLevel::kCritical;
-    if (vm_level >= 2) return MemoryPressureLevel::kWarning;
-    return MemoryPressureLevel::kNormal;
-#elif defined(__linux__)
-    return pressure_detail::read_linux_memory_pressure(pressure_detail::linux_psi_source());
-#elif defined(_WIN32)
-    void* h = pressure_detail::win_create_low_memory_notification();
-    if (!h) return MemoryPressureLevel::kNormal;
-    int low_state = 0;
-    const int ok = QueryMemoryResourceNotification(h, &low_state);
-    CloseHandle(h);
-    return (ok && low_state != 0) ? MemoryPressureLevel::kWarning : MemoryPressureLevel::kNormal;
-#else
-    return MemoryPressureLevel::kNormal;
-#endif
+    return pressure_detail::system_pressure();
 }
 
 // Event-driven / background-polled OS memory-pressure monitor.
@@ -665,27 +484,10 @@ class MemoryPressureMonitor {
 public:
     using Callback = std::function<void(MemoryPressureLevel)>;
 
-    MemoryPressureMonitor() : state_(std::make_shared<SharedState>()) {
-#if !defined(__linux__) || defined(__EMSCRIPTEN__)
-        state_->level.store(static_cast<int>(current_memory_pressure_level()), std::memory_order_release);
-#endif
-#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-        start_mac_source();
-#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
-        start_linux_poller();
-#elif defined(_WIN32) && !defined(__EMSCRIPTEN__)
-        start_windows_poller();
-#endif
-    }
-
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-    // Inject a PSI source and event files for deterministic monitor samples.
+    MemoryPressureMonitor();
+    // A monitor with an injected PSI reader samples only on request.
     using LinuxEventsReader = std::function<std::string(const std::string&)>;
-    MemoryPressureMonitor(pressure_detail::LinuxPsiSource& psi, LinuxEventsReader events)
-        : linux_psi_(&psi), linux_events_(std::move(events)), state_(std::make_shared<SharedState>()) {
-        sample();
-    }
-#endif
+    MemoryPressureMonitor(pressure_detail::LinuxPsiSource& psi, LinuxEventsReader events);
 
     ~MemoryPressureMonitor() {
         state_->alive.store(false, std::memory_order_release);
@@ -729,32 +531,12 @@ public:
     MemoryPressureLevel sample() {
         MemoryPressureLevel lvl = MemoryPressureLevel::kNormal;
         int prev;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
         {
-            std::lock_guard<std::mutex> lk(poll_tracker_mu_);
-            const auto psi = linux_psi_->sample();
-            // A move between the two reads must not mix events from two cgroups.
-            const auto source = pressure_detail::linux_cgroup_memory_events_path(psi.cgroup_dir);
-            const auto events = linux_events_(source);
-            lvl = linux_tracker_.update(psi, events, source);
+            // Keep each counter update and its published level in the same order.
+            std::lock_guard<std::mutex> lock(sample_mu_);
+            lvl = read_source();
             prev = state_->level.exchange(static_cast<int>(lvl), std::memory_order_acq_rel);
         }
-#else
-#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
-        {
-            std::lock_guard<std::mutex> lk(poll_tracker_mu_);
-            int low_state = 0;
-            if (win_low_mem_handle_ && QueryMemoryResourceNotification(win_low_mem_handle_, &low_state)) {
-                lvl = win_tracker_.update(low_state != 0);
-            } else {
-                lvl = win_tracker_.update(false);
-            }
-        }
-#else
-        lvl = current_memory_pressure_level();
-#endif
-        prev = state_->level.exchange(static_cast<int>(lvl), std::memory_order_acq_rel);
-#endif
         if (prev != static_cast<int>(lvl)) state_->invoke_callbacks(lvl);
         return current_level();
     }
@@ -768,13 +550,8 @@ public:
     }
 
 private:
-    void stop_platform_source() {
-#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-        stop_mac_source();
-#elif (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__)
-        stop_poller();
-#endif
-    }
+    MemoryPressureLevel read_source();
+    void stop_platform_source();
 
     struct SharedState {
         std::atomic<int> level{static_cast<int>(MemoryPressureLevel::kNormal)};
@@ -782,14 +559,6 @@ private:
         std::mutex mu;
         uint64_t next_id = 1;
         std::vector<std::pair<uint64_t, Callback>> callbacks;
-
-#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-        std::mutex cancel_mu;
-        std::condition_variable cancel_cv;
-        bool cancelled = false;
-        std::mutex dispatch_tid_mu;
-        std::thread::id active_dispatch_thread{};
-#endif
 
         void invoke_callbacks(MemoryPressureLevel lvl) {
             std::vector<Callback> copy;
@@ -804,169 +573,10 @@ private:
         }
     };
 
-#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-    struct MacDispatchContext {
-        std::shared_ptr<SharedState> state;
-        void* source = nullptr;
-    };
-
-    static dispatch_source_t mac_borrow_source(void* raw) {
-#if defined(__OBJC__) && __has_feature(objc_arc)
-        return (__bridge dispatch_source_t)raw;
-#else
-        return static_cast<dispatch_source_t>(raw);
-#endif
-    }
-
-    static void mac_event_handler(void* raw_ctx) {
-        auto* ctx = static_cast<MacDispatchContext*>(raw_ctx);
-        if (!ctx || !ctx->state || !ctx->source) return;
-        std::shared_ptr<SharedState> st = ctx->state;
-        if (!st->alive.load(std::memory_order_acquire)) return;
-
-        const unsigned long flags = dispatch_source_get_data(mac_borrow_source(ctx->source));
-        MemoryPressureLevel lvl = MemoryPressureLevel::kNormal;
-        if (flags & DISPATCH_MEMORYPRESSURE_CRITICAL) {
-            lvl = MemoryPressureLevel::kCritical;
-        } else if (flags & DISPATCH_MEMORYPRESSURE_WARN) {
-            lvl = MemoryPressureLevel::kWarning;
-        }
-
-        struct ThreadGuard {
-            SharedState* s;
-            explicit ThreadGuard(SharedState* p) : s(p) {
-                std::lock_guard<std::mutex> lk(s->dispatch_tid_mu);
-                s->active_dispatch_thread = std::this_thread::get_id();
-            }
-            ~ThreadGuard() {
-                std::lock_guard<std::mutex> lk(s->dispatch_tid_mu);
-                s->active_dispatch_thread = std::thread::id{};
-            }
-        } guard(st.get());
-
-        st->level.store(static_cast<int>(lvl), std::memory_order_release);
-        if (st->alive.load(std::memory_order_acquire)) st->invoke_callbacks(lvl);
-    }
-
-    static void mac_cancel_handler(void* raw_ctx) {
-        std::unique_ptr<MacDispatchContext> ctx(static_cast<MacDispatchContext*>(raw_ctx));
-        if (ctx && ctx->state) {
-            {
-                std::lock_guard<std::mutex> lk(ctx->state->cancel_mu);
-                ctx->state->cancelled = true;
-            }
-            ctx->state->cancel_cv.notify_all();
-        }
-    }
-
-    void start_mac_source() {
-        dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
-        dispatch_source_t src = dispatch_source_create(
-            DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
-            DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
-            q);
-        if (!src) return;
-#if defined(__OBJC__) && __has_feature(objc_arc)
-        dispatch_source_ = (__bridge_retained void*)src;
-#else
-        dispatch_source_ = static_cast<void*>(src);
-#endif
-        auto* ctx = new MacDispatchContext{state_, dispatch_source_};
-        dispatch_set_context(src, ctx);
-        dispatch_source_set_event_handler_f(src, &mac_event_handler);
-        dispatch_source_set_cancel_handler_f(src, &mac_cancel_handler);
-        dispatch_resume(src);
-    }
-
-    void stop_mac_source() {
-        if (!dispatch_source_) return;
-        dispatch_source_cancel(mac_borrow_source(dispatch_source_));
-        bool on_dispatch_thread = false;
-        {
-            std::lock_guard<std::mutex> lk(state_->dispatch_tid_mu);
-            on_dispatch_thread = (state_->active_dispatch_thread == std::this_thread::get_id());
-        }
-        if (!on_dispatch_thread) {
-            std::unique_lock<std::mutex> lk(state_->cancel_mu);
-            state_->cancel_cv.wait(lk, [&] { return state_->cancelled; });
-        }
-        void* raw = dispatch_source_;
-        dispatch_source_ = nullptr;
-#if defined(__OBJC__) && __has_feature(objc_arc)
-        (void)(__bridge_transfer dispatch_source_t)raw;
-#else
-        dispatch_release(static_cast<dispatch_source_t>(raw));
-#endif
-    }
-
-    void* dispatch_source_ = nullptr;
-#elif (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__)
-    void start_poller() {
-        poll_thread_ = std::thread([this] {
-            std::unique_lock<std::mutex> lk(stop_mu_);
-            while (!stop_flag_) {
-                if (stop_cv_.wait_for(lk, std::chrono::milliseconds(500), [&] { return stop_flag_; })) {
-                    break;
-                }
-                lk.unlock();
-                if (state_->alive.load(std::memory_order_acquire)) sample();
-                lk.lock();
-            }
-        });
-    }
-
-#if defined(__linux__)
-    void start_linux_poller() {
-        // Seed this monitor's counter baselines before it starts the poller.
-        sample();
-        start_poller();
-    }
-
-    LinuxPressureTracker linux_tracker_;
-    pressure_detail::LinuxPsiSource* linux_psi_ = &pressure_detail::linux_psi_source();
-    LinuxEventsReader linux_events_ = machine_budget_detail::read_small_file;
-#endif
-
-#if defined(_WIN32)
-    void start_windows_poller() {
-        win_low_mem_handle_ = pressure_detail::win_create_low_memory_notification();
-        if (win_low_mem_handle_) {
-            int low_state = 0;
-            if (QueryMemoryResourceNotification(win_low_mem_handle_, &low_state)) {
-                std::lock_guard<std::mutex> lk(poll_tracker_mu_);
-                const MemoryPressureLevel lvl = win_tracker_.update(low_state != 0);
-                state_->level.store(static_cast<int>(lvl), std::memory_order_release);
-            }
-            start_poller();
-        }
-    }
-    void* win_low_mem_handle_ = nullptr;
-    WindowsPressureTracker win_tracker_;
-#endif
-
-    void stop_poller() {
-        {
-            std::lock_guard<std::mutex> lk(stop_mu_);
-            stop_flag_ = true;
-        }
-        stop_cv_.notify_all();
-        if (poll_thread_.joinable()) poll_thread_.join();
-#if defined(_WIN32)
-        if (win_low_mem_handle_) {
-            CloseHandle(win_low_mem_handle_);
-            win_low_mem_handle_ = nullptr;
-        }
-#endif
-    }
-
-    std::mutex poll_tracker_mu_;
-    std::mutex stop_mu_;
-    std::condition_variable stop_cv_;
-    bool stop_flag_ = false;
-    std::thread poll_thread_;
-#endif
-
-    std::shared_ptr<SharedState> state_;
+    struct Source;
+    std::mutex sample_mu_;
+    std::shared_ptr<SharedState> state_ = std::make_shared<SharedState>();
+    std::shared_ptr<Source> source_;
 };
 
 }  // namespace caliper_host

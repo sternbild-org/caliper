@@ -12,9 +12,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-#include <dlfcn.h>
-#endif
 
 namespace caliper_host {
 namespace cudadrv {
@@ -73,33 +70,8 @@ inline DeviceProbe query_device(int ordinal, const DeviceQueryApi& cu) {
     return probe;
 }
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-inline DeviceProbe query_device(int ordinal) {
-    static const DeviceQueryApi cu = [] {
-        void* driver = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
-        if (!driver) return DeviceQueryApi{};
-        using InitFn = CUresult (*)(unsigned int);
-        const auto init = reinterpret_cast<InitFn>(dlsym(driver, "cuInit"));
-        const auto get = reinterpret_cast<decltype(DeviceQueryApi::get)>(dlsym(driver, "cuDeviceGet"));
-        if (!init || !get || init(0) != CUDA_SUCCESS) {
-            dlclose(driver);
-            return DeviceQueryApi{};
-        }
-        return DeviceQueryApi{
-            get,
-            reinterpret_cast<decltype(DeviceQueryApi::attribute)>(dlsym(driver, "cuDeviceGetAttribute")),
-            reinterpret_cast<decltype(DeviceQueryApi::total)>(dlsym(driver, "cuDeviceTotalMem_v2")),
-            reinterpret_cast<decltype(DeviceQueryApi::name)>(dlsym(driver, "cuDeviceGetName")),
-        };
-    }();
-    return query_device(ordinal, cu);
-}
-
-inline const DeviceProbe& default_device_probe() {
-    static const DeviceProbe probe = query_device(0);
-    return probe;
-}
-#endif
+DeviceProbe query_device(int ordinal);
+const DeviceProbe& default_device_probe();
 
 struct CUuuid {
     char bytes[16];

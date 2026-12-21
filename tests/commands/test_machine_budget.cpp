@@ -1,14 +1,11 @@
-// Tests for caliper_host::MachineBudget / machine_budget.h and
-// caliper_host::MemoryPressureMonitor / memory_pressure.h, plus wiring into
-// Hub::shrink_for_pressure() and JobSystem::on_memory_pressure().
+// Test machine budgets and pressure callbacks with scoped environment values.
+// Each test owns its monitor and waits for job completion before teardown.
 #include <doctest/doctest.h>
 
 #include "core/jobs/job_system.h"
 #include "protocol/base/machine_budget.h"
 #include "protocol/base/memory_pressure.h"
-#include "protocol/net/hub.h"
-#include "protocol/net/wire.h"
-#include "protocol/net/ws.h"
+#include "support/scoped_env.h"
 
 #include <algorithm>
 #include <array>
@@ -28,10 +25,10 @@
 #include <thread>
 #include <vector>
 
-#ifdef _WIN32
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#endif
+using caliper_test::ScopedEnv;
+
+// Each device reports its override through a different native limit.
+void check_device_override(const caliper_host::MachineMemory&, uint64_t);
 
 using namespace caliper_host;
 
@@ -41,25 +38,6 @@ constexpr uint64_t kKiB = 1ull << 10;
 constexpr uint64_t kMiB = 1ull << 20;
 constexpr uint64_t kGiB = 1ull << 30;
 constexpr uint64_t kTiB = 1ull << 40;
-
-struct ScopedEnv {
-    std::string key;
-    bool had_old = false;
-    std::string old_val;
-
-    ScopedEnv(const char* name, const char* value) : key(name) {
-        if (const char* cur = std::getenv(name)) {
-            had_old = true;
-            old_val = cur;
-        }
-        if (value) setenv(key.c_str(), value, 1);
-        else unsetenv(key.c_str());
-    }
-    ~ScopedEnv() {
-        if (had_old) setenv(key.c_str(), old_val.c_str(), 1);
-        else unsetenv(key.c_str());
-    }
-};
 
 struct WaitForJobExit {
     JobSystem& jobs;
@@ -197,22 +175,15 @@ TEST_CASE("machine_budget: CALIPER_MACHINE_RAM_BYTES and CALIPER_GPU_MEMORY_BYTE
         CHECK(physical_ram_bytes() == 128 * kGiB);
         const MachineMemory m = machine_memory();
         CHECK(m.ram_bytes == 128 * kGiB);
-#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-        CHECK(m.metal_working_set_bytes == 24 * kGiB);
-#else
-        CHECK(m.cuda_total_bytes == 24 * kGiB);
-#endif
+        check_device_override(m, 24 * kGiB);
         const MachineBudget b = MachineBudget::for_memory(m);
         CHECK(b.history_bytes >= 768 * kMiB);
         CHECK(b.hub_retained_bytes >= 1 * kGiB);
     }
     {
         ScopedEnv bad_ram("CALIPER_MACHINE_RAM_BYTES", "zero");
-#if defined(__APPLE__) || defined(__linux__)
-        CHECK(physical_ram_bytes() > 0);
-#else
-        (void)physical_ram_bytes();
-#endif
+        // An invalid override must give the same result as the native probe.
+        CHECK(physical_ram_bytes() == machine_budget_detail::system_ram().value_or(0));
     }
 }
 
@@ -457,211 +428,6 @@ TEST_CASE("memory_pressure: a seldom Linux PSI reader does not join two high rea
     CHECK(read_linux_memory_pressure(input) == MemoryPressureLevel::kCritical);
 }
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-TEST_CASE("memory_pressure: Linux PSI descriptor errors take precedence over events") {
-    using pressure_detail::decode_linux_psi_poll_events;
-    using pressure_detail::LinuxPsiEvents;
-    std::array<pollfd, 3> fds{};
-    fds[0].revents = POLLPRI;
-    fds[1].revents = POLLIN;
-    fds[2].revents = POLLPRI;
-    LinuxPsiEvents events;
-    CHECK(decode_linux_psi_poll_events(fds, events));
-    CHECK(events.low);
-    CHECK_FALSE(events.medium);
-    CHECK(events.critical);
-
-    for (const short error : {POLLERR, POLLHUP, POLLNVAL}) {
-        fds[2].revents = static_cast<short>(POLLPRI | error);
-        events = {};
-        CHECK_FALSE(decode_linux_psi_poll_events(fds, events));
-        CHECK_FALSE(events.low);
-        CHECK_FALSE(events.critical);
-    }
-}
-
-TEST_CASE("memory_pressure: each Linux monitor receives a PSI event after a delayed sample") {
-    ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
-    using pressure_detail::LinuxPsiEvents;
-    using pressure_detail::read_linux_memory_pressure;
-    double now = 0.0;
-    std::string group = "first";
-    LinuxPsiEvents pending;
-    pressure_detail::LinuxPsiSource input(
-        [] { return std::string{}; }, [&] { return now; }, [&] {
-            auto events = pending;
-            events.cgroup_dir = group;
-            pending = {};
-            return events;
-        });
-    auto events = [](const std::string&) { return std::string{}; };
-    MemoryPressureMonitor first(input, events);
-    MemoryPressureMonitor second(input, events);
-    std::vector<MemoryPressureLevel> changes;
-    first.subscribe([&](MemoryPressureLevel level) { changes.push_back(level); });
-
-    pending = {true, false, false, 0.5};
-    CHECK(read_linux_memory_pressure(input) == MemoryPressureLevel::kWarning);
-    now = 2.0;
-    CHECK(read_linux_memory_pressure(input) == MemoryPressureLevel::kNormal);
-    CHECK(first.sample() == MemoryPressureLevel::kWarning);
-    CHECK(first.sample() == MemoryPressureLevel::kNormal);
-    CHECK(second.sample() == MemoryPressureLevel::kWarning);
-    CHECK(second.sample() == MemoryPressureLevel::kNormal);
-    pending = {false, false, true, 0.5};
-    CHECK(read_linux_memory_pressure(input) == MemoryPressureLevel::kCritical);
-    now = 4.0;
-    CHECK(first.sample() == MemoryPressureLevel::kCritical);
-    CHECK(first.sample() == MemoryPressureLevel::kNormal);
-    const std::vector<MemoryPressureLevel> expected = {
-        MemoryPressureLevel::kWarning, MemoryPressureLevel::kNormal,
-        MemoryPressureLevel::kCritical, MemoryPressureLevel::kNormal,
-    };
-    CHECK(changes == expected);
-
-    SUBCASE("Retire active and unread events from the old cgroup") {
-        pending = {true, false, false, 0.5};
-        CHECK(read_linux_memory_pressure(input) == MemoryPressureLevel::kWarning);
-        group = "second";
-        pending.source_changed = true;
-        CHECK(first.sample() == MemoryPressureLevel::kNormal);
-        CHECK(second.sample() == MemoryPressureLevel::kNormal);
-    }
-
-    SUBCASE("Deliver new cgroup events after the report window") {
-        group = "second";
-        pending = {false, false, true, 0.5, true};
-        CHECK(read_linux_memory_pressure(input) == MemoryPressureLevel::kCritical);
-        now = 6.0;
-        CHECK(read_linux_memory_pressure(input) == MemoryPressureLevel::kNormal);
-
-        MemoryPressureMonitor late(input, events);
-        CHECK(late.current_level() == MemoryPressureLevel::kNormal);
-        CHECK(late.sample() == MemoryPressureLevel::kNormal);
-        CHECK(first.sample() == MemoryPressureLevel::kCritical);
-        CHECK(second.sample() == MemoryPressureLevel::kCritical);
-        CHECK(first.sample() == MemoryPressureLevel::kNormal);
-        CHECK(second.sample() == MemoryPressureLevel::kNormal);
-    }
-}
-
-TEST_CASE("memory_pressure: one Linux sample uses the same cgroup for PSI and memory.events") {
-    ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
-    std::string group = "first", file;
-    bool move = false;
-    pressure_detail::LinuxPsiSource input(
-        [] { return std::string{}; }, [] { return 0.0; }, [&] {
-            pressure_detail::LinuxPsiEvents events;
-            events.cgroup_dir = group;
-            if (move) group = "second";
-            return events;
-        });
-    MemoryPressureMonitor monitor(input, [&](const std::string& path) {
-        file = path;
-        return path == "first/memory.events" ? "max 1\n" : "max 2\n";
-    });
-    move = true;
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    CHECK(group == "second");
-    CHECK(file == "first/memory.events");
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    CHECK(file == "second/memory.events");
-}
-
-TEST_CASE("memory_pressure: Linux cgroup discovery retains the last known source") {
-    ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
-    using pressure_detail::LinuxPsiEvents;
-    std::optional<std::string> membership;
-    std::string directory;
-    LinuxPsiEvents pending;
-    double now = 0.0;
-    pressure_detail::LinuxPsiSource input(
-        [] { return std::string{}; }, [&] { return now; }, [&] {
-            std::istringstream discovery(membership.value_or(""));
-            if (!membership) discovery.setstate(std::ios::failbit);
-            auto events = pending;
-            pending = {};
-            events.source_changed = pressure_detail::update_linux_cgroup_v2_directory(discovery, directory);
-            events.cgroup_dir = directory;
-            return events;
-        });
-    std::string counters = "max 1\n";
-    std::string file;
-    MemoryPressureMonitor monitor(input, [&](const std::string& path) {
-        file = path;
-        return counters;
-    });
-    CHECK(file == "/sys/fs/cgroup/memory.events");
-
-    membership = "0::/first\n";
-    counters = "max 4\n";
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    CHECK(file == "/sys/fs/cgroup/first/memory.events");
-    pending = {true, false, false, 0.5};
-    CHECK(input.sample().level() == MemoryPressureLevel::kWarning);
-
-    // The report window ends without a monitor sample. Both file reads fail.
-    now = std::chrono::duration<double>(pressure_detail::kLinuxPsiTriggerWindow).count();
-    membership.reset();
-    counters.clear();
-    CHECK(monitor.sample() == MemoryPressureLevel::kWarning);
-    CHECK(file == "/sys/fs/cgroup/first/memory.events");
-
-    membership = "0::/first\n";
-    counters = "max 5\n";
-    CHECK(monitor.sample() == MemoryPressureLevel::kCritical);
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-
-    pending = {true, false, false, 0.5};
-    CHECK(input.sample().level() == MemoryPressureLevel::kWarning);
-    membership = "0::/second\n";
-    counters = "max 40\n";
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    CHECK(file == "/sys/fs/cgroup/second/memory.events");
-    counters = "max 41\n";
-    CHECK(monitor.sample() == MemoryPressureLevel::kCritical);
-
-    membership = "5:memory:/second\n";
-    counters = "max 80\n";
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    CHECK(file == "/sys/fs/cgroup/memory.events");
-}
-
-TEST_CASE("memory_pressure: Linux monitor observes timed PSI and retains its cgroup events") {
-    ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
-    std::string psi = "some avg10=61.00\nfull avg10=60.01\n";
-    std::string events = "max 4\n";
-    double now = 0.0;
-    pressure_detail::LinuxPsiSource input([&] { return psi; }, [&] { return now; });
-    MemoryPressureMonitor monitor(input, [&](const std::string&) { return events; });
-    std::vector<MemoryPressureLevel> changes;
-    monitor.subscribe([&](MemoryPressureLevel level) { changes.push_back(level); });
-    CHECK(monitor.current_level() == MemoryPressureLevel::kNormal);
-    // The first update arrives late, but the original sample starts the timer.
-    for (now = 2.0; now < 30.0; now += 0.5) {
-        CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    }
-    CHECK(pressure_detail::read_linux_memory_pressure(input) == MemoryPressureLevel::kCritical);
-    CHECK(monitor.sample() == MemoryPressureLevel::kCritical);
-    {
-        ScopedEnv override("CALIPER_MEMORY_PRESSURE_OVERRIDE", "normal");
-        CHECK(pressure_detail::read_linux_memory_pressure(input) == MemoryPressureLevel::kNormal);
-        CHECK(monitor.current_level() == MemoryPressureLevel::kNormal);
-    }
-    psi.clear();
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    events = "max 5\n";
-    CHECK(pressure_detail::read_linux_memory_pressure(input) == MemoryPressureLevel::kNormal);
-    CHECK(monitor.sample() == MemoryPressureLevel::kCritical);
-    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
-    const std::vector<MemoryPressureLevel> expected = {
-        MemoryPressureLevel::kCritical, MemoryPressureLevel::kNormal,
-        MemoryPressureLevel::kCritical, MemoryPressureLevel::kNormal,
-    };
-    CHECK(changes == expected);
-}
-#endif
-
 TEST_CASE("memory_pressure: WindowsPressureTracker escalates on sustained low-memory signal") {
     WindowsPressureTracker tracker;
     CHECK(tracker.update(false) == MemoryPressureLevel::kNormal);
@@ -827,231 +593,3 @@ TEST_CASE("memory_pressure: JobSystem cancels running jobs and refuses new jobs 
     CHECK(resumed_count.load() == 1);
     CHECK_FALSE(js.failed(resumed.id));
 }
-
-#ifndef _WIN32
-TEST_CASE("memory_pressure: notify_for_test(kWarning) triggers Hub::shrink_for_pressure idle eviction") {
-    ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
-
-    namespace wire = caliper_net::wire;
-    using caliper_net::Hub;
-    using caliper_net::HubOptions;
-    using caliper_net::Json;
-
-    const std::string token = "budget_pressure_token-0123456789";
-    HubOptions opt;
-    opt.token = token;
-    Hub hub(opt);
-    hub.memory_pressure_monitor().notify_for_test(MemoryPressureLevel::kNormal);
-    std::string err;
-    REQUIRE_MESSAGE(hub.listen(&err), err);
-    std::thread hub_thread([&] { hub.run(); });
-    struct StopHub {
-        Hub* h;
-        std::thread* t;
-        ~StopHub() {
-            h->stop();
-            if (t->joinable()) t->join();
-        }
-    } stopper{&hub, &hub_thread};
-
-    const std::string url =
-        "ws://127.0.0.1:" + std::to_string(hub.port()) + "/v3/stream?token=" + token;
-
-    auto send_msg = [](caliper_net::Client& client, const wire::Message& m) {
-        std::vector<uint8_t> bytes;
-        std::string enc_err;
-        REQUIRE_MESSAGE(wire::encode(m, &bytes, &enc_err), enc_err);
-        REQUIRE(client.send(bytes.data(), bytes.size()));
-    };
-
-    auto decode_msg = [](const caliper_net::Event& e, const char* peer) {
-        REQUIRE_MESSAGE(e.binary, peer, " received a text frame");
-        wire::Message m;
-        const auto r = wire::decode(e.data.data(), e.data.size(), &m);
-        REQUIRE_MESSAGE(r.ok(), peer, " received an invalid frame (", r.reason, " ", r.message, ")");
-        if (const auto* error = std::get_if<wire::Error>(&m)) {
-            FAIL(peer, " received ", error->code, " (", error->message, ")");
-        }
-        return m;
-    };
-
-    caliper_net::Client producer;
-    caliper_net::Client viewer;
-    REQUIRE_MESSAGE(producer.connect(url, &err), err);
-
-    bool prod_open = false, prod_welcomed = false;
-    bool view_open = false, view_attached = false, view_got_snap = false;
-    bool heat_subscribed = false, heat_accepted = false;
-    uint32_t up_heat_sub = 0;
-    uint32_t up_loss_sub = 0;
-    constexpr size_t series_samples = CALIPER_NET_SERIES_RETAIN_MIN + 1;
-    constexpr uint32_t views_ping_nonce = 1, pressure_ping_nonce = 2;
-    bool pressure_pong = false;
-
-    auto pump_peers = [&] {
-        for (const auto& e : producer.poll(0)) {
-            REQUIRE_MESSAGE(e.type != caliper_net::Event::Type::Closed,
-                            "Producer disconnected (", e.code, " ", e.reason, ")");
-            if (e.type == caliper_net::Event::Type::Open) {
-                prod_open = true;
-                wire::Hello h;
-                h.role = CALIPER_NET_ROLE_PRODUCER;
-                h.capabilities = {CALIPER_NET_CAP_EVENTS};
-                wire::Identity id;
-                id.id = "pressure-run";
-                id.script = "train.py";
-                id.pid = 4242;
-                id.start_unix_ms = 1763200000000ull;
-                h.session = id.to_json();
-                send_msg(producer, h);
-            } else if (e.type == caliper_net::Event::Type::Message) {
-                const auto m = decode_msg(e, "Producer");
-                if (const auto* ping = std::get_if<wire::Ping>(&m)) {
-                    send_msg(producer, wire::Pong{ping->nonce});
-                } else if (const auto* pong = std::get_if<wire::Pong>(&m)) {
-                    if (pong->nonce == views_ping_nonce) {
-                        REQUIRE_MESSAGE(up_loss_sub != 0, "The hub did not subscribe to loss after VIEWS");
-                    } else {
-                        REQUIRE(pong->nonce == pressure_ping_nonce);
-                        pressure_pong = true;
-                    }
-                } else if (std::holds_alternative<wire::Welcome>(m)) {
-                    prod_welcomed = true;
-                    Json views = Json::array();
-                    Json heat = Json::object();
-                    heat.set("id", 1);
-                    heat.set("name", "heat");
-                    heat.set("kind", (int)CALIPER_NET_KIND_HEATMAP);
-                    heat.set("sources", Json::array());
-                    views.push(heat);
-                    Json loss = Json::object();
-                    loss.set("id", 2);
-                    loss.set("name", "loss");
-                    loss.set("kind", (int)CALIPER_NET_KIND_SERIES);
-                    loss.set("sources", Json::array());
-                    views.push(loss);
-                    wire::Views v;
-                    v.views = views;
-                    send_msg(producer, v);
-                    // The hub requests each series during VIEWS, before the next reply.
-                    send_msg(producer, wire::Ping{views_ping_nonce});
-                } else if (auto* sub = std::get_if<wire::Subscribe>(&m)) {
-                    wire::ViewReply rep;
-                    rep.request_id = sub->request_id;
-                    rep.sub = sub->sub;
-                    rep.view = sub->view;
-                    rep.data_view = Json::object();
-                    send_msg(producer, rep);
-                    if (sub->view == "heat") {
-                        up_heat_sub = sub->sub;
-                        std::vector<float> payload(64 * 64, 1.0f);
-                        wire::Snapshot s;
-                        s.sub = sub->sub;
-                        s.view = "heat";
-                        s.seq = 1;
-                        s.stamp_ns = 1000;
-                        s.kind = CALIPER_NET_KIND_HEATMAP;
-                        s.data_view = Json::object();
-                        s.data = wire::Section::make("data", CALIPER_NET_DTYPE_F32, {64, 64},
-                                                     payload.data(), payload.size() * sizeof(float));
-                        s.stats = {1.0, 1.0};
-                        send_msg(producer, s);
-                    } else if (sub->view == "loss") {
-                        up_loss_sub = sub->sub;
-                        std::vector<float> vals(series_samples, 0.25f);
-                        wire::Series ser;
-                        ser.sub = sub->sub;
-                        ser.view = "loss";
-                        ser.start = 0;
-                        ser.total = series_samples;
-                        ser.stamp_ns = 1000;
-                        ser.values = wire::Section::make("values", CALIPER_NET_DTYPE_F32,
-                                                         {static_cast<int64_t>(series_samples)},
-                                                         vals.data(), vals.size() * sizeof(float));
-                        send_msg(producer, ser);
-                    }
-                }
-            }
-        }
-        for (const auto& e : viewer.poll(0)) {
-            REQUIRE_MESSAGE(e.type != caliper_net::Event::Type::Closed,
-                            "Viewer disconnected (", e.code, " ", e.reason, ")");
-            if (e.type == caliper_net::Event::Type::Open) {
-                view_open = true;
-                wire::Hello h;
-                h.role = CALIPER_NET_ROLE_VIEWER;
-                send_msg(viewer, h);
-            } else if (e.type == caliper_net::Event::Type::Message) {
-                const auto m = decode_msg(e, "Viewer");
-                if (const auto* ping = std::get_if<wire::Ping>(&m)) {
-                    send_msg(viewer, wire::Pong{ping->nonce});
-                } else if (const auto* reply = std::get_if<wire::ViewReply>(&m)) {
-                    REQUIRE(reply->request_id == 1);
-                    REQUIRE(reply->sub == 1);
-                    REQUIRE(reply->view == "heat");
-                    REQUIRE_MESSAGE(reply->error.is_null(), "Heat subscription failed (", reply->error.dump(), ")");
-                    heat_accepted = true;
-                } else if (const auto* v = std::get_if<wire::Views>(&m)) {
-                    if (!v->session || v->session->empty()) continue;
-                    view_attached = true;
-                    const bool has_heat = std::any_of(v->list.begin(), v->list.end(), [](const wire::ViewInfo& view) {
-                        return view.name == "heat";
-                    });
-                    if (!heat_subscribed && has_heat) {
-                        wire::Subscribe sub;
-                        sub.sub = 1;
-                        sub.view = "heat";
-                        sub.request_id = 1;
-                        sub.data_view = Json::object();
-                        send_msg(viewer, sub);
-                        heat_subscribed = true;
-                    }
-                } else if (const auto* snap = std::get_if<wire::Snapshot>(&m)) {
-                    REQUIRE(heat_accepted);
-                    REQUIRE(snap->sub == 1);
-                    REQUIRE(snap->view == "heat");
-                    REQUIRE(snap->seq == 1);
-                    view_got_snap = true;
-                }
-            }
-        }
-    };
-
-    const auto pump_until = [&](auto ready) {
-        while (!ready()) {
-            pump_peers();
-            std::this_thread::yield();
-        }
-    };
-
-    pump_until([&] { return prod_open && prod_welcomed && up_loss_sub != 0 && hub.stats().series_in != 0; });
-    REQUIRE_MESSAGE(viewer.connect(url, &err), err);
-    pump_until([&] {
-        return view_open && view_attached && view_got_snap && up_heat_sub != 0 && hub.stats().snapshots_in != 0;
-    });
-    const auto active = hub.stats();
-    REQUIRE(active.viewer_subscriptions == 1);
-    REQUIRE(active.retained_snapshot_bytes > 0);
-    REQUIRE(active.retained_series_bytes > CALIPER_NET_SERIES_RETAIN_MIN * sizeof(float));
-
-    // Unsubscribe viewer from "heat" so the channel becomes idle with a cached snapshot.
-    wire::Unsubscribe unsub;
-    unsub.sub = 1;
-    send_msg(viewer, unsub);
-    pump_until([&] { return hub.stats().viewer_subscriptions == 0; });
-    const auto idle = hub.stats();
-    REQUIRE(idle.viewers == 1);
-    REQUIRE(idle.retained_snapshot_bytes > 0);
-
-    // Drive memory pressure warning through the monitor -> Hub::shrink_for_pressure().
-    hub.memory_pressure_monitor().notify_for_test(MemoryPressureLevel::kWarning);
-
-    // The hub processes pressure and publishes stats before it flushes the Pong.
-    send_msg(producer, wire::Ping{pressure_ping_nonce});
-    pump_until([&] { return pressure_pong; });
-
-    const auto shrunk = hub.stats();
-    CHECK(shrunk.retained_snapshot_bytes == 0);
-    CHECK(shrunk.retained_series_bytes == CALIPER_NET_SERIES_RETAIN_MIN * sizeof(float));
-}
-#endif

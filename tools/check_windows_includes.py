@@ -59,6 +59,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
+    # CMake selects the Windows counterparts in caliper_system and the budget suite.
+    "src/protocol/platform/clock_mac.cpp",
+    "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/paths_mac.cpp",
+    "src/protocol/platform/pressure_mac.cpp",
+    "src/protocol/platform/process_posix.cpp",
+    "tests/commands/platform/budget_mac.cpp",
+    "tests/commands/platform/test_pressure_posix.cpp",
     # The Mac instrument session transfers a private socket over its inherited descriptor.
     "src/core/stores/service_channel.cpp",
     "tests/commands/test_service_proxies.cpp",
@@ -122,6 +130,13 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/protocol/platform/driver_win.cpp": "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/clock_standard.cpp": "src/protocol/platform/clock_mac.cpp",
+    "src/protocol/platform/memory_win.cpp": "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/paths_win.cpp": "src/protocol/platform/paths_mac.cpp",
+    "src/protocol/platform/pressure_win.cpp": "src/protocol/platform/pressure_mac.cpp",
+    "src/protocol/platform/process_win.cpp": "src/protocol/platform/process_posix.cpp",
+    "tests/commands/platform/budget_cuda.cpp": "tests/commands/platform/budget_mac.cpp",
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
     "src/core/platform/device_query_cuda.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
     "src/protocol/base/cuda_driver.cpp": "src/runtime/instrument_host/instrument_loader.cpp",

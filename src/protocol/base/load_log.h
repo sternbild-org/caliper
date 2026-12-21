@@ -2,7 +2,6 @@
 #pragma once
 
 #include "protocol/env_gen.h"
-
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -11,19 +10,11 @@
 #include <string_view>
 #include <thread>
 #include <functional>
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
-#ifdef __APPLE__
-#include <time.h>
-#endif
+#include "protocol/platform/process.h"
 
 namespace caliper_load {
 
-inline std::FILE* const file = []() -> std::FILE* {
-#ifndef __EMSCRIPTEN__
+inline std::FILE* open_log() {
     const char* path = std::getenv(caliper_env::kLoadLog);
     if (path && *path) {
         if (auto* f = std::fopen(path, "ab")) {
@@ -31,27 +22,16 @@ inline std::FILE* const file = []() -> std::FILE* {
             return f;
         }
     }
-#endif
     return nullptr;
-}();
-
-inline std::int64_t now() {
-#ifdef __APPLE__
-    // The same clock as Python's time.monotonic_ns() and the SNAPSHOT stamp.
-    return static_cast<std::int64_t>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
-#else
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-#endif
 }
+
+// Only native processes can open a file in the host file system.
+extern std::FILE* const file;
+std::int64_t now();
 
 inline void record(std::string_view stage, std::string_view item, std::int64_t start,
                    std::int64_t end, std::int64_t step = -1) {
-#ifdef _WIN32
-    const auto pid = _getpid();
-#else
-    const auto pid = getpid();
-#endif
+    const auto pid = caliper::platform::process_id();
     static thread_local const auto thread = std::hash<std::thread::id>{}(std::this_thread::get_id());
     std::string row(stage);
     row += '\t';

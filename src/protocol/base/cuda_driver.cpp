@@ -2,53 +2,17 @@
 // loads nvcuda.dll / libcuda.so.1 instead of linking the CUDA toolkit).
 #include "protocol/base/cuda_driver.h"
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
-#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
-#endif
-#elif defined(__linux__)
-#include <dlfcn.h>
-#endif
+#include "protocol/platform/driver.h"
 
 namespace caliper_host {
 namespace cudadrv {
 namespace {
-
-void* lib_open() {
-#ifdef _WIN32
-    return reinterpret_cast<void*>(
-        LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
-#elif defined(__linux__)
-    return dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
-#else
-    return nullptr;
-#endif
-}
 
 // Opened once and kept resident for the process lifetime so every table reuses
 // the same module handle and cached pointers stay valid through late capsule teardown.
 void* shared_lib() {
     static void* const lib = lib_open();
     return lib;
-}
-
-void* lib_sym(void* lib, const char* name) {
-#ifdef _WIN32
-    return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(lib), name));
-#elif defined(__linux__)
-    return dlsym(lib, name);
-#else
-    (void)lib;
-    (void)name;
-    return nullptr;
-#endif
 }
 
 template <typename Fn>

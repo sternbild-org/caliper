@@ -10,7 +10,7 @@ add_library(caliper_gfx STATIC
     src/compute/gfx/recording_backend.cpp
 )
 target_include_directories(caliper_gfx PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_gfx PUBLIC caliper::sdk)
+target_link_libraries(caliper_gfx PUBLIC caliper::sdk PRIVATE caliper_system)
 set_target_properties(caliper_gfx PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 if(APPLE)

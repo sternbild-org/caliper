@@ -1,6 +1,8 @@
 # Shared libraries use the same paths, digest and driver as the executables.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-add_library(caliper_app_paths STATIC base/app_paths.cpp)
+include(platform/services.cmake)
+add_library(caliper_app_paths STATIC base/app_paths.cpp platform/paths_${CALIPER_OS}.cpp)
+target_link_libraries(caliper_app_paths PUBLIC caliper_system)
 add_library(caliper_sha256 STATIC base/sha256.cpp)
 foreach(target caliper_app_paths caliper_sha256)
     target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -10,7 +12,7 @@ endforeach()
 if(NOT APPLE)
     add_library(caliper_cuda_driver STATIC base/cuda_driver.cpp)
     target_include_directories(caliper_cuda_driver PUBLIC ${PROJECT_SOURCE_DIR}/src)
-    target_link_libraries(caliper_cuda_driver PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(caliper_cuda_driver PRIVATE caliper_system)
 endif()
 
 add_subdirectory(net)

@@ -70,7 +70,7 @@ target_include_directories(caliper_builder_session
 target_link_libraries(caliper_builder_session
     PUBLIC caliper_builder_blueprint caliper_programs caliper_builder_catalog caliper_builder_commands
            caliper_builder_loaders caliper_builder_operators caliper_builder_text nlohmann_json::nlohmann_json
-    PRIVATE caliper_workspace_files Threads::Threads tomlplusplus::tomlplusplus)
+    PRIVATE caliper_system caliper_workspace_files Threads::Threads tomlplusplus::tomlplusplus)
 target_compile_features(caliper_builder_session PUBLIC cxx_std_17)
 if(NOT MSVC)
     target_compile_options(caliper_builder_session PRIVATE -Wall -Wextra)

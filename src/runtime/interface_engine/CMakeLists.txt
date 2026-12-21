@@ -36,7 +36,7 @@ target_include_directories(caliper_ui_vm PRIVATE
 )
 target_link_libraries(caliper_ui_vm
     PUBLIC nlohmann_json::nlohmann_json
-    PRIVATE ${CALIPER_VM_LIBS}
+    PRIVATE caliper_system ${CALIPER_VM_LIBS}
 )
 if(EMSCRIPTEN)
     target_compile_options(caliper_ui_vm PUBLIC -fwasm-exceptions)
