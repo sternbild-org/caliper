@@ -419,15 +419,18 @@ int main(int argc, char** argv) {
     po.group_prefix = "builder-shot";
     BuilderPane pane(std::make_unique<SessionBuilderPort>(*session, nullptr, [&] { return version; }), po);
     pane.set_build_mode(true);
-    // The files dropped on the window: the import goes through the queue,
-    // which the app's frame loop drains; here, at once.
-    if (!pane.drop_files(files)) return fail("drop: " + pane.error().code + ": " + pane.error().message);
-    session->queue().drain();
-    while (session->has_command_jobs()) {
-        session->queue().wait_for_work();
+    // A capture depends on the command result. Drive the headless queue
+    // on worker notifications until the pane can consume the end.
+    auto finish_commands = [&] {
         session->queue().drain();
-    }
-    pane.update();
+        while (session->has_command_jobs()) {
+            session->queue().wait_for_work();
+            session->queue().drain();
+        }
+        pane.update();
+    };
+    if (!pane.drop_files(files)) return fail("drop: " + pane.error().code + ": " + pane.error().message);
+    finish_commands();
     if (pane.importing() || pane.fresh().size() < 2)
         return fail("the import made " + std::to_string(pane.fresh().size()) + " sources: " + pane.error().code + " " +
                     pane.error().message);
@@ -645,7 +648,7 @@ int main(int argc, char** argv) {
     drv.key(ImGuiKey_Z, ImGuiMod_Ctrl | ImGuiMod_Shift);
     drv.key(ImGuiKey_Z, ImGuiMod_Ctrl | ImGuiMod_Shift);
     drv.key(ImGuiKey_S, ImGuiMod_Ctrl);
-    drv.frames(2);
+    finish_commands();
 
     if (!drv.ok()) {
         std::fprintf(stderr, "caliper-builder-shot: %s\n", drv.error().c_str());

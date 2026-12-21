@@ -623,6 +623,7 @@ TEST_CASE("click driver: Home waits for the save dialog to release the page afte
     prompt.instruments.save_untitled(app);
     draw();
     app.session()->queue().drain();  // Supply the catalog for the Save button.
+    fixture.finish_jobs();
     draw();
     REQUIRE(ImGui::GetTopMostPopupModal());
     ui.key(ImGuiKey_Enter, draw);
@@ -845,6 +846,7 @@ TEST_CASE("click driver: a visible disabled tab cannot receive a click") {
     };
     draw();
     fixture.app.session()->queue().drain();
+    fixture.finish_jobs();
     draw();
     float rect[4];
     REQUIRE(fixture.page.item_rect("tab:board", rect));
@@ -1082,6 +1084,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     };
     draw();
     session.queue().drain();   // complete the catalog reads before selecting a tab
+    fixture.finish_jobs();
     draw();
     float rect[4] = {};
     REQUIRE(page.item_rect("tab:meter", rect));
