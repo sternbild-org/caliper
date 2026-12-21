@@ -3,78 +3,48 @@ name: Linux
 on:
   push:
     branches: [main]
+    # Site and documentation inputs do not enter the native build.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
                    '.github/workflows/pages.yml']
+  # Required checks cover drafts and merge groups. A change of review state adds no code.
   merge_group:
-    types: [checks_requested]
   pull_request:
-    # Draft pull requests run too. The hosted Linux runners are a separate pool from the macOS runners, thus a
-    # draft run takes no macOS time and gives each track an early result.
-    types: [opened, synchronize, reopened, ready_for_review]
-  workflow_dispatch:
+  workflow_dispatch:  # Reproduce the CPU gate on a selected revision.
 permissions:
   contents: read
 concurrency:
-  group: linux-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.run_id) || '' }}
-  # A newer push cancels the older run of a pull request. A run on main has its own group, thus nothing cancels it.
+  # Only revisions of the same pull request supersede one another.
+  group: linux-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The Linux check: a hosted Linux aarch64 build of the app and the builder without Torch and CUDA, the app
-# link, the CLI checks, and the tests that need no GPU. The hosted runner has no GPU, thus the CUDA and Vulkan
-# tests stay in the Spark gate (the GB10). The packages, targets and test selections are those of the Linux
-# track's CPU gate. The owner of the Linux track proposes each addition, and this file takes it.
-#
-# A missing result for the required linux check blocks a merge. Each completed run reports a result,
-# even for changes outside native scope. A cancelled run has no final result to report because
-# cancellation can interrupt the scope check or the build.
 jobs:
   scope:
     name: linux-scope
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
     outputs:
       native: ${{ steps.decide.outputs.native }}
     steps:
-      - name: Checkout pull request for path check
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-        uses: actions/checkout@v7
+      # Checkout v7 supplies the merge commit and, with full history, its event base.
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: decide
-        name: Decide native build scope
-        shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
-            result=native=true
-          else
-            set -eo pipefail
-            # Keep both base paths until Move Completion.
-            new_base_script="$(git ls-tree --name-only "$BASE_SHA" -- tools/sanitizer_expectations.py)"
-            if [ -n "$new_base_script" ]; then
-              base_script=tools/sanitizer_expectations.py
-            else
-              base_script=scripts/sanitizer_expectations.py
-            fi
-            result="$(git show "$BASE_SHA:$base_script" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
-          fi
-          case "$result" in
-            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::Invalid result from the pull request path check."; exit 1 ;;
-          esac
+        uses: ./.github/actions/native-scope
 
-  linux-build:
+  linux:
     needs: scope
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.native == 'true' }}
-    # GitHub's standard hosted Linux arm64 runner for public repositories (4 CPU, 16 GB).
+    # Only a positive docs-only result can skip a required build. Never report a cancelled run.
+    if: ${{ !cancelled() && needs.scope.outputs.native != 'false' }}
+    # Match the aarch64 package ABI. Hosted runners have no CUDA or Vulkan device.
     runs-on: ubuntu-24.04-arm
     env:
       BUILD_DIR: build/linux
     steps:
+      - if: needs.scope.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v7
-      - id: source_cache
-        uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/source-cache
         with:
           mode: restore
       # The packages of the Linux build guide (docs/development/setup-and-build.md).
@@ -86,58 +56,34 @@ jobs:
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libwayland-dev wayland-protocols libxkbcommon-dev \
             libsecret-1-dev gnome-keyring
-      - id: submodules
-        name: Fetch the submodule pins
+      - name: Fetch the submodule pins
         run: git submodule update --init --recursive
-      # The release-notorch preset builds the runtime WGSL compiler from source with the Rust toolchain of the
-      # runner image.
-      - name: Check the Rust toolchain
-        run: |
-          if ! command -v rustc >/dev/null || ! command -v cargo >/dev/null; then
-            echo "::error::The runner image has no Rust toolchain (rustc and cargo), which the WGSL compiler build needs"
-            exit 1
-          fi
-          rustc --version
-          cargo --version
-          cmake --version
-          ninja --version
-          gcc --version
+      # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
       - name: Fetch the crates of the WGSL compiler
         run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
       - id: sccache
         uses: ./.github/actions/compiler-cache
-      - id: configure
-        name: Configure
-        env:
+      # The CPU gate needs the builder and no GPU toolkit or Torch archive.
+      - name: Configure
+        env: &offline
           CARGO_NET_OFFLINE: "true"
         run: |
           cmake --preset release-notorch -B "$BUILD_DIR" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
       # The app link, the fast unit suite, and the builder and Caliper C++ test binaries of the selections below.
-      - id: build
-        name: Build
-        env:
-          CARGO_NET_OFFLINE: "true"
+      - name: Build
+        env: *offline
         run: >-
           cmake --build "$BUILD_DIR" --target caliper caliper_tests
           caliper_builder_acp_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests
-      # Later test failures do not invalidate the compiler outputs.
-      # Check cancellation explicitly to avoid the implicit success() check on all prior steps.
-      # Only trusted pushes and schedules may write the default branch cache that other branches read.
-      # Restore returns no save key on an exact hit because Actions cannot replace an archive.
-      - name: Save the compiler cache
-        if: >-
-          ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' &&
-              (github.event_name == 'push' || github.event_name == 'schedule') && steps.sccache.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
+      # Save after compilation because later test failures leave valid objects.
+      - uses: ./.github/actions/save-compiler-cache
         with:
-          path: ${{ runner.temp }}/sccache
           key: ${{ steps.sccache.outputs.save-key }}
-      - run: sccache --show-stats
-        continue-on-error: true
-      # The tests of the Linux track's CPU gate, in a private data folder.
+      # These parser, metrics, subprocess, wire, controls and keyring cases need no
+      # GPU or display. Isolate files and disable network access to the model service.
       - name: CPU tests
         run: |
           job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
@@ -151,40 +97,6 @@ jobs:
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure -R '^caliper_cpp_controls_tests$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure -R '^builder_agent_secret_service$'
-      - if: ${{ success() && steps.source_cache.outcome == 'success' && steps.submodules.outcome == 'success' && steps.build.outcome == 'success' }}
-        uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/source-cache
         with:
           mode: save
-
-  # The check linux. It reports the result of the build job, and it passes when the pull request path check
-  # finds no native scope.
-  linux:
-    needs: [scope, linux-build]
-    # GitHub Actions defaults to success(), which skips this check after a failed or skipped dependency.
-    # A cancelled run has no final result to report.
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    env:
-      SCOPE_RESULT: ${{ needs.scope.result }}
-      NATIVE: ${{ needs.scope.outputs.native }}
-      BUILD_RESULT: ${{ needs.linux-build.result }}
-    steps:
-      - name: Report the Linux result
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The pull request path check did not provide a valid scope."
-            exit 1
-          fi
-          if [ "$NATIVE" = false ]; then
-            echo "The Linux build is outside the scope of this pull request."
-            exit 0
-          fi
-          if [ "$NATIVE" != true ]; then
-            echo "::error::The pull request path check did not provide a valid scope."
-            exit 1
-          fi
-          echo "linux-build: $BUILD_RESULT"
-          if [ "$BUILD_RESULT" != success ]; then
-            echo "::error::The Linux build job did not succeed. Its job holds the findings."
-            exit 1
-          fi

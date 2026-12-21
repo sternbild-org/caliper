@@ -28,7 +28,7 @@ GitHub selects most workflows of a pull request from the changed files. Those wo
 
 Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
-Build, Linux, Sanitizers and the web workflow read the scope checker from the event base. They look for `sanitizer_expectations.py` in `tools/` first. They use the copy in `tools/` only if the first path is absent. A checker failure ends the scope job.
+The Linux workflow uses the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed check or an invalid result fails the build. Only an explicit `native=false` result skips it.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -56,9 +56,9 @@ The nightly job uploads parity metrics and failure captures. An owner must inspe
 
 ## Time Limits
 
-A time limit in a workflow has one purpose: it ends a job that never ends. It is not a bar for speed, because the time of a job depends on the load of its runner and on the state of the compiler cache. For example, the macOS build with an empty cache took 31 minutes in one run and more than 45 minutes in another run on 20 December 2026. A limit near the usual time thus fails correct changes.
+A workflow sets no time limit on a job or step. CTest entries use `TIMEOUT 0`. A test waits for its completion event. Runner load and cache state affect duration and cannot prove failure.
 
-The CI service ends a hosted job after 360 minutes, and the merge queue waits 360 minutes for the required checks. These two values are constraints of the service, and they are the only time limits. A workflow sets no `timeout-minutes` on a job or on a step, and the CTest entries set `TIMEOUT 0`. A job that costs money for each minute can set a limit, with the cost and the measured longest run in a comment beside it. No such job exists today.
+The hosted service and the merge queue each impose a limit of 360 minutes. These are the only time limits.
 
 A person or an agent can cancel a run whose log shows no progress. A cancellation is a decision with that evidence, and the test that did not end is a defect with its own pull request, as [Limits, Behaviors and Permissions](code-conventions.md#limits-behaviors-and-permissions) states.
 
@@ -106,9 +106,9 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 
 ## Linux Workflow
 
-`.github/workflows/linux.yml` builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). The job `linux-build` configures the `release-notorch` preset, builds the app `caliper` and four test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, and 18 CLI checks. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
+`.github/workflows/linux.yml` builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). The job `linux` configures the `release-notorch` preset, builds the app `caliper` and five test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, the secret service and the command-line error cases. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
 
-The workflow runs on every pull request, drafts included, because the hosted Linux runners use a separate pool from the macOS runners. The job `linux` reports the result on every pull request, including documentation-only changes where `linux-scope` finds no native work. Branch protection on `main` requires `linux`. The owner of the Linux track proposes each addition to the job, and the owner of the workflow files adds it.
+The required `linux` job runs on draft and open pull requests. GitHub reports it as skipped for documentation and site changes. A new commit cancels the previous run of the same pull request.
 
 ## Sanitizer Workflow
 
