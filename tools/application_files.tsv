@@ -1,0 +1,35 @@
+File	Subject	Definitions	State
+window_input.h	Convert pointer coordinates and zoom shortcuts between GLFW and ImGui.	zoom_shortcuts WindowPointer	pointer_
+window_title.h	Format the window title for a page.	app_window_title	-
+live_look.h	Supply the theme for live controls and views.	house_controls_look house_view_look	-
+demo_feature_probe.h	Check optional packages in the Python environment of a demo.	paths_refer_same DemoFeatureProbe	active retired installed probed probed_python
+startup.h	Prepare the desktop and its initial state.	initialize attach_at_start	hidden_ desktop_settings_ desktop_settings_note_ window_ renderer_ chromeless_
+window.h	Create the window and bind its input callbacks.	create_window_and_init	-
+frame_loop.h	Run the frame steps from the quit check through post-render work.	run	g_app_stop last_frame_time_ popup_open_prev_
+frame_log.h	Record frame measurements and replay input.	pen_frame kFrameLogHeader log_frame	frame_log_ pen_dir_ FrameTimes frame_times_ last_frame_top_ frame_no_ log_panel_ log_scene_frames_
+desktop_menu.h	Determine which desktop menu actions are available.	desktop_menu_enabled	-
+workspace_start.h	Choose and restore the workspace at startup.	set_workspace choose_launch_workspace reopen_at_launch	launch_ demo_without_run_
+workspace_session.h	Connect a workspace session to its desktop services.	start_session configure_workspace_session	session_ providers_ approvals_ chat_ agent_settings_ program_host_ program_link_
+recent_workspaces.h	Maintain the list of recent workspaces.	demo_workspace remember_project RecentUpdate RecentUpdates queue_recent_update poll_recent_updates recent_updates_pending	recent_projects_ recent_updates_ recorded_project_
+workspace_open.h	Open a workspace and restore its instrument selection.	request_project open_project_now project_name show_project_workspace show_open_workspace resume_project_instrument open_first_instrument switch_workspace	folder_chooser_ pending_project_ pending_project_from_ workspace_dir_ home_instrument_title_
+workspace_paths.h	Format file paths for display.	workspace_relative home_relative	-
+instrument_catalog.h	Discover instruments and refresh their catalog entries.	scan_instruments log_scan workspace_instrument_id note_blueprint_instruments refresh_workspace_instruments listed_instruments_json workspace_blueprint_entry	instrument_dirs_ loader_ instruments_saved_
+demo_catalog.h	Resolve demo entries and their setup requirements for the start screen.	refresh_external_demos find_builtin_demo python_uses_managed refresh_demo_python_state build_landing_demos request_install_feature demo_for_instrument	external_demos_ demo_runs_cache_ demo_script_check_ demo_refresh_at_ builtin_demos_ demo_feature_probes_ demo_active_pythons_ demo_agent_revision_
+demo_launch.h	Start a demo after the save decision.	request_launch_demo can_open_live_mnist launch_builtin_demo_now	active_demo_ demo_capture_ demo_forks_attempted_ pending_demo_run_ demo_launch_run_id_ demo_launch_without_child_ pending_mnist_script_run_ demo_launch_by_person_ pending_demo_instrument_ pending_demo_launch_id_ pending_mnist_script_launch_ demo_open_inflight_
+instrument_launch.h	Resolve a launch request and start or restart the instrument.	launch_from_landing launch_by_id launch_instrument restart_instrument enter_instrument	active_instrument_ page_view_
+blueprint_open.h	Create or open a blueprint and apply the session reply.	request_new_instrument launch_blueprint_instrument note_blueprint_open_answers new_blueprint	pending_blueprint_open_ pending_blueprint_source_ pending_mnist_script_open_ mnist_script_open_inflight_ new_requested_ new_pending_ pending_new_title_
+file_drop.h	Import files from the window in drop order.	on_drop note_drops	pending_drops_ drop_new_asked_ drop_new_error_
+page_navigation.h	Select the page and route navigation input.	show_live_page open_blueprint_page mark_blueprint_entry note_agent_blueprint agent_settings_open blueprint_escape_pressed	AppPage page_ landing_ blueprint_page_ blueprint_entry_ agent_blueprint_note_
+page_teardown.h	Release page resources on return to the start screen.	leave_instrument_page leave_live_page leave_blueprint_page	pending_home_ pending_live_home_ pending_blueprint_home_
+live_attachment.h	Attach a session or stream and restore the previous attachment on failure.	Previous make_room_for restore_previous attach_session attach_stream autoattach detach_live	sessions_ live_ run_link_ live_script_ live_pid_ live_url_ live_managed_run_ pending_stream_ pending_mnist_session_ stream_demo_ autoattach_pid_ pending_detach_
+live_events.h	Report live events and control results to the desktop.	live_display_text note_control_lines tap_live_events note_live_events	-
+live_page.h	Draw the live page at the live frame cadence.	set_live_title wait_for_live_frame draw_live_page	live_frame_t_
+model_runner.h	Bind the model runner to the session and release it at shutdown.	frame_runner close_runner	runner_ runner_session_
+connection_status.h	Update the connection indicators from the host state.	sync_alive_host	-
+job_failures.h	Report failed jobs to Activity.	note_failed_jobs	jobs_tray_
+scripted_input.h	Feed hidden window input through the desktop controls.	platform_button feed_blueprint_ui give_ui_driver_blueprint_hooks scene_panel_ready feed_ui_driver	press_at_valid_ press_at_ ui_driver_ blueprint_ui_
+api_server.h	Start Caliper API and track its clients.	start_api ApiUser api_for start_api_here	cl_ api_started_here_ api_for_chat_ api_for_browser_ api_
+api_calls.h	Dispatch Caliper API requests on the frame thread.	serve_api api_audio api_launch capture_error api_address	captures_
+browser_handoff.h	Transfer control of an instrument to and from the browser.	open_in_browser take_back_from_browser	page_run_again_ page_run_again_failed_
+window_close.h	Resolve the save prompt for a window close request.	request_window_close on_close_request	save_prompt_ quit_confirmed_
+shutdown.h	Release the services of Caliper App in shutdown order.	cleanup	-

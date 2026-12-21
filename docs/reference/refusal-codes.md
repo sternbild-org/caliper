@@ -14,7 +14,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `acp.*` | ACP Transport and Sessions | `src/agent/acp/acp_client.cpp` | Caliper App emits these codes for ACP subprocess, session, turn, and permission failures. |
 | `agent.*` | Caliper AI Runtime | `sdk/python/caliper/agent/loop.py` | Caliper AI emits these codes for provider authentication, model API, scope, and offline refusals. |
 | `annotation.*` | Annotation Commands | `src/core/session/annotation_commands.cpp` | The session layer emits this code when an annotation command cannot find the target annotation. |
-| `app.*` | Application Launch | `src/app/main.cpp` | Caliper App and Caliper API emit these codes when instrument lookup or launch fails. |
+| `app.*` | Application Launch | `src/app/application/instrument_launch.h` | Caliper App and Caliper API emit these codes when instrument lookup or launch fails. |
 | `blueprint.*` | Blueprint Format and Validation | `src/core/blueprint/validate.cpp` | The blueprint validator and session layer emit these codes for parse, schema, reference, and layout diagnostics. |
 | `builder.*` | Builder Pane Gestures | `src/app/builder/builder_pane.cpp` | The builder pane emits these codes when drafts, active jobs, or absent selections block gestures. |
 | `bundle.*` | Widget Context Bundles | `src/core/session/context_bundle.cpp` | The session layer emits these codes when scope rules or targets fail during context bundle assembly. |
@@ -129,13 +129,13 @@ Codes under `annotation.*` originate from `src/core/session/annotation_commands.
 
 ### Application Launch
 
-Codes under `app.*` originate from `src/app/main.cpp`.
+Codes under `app.*` originate from `src/app/application/instrument_launch.h`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `app.instrument_not_found` | `src/app/main.cpp` | No instrument in the search folders of Caliper App matches the requested manifest ID. |
-| `app.launch_failed` | `src/app/main.cpp` | Caliper App fails to validate or start the requested instrument at launch. |
-| `app.launch_refused` | `src/app/main.cpp` | The instrument status prevents launch, or the previous host for this instrument still needs cleanup. |
+| `app.instrument_not_found` | `src/app/application/instrument_launch.h` | No instrument in the search folders of Caliper App matches the requested manifest ID. |
+| `app.launch_failed` | `src/app/application/instrument_launch.h` | Caliper App fails to validate or start the requested instrument at launch. |
+| `app.launch_refused` | `src/app/application/instrument_launch.h` | The instrument status prevents launch, or the previous host for this instrument still needs cleanup. |
 | `app.instrument_process_result_limit` | `src/core/stores/arrow_budget.h` | A table result exceeds the instrument service byte budget. |
 | `app.instrument_process_service` | `src/runtime/instrument_process/surface.mm` | The library requires a service that the instrument process cannot supply. |
 
