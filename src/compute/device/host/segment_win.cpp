@@ -8,6 +8,10 @@ namespace caliper::device::host {
 bool shared_segments() { return true; }
 
 std::shared_ptr<void> map(const SegmentSpec& spec, bool create, std::string& error) {
+    if (spec.file) {
+        error = "A Windows mapping requires a name in this logon session.";
+        return {};
+    }
     // Keep producer and viewer in this logon session. A backslash selects a namespace.
     if (spec.name.find('\\') != std::string::npos) {
         error = "Invalid mapping name.";

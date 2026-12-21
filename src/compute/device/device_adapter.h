@@ -47,10 +47,18 @@ struct NativeDevice {
     std::string name;
 };
 
+// A live session can reserve the file before it publishes a name. It owns
+// the descriptor and locks. The adapter owns only the resulting mapping.
+struct SegmentFile {
+    int descriptor;
+    int failure = 0;  // system error for the session's allocation diagnostic
+};
+
 struct SegmentSpec {
-    std::string name;  // the producer publishes this name after initialization
+    std::string name;  // a file-backed session publishes its own name
     uint64_t bytes;
     int index;
+    SegmentFile* file = nullptr;  // named storage unless a session lends a file
 };
 
 // DLPack data is the storage base. The binding checks shape and strides and

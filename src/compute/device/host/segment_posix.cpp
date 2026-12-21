@@ -21,7 +21,9 @@ std::shared_ptr<void> map(const SegmentSpec& spec, bool create, std::string& err
         error = "Invalid POSIX segment name or length.";
         return {};
     }
-    const int fd = shm_open(name.c_str(), create ? O_CREAT | O_EXCL | O_RDWR : O_RDWR, 0600);
+    const bool named = !spec.file;
+    const int fd = named ? shm_open(name.c_str(), create ? O_CREAT | O_EXCL | O_RDWR : O_RDWR, 0600)
+                         : spec.file->descriptor;
     if (fd < 0) {
         error = std::strerror(errno);
         return {};
@@ -40,21 +42,32 @@ std::shared_ptr<void> map(const SegmentSpec& spec, bool create, std::string& err
         struct stat st{};
         if (fstat(fd, &st) != 0) failure = errno;
         else if (st.st_size < bytes) failure = EINVAL;
+#ifdef __linux__
+        // A live slot can fault even at the correct size on sparse tmpfs.
+        // stat counts 512-byte blocks. Reserve the actual extent on this inode.
+        else if (!named) {
+            if (st.st_size != bytes || st.st_blocks < 0 || st.st_blocks < bytes / 512)
+                failure = EINVAL;
+            else
+                failure = posix_fallocate(fd, 0, bytes);
+        }
+#endif
     }
     void* base = MAP_FAILED;
     if (!failure) {
         base = mmap(nullptr, spec.bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         if (base == MAP_FAILED) failure = errno;
     }
-    close(fd);
+    if (named) close(fd);
+    else spec.file->failure = failure;
     if (failure) {
-        if (create) shm_unlink(name.c_str());
+        if (named && create) shm_unlink(name.c_str());
         error = std::strerror(failure);
         return {};
     }
     // The reader can finish after the producer removes the name.
-    return {base, [name, create, bytes](void* p) {
-        if (create) shm_unlink(name.c_str());
+    return {base, [name, unlink_name = named && create, bytes](void* p) {
+        if (unlink_name) shm_unlink(name.c_str());
         munmap(p, bytes);
     }};
 }

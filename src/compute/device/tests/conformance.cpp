@@ -31,6 +31,16 @@ TEST_CASE("A registered adapter reports a named device for its public kind") {
     CHECK(adapter->capabilities(spec.index).shared_segments);
 }
 
+TEST_CASE("An invalid session file cannot create or open a named segment") {
+    // A failed file reservation must never redirect the writer to a new object.
+    SegmentFile invalid{-1};
+    auto borrowed = spec;
+    borrowed.file = &invalid;
+    CHECK_FALSE(adapter->create_segment(borrowed, error));
+    borrowed.name.clear();
+    CHECK_FALSE(adapter->open_segment(borrowed, error));
+}
+
 TEST_CASE("A registered pool refuses a stale allocation generation") {
     error.clear();
     auto pool = adapter->open_storage(spec.index, error);

@@ -58,20 +58,14 @@ bool shm_size_ok(const struct stat& st, uint64_t len) {
     return true;
 }
 
-std::shared_ptr<void> map_view_segment(const char* name, uint64_t len) {
-    const int fd = shm_open(name, O_RDWR, 0);
-    if (fd < 0) return {};
-    struct stat st{};
-    bool backed = fstat(fd, &st) == 0 && shm_size_ok(st, len);
-#ifdef __linux__
-    // The block count detects ordinary sparse files. An allocation on this
-    // descriptor checks the actual extent before the reader uses its pages.
-    if (backed) backed = posix_fallocate(fd, 0, (off_t)len) == 0;
-#endif
-    void* base = backed ? mmap(nullptr, (size_t)len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
-                       : MAP_FAILED;
+// Consume this open file description. A reader lock uses a separate one
+// because a fork child can keep the mapping alive.
+std::shared_ptr<void> map_session_file(int fd, uint64_t len, std::string& reason) {
+    caliper::device::SegmentFile file{fd};
+    auto* host = caliper::device::find(CALIPER_DEV_CPU);
+    auto segment = host->open_segment({{}, len, 0, &file}, reason);
     close(fd);
-    return base == MAP_FAILED ? std::shared_ptr<void>{} : own_mapping(base, (size_t)len);
+    return segment ? std::move(segment->memory.owner) : std::shared_ptr<void>{};
 }
 
 std::string cstr(const char* p, size_t cap) { return std::string(p, strnlen(p, cap)); }
@@ -537,7 +531,10 @@ private:
             e.segment_bytes < sizeof(CaliperLiveSegmentHeader) || e.segment_bytes % page_size())
             return false;
 
-        m->mapping = map_view_segment(e.segment, e.segment_bytes);
+        const int fd = shm_open(e.segment, O_RDWR, 0);
+        if (fd < 0) return false;
+        std::string reason;
+        m->mapping = map_session_file(fd, e.segment_bytes, reason);
         if (!m->mapping) return false;   // removed before we got here
 #ifdef __linux__
         // A new producer of the same token can link the same view name.
@@ -569,7 +566,6 @@ private:
         pages.owner = m->mapping;
         pages.handle = m->mapping.get();
         auto& adapter = caliper::device::buffer_adapter();
-        std::string reason;
         auto buffer = adapter.import_memory(pages, 0, reason, device_.get());
         if (!buffer) return false;
         m->memory = std::move(buffer->memory);
@@ -996,33 +992,22 @@ static std::unique_ptr<ShmSource> open_mapping(const std::string& session, void*
         *err = "session '" + session + "': control segment size or backing is invalid";
         return nullptr;
     }
-#ifdef __linux__
-    const int reserve_error = posix_fallocate(fd, 0, (off_t)len);
-    if (reserve_error) {
-        close(fd);
-        *err = std::string("control backing: ") + std::strerror(reserve_error);
+    std::string reason;
+    auto control = map_session_file(fd, len, reason);
+    if (!control) {
+        *err = "control backing: " + reason;
         return nullptr;
     }
-#endif
-    void* p = mmap(nullptr, (size_t)len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    const int map_error = errno;
-    close(fd);
 #ifdef __linux__
     // The reader lock has an open file description of its own, which no
     // mapping comes from. A fork child inherits mappings and their references.
     LockFd reader([&] { return shm_open(name.c_str(), O_RDWR, 0); });
     struct stat locked{};
     if (reader.get() < 0 || fstat(reader.get(), &locked) != 0 || !same_file(st, locked)) {
-        if (p != MAP_FAILED) munmap(p, (size_t)len);
         *err = "session '" + session + "': control changed during open";
         return nullptr;
     }
 #endif
-    if (p == MAP_FAILED) {
-        *err = std::string("mmap(control): ") + std::strerror(map_error);
-        return nullptr;
-    }
-    auto control = own_mapping(p, (size_t)len);
     auto* ctl = static_cast<CaliperLiveControl*>(control.get());
     std::string why;
     const uint64_t magic = load_acquire(&ctl->magic);

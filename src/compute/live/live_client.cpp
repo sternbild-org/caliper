@@ -77,17 +77,15 @@ struct NewShm {
         fd = shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
 #endif
         if (fd < 0) { *error = errno; return {}; }
-#ifdef __linux__
-        // ftruncate alone can leave writes subject to SIGBUS at capacity.
-        *error = posix_fallocate(fd, 0, (off_t)len);
-#else
-        *error = ftruncate(fd, (off_t)len) == 0 ? 0 : errno;
-#endif
-        if (!*error) {
-            void* base = mmap(nullptr, (size_t)len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-            if (base != MAP_FAILED) return own_mapping(base, (size_t)len);
-            *error = errno;
+        caliper::device::SegmentFile file{fd};
+        std::string reason;
+        auto* host = caliper::device::find(CALIPER_DEV_CPU);
+        auto segment = host->create_segment({{}, len, 0, &file}, reason);
+        if (segment) {
+            *error = 0;
+            return std::move(segment->memory.owner);
         }
+        *error = file.failure;
 #ifdef __APPLE__
         shm_unlink(name.c_str());
 #endif

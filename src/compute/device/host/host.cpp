@@ -22,8 +22,10 @@ private:
 };
 
 std::unique_ptr<Segment> segment(const SegmentSpec& spec, bool create, std::string& error) {
-    // The name crosses a C string boundary. Refuse aliases and empty mappings.
-    if (spec.index != cpu || spec.name.empty() || spec.name.find('\0') != std::string::npos ||
+    // Exactly one owner supplies the backing. A named segment crosses a C
+    // string boundary and must not alias another name through a null byte.
+    if (spec.index != cpu || (spec.file ? !spec.name.empty() || spec.file->descriptor < 0
+                                        : spec.name.empty() || spec.name.find('\0') != std::string::npos) ||
         !spec.bytes || spec.bytes > SIZE_MAX) {
         error = "Invalid host segment name, size or device.";
         return {};

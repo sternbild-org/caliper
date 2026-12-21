@@ -150,12 +150,12 @@ public:
 
     std::unique_ptr<Segment> create_segment(const SegmentSpec& spec, std::string& error) override {
         if (!shared(spec.index, error)) return {};
-        return host().create_segment({spec.name, spec.bytes, 0}, error);
+        return host().create_segment({spec.name, spec.bytes, 0, spec.file}, error);
     }
 
     std::unique_ptr<Segment> open_segment(const SegmentSpec& spec, std::string& error) override {
         if (!shared(spec.index, error)) return {};
-        return host().open_segment({spec.name, spec.bytes, 0}, error);
+        return host().open_segment({spec.name, spec.bytes, 0, spec.file}, error);
     }
 
     std::unique_ptr<Segment> import_memory(const ExternalMemory& memory, int index,
