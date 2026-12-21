@@ -2,6 +2,10 @@
 
 Caliper builds and checks code on GitHub Actions. Thirteen workflows validate native binaries, sanitizer builds, Linux builds, Caliper JS, shaders, the WGSL library, interpretability fixtures, packaged releases, the landing site, and documentation.
 
+## Sender Build
+
+The `sender` job in the Linux workflow checks out only `protocol` and `compute` under `src/`. It builds Caliper SDK tests, Caliper C++ and the Caliper Py extensions. CTest checks the native targets. Python imports each extension to check symbol resolution. The `linux` check requires this job for changes in native scope.
+
 ## Workflows
 
 | Workflow | File | Triggers | Scope |

@@ -64,6 +64,57 @@ jobs:
             *) echo "::error::Invalid result from the pull request path check."; exit 1 ;;
           esac
 
+  sender:
+    # The required Linux check uses the same native scope for both builds.
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+    # Ubuntu 24.04 supplies Python 3.12 for the native bindings. Arm64
+    # exercises the architecture of the Linux producer.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      # Checkout v7 supports sparse checkout on hosted runners. Keep the
+      # upper layers absent even from the compiler's include search path.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            cmake
+            src/protocol
+            src/compute
+            sdk
+            tests/support
+            tests/install
+            examples/mnist
+            tools/shaders
+            third_party/imgui
+            third_party/implot
+            third_party/implot3d
+      # The instrument wrappers use all three UI contexts, even headless.
+      - run: git submodule update --init third_party/imgui third_party/implot third_party/implot3d
+      - name: Sender Dependencies
+        run: |
+          # The preset uses Ninja. The wheel build requirements in
+          # pyproject.toml supply the nanobind version for the extensions.
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3-dev python3-venv
+          python3 -m venv .venv
+          .venv/bin/python - <<'PY'
+          import subprocess, sys, tomllib
+          with open("pyproject.toml", "rb") as project:
+              requirements = tomllib.load(project)["build-system"]["requires"]
+          subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
+          PY
+      - name: Protocol, Compute and SDK Tests
+        run: |
+          # Hosted runners have no GPU. The torch-free preset builds WGSL
+          # from source and the CPU tests exercise the wire and sender.
+          . .venv/bin/activate
+          cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
+          cmake --build --preset release-notorch
+          ctest --preset release-notorch --no-tests=error
+          # Import the extension files directly to detect unresolved symbols
+          # without the optional training packages.
+          PYTHONPATH=cmake-build-notorch/sdk/python python -c 'import _live, _netio, _producer'
+
   linux-build:
     needs: scope
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.native == 'true' }}
@@ -159,7 +210,7 @@ jobs:
   # The check linux. It reports the result of the build job, and it passes when the pull request path check
   # finds no native scope.
   linux:
-    needs: [scope, linux-build]
+    needs: [scope, sender, linux-build]
     # GitHub Actions defaults to success(), which skips this check after a failed or skipped dependency.
     # A cancelled run has no final result to report.
     if: ${{ !cancelled() }}
@@ -167,6 +218,7 @@ jobs:
     env:
       SCOPE_RESULT: ${{ needs.scope.result }}
       NATIVE: ${{ needs.scope.outputs.native }}
+      SENDER_RESULT: ${{ needs.sender.result }}
       BUILD_RESULT: ${{ needs.linux-build.result }}
     steps:
       - name: Report the Linux result
@@ -181,6 +233,11 @@ jobs:
           fi
           if [ "$NATIVE" != true ]; then
             echo "::error::The pull request path check did not provide a valid scope."
+            exit 1
+          fi
+          # Both jobs must pass for a change in native scope.
+          if [ "$SENDER_RESULT" != success ]; then
+            echo "::error::The isolated sender build did not succeed."
             exit 1
           fi
           echo "linux-build: $BUILD_RESULT"

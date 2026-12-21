@@ -667,7 +667,7 @@ CommandOutput piece_copy(const json& args, const blueprint::Blueprint& blueprint
     blueprint::Piece copy = source.piece;
     std::map<std::string, std::string> samples;
     if (from == blueprint::PieceFrom::workspace) {
-        if (const auto v = cp::check_piece_manifest(copy); !v.ok())
+        if (const auto v = cp::check_piece_manifest(copy, cp::check_luau_source); !v.ok())
             return CommandOutput::fail(fail(v.code, v.message, v.where));
         if (Error e = inherit_samples(root, source.piece, copy, samples)) return CommandOutput::fail(e);
         if (Error e = check_samples(copy, samples)) return CommandOutput::fail(e);
@@ -1088,7 +1088,7 @@ json check_piece_json(const json& piece_json, bool headers, blueprint::Piece* ou
     }
     blueprint::Piece piece = std::move(parsed.piece);
     // piece.check and piece.update take the name alone: a missing version is 1.
-    const cp::Verdict manifest = cp::check_piece_manifest(piece);
+    const cp::Verdict manifest = cp::check_piece_manifest(piece, cp::check_luau_source);
     if (!manifest.ok())
         messages.push_back(verdict_message(manifest, manifest.where == "ui.luau" ? "ui.luau" : "piece.toml"));
     for (const auto& [file, text] : piece.files) {

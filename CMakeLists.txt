@@ -127,13 +127,37 @@ endif()
 set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<caliper_imgui_config.h>")
 
 # This file handles all third-party dependencies
-# A protocol build needs only the public headers and the test framework.
-# Leave desktop dependencies out of its configure step.
+# A normal build produces the app. A lower ceiling omits every target
+# above it, so a missing dependency fails during configuration or linking.
 set(CALIPER_TOP_LAYER app CACHE STRING "Highest layer to build")
-if(CALIPER_TOP_LAYER STREQUAL "protocol")
+set(_layers protocol compute core gpu runtime agent cli app)
+set_property(CACHE CALIPER_TOP_LAYER PROPERTY STRINGS ${_layers})
+if(NOT CALIPER_TOP_LAYER IN_LIST _layers)
+    message(FATAL_ERROR "Unknown Caliper layer: ${CALIPER_TOP_LAYER}")
+endif()
+foreach(layer IN LISTS _layers)
+    set(CALIPER_BUILD_${layer} ON)
+    if(layer STREQUAL CALIPER_TOP_LAYER)
+        break()
+    endif()
+endforeach()
+# The wire and sender builds need no window system or store.
+if(NOT CALIPER_BUILD_core)
     set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
 endif()
 include(cmake/Dependencies.cmake)
+# A sender build needs the Vulkan loader on Linux, but no desktop shaders.
+if(CALIPER_BUILD_compute AND NOT CALIPER_BUILD_core)
+    include(cmake/CaliperVulkan.cmake)
+    # The instrument wrappers set the three current contexts even in a
+    # fixture host. They need the libraries without any platform backend.
+    if(BUILD_TESTS)
+        set(THIRD_PARTY_DIR "${PROJECT_SOURCE_DIR}/third_party")
+        include(cmake/CaliperPlots.cmake)
+    endif()
+    # The torch adapter needs the host package, absent from a sender build.
+    set(CALIPER_WITH_TORCH OFF)
+endif()
 # The factor for tests/support/test_wait.h. It comes after the dependencies, thus no third-party target gets it.
 if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
     add_compile_definitions(CALIPER_TEST_TIMEOUT_SCALE=${CALIPER_TEST_TIMEOUT_SCALE})
@@ -173,15 +197,47 @@ else()
     set(CALIPER_TORCH_DIR "")
 endif()
 
-# CALIPER_UI_STACK_HASH, and the install rules for the pinned UI-stack sources.
-include(cmake/CaliperUiStack.cmake)
-
 add_library(caliper_sdk INTERFACE)
 add_library(caliper::sdk ALIAS caliper_sdk)
 target_include_directories(caliper_sdk INTERFACE
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/sdk/instrument/include>
     $<INSTALL_INTERFACE:include>
 )
+
+# doctest backs the tests here and ships in the package for an instrument's own
+# tests (declared and fetched in cmake/Dependencies.cmake).
+caliper_fetch_doctest()
+
+# Fixture host for TDD of instruments and the sugar, plus doctest.
+add_library(caliper_sdk_testing INTERFACE)
+add_library(caliper::sdk_testing ALIAS caliper_sdk_testing)
+target_include_directories(caliper_sdk_testing INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/sdk/instrument/testing>
+    $<INSTALL_INTERFACE:include/caliper-testing>)
+target_link_libraries(caliper_sdk_testing INTERFACE
+    caliper::sdk $<BUILD_INTERFACE:doctest::doctest>)
+
+if(BUILD_TESTS)
+    caliper_module_tests(instrument SOURCES
+        sdk/instrument/tests/test_abi.cpp tests/install/abi_c_check.c
+        sdk/instrument/tests/test_sugar.cpp sdk/instrument/tests/test_sugar_services.cpp
+        sdk/instrument/tests/test_alloc_registry.cpp sdk/instrument/tests/test_obj.cpp
+        LIBS caliper::sdk_testing implot implot3d)
+endif()
+
+include(src/compute/targets.cmake)
+
+# The public embed wrapper needs a runtime. The sender works on its own.
+if(NOT CALIPER_BUILD_core)
+    add_subdirectory(sdk/cpp cpp)
+    if(CALIPER_BUILD_PYTHON)
+        add_subdirectory(sdk/python)
+    endif()
+    return()
+endif()
+
+# CALIPER_UI_STACK_HASH, and the install rules for the pinned UI-stack sources.
+include(cmake/CaliperUiStack.cmake)
 
 # UI stack: the pinned ImGui, ImPlot, ImPlot3D and ImGuiFileDialog, without
 # any backend. Here it is the host's own libraries; the installed package
@@ -197,19 +253,6 @@ target_include_directories(caliper_ui_stack INTERFACE
 target_link_libraries(caliper_ui_stack INTERFACE
     imgui implot implot3d ImGuiFileDialog
 )
-
-# doctest backs the tests here and ships in the package for an instrument's own
-# tests (declared and fetched in cmake/Dependencies.cmake).
-caliper_fetch_doctest()
-
-# Fixture host for TDD of instruments and the sugar, plus doctest.
-add_library(caliper_sdk_testing INTERFACE)
-add_library(caliper::sdk_testing ALIAS caliper_sdk_testing)
-target_include_directories(caliper_sdk_testing INTERFACE
-    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/sdk/instrument/testing>
-    $<INSTALL_INTERFACE:include/caliper-testing>)
-target_link_libraries(caliper_sdk_testing INTERFACE
-    caliper::sdk $<BUILD_INTERFACE:doctest::doctest>)
 
 # caliper_add_instrument(), shared with the installed package.
 include(sdk/instrument/cmake/CaliperAddInstrument.cmake)
@@ -353,33 +396,6 @@ add_library(caliper_api STATIC src/app/api/api_server.cpp)
 target_link_libraries(caliper_api PUBLIC caliper_net)
 set_target_properties(caliper_api PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-
-# The graphics layer of the renderer core (src/compute/gfx, gfx.h): its backend-neutral core
-# (validation, handles, the uniform arena, frames, serials, readback) and the recording
-# backend that the headless tests use. Portable C++17 with no graphics API and nothing
-# Emscripten cannot compile, so the native backends, the tests and the WebAssembly views
-# share it. On Apple the Metal backend of the layer is added below. The live views' scene view
-# draws through the layer, and so do the browser views, through the layer's WebGPU backend
-# (web/wasm, its own Emscripten project); the native renderers keep their own paths for now.
-add_library(caliper_gfx STATIC
-    src/compute/gfx/core.cpp
-    src/compute/gfx/recording_backend.cpp
-)
-target_include_directories(caliper_gfx PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_gfx PUBLIC caliper::sdk)
-set_target_properties(caliper_gfx PROPERTIES
-    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-if(APPLE)
-    # The layer's Metal backend, Objective-C++ with ARC, on the renderer's device and queue.
-    target_sources(caliper_gfx PRIVATE src/compute/gfx/metal_backend.mm)
-    set_source_files_properties(src/compute/gfx/metal_backend.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    set_target_properties(caliper_gfx PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-    target_link_libraries(caliper_gfx PUBLIC "-framework Metal" "-framework Foundation")
-elseif(WIN32)
-    # Isolated Win32 NT handle RAII and Vulkan Win32 helpers (<windows.h> confined here).
-    target_sources(caliper_gfx PRIVATE src/compute/gfx/vulkan_win32.cpp)
-    target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
-endif()
 
 # The scene store, transforms, cameras, labels, and frame picks. Library pieces draw the batches.
 add_library(caliper_scene STATIC
@@ -570,26 +586,6 @@ endif()
 # headless (l1-survey do-not-touch): the renderer/bridge join the graph only at
 # this layer. Metal/Vulkan backends link in per-OS exactly as they did in the
 # exe. Output name `caliper` -> libcaliper.a (no clash with the `caliper` exe).
-# POSIX session client and reader. The headless tests link this without the app
-# or viewer. The Apple buffer wrapper still uses the device selected by each caller.
-if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_library(caliper_live_posix OBJECT
-        src/compute/live/live_client.cpp
-        src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net)
-    set_target_properties(caliper_live_posix PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(APPLE)
-        target_sources(caliper_live_posix PRIVATE src/compute/live/live_metal.mm)
-        set_source_files_properties(src/compute/live/live_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        set_target_properties(caliper_live_posix PROPERTIES
-            OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(caliper_live_posix PUBLIC "-framework Foundation" "-framework Metal")
-    else()
-        target_link_libraries(caliper_live_posix PUBLIC ${CMAKE_DL_LIBS})
-    endif()
-endif()
-
 # src/runtime/live: the live-streaming attach (typed views fed from shared-memory
 # or network snapshots). Listed explicitly so new files enter libcaliper and
 # caliper_embed only by design; its .mm files compile with ARC like the backend.
@@ -935,38 +931,6 @@ if(BUILD_TESTS)
     caliper_offline_tests()
     add_subdirectory(tests)
 
-    if(TARGET caliper_live_posix)
-        add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp)
-        target_link_libraries(caliper_live_posix_tests PRIVATE
-            caliper_live_posix doctest::doctest)
-        set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            # The Python writer test loads this host function beside the POSIX reader.
-            add_library(caliper_live_writer_hold MODULE tests/support/live_writer_hold.c)
-            add_dependencies(caliper_live_posix_tests caliper_live_writer_hold)
-            target_link_options(caliper_live_posix_tests PRIVATE "LINKER:--wrap=posix_fallocate")
-            if(USE_CUDA AND CUDAToolkit_NVCC_EXECUTABLE AND TARGET CUDA::cudart)
-                # Only this test needs a kernel. The POSIX reader and wheel
-                # still build without the CUDA compiler, headers or runtime.
-                # The rule passes the configured CUDA flags and host compiler.
-                separate_arguments(_live_cuda_flags UNIX_COMMAND "${CMAKE_CUDA_FLAGS}")
-                if(CMAKE_CUDA_HOST_COMPILER)
-                    list(APPEND _live_cuda_flags -ccbin "${CMAKE_CUDA_HOST_COMPILER}")
-                endif()
-                set(_live_kernel "${CMAKE_CURRENT_BINARY_DIR}/live_cuda.o")
-                add_custom_command(OUTPUT "${_live_kernel}"
-                    COMMAND "${CUDAToolkit_NVCC_EXECUTABLE}" ${_live_cuda_flags} -c -Xcompiler=-fPIC
-                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/live_cuda.cu" -o "${_live_kernel}"
-                    DEPENDS tests/support/live_cuda.cu VERBATIM)
-                target_sources(caliper_live_posix_tests PRIVATE "${_live_kernel}")
-                target_link_libraries(caliper_live_posix_tests PRIVATE CUDA::cudart)
-                target_compile_definitions(caliper_live_posix_tests PRIVATE CALIPER_TEST_LIVE_CUDA)
-            endif()
-        endif()
-        add_test(NAME caliper_live_posix_tests COMMAND caliper_live_posix_tests)
-        set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77)
-    endif()
-
     # caliper_sdk_install: install the SDK component and build the probe and a
     # copy of examples/hello_world against it, using only find_package(caliper-sdk),
     # then check that an instrument source cannot include caliper/embed.h even with
@@ -1141,13 +1105,11 @@ if(CALIPER_WITH_BUILDER)
     include(src/app/builder/builder_pane.cmake)
 endif()
 
-# The producer runtime of GPU programs (src/compute/producer, caliper_producer.h,
-# design/gpu-programs.md), which the native module caliper._producer links, with
-# its tests.
-add_subdirectory(src/compute/producer)
-
-# Finalize the optional lazy GPU producer shared library (macOS) and C++ test suites.
 include(sdk/cpp/producer_and_tests.cmake)
+# The Vulkan slot belongs to the runtime renderer, outside the sender.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
+    add_subdirectory(src/runtime/renderer)
+endif()
 
 # The unified Caliper C++ CMake package (Caliper::Caliper and Caliper::Embed)
 # installed under component `cpp`.

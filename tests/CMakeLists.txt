@@ -63,25 +63,19 @@ endfunction()
 
 add_executable(caliper_tests
     support/test_main.cpp
-    ../sdk/instrument/tests/test_abi.cpp
-    install/abi_c_check.c
     ../src/runtime/instrument_host/tests/test_manifest.cpp
     ../src/runtime/instrument_host/tests/test_negotiation.cpp
     commands/test_crash_guard.cpp
     ../src/runtime/instrument_host/tests/test_watchdog.cpp
     ../src/core/jobs/tests/test_progress_watchdog.cpp
-    ../sdk/instrument/tests/test_sugar.cpp
     ../src/core/jobs/tests/test_jobs.cpp
     ../src/core/platform/tests/test_device.cpp
-    ../sdk/instrument/tests/test_sugar_services.cpp
     ../src/core/stores/tests/test_metrics_store.cpp
     ../src/core/stores/tests/test_feed_store.cpp
     ../src/core/platform/tests/test_feed_provider.cpp
     ../src/core/stores/tests/test_artifact_store.cpp
     ../src/core/stores/tests/test_data_store.cpp
     ../src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
-    ../sdk/instrument/tests/test_alloc_registry.cpp
-    ../sdk/instrument/tests/test_obj.cpp
     commands/test_machine_budget.cpp
 )
 # On Windows the host build provides ZLIB::ZLIB in-tree (Dependencies.cmake).
@@ -276,6 +270,11 @@ add_executable(caliper_ui_tests
     interface/interface_engine/test_spatial_robustness.cpp
     interface/interface_engine/test_robustness_chart.cpp
     ../src/runtime/ui/tests/test_sternbild_fonts.cpp)
+# The host diagnostic crosses the boundary from the manifest to the compiler.
+if(TARGET caliper_programs)
+    target_link_libraries(caliper_ui_tests PRIVATE caliper_programs)
+    target_sources(caliper_ui_tests PRIVATE ../src/runtime/interface_engine/tests/test_manifest_diagnostic.cpp)
+endif()
 target_compile_definitions(caliper_ui_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 target_link_libraries(caliper_ui_tests PRIVATE caliper_ui_imgui caliper_sternbild_ui Luau.VM doctest::doctest
     tomlplusplus::tomlplusplus)

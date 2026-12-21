@@ -322,30 +322,10 @@ if(CALIPER_WITH_BUILDER)
     caliper_fetch_nlohmann_json()
 endif()
 
-# --- ImGui (UI library) ---
-message(STATUS "  Configuring ImGui...")
-set(IMGUI_SRC_DIR "${THIRD_PARTY_DIR}/imgui")
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/imgui EXCLUDE_FROM_ALL)
-# imgui is the core library (part of caliper::ui_stack); imgui_backends holds the
-# GLFW platform backend, which only the host links. The renderer backends
-# (imgui_impl_metal, imgui_impl_vulkan) compile with the Metal and Vulkan backends.
-list(APPEND CALIPER_DEPENDENCY_LIBS imgui imgui_backends)
+# The desktop also needs the GLFW backend of the instrument UI.
+include("${CMAKE_CURRENT_LIST_DIR}/CaliperPlots.cmake")
+list(APPEND CALIPER_DEPENDENCY_LIBS imgui imgui_backends implot implot3d)
 list(APPEND CALIPER_CORE_LIBS imgui_backends)
-message(STATUS "    ✓ ImGui configured")
-
-# --- ImPlot (Plotting library) ---
-message(STATUS "  Configuring ImPlot...")
-set(IMPLOT_SRC_DIR "${THIRD_PARTY_DIR}/implot")
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/implot EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS implot)
-message(STATUS "    ✓ ImPlot configured")
-
-# --- ImPlot3D (3D Plotting library) ---
-message(STATUS "  Configuring ImPlot3D...")
-set(IMPLOT3D_SRC_DIR "${THIRD_PARTY_DIR}/implot3d")
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/implot3d EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS implot3d)
-message(STATUS "    ✓ ImPlot3D configured")
 
 # --- DuckDB (Embedded analytical database) ---
 # Heavy dep. We disable the shell, unit tests, benchmarks, and python module so
@@ -529,29 +509,7 @@ if(WIN32)
 
 endif()
 
-# The headless producer needs only Vulkan headers and the runtime loader.
-# The Windows renderer also compiles GLSL for its desktop shaders.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    option(CALIPER_WITH_VULKAN "Build the headless Vulkan compute backend" ON)
-endif()
-if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN))
-    set(_VK_TAG "vulkan-sdk-1.3.290.0")
-    caliper_declare_archive(vulkan-headers
-        URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/${_VK_TAG}.tar.gz
-        URL_HASH SHA256=5b186e1492d97c44102fe858fb9f222b55524a8b6da940a8795c9e326ae6d722
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-    if(WIN32)
-        set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_WIN32_KHR)
-    endif()
-    caliper_declare_archive(volk
-        URL https://github.com/zeux/volk/archive/refs/tags/${_VK_TAG}.tar.gz
-        URL_HASH SHA256=bb6a6d616c0f2bbd5d180da982a6d92a0948581cec937de69f17883980c6ca06
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-    FetchContent_MakeAvailable(vulkan-headers)
-    set(VULKAN_HEADERS_INSTALL_DIR "${vulkan-headers_SOURCE_DIR}" CACHE PATH "" FORCE)
-    FetchContent_MakeAvailable(volk)
-    set_target_properties(volk PROPERTIES POSITION_INDEPENDENT_CODE ON)
-endif()
+include(${CMAKE_CURRENT_LIST_DIR}/CaliperVulkan.cmake)
 
 if(WIN32)
     set(ENABLE_OPT OFF CACHE BOOL "" FORCE)              # no SPIRV-Tools dep

@@ -18,7 +18,9 @@ execute_process(
     OUTPUT_VARIABLE nanobind_ROOT)
 find_package(nanobind CONFIG REQUIRED)
 
-if(APPLE)
+# The window and embed binding needs a host. The sender, live client
+# and producer can also ship in a process without a renderer.
+if(APPLE AND TARGET libcaliper)
     nanobind_add_module(_native NB_STATIC src/_native.mm)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -58,7 +60,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(_live PRIVATE src/_live.mm)
         target_compile_options(_live PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
         set_target_properties(_live PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(_live PRIVATE libcaliper caliper::sdk "-framework Metal" "-framework Foundation")
+        target_link_libraries(_live PRIVATE caliper_live_posix)
         target_link_options(_live PRIVATE "LINKER:-exported_symbol,_PyInit__live")
     else()
         target_link_libraries(_live PRIVATE caliper_live_posix ${CMAKE_DL_LIBS})
@@ -73,9 +75,9 @@ endif()
 # The first GPU program loads the headless producer. Both bindings use the
 # same runtime, WGSL compiler and sandbox without linking libcaliper.
 if(APPLE AND TARGET caliper_producer)
-    if(SKBUILD AND NOT (TARGET caliper::wgsl AND TARGET caliper_builder_programs))
+    if(SKBUILD AND NOT (TARGET caliper::wgsl AND TARGET caliper_programs))
         message(FATAL_ERROR "The package build of caliper._producer needs the runtime WGSL compiler "
-            "(caliper::wgsl) and the sandbox (caliper_builder_programs). pyproject.toml gives them with "
+            "(caliper::wgsl) and the sandbox (caliper_programs). pyproject.toml gives them with "
             "CALIPER_WGSL_FROM_SOURCE=ON, which needs Rust, and CALIPER_WITH_BUILDER=ON.")
     endif()
     nanobind_add_module(_producer NB_STATIC src/_producer.mm)
@@ -84,7 +86,7 @@ if(APPLE AND TARGET caliper_producer)
     target_link_libraries(_producer PRIVATE caliper_producer "-framework Metal" "-framework Foundation")
     target_link_options(_producer PRIVATE "LINKER:-exported_symbol,_PyInit__producer")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    if(TARGET caliper_cuda_storage AND TARGET caliper::wgsl AND TARGET caliper_builder_programs)
+    if(TARGET caliper_cuda_storage AND TARGET caliper::wgsl AND TARGET caliper_programs)
         nanobind_add_module(_producer NB_STATIC src/_producer.cpp)
         target_link_libraries(_producer PRIVATE caliper_producer volk::volk)
         set(producer_exports "${CMAKE_CURRENT_BINARY_DIR}/producer.exports")
@@ -107,7 +109,7 @@ endif()
 # never takes the GIL. It links only caliper_net (src/protocol/net), no libcaliper;
 # sdk/python/netio/CMakeLists.txt builds the same module on its own.
 nanobind_add_module(_netio NB_STATIC src/_netio.cpp)
-target_link_libraries(_netio PRIVATE caliper_net)
+target_link_libraries(_netio PRIVATE caliper_sender)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_DL_LIBS)
     target_link_libraries(_netio PRIVATE ${CMAKE_DL_LIBS})
 endif()
@@ -124,10 +126,13 @@ endif()
 
 # The widget agent sidecar (caliper[agent]) ships the command table and widget scope
 # definitions beside caliper/agent/cli.py so installed wheels need no source checkout.
-install(FILES
-    ${CMAKE_SOURCE_DIR}/src/core/commands/command_table.json
-    DESTINATION caliper/agent COMPONENT python)
-# The wheel and the Python component use the published scope file name.
-install(FILES
-    ${CMAKE_SOURCE_DIR}/src/core/commands/inline_chat_scopes.json
-    DESTINATION caliper/agent COMPONENT python RENAME widget_scopes.json)
+# The command tables ship with the agent client in a full package.
+if(CALIPER_BUILD_core)
+    install(FILES
+        ${CMAKE_SOURCE_DIR}/src/core/commands/command_table.json
+        DESTINATION caliper/agent COMPONENT python)
+    # The wheel and the Python component use the published scope file name.
+    install(FILES
+        ${CMAKE_SOURCE_DIR}/src/core/commands/inline_chat_scopes.json
+        DESTINATION caliper/agent COMPONENT python RENAME widget_scopes.json)
+endif()

@@ -458,7 +458,7 @@ enum class Object { view, selection, key_mask, linear, nearest, colormaps, param
 
 DrawChecks DrawChecks::pieces() {
     DrawChecks c;
-    c.manifest = cp::check_piece_manifest;
+    c.manifest = [](const auto& piece) { return cp::check_piece_manifest(piece, cp::check_luau_source); };
     c.source = cp::check_piece_source;
     c.resolve = cp::resolve_imports;
     c.layout = cp::element_layout;

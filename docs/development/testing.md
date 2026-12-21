@@ -174,6 +174,8 @@ The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_
 
 ## Fast Unit Suite
 
+The `caliper_instrument_tests` target checks Instrument ABI, the fixture host and the C++ wrappers. The `builder_programs` suite checks the sandbox without a host. The blueprint suite checks library layouts and the interface engine checks compiler diagnostics.
+
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic and hub scenes. Run it with `ctest --preset release -R '^caliper_net_tests$'`.
 
 `caliper_tests` is one executable that needs no window and no GPU. It holds the layers below, one source file per layer. The [Test Structure](#test-structure) places these cases in the test targets of their modules.

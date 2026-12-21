@@ -504,7 +504,7 @@ private:
                             path + ".name");
             if (piece.description.size()) text(piece.description, path + ".description", limits::kTitleChars,
                                                TextKind::line, false);
-            programs::Verdict manifest = programs::check_piece_manifest(piece);
+            programs::Verdict manifest = programs::check_piece_manifest(piece, programs::check_luau_source);
             if (!manifest.ok()) {
                 if (manifest.where == "ui.luau") {
                     if (manifest.line)

@@ -259,10 +259,10 @@ Composed compose_draw(const blueprint::Piece& piece, const Resolved& resolved, s
 //    the text table, the params' ranges, the samples, and check_web_limits().
 //    The first failure is the verdict, with `where` its key path, such as
 //    draw.passes[1].target.
-Verdict check_piece_manifest(const blueprint::Piece& piece);
-// Hosts with a Luau compiler supply this check at link time. The manifest
-// needs a verdict, never the compiler's bytecode or VM state.
+// A sender checks the manifest without a compiler. Hosts supply a source
+// check that returns a verdict without exposing bytecode or VM state.
 using LuauSourceCheck = Verdict(std::string_view source, std::string_view piece);
+Verdict check_piece_manifest(const blueprint::Piece& piece, LuauSourceCheck* check = nullptr);
 extern LuauSourceCheck* const check_luau_source;
 // 4. One file: its size limit (piece.bad_path above it, as Piece Files
 //    says), no directive, no @group or @binding, and no declaration of

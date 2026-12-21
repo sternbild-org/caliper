@@ -80,7 +80,8 @@ endif()
 # One doctest main shared by every module's test executable. A module adds
 #   caliper_builder_add_tests(<module> SOURCES <files> LIBS <targets>)
 # and gets the ctest test builder_<module>.
-if(BUILD_TESTS)
+# The standalone builder has no parent test framework.
+if(BUILD_TESTS AND NOT TARGET caliper_builder_test_main)
     caliper_fetch_doctest()
     add_library(caliper_builder_test_main OBJECT ../../tests/support/builder/test_main.cpp)
     target_link_libraries(caliper_builder_test_main PUBLIC doctest::doctest)
@@ -208,7 +209,10 @@ endif()
 # sees only its own verdict interface, also when the host supplies Luau.
 add_library(caliper_builder_programs INTERFACE)
 target_link_libraries(caliper_builder_programs INTERFACE caliper_programs)
-foreach(_module core/blueprint compute/programs core/text core/operators core/catalog
+if(NOT TARGET caliper_programs)
+    add_subdirectory("${_caliper_repo_root}/src/compute/programs" "${_module_build_root}/compute/programs")
+endif()
+foreach(_module core/blueprint core/text core/operators core/catalog
                 core/commands core/loaders agent/acp core/session agent/mcp agent/sidecar)
     if(EXISTS "${_caliper_repo_root}/src/${_module}/CMakeLists.txt")
         add_subdirectory("${_caliper_repo_root}/src/${_module}" "${_module_build_root}/${_module}")
@@ -216,8 +220,10 @@ foreach(_module core/blueprint compute/programs core/text core/operators core/ca
 endforeach()
 
 if(TARGET caliper_ui_vm)
-    target_compile_definitions(caliper_programs PRIVATE CALIPER_HAVE_UI_VM=1)
     target_link_libraries(caliper_builder_programs INTERFACE "$<LINK_ONLY:caliper_ui_vm>")
+else()
+    # A standalone builder has no Luau compiler.
+    target_sources(caliper_builder_blueprint PRIVATE blueprint/manifest_headless.cpp)
 endif()
 
 # The host links the session and its provider together. The session archive

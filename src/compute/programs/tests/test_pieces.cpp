@@ -779,17 +779,6 @@ TEST_CASE("ui piece manifest, hash pinning, Luau :: preservation and UI refusal 
     CHECK_MESSAGE(cp::check_piece_manifest(p).ok(), cp::check_piece_manifest(p).message);
     CHECK(cp::check_piece_file(p, "ui.luau").ok());
 
-#if defined(CALIPER_HAVE_UI_VM)
-    // The manifest must preserve the compiler's source location for the editor.
-    cs::Piece invalid = p;
-    invalid.files["ui.luau"] = "--!strict\nlocal x: number = 'text'\nreturn {}\n";
-    const auto error = cp::check_piece_manifest(invalid);
-    CHECK(error.code == cp::kPieceUiTypeError);
-    CHECK(error.where == "ui.luau");
-    CHECK(error.line == 2);  // The type mismatch follows the strict directive.
-    CHECK(error.column > 0);  // Verdict uses one-based source positions.
-#endif
-
     // resolve_imports skips ui.luau so Luau :: type assertions pass through untouched.
     const cp::Resolved r = cp::resolve_imports(p);
     CHECK_MESSAGE(r.verdict.ok(), r.verdict.message);

@@ -126,6 +126,8 @@ The source files now use the layer folders above. The live client and its POSIX 
 
 Caliper Py reads [copy counters and frame statistics](../cpp/embedding-api.md#copy-counters-and-frame-statistics) through the embed C interface. It needs no renderer header.
 
+The `compute` build includes the live client, producer, graphics backends, programs and sender libraries. The Linux sender job omits the upper layers from its checkout.
+
 The piece validator in `compute` requests a Luau verdict through `LuauSourceCheck`. The native host and Caliper Web link the same compiler in `runtime`.
 
 The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The memory pressure suite covers jobs and the hub. The wire suite checks live programs.

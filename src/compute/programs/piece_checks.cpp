@@ -135,7 +135,7 @@ bool is_import(std::string_view s, std::string* name) {
 
 class ManifestCheck {
 public:
-    explicit ManifestCheck(const blueprint::Piece& p) : p_(p) {}
+    ManifestCheck(const blueprint::Piece& p, LuauSourceCheck* check) : p_(p), check_(check) {}
 
     Verdict run() {
         Verdict v = check_piece_name(p_.name, p_.version);
@@ -800,12 +800,8 @@ private:
                         "The file ui.luau has " + std::to_string(it->second.size()) +
                             " bytes; ui.luau holds at most " + std::to_string(pl::kUiFileBytes) + " bytes.",
                         "files.ui");
-#if defined(CALIPER_HAVE_UI_VM)
-        return check_luau_source(it->second, p_.name);
-#else
-        // The standalone builder has no compiler. It can check only the file and manifest.
-        return {};
-#endif
+        // A sender can validate the file and manifest without the host compiler.
+        return check_ ? check_(it->second, p_.name) : Verdict{};
     }
 
     Verdict sample() {
@@ -867,6 +863,7 @@ private:
     }
 
     const blueprint::Piece& p_;
+    LuauSourceCheck* check_;
 };
 
 }  // namespace
@@ -939,7 +936,9 @@ Verdict element_layout(const blueprint::Layout& layout, ElementLayout* out) {
     return {};
 }
 
-Verdict check_piece_manifest(const blueprint::Piece& piece) { return ManifestCheck(piece).run(); }
+Verdict check_piece_manifest(const blueprint::Piece& piece, LuauSourceCheck* check) {
+    return ManifestCheck(piece, check).run();
+}
 
 Verdict check_web_limits(const blueprint::Piece& piece) {
     if (!piece.draw) return {};
