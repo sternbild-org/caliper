@@ -130,14 +130,14 @@ inline constexpr Buffer kArena{(uint64_t(HandleKind::Buffer) << 60) | kHandleSlo
 // ---- Fixed sizes of the model ----------------------------------------------------------------
 
 inline constexpr uint32_t kMaxBindGroups = caliper_limits::kGfxMaxBindGroups;          // 0 frame, 1 draw, 2 images, 3 storage
-inline constexpr uint32_t kMaxBindingsPerGroup = 8;
-inline constexpr uint32_t kMaxDynamicOffsets = 4;      // per draw or dispatch (decision 7)
+inline constexpr uint32_t kMaxBindingsPerGroup = caliper_limits::kGfxBindingsPerGroup;
+inline constexpr uint32_t kMaxDynamicOffsets = caliper_limits::kGfxDynamicOffsets;      // per draw or dispatch (decision 7)
 inline constexpr uint32_t kMaxVertexBuffers = caliper_limits::kGfxMaxVertexBuffers;       // WebGPU's limit (decision 8)
 // What Backend::submit_gpu_ms gives for a completed submit without a measured time.
 inline constexpr double kGpuMsNone = -1.0;        // a backend without timestamps, or work the driver ended
 inline constexpr double kGpuMsForgotten = -2.0;   // older than the last 1,024 completions, whose times are kept
-inline constexpr uint32_t kMaxAttributesPerBuffer = 4;
-inline constexpr uint32_t kMaxConstants = 8;
+inline constexpr uint32_t kMaxAttributesPerBuffer = caliper_limits::kGfxAttributesPerBuffer;
+inline constexpr uint32_t kMaxConstants = caliper_limits::kGfxMaxConstants;
 inline constexpr uint32_t kUniformAlign = caliper_limits::kGfxUniformAlignBytes;         // arena slices and dynamic offsets
 inline constexpr uint32_t kCopyRowPitchAlign = caliper_limits::kGfxUniformAlignBytes;    // buffer-to-texture copies (WebGPU)
 inline constexpr uint32_t kMetalVertexBufferBase = 16; // decision 5
@@ -269,12 +269,12 @@ struct ProgramDesc {
 // ---- Capabilities and limits -----------------------------------------------------------------
 
 struct Limits {   // WebGPU's defaults are the floor; a native backend reports its own, larger values
-    uint32_t max_texture_dimension_2d = 8192, max_bind_groups = 4, max_dynamic_uniform_buffers = 8;
-    uint32_t max_storage_buffers_per_stage = caliper_limits::kWgslStageStorageBuffersMax, max_storage_buffers_in_vertex_stage = 8;  // 0 in compatibility mode
-    uint32_t max_uniform_buffer_binding_size = 65536;
-    uint64_t max_storage_buffer_binding_size = 134217728, max_buffer_size = 268435456;
-    uint32_t min_uniform_buffer_offset_alignment = 256, min_storage_buffer_offset_alignment = 256;
-    uint32_t max_vertex_buffers = 8, max_vertex_attributes = 16, max_vertex_stride = 2048, max_color_attachments = 8;
+    uint32_t max_texture_dimension_2d = caliper_limits::kWebgpuMaxTextureDimension2d, max_bind_groups = caliper_limits::kGfxMaxBindGroups, max_dynamic_uniform_buffers = caliper_limits::kWebgpuMaxDynamicUniformBuffers;
+    uint32_t max_storage_buffers_per_stage = caliper_limits::kWgslStageStorageBuffersMax, max_storage_buffers_in_vertex_stage = caliper_limits::kWgslStageStorageBuffersMax;  // 0 in compatibility mode
+    uint32_t max_uniform_buffer_binding_size = caliper_limits::kWebgpuMaxUniformBufferBindingSize;
+    uint64_t max_storage_buffer_binding_size = caliper_limits::kWebgpuMaxStorageBufferBindingSize, max_buffer_size = caliper_limits::kWebgpuMaxBufferSize;
+    uint32_t min_uniform_buffer_offset_alignment = caliper_limits::kGfxUniformAlignBytes, min_storage_buffer_offset_alignment = caliper_limits::kWebgpuMinStorageBufferOffsetAlignment;
+    uint32_t max_vertex_buffers = caliper_limits::kGfxMaxVertexBuffers, max_vertex_attributes = caliper_limits::kWebgpuMaxVertexAttributes, max_vertex_stride = caliper_limits::kWebgpuMaxVertexStride, max_color_attachments = caliper_limits::kWebgpuMaxColorAttachments;
 };
 
 enum Cap : uint64_t {

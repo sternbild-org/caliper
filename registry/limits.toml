@@ -956,6 +956,7 @@ bindings = [
     "src/runtime/interface_engine/ui_limits.h",
     "src/compute/programs/piece.h",
     "src/runtime/blueprint_runtime/blueprint_offscreen.cpp",
+    "src/runtime/blueprint_runtime/blueprint_offscreen.h",
 ]
 
 [limit.piece_ui_frame_ms_max]
@@ -966,6 +967,7 @@ class = "wait"
 value = 16
 bindings = [
     "src/runtime/interface_engine/ui_limits.h",
+    "src/runtime/blueprint_runtime/blueprint_offscreen.h",
 ]
 
 [limit.vulkan_timeline_wait_ns]
@@ -1178,6 +1180,7 @@ bindings = [
     "sdk/python/caliper/_controls_types.py",
     "sdk/python/caliper/_dataview.py",
     "sdk/cpp/include/caliper/caliper.hpp",
+    "src/runtime/scene/path.h",
 ]
 
 [limit.wire_session_id_max]
@@ -1250,6 +1253,7 @@ bindings = [
     "src/core/blueprint/blueprint.h",
     "sdk/python/caliper/_dataview.py",
     "web/src/protocol/controls.ts",
+    "src/compute/programs/piece.h",
 ]
 
 [limit.wire_max_subscriptions]
@@ -1558,6 +1562,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_MAX", section = "v32" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
+    "src/runtime/scene/path.h",
 ]
 
 [limit.scene_path_segments_max]
@@ -1570,6 +1575,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_SEGMENTS_MAX", section = "v32" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
+    "src/runtime/scene/path.h",
 ]
 
 [limit.scene_units_max]
@@ -3477,6 +3483,7 @@ value = 256
 bindings = [
     "src/compute/programs/piece_reflection.cpp",
     "src/compute/programs/program.h",
+    "src/compute/gfx/webgpu_backend.h",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kWorkgroupInvocations = (?P<value>\d+);' },
@@ -3501,6 +3508,7 @@ value = 8
 bindings = [
     "src/compute/programs/piece_reflection.cpp",
     "src/compute/gfx/gfx.h",
+    "src/compute/gfx/webgpu_backend.h",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassStorageMax = (?P<value>\d+);' },
@@ -4953,6 +4961,7 @@ class = "tuning"
 value = 4
 bindings = [
     "src/compute/gfx/gfx.h",
+    "src/compute/gfx/webgpu_backend.h",
 ]
 
 [limit.gfx_max_vertex_buffers]
@@ -4963,6 +4972,7 @@ class = "tuning"
 value = 8
 bindings = [
     "src/compute/gfx/gfx.h",
+    "src/compute/gfx/webgpu_backend.h",
 ]
 
 [limit.gfx_uniform_align_bytes]
@@ -4974,6 +4984,7 @@ value = 256
 bindings = [
     "src/compute/gfx/gfx.h",
     "src/runtime/scene/scene.h",
+    "src/compute/gfx/webgpu_backend.h",
 ]
 
 [limit.metal_precompiled_cache_max]
@@ -8688,6 +8699,7 @@ bindings = [
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "web/src/audio/player.ts",
+    "src/runtime/audio/audio_engine.h",
 ]
 
 [limit.wire_audio_max_rate_hz]
@@ -8702,6 +8714,7 @@ bindings = [
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "web/src/audio/player.ts",
+    "src/runtime/audio/audio_engine.h",
 ]
 
 [limit.wire_audio_max_channels]
@@ -9483,4 +9496,204 @@ class = "wait"
 value = 0.25
 bindings = [
     "sdk/python/caliper/_memory_pressure.py",
+]
+
+[limit.webgpu_max_texture_dimension_2d]
+summary = "Adapter default for maxTextureDimension2D."
+source = "W3C WebGPU, Limits, default value of maxTextureDimension2D."
+status = "active"
+class = "input_safety"
+value = 8192
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_max_dynamic_uniform_buffers]
+summary = "Adapter default for maxDynamicUniformBuffersPerPipelineLayout."
+source = "W3C WebGPU, Limits, default value of maxDynamicUniformBuffersPerPipelineLayout."
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_max_uniform_buffer_binding_size]
+summary = "Adapter default for maxUniformBufferBindingSize."
+source = "W3C WebGPU, Limits, default value of maxUniformBufferBindingSize."
+status = "active"
+class = "input_safety"
+value = 65536
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_max_storage_buffer_binding_size]
+summary = "Adapter default for maxStorageBufferBindingSize."
+source = "W3C WebGPU, Limits, default value of maxStorageBufferBindingSize."
+status = "active"
+class = "input_safety"
+value = 134217728
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_max_buffer_size]
+summary = "Adapter default for maxBufferSize."
+source = "W3C WebGPU, Limits, default value of maxBufferSize."
+status = "active"
+class = "input_safety"
+value = 268435456
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_min_storage_buffer_offset_alignment]
+summary = "Adapter default for minStorageBufferOffsetAlignment."
+source = "W3C WebGPU, Limits, default value of minStorageBufferOffsetAlignment."
+status = "active"
+class = "input_safety"
+value = 256
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_max_vertex_attributes]
+summary = "Adapter default for maxVertexAttributes."
+source = "W3C WebGPU, Limits, default value of maxVertexAttributes."
+status = "active"
+class = "input_safety"
+value = 16
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_max_vertex_stride]
+summary = "Adapter default for maxVertexBufferArrayStride."
+source = "W3C WebGPU, Limits, default value of maxVertexBufferArrayStride."
+status = "active"
+class = "input_safety"
+value = 2048
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_max_color_attachments]
+summary = "Adapter default for maxColorAttachments."
+source = "W3C WebGPU, Limits, default value of maxColorAttachments."
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.webgpu_group_x]
+summary = "Compute group size on the x axis."
+source = "W3C WebGPU, Limits, default value of maxComputeWorkgroupSizeX."
+status = "active"
+class = "input_safety"
+value = 256
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+]
+
+[limit.webgpu_group_y]
+summary = "Compute group size on the y axis."
+source = "W3C WebGPU, Limits, default value of maxComputeWorkgroupSizeY."
+status = "active"
+class = "input_safety"
+value = 256
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+]
+
+[limit.webgpu_group_z]
+summary = "Compute group size on the z axis."
+source = "W3C WebGPU, Limits, default value of maxComputeWorkgroupSizeZ."
+status = "active"
+class = "input_safety"
+value = 64
+bindings = [
+    "src/compute/gfx/webgpu_backend.h",
+]
+
+[limit.gfx_bindings_per_group]
+summary = "Binding slots in a group."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.gfx_dynamic_offsets]
+summary = "Dynamic offsets on a draw or dispatch."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 4
+bindings = [
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.gfx_attributes_per_buffer]
+summary = "Vertex attributes in one graphics buffer."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 4
+bindings = [
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.gfx_max_constants]
+summary = "Constants in one pipeline descriptor."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    "src/compute/gfx/gfx.h",
+]
+
+[limit.audio_device_period_ms]
+summary = "Requested device period and fallback until the first audio snapshot."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    "src/runtime/audio/audio_engine.h",
+    "src/runtime/audio/audio_engine.cpp",
+]
+
+[limit.viewer_stats_period_s]
+summary = "Reporting interval for the optional viewer statistics."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 2.0
+bindings = [
+    "src/runtime/live/viewer_main.mm",
+]
+
+[limit.elapsed_label_s]
+summary = "First complete second in the elapsed time label."
+source = "The label reports completed whole seconds. Until one full second it would display zero."
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    "src/runtime/loading/workspace_loading_surfaces.cpp",
 ]

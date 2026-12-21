@@ -29,20 +29,20 @@ namespace caliper_gfx {
 // Raw adapter or device limits read from WebGPU, kept backend-neutral so native tests can verify
 // limit resolution without webgpu.h.
 struct WebGpuAdapterLimits {
-    uint32_t max_texture_dimension_2d = 8192;
-    uint32_t max_bind_groups = 4;
-    uint32_t max_dynamic_uniform_buffers = 8;
-    uint32_t max_storage_buffers_per_stage = 8;
-    uint32_t max_storage_buffers_in_vertex_stage = 8;
-    uint64_t max_uniform_buffer_binding_size = 65536;
-    uint64_t max_storage_buffer_binding_size = 134217728;
-    uint64_t max_buffer_size = 268435456;
-    uint32_t min_uniform_buffer_offset_alignment = 256;
-    uint32_t min_storage_buffer_offset_alignment = 256;
-    uint32_t max_vertex_buffers = 8;
-    uint32_t max_vertex_attributes = 16;
-    uint32_t max_vertex_stride = 2048;
-    uint32_t max_color_attachments = 8;
+    uint32_t max_texture_dimension_2d = caliper_limits::kWebgpuMaxTextureDimension2d;
+    uint32_t max_bind_groups = caliper_limits::kGfxMaxBindGroups;
+    uint32_t max_dynamic_uniform_buffers = caliper_limits::kWebgpuMaxDynamicUniformBuffers;
+    uint32_t max_storage_buffers_per_stage = caliper_limits::kWgslStageStorageBuffersMax;
+    uint32_t max_storage_buffers_in_vertex_stage = caliper_limits::kWgslStageStorageBuffersMax;
+    uint64_t max_uniform_buffer_binding_size = caliper_limits::kWebgpuMaxUniformBufferBindingSize;
+    uint64_t max_storage_buffer_binding_size = caliper_limits::kWebgpuMaxStorageBufferBindingSize;
+    uint64_t max_buffer_size = caliper_limits::kWebgpuMaxBufferSize;
+    uint32_t min_uniform_buffer_offset_alignment = caliper_limits::kGfxUniformAlignBytes;
+    uint32_t min_storage_buffer_offset_alignment = caliper_limits::kWebgpuMinStorageBufferOffsetAlignment;
+    uint32_t max_vertex_buffers = caliper_limits::kGfxMaxVertexBuffers;
+    uint32_t max_vertex_attributes = caliper_limits::kWebgpuMaxVertexAttributes;
+    uint32_t max_vertex_stride = caliper_limits::kWebgpuMaxVertexStride;
+    uint32_t max_color_attachments = caliper_limits::kWebgpuMaxColorAttachments;
 };
 
 // Maps the adapter's real WebGPU limits to caliper_gfx::Limits. Only max_bind_groups and
@@ -196,7 +196,7 @@ private:
     WGPUQueue queue_ = nullptr;
     bool compat_ = false;
     // The device's compute limits, which Limits does not carry: a workgroup above them is refused.
-    uint32_t max_invocations_ = 256, max_group_[3] = {256, 256, 64};
+    uint32_t max_invocations_ = caliper_limits::kWgslWorkgroupInvocationsMax, max_group_[3] = {caliper_limits::kWebgpuGroupX, caliper_limits::kWebgpuGroupY, caliper_limits::kWebgpuGroupZ};
 
     std::vector<Buf> buffers_;
     std::vector<Tex> textures_;

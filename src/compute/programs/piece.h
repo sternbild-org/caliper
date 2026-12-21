@@ -284,7 +284,7 @@ struct PieceInput {
     InputKind kind = InputKind::tensor;
     std::string dtype = "f32";               // tensor: f32, i32, u32, u8 or u16, or several joined by "|"
     std::uint32_t rank_min = 1;              // tensor
-    std::uint32_t rank_max = 8;
+    std::uint32_t rank_max = caliper_limits::kWireMaxDims;
     Layout layout;                           // buffer
     std::optional<std::string> title;
     bool optional = false;                   // a program may leave it unbound

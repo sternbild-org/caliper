@@ -15,6 +15,7 @@
 #define MA_NO_RESOURCE_MANAGER
 #define MA_NO_NODE_GRAPH
 #define MA_NO_GENERATION
+#include "protocol/limits.gen.h"
 #include "miniaudio.h"
 
 #include "runtime/audio/audio_engine.h"
@@ -256,7 +257,7 @@ struct AudioEngine::Impl {
         dev_cfg.playback.format = ma_format_f32;
         dev_cfg.playback.channels = kDeviceChannels;
         dev_cfg.sampleRate = sample_rate;
-        dev_cfg.periodSizeInMilliseconds = 10;
+        dev_cfg.periodSizeInMilliseconds = caliper_limits::kAudioDevicePeriodMs;
         dev_cfg.dataCallback = &Impl::data_callback;
         dev_cfg.pUserData = this;
 

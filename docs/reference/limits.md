@@ -289,6 +289,9 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `mnist_linger_s` | `3.0` | None | Keep the last training frame on screen. | no reason, goes with Whole Publication |
 | `mnist_hub_min_s` | `5.0` | None | Minimum wait for a hub connection. | no reason, goes with Teardown and Stated Ends |
 | `pressure_sample_age_s` | `0.25` | None | Age in seconds before the next memory pressure sample. | no reason, goes with Whole Publication |
+| `audio_device_period_ms` | `10` | None | Requested device period and fallback until the first audio snapshot. | no reason, goes with Whole Publication |
+| `viewer_stats_period_s` | `2.0` | None | Reporting interval for the optional viewer statistics. | no reason, goes with Whole Publication |
+| `elapsed_label_s` | `1.0` | None | First complete second in the elapsed time label. | The label reports completed whole seconds. Until one full second it would display zero. |
 
 ## Input Safety Limits
 
@@ -710,6 +713,22 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wasm_base64_bytes` | `33554432` | None | Maximum byte count in a browser Base64 input. | no reason, goes with Whole Publication |
 | `probe_response_bytes` | `1048576` | None | Maximum response size of a local model probe. | no reason, goes with Slow Commands as Jobs |
 | `resource_part_bytes` | `8388608` | None | Bytes in one part of a published piece resource. | Caliper Net 3.2. A 256 MiB texture fits in the 32 parts of wire_resource_max_parts. |
+| `webgpu_max_texture_dimension_2d` | `8192` | None | Adapter default for maxTextureDimension2D. | W3C WebGPU, Limits, default value of maxTextureDimension2D. |
+| `webgpu_max_dynamic_uniform_buffers` | `8` | None | Adapter default for maxDynamicUniformBuffersPerPipelineLayout. | W3C WebGPU, Limits, default value of maxDynamicUniformBuffersPerPipelineLayout. |
+| `webgpu_max_uniform_buffer_binding_size` | `65536` | None | Adapter default for maxUniformBufferBindingSize. | W3C WebGPU, Limits, default value of maxUniformBufferBindingSize. |
+| `webgpu_max_storage_buffer_binding_size` | `134217728` | None | Adapter default for maxStorageBufferBindingSize. | W3C WebGPU, Limits, default value of maxStorageBufferBindingSize. |
+| `webgpu_max_buffer_size` | `268435456` | None | Adapter default for maxBufferSize. | W3C WebGPU, Limits, default value of maxBufferSize. |
+| `webgpu_min_storage_buffer_offset_alignment` | `256` | None | Adapter default for minStorageBufferOffsetAlignment. | W3C WebGPU, Limits, default value of minStorageBufferOffsetAlignment. |
+| `webgpu_max_vertex_attributes` | `16` | None | Adapter default for maxVertexAttributes. | W3C WebGPU, Limits, default value of maxVertexAttributes. |
+| `webgpu_max_vertex_stride` | `2048` | None | Adapter default for maxVertexBufferArrayStride. | W3C WebGPU, Limits, default value of maxVertexBufferArrayStride. |
+| `webgpu_max_color_attachments` | `8` | None | Adapter default for maxColorAttachments. | W3C WebGPU, Limits, default value of maxColorAttachments. |
+| `webgpu_group_x` | `256` | None | Compute group size on the x axis. | W3C WebGPU, Limits, default value of maxComputeWorkgroupSizeX. |
+| `webgpu_group_y` | `256` | None | Compute group size on the y axis. | W3C WebGPU, Limits, default value of maxComputeWorkgroupSizeY. |
+| `webgpu_group_z` | `64` | None | Compute group size on the z axis. | W3C WebGPU, Limits, default value of maxComputeWorkgroupSizeZ. |
+| `gfx_bindings_per_group` | `8` | None | Binding slots in a group. | no reason, goes with Whole Publication |
+| `gfx_dynamic_offsets` | `4` | None | Dynamic offsets on a draw or dispatch. | no reason, goes with Whole Publication |
+| `gfx_attributes_per_buffer` | `4` | None | Vertex attributes in one graphics buffer. | no reason, goes with Whole Publication |
+| `gfx_max_constants` | `8` | None | Constants in one pipeline descriptor. | no reason, goes with Whole Publication |
 
 ## Tuning Constants
 

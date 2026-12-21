@@ -571,7 +571,7 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     }
     if (g_opt.stats) {
         const double now = CACurrentMediaTime();
-        if (now - self.lastStats >= 2.0) {
+        if (now - self.lastStats >= caliper_limits::kViewerStatsPeriodS) {
             self.lastStats = now;
             print_stats(now - self.t0);
         }
@@ -701,7 +701,7 @@ static int run_headless() {
                 dump_views();
             }
             const double now = CACurrentMediaTime();
-            if (g_opt.stats && now - last_stats >= 2.0) {
+            if (g_opt.stats && now - last_stats >= caliper_limits::kViewerStatsPeriodS) {
                 last_stats = now;
                 print_stats(now - t0);
             }

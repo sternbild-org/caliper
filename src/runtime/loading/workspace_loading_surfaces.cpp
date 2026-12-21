@@ -2,6 +2,7 @@
 // page both compile: the run's status, the stage that the page cover reports, and how the strip and the cover
 // draw. They read the run through LoadingRun, which each page sets over its own RunControl (the app's run
 // control, or the browser's mirror of it).
+#include "protocol/limits.gen.h"
 #include "runtime/loading/workspace_loading.h"
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/view_loading.h"
@@ -124,7 +125,7 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
         const float x = ImGui::GetCursorPosX() + std::max(0.0f, (space.x - width) * 0.5f);
         const char* title = guide ? guide->title : surface.title.c_str();
         std::string detail = surface.detail;
-        if (!surface.stopped && surface.activity && surface.elapsed >= 1.0)
+        if (!surface.stopped && surface.activity && surface.elapsed >= caliper_limits::kElapsedLabelS)
             detail += " (" + cb::format_elapsed_seconds(surface.elapsed) + ")";
 
         ImGui::PushFont(fonts().ui, metric::pane_header);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "compute/live/audio_gate.h"
 
 #include <algorithm>
@@ -15,8 +16,8 @@
 
 namespace caliper_audio {
 
-inline constexpr std::uint32_t kMinSampleRateHz = 8000u;
-inline constexpr std::uint32_t kMaxSampleRateHz = 192000u;
+inline constexpr std::uint32_t kMinSampleRateHz = caliper_limits::kWireAudioMinRateHz;
+inline constexpr std::uint32_t kMaxSampleRateHz = caliper_limits::kWireAudioMaxRateHz;
 inline constexpr std::uint32_t kDeviceChannels = 2u;
 
 inline std::int64_t steady_now_ns() noexcept {
@@ -117,7 +118,7 @@ inline double compute_bounded_clock_raw(const ClockSnapshot& snap, std::int64_t 
     const double fs = static_cast<double>(snap.clip_sample_rate);
     const double duration_s = static_cast<double>(snap.clip_total_frames) / fs;
 
-    double period_s = 0.010;
+    double period_s = caliper_limits::kAudioDevicePeriodMs / 1000.0;
     if (snap.dev_sample_rate > 0 && snap.dev_period_frames > 0) {
         period_s = static_cast<double>(snap.dev_period_frames) /
                    static_cast<double>(snap.dev_sample_rate);
