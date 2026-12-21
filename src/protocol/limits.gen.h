@@ -372,6 +372,7 @@ inline constexpr auto kProgramReaperMs = 10;
 inline constexpr auto kProgramRuntimeShare = 0.04;
 inline constexpr auto kProgramSideMax = 2048;
 inline constexpr auto kProgramSourceMax = 65536;
+inline constexpr auto kProgramTensorAxesMax = 4;
 inline constexpr auto kProgramTensorElementsMax = 1000000;
 inline constexpr auto kProgramTimeMsMax = 50;
 inline constexpr auto kProgramTimeMsMin = 0.01;

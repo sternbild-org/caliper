@@ -138,8 +138,6 @@ extern "C" {
 #define CALIPER_NET_TOKEN_PARAM    "token"
 
 /* --- frame layout ---------------------------------------------------------- */
-#define CALIPER_NET_HEADER_BYTES   24u
-#define CALIPER_NET_SECTION_ALIGN  8u
 
 /* The fixed header at offset 0 of every frame. The struct matches the bytes on
  * a little-endian machine; read it with memcpy (a received buffer need not be
@@ -377,6 +375,8 @@ typedef enum CaliperNetEncoding {
 #define CALIPER_NET_AUDIO_MAX_FRAMES 16760832u
 #define CALIPER_NET_RELEASE_GRACE_MS 10000u
 #define CALIPER_NET_ORDER_WAIT_MS 2000u
+#define CALIPER_NET_HEADER_BYTES 24u
+#define CALIPER_NET_SECTION_ALIGN 8u
 // END generated limits
 /* 3.1 */
 

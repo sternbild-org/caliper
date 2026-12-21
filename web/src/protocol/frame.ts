@@ -8,10 +8,10 @@ import {
 } from './messages.js';
 
 export const MAGIC = 0x574c4143; // "CALW" read as a little-endian uint32
-export const HEADER_BYTES = 24;
-export const SECTION_ALIGN = 8;
+export const HEADER_BYTES = limits.WIRE_HEADER_BYTES;
+export const SECTION_ALIGN = limits.WIRE_SECTION_ALIGN;
 
-export const NAME_MAX = 63;
+export const NAME_MAX = limits.WIRE_NAME_MAX;
 export const MAX_STATS = limits.WIRE_MAX_STATS;
 export const DTYPE_NAME: Record<number, string> = { 0: 'f32', 1: 'f16', 2: 'bf16', 3: 'i64', 4: 'i32', 5: 'u8', 6: 'u16' };
 

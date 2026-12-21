@@ -461,9 +461,66 @@ copies = [
 """
 
 
+def wire():
+    header = "sdk/c/include/caliper/live_net.h"
+    for key, name, value, summary in (
+        (
+            "wire_header_bytes",
+            "HEADER_BYTES",
+            24,
+            "Bytes in a Caliper Net frame header.",
+        ),
+        (
+            "wire_section_align",
+            "SECTION_ALIGN",
+            8,
+            "Byte alignment of a binary frame section.",
+        ),
+    ):
+        macro = "CALIPER_NET_" + name
+        m.register(
+            key,
+            value,
+            summary,
+            "Caliper Net v3 frame layout in docs/reference/wire-protocol.md and CaliperNetFrameHeader.",
+            [(header, macro)],
+            "input_safety",
+        )
+        text = m.sources.get(header, Path(header).read_text())
+        line = next(
+            line
+            for line in text.splitlines(True)
+            if line.startswith("#define " + macro + " ")
+        )
+        m.change(header, line, "")
+        for file in ("sdk/python/caliper/_wire_frame.py", "web/src/protocol/frame.ts"):
+            same(file, **{name: key})
+    same("web/src/protocol/frame.ts", NAME_MAX="wire_name_max")
+    cpp = "src/protocol/net/wire_programs.cpp"
+    same(cpp, kParamNameMax="wire_name_max")
+    m.bind(
+        cpp,
+        "program_tensor_axes_max",
+        4,
+        "Maximum rank of a program output tensor.",
+        "bool tensor_shape_ok(const Json& v) {\n    if (!v.is_array() || v.size() < 1 || v.size() > [4])",
+        reason="Caliper Net v3.2, PROGRAM output shape in the tensor output specification.",
+        kind="input_safety",
+    )
+    for file in (
+        "web/src/protocol/messages.ts",
+        "sdk/python/caliper/_wire_programs.py",
+    ):
+        same(
+            file,
+            PROGRAM_PARAM_NAME_MAX="wire_name_max",
+            TENSOR_AXES_MAX="program_tensor_axes_max",
+        )
+
+
 def main():
     for group in sys.argv[1:]:
-        {"sdk": sdk, "graphics": graphics, "host": host}[group]()
+        {"wire": wire, "sdk": sdk, "graphics": graphics, "host": host}[group]()
     for file, text in m.sources.items():
         Path(file).write_text(text)
     m.REGISTRY.write_text(m.registry)

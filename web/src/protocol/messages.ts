@@ -834,10 +834,10 @@ export const OUTPUT_TENSOR = 'tensor';
 export const STATUS_OPERATOR = 'operator';
 /** Most names of a params object, bytes of a params name and bytes of a declaration's "builtin". */
 export const PROGRAM_PARAMS_MAX = limits.PROGRAM_PARAMS_MAX;
-export const PROGRAM_PARAM_NAME_MAX = 63;
+export const PROGRAM_PARAM_NAME_MAX = limits.WIRE_NAME_MAX;
 export const PROGRAM_BUILTIN_MAX = limits.PROGRAM_BUILTIN_MAX;
 /** Most axes and most elements of a tensor output's shape. */
-export const TENSOR_AXES_MAX = 4;
+export const TENSOR_AXES_MAX = limits.PROGRAM_TENSOR_AXES_MAX;
 export const TENSOR_ELEMENTS_MAX = limits.PROGRAM_TENSOR_ELEMENTS_MAX;
 /** The states of a program in a PROGRAM_STATE status item. */
 export const PROGRAM_STATES: readonly string[] = ['waiting', 'review', 'compiled', 'running', 'refused', 'stopped'];

@@ -755,6 +755,9 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `ui_table_depth` | `4` | None | Levels of nested widget tables. | no reason, goes with Whole Publication |
 | `ui_tab_depth` | `4` | None | Levels of nested tab bars. | no reason, goes with Whole Publication |
 | `ui_hint_bytes` | `256` | None | Bytes in a widget hint. | no reason, goes with Whole Publication |
+| `wire_header_bytes` | `24` | None | Bytes in a Caliper Net frame header. | Caliper Net v3 frame layout in docs/reference/wire-protocol.md and CaliperNetFrameHeader. |
+| `wire_section_align` | `8` | None | Byte alignment of a binary frame section. | Caliper Net v3 frame layout in docs/reference/wire-protocol.md and CaliperNetFrameHeader. |
+| `program_tensor_axes_max` | `4` | None | Maximum rank of a program output tensor. | Caliper Net v3.2, PROGRAM output shape in the tensor output specification. |
 
 ## Tuning Constants
 

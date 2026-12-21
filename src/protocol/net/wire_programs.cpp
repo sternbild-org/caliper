@@ -17,7 +17,7 @@ constexpr const char* kOutputGeometry = "geometry";
 constexpr const char* kOutputPixels = "pixels";
 constexpr const char* kOutputTensor = "tensor";
 constexpr size_t kParamsMax = caliper_limits::kProgramParamsMax;          // names in a params object
-constexpr size_t kParamNameMax = 63;       // bytes of a params name
+constexpr size_t kParamNameMax = caliper_limits::kWireNameMax;       // bytes of a params name
 constexpr size_t kBuiltinMax = caliper_limits::kProgramBuiltinMax;         // bytes of a declaration's "builtin"
 constexpr uint64_t kTensorElementsMax = caliper_limits::kProgramTensorElementsMax;
 
@@ -50,7 +50,7 @@ bool params_ok(const Json& v) {
 }
 
 bool tensor_shape_ok(const Json& v) {
-    if (!v.is_array() || v.size() < 1 || v.size() > 4) return false;
+    if (!v.is_array() || v.size() < 1 || v.size() > caliper_limits::kProgramTensorAxesMax) return false;
     uint64_t prod = 1;
     for (const Json& e : v.items()) {
         if (!int_in(e, 1, kTensorElementsMax)) return false;

@@ -1181,6 +1181,10 @@ bindings = [
     "sdk/python/caliper/_dataview.py",
     "sdk/cpp/include/caliper/caliper.hpp",
     "src/runtime/scene/path.h",
+    "web/src/protocol/frame.ts",
+    "src/protocol/net/wire_programs.cpp",
+    "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_wire_programs.py",
 ]
 
 [limit.wire_session_id_max]
@@ -9973,4 +9977,40 @@ class = "wait"
 value = 1800
 copies = [
     { file = "src/app/main.cpp", pattern = 'ro\.start_limit_s = (?P<value>1800)\.0;' },
+]
+
+[limit.wire_header_bytes]
+summary = "Bytes in a Caliper Net frame header."
+source = "Caliper Net v3 frame layout in docs/reference/wire-protocol.md and CaliperNetFrameHeader."
+status = "active"
+class = "input_safety"
+value = 24
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_HEADER_BYTES" },
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/frame.ts",
+]
+
+[limit.wire_section_align]
+summary = "Byte alignment of a binary frame section."
+source = "Caliper Net v3 frame layout in docs/reference/wire-protocol.md and CaliperNetFrameHeader."
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SECTION_ALIGN" },
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/frame.ts",
+]
+
+[limit.program_tensor_axes_max]
+summary = "Maximum rank of a program output tensor."
+source = "Caliper Net v3.2, PROGRAM output shape in the tensor output specification."
+status = "active"
+class = "input_safety"
+value = 4
+bindings = [
+    "src/protocol/net/wire_programs.cpp",
+    "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_wire_programs.py",
 ]
