@@ -7,12 +7,18 @@ on:
   push:
     branches: [main]
 
+# This check only reads the event history. It needs no credential after checkout.
 permissions:
   contents: read
 
+concurrency:
+  # Supersede revisions of one pull request. Other runs have independent results.
+  group: identity-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   identity:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # Git and isolated Python suffice to inspect both public trees.
     # The merge ref can contain a synthetic commit. Use the event endpoints for history.
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event_name == 'push' && github.event.before) }}
@@ -20,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Every original commit needs both addresses, including commits before the merge tip.
           fetch-depth: 0
           persist-credentials: false
       - name: Verify commit identities
@@ -36,6 +43,8 @@ jobs:
                   ["git", "--no-replace-objects", *args], stderr=subprocess.DEVNULL
               )
 
+          # Code Conventions defines the agent domain and the exact project and GitHub accounts.
+          # The numeric prefixes distinguish the two registered automation accounts.
           def allowed(email):
               local, separator, domain = email.partition(b"@")
               return bool(local and separator) and (
@@ -54,6 +63,7 @@ jobs:
               head = os.environ["HEAD_SHA"]
               if git("rev-parse", "--is-shallow-repository") != b"false\n":
                   raise ValueError
+              # Git supplies full SHA-1 identifiers as 40 hexadecimal digits in this repository.
               for commit in (base, head):
                   if not re.fullmatch(r"[0-9a-f]{40}", commit):
                       raise ValueError
@@ -63,6 +73,7 @@ jobs:
               # Lowercase placeholders read the original addresses, without mailmap.
               records = git("log", "--format=%ae%x00%ce", "-z", f"{base}..{head}")
               emails = records.split(b"\0")
+              # Each NUL-terminated record contains one author and one committer.
               if emails.pop() != b"" or len(emails) % 2:
                   raise ValueError
           except (KeyError, OSError, ValueError, subprocess.CalledProcessError):
