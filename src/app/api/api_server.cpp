@@ -544,7 +544,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
             !(rt == Route::Session && r.method == "POST")) {
             v.status = 403;
             v.message = "the viewer token opens only the blueprint page, its views' files and the commands blueprint.get, "
-                        "instrument.list and panel.data";
+                        "instrument.list, its job events and panel.data";
             return v;
         }
     }

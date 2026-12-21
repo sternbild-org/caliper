@@ -921,44 +921,47 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
         std::lock_guard<std::mutex> lock(doc_mutex);
         if (doc && doc->dirty()) dirty = doc->instrument_id;
     }
-    std::error_code ec;
-    caliper_workspace::WorkspaceLock workspace_lock(ws(), ec);
-    if (ec) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + ec.message());
-    if (Error e = check_instrument_folder(ws(), "")) return CommandOutput::fail(e);
-    std::set<std::string> originals;
-    if (Error e = bundled_instruments(ws(), originals)) return CommandOutput::fail(e);
-    std::vector<json> found;
     const bool include_occupied = bool_arg(ctx.invocation.args, "include_occupied", false);
-    std::set<std::string> occupied;
-    std::size_t seen = 0;
-    for (fs::directory_iterator it(ws() / "instruments", ec), end; !ec && it != end; it.increment(ec)) {
-        if (++seen > kMaxInstrumentFolders) return fail(caliper_codes::kSessionTooLarge, "The instrument folder limit was exceeded.");
-        const std::string id = it->path().filename().u8string();
-        if (include_occupied && valid_id(id)) occupied.insert(id);
-        std::error_code dec;
-        if (!valid_id(id) || !fs::is_directory(it->symlink_status(dec))) continue;
-        const fs::path manifest = it->path() / fs::u8path(id + ".caliper.toml");
-        if (!fs::is_regular_file(fs::symlink_status(manifest, dec))) continue;
-        ManifestInfo m = read_manifest(ws(), manifest);
-        if (m.error || m.kind != "blueprint" || !plain_file_name(m.blueprint)) continue;
-        const auto blueprint_path = it->path() / fs::u8path(m.blueprint);
-        const auto status = fs::symlink_status(blueprint_path, dec);
-        if (status.type() != fs::file_type::not_found && (dec || !fs::is_regular_file(status))) continue;
-        auto updated = fs::is_regular_file(status) ? file_mtime_utc(blueprint_path.u8string()) : std::nullopt;
-        if (!updated) updated = file_mtime_utc(manifest.u8string());
-        found.push_back({{"id", id},
-                         {"title", m.name.empty() ? id : m.name},
-                         {"path", rel(it->path())},
-                         {"origin", originals.count(id) ? "bundled" : "user"},
-                         {"read_only", originals.count(id) != 0},
-                         {"dirty", dirty == id},
-                         {"updated_at", updated ? json(*updated) : json(nullptr)}});
-    }
-    if (ec) return fail(caliper_codes::kSessionIo, "The instrument folders could not be listed.");
-    std::sort(found.begin(), found.end(), [](const json& x, const json& y) { return x["id"] < y["id"]; });
-    json result{{"instruments", std::move(found)}};
-    if (include_occupied) result["occupied_ids"] = occupied;
-    return CommandOutput::ok(std::move(result));
+    return jobs->prepare(ctx, [root = ws(), dirty, include_occupied](JobControl& control) {
+        std::error_code ec;
+        caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+        if (ec) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + ec.message());
+        if (Error e = check_instrument_folder(root, "")) return CommandOutput::fail(e);
+        std::set<std::string> originals;
+        if (Error e = bundled_instruments(root, originals)) return CommandOutput::fail(e);
+        std::vector<json> found;
+        std::set<std::string> occupied;
+        std::size_t seen = 0;
+        for (fs::directory_iterator it(root / "instruments", ec), end; !ec && it != end; it.increment(ec)) {
+            if (control.cancelled()) return CommandOutput{};
+            if (++seen > kMaxInstrumentFolders) return fail(caliper_codes::kSessionTooLarge, "The instrument folder limit was exceeded.");
+            const std::string id = it->path().filename().u8string();
+            if (include_occupied && valid_id(id)) occupied.insert(id);
+            std::error_code dec;
+            if (!valid_id(id) || !fs::is_directory(it->symlink_status(dec))) continue;
+            const fs::path manifest = it->path() / fs::u8path(id + ".caliper.toml");
+            if (!fs::is_regular_file(fs::symlink_status(manifest, dec))) continue;
+            ManifestInfo m = read_manifest(root, manifest);
+            if (m.error || m.kind != "blueprint" || !plain_file_name(m.blueprint)) continue;
+            const auto blueprint_path = it->path() / fs::u8path(m.blueprint);
+            const auto status = fs::symlink_status(blueprint_path, dec);
+            if (status.type() != fs::file_type::not_found && (dec || !fs::is_regular_file(status))) continue;
+            auto updated = fs::is_regular_file(status) ? file_mtime_utc(blueprint_path.u8string()) : std::nullopt;
+            if (!updated) updated = file_mtime_utc(manifest.u8string());
+            found.push_back({{"id", id},
+                             {"title", m.name.empty() ? id : m.name},
+                             {"path", it->path().lexically_relative(root).generic_u8string()},
+                             {"origin", originals.count(id) ? "bundled" : "user"},
+                             {"read_only", originals.count(id) != 0},
+                             {"dirty", dirty == id},
+                             {"updated_at", updated ? json(*updated) : json(nullptr)}});
+        }
+        if (ec) return fail(caliper_codes::kSessionIo, "The instrument folders could not be listed.");
+        std::sort(found.begin(), found.end(), [](const json& x, const json& y) { return x["id"] < y["id"]; });
+        json result{{"instruments", std::move(found)}};
+        if (include_occupied) result["occupied_ids"] = occupied;
+        return CommandOutput::ok(std::move(result));
+    });
 }
 
 // One panel's data for the browser's blueprint page (panel_data.h); with

@@ -164,7 +164,27 @@ json command(uint16_t port, const std::string& name, const json& args, const std
     const Response r = read_response(send_command(port, name, args, origin, group, preview));
     INFO(name << ": " << r.status << " " << r.body.substr(0, 1000));
     REQUIRE(r.status == 200);
-    const json env = r.value();
+    json env = r.value();
+    if (env.value("ok", false) && env.at("result").contains("job")) {
+        const auto job = env.at("result").at("job");
+        json query{{"job", job}, {"snapshot", true}};
+        for (;;) {
+            const auto page = command(port, "events.wait", query, origin).at("result");
+            REQUIRE_FALSE(page.at("events").empty());
+            const auto& end = page.at("events").back();
+            if (end.at("state") == "done") {
+                env["result"] = end.at("result");
+                break;
+            }
+            if (end.contains("code")) {
+                env.erase("result");
+                env["ok"] = false;
+                env["error"] = {{"code", end.at("code")}, {"message", end.at("reason")}, {"where", end.at("where")}};
+                break;
+            }
+            query = {{"job", job}, {"cursor", page.at("cursor")}, {"follow", true}};
+        }
+    }
     CHECK(env["id"].get<std::string>().rfind("api-", 0) == 0);
     return env;
 }
@@ -440,7 +460,24 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
     const Response got = as_viewer("blueprint.get", {{"instrument", "dash"}});
     REQUIRE(got.status == 200);
     CHECK(got.value()["result"]["json"]["panel"][0]["id"] == "note");
-    CHECK(as_viewer("instrument.list", json::object()).value()["result"]["instruments"].size() == 1);
+    const auto job = as_viewer("instrument.list", json::object()).value().at("result").at("job");
+    json query{{"job", job}, {"snapshot", true}};
+    for (;;) {
+        const auto events = as_viewer("events.wait", query).value().at("result");
+        REQUIRE_FALSE(events.at("events").empty());
+        const auto& last = events.at("events").back();
+        REQUIRE(last.at("command") == "instrument.list");
+        REQUIRE_FALSE(last.contains("reason"));
+        if (last.at("state") == "done") {
+            CHECK(last.at("result").at("instruments").size() == 1);
+            break;
+        }
+        query = {{"job", job}, {"cursor", events.at("cursor")}, {"follow", true}};
+    }
+    CHECK_FALSE(as_viewer("events.wait", {{"snapshot", true}}).value().at("ok").get<bool>());
+    const auto other = read_response(send_command(port, "instrument.list", json::object(), "api", "", "")).value();
+    CHECK(as_viewer("events.wait", {{"snapshot", true}, {"job", other.at("result").at("job")}})
+              .value().at("result").at("events").empty());
     const Response data = as_viewer("panel.data", {{"instrument", "dash"}, {"panel", "note"}});
     REQUIRE(data.status == 200);
     CHECK(data.value()["result"]["data"]["value"].is_null());

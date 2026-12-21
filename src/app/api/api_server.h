@@ -188,7 +188,7 @@ inline constexpr const char* kBlueprintAssets[] = {"caliper-views-loader.js", "c
 bool blueprint_asset(const std::string& name);
 // page.snapshot reads the open instrument or a saved instrument that is not open
 // (core/session/page_snapshot.h).
-inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot"};
+inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot", "events.wait"};
 bool viewer_command(const std::string& name);
 
 // The browser session's route (THE BROWSER SESSION): POST exchanges the launch

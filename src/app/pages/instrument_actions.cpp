@@ -63,7 +63,7 @@ bool InstrumentActions::refresh(AppSession& app) {
     inv.args = {{"include_occupied", true}};
     inv.origin = caliper_builder::CommandOrigin::ui;
     scan_version_ = version;
-    scan_ = app.session()->queue().submit(std::move(inv));
+    scan_ = app.session()->queue().submit_following(std::move(inv));
     return false;
 }
 

@@ -133,6 +133,23 @@ TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job
     SUBCASE("cancel") { CHECK(bench.job("data.query", page, true).error.code == "command.cancelled"); }
 }
 
+TEST_CASE("instrument.list publishes its scan, workspace failure or cancellation") {
+    Bench bench("instrument-scan");
+    const json args{{"include_occupied", true}};
+    SUBCASE("empty workspace") {
+        const auto reply = bench.job("instrument.list", args);
+        REQUIRE(reply.ok);
+        CHECK(reply.result == json{{"instruments", json::array()}, {"occupied_ids", json::array()}});
+    }
+    SUBCASE("unreadable folder") {
+        const auto folder = bench.session->workspace() + "/instruments";
+        std::filesystem::rename(folder, folder + ".original");
+        session_test::write_text(folder, "not a directory");
+        CHECK_FALSE(bench.job("instrument.list", args).ok);
+    }
+    SUBCASE("cancel") { CHECK_FALSE(bench.job("instrument.list", args, true).ok); }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;
