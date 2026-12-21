@@ -5,6 +5,9 @@ schema_version = 1
 [devices.CPU]
 value = 0
 dlpack = 1
+# DLPack kDLCUDAHost and kDLROCMHost are pinned host pointers.
+dlpack_aliases = [3, 11]
+torch = "cpu"
 adapter = "host"
 object_buffer = false
 cpp = "CPU"
@@ -13,6 +16,7 @@ description = "The CPU, which is the fallback when the host finds no other devic
 [devices.CUDA]
 value = 1
 dlpack = 2
+torch = "cuda"
 adapter = "cuda"
 object_buffer = false
 cpp = "CUDA"
@@ -21,6 +25,7 @@ description = "An NVIDIA GPU that the CUDA driver reports."
 [devices.METAL]
 value = 2
 dlpack = 8
+torch = "mps"
 adapter = "metal"
 # DLPack uses the buffer object as data and carries the byte offset separately.
 object_buffer = true

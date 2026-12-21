@@ -11,7 +11,8 @@ def validate(data: dict[str, Any]) -> None:
     rows = data.get("devices")
     if set(data) != {"schema_version", "devices"} or not isinstance(rows, dict) or not rows:
         raise ValueError("registry/devices.toml requires a nonempty devices table")
-    identifiers = {"adapter": r"[a-z][a-z0-9_]*", "cpp": r"[A-Za-z][A-Za-z0-9_]*"}
+    identifiers = {"adapter": r"[a-z][a-z0-9_]*", "cpp": r"[A-Za-z][A-Za-z0-9_]*",
+                   "torch": r"[a-z][a-z0-9_]*"}
     # C enumerators and DLPack use int, and DeviceType uses uint8_t.
     ranges = {"value": range(2**8), "dlpack": range(1, 2**31)}
     seen = {key: set() for key in (*identifiers, *ranges)}
@@ -19,7 +20,7 @@ def validate(data: dict[str, Any]) -> None:
         where = f"registry/devices.toml: devices.{name}"
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name) or not isinstance(row, dict):
             raise ValueError(f"{where} must be an uppercase device table")
-        if set(row) != {*seen, "description", "object_buffer"}:
+        if set(row) - {"dlpack_aliases"} != {*seen, "description", "object_buffer"}:
             raise ValueError(f"{where} requires {', '.join(seen)}, object_buffer and description")
         if type(row["object_buffer"]) is not bool:
             raise ValueError(f"{where}.object_buffer must be a boolean")
@@ -36,6 +37,11 @@ def validate(data: dict[str, Any]) -> None:
             if row[key] in values:
                 raise ValueError(f"{where}.{key} duplicates {row[key]}")
             values.add(row[key])
+        # Each DLPack type must resolve to one kind, including pinned host memory.
+        for alias in row.get("dlpack_aliases", []):
+            if type(alias) is not int or alias not in ranges["dlpack"] or alias in seen["dlpack"]:
+                raise ValueError(f"{where} has an invalid or duplicate DLPack alias")
+            seen["dlpack"].add(alias)
 
 
 def c_enum(data):
@@ -49,9 +55,9 @@ def cpp_enum(data):
     return "".join(f"    {d['cpp']} = {d['value']},\n" for d in data["devices"].values())
 
 
-def cpp_object_buffer(data):
+def cpp_devices(data):
     return "".join(
-        f"            {{DeviceType::{d['cpp']}, {str(d['object_buffer']).lower()}}},\n"
+        f'    {{DeviceType::{d["cpp"]}, "{d["torch"]}", {d["dlpack"]}, {str(d["object_buffer"]).lower()}}},\n'
         for d in data["devices"].values()
     )
 
@@ -65,7 +71,7 @@ def cpp_cases(data):
 
 def header(data):
     rows = "".join(
-        f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}", {str(d["object_buffer"]).lower()}}},\n'
+        f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}", "{d["torch"]}", {str(d["object_buffer"]).lower()}}},\n'
         for name, d in data["devices"].items()
     )
     return f"""// {BANNER}
@@ -79,6 +85,7 @@ struct DeviceKind {{
     CaliperDeviceKind kind;
     int dlpack;
     const char* adapter;
+    const char* torch;
     bool object_buffer;
 }};
 
@@ -92,7 +99,11 @@ inline constexpr DeviceKind device_kinds[] = {{
 def python(data):
     names = "".join(f"    {name} = {d['value']}\n" for name, d in data["devices"].items())
     mapping = "".join(
-        f"    {d['dlpack']}: DeviceKind.{name},\n" for name, d in data["devices"].items()
+        f"    {code}: DeviceKind.{name},\n" for name, d in data["devices"].items()
+        for code in (d["dlpack"], *d.get("dlpack_aliases", []))
+    )
+    torch = "".join(
+        f'    DeviceKind.{name}: "{d["torch"]}",\n' for name, d in data["devices"].items()
     )
     return f"""# {BANNER}
 from enum import IntEnum
@@ -103,6 +114,9 @@ class DeviceKind(IntEnum):
 
 DLPACK_DEVICE_KINDS = {{
 {mapping}}}
+
+TORCH_NAMES = {{
+{torch}}}
 """
 
 

@@ -68,6 +68,23 @@ enum class DeviceType : uint8_t {
     // END generated device types
 };
 
+namespace detail {
+// The installed sender can inspect a tensor before it loads the optional producer.
+struct DeviceDescriptor {
+    DeviceType type;
+    const char* torch;
+    int dlpack;
+    bool object;
+};
+inline constexpr DeviceDescriptor devices[] = {
+    // BEGIN generated device descriptors
+    {DeviceType::CPU, "cpu", 1, false},
+    {DeviceType::CUDA, "cuda", 2, false},
+    {DeviceType::Metal, "mps", 8, true},
+    // END generated device descriptors
+};
+}  // namespace detail
+
 struct Device {
     DeviceType type = DeviceType::CPU;
     int index = 0;
@@ -80,18 +97,9 @@ struct Device {
     bool is_metal() const noexcept { return type == DeviceType::Metal; }
     bool is_cuda() const noexcept { return type == DeviceType::CUDA; }
 
-    // The sender can inspect a tensor before the optional producer library loads.
     bool uses_buffer_object() const noexcept {
-        struct Row { DeviceType kind; bool object; };
-        constexpr Row rows[] = {
-            // BEGIN generated buffer representation
-            {DeviceType::CPU, false},
-            {DeviceType::CUDA, false},
-            {DeviceType::Metal, true},
-            // END generated buffer representation
-        };
-        for (const auto& row : rows)
-            if (row.kind == type) return row.object;
+        for (const auto& row : detail::devices)
+            if (row.type == type) return row.object;
         return false;  // an unknown device cannot supply an object to the producer
     }
 
