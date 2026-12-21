@@ -47,6 +47,7 @@ FIELD = (
 # A zero probes readiness or yields execution. Unit conversions use a named rate.
 LITERAL = re.compile(
     rf"\b(?:{UNIT}|duration(?:<[^;(){{}}]*>)?)\s*(?:\w+\s*)?[({{]\s*(?P<chrono>{NUMBER})"
+    rf"|\b(?:Date\.now|performance\.now|os\.clock|now_ms|now_ns|monotonic_ms)\(\)\s*[+-]\s*(?P<clock>{NUMBER})"
     rf"|(?<![\w.])(?P<suffix>{NUMBER})(?:ns|us|ms|s|min|h)\b"
     rf"|\b(?:[us]?sleep|Sleep|sleep_for|wait|wait_for|terminate|poll|glfwWaitEventsTimeout)\s*\(\s*(?P<wait>{NUMBER})"
     rf"|\b(?P<name>{FIELD})\b\s*(?::\s*(?:int|float|number))?\s*(?:[{{=:]|[<>]=?)\s*(?P<field>{NUMBER})"
@@ -85,6 +86,7 @@ def python_literals(text):
                 "join",
                 "poll",
                 "settimeout",
+                "result",
                 "Timeout",
                 "timedelta",
                 "call_later",
@@ -97,6 +99,15 @@ def python_literals(text):
                     pairs.append(
                         ("duration" if func == "timedelta" else kw.arg, kw.value)
                     )
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+            if isinstance(node.left, ast.Call) and ast.unparse(node.left.func).split(
+                "."
+            )[-1] in {
+                "monotonic",
+                "perf_counter",
+                "time",
+            }:
+                pairs.append(("duration", node.right))
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             pairs.extend(

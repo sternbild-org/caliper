@@ -548,7 +548,7 @@ class NativeServer(NetServer):
         if not pump:
             try:
                 self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
-                end = time.monotonic() + 1.0
+                end = time.monotonic() + _limits.PY_CLOSE_FLUSH_TIMEOUT_S
                 while self.producer.busy() and time.monotonic() < end:
                     time.sleep(_limits.PY_NATIVE_DRAIN_POLL_S)
             except Exception:

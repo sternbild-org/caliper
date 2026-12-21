@@ -912,8 +912,8 @@ status = "active"
 class = "wait"
 value = 4
 bindings = [
-    "src/compute/programs/piece.h",
     "src/runtime/interface_engine/ui_limits.h",
+    "src/compute/programs/piece.h",
     "src/runtime/blueprint_runtime/blueprint_offscreen.cpp",
 ]
 
@@ -1427,11 +1427,11 @@ status = "active"
 class = "input_safety"
 value = 30
 bindings = [
-    "web/src/element.ts",
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CONTROL_RATE_HZ" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "src/runtime/live/live_views_draw.cpp",
+    "web/src/element.ts",
 ]
 
 [limit.wire_max_item_spaces]
@@ -2040,8 +2040,8 @@ status = "active"
 class = "input_safety"
 value = 0.01
 bindings = [
-    "sdk/python/caliper/_programs.py",
     "src/compute/programs/sandbox.cpp",
+    "sdk/python/caliper/_programs.py",
     "src/compute/programs/piece_checks.cpp",
 ]
 copies = [
@@ -2134,9 +2134,9 @@ bindings = [
     "src/protocol/net/wire_programs.cpp",
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
-    "sdk/cpp/src/program_runtime.cpp",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
+    "sdk/cpp/src/program_runtime.cpp",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kParamsMax = (?P<value>\d+);' },
@@ -2378,8 +2378,8 @@ class = "input_safety"
 value = 4194304
 bindings = [
     "src/protocol/net/wire_controls.cpp",
-    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_INPUT_ELEMENTS_MAX" },
     "src/core/session/intervene_commands.cpp",
+    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_INPUT_ELEMENTS_MAX" },
 ]
 
 [limit.eval_input_rank_max]
@@ -2390,8 +2390,8 @@ class = "input_safety"
 value = 8
 bindings = [
     "src/protocol/net/wire_controls.cpp",
-    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_INPUT_RANK_MAX" },
     "src/core/session/intervene_commands.cpp",
+    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_INPUT_RANK_MAX" },
 ]
 
 [limit.eval_b64_chunks_max]
@@ -2413,8 +2413,8 @@ class = "input_safety"
 value = 16777215
 bindings = [
     "src/protocol/net/wire_controls.cpp",
-    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_TAG_MAX" },
     "src/core/session/intervene_commands.cpp",
+    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_TAG_MAX" },
 ]
 copies = [
     { file = "src/core/commands/command_table.cpp", pattern = '"tag": \{"type": "integer", "minimum": 0, "maximum": (?P<value>\d+),' },
@@ -2428,12 +2428,12 @@ class = "input_safety"
 value = 4096
 bindings = [
     "src/protocol/net/wire_controls.cpp",
-    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_ROWS_MAX" },
     { file = "examples/mnist/pieces/mnist_probe_scores/2/ui.luau", name = "REPLY_ROWS_MAX" },
     { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", name = "REPLY_ROWS_MAX" },
     { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", name = "REPLY_ROWS_MAX" },
     { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", name = "REPLY_ROWS_MAX" },
     "src/core/session/intervene_commands.cpp",
+    { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_ROWS_MAX" },
 ]
 
 [limit.eval_modules_max]
@@ -3063,8 +3063,8 @@ status = "active"
 class = "input_safety"
 value = 1048576
 bindings = [
-    "src/compute/programs/operator_kernels.h",
     "src/core/blueprint/entity.h",
+    "src/compute/programs/operator_kernels.h",
 ]
 
 [limit.blueprint_surface_max_cells]
@@ -3074,8 +3074,8 @@ status = "active"
 class = "input_safety"
 value = 262144
 bindings = [
-    "src/compute/programs/operator_kernels.h",
     "src/core/blueprint/entity.h",
+    "src/compute/programs/operator_kernels.h",
 ]
 
 [limit.blueprint_surface_max_side]
@@ -3135,8 +3135,8 @@ status = "active"
 class = "input_safety"
 value = 1000000000000000
 bindings = [
-    { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", name = "SLIDER_LIMIT" },
     "src/core/blueprint/validate.cpp",
+    { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", name = "SLIDER_LIMIT" },
 ]
 
 [limit.blueprint_bound_text_max_chars]
@@ -3176,8 +3176,8 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    "sdk/cpp/src/program_runtime.cpp",
     "src/compute/programs/piece.h",
+    "sdk/cpp/src/program_runtime.cpp",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kFields = (?P<value>\d+);' },
@@ -3216,8 +3216,8 @@ status = "active"
 class = "input_safety"
 value = 8
 bindings = [
-    "sdk/cpp/src/program_runtime.cpp",
     "src/compute/programs/piece.h",
+    "sdk/cpp/src/program_runtime.cpp",
 ]
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kDerivePasses = (?P<value>\d+);' },
@@ -3431,8 +3431,8 @@ status = "active"
 class = "input_safety"
 value = 65536
 bindings = [
-    "src/core/session/instrument_files.h",
     "src/runtime/instrument_host/instrument_loader.h",
+    "src/core/session/instrument_files.h",
 ]
 
 [limit.demo_bundled_files_max_bytes]
@@ -3452,8 +3452,8 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    "src/core/session/instrument_files.h",
     "src/runtime/instrument_host/instrument_loader.h",
+    "src/core/session/instrument_files.h",
 ]
 
 [limit.piece_manifest_max_bytes]
@@ -3473,8 +3473,8 @@ status = "active"
 class = "input_safety"
 value = 262144
 bindings = [
-    "src/compute/programs/piece.h",
     "src/runtime/interface_engine/ui_limits.h",
+    "src/compute/programs/piece.h",
 ]
 
 [limit.piece_ui_memory_bytes_max]
@@ -4775,9 +4775,9 @@ status = "active"
 class = "tuning"
 value = 64
 bindings = [
-    "sdk/cpp/src/program_runtime.cpp",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
+    "sdk/cpp/src/program_runtime.cpp",
 ]
 
 [limit.webgpu_spare_pool_count]
@@ -4858,8 +4858,8 @@ class = "tuning"
 value = 16384
 bindings = [
     "src/runtime/embed/embed_views.cpp",
-    "src/runtime/live/live_views.cpp",
     "src/cli/cli.h",
+    "src/runtime/live/live_views.cpp",
 ]
 
 [limit.gfx_max_bind_groups]
@@ -5049,8 +5049,8 @@ status = "active"
 class = "tuning"
 value = 256
 bindings = [
-    "src/compute/programs/piece.h",
     "src/core/session/history.h",
+    "src/compute/programs/piece.h",
 ]
 
 [limit.live_view_resize_hysteresis_px]
@@ -5112,8 +5112,8 @@ status = "active"
 class = "tuning"
 value = 50
 bindings = [
-    "src/protocol/net/net_sender.h",
     "src/runtime/live/live_net_source.mm",
+    "src/protocol/net/net_sender.h",
 ]
 
 [limit.live_net_max_outgoing]
@@ -9083,4 +9083,34 @@ class = "wait"
 value = 20
 copies = [
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'sleep_for\(std::chrono::microseconds\((?P<value>20)\)\)' },
+]
+
+[limit.py_listen_wait_s]
+summary = "Wait for the listener startup result."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 15
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
+[limit.py_drain_wait_s]
+summary = "Wait for the final network drain result."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 3
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
+[limit.py_stop_wait_s]
+summary = "Wait for the listener shutdown result."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    "sdk/python/caliper/_net.py",
 ]

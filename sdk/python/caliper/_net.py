@@ -1838,7 +1838,7 @@ class NetServer:
         self._thread.start()
         fut = asyncio.run_coroutine_threadsafe(self._start(port), self._loop)
         try:
-            fut.result(15)
+            fut.result(_limits.PY_LISTEN_WAIT_S)
         except BaseException:
             self._stop_loop()
             raise
@@ -2039,7 +2039,7 @@ class NetServer:
                 # gathered series values (moved only if this thread gathered
                 # them) and queued snapshots
                 self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
-                asyncio.run_coroutine_threadsafe(self._drain(1.0), self._loop).result(3)
+                asyncio.run_coroutine_threadsafe(self._drain(_limits.PY_CLOSE_FLUSH_TIMEOUT_S), self._loop).result(_limits.PY_DRAIN_WAIT_S)
             except Exception:
                 self._finished = False
         else:
@@ -2053,7 +2053,7 @@ class NetServer:
         if self._loop.is_running():
             fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
             try:
-                fut.result(10)
+                fut.result(_limits.PY_STOP_WAIT_S)
             except Exception:
                 pass
         self._stop_loop()

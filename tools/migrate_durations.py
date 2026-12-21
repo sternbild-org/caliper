@@ -1,6 +1,7 @@
 """Register the remaining literal sites after migrate_limits.py.
 
-Run each group once in order. A site template encloses its old expression in
+Run with "sdk host views sizes pending futures", then write the limits registry.
+A site template encloses its old expression in
 brackets. The migration fails if a template no longer matches the source.
 """
 
@@ -1421,6 +1422,11 @@ def sizes():
 
 def pending():
     global registry
+    change(
+        "sdk/python/caliper/_net_native.py",
+        "end = time.monotonic() + 1.0",
+        "end = time.monotonic() + _limits.PY_CLOSE_FLUSH_TIMEOUT_S",
+    )
     discard("web_hover_rate_hz")
     bind("web/src/element.ts", "wire_control_rate_hz", 30, "", "HOVER_MS = 1000 / [30]")
     for key, directive in (
@@ -1646,11 +1652,42 @@ def pending():
     )
 
 
+def futures():
+    f = "sdk/python/caliper/_net.py"
+    bind(
+        f,
+        "py_listen_wait_s",
+        15,
+        "Wait for the listener startup result.",
+        "fut.result([15])",
+    )
+    bind(
+        f,
+        "py_drain_wait_s",
+        3,
+        "Wait for the final network drain result.",
+        ".result([3])",
+    )
+    bind(
+        f,
+        "py_stop_wait_s",
+        10,
+        "Wait for the listener shutdown result.",
+        "fut.result([10])",
+    )
+    bind(f, "py_close_flush_timeout_s", 1.0, "", "self._drain([1.0])")
+
+
 def main():
     for group in sys.argv[1:]:
-        {"sdk": sdk, "pending": pending, "sizes": sizes, "views": views, "host": host}[
-            group
-        ]()
+        {
+            "sdk": sdk,
+            "futures": futures,
+            "pending": pending,
+            "sizes": sizes,
+            "views": views,
+            "host": host,
+        }[group]()
     tomllib.loads(registry)
     for file, text in sources.items():
         Path(file).write_text(text)

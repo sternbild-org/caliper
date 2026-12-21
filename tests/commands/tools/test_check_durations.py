@@ -25,6 +25,12 @@ class DurationCheck(unittest.TestCase):
 """
         self.assertEqual(sorted(check.literals("a.py", code)), [1, 2, 3])
 
+    def test_clock_offsets(self):
+        self.assertEqual(
+            list(check.literals("a.py", "end = time.monotonic() + 1.0")), [1]
+        )
+        self.assertEqual(list(check.literals("a.ts", "end = Date.now() + 1000;")), [1])
+
     def test_browser_timer(self):
         code = "setTimeout(() => { refresh(); }, 1_000);"
         self.assertEqual(list(check.literals("a.ts", code)), [1])
