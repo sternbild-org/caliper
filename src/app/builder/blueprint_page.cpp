@@ -287,7 +287,7 @@ struct BlueprintPage::Impl {
             }
             const auto& result = it->result.get();
             if (!it->evaluation_lane.empty() && stroke::advance_evaluation(it->poll, it->receipt, result)) {
-                it->result = session.queue().submit(it->poll, cb::SubmitOptions{false});
+                it->result = session.queue().submit(it->poll);
                 ++it;
                 continue;
             }
@@ -1307,7 +1307,7 @@ struct BlueprintPage::Impl {
                                 continue;
                             }
                         }
-                        pending.result = ses->queue().submit(std::move(inv), cb::SubmitOptions{false});
+                        pending.result = ses->queue().submit(std::move(inv));
                         if (watch) {
                             // CommandQueue returns immediate refusal before enqueue.
                             // A later refusal to poll must leave this same watch intact.
@@ -1541,6 +1541,7 @@ BlueprintPage::OpenReview BlueprintPage::open_review(AppSession& session, const 
 bool BlueprintPage::request_open(AppSession& session, const std::string& id, const caliper_api::CommandSource& source) {
     cb::Session* s = session.session();
     if (!s) return false;
+    impl_->app = &session;
     impl_->submit_open(*s, instrument_open(id, source), id);
     impl_->request_error.clear();
     return true;
@@ -1592,7 +1593,15 @@ bool BlueprintPage::request_answered(std::string* error, bool* was_new) {
     for (const bool is_new : {true, false}) {
         auto& f = is_new ? im.request_new_f : im.request;
         if (!f.valid() || f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
-        const cb::CommandResult r = f.get();
+        auto r = f.get();
+        // An outside launch stays pending until its own instrument.open
+        // finishes. Replacing the reviewed content can issue a new ID.
+        while (!r.approval.empty() && im.app && im.app->session()) {
+            const auto outcome = im.app->session()->queue().approval_outcome(r.approval);
+            if (!outcome) break;
+            r = *outcome;
+        }
+        if (!r.approval.empty() && im.app && im.app->session()) continue;
         f = {};
         const bool left_tab = !is_new && im.tab_request && !im.tab_choice;
         if (!is_new) {

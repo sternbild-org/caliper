@@ -617,7 +617,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `ws_read_budget_bytes` | `4194304` | None | Maximum inbound bytes read per socket poll iteration on one WebSocket connection. | 4 MiB per-poll read slice keeps Hub event-loop latency fair in src/protocol/net/ws.h. |
 | `acp_jsonrpc_poll_ms` | `25` | None | Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks. | 25 ms stop-flag check cadence in src/agent/acp/jsonrpc.h. |
 | `metrics_catalog_refresh_ms` | `250` | None | Minimum interval in milliseconds between live metrics catalog summary refreshes. | 250 ms refresh throttle in src/runtime/catalog_providers/metrics_catalog.h. |
-| `approval_cards_read_interval_s` | `0.1` | None | Minimum interval in seconds between reads of the pending approval queue. | 0.1-second UI poll interval in src/app/builder/approval_cards.h. |
 | `frame_log_max_lines` | `20000` | None | Maximum frame-timing CSV lines written by the diagnostic frame logger before stop. | 20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h. |
 | `frame_log_flush_lines` | `60` | None | Number of frame-timing CSV lines buffered before one fflush call. | 60-line flush cadence (~1 second at 60 Hz) in src/app/shell/frame_log.h. |
 | `undo_history_max_steps` | `200` | None | Maximum blueprint undo history steps kept in one session. | 200-step undo stack limit in src/core/commands/history.h. |

@@ -1082,7 +1082,7 @@ TEST_CASE("builder pane: an approved agent edit, a ⌘K Accept and a hand edit s
     REQUIRE(pending.size() == 1);
     auto decided = r.s->queue().approve(pending[0].approval);
     r.s->queue().drain();
-    REQUIRE(held.get().ok);
+    CHECK(held.get().approval == pending[0].approval);
     REQUIRE(decided.get().ok);
     p.update();
     CHECK(title() == "Agent");

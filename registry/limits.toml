@@ -5126,16 +5126,6 @@ copies = [
     { file = "src/runtime/catalog_providers/metrics_catalog.h", pattern = 'int refresh_ms = (?P<value>\d+);' },
 ]
 
-[limit.approval_cards_read_interval_s]
-summary = "Minimum interval in seconds between reads of the pending approval queue."
-source = "0.1-second UI poll interval in src/app/builder/approval_cards.h."
-status = "active"
-class = "tuning"
-value = 0.1
-copies = [
-    { file = "src/app/builder/approval_cards.h", pattern = 'static constexpr double kReadInterval = (?P<value>\d+\.\d+);' },
-]
-
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
 source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h."
