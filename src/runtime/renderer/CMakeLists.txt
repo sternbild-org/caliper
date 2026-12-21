@@ -26,6 +26,7 @@ endif()
 if(NOT SKBUILD)
     add_library(caliper_vulkan_backend STATIC
         linux_vulkan.cpp
+        ../live/live_vulkan.cpp
         vulkan_display.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp)
     target_compile_definitions(caliper_vulkan_backend
@@ -43,8 +44,7 @@ if(NOT SKBUILD)
     target_sources(libcaliper PRIVATE
         ../live/live_attach.cpp
         ../live/live_core.cpp
-        ../live/live_net_source.mm
-        ../live/live_vulkan.cpp)
+        ../live/live_net_source.mm)
     target_link_libraries(libcaliper PUBLIC caliper_vulkan_backend)
 endif()
 

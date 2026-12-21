@@ -27,9 +27,7 @@
 
 #include "runtime/embed/embed_core.h"
 #include "compute/device/device_adapter.h"
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-#include "runtime/renderer/linux_vulkan.h"
-#endif
+#include "runtime/live/slot_view.h"
 #include "runtime/instrument_host/host_services.h"   // services_bridge
 #include "runtime/embed/render_stats.h"    // copy counters
 #include "runtime/renderer/host_renderer.h"
@@ -161,12 +159,10 @@ TensorView* find_view(CaliperCore* core, const char* name) {
 // zero). The bridge may be null only if no renderer is bound — then the
 // renderer is gone and its tables went with it.
 void release_view(TensorBridge* b, TensorView& v) {
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
     if (v.slot) {
         v.tex = 0;
         v.slot.reset();
     }
-#endif
     if (b) {
         if (v.tex)   b->release_texture(v.tex);
         if (v.alloc) b->release_allocation(v.alloc);
@@ -243,12 +239,7 @@ void caliper_embed_views_draw(CaliperCore* core) {
     const ImDrawCallback linear  = pio.DrawCallback_SetSamplerLinear;
 
     for (auto& v : core->views) {
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-        if (v.slot) {
-            auto* renderer = static_cast<LinuxVulkanRenderer*>(core->renderer.get());
-            v.tex = renderer->sample(v.slot->texture(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, v.slot);
-        }
-#endif
+        if (v.slot) v.tex = v.slot->sample();
         if (!v.tex) continue;
         // Logical size at which one texel covers one PHYSICAL pixel.
         const ImVec2 img((float)v.w / core->scale, (float)v.h / core->scale);
@@ -413,9 +404,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
 
     TensorView* v = find_view(core, name.c_str());
     const bool need_create = !v ||
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
                              v->slot ||
-#endif
                              v->mapped != mapped || v->w != (int)W ||
                              v->h != (int)H;
     bridge_clear_last_reject();
@@ -503,10 +492,8 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
         core->views.emplace_back();
         v = &core->views.back();
         v->name = name;
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
     } else if (v->slot) {
         v->slot.reset();
-#endif
     } else if (need_create && v->tex && v->tex != tex) {
         bridge->release_texture(v->tex);
     }
@@ -600,17 +587,16 @@ int caliper_core_view_readback(CaliperCore* core, const char* name, void* buf,
                    " bytes)");
         return 0;
     }
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
     if (v->slot) {
         std::string error;
-        if (!v->slot->read_pixels(error)) {
+        const auto* pixels = v->slot->pixels(error);
+        if (!pixels) {
             core->fail("view_readback: " + error);
             return 0;
         }
-        std::memcpy(buf, v->slot->pixels(), need);
+        std::memcpy(buf, pixels, need);
         return 1;
     }
-#endif
     // Same-queue readback: commit order retires every prior update first.
     std::vector<uint8_t> px = core->renderer->debug_readback_rgba8(v->tex, v->w, v->h);
     if (px.size() != need) {

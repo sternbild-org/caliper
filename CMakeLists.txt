@@ -632,8 +632,8 @@ if(APPLE)
         src/runtime/live/live_core.cpp
         ${CALIPER_LIVE_OBJCXX_SOURCES}
     )
-else()
-    # The native live renderer and attachment are Apple-only.
+elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN AND NOT SKBUILD))
+    # The Linux display target supplies the attachment when it builds the renderer.
     list(APPEND CALIPER_LIVE_SOURCES
         src/runtime/live/live_unsupported.cpp
     )

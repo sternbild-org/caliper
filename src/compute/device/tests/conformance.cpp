@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include "compute/device/device_adapter.h"
+#include "compute/device/storage.h"
 
 #include <array>
 #include <cstdlib>
@@ -28,6 +29,33 @@ TEST_CASE("A registered adapter reports a named device for its public kind") {
     REQUIRE_FALSE(devices.empty());
     CHECK_FALSE(devices.front().name.empty());
     CHECK(adapter->capabilities(spec.index).shared_segments);
+}
+
+TEST_CASE("A registered pool refuses a stale allocation generation") {
+    error.clear();
+    auto pool = adapter->open_storage(spec.index, error);
+    if (!pool) {
+        CHECK_FALSE(error.empty());
+        CHECK_FALSE(adapter->capabilities(spec.index).registered_storage);
+        return;
+    }
+    // A scalar occupies one storage word and needs no shape or stride entries.
+    auto owner = pool->allocate(sizeof(float), alignof(float), &error);
+    REQUIRE_MESSAGE(owner, error);
+    PoolView view;
+    view.device_ordinal = spec.index;
+    view.data = owner->info().device_base;
+    view.byte_size = sizeof(float);
+    PoolImport imported;
+    REQUIRE_MESSAGE(pool->resolve(view, owner, alignof(float), &imported, &error), error);
+    CHECK(imported.owner == owner);
+    REQUIRE(imported.view.generation != 0);
+    view.generation = imported.view.generation + 1;
+    CHECK_FALSE(pool->resolve(view, owner, alignof(float), &imported, &error));
+    CHECK_FALSE(imported.owner);
+    owner.reset();
+    REQUIRE_MESSAGE(pool->collect(&error), error);
+    CHECK_MESSAGE(pool->close(&error), error);
 }
 
 TEST_CASE("A tensor view respects its offset and the advertised copy policy") {

@@ -2,6 +2,7 @@
 // context. A failed drain must retain the claim because work can still read it.
 #include "compute/device/device_adapter.h"
 #include "compute/device/cuda/cuda_driver.h"
+#include "compute/device/cuda/cuda_storage.h"
 
 #include <cstring>
 #include <cstdio>
@@ -101,7 +102,13 @@ public:
     Capabilities capabilities(int index) const override {
         const auto p = cu::query_device(index);
         // Direct process mappings require both pageable access and host page tables.
-        return {p.ats_access, p.found, p.found};
+        Capabilities caps{p.ats_access, p.found, p.found};
+        caps.registered_storage = p.ats_access && p.shared_physical_memory;
+        return caps;
+    }
+
+    std::shared_ptr<Storage> open_storage(int index, std::string& error) override {
+        return caliper_producer_linux::CudaStorage::create(index, &error);
     }
 
     std::unique_ptr<Context> activate(int index, std::string& error) override {

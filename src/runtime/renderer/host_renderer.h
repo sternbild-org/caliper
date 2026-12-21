@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 struct GLFWwindow;
+namespace caliper_live { struct SlotSource; }
 
 namespace caliper_gfx {
 class Backend;
@@ -22,6 +23,8 @@ namespace caliper_host {
 class HostRenderer {
 public:
     virtual ~HostRenderer() = default;
+    // A renderer without direct slot import uses the ordinary tensor bridge.
+    virtual std::shared_ptr<caliper_live::SlotSource> slot_source() { return {}; }
     virtual bool init(GLFWwindow* window) = 0;      // after glfwCreateWindow
     virtual void new_frame() = 0;                   // frame CLEAR + backend NewFrame
     // Desktop renderers call input after their display wait, just before ImGui reads it.

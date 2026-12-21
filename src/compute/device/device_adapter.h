@@ -36,7 +36,10 @@ struct Capabilities {
     // Diagnostics use the native object name when a caller passes a buffer.
     const char* buffer_name = "data pointer";
     const char* device_name = "CPU";
+    bool registered_storage = false;  // object buffers need no allocation registry
 };
+
+struct Storage;
 
 struct NativeDevice {
     std::shared_ptr<void> handle;
@@ -118,7 +121,11 @@ public:
     // must cover the segment's byte span, as in the producer storage calls.
     virtual bool copy_to_host(const Segment&, void* destination, std::string& error) = 0;
     virtual bool copy_from_host(const void* source, Segment&, std::string& error) = 0;
-    // Pointer-free or synchronous devices have no queue or external timeline.
+    // Registered pools are optional. Object buffers already carry their owner.
+    virtual std::shared_ptr<Storage> open_storage(int, std::string& error) {
+        error = "This adapter has no registered producer pool.";
+        return {};
+    }
     virtual std::unique_ptr<Context> activate(int, std::string& error) {
         error = "This device has no stream context.";
         return {};

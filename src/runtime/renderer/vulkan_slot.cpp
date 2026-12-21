@@ -452,7 +452,7 @@ std::unique_ptr<VulkanSlotFrame> VulkanSlotRenderer::read(
     const uint64_t seq = previous ? previous->slot().snapshot.seq : 0;
     // A5 owns the claim. The callback takes only metadata. No device touches
     // the payload here. Publication already awaited the producer's CUDA writes.
-    state->claim = caliper_live::read_slot(*source, key, seq, stream,
+    state->claim = source->read_slot(key, seq, stream,
         [&](const caliper_live::StreamSlot& slot, void*) {
             state->slot = slot;
             state->slot.snapshot.map = nullptr;  // borrowed only until the next take

@@ -332,7 +332,7 @@ public:
     // while the source holds the claim on that allocation.
     virtual bool take(uint64_t key, uint64_t after_seq, Snapshot* out) = 0;
     // Only local process mappings can carry a stream claim across a draw.
-    virtual std::unique_ptr<Read> read_slot(uint64_t, uint64_t, void*, const StreamSubmit&, std::string* error) {
+    virtual std::unique_ptr<Read> read_slot(uint64_t, uint64_t, void*, const StreamSubmit&, std::string* error = nullptr) {
         if (error) *error = "This source has no shared slots.";
         return {};
     }

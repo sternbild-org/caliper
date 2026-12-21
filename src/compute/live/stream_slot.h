@@ -36,9 +36,5 @@ inline constexpr char kClaimsBusy[] = "Both CUDA slot claims are in use.";
 // failed drain pins the claim, both mappings and the lock for the rest of the
 // process. A null read with an empty error means no newer snapshot was
 // available to claim. Retry on the next poll. Other failures set the error.
-inline std::unique_ptr<Read> read_slot(Source& source, uint64_t key, uint64_t after_seq,
-                                      void* stream, const StreamSubmit& submit, std::string* error = nullptr) {
-    return source.read_slot(key, after_seq, stream, submit, error);
-}
 
 }  // namespace caliper_live

@@ -395,7 +395,7 @@ int cuda_session(const char* token, const char* file, int ordinal) {
                 continue;
             }
             auto& next = held.emplace_back();
-            next.work = read_slot(*reader, view->key, after.value_or(last[view->key]), stream,
+            next.work = reader->read_slot(view->key, after.value_or(last[view->key]), stream,
                 [&](const StreamSlot& slot, void* queue) {
                     return slot.device == device && queue == stream && next.submit(slot, queue);
                 });
@@ -1274,7 +1274,7 @@ TEST_CASE("live/posix: CUDA admission requires the producer record and preserves
     REQUIRE(views.size() == 2);
     Snapshot snap;
     CHECK_FALSE(reader->take(views[0].key, 0, &snap));
-    CHECK_FALSE(read_slot(*reader, views[0].key, 0, nullptr, {}));
+    CHECK_FALSE(reader->read_slot(views[0].key, 0, nullptr, {}));
     REQUIRE(reader->take(views[1].key, 0, &snap));
     CHECK(snap.series_total == 4);
     const auto* header = static_cast<const CaliperLiveSegmentHeader*>(snap.host_base);
@@ -1324,7 +1324,7 @@ TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock a
     };
 
     auto held = std::make_unique<HeldRead>();
-    held->work = read_slot(*reader, key, 0, stream, [&](const StreamSlot& slot, void* queue) {
+    held->work = reader->read_slot(key, 0, stream, [&](const StreamSlot& slot, void* queue) {
         return slot.device == ordinal && held->submit(slot, queue);
     });
     REQUIRE(held->work);

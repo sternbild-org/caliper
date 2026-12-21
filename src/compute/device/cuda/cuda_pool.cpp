@@ -79,6 +79,7 @@ struct CudaPoolSegment::Impl {
     cu::CUcontext context = nullptr;
     std::thread::id thread = std::this_thread::get_id();
     uint64_t bytes = 0;
+    caliper_gfx::VulkanBufferView view{};
     VkBuffer buffer = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     cu::CUexternalMemory external_memory = nullptr;
@@ -374,9 +375,20 @@ std::shared_ptr<CudaPoolSegment> CudaPoolSegment::create(std::shared_ptr<caliper
         impl->device = std::move(device);
         impl->bytes = bytes;
         auto segment = std::shared_ptr<CudaPoolSegment>(new CudaPoolSegment(std::move(impl)));
-        if (segment->impl_->initialize(ordinal, error)) return segment;
+        if (segment->impl_->initialize(ordinal, error)) {
+            segment->impl_->view = {segment->device(), segment->buffer(), segment->size()};
+            return segment;
+        }
     } catch (...) { fail(error, "The CUDA pool allocation failed."); }
     return {};
+}
+
+caliper::device::ExternalMemory CudaPoolSegment::external() const {
+    caliper::device::ExternalMemory memory;
+    memory.kind = caliper::device::ExternalKind::VulkanBuffer;
+    memory.handle = &impl_->view;
+    memory.size = size();
+    return memory;
 }
 
 uint64_t CudaPoolSegment::cuda_base() const noexcept { return impl_->pointer; }

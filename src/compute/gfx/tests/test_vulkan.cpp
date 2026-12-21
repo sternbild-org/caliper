@@ -140,7 +140,7 @@ Kernel compile(gfx::Backend& backend, const char* name) {
 }
 
 struct Allocation {
-    std::shared_ptr<cuda::CudaAllocation> owner;
+    std::shared_ptr<caliper::device::Allocation> owner;
     std::vector<uint8_t> original;
     uint64_t offset = 0;
     gfx::Buffer buffer;
@@ -172,7 +172,7 @@ Allocation allocate(cuda::CudaStorage& storage, const gfx::VulkanDevice& device,
                                     device.host_alignment, error);
     require(bool(result.owner), "CUDA allocation failed " + *error);
     const auto& info = result.owner->info();
-    require(info.host_base && info.cuda_base && info.generation && info.uuid == storage.uuid(),
+    require(info.host_base && info.device_base && info.generation && info.uuid == storage.uuid(),
             "CUDA allocation has incomplete metadata");
     result.original.assign(size_t(info.allocation_bytes), kGuard);
     if (input)
@@ -376,7 +376,7 @@ void compute(cuda::CudaStorage& storage, gfx::VulkanDevice& device, gfx::Backend
     auto retiring_group = backend.create_bind_group(group(prepare.program, 1, 2, retiring));
     require(bool(retiring_group), "retirement bind group failed " + backend.last_error());
     cuda_check(storage.synchronize(&error), "replacement CUDA completion failed", error);
-    std::weak_ptr<cuda::CudaAllocation> pending = retiring.owner;
+    std::weak_ptr<caliper::device::Allocation> pending = retiring.owner;
     gfx::Serial second = 0;
     {
         UnreportedProgress unreported(device);
