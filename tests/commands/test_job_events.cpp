@@ -166,6 +166,22 @@ TEST_CASE("instrument.list publishes its scan, workspace failure or cancellation
     SUBCASE("cancel") { CHECK_FALSE(bench.job("instrument.list", args, true).ok); }
 }
 
+TEST_CASE("piece.list publishes its workspace entries, refusal or cancellation") {
+    Bench bench("piece-scan");
+    const json args{{"from", "workspace"}};
+    SUBCASE("empty workspace") {
+        const auto reply = bench.job("piece.list", args);
+        REQUIRE(reply.ok);
+        CHECK(reply.result.at("pieces").empty());
+        CHECK(reply.result.at("modules").is_array());
+    }
+    SUBCASE("refusal") {
+        bench.critical = true;
+        CHECK(bench.job("piece.list", args).error.code == "command.failed");
+    }
+    SUBCASE("cancel") { CHECK_FALSE(bench.job("piece.list", args, true).ok); }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

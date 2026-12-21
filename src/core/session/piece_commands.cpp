@@ -8,6 +8,7 @@
 // <workspace>/pieces/ and its size is inside its limit. Writes go to a fresh
 // hidden folder beside the version's folder and become the version with one
 // rename. The workspace lock serializes publication with demo updates.
+#include "core/jobs/job_control.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <compute/programs/sandbox.h>
@@ -576,7 +577,7 @@ CommandOutput piece_check(const json& args) {
 }
 
 CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint, const std::string& workspace,
-                         const PieceLibrary& library) {
+                         const PieceLibrary& library, JobControl* control) {
     const std::optional<blueprint::PieceFrom> from = from_arg(args);
     const std::string match = str_arg(args, "match");
     auto wanted = [&](blueprint::PieceFrom f, const std::string& name) {
@@ -592,6 +593,7 @@ CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint
             PieceUsage usage;
             usage_warning = saved_piece_usage(workspace, usage);
             for (const std::string& name : workspace_names(root)) {
+                if (control && control->cancelled()) return {};
                 if (!wanted(blueprint::PieceFrom::workspace, name)) continue;
                 for (std::uint32_t v : workspace_versions(root, name)) {
                     FoundPiece f = read_workspace_piece(root, name, v);
@@ -1199,12 +1201,12 @@ CommandOutput piece_command(const CommandContext& context, const blueprint::Blue
 }
 
 CommandOutput piece_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
-                            const PieceLibrary& library, bool retained_by_history) {
+                            const PieceLibrary& library, bool retained_by_history, JobControl* control) {
     const std::string& name = context.invocation.name;
     const json& args = context.invocation.args;
     try {
         if (name == "piece.check") return piece_check(args);
-        if (name == "piece.list") return piece_list(args, blueprint, workspace, library);
+        if (name == "piece.list") return piece_list(args, blueprint, workspace, library, control);
         if (name == "piece.show") return piece_show(args, blueprint, workspace, library);
         if (name == "piece.copy") return piece_copy(args, blueprint, workspace, library);
         if (name == "piece.update") {

@@ -39,7 +39,7 @@ bool SessionBuilderPort::ready() const { return !busy_ || !busy_(); }
 CommandResult SessionBuilderPort::run(CommandInvocation inv) { return session_.invoke(std::move(inv)); }
 
 std::future<CommandResult> SessionBuilderPort::submit(CommandInvocation inv) {
-    return session_.queue().submit(std::move(inv));
+    return session_.queue().submit_following(std::move(inv));
 }
 
 std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const { return session_.open_blueprint(); }

@@ -44,9 +44,10 @@ struct BusyPort : SessionBuilderPort {
     bool ready() const override { return !busy; }
     std::future<cb::CommandResult> submit(cb::CommandInvocation inv) override {
         if (inv.name != "piece.list" && inv.name != "piece.remove") return SessionBuilderPort::submit(std::move(inv));
-        auto future = SessionBuilderPort::submit(std::move(inv));
-        session().queue().drain();
-        return future;
+        // This fixture owns the drain. Resolve the same job end the app subscribes to.
+        std::promise<cb::CommandResult> reply;
+        reply.set_value(session().follow_job(session().invoke(std::move(inv))));
+        return reply.get_future();
     }
 };
 
