@@ -245,11 +245,5 @@ endforeach()
 
 # The standalone developer tools include the clients of the command server.
 if(CALIPER_BUILDER_STANDALONE OR CALIPER_BUILD_agent)
-    foreach(module acp mcp sidecar)
-        add_subdirectory("../agent/${module}" "${_module_build_root}/agent/${module}")
-    endforeach()
-    if(BUILD_TESTS AND TARGET caliper_builder_session_host)
-        caliper_builder_add_tests(command_server SOURCES ../../tests/commands/test_command_server.cpp
-            LIBS caliper_builder_session_host caliper_builder_mcp ${CALIPER_HOST_CHECKS})
-    endif()
+    add_subdirectory(../agent "${_module_build_root}/agent")
 endif()
