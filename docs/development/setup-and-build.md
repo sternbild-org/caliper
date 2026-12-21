@@ -195,6 +195,16 @@ The Linux wheel contains the producer. The desktop build supplies the viewer sep
 For the built-in demo, set `CALIPER_RUN_PYTHON` to the Python executable with Caliper Py and Torch.
 Start Caliper App and select **Demos**, **MNIST**, then **Launch**.
 
+The `caliper_m17_demo_acceptance` test also starts the C++ MNIST instrument in a separate process.
+This instrument needs LibTorch. Use the Torch package from the active Python environment if it contains the CMake files.
+Build the app, host and instrument with the same Torch version.
+
+```sh
+torch_dir=$(python -c 'from pathlib import Path; import torch; print(Path(torch.__file__).parent)')
+cmake -S . -B cmake-build-notorch -DCALIPER_WITH_TORCH=ON -DCALIPER_TORCH_DIR="$torch_dir"
+cmake --build cmake-build-notorch --target mnist caliper caliper-instrument-host caliper-mcp
+```
+
 ## Linux Training Build
 
 On the NVIDIA DGX Spark, use the CUDA toolkit and driver that ship with DGX OS. The training build uses CMake 3.25 or later and Ninja. On Linux, CMake uses an archive rescan group for DuckDB when the linker supports it. On Ubuntu 24.04, install the build packages, including the X11, Wayland, and OpenGL headers that the GLFW configuration uses.
