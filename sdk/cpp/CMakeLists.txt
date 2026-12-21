@@ -55,6 +55,10 @@ set_target_properties(caliper_cpp PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 if(APPLE)
+    # The sender maps local pages itself on macOS and opens the producer
+    # dylib on demand. The system C library supplies arc4random_buf.
+    target_compile_definitions(caliper_cpp PRIVATE
+        CALIPER_CPP_LOCAL_MAPPING CALIPER_CPP_PRODUCER_DYLIB CALIPER_CPP_ARC4RANDOM)
     set_target_properties(caliper_cpp PROPERTIES
         BUILD_RPATH "@loader_path"
         INSTALL_RPATH "@loader_path"

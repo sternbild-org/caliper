@@ -1049,6 +1049,13 @@ if(BUILD_TESTS)
         add_test(NAME caliper_theme_colors_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_theme_colors.py")
         set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary;manual" TIMEOUT 0)
+        # Dispatch outside the adapter would require binding edits for each new device.
+        add_test(NAME caliper_device_names COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tools/check_device_names.py" --root "${CMAKE_SOURCE_DIR}")
+        add_test(NAME caliper_device_names_script COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_device_names.py")
+        # The full scan must finish even when a busy machine delays the parser.
+        set_tests_properties(caliper_device_names caliper_device_names_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_registry: tools/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
         # caliper_registry_script tests tools/registry.py.

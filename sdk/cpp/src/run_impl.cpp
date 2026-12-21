@@ -33,7 +33,7 @@
 #  include <fcntl.h>
 #  include <unistd.h>
 #endif
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_ARC4RANDOM)
 #  include <stdlib.h>
 #endif
 
@@ -143,7 +143,7 @@ std::string read_env_var(const char* name) {
 }
 
 void fill_random_bytes(uint8_t* dst, size_t n) {
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_ARC4RANDOM)
     arc4random_buf(dst, n);
 #else
     std::random_device rd;

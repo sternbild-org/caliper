@@ -245,13 +245,13 @@ def _stage_pcm(is_torch: bool, src: Any, frames: int, channels: int) -> tuple[np
     """Normalize samples to owned contiguous little-endian float32 (F, C) and check finiteness."""
     if is_torch:
         torch_mod = sys.modules["torch"]
-        cpu = src.detach().to(device=_device.HOST, dtype=torch_mod.float32).contiguous().reshape(frames, channels)
-        if not bool(torch_mod.isfinite(cpu).all()):
+        host = src.detach().to(device=_device.HOST, dtype=torch_mod.float32).contiguous().reshape(frames, channels)
+        if not bool(torch_mod.isfinite(host).all()):
             raise ValueError("caliper.audio samples must be finite (no NaN or Inf)")
-        vmin = float(cpu.min().item())
-        vmax = float(cpu.max().item())
-        rms = float(torch_mod.sqrt(torch_mod.mean(cpu.to(dtype=torch_mod.float64) ** 2)).item())
-        pcm = np.array(cpu.numpy(), dtype="<f4", copy=True, order="C").reshape(frames, channels)
+        vmin = float(host.min().item())
+        vmax = float(host.max().item())
+        rms = float(torch_mod.sqrt(torch_mod.mean(host.to(dtype=torch_mod.float64) ** 2)).item())
+        pcm = np.array(host.numpy(), dtype="<f4", copy=True, order="C").reshape(frames, channels)
     else:
         arr = src if isinstance(src, np.ndarray) else np.asarray(src)
         with np.errstate(over="ignore"):

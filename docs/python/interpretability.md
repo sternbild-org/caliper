@@ -27,7 +27,7 @@ print(backend.dictionary.metadata)
 
 `backend.dictionary` returns a `DictionaryView` with uniform `metadata`, `encode(layer, x)`, and lazy `decoder_vectors(layer, ids)`. By default, `caliper.interp` selects `cuda` on Linux and other machines when CUDA is available. On Apple Silicon, it sets `TRANSFORMERLENS_ALLOW_MPS=1` and selects `mps`, and falls back to `cpu` when neither GPU exists.
 
-`MemoryGuard` enforces machine-derived memory budgets during indexing, tracing, and sweeps ([Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets)). On integrated CUDA GPUs such as NVIDIA GB10, Linux probes `libcuda.so.1` and applies one shared budget. That budget caps combined process RSS and CUDA allocations at 80 percent of physical RAM after cgroup `memory.max`.
+`MemoryGuard` enforces [memory budgets](../development/platform-and-memory.md#interpretability-memory-budgets) for the index, traces and sweeps. The native device adapter reports whether the GPU and CPU share physical memory. On integrated CUDA devices, the guard reserves 20 percent of available RAM for the OS and other host work. The rest covers process RSS and CUDA allocations together. The cgroup limit `memory.max` applies before this calculation.
 
 ## Feature Examples and Indexes
 

@@ -4,7 +4,7 @@
 
 #include <stdexcept>
 
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_LOCAL_MAPPING)
 #include "caliper/live.h"
 #include "compute/live/live_shm.h"
 
