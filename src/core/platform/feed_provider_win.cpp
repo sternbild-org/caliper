@@ -1,5 +1,6 @@
 #include "core/platform/feed_provider.h"
 #include "core/stores/feed_store.h"
+#include "compute/device/device_adapter.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -38,42 +39,6 @@ int64_t now_ns() {
 }
 
 // ---------------------------------------------------------------------------
-// Minimal NVML surface, runtime-loaded from the driver's nvml.dll (house
-// pattern: cuda_driver.cpp — never link a vendor SDK). No driver, a
-// missing export, or a failed init → the GPU channels simply don't register.
-// Probed on this box (RTX 500 Ada, driver 596.47): all exports resolve;
-// temperature reads 100%; utilization intermittently returns rc 999 while the
-// dGPU is RTD3-parked (skip the tick); power once returned a wake-transition
-// junk value (364 W on a 40 W-limit part) with rc 0, so samples are gated
-// against the device-reported enforced power limit.
-// ---------------------------------------------------------------------------
-typedef int nvmlReturn_t;                  // 0 == NVML_SUCCESS
-typedef struct nvmlDevice_st* nvmlDevice_t;
-struct NvmlUtilization { unsigned int gpu; unsigned int memory; };
-constexpr int kNvmlTempGpu = 0;            // NVML_TEMPERATURE_GPU
-
-struct Nvml {
-    HMODULE      dll = nullptr;
-    bool         inited = false;
-    nvmlDevice_t dev = nullptr;
-    unsigned int junk_bound_mw = 0;        // 0 = no bound proved; accept all
-
-    nvmlReturn_t (*init)(void) = nullptr;
-    nvmlReturn_t (*shutdown)(void) = nullptr;
-    nvmlReturn_t (*handle_by_index)(unsigned int, nvmlDevice_t*) = nullptr;
-    nvmlReturn_t (*utilization)(nvmlDevice_t, NvmlUtilization*) = nullptr;
-    nvmlReturn_t (*temperature)(nvmlDevice_t, int, unsigned int*) = nullptr;
-    nvmlReturn_t (*power_usage)(nvmlDevice_t, unsigned int*) = nullptr;
-    nvmlReturn_t (*enforced_limit)(nvmlDevice_t, unsigned int*) = nullptr;
-};
-
-template <typename Fn>
-bool nvml_sym(HMODULE dll, const char* name, Fn* out) {
-    *out = (Fn)(void*)GetProcAddress(dll, name);
-    return *out != nullptr;
-}
-
-// ---------------------------------------------------------------------------
 // The single machine provider (one per process — one host, one sensor set).
 // ---------------------------------------------------------------------------
 struct Provider {
@@ -89,7 +54,7 @@ struct Provider {
     // CPU delta baseline (GetSystemTimes FILETIMEs as 100 ns ticks).
     uint64_t prev_idle = 0, prev_kernel = 0, prev_user = 0;
 
-    Nvml nvml;   // loaded at start, closed at stop (embed cycling re-opens)
+    std::unique_ptr<caliper::device::Sensors> sensors;
 
     // One-shot warn latches (a signal that fails mid-run logs ONCE).
     bool warned_cpu = false, warned_mem = false, warned_power = false;
@@ -150,82 +115,6 @@ bool sample_power(float* out) {
     return true;
 }
 
-// --- NVML samplers (all skip-on-fail; see the probe notes on the Nvml block) ---
-
-bool sample_gpu_util(float* out) {
-    if (!g_prov.nvml.dev) return false;
-    NvmlUtilization u;
-    if (g_prov.nvml.utilization(g_prov.nvml.dev, &u) != 0) return false;
-    *out = (float)u.gpu;
-    return true;
-}
-
-bool sample_gpu_temp(float* out) {
-    if (!g_prov.nvml.dev) return false;
-    unsigned int c = 0;
-    if (g_prov.nvml.temperature(g_prov.nvml.dev, kNvmlTempGpu, &c) != 0)
-        return false;
-    *out = (float)c;
-    return true;
-}
-
-bool sample_gpu_power(float* out) {
-    if (!g_prov.nvml.dev) return false;
-    unsigned int mw = 0;
-    if (g_prov.nvml.power_usage(g_prov.nvml.dev, &mw) != 0) return false;
-    // Wake-transition junk gate: rc 0 with an impossible value (probed: 364 W
-    // on a 40 W-limit part). The bound is the DEVICE-reported enforced limit
-    // ×1.5 — never a magic constant, and absent a proved limit there is no gate.
-    unsigned int bound = g_prov.nvml.junk_bound_mw;
-    if (bound && mw > bound) return false;
-    *out = (float)(mw / 1000.0);
-    return true;
-}
-
-// Probe an NVML sampler at start(): RTD3 parking can fail any single call
-// (probed: ~24% of ticks), so a channel earns registration on ANY success
-// within a few attempts — and still skips failing ticks mid-run.
-bool probe_nvml(bool (*sampler)(float*)) {
-    for (int i = 0; i < 3; ++i) {
-        float tmp;
-        if (sampler(&tmp)) return true;
-        Sleep(50);
-    }
-    return false;
-}
-
-void nvml_close() {
-    Nvml& n = g_prov.nvml;
-    if (n.inited && n.shutdown) n.shutdown();
-    if (n.dll) FreeLibrary(n.dll);
-    n = Nvml{};
-}
-
-// Load + init NVML and cache the device-0 handle and power junk bound.
-// Any failure → nvml_close() → all GPU channels absent (fail-closed).
-bool nvml_open() {
-    Nvml& n = g_prov.nvml;
-    n.dll = LoadLibraryA("nvml.dll");   // installed to System32 by the driver
-    if (!n.dll) return false;
-    bool ok = nvml_sym(n.dll, "nvmlInit_v2", &n.init) &&
-              nvml_sym(n.dll, "nvmlShutdown", &n.shutdown) &&
-              nvml_sym(n.dll, "nvmlDeviceGetHandleByIndex_v2", &n.handle_by_index) &&
-              nvml_sym(n.dll, "nvmlDeviceGetUtilizationRates", &n.utilization) &&
-              nvml_sym(n.dll, "nvmlDeviceGetTemperature", &n.temperature) &&
-              nvml_sym(n.dll, "nvmlDeviceGetPowerUsage", &n.power_usage);
-    if (!ok) { nvml_close(); return false; }
-    if (n.init() != 0) { nvml_close(); return false; }
-    n.inited = true;
-    if (n.handle_by_index(0, &n.dev) != 0 || !n.dev) { nvml_close(); return false; }
-    // Optional export (older drivers may lack it): without it, no junk gate.
-    if (nvml_sym(n.dll, "nvmlDeviceGetEnforcedPowerLimit", &n.enforced_limit)) {
-        unsigned int limit_mw = 0;
-        if (n.enforced_limit(n.dev, &limit_mw) == 0 && limit_mw)
-            n.junk_bound_mw = limit_mw + limit_mw / 2;   // ×1.5 headroom
-    }
-    return true;
-}
-
 void warn_once(bool* latch, const char* channel) {
     if (*latch) return;
     *latch = true;
@@ -248,17 +137,18 @@ void sample_loop() {
             if (sample_mem(&v)) g_prov.store->push("sys.mem.used", t, v);
             else warn_once(&g_prov.warned_mem, "sys.mem.used");
         }
-        if (g_prov.has_gpu) {
-            if (sample_gpu_util(&v)) g_prov.store->push("sys.gpu.util", t, v);
-            else warn_once(&g_prov.warned_gpu, "sys.gpu.util");
-        }
-        if (g_prov.has_gpu_temp) {
-            if (sample_gpu_temp(&v)) g_prov.store->push("sys.gpu.temp", t, v);
-            else warn_once(&g_prov.warned_gpu_temp, "sys.gpu.temp");
-        }
-        if (g_prov.has_gpu_power) {
-            if (sample_gpu_power(&v)) g_prov.store->push("sys.gpu.power", t, v);
-            else warn_once(&g_prov.warned_gpu_power, "sys.gpu.power");
+        if (g_prov.sensors) {
+            // One sample gives the channels the same timestamp. A parked
+            // device can miss a tick. Leave a gap for that counter only.
+            const auto gpu = g_prov.sensors->sample();
+            auto report = [&](bool enabled, const char* id, std::optional<float> value, bool* warned) {
+                if (!enabled) return;
+                if (value) g_prov.store->push(id, t, *value);
+                else warn_once(warned, id);
+            };
+            report(g_prov.has_gpu, "sys.gpu.util", gpu.utilization_percent, &g_prov.warned_gpu);
+            report(g_prov.has_gpu_temp, "sys.gpu.temp", gpu.temperature_c, &g_prov.warned_gpu_temp);
+            report(g_prov.has_gpu_power, "sys.gpu.power", gpu.power_w, &g_prov.warned_gpu_power);
         }
         if (g_prov.has_power) {
             if (sample_power(&v)) g_prov.store->push("sys.power.battery", t, v);
@@ -290,14 +180,26 @@ void feed_provider_start(FeedStore& store) {
         g_prov.has_power = sample_power(&tmp);
     }
 
-    // GPU (probe tier): NVML from the installed driver, else no GPU channels.
-    if (nvml_open()) {
-        g_prov.has_gpu       = probe_nvml(&sample_gpu_util);
-        g_prov.has_gpu_temp  = probe_nvml(&sample_gpu_temp);
-        g_prov.has_gpu_power = probe_nvml(&sample_gpu_power);
-        if (!g_prov.has_gpu && !g_prov.has_gpu_temp && !g_prov.has_gpu_power)
-            nvml_close();   // nothing read — don't hold the driver open
+    // The store registers channels before the first reader. Only a
+    // successful startup measurement proves that a counter is available.
+    std::string error;
+    auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
+    if (adapter) g_prov.sensors = adapter->open_sensors(caliper::device::first_visible);
+    g_prov.has_gpu = g_prov.has_gpu_temp = g_prov.has_gpu_power = false;
+    if (g_prov.sensors) {
+        // The Windows probe missed about 24 percent of reads while the
+        // device was parked. Sample at the start, midpoint and end of one
+        // feed period to allow wakeup without delaying a second tick.
+        for (int elapsed = 0; elapsed <= kPeriodMs; elapsed += kPeriodMs / 2) {
+            if (elapsed) std::this_thread::sleep_for(std::chrono::milliseconds(kPeriodMs / 2));
+            const auto gpu = g_prov.sensors->sample();
+            g_prov.has_gpu |= gpu.utilization_percent.has_value();
+            g_prov.has_gpu_temp |= gpu.temperature_c.has_value();
+            g_prov.has_gpu_power |= gpu.power_w.has_value();
+            if (g_prov.has_gpu && g_prov.has_gpu_temp && g_prov.has_gpu_power) break;
+        }
     }
+    if (!g_prov.has_gpu && !g_prov.has_gpu_temp && !g_prov.has_gpu_power) g_prov.sensors.reset();
 
     // Register the readable channels (once; the store refuses duplicates, so a
     // re-start after a stop on the SAME persistent store is a no-op here). The
@@ -334,8 +236,8 @@ void feed_provider_stop() {
     if (g_prov.th.joinable()) g_prov.th.join();
     g_prov.running = false;
 
-    // Close the NVML session so the next start re-opens cleanly (embed cycling).
-    nvml_close();
+    // Release the device only after the sampler stops.
+    g_prov.sensors.reset();
     // Re-arm the one-shot warn latches for the next run.
     g_prov.warned_cpu = g_prov.warned_mem = g_prov.warned_power = false;
     g_prov.warned_gpu = g_prov.warned_gpu_temp = g_prov.warned_gpu_power = false;

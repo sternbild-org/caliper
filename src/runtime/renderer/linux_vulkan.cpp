@@ -46,9 +46,8 @@ struct Display {
         std::string error;
         adapter = caliper::device::select(caliper::device::Export::Stream, error);
         if (!adapter) throw std::runtime_error(error);
-        // The local trainer starts on the first visible device. Match the
-        // UUID because Vulkan can enumerate the same devices in another order.
-        constexpr int first_visible = 0;
+        // Vulkan can enumerate the devices in a different order. Match the UUID.
+        using caliper::device::first_visible;
         if (!adapter->capabilities(first_visible).registered_storage)
             throw std::runtime_error("The display requires registered shared storage.");
         context = adapter->activate(first_visible, error);

@@ -24,13 +24,15 @@ if(WIN32)
     target_include_directories(${device_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
-# The toolkit supplies the ABI declarations. The driver on the target can
-# omit NVML even when CUDA works. Resolve its entry points at runtime.
+# Linux builds can use the toolkit declarations. The Windows package
+# includes no toolkit. Both platforms resolve driver symbols at runtime.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_path(nvml_include nvml.h HINTS ${CUDAToolkit_INCLUDE_DIRS})
     if(nvml_include)
-        target_sources(${device_target} PRIVATE sensors.cpp)
         target_include_directories(${device_target} PRIVATE "${nvml_include}")
-        target_compile_definitions(${device_target} PRIVATE CALIPER_NVML)
     endif()
+endif()
+if(WIN32 OR nvml_include)
+    target_sources(${device_target} PRIVATE sensors.cpp)
+    target_compile_definitions(${device_target} PRIVATE CALIPER_NVML)
 endif()

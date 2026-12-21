@@ -14,6 +14,10 @@
 
 namespace caliper::device {
 
+// The local framework starts on the first visible device. The display and
+// telemetry must follow its ordinal even when the driver reorders devices.
+inline constexpr int first_visible = 0;
+
 constexpr int dlpack_type(CaliperDeviceKind kind) {
     const auto* row = description(kind);
     return row ? row->dlpack : 0;  // DLPack reserves zero outside DLDeviceType

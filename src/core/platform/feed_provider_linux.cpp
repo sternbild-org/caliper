@@ -101,8 +101,7 @@ struct Sampler {
     explicit Sampler(FeedStore& feed) : store(feed) {
         std::string error;
         auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
-        // As for the display, the framework's first visible ordinal is zero.
-        if (adapter) sensors = adapter->open_sensors(0);
+        if (adapter) sensors = adapter->open_sensors(caliper::device::first_visible);
         if (previous) store.add_channel("sys.cpu.util", "CPU Utilization", "%", frequency, capacity);
         sample(true);
     }
