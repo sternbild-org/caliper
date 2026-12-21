@@ -1,4 +1,4 @@
-"""Split the Caliper App entry point into translation units by task.
+"""Split the Caliper App entry point into translation units by area.
 
 Run with the root of the original source tree or its intermediate header
 split. The adjacent application_files.tsv lists the destination of each
@@ -34,20 +34,23 @@ MEMBER = re.compile(
 
 
 def read_list(lines):
-    subjects = {}
+    # A section is a header on the intermediate base. Several sections
+    # can share a source file, but each definition needs one destination.
+    sections = {}
     owners = {}
     for row in csv.DictReader(lines, delimiter="\t"):
         file = row["File"]
-        if file in subjects or Path(file).name != file or not file.endswith(".cpp"):
-            raise ValueError(f"Expected a unique local source name: {file}")
-        # The intermediate split uses the same stem for each task header.
-        file = Path(file).with_suffix(".h").name
-        subjects[file] = row["Subject"]
+        section = row["Section"]
+        if Path(file).name != file or not file.endswith(".cpp"):
+            raise ValueError(f"Expected a local source name: {file}")
+        if not section.isidentifier() or section in sections:
+            raise ValueError(f"Expected a unique section: {section}")
+        sections[section] = file
         for name in row["Definitions"].split():
             if name in owners:
                 raise ValueError(f"Two destinations for {name}")
-            owners[name] = file
-    return subjects, owners
+            owners[name] = section
+    return sections, owners
 
 
 def move_members(source, owners, blocks):
@@ -101,19 +104,17 @@ def join_blocks(blocks):
     return "\n".join(content)
 
 
-def split(source, lines):
-    subjects, owners = read_list(lines)
-    blocks = {file: [] for file in subjects}
+def split(source, sections, owners):
+    """Recover the same sections from the original and intermediate trees."""
+    blocks = {name: [] for name in sections}
     start = source.index("class CaliperApp {")
     offsets = [(source.index(anchor), name) for name, anchor in HELPERS.items()]
-    main = source[:offsets[0][0]]
     used = set()
     for index, (pos, name) in enumerate(offsets):
         stop = offsets[index + 1][0] if index + 1 < len(offsets) else start
         file = owners[name]
         block = source[pos:stop].rstrip()
         blocks[file].append(block)
-        main += f'#include "app/application/{file}"\n'
         used.update(n for n, dest in owners.items() if dest == file and n in block)
 
     public = source.index("    // The builder session's workspace", start)
@@ -123,40 +124,50 @@ def split(source, lines):
     # of all data members because it determines construction and destruction.
     address = source.index("    // The API's address", fields)
     rest = source.index("    bool pending_blueprint_home_", address)
-    main += "\n" + source[start:public]
-    for access, section in (
-        ("", source[public:private]),
-        ("private:\n", source[private + len("private:\n"):fields] + source[address:rest]),
+    access = {}
+    for label, section in (
+        ("public", source[public:private]),
+        ("private", source[private + len("private:\n"):fields] + source[address:rest]),
     ):
         names = move_members(section, owners, blocks)
         destinations = {owners[name] for name in names}
         if destinations.intersection(owners[name] for name in used):
-            raise ValueError("One header cannot change the access of a member")
-        main += access
-        for file in subjects:
-            if file in destinations:
-                main += f'#include "app/application/{file}"\n'
-        main += "\n"
+            raise ValueError("One section cannot change the access of a member")
+        access.update(dict.fromkeys(destinations, label))
         used.update(names)
 
     if missing := owners.keys() - used:
         raise ValueError(f"Missing definitions: {sorted(missing)}")
+    return source[:public] + source[fields:address] + source[rest:], access, {
+        name: join_blocks(parts) for name, parts in blocks.items()
+    }
+
+
+def read_headers(folder, sections):
+    """Recover the access of each section before removing its include."""
+    source = (folder / "application.h").read_text()
+    access = {}
     files = {}
-    for file, subject in subjects.items():
-        contract = f"// {subject}\n"
-        if file == owners["DemoFeatureProbe"]:
-            contract += "// The probe owns its workers. A failed check leaves the feature unavailable.\n"
-        else:
-            contract += "// CaliperApp owns the state. The frame thread handles errors within the app.\n"
-        files[file] = contract + "#pragma once\n\n" + join_blocks(blocks[file]) + "\n"
-    return main + source[fields:address] + source[rest:], files
+    label = None
+    for line in source.splitlines():
+        if line in ("public:", "private:"):
+            label = line[:-1]
+        match = re.fullmatch(r'#include "app/application/(\w+)\.h"', line)
+        if match:
+            name = match[1]
+            if label:
+                access[name] = label
+            files[name] = (folder / (name + ".h")).read_text().split("#pragma once\n\n")[1].rstrip()
+    if files.keys() != sections.keys():
+        raise ValueError("Section list does not match the intermediate headers")
+    return source, access, files
 
 
-# Each task names its own direct dependencies. The class header supplies
-# the declarations and the complete types of its data members.
+# Each translation unit names its direct dependencies. The builder and
+# platform headers require the same guards as the code that uses them.
 INCLUDES = {
     "application": """
-        app/api/app_api.h app/api/api_server.h app/api/command_gateway.h app/api/window_captures.h
+        app/api/api_server.h app/api/app_api.h app/api/command_gateway.h app/api/window_captures.h
         app/application/window_input.h app/builder/app_providers.h app/builder/app_session.h
         app/builder/approval_cards.h app/builder/blueprint_page.h app/builder/blueprint_ui_driver.h
         app/builder/chat_pane.h app/builder/save_prompt.h app/pages/instrument_page.h
@@ -164,207 +175,130 @@ INCLUDES = {
         app/shell/desktop_settings.h app/shell/frame_log.h app/shell/stream_attach.h cli/cli.h
         core/jobs/job_system.h protocol/base/app_paths.h runtime/instrument_host/instrument_loader.h
         runtime/instrument_host/negotiation.h runtime/live/live_attach.h runtime/live/live_controls.h
-        runtime/live/live_ui_driver.h runtime/renderer/host_renderer.h
-        <GLFW/glfw3.h> <condition_variable> <csignal> <cstdint> <deque> <filesystem> <memory>
-        <mutex> <string> <thread> <utility> <vector>
+        runtime/live/live_ui_driver.h runtime/renderer/host_renderer.h <GLFW/glfw3.h>
+        <condition_variable> <csignal> <cstdint> <deque> <filesystem> <memory> <mutex> <string> <thread>
+        <utility> <vector>
     """,
     "main": """
         app/api/app_api.h app/platform/login_shell_env.h app/shell/shot.h cli/cli.h core/names_gen.h
-        protocol/base/app_paths.h protocol/env_gen.h runtime/instrument_host/negotiation.h
-        <csignal> <cstdio> <cstdlib> <cstring> <filesystem> <iostream> <string> <system_error>
+        protocol/base/app_paths.h protocol/env_gen.h runtime/instrument_host/negotiation.h <csignal>
+        <cstdio> <cstdlib> <cstring> <filesystem> <iostream> <string> <system_error>
     """,
-    "api_calls": """
-        app/api/api_server.h app/builder/app_session.h app/builder/blueprint_ui_driver.h
-        <cstdint> <string>
+    "application.cpp": """
+        app/application/window_input.h app/application/window_title.h app/builder/blueprint_ui_driver.h
+        app/platform/background_process.h app/shell/stderr_line.h core/jobs/job_system.h core/names_gen.h
+        core/platform/mouse_latency.h protocol/base/app_paths.h protocol/env_gen.h
+        runtime/embed/core_lifecycle.h runtime/embed/embed_core.h runtime/instrument_host/host_services.h
+        runtime/live/live_ui_driver.h runtime/ui/dock_layout.h runtime/ui/sternbild_fonts.h
+        runtime/ui/sternbild_theme.h <GLFW/glfw3.h> <algorithm> <cfloat> <cmath> <cstdint> <cstdio>
+        <cstdlib> <cstring> <imgui.h> <imgui_internal.h> <memory> <string> <utility> <vector>
     """,
-    "api_server": """
-        app/api/window_captures.h app/shell/stderr_line.h cli/cli.h core/names_gen.h
-        protocol/base/app_paths.h <iostream> <string>
-    """,
-    "blueprint_open": """
-        app/api/command_gateway.h app/application/window_title.h protocol/caliper_codes.gen.h
-        <GLFW/glfw3.h> <filesystem> <string> <string_view> <utility>
-    """,
-    "browser_handoff": """
-        app/api/app_api.h app/platform/open_url.h app/shell/stderr_line.h core/names_gen.h
-        protocol/env_gen.h <cstdlib> <fstream> <iostream> <string>
-    """,
-    "connection_status": "",
-    "demo_catalog": "",
-    "demo_feature_probe": "",
-    "demo_launch": "<string>",
-    "desktop_menu": "",
-    "file_drop": "app/builder/blueprint_page.h <filesystem> <string> <utility> <vector>",
-    "frame_log": """
-        app/builder/blueprint_page.h runtime/renderer/host_renderer.h
-        <GLFW/glfw3.h> <cstdio> <imgui.h> <imgui_internal.h> <string>
-    """,
-    "frame_loop": """
+    "frame_loop.cpp": """
         app/application/window_input.h app/builder/app_session.h app/builder/blueprint_page.h
         app/builder/blueprint_ui_driver.h app/pages/instrument_page.h app/pages/landing_screen.h
         app/pages/recent_workspaces.h app/platform/folder_picker.h app/shell/stderr_line.h
         core/jobs/job_system.h protocol/base/load_log.h protocol/env_gen.h
         runtime/instrument_host/host_services.h runtime/instrument_host/instrument_loader.h
-        <GLFW/glfw3.h> <caliper/abi.h> <cstdint> <cstdlib> <imgui.h> <string> <utility> <vector>
+        runtime/live/live_ui_driver.h runtime/renderer/host_renderer.h <GLFW/glfw3.h>
+        <backends/imgui_impl_glfw.h> <caliper/abi.h> <cstdint> <cstdio> <cstdlib> <imgui.h>
+        <imgui_internal.h> <string> <utility> <vector>
     """,
-    "instrument_catalog": """
-        cli/cli.h protocol/base/app_paths.h protocol/env_gen.h runtime/instrument_host/instrument_loader.h
+    "workspace.cpp": """
+        app/api/command_gateway.h app/api/window_captures.h app/builder/app_hooks.h
+        app/builder/app_session.h app/builder/approval_cards.h app/builder/blueprint_page.h
+        app/builder/chat_pane.h app/builder/save_prompt.h app/pages/landing_screen.h
+        app/pages/recent_workspaces.h app/pages/workspace_restore.h app/shell/stderr_line.h cli/cli.h
+        core/jobs/job_system.h core/names_gen.h protocol/base/app_paths.h protocol/env_gen.h
+        runtime/instrument_host/host_services.h <GLFW/glfw3.h> <chrono> <cstdint> <cstdlib> <deque>
+        <filesystem> <functional> <memory> <mutex> <string> <system_error> <utility> <vector>
+    """,
+    "instruments.cpp": """
+        app/api/app_api.h app/api/command_gateway.h app/api/process_start.h
+        app/application/window_title.h app/builder/app_session.h app/builder/blueprint_page.h
+        app/pages/instrument_page.h app/shell/stderr_line.h cli/cli.h core/jobs/job_system.h
+        protocol/base/app_paths.h protocol/caliper_codes.gen.h protocol/env_gen.h
+        runtime/instrument_host/host_services.h runtime/instrument_host/instrument_loader.h
         runtime/instrument_host/instrument_manifest.h runtime/instrument_process/surface.h
-        <cstdint> <cstdlib> <string> <utility>
+        runtime/ui/ui_recovery.h <GLFW/glfw3.h> <cstdint> <cstdlib> <filesystem> <imgui.h> <string>
+        <string_view> <utility>
     """,
-    "instrument_launch": """
-        app/api/app_api.h app/api/command_gateway.h app/api/process_start.h app/application/window_title.h
-        app/builder/app_session.h app/builder/blueprint_page.h app/pages/instrument_page.h
-        protocol/caliper_codes.gen.h runtime/instrument_host/instrument_loader.h
-        runtime/instrument_host/instrument_manifest.h runtime/ui/ui_recovery.h
-        <GLFW/glfw3.h> <filesystem> <string>
+    "demos.cpp": "<string>",
+    "live.cpp": """
+        app/alive/alive_host.h app/application/window_title.h app/builder/chat_pane.h
+        app/pages/instrument_page.h app/pages/landing_screen.h app/shell/stderr_line.h
+        app/shell/stream_attach.h compute/live/live_source.h protocol/env_gen.h
+        runtime/embed/embed_core.h runtime/live/live_attach.h runtime/live/live_controls.h
+        runtime/live/live_views_state.h runtime/ui/sternbild_fonts.h runtime/ui/sternbild_theme.h
+        runtime/ui/work_area.h <GLFW/glfw3.h> <algorithm> <chrono> <cmath> <cstdint> <cstdio> <cstdlib>
+        <imgui.h> <imgui_internal.h> <string> <thread> <utility>
     """,
-    "job_failures": "app/pages/instrument_page.h core/jobs/job_system.h <vector>",
-    "live_attachment": """
-        app/application/live_look.h app/application/window_title.h app/shell/stderr_line.h
-        app/shell/stream_attach.h compute/live/live_source.h runtime/live/live_views_state.h
-        <GLFW/glfw3.h> <cstdint> <string> <utility>
-    """,
-    "live_events": """
-        app/shell/stderr_line.h runtime/embed/embed_core.h runtime/live/live_attach.h
-        runtime/live/live_controls.h <string>
-    """,
-    "live_look": """
-        runtime/live/live_controls.h runtime/live/live_views_state.h runtime/ui/sternbild_fonts.h
-        runtime/ui/sternbild_theme.h <imgui.h>
-    """,
-    "live_page": """
-        app/alive/alive_host.h app/application/live_look.h app/application/window_title.h
-        app/builder/chat_pane.h app/pages/instrument_page.h app/pages/landing_screen.h
-        compute/live/live_source.h protocol/env_gen.h runtime/live/live_controls.h
-        runtime/ui/sternbild_theme.h runtime/ui/work_area.h <GLFW/glfw3.h> <algorithm>
-        <chrono> <cmath> <cstdio> <cstdlib> <imgui.h> <imgui_internal.h> <string> <thread>
-    """,
-    "model_runner": "",
-    "page_navigation": """
-        app/application/window_title.h app/builder/blueprint_page.h app/shell/stderr_line.h
-        runtime/instrument_host/instrument_loader.h runtime/instrument_host/instrument_manifest.h
-        <GLFW/glfw3.h> <imgui.h> <string>
-    """,
-    "page_teardown": """
-        app/application/window_title.h app/builder/blueprint_page.h core/jobs/job_system.h
-        runtime/instrument_host/host_services.h <GLFW/glfw3.h> <string>
-    """,
-    "recent_workspaces": """
-        app/pages/recent_workspaces.h protocol/base/app_paths.h <GLFW/glfw3.h> <chrono>
-        <cstdint> <deque> <filesystem> <memory> <mutex> <string> <utility>
-    """,
-    "scripted_input": """
-        app/builder/blueprint_ui_driver.h app/shell/stderr_line.h runtime/live/live_ui_driver.h
-        <GLFW/glfw3.h> <backends/imgui_impl_glfw.h> <string> <utility> <vector>
-    """,
-    "shutdown": """
-        core/jobs/job_system.h core/platform/mouse_latency.h runtime/embed/core_lifecycle.h
-        runtime/embed/embed_core.h runtime/instrument_host/host_services.h <GLFW/glfw3.h>
-    """,
-    "startup": """
-        app/builder/blueprint_ui_driver.h app/platform/background_process.h app/shell/stderr_line.h
-        protocol/base/app_paths.h protocol/env_gen.h runtime/embed/core_lifecycle.h
-        runtime/instrument_host/host_services.h runtime/live/live_ui_driver.h runtime/ui/dock_layout.h
-        runtime/ui/sternbild_fonts.h runtime/ui/sternbild_theme.h <GLFW/glfw3.h> <cstdint> <cstdio>
-        <cstdlib> <cstring> <imgui.h> <imgui_internal.h> <memory> <string> <utility> <vector>
-    """,
-    "window": """
-        app/application/window_title.h core/platform/mouse_latency.h <GLFW/glfw3.h>
-        <string> <utility> <vector>
-    """,
-    "window_close": "<GLFW/glfw3.h>",
-    "window_input": "runtime/ui/sternbild_theme.h <algorithm> <cfloat> <cmath> <imgui.h> <imgui_internal.h>",
-    "window_title": "core/names_gen.h <string>",
-    "workspace_open": """
-        app/builder/app_hooks.h app/builder/app_session.h app/builder/approval_cards.h app/builder/blueprint_page.h
-        app/builder/chat_pane.h app/builder/save_prompt.h app/pages/recent_workspaces.h core/jobs/job_system.h
-        runtime/instrument_host/host_services.h <filesystem> <memory> <string> <system_error> <utility>
-    """,
-    "workspace_paths": "<cstdlib> <filesystem> <string> <system_error>",
-    "workspace_session": """
-        app/api/command_gateway.h app/api/window_captures.h app/builder/app_hooks.h app/builder/app_session.h
-        app/builder/approval_cards.h app/builder/blueprint_page.h app/builder/chat_pane.h app/pages/landing_screen.h
-        app/shell/stderr_line.h cli/cli.h core/names_gen.h protocol/base/app_paths.h protocol/env_gen.h
-        <cstdlib> <functional> <string> <utility> <vector>
-    """,
-    "workspace_start": """
-        app/builder/app_hooks.h app/builder/app_session.h app/pages/recent_workspaces.h
-        app/pages/workspace_restore.h cli/cli.h protocol/base/app_paths.h protocol/env_gen.h
-        <cstdlib> <string> <utility>
+    "api.cpp": """
+        app/api/api_server.h app/api/app_api.h app/api/window_captures.h app/builder/app_session.h
+        app/builder/blueprint_ui_driver.h app/platform/open_url.h app/shell/stderr_line.h cli/cli.h
+        core/names_gen.h protocol/base/app_paths.h protocol/env_gen.h <cstdint> <cstdlib> <fstream>
+        <iostream> <string>
     """,
 }
 
-# Match the guards of the declarations and uses. These dependencies are
-# unavailable on other platforms or in builds without the builder.
 BUILDER = {
     "application": """
         app/application/demo_feature_probe.h app/builder/agent_settings.h app/builder/demo_open.h
         app/shell/demo_workspace.h core/blueprint/blueprint.h core/runner/model_runner.h
-        core/session/runner_commands.h core/session/session.h runtime/live/live_programs.h
-        <map> <optional> <set>
+        core/session/runner_commands.h core/session/session.h runtime/live/live_programs.h <map>
+        <optional> <set>
     """,
-    "api_calls": "core/loaders/tensor.h core/session/session.h <caliper/live_net.h> <cstddef> <utility>",
-    "connection_status": """
-        app/alive/alive_host.h app/builder/chat_pane.h core/platform/device_query.h
-        core/session/runner_commands.h protocol/env_gen.h <algorithm> <cstddef> <cstdlib> <filesystem> <string>
+    "application.cpp": "app/application/demo_feature_probe.h",
+    "frame_loop.cpp": """
+        app/alive/alive_host.h app/application/demo_feature_probe.h app/builder/chat_pane.h
+        app/builder/demo_open.h app/shell/demo_workspace.h core/blueprint/blueprint.h core/error.h
+        core/platform/device_query.h core/session/event.h core/session/runner_commands.h
+        core/session/session.h runtime/blueprint_runtime/blueprint_runtime.h
+        runtime/loading/loading_run.h <algorithm> <caliper/embed.h> <cstddef> <filesystem> <optional>
     """,
-    "demo_catalog": """
-        app/application/demo_feature_probe.h app/pages/landing_screen.h app/shell/demo_workspace.h
-        cli/cli_demo.h cli/cli_setup.h core/runner/model_runner.h protocol/base/app_paths.h
-        protocol/env_gen.h runtime/instrument_host/instrument_loader.h
-        <cstdlib> <filesystem> <set> <string> <utility> <vector>
+    "workspace.cpp": """
+        app/builder/agent_settings.h app/builder/inline_chat_app.h app/shell/demo_workspace.h
+        cli/cli_setup.h core/blueprint/blueprint.h core/commands/permissions.h core/error.h
+        core/runner/model_runner.h core/session/piece_commands.h core/session/piece_library.h
+        core/session/session.h runtime/blueprint_runtime/blueprint_runtime.h <optional>
     """,
-    "demo_feature_probe": """
-        cli/cli_setup.h core/error.h core/platform/subprocess.h <atomic> <chrono> <cstddef>
-        <filesystem> <map> <memory> <mutex> <nlohmann/json.hpp> <set> <string>
-        <system_error> <thread> <utility> <vector>
+    "instruments.cpp": """
+        app/builder/demo_files.h app/shell/demo_workspace.h <caliper/services/jobs_v1.h> <iostream>
+        <memory>
     """,
-    "demo_launch": """
-        app/builder/demo_open.h app/pages/landing_screen.h app/pages/workspace_restore.h app/shell/demo_workspace.h
-        app/shell/stream_attach.h core/blueprint/blueprint.h protocol/base/app_paths.h
-        <filesystem> <iostream> <system_error> <utility>
+    "demos.cpp": """
+        app/application/demo_feature_probe.h app/builder/demo_open.h app/pages/landing_screen.h
+        app/pages/workspace_restore.h app/shell/demo_workspace.h app/shell/stream_attach.h cli/cli_demo.h
+        cli/cli_setup.h core/blueprint/blueprint.h core/error.h core/platform/subprocess.h
+        core/runner/model_runner.h protocol/base/app_paths.h protocol/env_gen.h
+        runtime/instrument_host/instrument_loader.h <atomic> <chrono> <cstddef> <cstdlib> <filesystem>
+        <iostream> <map> <memory> <mutex> <nlohmann/json.hpp> <set> <system_error> <thread> <utility>
+        <vector>
     """,
-    "frame_loop": """
-        app/builder/demo_open.h app/shell/demo_workspace.h core/error.h core/session/runner_commands.h
-        core/session/session.h runtime/blueprint_runtime/blueprint_runtime.h runtime/loading/loading_run.h
-        <algorithm> <optional>
+    "live.cpp": """
+        core/catalog/catalog_entry.h core/error.h core/runner/model_runner.h core/session/event.h
+        core/session/session.h <cstring> <nlohmann/json.hpp>
     """,
-    "instrument_catalog": """
-        app/builder/demo_files.h app/shell/demo_workspace.h core/jobs/job_system.h
-        runtime/instrument_host/host_services.h <caliper/services/jobs_v1.h> <iostream> <memory>
-    """,
-    "live_events": "core/session/event.h core/session/session.h runtime/live/live_views_state.h <cstring> <nlohmann/json.hpp> <utility>",
-    "model_runner": """
-        app/shell/stderr_line.h app/shell/stream_attach.h core/catalog/catalog_entry.h core/error.h
-        core/runner/model_runner.h core/session/session.h <string>
-    """,
-    "scripted_input": "<caliper/embed.h> app/builder/blueprint_page.h core/blueprint/blueprint.h core/session/event.h core/session/session.h <optional>",
-    "workspace_session": """
-        app/builder/agent_settings.h app/builder/inline_chat_app.h app/shell/demo_workspace.h cli/cli_setup.h
-        core/blueprint/blueprint.h core/commands/permissions.h core/error.h core/runner/model_runner.h
-        core/session/piece_commands.h core/session/piece_library.h core/session/session.h
-        runtime/blueprint_runtime/blueprint_runtime.h <filesystem> <memory> <optional> <system_error>
+    "api.cpp": """
+        core/loaders/tensor.h core/session/session.h <caliper/live_net.h> <cstddef> <utility>
     """,
 }
 
 APPLE = {
     "application": "app/platform/desktop_menu.h",
-    "desktop_menu": "app/platform/desktop_menu.h <GLFW/glfw3.h> <imgui.h> <imgui_internal.h>",
-    "frame_loop": "app/platform/desktop_menu.h <memory> <sys/resource.h>",
-    "live_events": "runtime/live/live_net_source.h",
-    "window": "<imgui.h>",
+    "application.cpp": "app/platform/desktop_menu.h",
+    "frame_loop.cpp": "app/platform/desktop_menu.h <memory> <sys/resource.h>",
+    "live.cpp": "runtime/live/live_net_source.h",
 }
 
 APPLE_BUILDER = {
-    "demo_launch": "runtime/embed/embed_core.h runtime/live/live_net_source.h runtime/live/live_views_state.h",
-    "desktop_menu": "app/builder/builder_pane.h",
-    "frame_log": """
-        core/session/session.h core/source_gate.h runtime/blueprint_runtime/blueprint_runtime.h
-        runtime/blueprint_runtime/stroke_evidence.h runtime/interface_engine/ui_vm.h
-        <cstdint> <cstring> <nlohmann/json.hpp> <vector>
+    "application.cpp": "app/builder/builder_pane.h",
+    "frame_loop.cpp": """
+        core/source_gate.h runtime/blueprint_runtime/stroke_evidence.h runtime/interface_engine/ui_vm.h
+        runtime/live/live_net_source.h <cstring> <nlohmann/json.hpp>
     """,
-    "frame_loop": "runtime/live/live_net_source.h",
+    "demos.cpp": """
+        runtime/embed/embed_core.h runtime/live/live_net_source.h runtime/live/live_views_state.h
+    """,
 }
 
 
@@ -376,8 +310,7 @@ def includes(names):
 
 
 def dependencies(task):
-    own = task if task in HELPERS_BY_FILE else "application"
-    lines = [] if task == "application" else [f'#include "app/application/{own}.h"']
+    lines = [] if task == "application" else ['#include "app/application/application.h"']
     if INCLUDES[task]:
         lines.append(includes(INCLUDES[task]))
     for guard, group in (
@@ -398,7 +331,6 @@ def dependencies(task):
 # and function external linkage so all users see the same declaration.
 HELPERS_BY_FILE = {
     "window_title": "<string>",
-    "live_look": "runtime/live/live_controls.h runtime/live/live_views_state.h",
     "window_input": "<cfloat> <imgui.h> runtime/ui/sternbild_theme.h",
     "demo_feature_probe": "<atomic> <map> <memory> <mutex> <string> <thread> <vector>",
 }
@@ -455,6 +387,10 @@ def task_members(text):
             decl, bodies = separate_methods(unindent(block), "CaliperApp::RecentUpdates")
             declarations.append(re.sub(r"^(?=.)", "    ", decl, flags=re.MULTILINE))
             definitions.extend(bodies)
+        elif match["name"] == "Previous":
+            # Only attachment code needs the contents of the saved session.
+            declarations.append("    struct Previous;")
+            definitions.append(unindent(block).replace("struct Previous {", "struct CaliperApp::Previous {"))
         elif block.endswith(";"):
             # Nested types and the frame log header are part of the class.
             declarations.append(block)
@@ -470,21 +406,29 @@ def task_members(text):
 
 
 def helper(task, text):
+    # Both theme functions have internal linkage and only live.cpp uses them.
+    if task == "live_look":
+        return None, text
     # The anonymous namespaces currently enclose these helpers in main.
     text = text.removeprefix("#if CALIPER_WITH_BUILDER\n").removeprefix("namespace {\n\n")
     text = text.partition("\n}  // namespace")[0].strip()
     declarations, definitions = [], []
     end = 0
     for match in re.finditer(r"^(?:static )?([\w:]+ \w+\([^()]*\)) (\{[\s\S]*?^\})$", text, re.MULTILINE):
-        declarations.append(match[1] + ";")
-        definitions.append(text[end:match.start()].lstrip() + outside(match[1], "") + " " + match[2])
+        # Only the demo catalog compares Python paths.
+        signature = outside(match[1], "")
+        if task == "demo_feature_probe":
+            signature = "static " + signature
+        else:
+            declarations.append(match[1] + ";")
+        definitions.append(text[end:match.start()].lstrip() + signature + " " + match[2])
         end = match.end()
     if task in ("window_input", "demo_feature_probe"):
         name = "WindowPointer" if task == "window_input" else "DemoFeatureProbe"
         decl, bodies = separate_methods(text[end:].strip(), name)
         declarations.append("\n" + decl)
         definitions.extend(bodies)
-    header = includes(HELPERS_BY_FILE[task]) + "\n\n" + "\n".join(declarations)
+    header = includes(HELPERS_BY_FILE[task]) + "\n\n" + "\n".join(declarations).lstrip()
     body = "\n\n".join(definitions)
     if task == "demo_feature_probe":
         header = "#if CALIPER_WITH_BUILDER\n" + header + "\n#endif"
@@ -492,26 +436,74 @@ def helper(task, text):
     return header, body
 
 
-def translation_units(source, files, entry):
+CONTRACTS = {
+    "application.cpp": """// CaliperApp owns the desktop, window and input on the frame thread.
+// Initialization returns false if the window or renderer cannot start.
+""",
+    "frame_loop.cpp": """// The frame thread drives input, draw, capture and deferred actions in order.
+// CaliperApp owns the frame state and reports job failures to Activity.
+""",
+    "workspace.cpp": """// The frame thread owns the workspace session and reports open failures.
+// The recent workspace worker returns results through a locked queue.
+""",
+    "instruments.cpp": """// The frame thread owns the instrument catalog and page resources.
+// Launch failures return to the caller or appear on the start screen.
+""",
+    "demos.cpp": """// The frame thread selects and starts demos. Each Python probe owns its
+// workers and leaves the feature unavailable if the check fails.
+""",
+    "live.cpp": """// The frame thread owns the live attachment, views and model runner.
+// If a replacement fails, the app tries to restore the previous attachment.
+""",
+    "api.cpp": """// The frame thread serves Caliper API calls and hands pages to the browser.
+// CaliperApp owns the server and returns errors to the caller.
+""",
+    "window_input.h": """// The frame thread keeps pointer positions in window points between polls.
+// WindowPointer preserves the ImGui sentinel for an absent pointer.
+""",
+    "window_title.h": """// The caller owns the title. An empty detail gives the product name.
+// This function uses no mutable shared state.
+""",
+    "demo_feature_probe.h": """// The frame thread checks optional Python packages through a probe.
+// The probe owns its workers. A failed check leaves the feature unavailable.
+""",
+}
+
+
+def translation_units(source, access, files, sections, entry):
     start = source.index("class CaliperApp {")
-    end = source.index("\n};", start) + len("\n};")
-    app = source[start:end]
-    constructor = app[app.index("    explicit CaliperApp"):app.index("\n\n#include")]
-    decl, ctor = separate_methods(constructor, "CaliperApp")
-    app = app.replace(constructor, decl)
+    fields = source.index("    std::vector<std::string> instrument_dirs_;", start)
+    end = source.index("\n};", fields) + len("\n};")
+    constructor = source.index("    explicit CaliperApp", start)
+    decl, ctor = separate_methods(source[constructor:source.index("\n\n", constructor)], "CaliperApp")
+    declarations = {"public": {}, "private": {}}
+    bodies = {}
     output = {}
-    for file, data in files.items():
-        task = Path(file).stem
-        contract, text = data.split("#pragma once\n\n")
-        if task in HELPERS_BY_FILE:
-            header, body = helper(task, text)
-            output[file] = contract + "#pragma once\n\n" + header + "\n"
-        else:
-            declarations, body = task_members(text)
-            app = app.replace(f'#include "app/application/{file}"', declarations)
-            if task == "startup":
+    for section, file in sections.items():
+        text = files[section]
+        if section in access:
+            members, body = task_members(text)
+            declarations[access[section]].setdefault(file, []).append(members)
+            if section == "startup":
                 body = ctor[0] + "\n\n" + body
-        output[task + ".cpp"] = contract + dependencies(task) + "\n\n" + body + "\n"
+        else:
+            header, body = helper(section, text)
+            if header:
+                output[section + ".h"] = CONTRACTS[section + ".h"] + "#pragma once\n\n" + header + "\n"
+        bodies.setdefault(file, []).append(body)
+
+    for file, parts in bodies.items():
+        output[file] = CONTRACTS[file] + dependencies(file) + "\n\n" + "\n\n".join(parts) + "\n"
+    # Keep the declarations of each source together within each access section.
+    def members_by_area(label):
+        return "\n\n".join("\n".join(parts) for parts in declarations[label].values())
+
+    app = "\n\n".join([
+        source[start:constructor] + decl,
+        members_by_area("public"),
+        "private:\n" + members_by_area("private"),
+        source[fields:end],
+    ])
 
     page_start = source.index("enum class AppPage")
     page = source[page_start:source.index("\n};", page_start) + len("\n};")]
@@ -519,8 +511,8 @@ def translation_units(source, files, entry):
     handler = entry[entry.index('extern "C"'):].splitlines()[0]
     # A header-local static would give the handler and frame loop different flags.
     output["application.h"] = (
-        "// The frame thread owns the desktop state. Declaration order fixes the\n"
-        "// order of construction and the reverse order of destruction.\n#pragma once\n\n"
+        "// The frame thread owns the desktop state and handles startup failures.\n"
+        "// Field order fixes construction and reverse destruction order.\n#pragma once\n\n"
         + dependencies("application") + "\n\n" + signal.replace("static ", "inline ")
         + "\n\n" + page + "\n\n" + app + "\n"
     )
@@ -541,23 +533,22 @@ def main():
     entry = app / "main.cpp"
     out = app / "application"
     entry_text = entry.read_text()
-    rows = LIST.read_text().splitlines()
+    sections, owners = read_list(LIST.read_text().splitlines())
     if out.exists():
-        # Accept the intermediate split too. Never overwrite an edited task source.
+        # Never replace edited sources with the result of a second migration.
         if any(out.glob("*.cpp")):
             raise ValueError("Application translation units already exist")
-        subjects, _ = read_list(rows)
-        files = {file: (out / file).read_text() for file in subjects}
-        source = (out / "application.h").read_text()
+        source, access, files = read_headers(out, sections)
     else:
-        source, files = split(entry_text, rows)
-    main_text, units = translation_units(source, files, entry_text)
+        source, access, files = split(entry_text, sections, owners)
+    main_text, units = translation_units(source, access, files, sections, entry_text)
     out.mkdir(exist_ok=True)
     for name, content in units.items():
         (out / name).write_bytes(content.encode())
     entry.write_bytes(main_text.encode())
-    for name in files.keys() - units.keys():
-        (out / name).unlink(missing_ok=True)
+    for name in sections:
+        if name + ".h" not in units:
+            (out / (name + ".h")).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

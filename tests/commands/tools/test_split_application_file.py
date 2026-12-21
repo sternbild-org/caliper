@@ -46,9 +46,18 @@ class ApplicationSplit(unittest.TestCase):
         self.assertEqual(decl, "#if FEATURE\n    void open();\n#else\n    void open();\n#endif")
         self.assertEqual(body, "#if FEATURE\nvoid CaliperApp::open() { load(); }\n#else\nvoid CaliperApp::open() {}\n#endif")
 
+    def test_public_and_private_sections_share_a_translation_unit(self):
+        sections, owners = read_list([
+            "File\tSection\tDefinitions\tState",
+            "app.cpp\tstartup\tinitialize\t-",
+            "app.cpp\twindow\tcreate_window\t-",
+        ])
+        self.assertEqual(sections[owners["initialize"]], "app.cpp")
+        self.assertEqual(sections[owners["create_window"]], "app.cpp")
+
     def test_list_rejects_two_owners_of_one_method(self):
         with self.assertRaisesRegex(ValueError, "open"):
-            read_list(["File\tSubject\tDefinitions\tState", "one.cpp\tOpen.\topen\t-", "two.cpp\tOpen.\topen\t-"])
+            read_list(["File\tSection\tDefinitions\tState", "one.cpp\topen\topen\t-", "two.cpp\tclose\topen\t-"])
 
     def test_unlisted_method_stops_the_move(self):
         with self.assertRaisesRegex(ValueError, "close"):
