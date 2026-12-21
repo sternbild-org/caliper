@@ -129,12 +129,6 @@ class _Clock:
         return getattr(time, name)
 
 
-@pytest.fixture
-def normal_pressure(monkeypatch):
-    # A warning can shed a frame even when the rate and slot both permit it.
-    monkeypatch.setattr(_ring, "current_pressure", lambda: _ring.PressureLevel.NORMAL)
-
-
 def test_rate_limit(fake, monkeypatch, normal_pressure):
     x = torch.rand(8, 8)
     clock = _Clock()
