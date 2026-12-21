@@ -1654,7 +1654,7 @@ def _compose(d: int, translation, rotation, scale, matrix):
         return out.contiguous().clone(), None
     host = torch.empty(16, dtype=torch.float32, pin_memory=True)
     host.copy_(out, non_blocking=True)
-    event = _device.buffer_event()
+    event = _device.backend(out.device).Event()
     event.record()
     return host, event
 

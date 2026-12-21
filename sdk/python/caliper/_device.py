@@ -186,37 +186,6 @@ def empty_caches():
             pass  # an optional backend cannot prevent the other handlers from running
 
 
-def storage_device(device):
-    import torch
-    dev = torch.device(STREAM, device) if isinstance(device, int) else torch.device(device)
-    target = of(dev)
-    if not target.capabilities.registered_storage:
-        raise ValueError(f"The device {dev} has no registered storage")
-    return torch.device(dev.type, target.index)
-
-
-def allocator_pool(device, alloc, free):
-    import torch
-    # PyTorch exposes the native callback allocator through a backend-specific constructor.
-    allocator = getattr(torch._C, f"_{device.type}_customAllocator")(alloc, free)
-    return backend(device).MemPool(allocator)
-
-
-def save_rng(model_tensors, device):
-    import torch
-    states = [(torch.random.set_rng_state, torch.random.get_rng_state())]
-    if available(STREAM) and any(tensor(t).capabilities.stream_ordered for t in model_tensors):
-        module = backend(STREAM)
-        states.append((module.set_rng_state_all, module.get_rng_state_all()))
-    if uses_buffer(device):
-        module = backend(device)
-        try:
-            states.append((module.set_rng_state, module.get_rng_state()))
-        except (AttributeError, RuntimeError):
-            pass  # some framework versions lack this generator
-    return states
-
-
 @dataclass(frozen=True)
 class MachineInfo:
     """Public capacity fields retain their names for Python callers."""

@@ -243,11 +243,10 @@ def _upload(t, device):
     until an event says the device has run it."""
     if not _device.uses_buffer(device):
         return t.to(device)
-    import torch
     _UPLOADS[:] = [u for u in _UPLOADS if not u[1].query()]
     host = t.clone()
     out = host.to(device, non_blocking=True)
-    ev = _device.buffer_event()
+    ev = _device.backend(device).Event()
     ev.record()
     _UPLOADS.append((host, ev))
     return out

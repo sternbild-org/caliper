@@ -179,10 +179,11 @@ def _isolated(model, device):
     ablation shapes suspended, and every training flag and device RNG state put back afterwards."""
     import torch
     from . import _ablate
+    from ._adapter import TORCH
     from ._intervention_protocol import internal_forward
 
     training_modes = [(m, m.training) for m in model.modules()]
-    generators = _device.save_rng(itertools.chain(model.parameters(), model.buffers()), device)
+    generators = TORCH.save_rng(itertools.chain(model.parameters(), model.buffers()), device)
 
     had_shapes = model in _ablate._shapes
     saved_shapes = dict(_ablate._shapes[model]) if had_shapes else None

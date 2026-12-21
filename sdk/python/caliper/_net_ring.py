@@ -661,7 +661,6 @@ class NetRing:
             self.next_due = 0.0 if self.tick_views else self.tick_next
         ev = None
         if t.shared_event:
-            torch = _torch()
             ev = _device.buffer_event()
             ev.record()
         for p in t.pending:
@@ -758,6 +757,7 @@ class NetRing:
         import torch
         data, aux = red.data, red.aux
         key = (tuple(data.shape), data.dtype, None if aux is None else tuple(aux.shape))
+        source = _device.tensor(data)
         stage = None
         for s in g.stages:
             if not s.busy and s.key == key:
@@ -768,12 +768,11 @@ class NetRing:
             if len(g.stages) >= STAGE_SETS:
                 return None
             # The sender needs host bytes even under a framework device context.
-            host = {"device": _device.HOST, "pin_memory": not _device.tensor(data).host}
+            host = {"device": _device.HOST, "pin_memory": not source.host}
             stage = Stage(key, torch.empty(data.shape, dtype=data.dtype, **host),
                           None if aux is None else torch.empty(aux.shape, dtype=torch.float32, **host),
                           torch.zeros(_wire.MAX_STATS, dtype=torch.float32, **host))
             g.stages.append(stage)
-        source = _device.tensor(data)
         nb = not source.host
         stage.data.copy_(data, non_blocking=nb)
         if aux is not None:
@@ -963,7 +962,7 @@ class NetRing:
             s.held = True
             return
         if shared_event:
-            c.event = _device.buffer_event()
+            c.event = _device.backend(dev).Event()
             c.event.record()
         s.q.append(c)
         if s.watched:

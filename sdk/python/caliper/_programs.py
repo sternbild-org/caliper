@@ -422,7 +422,7 @@ def _stream_empty(shape, *, dtype, device):
     """Allocate a tensor with storage that the Linux producer can import in place."""
     import torch
 
-    index = _device.storage_device(device).index
+    index = _torch_adapter().storage_device(device).index
     try:
         capsule = _producer_module().stream_empty(list(shape), str(dtype).removeprefix("torch."), index)
         return torch.utils.dlpack.from_dlpack(capsule)
@@ -433,14 +433,13 @@ def _stream_empty(shape, *, dtype, device):
 @contextmanager
 def _stream_pool(device):
     """Use importable Vulkan storage for registered allocations in this thread and scope."""
-    import torch
-
-    device = _device.storage_device(device)
+    adapter = _torch_adapter()
+    device = adapter.storage_device(device)
     index = device.index
     module = _producer_module()
     native = module._StreamPool(index)
     alloc, free = native.functions()
-    pool = _device.allocator_pool(device, alloc, free)
+    pool = adapter.allocator_pool(device, alloc, free)
     native.begin()
     try:
         with _device.backend(device).use_mem_pool(pool, device=device):

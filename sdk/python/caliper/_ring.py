@@ -611,7 +611,7 @@ class SnapshotRing:
                 payload = tr.alloc(name, spec, i, ROLE_PAYLOAD, spec.shape, dtype)
                 stats = tr.alloc(name, spec, i, ROLE_STATS, (STATS_FLOATS,), torch.float32)
                 aux = tr.alloc(name, spec, i, ROLE_AUX, aux_shape, torch.float32) if aux_shape else None
-                ev = _device.buffer_event() if _device.uses_buffer(device) else None
+                ev = _device.backend(device).Event() if _device.uses_buffer(device) else None
                 s = RingSlot(i, payload, stats, aux, ev, stats[0], stats[1], stats[2:8:2], stats[3:8:2])
                 if self._generation is not None:
                     s.generation = self._generation(name)
