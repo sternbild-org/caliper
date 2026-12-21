@@ -5,6 +5,12 @@ endif()
 caliper_register_adapter(cuda.cpp cuda_driver.cpp cuda_storage.cpp)
 target_link_libraries(${device_target} PRIVATE ${CMAKE_DL_LIBS})
 
+# The storage cases use the producer harness and its graphics fixtures.
+if(BUILD_TESTS AND (WIN32 OR CALIPER_WITH_VULKAN))
+    set_property(TARGET ${device_target} APPEND PROPERTY producer_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cuda_storage.cpp")
+endif()
+
 if(WIN32)
     # Embed the published kernels because the desktop package has no toolkit.
     set(ptx "${CMAKE_CURRENT_SOURCE_DIR}/kernels/cmap_direct.ptx")

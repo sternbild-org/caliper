@@ -10,7 +10,8 @@ import registry_devices as generator
 
 source = root / "registry/devices.toml"
 fixture = Path(__file__).with_name("devices.toml")
-data = tomllib.loads(source.read_text() + "\n" + fixture.read_text())
+extra = fixture.read_text()
+data = tomllib.loads(source.read_text() + "\n" + extra)
 generator.validate(data)
 # The fixture needs the same enum in every translation unit. Keep the public
 # header and production tables outside this target's include path override.
@@ -22,4 +23,7 @@ _, after = rest.split("    // END generated device kinds\n")
 (out / service).write_text(before + generator.c_enum(data) + after)
 (out / "compute").mkdir(exist_ok=True)
 (out / "compute/devices_gen.h").write_text(generator.header(data))
-(out / "devices.gen.cmake").write_text(generator.cmake(data))
+# The test adapter delegates storage to the CPU. Other public kinds need
+# their enum values, but the fixture does not use their drivers.
+devices = {"CPU": data["devices"]["CPU"], **tomllib.loads(extra)["devices"]}
+(out / "devices.gen.cmake").write_text(generator.cmake({"devices": devices}))

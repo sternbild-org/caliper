@@ -59,13 +59,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     set_tests_properties(caliper_producer_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE)
 endif()
 
-if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN) OR WIN32)
-    if(TARGET caliper_producer_tests)
-        target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_storage.cpp)
-        target_link_libraries(caliper_producer_tests PRIVATE caliper_device)
-        if(WIN32)
-            target_link_libraries(caliper_producer_tests PRIVATE caliper_gfx)
-        endif()
+if(TARGET caliper_producer_tests)
+    target_sources(caliper_producer_tests PRIVATE $<TARGET_PROPERTY:caliper_device,producer_tests>)
+    # The Windows storage cases also exercise the graphics handle exporter.
+    if(WIN32)
+        target_link_libraries(caliper_producer_tests PRIVATE caliper_gfx)
     endif()
 endif()
 

@@ -7,12 +7,12 @@ target_include_directories(${device_target} PUBLIC "${device_root}/src" "${devic
 set_target_properties(${device_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 function(caliper_device_folder folder kind)
-    # Public bindings describe all kinds, even those without an implementation.
+    # A fixture can supply its own folder. Other rows use the production
+    # folder, which decides whether this platform can compile the adapter.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${folder}/CMakeLists.txt")
         add_subdirectory("${folder}")
-    elseif(folder STREQUAL "host")
-        # The isolated test registry uses the same host storage implementation.
-        add_subdirectory("${device_root}/src/compute/device/host" host)
+    else()
+        add_subdirectory("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${folder}" "${folder}")
     endif()
 endfunction()
 
