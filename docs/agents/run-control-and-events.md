@@ -129,7 +129,7 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 | `control` | The person finished an edit of a control, or `control.set` set one | `control`, `bind`, `value`, `key` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
-| `approval` | A card asked or was decided | `approval`, `command`, `state`, `target` |
+| `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |
 | `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column` |
 | `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
 | `cursor` | The time cursor changed | `change`, `step`, `first`, `latest`, `playing`, `speed` |

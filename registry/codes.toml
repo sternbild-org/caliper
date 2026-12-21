@@ -1628,12 +1628,18 @@ copies = [
 # --- command.* ---
 
 [entries."command.approval_timeout"]
-summary = "A user approval card expires after 120 seconds without a user decision."
+summary = "Former refusal when an approval had a time limit. A card now stays open until a decision or cancellation."
+source = "src/core/commands/registry.cpp"
+status = "retired"
+replaced_by = "command.cancelled"
+copies = []
+
+[entries."command.cancelled"]
+summary = "The caller cancels a command before the person answers its approval."
 source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [
-    { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandApprovalTimeout\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kCommandApprovalTimeout\b' },
+    { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandCancelled\b' },
 ]
 
 [entries."command.bad_descriptor"]

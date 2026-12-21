@@ -275,17 +275,22 @@ void CommandRegistry::set_approval_observer(ApprovalObserver observer) {
     observer_ = std::move(observer);
 }
 
-void CommandRegistry::observe(const Parked& parked, std::string_view state) {
-    if (!observer_) return;
-    const auto it = commands_.find(parked.invocation.name);
-    try {
-        observer_(PendingApproval{parked.approval, parked.invocation,
-                                  it != commands_.end() ? it->second.descriptor.summary : std::string(),
-                                  parked.requested_at, parked.content.review},
-                  state);
-    } catch (...) {
-        // An observer that throws loses its own news only.
+CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState state, CommandResult result) {
+    {
+        std::lock_guard<std::mutex> lock(answers_mutex_);
+        answers_.emplace_back(card.approval, result);
+        // Retain enough answers for every card that can close in one batch.
+        while (answers_.size() > options_.max_pending) answers_.pop_front();
     }
+    if (card.end) card.end(state, result);
+    return result;
+}
+
+std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string& id) const {
+    std::lock_guard<std::mutex> lock(answers_mutex_);
+    for (auto it = answers_.rbegin(); it != answers_.rend(); ++it)
+        if (it->first == id) return it->second;
+    return std::nullopt;
 }
 
 void CommandRegistry::set_journal(CommandJournal* journal) {
@@ -333,6 +338,7 @@ void CommandRegistry::set_history_observer(std::function<void(bool)> observer) {
 void CommandRegistry::stop_commands() {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     stopped_ = true;
+    cancel_pending();
     history_observer_ = {};
 }
 
@@ -579,22 +585,12 @@ CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& e
             parked.content = ApprovalContent(nullptr, [] { return false; });
         }
     }
-    const std::string why =
-        parked.content.review.is_null()
-            ? " needs the person's approval in Caliper, because it deletes or overwrites saved data or runs a Python "
-              "loader. It runs once they approve it."
-        : inv.name == "instrument.save"
-            ? " overwrites a saved instrument, and the person reviews the content it writes in Caliper first. It runs "
-              "once they approve it."
-        : inv.name == "run.start"
-            ? " starts Python code on this computer, and the person reviews the script and interpreter in Caliper "
-              "first. It runs once they approve it."
-            : " changes the open blueprint, and the person reviews such changes in Caliper before they apply. It runs "
-              "once they approve it.";
-    CommandResult r = CommandResult::failure(inv.id, Error(caliper_codes::kCommandNeedsApproval, inv.name + why, ""));
+    CommandResult r = CommandResult::failure(
+        inv.id, Error(caliper_codes::kCommandNeedsApproval,
+                      inv.name + " needs the person's approval. Read the approval event with events.wait for the decision."));
     r.approval = parked.approval;
-    observe(parked, "pending");
     pending_.push_back(std::move(parked));
+    if (observer_) pending_.back().end = observer_(r.approval, inv);
     return r;
 }
 
@@ -616,22 +612,20 @@ CommandResult CommandRegistry::approve(const std::string& approval_id, bool reis
         return CommandResult::failure(
             "", Error(caliper_codes::kCommandUnknownApproval, "No invocation waits for approval under this id.", approval_id));
     const auto cmd = commands_.find(it->invocation.name);
-    if (cmd == commands_.end()) {
-        pending_.erase(it);
-        return CommandResult::failure("", Error(caliper_codes::kCommandUnknown, "The command is gone.", approval_id));
-    }
+    if (cmd == commands_.end())
+        return cancel_approval(approval_id, Error(caliper_codes::kCommandUnknown, "The command is gone.", approval_id));
     if (wrong_thread(cmd->second.descriptor))
         return CommandResult::failure(it->invocation.id,
                                       Error(caliper_codes::kCommandWrongThread,
                                             it->invocation.name + " runs only on the app's frame thread.", "name"));
     Parked parked = std::move(*it);
     pending_.erase(it);
-    observe(parked, "approved");
+    const Entry& entry = cmd->second;
     bool holds = true;
     if (parked.content.validate || check_) {
         try {
             holds = (!parked.content.validate || parked.content.validate()) &&
-                    (!check_ || check_(cmd->second.descriptor, parked.invocation));
+                    (!check_ || check_(entry.descriptor, parked.invocation));
         } catch (...) {
             holds = false;
         }
@@ -639,32 +633,39 @@ CommandResult CommandRegistry::approve(const std::string& approval_id, bool reis
     if (!holds) {
         // What the person approved changed while the card waited.
         const auto conflict = [&] {
-            return finish_refused(parked.invocation, cmd->second, caliper_codes::kHistoryConflict,
+            return finish_refused(parked.invocation, entry, caliper_codes::kHistoryConflict,
                                   parked.invocation.name +
                                       " was approved for content that changed while the person decided, so it did "
                                       "not run; send it again to have the new content approved.");
         };
-        if (!reissue) return conflict();
+        if (!reissue) return finish_approval(parked, ApprovalState::Cancelled, conflict());
         const bool run_start = parked.invocation.name == "run.start";
-        const ApprovalDecision again = ask_policy(cmd->second.descriptor, parked.invocation);
-        if (run_start) (void)ask_notes(cmd->second.descriptor, parked.invocation);
+        const ApprovalDecision again = ask_policy(entry.descriptor, parked.invocation);
+        if (run_start) (void)ask_notes(entry.descriptor, parked.invocation);
         if (again == ApprovalDecision::deny)
-            return finish_refused(parked.invocation, cmd->second, caliper_codes::kCommandDenied,
-                                  parked.invocation.name + " was denied by the approval policy.");
-        if (again == ApprovalDecision::ask) return park(parked.invocation, cmd->second, parked.steps);
-        // A held run.start needs a new invocation if the interpreter changed and policy now allows it.
-        if (run_start) return conflict();
+            return finish_approval(parked, ApprovalState::Cancelled,
+                                   finish_refused(parked.invocation, entry, caliper_codes::kCommandDenied,
+                                                  parked.invocation.name + " was denied by the approval policy."));
+        if (again == ApprovalDecision::ask)
+            return finish_approval(parked, ApprovalState::Cancelled, park(parked.invocation, entry, parked.steps));
+        // Consent for one interpreter never transfers to a different one.
+        if (run_start) return finish_approval(parked, ApprovalState::Cancelled, conflict());
     }
-    return run(parked.invocation, cmd->second, parked.steps, {}, &parked.content);
+    // Consent and execution are distinct. A save can fail after valid consent.
+    return finish_approval(parked, ApprovalState::Allowed,
+                           run(parked.invocation, entry, parked.steps, {}, &parked.content));
 }
 
-CommandResult CommandRegistry::deny(const std::string& approval_id) { return decide(approval_id, caliper_codes::kCommandDenied); }
-
-CommandResult CommandRegistry::expire_approval(const std::string& approval_id) {
-    return decide(approval_id, caliper_codes::kCommandApprovalTimeout);
+CommandResult CommandRegistry::deny(const std::string& approval_id) {
+    return decide(approval_id, ApprovalState::Denied, Error(caliper_codes::kCommandDenied, "The person denied the command."));
 }
 
-CommandResult CommandRegistry::decide(const std::string& approval_id, const std::string& code) {
+CommandResult CommandRegistry::cancel_approval(const std::string& approval_id, Error error) {
+    if (!error) error = Error(caliper_codes::kCommandCancelled, "The caller cancelled the command.");
+    return decide(approval_id, ApprovalState::Cancelled, std::move(error));
+}
+
+CommandResult CommandRegistry::decide(const std::string& approval_id, ApprovalState state, Error error) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = std::find_if(pending_.begin(), pending_.end(),
                                  [&](const Parked& p) { return p.approval == approval_id; });
@@ -673,34 +674,23 @@ CommandResult CommandRegistry::decide(const std::string& approval_id, const std:
             "", Error(caliper_codes::kCommandUnknownApproval, "No invocation waits for approval under this id.", approval_id));
     Parked parked = std::move(*it);
     pending_.erase(it);
-    observe(parked, code == caliper_codes::kCommandDenied ? "denied" : "expired");
-    const std::string message = code == caliper_codes::kCommandDenied
-                                    ? "The person denied " + parked.invocation.name + "."
-                                    : "Nobody approved " + parked.invocation.name + " in time, so it was withdrawn.";
+    // Only a refusal by the person enters the journal. A cancellation does
+    // not decide the permission or apply any part of the command.
     const auto cmd = commands_.find(parked.invocation.name);
-    if (cmd == commands_.end()) return CommandResult::failure(parked.invocation.id, Error(code, message, ""));
-    return finish_refused(parked.invocation, cmd->second, code, message);
-}
-
-bool CommandRegistry::cancel_approval(const std::string& approval_id) {
-    return cancel_approval(approval_id, nullptr);
-}
-
-bool CommandRegistry::cancel_approval(const std::string& approval_id, std::string* invocation_id) {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-    const auto it = std::find_if(pending_.begin(), pending_.end(),
-                                 [&](const Parked& p) { return p.approval == approval_id; });
-    if (it == pending_.end()) return false;
-    if (invocation_id) *invocation_id = std::move(it->invocation.id);
-    pending_.erase(it);
-    return true;
+    auto result = state == ApprovalState::Denied && cmd != commands_.end()
+        ? finish_refused(parked.invocation, cmd->second, error.code, std::move(error.message))
+        : CommandResult::failure(parked.invocation.id, std::move(error));
+    return finish_approval(parked, state, std::move(result));
 }
 
 std::size_t CommandRegistry::cancel_pending() {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    const std::size_t n = pending_.size();
-    pending_.clear();
-    return n;
+    const auto count = pending_.size();
+    while (!pending_.empty()) {
+        const auto id = pending_.front().approval;
+        cancel_approval(id, stopped_ ? Error(caliper_codes::kCommandShutdown, "The session ended.") : Error{});
+    }
+    return count;
 }
 
 CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,

@@ -811,10 +811,11 @@ TEST_CASE("the approval review is kept with each parked invocation and shown in 
     CHECK(reviews == 0);
     const CommandResult asked = r.invoke(inv("toy.set", {{"key", "a"}, {"value", 2}}, CommandOrigin::agent));
     REQUIRE(asked.error.code == "command.needs_approval");
-    CHECK(asked.error.message.find("reviews") != std::string::npos);
+    CHECK_FALSE(asked.approval.empty());
     const CommandResult thrown = r.invoke(inv("toy.set", {{"key", "a"}, {"value", 13}}, CommandOrigin::mcp));
     REQUIRE(thrown.error.code == "command.needs_approval");
-    CHECK(thrown.error.message.find("deletes or overwrites") != std::string::npos);
+    CHECK_FALSE(thrown.approval.empty());
+    CHECK(thrown.approval != asked.approval);
     CHECK(reviews == 2);
     const auto pending = r.pending_approvals();
     REQUIRE(pending.size() == 2);

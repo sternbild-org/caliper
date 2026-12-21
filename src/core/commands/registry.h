@@ -37,6 +37,8 @@
 #include <core/commands/history.h>
 #include <core/commands/journal.h>
 #include <core/error.h>
+#include "core/events_gen.h"
+#include <deque>
 
 #include <nlohmann/json.hpp>
 
@@ -113,13 +115,10 @@ struct RegistryOptions {
 // The descriptors of history.undo, history.redo and history.list.
 std::vector<CommandDescriptor> history_command_descriptors();
 
-// What the registry tells about each approval as it goes: "pending" when it
-// parks an invocation, "approved" when the person approves it (before the
-// approval check), "denied" when the person denies it and "expired" when its
-// wait ran out. It runs on the thread of the call, under the registry's lock,
-// so it must not call the registry. An approval that is cancelled unanswered
-// gives nothing.
-using ApprovalObserver = std::function<void(const PendingApproval&, std::string_view state)>;
+// The parked invocation owns the publication until it ends. A subscriber
+// receives the answer only after the result is available for lookup.
+using ApprovalEnd = std::function<void(ApprovalState, const CommandResult&)>;
+using ApprovalObserver = std::function<ApprovalEnd(const std::string&, const CommandInvocation&)>;
 
 class CommandRegistry {
 public:
@@ -161,7 +160,7 @@ public:
     CommandResult invoke(CommandInvocation invocation);
     // Runs a parked invocation the person approved. When the approval check
     // says that the content it was approved for changed, the approval is
-    // void: with `reissue` (a caller still waits for the outcome), the policy
+    // void. The queue requests a fresh review with `reissue`. The policy
     // is asked again and, if it asks, the invocation is parked anew with the
     // review of the new content and the call answers command.needs_approval
     // with the new approval id; without, it answers history.conflict, which
@@ -169,13 +168,9 @@ public:
     // history.conflict if the policy now allows it without a card.
     CommandResult approve(const std::string& approval_id, bool reissue = false);
     CommandResult deny(const std::string& approval_id);
-    // Withdraws an invocation whose wait for approval ran out: it is journaled
-    // like a denial and answers command.approval_timeout.
-    CommandResult expire_approval(const std::string& approval_id);
-    bool cancel_approval(const std::string& approval_id);  // drops it unanswered, unjournaled
-    // Writes the invocation ID for a caller that completes the cancelled command.
-    bool cancel_approval(const std::string& approval_id, std::string* invocation_id);
-    std::size_t cancel_pending();                          // drops them all
+    CommandResult cancel_approval(const std::string& approval_id, Error error = {});
+    std::size_t cancel_pending();
+    std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
     std::vector<PendingApproval> pending_approvals() const;
 
     // The last error from writing the journal; commands do not fail for it.
@@ -207,6 +202,7 @@ private:
         std::string requested_at;
         std::vector<std::uint64_t> steps;  // for history.undo and history.redo: the steps it would touch
         ApprovalContent content;
+        ApprovalEnd end;
     };
 
     CommandResult run(CommandInvocation& inv, const Entry& entry, const std::vector<std::uint64_t>& steps,
@@ -230,9 +226,9 @@ private:
     std::string now_text() const;
     CommandResult finish_refused(const CommandInvocation& inv, const Entry& entry, const std::string& code,
                                  std::string message);
-    CommandResult decide(const std::string& approval_id, const std::string& code);
+    CommandResult finish_approval(const Parked& card, ApprovalState state, CommandResult result);
+    CommandResult decide(const std::string& approval_id, ApprovalState state, Error error);
     CommandResult park(const CommandInvocation& inv, const Entry& entry, std::vector<std::uint64_t> steps);
-    void observe(const Parked& parked, std::string_view state);
 
     RegistryOptions options_;
     mutable std::recursive_mutex mutex_;
@@ -244,6 +240,9 @@ private:
     std::map<std::string, UndoBinding, std::less<>> undo_handlers_;
     std::vector<std::string> order_;
     std::vector<Parked> pending_;
+    // A lookup on the frame thread must not wait for a worker in run().
+    mutable std::mutex answers_mutex_;
+    std::deque<std::pair<std::string, CommandResult>> answers_;
     CommandHistory history_;
     std::function<void(bool)> history_observer_;
     bool stopped_ = false;

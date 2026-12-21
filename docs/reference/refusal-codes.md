@@ -299,7 +299,7 @@ Codes under `command.*` originate from `src/core/commands/registry.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `command.approval_timeout` | `src/core/commands/registry.cpp` | A user approval card expires after 120 seconds without a user decision. |
+| `command.cancelled` | `src/core/commands/registry.cpp` | The caller cancels a command before the person answers its approval. |
 | `command.bad_descriptor` | `src/core/commands/registry.cpp` | A command descriptor declares an invalid name, bad schema, or duplicate registration. |
 | `command.bad_schema` | `src/core/commands/schema.cpp` | A command JSON Schema definition is malformed or uses unsupported schema keywords. |
 | `command.denied` | `src/core/commands/registry.cpp` | The user or active permission mode denies command execution. |
@@ -929,4 +929,5 @@ Retired codes stay in the registry with a replacement reference instead of silen
 
 | Code | Replaced By | Source | Summary |
 |---|---|---|---|
+| `command.approval_timeout` | `command.cancelled` | `src/core/commands/registry.cpp` | Former refusal when an approval had a time limit. A card now stays open until a decision or cancellation. |
 | `piece.ui_check_timeout` | `piece.ui_type_error` | `src/runtime/interface_engine/ui_vm.cpp` | Former refusal when the Luau static type check exceeded the removed 0.5 s module time limit. |

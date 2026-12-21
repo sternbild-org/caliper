@@ -43,12 +43,18 @@ The workspace name excludes the local path because every command client can read
 <!-- BEGIN generated state events -->
 | Kind | Field | Meaning |
 |---|---|---|
+| `approval` | `approval` | approval: the approval's id. |
+| `approval` | `command` | blueprint and approval: the command, such as panel.create. |
+| `approval` | `state` | Job phase, approval status, state variable ID, run state or chat state, according to the event kind. |
+| `approval` | `target` | approval of a run command: the parameter or the action it names. |
+| `approval` | `reason` | Cause of failure, denial or cancellation. Empty for other states. |
+| `approval` | `replacement` | New approval ID after a change to the reviewed content. Empty without a replacement. |
 | `job` | `job` | Job ID. Caliper App reserves zero for submissions without an ID. |
 | `job` | `label` | Job name in the tray. |
 | `job` | `state` | Job phase, approval status, state variable ID, run state or chat state, according to the event kind. |
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
 | `job` | `message` | Last job message or program diagnostic. |
-| `job` | `reason` | Cause of failure or cancellation. Empty for other states. |
+| `job` | `reason` | Cause of failure, denial or cancellation. Empty for other states. |
 | `app` | `page` | Page on display. |
 | `app` | `workspace` | Workspace name without the local path. |
 | `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. |

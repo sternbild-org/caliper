@@ -15,7 +15,7 @@ select = ["entities", "truncated"]
 control = ["control", "bind", "value", "key"]
 run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"]
 blueprint = ["command", "event", "instrument"]
-approval = ["approval", "command", "state", "target"]
+approval = ["approval", "command", "state", "target", "reason", "replacement"]
 program = ["program", "change", "host", "half", "pass", "code", "message", "line", "column"]
 state = ["state", "value", "previous", "writer"]
 cursor = ["change", "step", "first", "latest", "playing", "speed"]
@@ -32,7 +32,7 @@ state = "A state variable changed"
 cursor = "The time cursor changed"
 run = "The attached script changed"
 blueprint = "A command changed the open blueprint"
-approval = "A card asked or was decided"
+approval = "A command requests approval or its card closes"
 program = "A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events))"
 chat = "An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands))"
 job = "The job system reports a change"
@@ -41,6 +41,7 @@ app = "The page, instrument, workspace or attachment changes"
 # Host modules consume these complete records without a JSON dependency.
 # Other kinds use the same public schema but can omit fields by operation.
 [records]
+approval = { state = ["requested", "allowed", "denied", "cancelled"] }
 job = { state = ["accepted", "started", "progress", "done", "failed", "cancelled", "removed"] }
 app = {}
 
@@ -100,7 +101,8 @@ column = { type = "integer", minimum = 0, description = "program with change ref
 job = { type = "integer", description = "Job ID. Caliper App reserves zero for submissions without an ID." }
 label = { type = "string", description = "Job name in the tray." }
 progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
-reason = { type = "string", description = "Cause of failure or cancellation. Empty for other states." }
+reason = { type = "string", description = "Cause of failure, denial or cancellation. Empty for other states." }
+replacement = { type = "string", description = "New approval ID after a change to the reviewed content. Empty without a replacement." }
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }
 attachment = { type = "string", description = "Live session ID, or an empty string when absent." }

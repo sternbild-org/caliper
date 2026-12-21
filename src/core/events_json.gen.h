@@ -13,7 +13,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"control", "bind", "value", "key"},
         {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"},
         {"command", "event", "instrument"},
-        {"approval", "command", "state", "target"},
+        {"approval", "command", "state", "target", "reason", "replacement"},
         {"program", "change", "host", "half", "pass", "code", "message", "line", "column"},
         {"state", "value", "previous", "writer"},
         {"change", "step", "first", "latest", "playing", "speed"},
@@ -23,6 +23,15 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
     };
     return keys[static_cast<unsigned>(kind)];
 }
+
+NLOHMANN_JSON_SERIALIZE_ENUM(ApprovalState, {
+    {ApprovalState::Requested, "requested"},
+    {ApprovalState::Allowed, "allowed"},
+    {ApprovalState::Denied, "denied"},
+    {ApprovalState::Cancelled, "cancelled"},
+})
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ApprovalEvent, approval, command, state, target, reason, replacement)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(JobState, {
     {JobState::Accepted, "accepted"},
@@ -424,7 +433,11 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "reason": {
       "type": "string",
-      "description": "Cause of failure or cancellation. Empty for other states."
+      "description": "Cause of failure, denial or cancellation. Empty for other states."
+    },
+    "replacement": {
+      "type": "string",
+      "description": "New approval ID after a change to the reviewed content. Empty without a replacement."
     },
     "page": {
       "type": "string",

@@ -145,7 +145,7 @@ export const CODES = {
   "chat.no_api": "chat.no_api",
   "chat.no_mcp": "chat.no_mcp",
   "chat.no_workspace": "chat.no_workspace",
-  "command.approval_timeout": "command.approval_timeout",
+  "command.cancelled": "command.cancelled",
   "command.bad_descriptor": "command.bad_descriptor",
   "command.bad_schema": "command.bad_schema",
   "command.denied": "command.denied",
@@ -712,7 +712,7 @@ export const CHAT_NO_AGENT = "chat.no_agent";
 export const CHAT_NO_API = "chat.no_api";
 export const CHAT_NO_MCP = "chat.no_mcp";
 export const CHAT_NO_WORKSPACE = "chat.no_workspace";
-export const COMMAND_APPROVAL_TIMEOUT = "command.approval_timeout";
+export const COMMAND_CANCELLED = "command.cancelled";
 export const COMMAND_BAD_DESCRIPTOR = "command.bad_descriptor";
 export const COMMAND_BAD_SCHEMA = "command.bad_schema";
 export const COMMAND_DENIED = "command.denied";
