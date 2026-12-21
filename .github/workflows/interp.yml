@@ -2,42 +2,41 @@ name: Interpretability
 on:
   push:
     branches: [main]
-    paths: ['sdk/python/**', 'tools/interp/**', 'tests/commands/interp/**', 'src/compute/programs/library/pieces/**', 'pyproject.toml', '.github/workflows/interp.yml']
+    # The Python interface, fixture tools, tests, pieces and package constraints supply this suite.
+    paths: &fixture-inputs ['sdk/python/**', 'tools/interp/**', 'tests/commands/interp/**', 'src/compute/programs/library/pieces/**', 'pyproject.toml', '.github/workflows/interp.yml']
   pull_request:
-    # A draft pull request starts no job (each job checks the draft flag), and marking it ready starts them.
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths: ['sdk/python/**', 'tools/interp/**', 'tests/commands/interp/**', 'src/compute/programs/library/pieces/**', 'pyproject.toml', '.github/workflows/interp.yml']
+    paths: *fixture-inputs
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: interp-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.run_id) || '' }}
-  # A newer push cancels the older run of a pull request. A run on main has its own group, thus nothing cancels it
-  # and no queued run of main is replaced.
+  # Supersede revisions of one pull request. Other runs have independent results.
+  group: interp-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fixture:
-    if: ${{ github.event.pull_request.draft != true }}
-    name: Fixture (${{ matrix.os }})
+    # Both supported desktop systems need independent results for offline CPU fixtures.
     strategy:
       fail-fast: false
       matrix:
-        # Windows does not run on a pull request.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15"]' || '["macos-15","windows-latest"]') }}
+        os: [macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
+      # Import this checkout. Forbid model downloads and telemetry during fixture execution.
       PYTHONPATH: sdk/python
       CALIPER_AGENT_OFFLINE: '1'
       CALIPER_TEST_RUN: '1'
       HF_HUB_OFFLINE: '1'
       HF_DATASETS_OFFLINE: '1'
       HF_HUB_DISABLE_TELEMETRY: '1'
+      # xdist assigns one process per CPU. Nested tokenizer and BLAS pools would multiply it.
       TOKENIZERS_PARALLELISM: 'false'
       OMP_NUM_THREADS: '1'
       VECLIB_MAXIMUM_THREADS: '1'
       MKL_NUM_THREADS: '1'
     steps:
+      # Child processes on Windows and POSIX read different temporary directory variables.
       - name: Fixture Directories
         shell: bash
         run: |
@@ -49,25 +48,18 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - id: pip-cache
-        uses: ./.github/actions/pip-cache
+      - uses: ./.github/actions/pip-cache
+      # Read the project extras at the minimum supported Python version without a wheel build.
       - name: Fixture Dependencies
-        run: >-
-          python -m pip install
-          torch==2.15.0
-          transformers==5.24.0
-          transformer-lens==3.9.0
-          sae-lens==6.56.3
-          nnsight==0.8.4
-          "circuit-tracer @ git+https://github.com/decoderesearch/circuit-tracer.git@82996f144b3371ae858ea5713590d004c218f0c2"
-          safetensors numpy "pytest>=9.2.0" "pytest-xdist>=3.8.0" websockets Pillow psutil datasets jsonschema
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess, sys, tomllib
+          with open("pyproject.toml", "rb") as source:
+              project = tomllib.load(source)["project"]
+          subprocess.check_call([sys.executable, "-m", "pip", "install", *project["dependencies"],
+                                 *project["optional-dependencies"]["test"]])
+          PY
+      # Offline CPU fixtures exclude tests that require a model or GPU. Fail on an unknown marker.
       - name: CPU Fixture Checks
         run: python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
-      - name: Save the pip cache
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') &&
-              steps.pip-cache.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ steps.pip-cache.outputs.path }}
-          key: ${{ steps.pip-cache.outputs.save-key }}

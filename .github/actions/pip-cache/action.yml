@@ -1,12 +1,7 @@
 name: Pip Cache
 description: Share the pip downloads for pyproject.toml with runs on main.
-outputs:
-  save-key:
-    description: The primary key unless an exact archive already exists.
-    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}
-  path:
-    description: The pip directory used for the restore.
-    value: ${{ steps.pip.outputs.path }}
+# Python wheels depend on the OS, machine and Python ABI. A manifest change can
+# reuse downloads but must populate a new immutable cache.
 runs:
   using: composite
   steps:
@@ -21,3 +16,12 @@ runs:
         path: ${{ steps.pip.outputs.path }}
         key: pip-${{ runner.os }}-${{ runner.arch }}-${{ steps.pip.outputs.version }}-${{ hashFiles('pyproject.toml') }}
         restore-keys: pip-${{ runner.os }}-${{ runner.arch }}-${{ steps.pip.outputs.version }}-
+    # Only trusted builds can supply shared downloads. The v6 restore returns
+    # its primary key even on a miss. An exact hit needs no second upload.
+    - if: >-
+        ${{ steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule') }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.pip.outputs.path }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

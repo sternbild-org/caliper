@@ -156,10 +156,10 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 
 ## Interpretability Workflow
 
-`.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). After it installs pinned packages (`torch==2.15.0`, `transformers==5.24.0`, `transformer-lens==3.9.0`, `sae-lens==6.56.3`, `nnsight==0.8.4`, and `circuit-tracer`), it runs:
+`.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). Both platforms run on pull requests. The job installs the dependencies and test extra from `pyproject.toml`. It runs the following command.
 
 ```sh
-python -m pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
+python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
 
 ## Site Checks
