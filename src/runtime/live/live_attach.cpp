@@ -7,6 +7,7 @@
 #include "caliper/live.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_activity.h"
+#include "runtime/live/live_net_source.h"
 #include "compute/live/live_shm.h"
 
 #include <algorithm>
@@ -113,9 +114,8 @@ bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string&
 }
 
 bool Attachment::attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
-                            std::string* err, bool managed) {
-    auto start = managed ? &caliper_live_start_stream : &caliper_core_live_attach_url;
-    return attach_with(renderer, start, url, "live_attach_url: ", err);
+                            std::string* err) {
+    return attach_with(renderer, &caliper_live_start_stream, url, "live_attach_url: ", err);
 }
 
 bool Attachment::attach_with(caliper_host::HostRenderer* renderer, int (*go)(CaliperCore*, const char*),
@@ -157,6 +157,8 @@ int Attachment::poll() {
     refresh_status(reset);
     if (!status_.alive && !ended_) {   // the script exited or died: once
         ended_ = true;
+        if (auto* net = dynamic_cast<NetSource*>(caliper_live_stream(core_)))
+            status_.failure = net->attach_failure();
         events_.push_back(Event::Ended);
     }
     return n < 0 ? 0 : n;

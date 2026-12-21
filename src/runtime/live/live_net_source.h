@@ -108,8 +108,9 @@ public:
 
     enum class Ready { Attached, Pending, Failed };
     // A direct caller needs a session, an explicit pending response or
-    // a final failure. A managed run uses pending() on each frame instead.
+    // a final failure. The app polls because its frame thread handles input.
     virtual Ready wait_ready(std::string* err) = 0;
+    virtual std::string attach_failure() const = 0;
     // True until the first attachment or a final failure.
     virtual bool pending() const = 0;
     enum class AttachmentState { pending, attached, reconnecting, ended };

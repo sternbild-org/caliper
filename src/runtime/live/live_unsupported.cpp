@@ -68,7 +68,7 @@ bool Attachment::attach(caliper_host::HostRenderer*, const std::string&, std::st
     if (err) *err = kUnsupported;
     return false;
 }
-bool Attachment::attach_url(caliper_host::HostRenderer*, const std::string&, std::string* err, bool) {
+bool Attachment::attach_url(caliper_host::HostRenderer*, const std::string&, std::string* err) {
     if (err) *err = kUnsupported;
     return false;
 }

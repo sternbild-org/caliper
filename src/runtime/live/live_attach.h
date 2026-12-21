@@ -145,6 +145,7 @@ public:
 
     struct Status {
         bool        attached = false;
+        std::string failure;              // a refused connection has no final frame
         bool        pending = false;      // waiting for a starting session
         bool        alive = false;        // false once the script has gone
         std::string session;              // the token
@@ -172,10 +173,10 @@ public:
     // The same for a wire protocol v3 stream by its link (caliper_core_live_
     // attach_url: ws://127.0.0.1:<port>/v3/stream?token=..., or the page link
     // http://127.0.0.1:<port>/?token=...). Status::session is the session id.
-    // Managed runs report connection progress through poll(). A direct link
-    // must report a refusal before the app replaces the previous session.
+    // The frame thread must keep processing input during the handshake.
+    // Every link reports connection progress and refusal through poll().
     bool attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
-                    std::string* err, bool managed = false);
+                    std::string* err);
     bool attached() const { return core_ != nullptr; }
     void set_retention(std::shared_ptr<Retention> retention) { retention_ = std::move(retention); }
 

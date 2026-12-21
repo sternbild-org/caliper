@@ -125,7 +125,7 @@ struct CaliperCore {
     // loader; the host draws the chrome. Views tile into the host's work area,
     // whose top-left (logical points) is (area_x, area_y); 0 for every other core.
     bool  hosted = false;
-    bool  live_chrome = true;   // The app supplies its own session controls.
+    bool  live_chrome = true;   // The viewer needs session controls. The app supplies its own and disables them.
     float area_x = 0.0f, area_y = 0.0f;
     // A host that draws each view's name, status and data view picker in its
     // own header (the browser element, web/wasm) sets this: view windows then
@@ -171,8 +171,8 @@ void caliper_embed_views_destroy_all(CaliperCore* core);
 // live_core.cpp). frame: draw the live typed views into the current ImGui
 // frame, after the v1.2 views. shutdown: release every live GPU resource while
 // the bridge still has its renderer.
-// A managed run announces its link before the first view. Only poll()
-// consumes connection progress on the frame thread.
+// A network handshake must not block frame input. The app reads its
+// result through poll(). Only the public C call waits for a reply.
 int caliper_live_start_stream(CaliperCore* core, const char* url);
 void caliper_live_frame(CaliperCore* core);
 void caliper_live_shutdown(CaliperCore* core);

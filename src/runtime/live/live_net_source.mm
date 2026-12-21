@@ -743,6 +743,11 @@ public:
         return Ready::Pending;
     }
 
+    std::string attach_failure() const override {
+        std::lock_guard<std::mutex> g(mu_);
+        return failed_ ? problem_ : std::string{};
+    }
+
     bool pending() const override {
         std::lock_guard<std::mutex> g(mu_);
         return !ever_attached_ && !failed_;
@@ -1091,6 +1096,9 @@ private:
                             break;
                         }
                         on_frame(std::make_shared<const Bytes>(std::move(e.data)));
+                        // A close can follow ERROR in this same batch. Preserve
+                        // the refusal before a transport reason can replace it.
+                        if (!attach_refusal_.empty()) return fail_final(attach_refusal_);
                         break;
                     case caliper_net::Event::Type::Closed: {
                         const bool attached = session_seen_on_connection_;
@@ -1275,6 +1283,7 @@ private:
         if (!welcomed_) {
             if (auto* w = std::get_if<wire::Welcome>(&m)) on_welcome(*w);
             else if (auto* b = std::get_if<wire::Bye>(&m)) on_bye(*b);
+            else if (auto* e = std::get_if<wire::Error>(&m)) on_error(*e);
             else if (!std::holds_alternative<wire::Unknown>(m))
                 protocol_error(std::string("'") + wire::type_name(type) + "' before WELCOME");
             return;
@@ -1779,9 +1788,9 @@ private:
             if (e.code == CALIPER_NET_ERR_UNKNOWN_SESSION || e.code == CALIPER_NET_ERR_BAD_REQUEST ||
                 e.code == CALIPER_NET_ERR_NOT_ATTACHED || e.code == CALIPER_NET_ERR_LIMIT ||
                 e.code == CALIPER_NET_ERR_UNSUPPORTED || e.code == CALIPER_NET_ERR_INTERNAL)
-                awaiting_session("the server reported " + e.code);
+                attach_refusal_ = "the server reported " + e.code;
             else
-                awaiting_session("the server reported a stream error");
+                attach_refusal_ = "the server reported a stream error";
             return;
         }
         set_problem("the server reported " + e.code + (e.message.empty() ? "" : ": " + e.message));
@@ -2246,6 +2255,7 @@ private:
 
     // ---- state ------------------------------------------------------------------------------
     const StreamUrl url_;
+    std::string attach_refusal_;  // network thread only, terminal for this source
     std::shared_ptr<Retention> retention_;
     NetDevice device_{};
     std::unique_ptr<Client> client_;   // the network thread's; wake() from any thread

@@ -605,7 +605,7 @@ void tap_scene_event(CaliperCore* core, uint32_t kind, const caliper_live_views:
     if (it != event_taps().end() && it->second) it->second(e);
 }
 
-int attach_url_impl(CaliperCore* core, const std::string& url, bool managed) {
+int attach_url_impl(CaliperCore* core, const std::string& url, bool background) {
     if (!core->canvas_ready || !core->renderer) {
         core->fail("live_attach_url: attach a canvas first (the renderer's device exists only after attach_canvas)");
         return 0;
@@ -625,7 +625,7 @@ int attach_url_impl(CaliperCore* core, const std::string& url, bool managed) {
         core->fail("live_attach_url: " + err);
         return 0;
     }
-    if (!managed && net->wait_ready(&err) == caliper_live::NetSource::Ready::Failed) {
+    if (!background && net->wait_ready(&err) == caliper_live::NetSource::Ready::Failed) {
         core->fail("live_attach_url: " + err);
         return 0;
     }

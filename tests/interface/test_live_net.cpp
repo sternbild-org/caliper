@@ -97,6 +97,7 @@ public:
     bool malformed_upgrade = false;
     bool answer_pings = true;
     std::shared_future<void> hold_welcome;
+    std::string refuse_attach;
 
     // Producer-thread state (read through call()).
     caliper_net::ConnId conn = 0;
@@ -539,7 +540,6 @@ private:
             hello_caps = hh->capabilities;
             if (hold_welcome.valid()) {
                 hold_welcome.wait();
-                return;
             }
             if (drop_on_hello) {
                 server_.reset();   // Destroy the transport without a WebSocket close frame.
@@ -574,7 +574,14 @@ private:
                 hello_answered.reset();
             }
         } else if (auto* a = std::get_if<wire::Attach>(&m)) {
-            if (a->session == id.id && !exited) {
+            if (!refuse_attach.empty()) {
+                wire::Error e;
+                e.in_reply_to = CALIPER_NET_MSG_ATTACH;
+                e.code = refuse_attach;
+                e.message = "refused " + token;
+                send(e);
+                server_->close(conn, caliper_net::kClosePolicy, "refused");
+            } else if (a->session == id.id && !exited) {
                 send_views();
             } else {
                 wire::Error e;
@@ -2397,19 +2404,24 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         std::promise<void> release_peer;
         p.hold_welcome = release_peer.get_future().share();
         p.start();
-        // The frame thread can still poll a managed run while the server
-        // withholds WELCOME. Only the protocol can end this handshake.
-        REQUIRE(caliper_live_start_stream(core, p.url().c_str()) == 1);
-        CHECK(status(core).pending);
-        do {
-            caliper_core_live_poll(core);
-            std::this_thread::yield();
-        } while (status(core).client_alive);
-
+        // A direct C caller waits for the protocol deadline and gets the cause.
+        CHECK(caliper_core_live_attach_url(core, p.url().c_str()) == 0);
         CHECK(log.has("The peer did not complete the handshake."));
         CHECK(log.has("WebSocket close code 1006"));
         CHECK(log.has("the peer did not complete the close"));
         release_peer.set_value();
+    }
+    SUBCASE("an attach refusal survives the following close") {
+        SUBCASE("capacity") { p.refuse_attach = CALIPER_NET_ERR_LIMIT; }
+        SUBCASE("request") { p.refuse_attach = CALIPER_NET_ERR_BAD_REQUEST; }
+        SUBCASE("server") { p.refuse_attach = CALIPER_NET_ERR_INTERNAL; }
+        p.start();
+        const auto url = p.url() + "&session=" + p.id.id;
+        REQUIRE(caliper_core_live_attach_url(core, url.c_str()) == 0);
+        const std::string why = caliper_core_last_error(core);
+        CHECK(why.find(p.refuse_attach) != std::string::npos);
+        CHECK(why.find(p.token) == std::string::npos);
+        CHECK(log.has(why));
     }
     SUBCASE("the peer quotes the request target before attachment") {
         p.close_on_hello = "refused /v3/stream?token=" + p.token;
@@ -2604,13 +2616,20 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         CHECK(status(core).pending == 1);
         wire::Error e;
         e.in_reply_to = CALIPER_NET_MSG_ATTACH;
-        e.code = CALIPER_NET_ERR_UNKNOWN_SESSION;
+        std::string expected;
+        SUBCASE("known code") {
+            e.code = CALIPER_NET_ERR_UNKNOWN_SESSION;
+            expected = e.code;
+        }
+        SUBCASE("the code itself contains peer text") {
+            e.code = missing;
+            expected = "the server reported a stream error";
+        }
         e.message = "no session '" + missing + "'";
         p.call([&](FakeProducer& f) { f.send(e); });
-        REQUIRE(poll_until(core, [&] { return log.has(CALIPER_NET_ERR_UNKNOWN_SESSION); }));
-        e.code = missing;   // Even the code can contain peer text.
-        p.call([&](FakeProducer& f) { f.send(e); });
-        REQUIRE(poll_until(core, [&] { return log.has("the server reported a stream error"); }));
+        REQUIRE(poll_until(core, [&] { return !status(core).client_alive; }));
+        CHECK_FALSE(status(core).pending);
+        CHECK(log.has(expected));
         CHECK_FALSE(log.has(missing));
     }
     SUBCASE("session status and display names through Detach") {
@@ -3196,14 +3215,29 @@ TEST_CASE("live/app: Attachment::attach_url through a hosted core, as the Calipe
     if (!ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
 
     FakeProducer p;
+    std::promise<void> welcome;
+    p.hold_welcome = welcome.get_future().share();
     p.start();
     caliper_live::Attachment a;
     std::string err;
-    CHECK_FALSE(a.attach_url(renderer.get(), "ws://127.0.0.1:" + std::to_string(p.port()) +
-                                                 "/v3/stream?token=wrong-token-0123456789abc", &err));
-    CHECK(err.find("403") != std::string::npos);
-    CHECK_FALSE(a.attached());
+    REQUIRE(a.attach_url(renderer.get(), "ws://127.0.0.1:" + std::to_string(p.port()) +
+                                             "/v3/stream?token=wrong-token-0123456789abc", &err));
+    do {
+        a.poll();
+        std::this_thread::yield();
+    } while (a.status().alive);
+    CHECK(a.status().failure.find("403") != std::string::npos);
+    a.detach();
     REQUIRE_MESSAGE(a.attach_url(renderer.get(), p.url(), &err), err);
+    // A direct link must return control to the frame loop before WELCOME.
+    a.poll();
+    CHECK(a.status().pending);
+    welcome.set_value();
+    while (a.status().pending) {
+        a.poll();
+        std::this_thread::yield();
+    }
+    REQUIRE(a.status().alive);
     CHECK(a.status().attached);
     CHECK(a.status().session == "clp-test-4242");
     CHECK(a.status().script == "fake_train.py");

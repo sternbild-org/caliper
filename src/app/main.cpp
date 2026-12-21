@@ -3444,8 +3444,8 @@ private:
 #endif
 
     // The attach pane's stream link (wire protocol v3, live_net_source.h):
-    // attach through a hosted core as for a session; a refusal (nothing
-    // listens, a wrong token) stays on the landing and says why in Activity.
+    // A hosted core starts the connection. The frame loop reports a
+    // network refusal in Activity when the network thread supplies it.
     // The link holds the session token, so only the part before '?' is shown.
     void attach_stream(const std::string& link) {
         attach_stream(caliper_host::StreamAttachRequest{link});
@@ -3486,9 +3486,7 @@ private:
         const auto managed = runner_ ? runner_->run_for_stream(link) : std::string();
         providers_.connect(*session_, live_, program_host_, managed.empty() ? shown : managed);
 #endif
-        const bool background = request.intent == caliper_host::StreamAttachIntent::Managed ||
-                                request.intent == caliper_host::StreamAttachIntent::Demo;
-        if (!live_.attach_url(renderer_.get(), link, &err, background)) {
+        if (!live_.attach_url(renderer_.get(), link, &err)) {
 #if CALIPER_WITH_BUILDER
             if (request.intent == caliper_host::StreamAttachIntent::Demo) stream_demo_ = false;
             if (!managed.empty() && page_run_again_ && *page_run_again_ == managed) {
@@ -3677,6 +3675,13 @@ private:
                     tap_live_events();
                     break;
                 case Event::Ended:
+                    if (!live_.status().failure.empty()) {
+                        what = "attach failed";
+                        landing_.log(what, live_script_, live_.status().failure);
+                        caliper_host::StderrLine() << "[live] " << what << ": " << live_script_
+                                                  << ": " << live_.status().failure;
+                        continue;
+                    }
                     what = "session ended";
                     landing_.log(what, live_script_, pid + " exited; last frames kept");
                     if (page_ == AppPage::Live) set_live_title();
