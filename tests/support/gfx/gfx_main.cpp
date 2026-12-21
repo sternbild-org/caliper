@@ -309,14 +309,14 @@ TEST_CASE("gfx/Metal: alloc_shared roundtrip — write buffer, update, readback"
 TEST_CASE("gfx/Metal: a host renderer receives a device copy and one mapped upload") {
     if (!metal_env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
     // Distinct rows expose an incorrect stride. The endpoints span the full colormap.
-    const float input[2][3] = {{0, 1, 2}, {3, 4, 5}};
+    const float input[] = {0, 1, 2, 3, 4, 5};
     auto& adapter = caliper::device::require_adapter(caliper::device::Export::NativeBuffer);
     std::string error;
     auto view = adapter.allocate(sizeof(input), nullptr, error);
     REQUIRE_MESSAGE(view, error);
     REQUIRE(view->host_pointer);
     std::memcpy(view->host_pointer, input, sizeof(input));
-    auto tensor = f32_2d(input[0], 2, 3);
+    auto tensor = f32_2d(input, 2, 3);
     caliper_test::StubRenderer host, copied;
     TensorBridge baseline(host), bridge(copied);
     REQUIRE(baseline.texture_from_tensor_mapped(&tensor, CALIPER_CMAP_VIRIDIS, 0, 5, 0));
