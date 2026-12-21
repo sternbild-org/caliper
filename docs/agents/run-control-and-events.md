@@ -167,6 +167,7 @@ For a run command, `target` names the parameter or action.
 Pass the returned `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
 Match the `approval` ID on each event.
 Each request ends once with `allowed`, `denied` or `cancelled`.
+The registry sends `allowed` before the command starts because consent and execution have separate results.
 A denial or cancellation includes a `reason`.
 If `replacement` names a new ID, follow that ID because the content now needs a new review.
 

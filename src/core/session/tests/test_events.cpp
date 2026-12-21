@@ -425,6 +425,38 @@ TEST_CASE("events: the session feeds blueprint events from its journal") {
     CHECK(blueprint[3]["origin"] == "ui");
 }
 
+TEST_CASE("events: consent ends the request before execution starts") {
+    auto session = open_session(fresh_dir("consent") + "/workspace");
+    auto& registry = session->registry();
+    registry.set_approval_policy([](const auto&, const auto&) { return ApprovalDecision::ask; });
+    bool saw_consent = false;
+    REQUIRE(registry.bind("review.status", [&](const CommandContext&) {
+        const auto events = ring_events(*session, EventKind::approval);
+        saw_consent = events.size() == 2 && events.back().at("state") == "allowed" &&
+                      session->events().snapshot({{EventKind::approval}, {}}).events.empty();
+        return CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The operation failed."));
+    }).ok());
+    CommandInvocation call;
+    call.name = "review.status";
+    const auto request = registry.invoke(call);
+    REQUIRE_FALSE(request.approval.empty());
+    CHECK_FALSE(registry.approve(request.approval).ok);
+    CHECK(saw_consent);
+    CHECK(ring_events(*session, EventKind::approval).size() == 2);
+}
+
+TEST_CASE("events: release of an unanswered card withdraws its publication") {
+    auto ring = std::make_shared<EventRing>();
+    auto card = ring->request_approval({"ap-1", "source.add", ApprovalState::Requested, {}, {}, {}}, CommandOrigin::api);
+    const auto open = ring->snapshot();
+    REQUIRE(open.events.size() == 1);
+    card.reset();
+    CHECK(ring->snapshot().events.empty());
+    const auto end = ring->read(open.cursor, {}, EventRing::kCapacity);
+    REQUIRE(end.events.size() == 1);
+    CHECK(end.events.front().fields.at("state") == "cancelled");
+}
+
 TEST_CASE("events: an approval ID links a late snapshot to one answer and the command result") {
     auto s = open_session(fresh_dir("approval-answers") + "/workspace");
     ok(*s, "blueprint.new");

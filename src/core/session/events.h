@@ -72,8 +72,8 @@ public:
     std::unique_ptr<JobPublication> track_job() override;
     // Publish after the command drain and all deferred actions for this frame.
     void publish_frame(const AppEvent& app);
-    // The registry keeps the returned end callback with the pending command.
-    ApprovalEnd request_approval(ApprovalEvent request, CommandOrigin origin);
+    // The pending command owns its record until the decision or withdrawal.
+    ApprovalRecord request_approval(ApprovalEvent request, CommandOrigin origin);
     // State and cursor share one lock. Reads after this cursor cannot miss
     // an update that arrived while the client received its snapshot.
     EventRead snapshot(const EventFilter& filter = {}) const;
@@ -103,6 +103,7 @@ public:
 
 private:
     class JobRecord;
+    class CardRecord;
     std::uint64_t publish(Event event, Event* record, bool remove = false);
     struct State;
     std::unique_ptr<State> state_;

@@ -276,13 +276,17 @@ void CommandRegistry::set_approval_observer(ApprovalObserver observer) {
 }
 
 CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState state, CommandResult result) {
+    if (card.publication) card.publication->finish(state, result);
+    return store_answer(card, std::move(result));
+}
+
+CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     {
         std::lock_guard<std::mutex> lock(answers_mutex_);
         answers_.emplace_back(card.approval, result);
         // Retain enough answers for every card that can close in one batch.
         while (answers_.size() > options_.max_pending) answers_.pop_front();
     }
-    if (card.end) card.end(state, result);
     return result;
 }
 
@@ -590,7 +594,7 @@ CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& e
                       inv.name + " needs the person's approval. Read the approval event with events.wait for the decision."));
     r.approval = parked.approval;
     pending_.push_back(std::move(parked));
-    if (observer_) pending_.back().end = observer_(r.approval, inv);
+    if (observer_) pending_.back().publication = observer_(r.approval, inv);
     return r;
 }
 
@@ -652,8 +656,10 @@ CommandResult CommandRegistry::approve(const std::string& approval_id, bool reis
         if (run_start) return finish_approval(parked, ApprovalState::Cancelled, conflict());
     }
     // Consent and execution are distinct. A save can fail after valid consent.
-    return finish_approval(parked, ApprovalState::Allowed,
-                           run(parked.invocation, entry, parked.steps, {}, &parked.content));
+    // A handler can take time or fail after consent. Remove the request
+    // before it starts, while the registry still serializes result reads.
+    if (parked.publication) parked.publication->finish(ApprovalState::Allowed, {});
+    return store_answer(parked, run(parked.invocation, entry, parked.steps, {}, &parked.content));
 }
 
 CommandResult CommandRegistry::deny(const std::string& approval_id) {

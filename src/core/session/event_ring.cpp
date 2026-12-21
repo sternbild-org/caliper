@@ -187,26 +187,49 @@ void EventRing::publish_frame(const AppEvent& app) {
     publish(std::move(event), &state_->frame);
 }
 
-ApprovalEnd EventRing::request_approval(ApprovalEvent request, CommandOrigin origin) {
-    // A parked command can move in the registry. Its record needs a stable
-    // address until publication of the answer removes it from the snapshot.
-    auto record = std::make_shared<Event>();
+// Keep the record at a fixed address when the registry moves its cards.
+// A dropped card withdraws its own publication even on an exceptional exit.
+class EventRing::CardRecord final : public ApprovalPublication {
+public:
+    explicit CardRecord(std::weak_ptr<EventRing> ring) : ring_(std::move(ring)) {}
+
+    void request(Event event) {
+        if (auto ring = ring_.lock()) ring->publish(std::move(event), &record_);
+    }
+
+    void finish(ApprovalState state, const CommandResult& result) override {
+        if (!record_.seq) return;
+        if (auto ring = ring_.lock()) {
+            Event end = record_;
+            if (state != ApprovalState::Cancelled) end.origin = command_origin_name(CommandOrigin::ui);
+            end.fields["state"] = state;
+            end.fields["replacement"] = result.approval;
+            if (state != ApprovalState::Allowed)
+                end.fields["reason"] = result.approval.empty() ? result.error.message : "The reviewed content changed.";
+            ring->publish(std::move(end), &record_, true);
+        }
+        record_.seq = 0;
+    }
+
+    ~CardRecord() override {
+        if (record_.seq)
+            finish(ApprovalState::Cancelled, CommandResult::failure(
+                {}, Error(caliper_codes::kCommandCancelled, "The approval request was withdrawn.")));
+    }
+
+private:
+    std::weak_ptr<EventRing> ring_;
+    Event record_;
+};
+
+ApprovalRecord EventRing::request_approval(ApprovalEvent request, CommandOrigin origin) {
+    auto record = std::make_unique<CardRecord>(weak_from_this());
     Event event;
     event.kind = EventKind::approval;
     event.origin = command_origin_name(origin);
     event.fields = request;
-    publish(std::move(event), record.get());
-    return [this, record](ApprovalState state, const CommandResult& result) {
-        Event end = *record;
-        if (state != ApprovalState::Cancelled) end.origin = command_origin_name(CommandOrigin::ui);
-        end.fields["state"] = state;
-        end.fields["replacement"] = result.approval;
-        // Command output can contain private data. The status resource
-        // supplies the full result to the caller. Consent can precede a fault.
-        if (state != ApprovalState::Allowed)
-            end.fields["reason"] = result.approval.empty() ? result.error.message : "The reviewed content changed.";
-        publish(std::move(end), record.get(), true);
-    };
+    record->request(std::move(event));
+    return record;
 }
 
 EventRead EventRing::snapshot(const EventFilter& filter) const {

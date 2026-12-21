@@ -39,6 +39,7 @@
 #include <core/error.h>
 #include "core/events_gen.h"
 #include <deque>
+#include <memory>
 
 #include <nlohmann/json.hpp>
 
@@ -115,10 +116,15 @@ struct RegistryOptions {
 // The descriptors of history.undo, history.redo and history.list.
 std::vector<CommandDescriptor> history_command_descriptors();
 
-// The parked invocation owns the publication until it ends. A subscriber
-// receives the answer only after the result is available for lookup.
-using ApprovalEnd = std::function<void(ApprovalState, const CommandResult&)>;
-using ApprovalObserver = std::function<ApprovalEnd(const std::string&, const CommandInvocation&)>;
+// A card owns the publication until its decision. Consent precedes execution,
+// thus the answer does not depend on the command's eventual success.
+class ApprovalPublication {
+public:
+    virtual ~ApprovalPublication() = default;
+    virtual void finish(ApprovalState state, const CommandResult& result) = 0;
+};
+using ApprovalRecord = std::unique_ptr<ApprovalPublication>;
+using ApprovalObserver = std::function<ApprovalRecord(const std::string&, const CommandInvocation&)>;
 
 class CommandRegistry {
 public:
@@ -202,7 +208,7 @@ private:
         std::string requested_at;
         std::vector<std::uint64_t> steps;  // for history.undo and history.redo: the steps it would touch
         ApprovalContent content;
-        ApprovalEnd end;
+        ApprovalRecord publication;
     };
 
     CommandResult run(CommandInvocation& inv, const Entry& entry, const std::vector<std::uint64_t>& steps,
@@ -226,6 +232,7 @@ private:
     std::string now_text() const;
     CommandResult finish_refused(const CommandInvocation& inv, const Entry& entry, const std::string& code,
                                  std::string message);
+    CommandResult store_answer(const Parked& card, CommandResult result);
     CommandResult finish_approval(const Parked& card, ApprovalState state, CommandResult result);
     CommandResult decide(const std::string& approval_id, ApprovalState state, Error error);
     CommandResult park(const CommandInvocation& inv, const Entry& entry, std::vector<std::uint64_t> steps);
