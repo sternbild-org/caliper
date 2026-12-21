@@ -687,7 +687,10 @@ public:
                 std::string p;
                 p.push_back(char(code >> 8));
                 p.push_back(char(code & 0xff));
-                p += reason.substr(0, 123);
+                size_t bytes = std::min<size_t>(reason.size(), caliper_limits::kWsCloseReasonBytes);
+                // If the next byte continues a character, omit the incomplete character.
+                while (bytes && bytes < reason.size() && (reason[bytes] & 0xc0) == 0x80) --bytes;
+                p.append(reason, 0, bytes);
                 if (priority) drop_unsent_data();
                 send_control(0x8, p, priority);
                 close_sent_ = true;
@@ -1189,7 +1192,7 @@ private:
         }
         if (len7 == 127 && (len >> 63)) { fail(kCloseProtocolError, "bad payload length", ev); return false; }
         if (control) {
-            if (!fin || len > 125) {
+            if (!fin || len > caliper_limits::kWsControlPayloadBytes) {
                 fail(kCloseProtocolError, "a fragmented or long control frame", ev);
                 return false;
             }
@@ -1552,7 +1555,7 @@ bool Server::send(ConnId c, Bytes prefix, SharedBytes body, size_t offset, size_
 
 bool Server::ping(ConnId c, const std::string& payload) {
     Conn* k = find(c);
-    return k && payload.size() <= 125 && k->send_control(0x9, payload, true);
+    return k && payload.size() <= caliper_limits::kWsControlPayloadBytes && k->send_control(0x9, payload, true);
 }
 
 void Server::close(ConnId c, uint16_t code, const std::string& reason) {
@@ -1726,7 +1729,7 @@ bool Client::send(SharedBytes msg, const std::shared_ptr<SendReceipt>& receipt) 
 }
 
 bool Client::ping(const std::string& payload) {
-    return conn_ && payload.size() <= 125 && conn_->send_control(0x9, payload, true);
+    return conn_ && payload.size() <= caliper_limits::kWsControlPayloadBytes && conn_->send_control(0x9, payload, true);
 }
 
 void Client::close(uint16_t code, const std::string& reason) {

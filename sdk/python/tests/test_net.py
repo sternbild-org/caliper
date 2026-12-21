@@ -227,6 +227,13 @@ def test_no_viewer_means_no_work(server):
     assert "idle" not in server.stats()["views"]         # never reached the ring
 
 
+def test_close_reason_keeps_whole_utf8_characters():
+    from caliper._limits_gen import WS_CLOSE_REASON_BYTES
+    prefix = "a" * (WS_CLOSE_REASON_BYTES - 1)
+    assert _net._close_reason(prefix + "é") == prefix
+    assert _net._close_reason(prefix + "!") == prefix + "!"
+
+
 def test_serve_twice_and_close(server):
     assert caliper.serve() is server
     assert caliper._server is server and _net.current_server() is server

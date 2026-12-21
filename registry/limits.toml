@@ -9850,3 +9850,24 @@ bindings = [
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_wire_programs.py",
 ]
+
+[limit.ws_control_payload_bytes]
+summary = "Maximum payload in a WebSocket control frame."
+source = "RFC 6455 section 5.5 limits a control payload to 125 bytes."
+status = "active"
+class = "input_safety"
+value = 125
+bindings = [
+    "src/protocol/net/ws.cpp",
+]
+
+[limit.ws_close_reason_bytes]
+summary = "Maximum UTF-8 byte count of a WebSocket close reason."
+source = "RFC 6455 sections 5.5 and 5.5.1 reserve two bytes of the 125-byte control payload for the status code."
+status = "active"
+class = "input_safety"
+value = 123
+bindings = [
+    "sdk/python/caliper/_net.py",
+    "src/protocol/net/ws.cpp",
+]

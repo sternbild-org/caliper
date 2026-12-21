@@ -5,6 +5,7 @@
 // HTTP, a slow or silent client). No other process, no window.
 #include <doctest/doctest.h>
 
+#include "protocol/limits.gen.h"
 #include "protocol/net/net_sender.h"
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/sha1.h"
@@ -351,6 +352,14 @@ TEST_CASE("net/ws: handshake, request fields, messages both ways, close codes") 
     CHECK(cc->initiated_here);
     CHECK(client.state() == Client::State::Closed);
     CHECK(server.connections() == 0);
+}
+
+TEST_CASE("net/ws: a close reason ends on a whole UTF-8 character") {
+    Pair a;
+    const std::string prefix(caliper_limits::kWsCloseReasonBytes - 1, 'a');
+    a.server.close(a.conn, kCloseNormal, prefix + "\xc3\xa9");
+    REQUIRE(a.pump.until([&] { return Pump::find(a.pump.cev[0], Type::Closed) != nullptr; }));
+    CHECK(Pump::find(a.pump.cev[0], Type::Closed)->reason == prefix);
 }
 
 TEST_CASE("net/ws: the server closes with a code; ping and pong; shutdown says going away") {

@@ -122,6 +122,11 @@ CLOSE_OVERFLOW = 1008                # as the hub closes an overflowing send que
 FINAL_S = _limits.PY_NET_CLOSE_FINAL_S                        # close(): what the controls held back goes out within this
 
 
+def _close_reason(text: str) -> str:
+    """A Close frame must end at a complete UTF-8 character."""
+    return text.encode("utf-8")[:_limits.WS_CLOSE_REASON_BYTES].decode("utf-8", "ignore")
+
+
 class _Fatal(Exception):
     """Close the connection with ``code`` (after an optional fatal ERROR)."""
 
@@ -1654,7 +1659,7 @@ class _Listener:
         try:
             await ws.send(_wire.encode(_wire.Error(code, text, True)))
         finally:
-            await ws.close(close_code, text[:120])
+            await ws.close(close_code, _close_reason(text))
 
     async def run(self, ws, link: Link) -> None:
         tasks = {
@@ -1679,7 +1684,7 @@ class _Listener:
                     except Exception:
                         pass
                 try:                                 # a peer that reads nothing cannot take the close
-                    await ws.close(exc.code, exc.reason[:120])
+                    await ws.close(exc.code, _close_reason(exc.reason))
                 except asyncio.TimeoutError:
                     ws.transport.abort()
             elif exc is not None:
@@ -1762,6 +1767,11 @@ class _Listener:
 
     async def shutdown(self) -> None:
         async def close_one(ws, link):
+            # A paused writer needs the viewer to resume reads. Once the owner
+            # closes the server there is no remaining obligation to drain that peer.
+            if ws.paused:
+                ws.transport.abort()
+                return
             # Only an attached viewer can receive the end of this run. Caliper Net
             # pairs BYE normal with 1000 and BYE shutdown with 1001.
             finished = (self.s._finished and link is not None and link.attached and not link.overflow
@@ -1772,7 +1782,8 @@ class _Listener:
             try:
                 await asyncio.wait_for(ws.send(bye), _limits.PY_FINAL_SEND_S)
             except Exception:
-                finished = False
+                ws.transport.abort()
+                return
             try:
                 if finished:
                     await ws.close(_wire.CLOSE_NORMAL, reason)

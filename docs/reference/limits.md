@@ -743,6 +743,8 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wire_header_bytes` | `24` | None | Bytes in a Caliper Net frame header. | Caliper Net v3 frame layout in docs/reference/wire-protocol.md and CaliperNetFrameHeader. |
 | `wire_section_align` | `8` | None | Byte alignment of a binary frame section. | Caliper Net v3 frame layout in docs/reference/wire-protocol.md and CaliperNetFrameHeader. |
 | `program_tensor_axes_max` | `4` | None | Maximum rank of a program output tensor. | Caliper Net v3.2, PROGRAM output shape in the tensor output specification. |
+| `ws_control_payload_bytes` | `125` | None | Maximum payload in a WebSocket control frame. | RFC 6455 section 5.5 limits a control payload to 125 bytes. |
+| `ws_close_reason_bytes` | `123` | None | Maximum UTF-8 byte count of a WebSocket close reason. | RFC 6455 sections 5.5 and 5.5.1 reserve two bytes of the 125-byte control payload for the status code. |
 
 ## Tuning Constants
 
