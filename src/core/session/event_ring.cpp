@@ -383,6 +383,11 @@ void EventRing::end_session() {
     c.count.erase(this);
 }
 
+bool is_event_follow(const json& args) {
+    const auto wait = wait_args(args);
+    return wait.follow && !wait.snapshot;
+}
+
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring) {
     const WaitArgs w = wait_args(context.invocation.args);
     EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, w.limit);

@@ -109,6 +109,9 @@ private:
     std::unique_ptr<State> state_;
 };
 
+// Only a follow of future events waits without a transport deadline.
+bool is_event_follow(const nlohmann::json& args);
+
 // The handler of events.wait: reads the ring at once, never waits.
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring);
 
