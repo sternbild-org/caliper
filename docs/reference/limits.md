@@ -131,9 +131,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_provider_http_timeout_s` | `600.0` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | no reason, goes with Slow Commands as Jobs |
 | `agent_capability_cache_ttl_s` | `2592000` | None | Expiry age for cached model capability probe results in Caliper AI. | no reason, goes with Teardown and Stated Ends |
 | `agent_ollama_keep_alive` | `60s` | None | Default Ollama model keep-alive duration sent by Caliper AI. | no reason, goes with Teardown and Stated Ends |
-| `web_shared_socket_release_ms` | `2000` | None | Grace period in milliseconds before a shared browser socket closes after the last element detaches. | no reason, goes with Teardown and Stated Ends |
-| `web_docs_embed_ready_deadline_ms` | `30000` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | no reason, goes with Whole Publication |
-| `web_error_notice_clear_ms` | `5000` | None | Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS. | no reason, goes with Whole Publication |
 | `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | no reason, goes with Slow Commands as Jobs |
 | `piece_pick_snapshot_wait_ms` | `10000` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | no reason, goes with Whole Publication |
 | `instrument_service_call_timeout_ms` | `10000` | None | Maximum milliseconds to wait for one instrument service call. | no reason, goes with Slow Commands as Jobs |
@@ -895,7 +892,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `web_control_rate_hz` | display_refresh (formula=1000 / LIMITS_31.controlRateHz, rate_hz=30) | None | Maximum parameter-set messages per second sent per parameter by Caliper JS. | Matches `CALIPER_NET_CONTROL_RATE_HZ` (`30 Hz`, half of 60 Hz display refresh) in `docs/reference/wire-protocol.md`. |
 | `web_socket_watchdog_poll_ms` | `1000` | None | Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS. | no reason, goes with Teardown and Stated Ends |
 | `web_controls_slider_steps` | `10000` | None | Maximum discrete integer range rendered as a range slider in `caliper-controls`. | Switches wider integer parameters to numeric text input in `web/src/controls.ts`. |
-| `web_docs_embed_health_poll_ms` | `200` | None | Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views. | no reason, goes with Whole Publication |
 | `piece_ui_lint_heap_sample_frames` | `20` | None | Frames between post-GC heap samples in the offscreen check. | no reason, goes with Whole Publication |
 | `piece_ui_lint_heap_samples` | `4` | None | Number of post-GC heap samples in the offscreen check. | no reason, goes with Whole Publication |
 | `piece_ui_lint_heap_drift_bytes` | `2048` | None | Post-GC heap drift allowance in bytes. | Measured exemplar stack variation of 1360 bytes with a 2 KiB allowance in src/runtime/interface_engine/tests/test_ui_soak.cpp. |

@@ -2,6 +2,8 @@
 
 Caliper JS (`web/`) defines three custom elements: `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>`. The browser page that `caliper.serve()` serves, the `caliper serve --assets` hub page, and the notebook widgets of Caliper Py use `<caliper-view>` and `<caliper-controls>`. Both live elements read a [Caliper Net](../reference/wire-protocol.md) stream, and elements with the same `src` on one page share one WebSocket. The module `caliper-view.js` registers `<caliper-view>` and `<caliper-controls>` and exports `CaliperView`, `CaliperControls`, `connect`, `parseRecording`, and `ReplaySource`. The module `web/docs-embed/caliper-replay.js` registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` recordings. The `web/` package uses the Apache 2.0 license, like the core.
 
+Elements with the same stream URL share a connection. A move within one DOM update keeps the connection open. After the update, the client closes the connection if no element uses it.
+
 See [Live View Pages](live-page-embed.md), [Recording Replay](recording-replay.md), [Hub Streams](hub-streaming.md), and [WebGPU and Renderers](webgpu-and-renderers.md) for task guides and renderer details.
 
 ```html
@@ -104,7 +106,7 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 
 ## `<caliper-replay>`
 
-Static replay shell for a recorded Caliper run (`.calrec`) with no server and no WebSocket. The bundle `web/docs-embed/caliper-replay.js` registers `<caliper-replay>` and `<caliper-view>`, and exports `CaliperReplay`, `defineReplay`, `CaliperView`, and `ReplaySource`. `<caliper-replay>` checks WebGPU availability first and loads the recording and WebAssembly views in parallel. It then renders a transport bar (Play or Pause, Reset, step slider, and step label) above a grid of `<caliper-view>` plates. If WebGPU or the WebAssembly module cannot run, the element displays a notice above the fallback screenshot. It also falls back if any plate fails to start within 30 seconds of visible time. See [Recording Replay](recording-replay.md) for setup and fallback details.
+Static replay shell for a recorded Caliper run (`.calrec`) with no server and no WebSocket. The bundle `web/docs-embed/caliper-replay.js` registers `<caliper-replay>` and `<caliper-view>`, and exports `CaliperReplay`, `defineReplay`, `CaliperView`, and `ReplaySource`. `<caliper-replay>` checks WebGPU availability first and loads the recording and WebAssembly views in parallel. It then renders a transport bar (Play or Pause, Reset, step slider, and step label) above a grid of `<caliper-view>` plates. If WebGPU or the WebAssembly module cannot run, the element displays a notice above the fallback screenshot. The loading state stays visible until all plates report a first frame or a plate reports a failure. See [Recording Replay](recording-replay.md) for setup and fallback details.
 
 ### Replay Attributes
 

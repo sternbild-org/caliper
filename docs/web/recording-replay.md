@@ -74,7 +74,7 @@ el.reset();
 
 ## Fallback Handling
 
-Before `<caliper-replay>` fetches the recording or WebAssembly bundle, it checks `navigator.gpu.requestAdapter()`. If WebGPU or the WebAssembly module cannot run, the element switches to fallback mode instead of an empty box. It also falls back if any plate fails to report ready within 30 seconds of visible page time.
+Before `<caliper-replay>` fetches the recording or WebAssembly bundle, it checks `navigator.gpu.requestAdapter()`. The element shows the loading state until all plates report a first frame. If WebGPU or a WebAssembly view reports a failure, the element switches to fallback mode.
 
 In fallback mode, `<caliper-replay>` displays a clear notice above the `fallback` image (or the notice alone when `fallback` is unset). Set `fallback-text` to replace the default notice text.
 
@@ -84,7 +84,6 @@ In fallback mode, `<caliper-replay>` displays a clear notice above the `fallback
 | `no-webgpu` | Browser exposes no `navigator.gpu`. |
 | `no-adapter` | Browser exposes `navigator.gpu` but returns no adapter. |
 | `wasm-unavailable` | Loader or `.wasm` bundle failed to load from `wasm-base`. |
-| `wasm-ready-timeout` | One or more plates did not finish first-frame startup within 30 seconds of visible time. |
 | `wasm-mount-failed` | A plate fell off the WebAssembly renderer. |
 | `empty-recording` | Recording parsed with zero declared views. |
 | `no-supported-views` | No requested view matched a kind supported by `CALIPER_VIEWS_KINDS`. |

@@ -5887,36 +5887,6 @@ bindings = [
     "sdk/python/caliper/agent/ollama_native.py",
 ]
 
-[limit.web_shared_socket_release_ms]
-summary = "Grace period in milliseconds before a shared browser socket closes after the last element detaches."
-source = "no reason, goes with Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 2000
-bindings = [
-    "web/src/client/socket.ts",
-]
-
-[limit.web_docs_embed_ready_deadline_ms]
-summary = "Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot."
-source = "no reason, goes with Whole Publication"
-status = "active"
-class = "wait"
-value = 30000
-bindings = [
-    "web/src/docs-embed.ts",
-]
-
-[limit.web_error_notice_clear_ms]
-summary = "Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS."
-source = "no reason, goes with Whole Publication"
-status = "active"
-class = "wait"
-value = 5000
-bindings = [
-    "web/src/element.ts",
-]
-
 # ---------------------------------------------------------------------------
 # Input Safety Limits (Caliper Py, Caliper AI, Caliper JS)
 # ---------------------------------------------------------------------------
@@ -7296,16 +7266,6 @@ class = "tuning"
 value = 10000
 bindings = [
     "web/src/controls.ts",
-]
-
-[limit.web_docs_embed_health_poll_ms]
-summary = "Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views."
-source = "no reason, goes with Whole Publication"
-status = "active"
-class = "tuning"
-value = 200
-bindings = [
-    "web/src/docs-embed.ts",
 ]
 
 [limit.demo_git_probe_timeout_ms]
