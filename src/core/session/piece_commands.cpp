@@ -754,7 +754,7 @@ CommandOutput update_workspace_piece(const json& args, const std::string& worksp
 namespace {
 
 CommandOutput piece_remove(const json& args, const blueprint::Blueprint& blueprint, const std::string& workspace,
-                           const PieceLibrary& library, bool retained_by_history) {
+                           const PieceLibrary& library, bool retained_by_history, JobControl* control) {
     const std::string name = str_arg(args, "name");
     const std::optional<std::uint32_t> version = version_arg(args);
     if (!version) return CommandOutput::fail(fail(cp::kPieceBadName, "piece.remove needs a version.", "args.version"));
@@ -784,6 +784,7 @@ CommandOutput piece_remove(const json& args, const blueprint::Blueprint& bluepri
     if (retained_by_history)
         return CommandOutput::fail(fail(cp::kPieceInUse, "Undo or Redo still needs " + name + " version " +
                                        std::to_string(*version) + ".", "args.name"));
+    if (control && !control->commit()) return {};  // Detachment makes the version unavailable.
     Error e = remove_workspace_piece(workspace, name, *version);
     if (e.code == cp::kPieceNotFound && library.find(name, *version))
         return CommandOutput::fail(fail(cp::kPieceReadOnly,
@@ -1213,7 +1214,7 @@ CommandOutput piece_command(const CommandContext& context, const blueprint::Blue
             auto after = args.contains("base_version") ? blueprint : blueprint::Blueprint{};
             return update_workspace_piece(args, workspace, library, after, {});
         }
-        if (name == "piece.remove") return piece_remove(args, blueprint, workspace, library, retained_by_history);
+        if (name == "piece.remove") return piece_remove(args, blueprint, workspace, library, retained_by_history, control);
     } catch (const std::exception& e) {
         return CommandOutput::fail(
             fail(caliper_codes::kPieceInternal, std::string("The piece command failed: ") + e.what()));

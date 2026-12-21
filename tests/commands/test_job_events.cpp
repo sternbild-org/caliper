@@ -182,6 +182,26 @@ TEST_CASE("piece.list publishes its workspace entries, refusal or cancellation")
     SUBCASE("cancel") { CHECK_FALSE(bench.job("piece.list", args, true).ok); }
 }
 
+TEST_CASE("piece.remove reports the detached version, missing version or cancellation") {
+    Bench bench("piece-removal");
+    const json args{{"name", "chart"}, {"version", 1}};
+    const auto folder = bench.session->workspace() + "/pieces/chart/1";
+    std::filesystem::create_directories(folder);
+    SUBCASE("remove") {
+        auto removed = bench.job("piece.remove", args);
+        REQUIRE(removed.ok);
+        CHECK(removed.result == json{{"name", "chart"}, {"version", 1}, {"removed", true}});
+        CHECK_FALSE(std::filesystem::exists(folder));
+    }
+    SUBCASE("missing version") {
+        CHECK(bench.job("piece.remove", {{"name", "chart"}, {"version", 2}}).error.code == "piece.not_found");
+    }
+    SUBCASE("cancel") {
+        CHECK_FALSE(bench.job("piece.remove", args, true).ok);
+        CHECK(std::filesystem::exists(folder));
+    }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

@@ -286,16 +286,15 @@ blueprint::Blueprint Session::Impl::open_copy() const {
 
 CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
     const auto& args = ctx.invocation.args;
-    if (ctx.invocation.name == "piece.list") {
+    if (ctx.invocation.name == "piece.list" || ctx.invocation.name == "piece.remove") {
+        // The registry owns history on the drain. The worker reads a copy of
+        // the open document and checks saved pins under the workspace lock.
+        const bool retained = ctx.invocation.name == "piece.remove" &&
+            history_pins_piece(args.at("name").get<std::string>(), args.at("version").get<std::uint32_t>());
         return jobs->prepare(ctx, [inv = ctx.invocation, descriptor = &ctx.descriptor, draft = open_copy(),
-                                   root = workspace](JobControl& control) {
-            return piece_command({inv, *descriptor}, draft, root, PieceLibrary::builtin(), false, &control);
+                                   root = workspace, retained](JobControl& control) {
+            return piece_command({inv, *descriptor}, draft, root, PieceLibrary::builtin(), retained, &control);
         });
-    }
-    if (ctx.invocation.name == "piece.remove") {
-        // The registry serializes undo and edits. Release the document lock before the disk scan.
-        const bool retained = history_pins_piece(args.at("name").get<std::string>(), args.at("version").get<std::uint32_t>());
-        return piece_command(ctx, open_copy(), workspace, PieceLibrary::builtin(), retained);
     }
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
         return piece_command(ctx, open_copy(), workspace);
