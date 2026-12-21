@@ -51,8 +51,11 @@ ARTIFACT = "caliper-views"
 RELEASE_ASSET = "caliper-views.zip"
 # A generic client name: no user, host or address goes into a request.
 USER_AGENT = "caliper-fetch-wasm"
-TIMEOUT_S = 30
-MAX_DOWNLOAD_BYTES = 3 * wasm_views.MAX_FILE_BYTES
+# Check size before ZipFile.read allocates the output. The local module on
+# 906fc0613 occupies 9,684,177 bytes. Round up to the next power of two for
+# compiler variation. This download budget does not constrain local Debug builds.
+MAX_FILE_BYTES = 16 << 20
+MAX_DOWNLOAD_BYTES = len(wasm_views.FILES) * MAX_FILE_BYTES
 
 
 class Fail(Exception):
@@ -74,24 +77,25 @@ def token_from_env() -> str | None:
 def fetch(url: str, token: str | None = None, accept: str = "application/vnd.github+json") -> bytes:
     """GET url. The token goes only on this request, never on a redirect,
     which for a download leads to another host."""
+    # Pin the GitHub REST schema for workflow_run.head_sha and archive_download_url.
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept,
                                                "X-GitHub-Api-Version": "2022-11-28"})
     if token:
         req.add_unredirected_header("Authorization", f"Bearer {token}")
     host = urllib.parse.urlsplit(url).netloc
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        with urllib.request.urlopen(req) as r:
+            # One extra byte distinguishes an exact fit from a truncated response.
             data = r.read(MAX_DOWNLOAD_BYTES + 1)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise NotFound(url) from None
         detail = ""
         if e.code in (401, 403):
-            body = e.read(2000).decode("utf-8", "replace")
             detail = " (GitHub's rate limit; try again later or set GITHUB_TOKEN)" \
-                if "rate limit" in body.lower() else " (the token is missing or cannot read this)"
+                if e.headers.get("X-RateLimit-Remaining") == "0" else " (the token is missing or cannot read this)"
         raise Fail(f"{host} answered {e.code} for {urllib.parse.urlsplit(url).path}{detail}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except OSError as e:
         reason = getattr(e, "reason", e)
         raise Fail(f"cannot reach {host} ({reason}). Check the network, or build the views with "
                    f"`python tools/build_wasm.py` (needs Emscripten {wasm_views.pinned_emscripten()})") from None
@@ -139,8 +143,8 @@ def files_from_zip(data: bytes, where: str) -> dict[str, bytes]:
     with z:
         for info in z.infolist():
             if info.filename in wasm_views.FILES and not info.is_dir():
-                if info.file_size > wasm_views.MAX_FILE_BYTES:
-                    raise Fail(f"{info.filename} in {where} is larger than {wasm_views.MAX_FILE_BYTES >> 20} MB")
+                if info.file_size > MAX_FILE_BYTES:
+                    raise Fail(f"{info.filename} in {where} is larger than {MAX_FILE_BYTES >> 20} MiB")
                 files[info.filename] = z.read(info)
     bad = wasm_views.problems(files)
     if bad:
@@ -150,6 +154,7 @@ def files_from_zip(data: bytes, where: str) -> dict[str, bytes]:
 
 def from_ci(api: str, repo: str, checkout: Path, commit: str, token: str | None) -> tuple[dict, str] | None:
     """CI's build for commit, as (files, where it came from), or None."""
+    # Use the largest GitHub REST page to find a recent build in one request.
     listing = fetch_json(f"{api}/repos/{repo}/actions/artifacts?name={ARTIFACT}&per_page=100", token)
     artifacts = [a for a in listing.get("artifacts", [])
                  if a.get("name") == ARTIFACT and not a.get("expired")]
