@@ -227,9 +227,9 @@ if(BUILD_TESTS)
 endif()
 
 # The isolated builder has only test hosts and no runtime. Its fixture
-# reports an unavailable compiler for Luau sources.
+# supplies valid UI sources for schema and snapshot tests.
 if(CALIPER_BUILDER_STANDALONE OR NOT CALIPER_BUILD_runtime)
-    add_library(caliper_test_checks OBJECT ../../tests/support/builder/no_compiler.cpp)
+    add_library(caliper_test_checks OBJECT ../../tests/support/builder/format_checks.cpp)
     target_include_directories(caliper_test_checks PRIVATE "${CALIPER_BUILDER_INCLUDE_ROOT}")
     target_link_libraries(caliper_test_checks PRIVATE nlohmann_json::nlohmann_json)
     set(CALIPER_HOST_CHECKS caliper_test_checks)
