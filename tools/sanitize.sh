@@ -52,12 +52,19 @@ echo "HEAD $(git rev-parse --short HEAD) $KIND $STEP"
 if [ $STEP = build ]; then
   # Refresh existing trees too. Keep the factor of four until Old Test
   # Conversion removes scaled_wait and its deadlines together.
-  cmake --preset release -B $B -DCALIPER_TEST_TIMEOUT_SCALE:STRING=4 \
+  preset=release
+  targets=()
+  if [[ $OSTYPE == linux* ]]; then
+    # The hosted CPU jobs have no Torch archive, CUDA toolkit or display.
+    preset=release-notorch
+    targets=(--target caliper_headless_tests)
+  fi
+  cmake --preset "$preset" -B $B -DCALIPER_TEST_TIMEOUT_SCALE:STRING=4 \
       "-DCMAKE_C_FLAGS=$SAN" "-DCMAKE_CXX_FLAGS=$SAN" "-DCMAKE_OBJC_FLAGS=$SAN" "-DCMAKE_OBJCXX_FLAGS=$SAN" \
       "-DCMAKE_EXE_LINKER_FLAGS=$SAN" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN" "-DCMAKE_MODULE_LINKER_FLAGS=$SAN" \
       "$@" \
       > $B/sanitize-configure.log 2>&1 || { echo "configure failed"; cat $B/sanitize-configure.log; exit 1; }
-  cmake --build $B --parallel $JOBS > $B/sanitize-build.log 2>&1 || {
+  cmake --build $B --parallel $JOBS "${targets[@]}" > $B/sanitize-build.log 2>&1 || {
     # Keep linker diagnostics such as undefined symbols. They can span
     # several lines before the compiler prints the word "error".
     echo "build failed"
@@ -71,11 +78,16 @@ R=$W/$B/sanitizer-reports-$STEP
 rm -rf $R && mkdir -p $R
 # ASan stops on memory damage. The macOS runtime lacks LeakSanitizer.
 # UBSan and TSan can log multiple findings for the report checker.
-export ASAN_OPTIONS="halt_on_error=1:detect_leaks=0:log_path=$R/asan:detect_container_overflow=1"
+export ASAN_OPTIONS="halt_on_error=1:log_path=$R/asan:detect_container_overflow=1"
 # The UBSan runtime reads UBSAN_OPTIONS after ASAN_OPTIONS or TSAN_OPTIONS, thus its log_path names every report
 # file of the process (ASan reports were in ubsan.<pid> files). The files are asan.<pid> or tsan.<pid> by the build.
 export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=0:log_path=$R/${KIND}"
-export TSAN_OPTIONS="halt_on_error=0:second_deadlock_stack=1:log_path=$R/tsan:suppressions=$W/tools/sanitizer-suppressions/tsan.txt"
+export TSAN_OPTIONS="halt_on_error=0:second_deadlock_stack=1:log_path=$R/tsan"
+if [[ $OSTYPE == darwin* ]]; then
+  # The allocator reuse reports in the suppression file are specific to macOS.
+  ASAN_OPTIONS+=":detect_leaks=0"
+  TSAN_OPTIONS+=":suppressions=$W/tools/sanitizer-suppressions/tsan.txt"
+fi
 # The native suites set their own window and test variables. CALIPER_TEST_NO_WINDOW would leak
 # into the data guard test, which expects no CALIPER_TEST_* variable from outside.
 export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1
@@ -86,7 +98,8 @@ BLUEPRINT_LABEL='^blueprint_runtime$'
 # session. live is the hidden app on a live stream (caliper_app_live_tests and caliper_app_live_controls).
 # The owner of a module with threads adds its label here.
 STRESS_LABELS='^(live|live_session)$'
-SKIP_LABELS='^(nightly|manual|acceptance|slow|soak)$'
+# CMake adds linux_sanitizer only in the Mac platform build.
+SKIP_LABELS='^(nightly|manual|acceptance|slow|soak|linux_sanitizer)$'
 SKIP_TESTS='^(builder_agent_py|caliper_cpp_install)$'
 LOG=$B/sanitize-ctest-$STEP.log
 JUNIT=$W/$B/sanitize-junit-$STEP.xml
@@ -94,18 +107,20 @@ rm -f $JUNIT
 # Each test registration sets TIMEOUT 0. The output size options keep full JUnit output.
 # Write the notice and thread stacks to the job log while the test runs.
 run_ctest() {
-  ctest --test-dir "$B" --parallel "$JOBS" --output-on-failure -V \
+  ctest --test-dir "$B" --no-tests=error --parallel "$JOBS" --output-on-failure -V \
     --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$JUNIT" "$@" 2>&1 | tee -a "$LOG"
   return ${pipestatus[1]}
 }
 : > "$LOG"
-case $STEP in
-  test-gpu) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
-  test-cpu) run_ctest -LE "$SKIP_LABELS|$GPU_LABELS" -E "$SKIP_TESTS" ;;
-  test-gpu-blueprint) run_ctest -L "$BLUEPRINT_LABEL" -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
-  test-gpu-other) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS|$BLUEPRINT_LABEL" -E "$SKIP_TESTS" ;;
-  test) run_ctest -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
-  test-stress)
+case "$OSTYPE:$STEP" in
+  linux*:test|linux*:test-cpu) run_ctest -L '^headless$' -LE "$SKIP_LABELS" ;;
+  linux*:*) echo "Linux sanitizer builds contain only headless tests" >&2; exit 2 ;;
+  *:test-gpu) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
+  *:test-cpu) run_ctest -LE "$SKIP_LABELS|$GPU_LABELS" -E "$SKIP_TESTS" ;;
+  *:test-gpu-blueprint) run_ctest -L "$BLUEPRINT_LABEL" -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
+  *:test-gpu-other) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS|$BLUEPRINT_LABEL" -E "$SKIP_TESTS" ;;
+  *:test) run_ctest -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
+  *:test-stress)
     # Two passes are the minimum for repetition. A new thread order is possible, never guaranteed.
     # Stop at the first failure or report because a new pass would replace its JUnit file.
     for pass in initial repeat; do
