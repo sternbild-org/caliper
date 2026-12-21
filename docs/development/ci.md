@@ -28,7 +28,7 @@ GitHub selects most workflows of a pull request from the changed files. Those wo
 
 Build, Linux and Sanitizers check draft revisions. A change of review state does not require a second build.
 
-Build, Linux and Sanitizers use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed check or an invalid result fails the build. Only an explicit `native=false` result skips it.
+Build, Linux, Sanitizers and the Caliper JS workflow use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed check or an invalid result fails the build. Only an explicit `native=false` result skips it.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -183,7 +183,9 @@ python -m pytest -q tests/commands/interp -m "not local_model and not gpu" --str
 
 ## Caliper JS Tests
 
-The Caliper JS Playwright tests run in two steps on a hosted macOS runner with three cores and no GPU.
+The module check requires a draw, a snapshot update and the heatmap comparison for heatmap cases. The browser jobs use the pinned Emscripten compiler. The pull request artifact lasts one day because only the concurrent native build needs it.
+
+The Caliper JS Playwright tests run in two steps on a hosted macOS runner.
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It runs only WebGPU drawing blueprints, including WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection, and pixel readback.
 
