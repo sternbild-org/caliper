@@ -722,7 +722,7 @@ TEST_CASE("gfx/Metal layer: a queue refuses untyped events and other object type
     if (!gfx || !renderer) CALIPER_SKIP_NO_GPU("no Metal device");
     id<MTLDevice> device = (__bridge id<MTLDevice>)renderer->native_device();
     id<MTLEvent> event = [device newEvent];
-    REQUIRE(event != nil);
+    REQUIRE((event != nil));
     // The initial event value is already satisfied. An erroneous submit cannot block.
     ExternalSync sync{ExternalSync::Event, (__bridge void*)event, 0};
     Frame untyped;
