@@ -24,7 +24,7 @@ A call, on the thread that makes it:
   transform given as tensors, all on the arrays' own device; the default
   data view's budget samples points and segments by stride; and each array is
   copied with ``non_blocking=True`` into pinned host memory, after which one
-  ``torch.mps.Event`` is recorded. The network thread (caliper/_net_scene.py)
+  a framework event is recorded. The network thread (caliper/_net_scene.py)
   reads the copies once the event has completed. Nothing here waits for the
   device: there is no ``.item()``, ``.cpu()`` of a device tensor, ``.numpy()``,
   ``.tolist()`` or ``synchronize()``.
@@ -38,6 +38,8 @@ A clear applies at once to what the producer keeps.
 supported and raise NotImplementedError.
 """
 from __future__ import annotations
+
+from . import _device
 
 import math
 import threading
@@ -451,9 +453,9 @@ def _array(x, what: str, kind: str):
     elif kind == "int" and (t.dtype.is_floating_point or t.dtype.is_complex or
                             t.dtype == torch.bool):
         raise ValueError(f"{what} must hold integers, got {t.dtype}")
-    dev = t.device.type
-    if dev not in ("cpu", "mps"):
-        t = t.to("cpu")                      # macOS: any other device goes through the host
+    dev = _device.tensor(t)
+    if not dev.host and not dev.capabilities.object_buffer:
+        t = t.to(_device.HOST)                      # macOS: any other device goes through the host
     return t
 
 
@@ -863,7 +865,7 @@ class Scene:
                 total = low = None
                 # host data: the sum is checked here; a device tensor's once its copy is done
                 # (_net_scene.finish drops the batch then)
-                if sl.device.type == "cpu" and s_count:
+                if _device.tensor(sl).host and s_count:
                     total, low = int(sl.sum()), int(sl.min())
             if s_count > _wire.MAX_BATCH_ITEMS:
                 raise ValueError(f"{s_count} strips, more than {_wire.MAX_BATCH_ITEMS} in a batch")
@@ -1579,10 +1581,10 @@ def _compose(d: int, translation, rotation, scale, matrix):
     torch = _TORCH or _torch()
     given = [x for x in (translation, rotation, scale, matrix) if x is not None]
     dev = next((x.device for x in given if isinstance(x, torch.Tensor) and
-                x.device.type != "cpu"), None)
-    if dev is not None and dev.type != "mps":
+                not _device.tensor(x).host), None)
+    if dev is not None and not _device.uses_buffer(dev):
         dev = None                                   # macOS: other devices go through the host
-    target = dev if dev is not None else torch.device("cpu")
+    target = dev if dev is not None else torch.device(_device.HOST)
 
     def vec(x, what, sizes):
         if isinstance(x, torch.Tensor):
@@ -1648,11 +1650,11 @@ def _compose(d: int, translation, rotation, scale, matrix):
         if t is not None:
             out[:d, 3] = t
         out = out.t().reshape(16)
-    if out.device.type == "cpu":
+    if _device.tensor(out).host:
         return out.contiguous().clone(), None
     host = torch.empty(16, dtype=torch.float32, pin_memory=True)
     host.copy_(out, non_blocking=True)
-    event = torch.mps.Event()
+    event = _device.buffer_event()
     event.record()
     return host, event
 
@@ -1946,18 +1948,19 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
     nbytes = sum(t.numel() * t.element_size() for t in arrays.values())
     # The copies into host memory: pinned and non-blocking from a device.
     host = {}
-    mps = False
+    shared_event = False
     for name, t in list(arrays.items()) + [("_bounds", bounds), ("_vrange", vrange)]:
         if t is None:
             continue
-        dev = t.device.type != "cpu"
-        mps = mps or t.device.type == "mps"
+        source = _device.tensor(t)
+        dev = not source.host
+        shared_event = shared_event or source.capabilities.object_buffer
         out = torch.empty(t.shape, dtype=t.dtype, pin_memory=dev)
         out.copy_(t, non_blocking=dev)
         host[name] = out
     event = None
-    if mps:
-        event = torch.mps.Event()
+    if shared_event:
+        event = _device.buffer_event()
         event.record()
     if stats is not None:
         stats[0], stats[1] = host.get("_vrange"), host.get("_bounds")

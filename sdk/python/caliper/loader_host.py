@@ -183,7 +183,7 @@ class Writer:
     def torch_weights(self, file):
         """Loads a torch checkpoint weights-only and writes each of its tensors.
 
-        The only call is torch.load(file, map_location="cpu", weights_only=True),
+        The only call is torch.load with weights_only=True and host storage,
         which refuses any pickled object that is not a tensor or a plain
         container. Nested dicts and lists are walked, and each tensor's key path
         ("layers.0.attn.weight") becomes its title, with the output name made
@@ -192,7 +192,9 @@ class Writer:
         written."""
         import torch
 
-        state = torch.load(file, map_location="cpu", weights_only=True)
+        # torch.load first creates host storage. Keep it because this isolated
+        # loader exports arrays without a framework device context.
+        state = torch.load(file, map_location=lambda storage, location: storage, weights_only=True)
         written = []
         skipped = [0]
 
@@ -264,7 +266,7 @@ class Writer:
             t = t.float()
             warnings.append("converted from bf16 to f32")
         try:
-            array = t.cpu().numpy()
+            array = t.numpy()  # torch_weights retains the initial host storage
             catalog_dtype(array.dtype)
         except (TypeError, RuntimeError) as e:
             self.warn("The tensor %s was skipped: %s." % (key or "(top level)", e))

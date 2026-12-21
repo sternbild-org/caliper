@@ -22,6 +22,8 @@ it patches torch. The shipped torch reductions of the data views and the forward
 """
 from __future__ import annotations
 
+from . import _device
+
 import atexit
 import functools
 import io
@@ -72,7 +74,7 @@ class TorchAdapter:
         self._tap_lock = threading.Lock()
         self._tap_users = 0
         self._tap_orig = None
-        self._event = None                  # the torch.mps.Event of framework_done
+        self._event = None                  # completion event for framework_done
         self._optimizers: list = []         # the optimizers that hooks() saw
         self._hooks: dict = {}              # id(model) -> the handles that hooks() made
 
@@ -80,7 +82,7 @@ class TorchAdapter:
     def export(self, tensor):
         """Give ``tensor`` as a DLPack capsule, without a copy.
 
-        On MPS the capsule is ``kDLMetal``, its data is the storage's ``id<MTLBuffer>`` and its
+        For a buffer object, the capsule holds the allocation and its
         byte offset is the storage offset times the item size. A tensor that is not contiguous is
         refused.
 
@@ -92,8 +94,7 @@ class TorchAdapter:
 
         Raises:
             ValueError: When the tensor is not contiguous.
-            RuntimeError: When this torch cannot export the tensor's device through DLPack (torch
-                2.6.0 cannot export an MPS tensor).
+            RuntimeError: When this torch cannot export the tensor's device through DLPack.
         """
         if not tensor.is_contiguous():
             raise ValueError("the tensor is not contiguous, and the producer runtime never copies a "
@@ -104,42 +105,32 @@ class TorchAdapter:
             raise RuntimeError(f"this torch cannot export the tensor through DLPack: {e}") from e
 
     def framework_done(self) -> None:
-        """Wait on the CPU until torch's work on every bound tensor is complete.
-
-        On MPS this records a ``torch.mps.Event`` after ``optimizer.step()`` and synchronizes it.
-        On CUDA it synchronizes the device, and on the CPU it returns at once.
-        """
-        import torch
-        if torch.backends.mps.is_available():
-            ev = self._event
-            if ev is None:
-                ev = self._event = torch.mps.Event()
-            ev.record()
-            ev.synchronize()
-        elif torch.cuda.is_available():
-            torch.cuda.synchronize()
+        """Finish writes before a producer reads framework storage."""
+        name = _device.preferred()
+        if name == _device.HOST:
+            return
+        if _device.uses_buffer(name):
+            if self._event is None:
+                self._event = _device.backend(name).Event()
+            self._event.record()
+            self._event.synchronize()
+        else:
+            _device.backend(name).synchronize()
 
     def framework_fence(self):
         """Record a pollable fence after the framework's current work."""
-        import torch
-        if torch.backends.mps.is_available():
-            event = torch.mps.Event()
-        elif torch.cuda.is_available():
-            event = torch.cuda.Event()
-        else:
+        name = _device.preferred()
+        if name == _device.HOST:
             return None
+        event = _device.backend(name).Event()
         event.record()
         return event
 
     def step_marks(self):
-        """Give a :class:`StepMarks` over torch's MPS queue, or ``None`` on another device.
-
-        On the CPU and on CUDA the facade times the steps with its own clock and waits with
-        :meth:`framework_done`, because the producer runtime runs on MPS only.
-        """
-        import torch
-        if torch.backends.mps.is_available():
-            return StepMarks(torch.mps.Event)
+        """Only the shared command queue needs a mark to submit each step."""
+        name = _device.preferred()
+        if _device.uses_buffer(name):
+            return StepMarks(_device.backend(name).Event)
         return None
 
     def before_write(self, callback) -> None:
@@ -317,7 +308,7 @@ class TorchAdapter:
                 adapter parameter mismatch).
         """
         import torch
-        got = torch.load(io.BytesIO(data), map_location="cpu", weights_only=True)
+        got = torch.load(io.BytesIO(data), map_location=_device.HOST, weights_only=True)
         if not isinstance(got, dict) or _MODEL not in got:
             raise ValueError("the data is not a state of TorchAdapter.state")
         adapter_only = bool(got.pop(_ADAPTER_ONLY, False))
@@ -383,16 +374,15 @@ class TorchAdapter:
 class StepMarks:
     """Marks of the training steps on the framework's queue, read without a wait.
 
-    :meth:`record` puts one mark after the work that the framework has queued so far. On MPS this
-    also gives that work to the GPU, because torch's MPS queue holds its work until a sync point
+    :meth:`record` puts one mark after the work that the framework has queued so far. On a deferred queue this
+    also gives that work to the GPU, because the framework holds its work until a sync point
     and the GPU would otherwise idle until then. :meth:`poll` returns each mark that completed since
     the last call as ``(step, lo, hi)``: the mark completed after ``lo`` and before ``hi`` on the
     caller's clock. The queue runs in order, thus a mark completes after every earlier mark.
     :meth:`wait` polls until the mark of one step completed; it is the first sync point of a pass.
 
     Args:
-        event (Callable[[], object]): Makes one event with ``record()`` and ``query()``, such as
-            ``torch.mps.Event``.
+        event (Callable[[], object]): Makes one event with ``record()`` and ``query()``.
         size (int): The events in the ring. A mark whose event is needed again before it
             completed is dropped, and the caller gets no time for it.
     """
@@ -454,8 +444,8 @@ TORCH = TorchAdapter()
 
 
 @atexit.register
-def _clear_mps_events() -> None:
-    """Release MPS events before module teardown clears torch._C."""
+def _clear_events() -> None:
+    """Release events before module teardown clears torch._C."""
     TORCH._event = None
     for marks in list(_MARKS):
         marks._pending.clear()

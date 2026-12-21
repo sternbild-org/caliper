@@ -7,10 +7,20 @@
 
 #include <caliper/tensor.h>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace caliper::device {
+
+// A host alias addresses bytes without a device driver.
+inline constexpr auto host_kind = CALIPER_DEV_CPU;
+
+inline const DeviceKind& descriptor(CaliperDeviceKind kind) {
+    for (const auto& row : device_kinds)
+        if (row.kind == kind) return row;
+    throw std::invalid_argument("Unregistered device kind");
+}
 
 constexpr int dlpack_type(CaliperDeviceKind kind) {
     for (const auto& row : device_kinds)

@@ -9,7 +9,7 @@ QUEUES device work:
 * a snapshot of a subscribed view is reduced to each subscription group's data
   view by the engine (caliper/_net_dataview.py) and copied with
   ``copy_(non_blocking=True)`` into pinned host memory. The network thread reads
-  the pinned memory only once a ``torch.mps.Event`` recorded after the copy has
+  the pinned memory only once a framework event recorded after the copy has
   completed, so nothing waits for the GPU. (Reading a device tensor with
   ``.cpu()`` on another thread instead drains torch's queue and stalls
   training: measured at 64 to 70 % of the commit-matched control.)
@@ -56,6 +56,8 @@ no viewer connected never gets here: the route's ``attached()`` is False and
 ``caliper.show`` returns after that check.
 """
 from __future__ import annotations
+
+from . import _device
 
 import collections
 from contextlib import contextmanager
@@ -208,7 +210,7 @@ class Pending:
     kind: int
     source_epoch: object | None
     event: Any = None
-    mps: bool = False                           # its copies are on torch's MPS stream
+    shared_event: bool = False                           # its copies are on the shared command queue
     stamp_steps: tuple | None = None            # (run step or None, wall ns) of the call
     cadence: dict | None = None                 # the shared cadence at its pass (3.2 draft)
     retain: bool = True
@@ -224,7 +226,7 @@ class Chunk:
     n: int
     stamp_ns: int
     event: Any = None
-    mps: bool = False
+    shared_event: bool = False
     stamps: list = field(default_factory=list)   # (count, step, wall_ns) per tap call
     first: int = 0                             # first append index in this chunk
 
@@ -243,7 +245,7 @@ class SeriesState:
     accepted: int = 0                           # values accepted, including gathered refs
     queued: int = 0                             # values assigned to the sender or the open tick
     thread: int = 0                              # the thread that gathered refs (device work
-                                                 # happens only there: torch's MPS stream is
+                                                 # happens only there: the shared command queue is
                                                  # not safe from two threads)
     flush_t: float = -math.inf
     watched: bool = False                        # some subscription (read on the training thread)
@@ -261,7 +263,7 @@ class Tick:
     served: set = field(default_factory=set)     # Groups and SeriesStates served in it
     pending: list = field(default_factory=list)  # Pendings, no event yet
     chunks: list = field(default_factory=list)   # (SeriesState, Chunk), no event yet
-    mps: bool = False
+    shared_event: bool = False
 
 
 class NetRing:
@@ -639,7 +641,7 @@ class NetRing:
         """One event for everything the tick queued, then one batch to the
         network thread. The event is recorded on the calling thread, which is
         one of the threads that queue torch work (the training thread, or
-        autograd's worker thread on MPS, where backward hooks run); never on
+        autograd's worker thread on the device, where backward hooks run); never on
         one of caliper's own threads (pump, network, events), which do no
         device work: there the tick stays open for the next view call."""
         t = self.tick
@@ -658,15 +660,15 @@ class NetRing:
                 {x.name for x in t.served if isinstance(x, SeriesState)}
             self.next_due = 0.0 if self.tick_views else self.tick_next
         ev = None
-        if t.mps:
+        if t.shared_event:
             torch = _torch()
-            ev = torch.mps.Event()
+            ev = _device.buffer_event()
             ev.record()
         for p in t.pending:
-            if p.mps:
+            if p.shared_event:
                 p.event = ev
         for st, c in t.chunks:
-            if c.mps:
+            if c.shared_event:
                 c.event = ev
             st.q.append(c)
             st.held = False
@@ -732,7 +734,7 @@ class NetRing:
             g.last = now
             t.served.add(g)
             t.pending.append(p)
-            t.mps = t.mps or p.mps
+            t.shared_event = t.shared_event or p.shared_event
             taken += 1
         if taken:
             v.last = now
@@ -765,15 +767,14 @@ class NetRing:
             g.stages = [s for s in g.stages if s.busy]
             if len(g.stages) >= STAGE_SETS:
                 return None
-            # The senders read these buffers as host memory, so the CPU is named: without a
-            # device, the caller's default device (torch.device("cuda") as a context, or
-            # torch.set_default_device) would put them on the GPU.
-            host = {"device": "cpu", "pin_memory": data.device.type != "cpu"}
+            # The sender needs host bytes even under a framework device context.
+            host = {"device": _device.HOST, "pin_memory": not _device.tensor(data).host}
             stage = Stage(key, torch.empty(data.shape, dtype=data.dtype, **host),
                           None if aux is None else torch.empty(aux.shape, dtype=torch.float32, **host),
                           torch.zeros(_wire.MAX_STATS, dtype=torch.float32, **host))
             g.stages.append(stage)
-        nb = data.device.type != "cpu"
+        source = _device.tensor(data)
+        nb = not source.host
         stage.data.copy_(data, non_blocking=nb)
         if aux is not None:
             stage.aux.copy_(aux, non_blocking=nb)
@@ -783,7 +784,7 @@ class NetRing:
         v.seq += 1
         return Pending(g, v.name, v.id, v.seq, stamp, stage, red, v.kind,
                        v.source_epoch(g.resolved.get("source")), None,
-                       data.device.type == "mps", steps,
+                       source.capabilities.object_buffer, steps,
                        self.cadence if self.gate_open and self.cadence else None,
                        retain=getattr(self._immediate, "retain", True))
 
@@ -910,7 +911,7 @@ class NetRing:
             if chunk is not None:
                 self._move(s, chunk, n, chunk.device, ref_stamps, tick)
                 return
-        dev = next((r.device for r in refs if isinstance(r, torch.Tensor)), torch.device("cpu"))
+        dev = next((r.device for r in refs if isinstance(r, torch.Tensor)), torch.device(_device.HOST))
         parts = []
         floats = []
         for r in refs:
@@ -927,10 +928,10 @@ class NetRing:
         self._move(s, parts[0] if len(parts) == 1 else torch.cat(parts), n, dev, ref_stamps, tick)
 
     def _move(self, s: SeriesState, chunk, n: int, dev, stamps: list, tick: Tick | None = None) -> None:
-        """Queue the copy to host memory. MPS can share the tick event.
-        A CUDA chunk records its own event on the stream that copies it."""
+        """Queue the copy to host memory. Buffer copies can share the tick event.
+        A stream copy needs a separate event on its writer stream."""
         import torch
-        pin = dev.type != "cpu"
+        pin = not _device.of(dev).host
         buf = None
         while s.pool:
             b = s.pool.pop()
@@ -939,29 +940,30 @@ class NetRing:
                 break
         if buf is None:
             # Host memory whatever the caller's default device is, as a stage's buffers.
-            buf = torch.empty(max(n, SERIES_CHUNK), dtype=torch.float32, device="cpu", pin_memory=pin)
+            buf = torch.empty(max(n, SERIES_CHUNK), dtype=torch.float32, device=_device.HOST, pin_memory=pin)
         event = None
-        if dev.type == "cuda":
-            stream = torch.cuda.current_stream(dev)
-            with torch.cuda.stream(stream):
+        if _device.uses_stream(dev):
+            backend = _device.backend(dev)
+            stream = backend.current_stream(dev)
+            with backend.stream(stream):
                 buf[:n].copy_(chunk, non_blocking=True)
                 chunk.record_stream(stream)
-                event = torch.cuda.Event()
+                event = backend.Event()
                 event.record(stream)
         else:
             buf[:n].copy_(chunk, non_blocking=pin)            # casts to float32 if needed
-        mps = dev.type == "mps"
+        shared_event = _device.uses_buffer(dev)
         self.counters["series_chunks"] += 1
         with self.lock:
-            c = Chunk(buf, n, time.monotonic_ns(), event, mps, stamps, s.queued)
+            c = Chunk(buf, n, time.monotonic_ns(), event, shared_event, stamps, s.queued)
             s.queued += n
         if tick is not None:
             tick.chunks.append((s, c))
-            tick.mps = tick.mps or mps
+            tick.shared_event = tick.shared_event or shared_event
             s.held = True
             return
-        if mps:
-            c.event = torch.mps.Event()
+        if shared_event:
+            c.event = _device.buffer_event()
             c.event.record()
         s.q.append(c)
         if s.watched:

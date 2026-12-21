@@ -11,7 +11,7 @@ The pieces, from the training loop outwards:
 
 * :class:`caliper._net_ring.NetRing` (training thread): reduces each snapshot
   of a subscribed view on its device, queues a non-blocking copy into pinned
-  host memory and records a ``torch.mps.Event``. It never waits for the GPU.
+  host memory and records a framework event. It never waits for the GPU.
 * :class:`NetTransport`: the route's ``Transport`` (caliper/_ring.py).
   ``attached()`` is True while a viewer is attached; with none, a view call
   returns after that check, as with the other routes.
@@ -30,6 +30,8 @@ The pieces, from the training loop outwards:
 * :class:`NetServer`: what ``caliper.serve()`` returns.
 """
 from __future__ import annotations
+
+from . import _device
 
 import asyncio
 import collections
@@ -210,7 +212,7 @@ def _full_occlusion_id(name, args) -> str | None:
     if not name.startswith(_OWNED_SINGLE_PREFIX) or args is None:
         return None
     frame = args[0]
-    if (getattr(getattr(frame, "device", None), "type", None) != "cpu"
+    if (not _device.tensor(frame).host
             or str(frame.dtype) != "torch.float32" or frame.ndim != 2 or not frame.is_contiguous()):
         return None
     flat = frame.view(-1)
@@ -1424,7 +1426,7 @@ class NetTransport:
 
     def alloc(self, name, spec, slot, role, shape, dtype):
         import torch
-        return torch.empty(shape, dtype=dtype, pin_memory=spec.device.type != "cpu")
+        return torch.empty(shape, dtype=dtype, pin_memory=not _device.of(spec.device).host)
 
     def reading_slot(self, name: str) -> int:
         return -1

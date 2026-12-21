@@ -1,6 +1,8 @@
 """Bounded feature examples and promoted-token labels over Backend and disk indexes."""
 from __future__ import annotations
 
+from .. import _device
+
 from collections import Counter, OrderedDict
 from copy import deepcopy
 import hashlib
@@ -94,8 +96,8 @@ def _stable_topk(values: torch.Tensor, offsets: torch.Tensor, k: int = TOP_EXAMP
     tied, tied_indices = tied_offsets.topk(take, dim=1, largest=False)
     tied_values = values.gather(1, tied_indices).masked_fill(tied == sentinel, -torch.inf)
     best = best.masked_fill(best == threshold, -torch.inf)
-    candidates = torch.cat((best, tied_values), dim=1).cpu().double().numpy()
-    locations = torch.cat((best_offsets, tied), dim=1).cpu().numpy()
+    candidates = torch.cat((best, tied_values), dim=1).to(_device.HOST).double().numpy()
+    locations = torch.cat((best_offsets, tied), dim=1).to(_device.HOST).numpy()
     order = np.lexsort((locations, -candidates), axis=1)[:, :take]
     selected = np.take_along_axis(candidates, order, axis=1)
     selected_offsets = np.take_along_axis(locations, order, axis=1)
@@ -129,7 +131,7 @@ class _TopTable:
         valid = best > 0
         old["activation"] = np.where(valid, best, 0)
         old["offset"] = np.where(valid, offsets, -1)
-        self.counts[layer] += (values > 0).sum(dim=1).cpu().numpy().astype(np.uint64)
+        self.counts[layer] += (values > 0).sum(dim=1).to(_device.HOST).numpy().astype(np.uint64)
 
     def flush(self) -> None:
         self.table.flush()
@@ -596,7 +598,7 @@ class FeatureIndex(_PromotedLabelsMixin):
                     ids[r_idx, :len(valid)] = torch.tensor(valid, dtype=torch.long, device=device)
                 with _device_scope(device), torch.inference_mode():
                     acts_map = _encode_batch_layers(self.model, self.dictionary, ids, layers=(layer,))
-                    vals = acts_map[layer][..., feature].float().cpu()
+                    vals = acts_map[layer][..., feature].float().to(_device.HOST)
                     if not torch.isfinite(vals).all().item():
                         raise ValueError("index window activations must be finite")
                     vals_list = vals.tolist()

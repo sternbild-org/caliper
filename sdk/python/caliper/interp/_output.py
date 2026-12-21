@@ -1,6 +1,8 @@
 """Paired next-token probabilities and bounded greedy continuations over Backend."""
 from __future__ import annotations
 
+from .. import _device
+
 from inspect import Parameter, signature
 
 import torch
@@ -126,10 +128,10 @@ class Output:
         if transform is not None:
             tensors = transform(tensors)
         result = {
-            "tokens": ids.cpu().tolist(),
-            "probabilities": values.cpu().tolist(),
+            "tokens": ids.to(_device.HOST).tolist(),
+            "probabilities": values.to(_device.HOST).tolist(),
             "labels": labels,
-            "argmax_token_ids": argmax_ids.cpu().tolist(),
+            "argmax_token_ids": argmax_ids.to(_device.HOST).tolist(),
             "baseline_top_text": baseline_top_text,
             "baseline_top_probability": baseline_top_probability,
         }
@@ -168,7 +170,7 @@ class Output:
                     nxt = self.backend.forward_logits(paired, guard=self.guard)[:, -1].argmax(-1, keepdim=True)
                     paired = torch.cat((paired, nxt), dim=1)
                 if callable(cb):
-                    partial = paired[:, start:].cpu().tolist()
+                    partial = paired[:, start:].to(_device.HOST).tolist()
                     cb(
                         stage="generation",
                         label=f"Generating tokens ({step_idx + 1}/24)",
@@ -177,7 +179,7 @@ class Output:
                         baseline=bounded_text(self.tokenizer.decode(partial[0])),
                         steered=bounded_text(self.tokenizer.decode(partial[1])),
                     )
-        gen_ids = paired[:, start:].cpu().tolist()
+        gen_ids = paired[:, start:].to(_device.HOST).tolist()
         return {
             "baseline": bounded_text(self.tokenizer.decode(gen_ids[0])),
             "steered": bounded_text(self.tokenizer.decode(gen_ids[1])),
