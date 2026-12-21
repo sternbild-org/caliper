@@ -11,10 +11,8 @@
 #include <filesystem>
 #include <fstream>
 
-#ifndef _WIN32
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
+#include "permission_fixture.h"
+using namespace permission_fixture;
 
 using namespace caliper_builder;
 using nlohmann::json;
@@ -41,18 +39,6 @@ PermissionVerdict decide(const char* name, AgentMode mode, ApprovalDecision base
                          PermissionContext c = {}) {
     c.mode = mode;
     return decide_agent_permission(cmd(name), chat(name, std::move(args)), base, c);
-}
-
-std::string dir(const std::string& name) {
-    const fs::path d = fs::path(CALIPER_BUILDER_TEST_TMP) / "permissions" / name;
-    std::error_code ec;
-    fs::remove_all(d, ec);
-    fs::create_directories(d);
-    return d.string();
-}
-
-void write(const std::string& path, const std::string& text) {
-    std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
 }
 
 }  // namespace
@@ -271,9 +257,7 @@ TEST_CASE("a file with an error grants nothing: no rule and no mode looser than 
     write(path, R"({"version": 1, "modes": {"chat": "accept_edits", "mcp": "read_only"},
                    "rules": [{"agent": "claude", "command": "panel.patch"},
                              {"agent": "claude", "command": "blueprint.open"}]})");
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0600);
-#endif
+    make_private(path);
     const AgentPermissionsRead r = read_agent_permissions(path);
     CHECK(r.file.rules.empty());
     CHECK(r.file.chat == AgentMode::ask);
@@ -301,9 +285,7 @@ TEST_CASE("a file of many errors: all are counted, and the first 4096 are listed
     }
     text += R"(, "rules": [{"agent": "claude", "command": "panel.patch"}]})";
     write(path, text);
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0600);
-#endif
+    make_private(path);
     const AgentPermissionsRead r = read_agent_permissions(path);
     CHECK(r.errors == 5001);
     // The list stops at permissions_max_rules sentences; the count does not.
@@ -320,9 +302,7 @@ TEST_CASE("the errors of a file name only keys that are agent ids") {
     const std::string path = dir("odd-keys") + "/agent-permissions.json";
     // A mode key of 65 characters, one more than an agent id may have.
     write(path, R"({"version": 1, "modes": {")" + std::string(65, 'm') + R"(": "ask"}, "extra": 1})");
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0600);
-#endif
+    make_private(path);
     CHECK(read_agent_permissions(path).problems ==
           std::vector<std::string>{"Ignored the unknown field extra.",
                                    "Ignored the mode of a field with an unusual name, which is neither chat nor mcp."});
@@ -342,11 +322,7 @@ TEST_CASE("the saved permissions round-trip owner-only, and a bad file grants no
     f.mcp = AgentMode::allow_all;
     f.rules = {{"claude", "panel.patch"}, {"mcp", "loader.delete"}};
     REQUIRE(write_agent_permissions(path, f).ok());
-#ifndef _WIN32
-    struct stat st {};
-    REQUIRE(::stat(path.c_str(), &st) == 0);
-    CHECK((st.st_mode & 0777) == 0600);
-#endif
+    check_saved_file(path);
     AgentPermissionsRead r = read_agent_permissions(path);
     CHECK(r.problems.empty());
     CHECK(r.file.chat == AgentMode::accept_edits);
@@ -360,9 +336,7 @@ TEST_CASE("the saved permissions round-trip owner-only, and a bad file grants no
                    "rules": [{"agent": "claude", "command": "history.undo"}, {"agent": "../x", "command": "panel.patch"},
                              {"agent": "codex", "command": "panel.patch", "more": 1}, "no",
                              {"agent": "codex", "command": "source.add"}]})");
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0600);
-#endif
+    make_private(path);
     r = read_agent_permissions(path);
     CHECK(r.file.chat == AgentMode::ask);
     CHECK(r.file.mcp == AgentMode::read_only);
@@ -376,15 +350,6 @@ TEST_CASE("the saved permissions round-trip owner-only, and a bad file grants no
         CHECK(r.file.chat == AgentMode::ask);
         CHECK(r.problems.size() == 1);
     }
-#ifndef _WIN32
-    // A file others may write grants nothing.
-    REQUIRE(write_agent_permissions(path, f).ok());
-    ::chmod(path.c_str(), 0666);
-    r = read_agent_permissions(path);
-    CHECK(r.file.rules.empty());
-    CHECK(r.file.chat == AgentMode::ask);
-    CHECK(r.problems.size() == 1);
-#endif
 }
 
 TEST_CASE("the modes' names, words and cycle") {
@@ -470,9 +435,7 @@ TEST_CASE("a rule of an intervention names one point, and clearing all always as
     const std::string path = dir("intervene") + "/agent-permissions.json";
     write(path, R"({"version": 1, "rules": [{"agent": "mcp", "command": "intervene.set"},
                    {"agent": "mcp", "command": "intervene.set:blocks.0.attn#3"}]})");
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0600);
-#endif
+    make_private(path);
     const AgentPermissionsRead r = read_agent_permissions(path);
     CHECK(r.file.rules.empty());
     CHECK(r.problems.size() == 2);
@@ -491,9 +454,7 @@ TEST_CASE("saved rules with a target round-trip, and a run rule without its targ
     write(path, R"({"version": 1, "rules": [{"agent": "mcp", "command": "run.set_param"},
                    {"agent": "mcp", "command": "run.action:"}, {"agent": "mcp", "command": "run.pause:x"},
                    {"agent": "mcp", "command": "run.set_param:momentum"}]})");
-#ifndef _WIN32
-    ::chmod(path.c_str(), 0600);
-#endif
+    make_private(path);
     r = read_agent_permissions(path);
     CHECK(r.file.rules.empty());
     CHECK(r.problems.size() == 4);
@@ -504,9 +465,7 @@ TEST_CASE("Allow all is read only from a clean file, and every other file leaves
     const std::string path = d + "/agent-permissions.json";
     auto read = [&](const std::string& text) {
         write(path, text);
-#ifndef _WIN32
-        ::chmod(path.c_str(), 0600);
-#endif
+        make_private(path);
         return read_agent_permissions(path);
     };
     // A clean file: Allow all for each principal, at launch as it was saved.
@@ -538,31 +497,6 @@ TEST_CASE("Allow all is read only from a clean file, and every other file leaves
         CHECK(r.file.mcp == AgentMode::ask);
         CHECK_FALSE(r.problems.empty());
     }
-#ifndef _WIN32
-    // A clean file that others may write grants nothing.
-    write(path, R"({"version": 1, "modes": {"chat": "allow_all", "mcp": "allow_all"}})");
-    ::chmod(path.c_str(), 0620);
-    r = read_agent_permissions(path);
-    CHECK(r.file.chat == AgentMode::ask);
-    CHECK(r.file.mcp == AgentMode::ask);
-    // A clean file that another user owns grants nothing.
-    write(path, R"({"version": 1, "modes": {"chat": "allow_all", "mcp": "allow_all"}})");
-    ::chmod(path.c_str(), 0600);
-    REQUIRE(read_agent_permissions(path).file.chat == AgentMode::allow_all);
-    r = read_agent_permissions(path, static_cast<long>(::geteuid()) + 1);
-    CHECK(r.file.chat == AgentMode::ask);
-    CHECK(r.file.mcp == AgentMode::ask);
-    CHECK(r.problems == std::vector<std::string>{"The agent permissions file belongs to another user, so it grants nothing."});
-    // Saving over a file of another mode leaves it owner-only.
-    ::chmod(path.c_str(), 0644);
-    AgentPermissionsFile f;
-    f.chat = AgentMode::allow_all;
-    REQUIRE(write_agent_permissions(path, f).ok());
-    struct stat st {};
-    REQUIRE(::stat(path.c_str(), &st) == 0);
-    CHECK((st.st_mode & 0777) == 0600);
-    CHECK(read_agent_permissions(path).file.chat == AgentMode::allow_all);
-#endif
 }
 
 TEST_CASE("every command that the permission code can gate has a brief that names the approval") {

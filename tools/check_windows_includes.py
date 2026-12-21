@@ -111,6 +111,8 @@ OFF_ON_WINDOWS = (
     "src/core/commands/",
     "src/core/loaders/",
     "src/core/operators/",
+    "src/core/platform/time_posix.cpp",
+    "src/core/platform/file_time_mac.cpp",
     "src/core/platform/child_process_posix.cpp",
     "src/core/platform/child_process_win.cpp",
     "src/core/platform/fd_io.cpp",

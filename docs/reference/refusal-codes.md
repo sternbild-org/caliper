@@ -613,7 +613,7 @@ Codes under `permissions.*` originate from `src/core/commands/permissions.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `permissions.lock_failed` | `src/core/commands/permissions.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
+| `permissions.lock_failed` | `src/core/commands/platform/command_files_posix.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
 | `permissions.no_principal` | `src/core/session/session_permissions.cpp` | A permission mode change names a principal outside side chat and Caliper MCP. |
 | `permissions.no_rule` | `src/core/session/session_permissions.cpp` | The approval request cannot form a reusable permission rule and requires a per-card decision. |
 | `permissions.read_failed` | `src/core/session/session_permissions.cpp` | The session layer fails to read the persisted agent permissions file before an update. |

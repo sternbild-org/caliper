@@ -3163,10 +3163,10 @@ copies = [
 
 [entries."permissions.lock_failed"]
 summary = "The permissions store fails to acquire the lock on the agent permissions file."
-source = "src/core/commands/permissions.cpp"
+source = "src/core/commands/platform/command_files_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/commands/permissions.cpp", pattern = '\bcaliper_codes::kPermissionsLockFailed\b' },
+    { file = "src/core/commands/platform/command_files_posix.cpp", pattern = '\bcaliper_codes::kPermissionsLockFailed\b' },
 ]
 
 [entries."permissions.no_principal"]
