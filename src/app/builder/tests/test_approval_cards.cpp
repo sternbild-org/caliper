@@ -261,9 +261,9 @@ TEST_CASE("approval cards: cancelling the command withdraws its card") {
     r.frame();
     const auto request = call.get();
     REQUIRE(request.approval == r.only().id);
-    auto cancelled = r.s->queue().cancel_approval(request.approval);
+    auto cancelled = r.submit("approval.cancel", {{"approval", request.approval}});
     r.frame();
-    CHECK(cancelled.get().error.code == "command.cancelled");
+    CHECK(cancelled.get().ok);
     CHECK(r.cards->waiting() == 0);
     CHECK(r.only().state == ApprovalState::withdrawn);
     CHECK(r.activity.back()[2] == "cancelled");

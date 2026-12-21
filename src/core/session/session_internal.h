@@ -395,6 +395,7 @@ struct Session::Impl {
     ApprovalContent parked_review(const CommandInvocation& inv);
     std::optional<Reviewed> take_reviewed(const CommandInvocation& inv);
     CommandOutput review_status(const CommandContext& ctx);
+    CommandOutput approval_cancel(const CommandContext& ctx);
     CommandOutput approval_result(const CommandContext& ctx);
     CommandOutput approval_decide(const CommandContext& ctx);
     std::chrono::steady_clock::time_point preview_now() const;

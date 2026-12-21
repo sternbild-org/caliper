@@ -20,7 +20,7 @@ See [Caliper MCP](../agents/mcp-server.md) and [Caliper API](../agents/http-api.
 
 ## Group Summary
 
-The command table defines 110 commands across 29 groups: 102 MCP tools for agents and 8 session-only commands.
+The command table defines 111 commands across 29 groups: 103 MCP tools for agents and 8 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
@@ -34,7 +34,7 @@ The command table defines 110 commands across 29 groups: 102 MCP tools for agent
 | Layout Commands | `layout.*` | 3 | `edit` |
 | Preview Commands | `preview.*` | 4 | `edit`, `read` |
 | Workspace Instrument Commands | `instrument.*` | 6 | `change`, `read` |
-| Approval Commands | `approval.*` | 1 | `read` |
+| Approval Commands | `approval.*` | 2 | `change`, `read` |
 | Provenance Review Commands | `review.*` | 1 | `read` |
 | Frame Capture Commands | `capture.*` | 1 | `read` |
 | Blueprint Control Commands | `control.*` | 4 | `change`, `edit` |
@@ -172,6 +172,7 @@ Commands in the `approval` group.
 
 | MCP Tool | Command | Effect | Flags | Arguments | Brief | Summary |
 |---|---|---|---|---|---|---|
+| `approval_cancel` | `approval.cancel` | `change` | `read-only` | `approval` (string, required) | Withdraws a pending command before the person decides. | Cancel a request from the same origin and client or from the app window. A browser can cancel only its own request. The approval event reports cancelled. This operation grants no permission. |
 | `approval_result` | `approval.result` | `read` | `read-only` | `approval` (string, required) | Reads the command result for an approval ID after the decision. | After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. |
 
 ## Provenance Review Commands

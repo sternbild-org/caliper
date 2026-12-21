@@ -33,7 +33,7 @@ namespace caliper_builder {
 // The item that drain() runs next: an invocation, or the person's decision on
 // a pending approval, with its approval id.
 struct QueuedItem {
-    enum class Kind { invoke, approve, deny, cancel };
+    enum class Kind { invoke, approve, deny };
     Kind kind = Kind::invoke;
     CommandInvocation invocation;  // for invoke
     std::string approval;          // for approve and deny
@@ -54,7 +54,6 @@ public:
     std::future<CommandResult> submit(CommandInvocation invocation);
     std::future<CommandResult> approve(std::string approval_id);
     std::future<CommandResult> deny(std::string approval_id);
-    std::future<CommandResult> cancel_approval(std::string approval_id);
 
     // Runs up to `max` waiting items on the calling thread; returns how many ran.
     std::size_t drain(std::size_t max = std::numeric_limits<std::size_t>::max());
@@ -70,7 +69,7 @@ public:
     std::size_t waiting() const;
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
 private:
-    enum class Kind { invoke, approve, deny, cancel };
+    enum class Kind { invoke, approve, deny };
     struct Item {
         Kind kind = Kind::invoke;
         CommandInvocation invocation;

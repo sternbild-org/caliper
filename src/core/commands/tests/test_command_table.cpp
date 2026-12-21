@@ -36,7 +36,7 @@ const char* const kV0[] = {
     "panel.remove",    "panel.render",    "panel.data",     "layout.place",  "layout.set",       "layout.lock",
     "preview.begin",
     "preview.diff",    "preview.commit",  "preview.discard", "instrument.save", "instrument.copy", "instrument.rename", "instrument.remove", "instrument.open", "instrument.list",
-    "approval.result", "review.status", "capture.frame",   "control.create", "control.patch", "control.remove",
+    "approval.cancel", "approval.result", "review.status", "capture.frame",   "control.create", "control.patch", "control.remove",
     // The eighteen commands of design/instrument-interface.md, Commands.
     "state.create",    "state.patch",     "state.remove",   "state.set",     "state.get",        "control.set",
     "selection.set",   "selection.get",   "entity.set",     "entity.remove", "annotation.set",   "annotation.remove",

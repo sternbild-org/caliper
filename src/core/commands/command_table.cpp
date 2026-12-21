@@ -1649,6 +1649,16 @@ const Row kRows[] = {
      "{}"},
 
     // review
+    {"approval.cancel", false, false, false,
+     "Withdraws a pending command before the person decides.",
+     "Cancel a request from the same origin and client or from the app window. A browser can cancel only its own "
+     "request. The approval event reports cancelled. This operation grants no permission.",
+     R"json({"type": "object", "additionalProperties": false, "required": ["approval"],
+        "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}})json",
+     R"json({"type": "object", "additionalProperties": false, "required": ["approval"],
+        "properties": {"approval": {"$use": "id", "description": "The ID of the cancelled request."}}})json",
+     R"json({"approval": "ap-1"})json"},
+
     {"approval.result", false, false, false,
      "Reads the command result for an approval ID after the decision.",
      "After an approval event, read the original command response by approval ID. The result can report an error "
@@ -2690,6 +2700,7 @@ const std::pair<const char*, CommandEffect> kEffects[] = {
     {"instrument.open", E::change},
     {"instrument.list", E::read},
     {"review.status", E::read},
+    {"approval.cancel", E::change},
     {"approval.result", E::read},
     {"capture.frame", E::read},
     {"control.create", E::edit},

@@ -10009,6 +10009,53 @@
         ],
         "type": "object"
       },
+      "brief": "Withdraws a pending command before the person decides.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "approval": "ap-1"
+        }
+      ],
+      "frame_thread": false,
+      "mutates": false,
+      "name": "approval.cancel",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "approval": {
+            "description": "The ID of the cancelled request.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval"
+        ],
+        "type": "object"
+      },
+      "summary": "Cancel a request from the same origin and client or from the app window. A browser can cancel only its own request. The approval event reports cancelled. This operation grants no permission."
+    },
+    {
+      "agents": true,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "approval": {
+            "description": "The ID from command.needs_approval.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval"
+        ],
+        "type": "object"
+      },
       "brief": "Reads the command result for an approval ID after the decision.",
       "destructive": false,
       "effect": "read",

@@ -298,7 +298,10 @@ The request releases its connection.
 Read [approval events](run-control-and-events.md#approval-events) for this ID.
 Each request starts with `requested` and ends with `allowed`, `denied` or `cancelled`.
 The card has no time limit.
-Cancellation of the command or closure of the session cancels the request.
+Use `approval.cancel` with `{"approval":"ap-3"}` to withdraw a request.
+The original client and origin or the person in Caliper App can cancel it.
+A browser page can cancel only its own request in the same session.
+A withdrawal or session closure ends the request with `cancelled`.
 Read `approval.result` or `GET /v0/approvals/{id}` for the command response.
 
 The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command and its target. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).

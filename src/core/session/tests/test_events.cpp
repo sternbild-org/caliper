@@ -462,7 +462,17 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
     SUBCASE("cancel the command") {
         state = "cancelled";
         code = "command.cancelled";
-        answer = s->queue().cancel_approval(id);
+        CommandInvocation cancel;
+        cancel.name = "approval.cancel";
+        cancel.args = {{"approval", id}};
+        cancel.origin = CommandOrigin::api;
+        auto other = s->queue().submit(cancel);
+        s->queue().drain();
+        CHECK(other.get().error.code == "command.not_allowed");
+        CHECK(s->events().snapshot({{EventKind::approval}, {}}).events.size() == 1);
+        SUBCASE("the caller withdraws the request") { cancel.origin = edit.origin; }
+        SUBCASE("the person withdraws the request") { cancel.origin = CommandOrigin::ui; }
+        answer = s->queue().submit(cancel);
     }
     SUBCASE("end the session") {
         state = "cancelled";
@@ -471,7 +481,11 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
     }
     if (answer.valid()) {
         s->queue().drain();
-        CHECK(answer.get().error.code == code);
+        const auto decision = answer.get();
+        if (state == "cancelled") {
+            REQUIRE(decision.ok);
+            CHECK(decision.result.at("approval") == id);
+        } else CHECK(decision.error.code == code);
         auto duplicate = s->queue().deny(id);
         s->queue().drain();
         CHECK(duplicate.get().error.code == "command.unknown_approval");

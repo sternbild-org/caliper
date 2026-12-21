@@ -122,6 +122,27 @@ CommandOutput Session::Impl::review_status(const CommandContext& ctx) {
         {{"origin", command_origin_name(o)}, {"blueprint_edits", review_for(o)}, {"destructive", !user_origin(o)}});
 }
 
+CommandOutput Session::Impl::approval_cancel(const CommandContext& ctx) {
+    const auto& caller = ctx.invocation;
+    const auto id = str_arg(caller.args, "approval");
+    // The registry holds its invocation lock across the ownership check and
+    // withdrawal. A second decision cannot take the card between them.
+    for (const auto& card : registry->pending_approvals()) {
+        if (card.approval != id) continue;
+        const auto& owner = card.invocation;
+        const bool person = caller.origin == CommandOrigin::ui && caller.client.empty() && caller.session.empty();
+        // Browser pages share the UI origin. Only the server supplies their session.
+        const bool own = caller.origin == owner.origin && caller.client == owner.client &&
+                         caller.session == owner.session && (caller.client != "browser" || !caller.session.empty());
+        if (!person && !own)
+            return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this request.",
+                        "args.approval");
+        registry->cancel_approval(id);
+        return CommandOutput::ok({{"approval", id}});
+    }
+    return fail(caliper_codes::kCommandUnknownApproval, "No command waits for approval under this ID.", "args.approval");
+}
+
 CommandOutput Session::Impl::approval_result(const CommandContext& ctx) {
     // The decision event is small even when the command returns a large
     // document. MCP clients read the same response as the HTTP resource.

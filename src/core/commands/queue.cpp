@@ -65,13 +65,6 @@ std::future<CommandResult> CommandQueue::deny(std::string approval_id) {
     return enqueue(std::move(item));
 }
 
-std::future<CommandResult> CommandQueue::cancel_approval(std::string approval_id) {
-    Item item;
-    item.kind = Kind::cancel;
-    item.approval = std::move(approval_id);
-    return enqueue(std::move(item));
-}
-
 std::size_t CommandQueue::drain(std::size_t max) {
     std::size_t ran = 0;
     while (ran < max) {
@@ -90,7 +83,6 @@ std::size_t CommandQueue::drain(std::size_t max) {
             item.promise.set_value(registry_.approve(item.approval, true));
             break;
         case Kind::deny: item.promise.set_value(registry_.deny(item.approval)); break;
-        case Kind::cancel: item.promise.set_value(registry_.cancel_approval(item.approval)); break;
         }
     }
     return ran;
@@ -132,7 +124,7 @@ std::optional<QueuedItem> CommandQueue::peek() const {
     QueuedItem out;
     out.kind = front.kind == Kind::invoke ? QueuedItem::Kind::invoke
                : front.kind == Kind::approve ? QueuedItem::Kind::approve
-               : front.kind == Kind::deny ? QueuedItem::Kind::deny : QueuedItem::Kind::cancel;
+               : QueuedItem::Kind::deny;
     if (front.kind == Kind::invoke) out.invocation = front.invocation;
     out.approval = front.approval;
     return out;

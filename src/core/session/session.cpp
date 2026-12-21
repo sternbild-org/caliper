@@ -558,6 +558,7 @@ void Session::Impl::bind_all() {
     bind("panel.data", &Impl::panel_data);
     bind("page.snapshot", &Impl::page_snapshot);
     bind("review.status", &Impl::review_status);
+    bind("approval.cancel", &Impl::approval_cancel);
     bind("approval.result", &Impl::approval_result);
     bind("approval.decide", &Impl::approval_decide);
     bind("provenance.approve", &Impl::provenance_approve);

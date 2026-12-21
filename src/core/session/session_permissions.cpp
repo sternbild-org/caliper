@@ -399,6 +399,9 @@ ApprovalDecision Session::Impl::policy(const CommandDescriptor& d, const Command
         std::lock_guard<std::mutex> lock(review_mutex);
         last_review = {};
     }
+    // A caller can withdraw its own request even after a switch to Read only.
+    // The handler checks ownership. Withdrawal cannot run the parked command.
+    if (inv.name == "approval.cancel") return ApprovalDecision::allow;
     const ApprovalDecision base = base_policy(d, inv);
     const AgentPrincipal who = agent_principal(inv);
     if (who == AgentPrincipal::none) return base;
