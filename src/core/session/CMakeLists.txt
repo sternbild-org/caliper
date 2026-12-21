@@ -17,7 +17,7 @@ endif()
 find_package(Threads REQUIRED)
 
 if(NOT TARGET caliper_workspace_files)
-    add_library(caliper_workspace_files STATIC ../workspace/workspace_files.cpp)
+    include(../workspace/target.cmake)
 endif()
 
 add_library(caliper_builder_session STATIC

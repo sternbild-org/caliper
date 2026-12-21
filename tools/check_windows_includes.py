@@ -59,6 +59,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
+    "src/core/workspace/platform/files_posix.cpp",
+    "src/core/workspace/platform/rename_mac.cpp",
     "src/compute/producer/platform/tests/test_producer_operators_mac.cpp",
     "src/protocol/net/platform/decimal_posix.cpp",
     "src/protocol/net/platform/discovery_posix.cpp",
@@ -143,6 +145,7 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/core/workspace/platform/files_win.cpp": "src/core/workspace/platform/files_posix.cpp",
     "src/compute/producer/platform/host_pages_win.cpp": "src/compute/gfx/core.cpp",
     "src/compute/producer/platform/tests/test_cuda_storage_win.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/protocol/net/platform/decimal_win.cpp": "src/protocol/net/platform/decimal_posix.cpp",
@@ -326,6 +329,9 @@ def write_standins(base: str) -> list[str]:
         dirs.append(d)
     # The Mac build directory contains the POSIX socket interface. Use the
     # Windows source selected by the sender target for the Windows probe.
+    # The workspace library also uses private types from its selected header.
+    with open(os.path.join(base, "workspace_handles.h"), "w") as header:
+        header.write('#include "core/workspace/platform/handles_win.h"\n')
     with open(os.path.join(base, "caliper_net_sockets.h"), "w") as header:
         header.write('#include "protocol/net/platform/sockets_win.h"\n')
     return dirs

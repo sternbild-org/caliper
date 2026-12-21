@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <system_error>
 #include <utility>
 #include <string>
@@ -33,11 +34,8 @@ public:
     WorkspaceLock(const WorkspaceLock&) = delete;
     WorkspaceLock& operator=(const WorkspaceLock&) = delete;
 private:
-#ifdef _WIN32
-    void* handle_ = nullptr;
-#else
-    int fd_ = -1;
-#endif
+    struct Lock;
+    std::unique_ptr<Lock> lock_;
 };
 
 std::error_code ensure_directory(const std::filesystem::path& root, const std::filesystem::path& relative);

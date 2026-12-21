@@ -1,6 +1,6 @@
 # Host services that also run without a renderer. Shared libraries load these
 # archives through the embed interface, so each needs relocatable code.
-add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
+include(src/core/workspace/target.cmake)
 add_library(caliper_crash_guard STATIC src/core/platform/crash_guard.cpp)
 add_library(caliper_jobs STATIC src/core/jobs/job_system.cpp)
 add_library(caliper_stores STATIC
