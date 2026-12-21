@@ -602,6 +602,14 @@ ToolTableBuild parse_app_command_table(const json& body) {
         d.mutates = mutates->get<bool>();
         d.destructive = destructive->get<bool>();
         d.frame_thread = frame_thread->get<bool>();
+        // Only barriers carry this field. Preserve it when the client republishes the table.
+        if (const auto barrier = c.find("barrier"); barrier != c.end()) {
+            if (!barrier->is_boolean()) {
+                dropped.push_back({caliper_codes::kMcpBadDescriptor, "The barrier flag must be a boolean.", where});
+                continue;
+            }
+            d.barrier = barrier->get<bool>();
+        }
         // An app that predates the flag sends none; its commands are agents'.
         const auto agents = c.find("agents");
         if (agents != c.end() && agents->is_boolean()) d.agents = agents->get<bool>();

@@ -10327,6 +10327,7 @@
         "required": [],
         "type": "object"
       },
+      "barrier": true,
       "brief": "Captures the current Caliper App window frame and returns it as a PNG image.",
       "destructive": false,
       "effect": "read",
@@ -10359,7 +10360,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the frame the app draws, the whole window, as a PNG image, so that you can see the app as the person does. It changes nothing."
+      "summary": "Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing."
     },
     {
       "agents": true,

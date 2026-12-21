@@ -191,7 +191,7 @@ Frame capture commands render the current application view to a PNG image.
 
 | MCP Tool | Command | Effect | Flags | Arguments | Brief | Summary |
 |---|---|---|---|---|---|---|
-| `capture_frame` | `capture.frame` | `read` | `read-only`, `frame-thread`, `png-image` | None | Captures the current Caliper App window frame and returns it as a PNG image. | Returns the frame the app draws, the whole window, as a PNG image, so that you can see the app as the person does. It changes nothing. |
+| `capture_frame` | `capture.frame` | `read` | `read-only`, `frame-thread`, `png-image` | None | Captures the current Caliper App window frame and returns it as a PNG image. | Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing. |
 
 ## Blueprint Control Commands
 
