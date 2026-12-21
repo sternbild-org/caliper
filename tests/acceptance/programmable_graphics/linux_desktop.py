@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Capture the five native MNIST tabs on an attended Linux desktop.
+"""Capture the five installed MNIST tabs on a hidden Linux desktop surface.
 
-The operator launches MNIST from Demos and closes the Caliper window at the end.
-The driver uses the session API to select the other tabs and capture their frames.
+The UI script starts the stock demo. The session API changes tabs only after
+the workspace opens. The script quits after the last frame reaches disk.
 """
 
 import argparse
@@ -60,7 +60,7 @@ class NativeLog:
                     stage, _, rest = line.partition("\t")
                     if stage in {"viewer.draw", "first.frame"}:
                         self.pending.put((stage, rest.partition("\t")[0]))
-                    elif line.startswith(("[api] ", "[renderer] ")):
+                    elif line.startswith(("[api] ", "[renderer] ", "[ui] stopped:", "[live] attach failed:")):
                         self.pending.put(line)
         finally:
             self.pending.put(None)
@@ -73,7 +73,7 @@ class NativeLog:
             if isinstance(line, str):
                 if line.startswith("[renderer] ") and line != "[renderer] vulkan":
                     raise Failure(f"Expected native Vulkan. Caliper reported {line}")
-                if line.startswith("[api] not started:"):
+                if line.startswith(("[api] not started:", "[ui] stopped:", "[live] attach failed:")):
                     raise Failure(line)
                 if line.startswith("[api] Caliper API on "):
                     line = "api ready"
@@ -262,7 +262,6 @@ def check_panels(api, native, tab, labels, step):
 
 
 def drive(api, native, workspace, spec, labels, captures):
-    print("In Caliper, open Demos, select MNIST, and click Launch.", flush=True)
     native.wait(("viewer.draw", "class_separation"))
     print("Waiting for the managed MNIST run to finish training.", flush=True)
     run = finished_cuda_run(api, workspace, spec)
@@ -322,17 +321,24 @@ def main():
     captures = work / "captures"
     captures.mkdir()
     env = os.environ.copy()
-    for name in ("CALIPER_HIDDEN", "CALIPER_EXIT_AFTER", "CALIPER_AUTOLAUNCH", "CALIPER_WORKSPACE",
+    for name in ("CALIPER_EXIT_AFTER", "CALIPER_AUTOLAUNCH", "CALIPER_WORKSPACE",
                  "CALIPER_INSTRUMENT_PATH", "CALIPER_RUN_PYTHON", "PYTHONPATH", "PYTHONHOME"):
         env.pop(name, None)
-    env.update(CALIPER_DATA_DIR=str(data), CALIPER_USER_INSTRUMENTS_DIR=str(work / "instruments"),
+    finished = work / "finished"
+    ui = "; ".join([
+        "patience event", "setup dismiss", "click section:demos", "click demo:mnist",
+        "click demo-launch:mnist", "page blueprint", "tab class_separation",
+        f"wait-file {finished}", "quit",
+    ])
+    env.update(CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1", CALIPER_TEST_RUN="1",
+               CALIPER_TEST_BLUEPRINT_UI=ui, CALIPER_DATA_DIR=str(data), CALIPER_USER_INSTRUMENTS_DIR=str(work / "instruments"),
                CALIPER_MNIST_DATA_DIR=str(mnist_data), CALIPER_AGENT_OFFLINE="1", CALIPER_LOAD_LOG="/dev/stderr")
     print(f"Acceptance files are in {work}", flush=True)
     token = secrets.token_urlsafe()
     with tempfile.NamedTemporaryFile(mode="w", dir=work) as token_file:
         token_file.write(token + "\n")
         token_file.flush()
-        proc = subprocess.Popen([str(app), "--api", "--api-port", "0", "--api-token-file", token_file.name],
+        proc = subprocess.Popen([str(app), "--hidden", "--api", "--api-port", "0", "--api-token-file", token_file.name],
                                 cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace")
         native = NativeLog(proc.stdout, work / "caliper.log")
@@ -341,13 +347,12 @@ def main():
             native.wait("api ready")
             api = DesktopApi(data / "api.json", proc.pid, token)
             run = drive(api, native, workspace, manifest["run"], labels, captures)
-        except Exception as error:
-            print(f"Linux desktop acceptance failed: {error}", file=sys.stderr, flush=True)
-            return 1
+            finished.touch()
+            status = proc.wait()
         finally:
             if proc.poll() is None:
-                print("Close the Caliper window with its normal Close button.", flush=True)
-            status = proc.wait()
+                proc.terminate()
+                proc.wait()
             native.reader.join()
         if status:
             raise Failure(f"Caliper exited with status {status}")

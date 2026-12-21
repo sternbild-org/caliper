@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Serve and inspect every stock MNIST instrument after the default run finishes.
 
-Both suites install the packaged runtime through First Launch. An offline install
-uses the interpreter behind the test environment and the local uv package cache.
+The platform supplies the app and its runtime. Both suites launch the built-in
+demo and inspect the same managed run through the app API.
 The session starts when the app attaches to the managed run in the demo workspace.
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ from hashlib import sha256
 
 import numpy as np
 
-from agent_instrument import Fail, Mcp, ROOT, Session, Skip, build_parser
-from platforms.desktop import check_gpu, check_renderer
+from agent_instrument import Fail, Mcp, Session, Skip, build_parser
+from platforms.desktop import check_gpu, check_renderer, stock_runtime
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
 from mnist_exemplars import check_morph_frames, decode_values
@@ -754,48 +754,6 @@ def early_finish_drive(s: Session, run: dict, run_dir: Path, captures: Path) -> 
             "instruments": instruments}
 
 
-def packaged_app(args, work: Path) -> tuple[Path, Path]:
-    app = Path(args.app).resolve()
-    resources = app.parent.parent / "Resources"
-    if list((resources / "python").glob("caliper-*.whl")):
-        return app, Path(args.mcp).resolve()
-
-    bundle = app.parent / "Caliper.app"
-    if not bundle.is_dir():
-        raise Fail(f"packaged acceptance needs Caliper.app beside {app}")
-    uv = shutil.which("uv")
-    if uv is None:
-        raise Fail("packaged acceptance needs uv to build the bundled wheel")
-    package = work / "package"
-    wheels = package / "wheels"
-    wheels.mkdir(parents=True)
-    command = [uv, "build", "--wheel", "--python", "3.12", "--out-dir", str(wheels)]
-    for name in ("tomlplusplus", "nlohmann_json", "sternbild_tokens", "luau"):
-        source = app.parent / "_deps" / f"{name}-src"
-        if source.is_dir():
-            command += ["--config-setting", f"cmake.define.FETCHCONTENT_SOURCE_DIR_{name.upper()}={source}"]
-    command.append(str(ROOT))
-    with (package / "wheel.log").open("w") as log:
-        subprocess.run(command, cwd=ROOT, env=dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0"),
-                       stdout=log, stderr=subprocess.STDOUT, check=True)
-    wheel = next(wheels.glob("caliper-*.whl"))
-    sys.path.insert(0, str(ROOT / "tools"))
-    import package_macos
-    staged = package_macos.stage_bundle(bundle, wheel, package / "stage")
-    return staged / "Contents/MacOS/caliper", staged / "Contents/MacOS/caliper-mcp"
-
-
-def offline_setup(env: dict[str, str], python: str) -> None:
-    # The installer normally downloads a managed interpreter and uses an empty private cache.
-    # Offline, uv needs the base interpreter on PATH and the cache with the locked packages.
-    env["UV_PYTHON_DOWNLOADS"] = "never"
-    env["PATH"] = str(Path(python).resolve().parent) + os.pathsep + env["PATH"]
-    if not env.get("UV_CACHE_DIR"):
-        env["UV_CACHE_DIR"] = subprocess.check_output(
-            [env.get("UV_BIN") or "uv", "cache", "dir"], env=env, text=True,
-        ).strip()
-
-
 def stock_app_log(app: subprocess.Popen, path: Path, opened: Future) -> int:
     # Keep stderr separate because the startup message on stdout contains credentials.
     with app.stderr, path.open("w") as log:
@@ -848,25 +806,21 @@ def wait_stock_run(s: Session, runs_dir: Path) -> dict:
 def stock_session(args, work: Path, captures: Path):
     approvals = work / "approvals.txt"
     approvals.touch()
+    env = os.environ.copy()
+    app_path, mcp_path, setup = stock_runtime(args, work, env)
     ui = "; ".join([
-        "patience event", "setup until offered", "setup skip cli", "setup install python", "setup until done",
-        "setup install feature examples", "setup until done", "setup dismiss",
+        "patience event", *setup, "setup dismiss",
         "click section:demos", "click demo:mnist", "click demo-launch:mnist",
         "page blueprint", "tab class_separation", f"wait-file {work / 'started'}", "cards 0",
         f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
     ])
-    env = dict(os.environ, CALIPER_AGENT_OFFLINE="1", CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1",
+    env.update(CALIPER_AGENT_OFFLINE="1", CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1",
                CALIPER_TEST_RUN="1", CALIPER_DATA_DIR=str(work / "data"), CALIPER_USER_INSTRUMENTS_DIR=str(work / "user"),
                CALIPER_WINDOW_SIZE="1440x900",
                CALIPER_MNIST_DATA_DIR=str(Path(args.data_dir).expanduser()),
                CALIPER_TEST_APPROVALS=str(approvals), CALIPER_TEST_BLUEPRINT_UI=ui)
-    env.pop("CALIPER_RUN_PYTHON", None)
-    env.pop("PYTHONPATH", None)
     if not args.early_finish:
         env["CALIPER_FRAME_LOG"] = str(work / "frames.tsv")
-    if env.get("UV_OFFLINE", "").lower() in ("1", "true"):
-        offline_setup(env, args.python)
-    app_path, mcp_path = packaged_app(args, work)
     app_log = work / "app.log"
     api = work / "data/api.json"
     with (work / "transcript.jsonl").open("w") as transcript, ThreadPoolExecutor() as tasks:
