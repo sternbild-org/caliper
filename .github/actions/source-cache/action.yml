@@ -13,13 +13,17 @@ runs:
     # One cache per workflow and job. Jobs fetch different sets of archives, and a key is written once, so a key
     # shared by several jobs would keep the archives of whichever job saved first.
     - id: scope
+      if: inputs.mode == 'restore'
       shell: bash
+      env:
+        PINS: ${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}
       run: |
         scope=$(printf '%s-%s' "$GITHUB_WORKFLOW" "$GITHUB_JOB" | tr -c 'A-Za-z0-9_\n-' '-')
-        echo "scope=$scope" >> "$GITHUB_OUTPUT"
-    - if: ${{ inputs.mode == 'restore' }}
-      shell: bash
-      run: |
+        prefix="sources-$scope-$RUNNER_OS-$RUNNER_ARCH-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "pinned=$prefix$PINS-" >> "$GITHUB_OUTPUT"
+        # Restore and save are separate calls. Carry the exact key across them.
+        echo "CALIPER_SOURCE_CACHE_KEY=$prefix$PINS-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
         dir="${RUNNER_TEMP//\\//}/caliper-sources"
         mkdir -p "$dir"
         echo "CALIPER_SOURCE_CACHE_DIR=$dir" >> "$GITHUB_ENV"
@@ -29,10 +33,10 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/caliper-sources
-        key: &source-key sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ${{ env.CALIPER_SOURCE_CACHE_KEY }}
         restore-keys: |
-          sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}-
-          sources-${{ steps.scope.outputs.scope }}-${{ runner.os }}-${{ runner.arch }}-
+          ${{ steps.scope.outputs.pinned }}
+          ${{ steps.scope.outputs.prefix }}
     # The list of archives after the restore. The save runs only when the job added an archive, so a warm run
     # that fetched nothing saves nothing, and a run that fetched more writes a new, larger cache.
     - if: ${{ inputs.mode == 'restore' }}
@@ -63,4 +67,4 @@ runs:
       uses: actions/cache/save@v6
       with:
         path: ${{ runner.temp }}/caliper-sources
-        key: *source-key
+        key: ${{ env.CALIPER_SOURCE_CACHE_KEY }}

@@ -17,10 +17,13 @@ runs:
     # runs can supply those archives. v6 provides the matching read-only restore.
     - if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
       uses: actions/cache@v6
-      with: &archive
+      with:
         path: ${{ inputs.path }}
         key: ${{ inputs.key }}
         restore-keys: ${{ inputs.restore-keys }}
     - if: ${{ github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'schedule') }}
       uses: actions/cache/restore@v6
-      with: *archive
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-keys }}
