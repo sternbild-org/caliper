@@ -8,7 +8,7 @@ This section states the target design of the test suite, and the suite does not 
 
 ### Test Structure
 
-Tests follow the layers of [System Architecture](system-architecture.md#layers). A module keeps its unit tests in `src/<layer>/<module>/tests/`, and each module has one test target. Tests that span modules sit in one folder for each kind under `tests/`: `commands/`, `interface/`, `acceptance/` and `install/`. Shared fixtures sit only in `support/` under `tests/`, and no test file sits loose at the top of `tests/`. Caliper Py and Caliper JS keep their tests, of the same kinds, in a tests folder beside their sources. The design has no shared test executable, and each case of `caliper_tests` belongs to the test target of its module.
+Tests follow the layers of [System Architecture](system-architecture.md#layers). A module keeps its unit tests in `src/<layer>/<module>/tests/`, and each module has one test target. Tests that span modules sit in one folder for each kind under `tests/`: `commands/`, `interface/`, `acceptance/` and `install/`. Shared fixtures sit only in `support/` under `tests/`, and no test file sits loose at the top of `tests/`. Caliper Py and Caliper JS keep their tests, of the same kinds, in a tests folder beside their sources. Each executable registers only the cases of its module.
 
 ### Test Kinds
 
@@ -118,7 +118,7 @@ The nightly lane also runs the browser memory soak on the machine's GPU. The oth
 
 The scripts `check_app_names_no_instrument.py`, `check_theme_colors.py`, and `check_api_reference.py` remain available for local use. CI does not run them. The host-name and theme checks have CTest entries with the `manual` label. An unfiltered local CTest run still includes all entries.
 
-`caliper_tests`, `caliper_app_session` (from `test_app_session.cpp`), and `caliper_api_commands` use `RUN_SERIAL`. Thus their network and timer cases do not compete with other CTest entries.
+The network, CLI, app session and API suites use `RUN_SERIAL` for tests that need exclusive access to ports or timers.
 
 Caliper sets `TIMEOUT 0` for its CTest entries. This explicit value disables the CTest timeout. The `--stop-time` option sets a stop time for the CTest run. CI job limits also apply. Some older tests still have their own wait limits, as [Old Tests](#old-tests) states. [CTest TIMEOUT](https://cmake.org/cmake/help/latest/prop_test/TIMEOUT.html)
 
@@ -178,6 +178,8 @@ The `caliper_cli_tests` target checks instrument search, setup, demo management 
 
 The `builder_command_server` suite links the command server and the MCP client. The agent build also includes `builder_acp` and `builder_mcp`.
 
+The `caliper_piece_commands_tests` target checks session diagnostics with Luau. A core build runs those cases in `builder_session` without the compiler.
+
 The runtime targets are `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests` and `caliper_live_wire_tests`. The loader and layout suites use different instrument fixtures.
 
 The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_machine_budget_tests` target checks memory pressure across jobs and the hub. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
@@ -186,7 +188,9 @@ The `caliper_instrument_tests` target checks Instrument ABI, the fixture host an
 
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic and hub scenes. Run it with `ctest --preset release -R '^caliper_net_tests$'`.
 
-`caliper_tests` is one executable that needs no window and no GPU. It holds the layers below, one source file per layer. The [Test Structure](#test-structure) places these cases in the test targets of their modules.
+The app targets are `caliper_api_tests`, `caliper_hub_tests`, `caliper_audio_wire_tests` and `caliper_crash_guard_tests`. The API and hub tests use POSIX sockets.
+
+Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE nightly` to exclude the nightly cases. Use `-R` with a suite name to select one module.
 
 | Layer | Coverage |
 |---|---|
@@ -356,7 +360,7 @@ Each checks the exact message and exit code 1, and that the run left at most the
 
 No test reads or writes your own app-data folder. ctest runs every entry with `CALIPER_DATA_DIR` on `test-app-data/` in the build folder and with `CALIPER_TEST_RUN=1`. The file that `caliper_offline_tests()` writes (`src/core/cmake/CaliperOfflineTests.cmake`) sets both, so an entry cannot forget them. Some entries replace that folder with their own:
 
-- Every test binary that opens the stores uses `tests/app-data/<binary>`. These binaries are `caliper_tests`, `caliper_embed_tests`, the live suites and `caliper_catalog_providers_tests`.
+- CTest sets `CALIPER_DATA_DIR` to a private folder under the build directory for each suite that opens the stores.
 - Every command-line test has its own `CALIPER_DATA_DIR`.
 - Every test that starts the hidden app, `caliper shot` or a producer gives that process its own folder.
 
@@ -368,7 +372,7 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 ## Instrument and Adapter Tests
 
-`caliper_torch_tests` tests the torch adapter in `sdk/instrument/include/caliper/adapters/torch.hpp`. It links libtorch and exists only when torch is enabled, which keeps the torch link cost out of `caliper_tests`.
+`caliper_torch_tests` tests the torch adapter in `sdk/instrument/include/caliper/adapters/torch.hpp`. It links libtorch and exists only when torch is enabled, which keeps the torch link cost out of the other instrument tests.
 
 ## Package and Boundary Tests
 

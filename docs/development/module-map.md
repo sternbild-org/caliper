@@ -21,13 +21,18 @@ Large host translation units split along clear functional seams so builds stay m
 | `src/runtime/draw/` | `caliper_draw`, `caliper_draw_host` | `DrawRuntime`, `DrawHost`, `ScenePieces`, `library_pieces.cpp` |
 | `src/runtime/embed/` | `libcaliper`, `caliper_embed` | The Caliper C++ view part C interface (`embed_core.cpp`, `embed_views.cpp`) |
 | `src/compute/gfx/` | `caliper_gfx` | GPU core, `metal_backend.mm`, colormaps and shaders in `src/gpu/` |
-| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services` | macOS out-of-process library instrument host (`child.mm`, `surface.mm`, `shared_surface.mm`, service proxies) |
+| `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | macOS and Linux instrument processes (`child.mm`, `surface.mm`, `shared_surface.mm`, service proxies) |
 | `src/runtime/live/` | `caliper_live_posix`, `libcaliper`, `caliper-viewer` | Portable POSIX core in `src/compute/live/` (`live_run.cpp`, `live_client.cpp`), `ShmSource`, `NetSource`, `SceneView`, `live_views_*.cpp` (Caliper Viewer) |
-| `src/protocol/net/` | `caliper_net` | WebSocket server/client, `wire_*.cpp`, `hub_*.cpp` |
+| `src/protocol/net/` | `caliper_wire`, `caliper_sender`, `caliper_net` | WebSocket server/client, `wire_*.cpp`, `hub_*.cpp` |
 | `src/app/pages/` | `caliper` | Landing screen and instrument page |
 | `src/compute/producer/` | `caliper_producer` | Windowless GPU runtime for Python derive passes |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer` | Metal, Vulkan, CUDA driver, WebGPU renderers |
-| `src/core/runner/` | `caliper_runner` | `ModelRunner`, `RunConnection`, POSIX/Win32 child processes |
+| `src/core/runner/` | `caliper_runner` | `ModelRunner`, `RunConnection` |
+| `src/core/platform/` | `caliper_platform`, `caliper_subprocess`, `caliper_child_process` | Device queries and process control |
+| `src/core/jobs/` | `caliper_jobs` | Job system and progress |
+| `src/core/stores/` | `caliper_stores` | Data, feeds, artifacts and metrics |
+| `src/gpu/colormaps/` | `caliper_colormaps` | CPU conversion and lookup tables |
+| `src/cli/` | `caliper_cli`, `caliper_cli_setup` | Command line and setup |
 | `src/runtime/scene/` | `caliper_scene` | `SceneTree`, cameras, `label_layout.cpp`, picking |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native ImGui and ImPlot instrument runtime |
 | `src/runtime/ui/` | `caliper_sternbild_ui` | Sternbild theme tokens, fonts, dock layout |

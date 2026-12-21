@@ -110,7 +110,7 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 
 ## Linux Workflow
 
-`.github/workflows/linux.yml` builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). The job `linux-build` configures the `release-notorch` preset, builds the app `caliper` and four test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, and 18 CLI checks. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
+`.github/workflows/linux.yml` builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). The job `linux-build` configures the `release-notorch` preset, builds the app `caliper` and the module test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, and 18 CLI checks. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
 
 The workflow runs on every pull request, drafts included, because the hosted Linux runners use a separate pool from the macOS runners. The job `linux` reports the result on every pull request, including documentation-only changes where `linux-scope` finds no native work. Branch protection on `main` requires `linux`. The owner of the Linux track proposes each addition to the job, and the owner of the workflow files adds it.
 
@@ -257,4 +257,4 @@ After one run has saved the cache, a job downloads no dependency source. Every c
 
 **Windows Test Hangs.** A missing DLL can open a loader dialog on the runner and block the test. Run the executable directly in Bash. Exit code `0xC0000135` indicates a missing DLL.
 
-**Windows stack overflow termination in `caliper_tests`.** The crash guard must re-arm the thread guard page after a contained overflow (`_resetstkoflw` in `src/core/platform/crash_guard.cpp`), or a second overflow on the same thread ends the process.
+**Windows stack overflow termination in `caliper_crash_guard_tests`.** The crash guard must re-arm the thread guard page after a contained overflow (`_resetstkoflw` in `src/core/platform/crash_guard.cpp`), or a second overflow on the same thread ends the process.

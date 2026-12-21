@@ -312,12 +312,24 @@ if(CALIPER_BUILD_runtime)
     include(src/runtime/ui/style.cmake)
     caliper_fetch_luau()
     add_subdirectory(src/runtime/interface_engine)
+    set(CALIPER_HOST_CHECKS caliper_ui_vm)
+else()
+    set(CALIPER_HOST_CHECKS caliper_headless_checks)
 endif()
 if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
     # Session consumers compile the builder paths only when the session exists.
     target_compile_definitions(caliper_builder_session PUBLIC CALIPER_WITH_BUILDER=1)
     include(src/core/runner/runner.cmake)
+
+    # The command hosts select the compiler at the final link. The shell
+    # fixture uses POSIX pipes to control its child.
+    target_link_libraries(caliper-builder-host PRIVATE ${CALIPER_HOST_CHECKS})
+    if(BUILD_TESTS AND NOT WIN32)
+        add_executable(caliper-interpret-command-host ${CMAKE_SOURCE_DIR}/tests/commands/interp/command_host.cpp)
+        target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host ${CALIPER_HOST_CHECKS})
+        target_compile_features(caliper-interpret-command-host PRIVATE cxx_std_17)
+    endif()
 endif()
 if(CALIPER_BUILD_gpu)
     add_subdirectory(src/gpu)
@@ -326,10 +338,12 @@ if(NOT CALIPER_BUILD_runtime)
     return()
 endif()
 
-add_library(caliper_host_lib STATIC
-    src/runtime/instrument_host/instrument_manifest.cpp
-    src/runtime/instrument_host/negotiation.cpp
-    src/runtime/instrument_host/instrument_loader.cpp)
+# The refusal fixture compiles this loader without blueprint support.
+set(CALIPER_LOADER_SOURCES
+    ${PROJECT_SOURCE_DIR}/src/runtime/instrument_host/instrument_manifest.cpp
+    ${PROJECT_SOURCE_DIR}/src/runtime/instrument_host/negotiation.cpp
+    ${PROJECT_SOURCE_DIR}/src/runtime/instrument_host/instrument_loader.cpp)
+add_library(caliper_host_lib STATIC ${CALIPER_LOADER_SOURCES})
 target_include_directories(caliper_host_lib PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_host_lib
     PRIVATE caliper_workspace_files tomlplusplus::tomlplusplus ${CMAKE_DL_LIBS}
@@ -479,25 +493,26 @@ endif()
 # the ordered core lifecycle (core_lifecycle: renderer selection +
 # instrument-canvas ImGui context). The caliper exe is now its first embedder.
 #
-# caliper_host_lib stays a renderer-free INNER target so caliper_tests remains
-# headless (l1-survey do-not-touch): the renderer/bridge join the graph only at
-# this layer. Metal/Vulkan backends link in per-OS exactly as they did in the
-# exe. Output name `caliper` -> libcaliper.a (no clash with the `caliper` exe).
+# The loader stays usable without a renderer. Only the embed host and
+# the app need the tensor bridge and the native graphics backend.
 # src/runtime/live: the live-streaming attach (typed views fed from shared-memory
 # or network snapshots). Listed explicitly so new files enter libcaliper and
 # caliper_embed only by design; its .mm files compile with ARC like the backend.
 # viewer_main.mm belongs only to caliper-viewer below.
+# The graphics fixture compiles the scene view with its own canvas.
+set(CALIPER_SCENE_VIEW_SOURCES
+    ${PROJECT_SOURCE_DIR}/src/runtime/live/live_scene.cpp
+    ${PROJECT_SOURCE_DIR}/src/runtime/live/scene_legacy.cpp
+    ${PROJECT_SOURCE_DIR}/src/runtime/live/scene_piece_form.cpp)
 set(CALIPER_LIVE_SOURCES
+    ${CALIPER_SCENE_VIEW_SOURCES}
     src/runtime/live/live_controls.cpp
     src/runtime/live/live_points.cpp
     src/runtime/live/live_programs.cpp
-    src/runtime/live/live_scene.cpp
     src/runtime/live/live_views.cpp
     src/runtime/live/live_views_draw.cpp
     src/runtime/live/live_views_scene.cpp
-    src/runtime/live/scene_legacy.cpp
     src/runtime/live/scene_overlays.cpp
-    src/runtime/live/scene_piece_form.cpp
 )
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
@@ -559,16 +574,13 @@ target_include_directories(libcaliper PUBLIC
 # through this target (its own comment: "link this TARGET instead of compiling
 # src/protocol/base/app_paths.cpp by path"). PUBLIC so the caliper exe gets it transitively —
 # the exe no longer compiles app_paths.cpp by path (below).
-# PRIVATE = CALIPER_CORE_LIBS (frameworks/GLFW/ImGui GLFW backend only), NOT the exe's full
-# CALIPER_DEPENDENCY_LIBS: a static lib's private deps still propagate as
-# link-only, so the full list would drag the chrome widgets (text editor,
-# ImTerm) into every embedder, including the Python extension.
+# The renderer needs the native window backend. The stores own DuckDB.
 # caliper_scene (with caliper_gfx): the scene view of the live views draws scenes through the
 # scene core and the graphics layer (src/runtime/live/live_scene.h).
 target_link_libraries(libcaliper
     PUBLIC caliper_host_lib caliper_tensor_bridge caliper::sdk caliper::ui_stack caliper_app_paths caliper_net caliper_scene
     PUBLIC caliper_sternbild_ui
-    PRIVATE caliper_stores caliper_platform ${CALIPER_CORE_LIBS})
+    PRIVATE caliper_stores caliper_platform ${CALIPER_WINDOW_LIBS})
 if(TARGET caliper_live_posix)
     target_link_libraries(libcaliper PRIVATE caliper_live_posix)
 endif()
@@ -666,7 +678,6 @@ if(CALIPER_WITH_BUILDER)
     # with its harness caliper-blueprint-shot and its tests.
     add_subdirectory(src/runtime/blueprint_runtime)
     add_subdirectory(src/runtime/catalog_providers)
-    # The approval cards' link to the diff card and their tests.
 endif()
 
 set(CALIPER_CPP_DEFER_PRODUCER_AND_TESTS ON)
@@ -776,19 +787,29 @@ set_target_properties(caliper_blueprint_page PROPERTIES CXX_STANDARD 17 CXX_STAN
 # Desktop preferences and demo publication belong to the app. Neither
 # the renderer nor a host that embeds a view needs the desktop state.
 add_library(caliper_desktop_settings STATIC src/app/shell/desktop_settings.cpp)
-target_link_libraries(caliper_desktop_settings PUBLIC caliper::ui_stack caliper_workspace_files PRIVATE caliper_net)
+target_link_libraries(caliper_desktop_settings PUBLIC caliper_sternbild_ui caliper_workspace_files PRIVATE caliper_net)
 add_library(caliper_demo_workspace STATIC src/app/shell/demo_workspace.cpp src/app/builder/demo_files.cpp)
 target_link_libraries(caliper_demo_workspace PUBLIC caliper_app_paths
-    PRIVATE caliper_workspace_files caliper_wire caliper_sha256)
+    PRIVATE caliper_workspace_files caliper_wire caliper_sha256 tomlplusplus::tomlplusplus)
+# File names use the C++20 char8_t and u8string types.
+target_compile_features(caliper_demo_workspace PRIVATE cxx_std_20)
 
+# The launch handler also serves the crash recovery tests.
+add_library(caliper_process_start STATIC src/app/api/process_start.cpp)
+target_link_libraries(caliper_process_start PUBLIC caliper_host_lib caliper_net)
+
+# The app draws workspace loading controls. The landing tests compile
+# the same sources without a session or a loading UI.
+set(CALIPER_LANDING_SOURCES
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
+
+# The headless session fixture omits the app's native graphics definitions.
+set(CALIPER_APP_SESSION_SOURCE src/app/builder/app_session.cpp)
 add_executable(caliper
     src/app/main.cpp
-    src/app/api/process_start.cpp
-    # The landing screen, drawn with ImGui on every renderer backend, with its
-    # recent projects and the Caliper icon of its rail.
-    src/app/pages/landing_screen.cpp
-    src/app/pages/recent_workspaces.cpp
-    src/app/pages/app_icon.cpp
+    ${CALIPER_LANDING_SOURCES}
     src/app/pages/instrument_actions.cpp
     src/runtime/loading/workspace_loading.cpp
     src/app/pages/workspace_restore.cpp
@@ -808,7 +829,7 @@ add_executable(caliper
     # blueprint page that draws its open blueprint (blueprint_page.h): the session and the
     # page when the builder is built (below), stubs that open nothing when it
     # is not.
-    src/app/builder/app_session.cpp
+    ${CALIPER_APP_SESSION_SOURCE}
     src/app/builder/blueprint_page.cpp
     src/app/builder/app_providers.cpp
     # The approval cards of agents' requests that wait for the person
@@ -843,7 +864,8 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # The host links the platform core (libcaliper, which PUBLIC-propagates
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
-target_link_libraries(caliper PRIVATE caliper_desktop_settings caliper_demo_workspace libcaliper caliper::sdk caliper_api caliper_cli caliper_blueprint_page caliper_sternbild_ui caliper_audio_engine ${CALIPER_DEPENDENCY_LIBS})
+target_link_libraries(caliper PRIVATE caliper_desktop_settings caliper_demo_workspace caliper_process_start
+    libcaliper caliper_api caliper_cli caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
 if(APPLE)
     # Hidden GLFW processes must opt out of Dock activation before creating a window.
     add_library(caliper_background STATIC src/app/platform/background_process_mac.mm)
@@ -1048,9 +1070,9 @@ if(TARGET caliper_builder_session)
     target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
         caliper_catalog_providers)
     if(BUILD_TESTS)
-        add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp src/app/builder/app_session.cpp)
+        add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
-            caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp)
+            caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
         target_include_directories(caliper_app_session_tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/third_party/stb)
         set_target_properties(caliper_app_session_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

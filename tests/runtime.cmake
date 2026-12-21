@@ -25,6 +25,20 @@ caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
     LIBS caliper_host_lib caliper::sdk_testing caliper::ui_stack caliper_test_run_marker)
 caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
 
+# The piece command fixture checks the diagnostics of the real Luau
+# compiler through the session. The core suite needs no compiler.
+if(TARGET caliper_builder_session)
+    add_executable(caliper_piece_commands_tests src/core/session/tests/test_piece_commands.cpp)
+    target_link_libraries(caliper_piece_commands_tests PRIVATE caliper_builder_test_main
+        caliper_builder_session caliper_ui_vm)
+    target_compile_definitions(caliper_piece_commands_tests PRIVATE CALIPER_HAVE_UI_VM=1
+        CALIPER_TEST_SOURCE_ROOT="${PROJECT_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-piece-commands")
+    add_test(NAME caliper_piece_commands_tests COMMAND caliper_piece_commands_tests)
+    # A diagnostic result ends this test, with no CTest deadline.
+    set_tests_properties(caliper_piece_commands_tests PROPERTIES TIMEOUT 0)
+endif()
+
 # ProgramSync is inline. The wire fixtures need the header and the codec,
 # but no graphics backend or session.
 caliper_module_tests(live_wire SOURCES tests/commands/test_net_wire_32.cpp LIBS caliper_net caliper::sdk)

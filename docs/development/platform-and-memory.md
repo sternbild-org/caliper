@@ -281,7 +281,7 @@ With no viewer attached, 100,000 calls per benchmark row (`tools/bench/bench_cal
 | `caliper.show` (no viewer) | 0.167 µs | p99 0.291 to 0.292 µs |
 | `scene.mesh`, `scene.lines`, `scene.points` (no viewer) | 2.33 to 2.83 µs | p99 3.08 to 3.63 µs, host metadata checks only |
 | `caliper.show` with MPS snapshot (256² to 2048²) | 35 to 57 µs | Flat with size, skipped call 1.7 to 2.2 µs |
-| Hub relay (512 × 512 heatmap, 60 Hz, 4 viewers) | 1.4 ms | p99 below 3 ms at 240 MiB/s (`caliper_tests`) |
+| Hub relay (512 × 512 heatmap, 60 Hz, 4 viewers) | 1.4 ms | p99 below 3 ms at 240 MiB/s (`caliper_hub_tests`) |
 | Native 1024² f32 embed view (`WAIT_GPU` vs CPU) | 0.174 ms vs 0.680 ms | 2048² is 0.270 ms Metal vs 2.991 ms CPU staging |
 
 [](){#live-streaming-overhead}

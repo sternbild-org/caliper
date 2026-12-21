@@ -99,7 +99,10 @@ if(NOT MSVC)
 endif()
 
 add_executable(caliper-builder-host api_stand_in_main.cpp)
-target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host ${CALIPER_HOST_CHECKS})
+target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
+if(CALIPER_BUILDER_STANDALONE)
+    target_link_libraries(caliper-builder-host PRIVATE caliper_headless_checks)
+endif()
 
 caliper_builder_add_tests(session
     SOURCES
@@ -108,7 +111,6 @@ caliper_builder_add_tests(session
         tests/test_run_commands.cpp
         tests/test_runner_commands.cpp
         tests/test_program_commands.cpp
-        tests/test_piece_commands.cpp
         tests/test_resource_commands.cpp
         tests/test_intervene_commands.cpp
         tests/test_line_diff.cpp
@@ -135,7 +137,7 @@ caliper_builder_add_tests(session
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp
-    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb ${CALIPER_HOST_CHECKS})
+    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb caliper_headless_checks)
 if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)
@@ -147,7 +149,9 @@ if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper_builder_session_tests PRIVATE
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
-    if(TARGET caliper_ui_vm)
-        target_compile_definitions(caliper_builder_session_tests PRIVATE CALIPER_HAVE_UI_VM=1)
+    # The standalone suite checks the manifest without a compiler. A
+    # runtime build runs these cases with the VM in the integration suite.
+    if(NOT CALIPER_BUILD_runtime)
+        target_sources(caliper_builder_session_tests PRIVATE tests/test_piece_commands.cpp)
     endif()
 endif()

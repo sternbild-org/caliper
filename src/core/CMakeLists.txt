@@ -83,7 +83,7 @@ endif()
 # The standalone builder has no parent test framework.
 if(BUILD_TESTS AND NOT TARGET caliper_builder_test_main)
     caliper_fetch_doctest()
-    add_library(caliper_builder_test_main OBJECT ../../tests/support/builder/test_main.cpp)
+    add_library(caliper_builder_test_main STATIC ../../tests/support/builder/test_main.cpp)
     target_link_libraries(caliper_builder_test_main PUBLIC doctest::doctest)
 endif()
 
@@ -230,13 +230,9 @@ endif()
 # cannot choose the compiler for their callers.
 add_library(caliper_headless_checks STATIC blueprint/manifest_headless.cpp session/headless_checks.cpp)
 target_link_libraries(caliper_headless_checks PRIVATE nlohmann_json::nlohmann_json)
-if(TARGET caliper_ui_vm)
-    set(CALIPER_HOST_CHECKS caliper_ui_vm)
-else()
+# A standalone command host has no runtime compiler.
+if(CALIPER_BUILDER_STANDALONE)
     set(CALIPER_HOST_CHECKS caliper_headless_checks)
-endif()
-if(NOT CALIPER_BUILDER_STANDALONE)
-    set(CALIPER_HOST_CHECKS "${CALIPER_HOST_CHECKS}" PARENT_SCOPE)
 endif()
 
 foreach(module blueprint text operators catalog commands loaders session)

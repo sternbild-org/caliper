@@ -469,7 +469,7 @@ FOOTER</system-out>
         # Passing test with 1 KiB CTest truncation must fail both judge() and main().
         passing_truncated = f"""<?xml version="1.0" encoding="UTF-8"?>
 <testsuite name="(empty)" tests="1" failures="0" disabled="0" skipped="0" hostname="" time="2.0" timestamp="2026-12-09T00:00:00">
-  <testcase name="caliper_tests" classname="caliper_tests" time="2.0" status="run">
+  <testcase name="caliper_hub_tests" classname="caliper_hub_tests" time="2.0" status="run">
     <properties/>
     <system-out>[doctest] doctest version is "2.4.11"
 [jobs] job #1 "thrower-int" fail...
@@ -480,7 +480,7 @@ FOOTER</system-out>
 """
         accepted, _, rejected = self.run_judge("asan", passing_truncated)
         self.assertEqual(accepted, [])
-        self.assertEqual(dict(rejected)["caliper_tests"], "passed with truncated CTest output")
+        self.assertEqual(dict(rejected)["caliper_hub_tests"], "passed with truncated CTest output")
         with tempfile.TemporaryDirectory() as tmp:
             e_path = Path(tmp, "e.txt")
             j_path = Path(tmp, "j.xml")

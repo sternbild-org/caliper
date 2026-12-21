@@ -1,6 +1,6 @@
 // Unit tests for the instrument-side torch adapter (sdk/instrument/include/caliper/adapters/
 // torch.hpp). This target links libtorch, so it lives in its OWN binary
-// (caliper_torch_tests, ctest label "torch") — never in caliper_tests, to keep
+// (caliper_torch_tests, ctest label "torch") to keep
 // the fast unit suite free of the torch link cost.
 //
 // CPU assertions run everywhere. For a supported backend, ../../../tests/support/gpu_skip.h counts

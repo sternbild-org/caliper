@@ -199,19 +199,9 @@ endif()
 
 message(STATUS "Configuring Caliper dependencies...")
 
-# Two link lists come out of this file:
-#   CALIPER_DEPENDENCY_LIBS — everything the caliper exe / gfx + export tests
-#                             link (UI chrome widgets, DuckDB, ...).
-#   CALIPER_CORE_LIBS       — ONLY what libcaliper's own sources + the Metal and
-#                             Vulkan backends need (the Apple frameworks, GLFW
-#                             and ImGui's GLFW backend). libcaliper
-#                             PRIVATE-links this, so an
-#                             embedder that links just libcaliper (embed_host,
-#                             the Python extension) never pulls in the chrome
-#                             widgets. DuckDB reaches
-#                             it through caliper_host_lib; imgui/implot/implot3d/
-#                             ImGuiFileDialog through caliper::ui_stack.
-set(CALIPER_CORE_LIBS "")
+# The desktop, embed host and graphics fixtures share the native window
+# backend. Store and instrument dependencies belong to their own targets.
+set(CALIPER_WINDOW_LIBS "")
 
 # Set third-party root directory
 set(THIRD_PARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
@@ -277,8 +267,7 @@ if(APPLE)
         "-framework IOKit"
         "-framework CoreVideo"
     )
-    list(APPEND CALIPER_DEPENDENCY_LIBS ${_caliper_apple_frameworks})
-    list(APPEND CALIPER_CORE_LIBS ${_caliper_apple_frameworks})
+    list(APPEND CALIPER_WINDOW_LIBS ${_caliper_apple_frameworks})
 endif()
 
 # ============================================================================
@@ -304,8 +293,7 @@ set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${THIRD_PARTY_DIR}/glfw EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS glfw)
-list(APPEND CALIPER_CORE_LIBS glfw)
+list(APPEND CALIPER_WINDOW_LIBS glfw)
 message(STATUS "    ✓ GLFW configured")
 
 # --- Sternbild design tokens (theme values and house fonts) ---
@@ -324,8 +312,7 @@ endif()
 
 # The desktop also needs the GLFW backend of the instrument UI.
 include("${CMAKE_CURRENT_LIST_DIR}/CaliperPlots.cmake")
-list(APPEND CALIPER_DEPENDENCY_LIBS imgui imgui_backends implot implot3d)
-list(APPEND CALIPER_CORE_LIBS imgui_backends)
+list(APPEND CALIPER_WINDOW_LIBS imgui_backends)
 
 # --- DuckDB (Embedded analytical database) ---
 # Heavy dep. We disable the shell, unit tests, benchmarks, and python module so
@@ -415,21 +402,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL "3
     set(CALIPER_DUCKDB_LIBS "$<LINK_GROUP:RESCAN,${_caliper_duckdb_archives}>")
     unset(_caliper_duckdb_archives)
 endif()
-list(APPEND CALIPER_DEPENDENCY_LIBS ${CALIPER_DUCKDB_LIBS})
 message(STATUS "    ✓ DuckDB configured (target: duckdb_static)")
 
 # --- ImGuiColorTextEdit (Syntax-highlighted text editor widget) ---
 message(STATUS "  Configuring ImGuiColorTextEdit...")
 set(IMGUI_COLOR_TEXT_EDIT_SRC_DIR "${THIRD_PARTY_DIR}/ImGuiColorTextEdit")
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/imgui-color-text-edit EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS imgui-color-text-edit)
 message(STATUS "    ✓ ImGuiColorTextEdit configured")
 
 # --- ImTerm (Header-only ImGui terminal/console widget) ---
 message(STATUS "  Configuring ImTerm...")
 set(IMTERM_SRC_DIR "${THIRD_PARTY_DIR}/ImTerm")
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/cmake/wrappers/imterm EXCLUDE_FROM_ALL)
-list(APPEND CALIPER_DEPENDENCY_LIBS imterm)
 message(STATUS "    ✓ ImTerm configured")
 
 # --- CUDA architectures on Windows ---
@@ -454,7 +438,6 @@ set_target_properties(ImGuiFileDialog PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # the UI-stack hash stay as they are.
 target_include_directories(ImGuiFileDialog PUBLIC ${CMAKE_SOURCE_DIR}/src/runtime/ui)
 target_compile_definitions(ImGuiFileDialog PUBLIC CUSTOM_IMGUIFILEDIALOG_CONFIG="file_dialog_config.h")
-list(APPEND CALIPER_DEPENDENCY_LIBS ImGuiFileDialog)
 message(STATUS "    ✓ ImGuiFileDialog configured")
 
 # --- CURL + ZLIB (Windows only) ---
@@ -531,7 +514,7 @@ endif()
 # ============================================================================
 # INSTRUMENT-ONLY. libcaliper / the caliper exe / embed_host never link libtorch:
 # TORCH_LIBRARIES is consumed by examples/mnist and the
-# torch-labelled tests, never appended to CALIPER_DEPENDENCY_LIBS. With
+# torch-labelled tests. With
 # CALIPER_WITH_TORCH=OFF the whole category is skipped (no download, no
 # find_package(Torch)) and TORCH_LIBRARIES stays empty.
 #
@@ -816,22 +799,6 @@ if(WIN32)
     set_property(TARGET torch APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS NOMINMAX)
 endif()
 
-# TORCH_LIBRARIES is deliberately NOT appended to CALIPER_DEPENDENCY_LIBS:
-# only instruments / torch tests link it (torch-free libcaliper).
-
 message(STATUS "  ✓ PyTorch ${Torch_VERSION} configured via find_package(Torch) (${LIBTORCH_DIR})")
 
 endif()  # CALIPER_WITH_TORCH
-
-# ============================================================================
-# Export dependency list
-# ============================================================================
-
-# CALIPER_DEPENDENCY_LIBS is already in the correct scope
-# (include() doesn't create a new scope, so no PARENT_SCOPE needed)
-
-message(STATUS "")
-message(STATUS "Dependencies configured successfully:")
-message(STATUS "  Total libraries to link: ${CALIPER_DEPENDENCY_LIBS}")
-message(STATUS "  libcaliper core libs:    ${CALIPER_CORE_LIBS}")
-message(STATUS "")

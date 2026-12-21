@@ -2121,7 +2121,7 @@ TEST_CASE("net/hub 3.1: a late viewer of a paused run gets the run state right a
 // producer runs on the test thread and each viewer on a thread of its own, so
 // the numbers are the hub's (and the sockets'), not a shared test loop's. The
 // viewers subscribe at the default max_rate, 60. Skipped by default; run with
-//   caliper_tests -tc="net/hub: relay*" --no-skip
+//   caliper_hub_tests -tc="net/hub: relay*" --no-skip
 TEST_CASE("net/hub: relay latency and throughput, 512 x 512 heatmap at 60 Hz to four viewers" *
           doctest::skip(true)) {
     HubRunner h;

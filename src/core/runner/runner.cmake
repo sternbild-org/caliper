@@ -39,9 +39,3 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     set_tests_properties(caliper_runner PROPERTIES LABELS "builder" TIMEOUT 0 COST 42
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_runner")
 endif()
-
-if(BUILD_TESTS AND NOT WIN32)
-    add_executable(caliper-interpret-command-host ${CMAKE_SOURCE_DIR}/tests/commands/interp/command_host.cpp)
-    target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host ${CALIPER_HOST_CHECKS})
-    target_compile_features(caliper-interpret-command-host PRIVATE cxx_std_17)
-endif()
