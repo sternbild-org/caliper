@@ -26,7 +26,7 @@ Caliper builds native C++ and Objective-C++ binaries, Python extensions, Rust sh
 
 ### Native Toolchains
 
-Every platform requires Git, CMake 3.25 or later, Ninja, and a C++20 compiler. A manual configure without presets accepts CMake 3.20, but `CMakePresets.json` uses Ninja and requires CMake 3.25 or later. Caliper App targets (`caliper` and `caliper_host_lib`) compile as C++20, while portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
+Every platform requires Git, CMake 3.20 or later, Ninja and a C++20 compiler. Preset schema 2 supports the configure, build and test commands at that minimum. Caliper App targets (`caliper` and `caliper_host_lib`) compile as C++20, while portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
 
 On macOS, build on macOS 14 (Sonoma) or later on Apple Silicon with Xcode, Command Line Tools, and `xcrun --find metal`. Every Apple binary targets macOS 14.0 (`cmake/CaliperMacOSTarget.cmake`). Set `-DCMAKE_OSX_DEPLOYMENT_TARGET=<version>` or `MACOSX_DEPLOYMENT_TARGET` to choose a different minimum version.
 
@@ -42,7 +42,7 @@ Python 3.12 or later (`pyproject.toml`) and `uv` run Python tests, build scripts
 
 | Tool or Runtime | Minimum or Pin | Scope |
 |---|---|---|
-| CMake | 3.25 or later (3.20 without presets) | Caliper App, Caliper SDK, headless builder, and Caliper Py extensions |
+| CMake | 3.20 or later | Caliper App, Caliper SDK, headless builder, and Caliper Py extensions |
 | Ninja | Current release | Preset build generator and WebAssembly build |
 | Xcode and Metal | macOS 14.0 or later on Apple Silicon | Native macOS app, Metal renderer, and MPS |
 | Visual Studio 2022 | MSVC v143, x64 developer prompt | Native Windows app and Vulkan backend |
@@ -75,7 +75,7 @@ The root `pyproject.toml` defines `[test]`, `[agent]`, `[interp]`, and `[docs]` 
 
 ## CMake Presets and Options
 
-`CMakePresets.json` defines three presets for optimized, debug, and torch-free builds. Every preset selects Ninja, sets `BUILD_TESTS=ON`, and enables `CALIPER_WGSL_FROM_SOURCE=ON`.
+`CMakePresets.json` defines three public presets for optimized, debug, and torch-free builds. Every preset selects Ninja, sets `BUILD_TESTS=ON`, and enables `CALIPER_WGSL_FROM_SOURCE=ON`.
 
 | Preset | Build Directory | Build Type | Key Preset Overrides |
 |---|---|---|---|
