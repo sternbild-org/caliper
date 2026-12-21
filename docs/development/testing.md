@@ -137,6 +137,8 @@ Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in 
 
 ## Local Real-Model Gate
 
+The MNIST drivers check the accelerator in the Python interpreter of the run. On macOS, the pair is MPS and Metal. On Linux, the pair is CUDA and Vulkan. The Linux desktop tests need a display session for the hidden GLFW surface. Use the display and authorization file of that session. The slot test uses an offscreen image and needs no display.
+
 Each pull request passes the real-model gate before it merges. The real-model suites are the CTest entries with the label `acceptance`. A pull request runs `caliper_dashboard_viewer_acceptance` and each real-model suite that its changed files touch. When it is not clear that a change leaves a suite alone, the pull request runs that suite. A pull request that changes only documentation touches no suite and runs none. Metal and MPS suites run on a Mac with Metal, and a feature that draws passes its acceptance there. CUDA and Linux suites, such as `caliper_vulkan_slot_acceptance`, run on a DGX Spark.
 
 On the Mac, configure `CALIPER_ACCEPTANCE_PYTHON` with an interpreter that has the test dependencies and native Python modules. Build the WebAssembly views for the browser suites. [Setup and Build](setup-and-build.md) gives these steps. Then put the touched suites in the pattern of the last command:

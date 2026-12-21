@@ -29,6 +29,7 @@ import time
 import numpy as np
 
 from agent_instrument import Fail, Mcp, ROOT, Session, Skip
+from platforms.desktop import check_gpu
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built, stop_proc
 from mnist_exemplars import decode_values
 
@@ -324,13 +325,7 @@ def drive(args: argparse.Namespace) -> dict:
     )
     if pre.returncode != 0:
         raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=base_env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal device")
+    check_gpu(args.python, base_env, Skip, Fail)
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
         raise Skip(f"cached MNIST dataset not found under {data_dir}")

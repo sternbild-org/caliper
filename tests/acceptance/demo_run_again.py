@@ -38,6 +38,7 @@ import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
+from platforms.desktop import check_gpu
 from queue import Empty, Queue
 from threading import Event, Thread
 from typing import BinaryIO
@@ -257,13 +258,7 @@ def drive(args: argparse.Namespace) -> dict:
     if pre.returncode != 0:
         raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
 
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal device")
+    check_gpu(args.python, env, Skip, Fail)
 
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():

@@ -36,6 +36,7 @@ import sys
 import time
 import zlib
 from pathlib import Path
+from platforms.desktop import check_gpu, check_renderer
 from queue import Queue
 from selectors import EVENT_READ, DefaultSelector
 from threading import Thread
@@ -124,7 +125,9 @@ def record_app_log(app: subprocess.Popen, path: Path, ui_events: Queue[str | Non
                 log.flush()
                 *lines, partial = (partial + chunk).split(b"\n")
                 for line in lines:
-                    if line.startswith((b"[ui] touch ", b"[ui] stopped:")) or line == b"[ui] done":
+                    if line.startswith(b"[api] Caliper API on "):
+                        ui_events.put("api ready")
+                    elif line.startswith((b"[api] not started:", b"[ui] touch ", b"[ui] stopped:")) or line == b"[ui] done":
                         ui_events.put(line.decode("utf-8", errors="replace"))
     finally:
         ui_events.put(None)
@@ -565,13 +568,7 @@ def drive(args) -> dict:
     if pre.returncode != 0:
         raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
 
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal device")
+    check_gpu(args.python, env, Skip, Fail)
 
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
@@ -635,17 +632,8 @@ def drive(args) -> dict:
         log_reader.start()
 
         api_file = work / "data" / "api.json"
-        deadline = time.monotonic() + 90.0
-        while not api_file.exists():
-            if app.poll() is not None:
-                log_reader.join()
-                log_txt = app_log.read_text(errors="replace")
-                if "no Metal device" in log_txt or "renderer could not start" in log_txt:
-                    raise Skip("this machine has no Metal device")
-                raise Fail(f"caliper exited early ({app.returncode}):\n{log_txt[-1200:]}")
-            if time.monotonic() > deadline:
-                raise Fail("caliper wrote no api.json within 90 s")
-            time.sleep(0.05)
+        wait_for_ui(app, ui_events, "api ready")
+        check_renderer(app_log.read_text(errors="replace"), Fail)
 
         mcp = McpClient([mcp_exe, "--api-file", str(api_file)], env)
         procs.append(mcp.p)

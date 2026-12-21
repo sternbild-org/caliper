@@ -44,6 +44,7 @@ import zlib
 from pathlib import Path
 
 from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
+from platforms.desktop import check_gpu, check_renderer
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -764,12 +765,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
     if pre.returncode != 0:
         why = pre.stderr.strip().splitlines()[-1] if pre.stderr.strip() else "import failed"
         raise Skip(f"torch, torchvision, numpy, caliper._netio, or caliper._producer is missing: {why}")
-    gpu = subprocess.run(
-        [a.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-        env=env, capture_output=True, text=True,
-    )
-    if gpu.returncode != 0:
-        raise Skip("this machine has no Metal device for torch")
+    check_gpu(a.python, env, Skip, Fail)
 
     work = Path(a.work).resolve()
     if work.exists():
@@ -801,6 +797,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
     child_pids: set[int] = set()
     transcript = open(work / "transcript.jsonl", "w")
     alog = open(work / "app.log", "w")
+    reader = None
     try:
         app = subprocess.Popen(
             [a.app, "--hidden", "--api", "--api-port", "0"],
@@ -809,28 +806,30 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
         )
         procs.append(app)
         own_pids.add(app.pid)
-        lines: list[str] = []
+        started = threading.Event()
 
         def drain():
             assert app.stdout is not None
-            for raw in app.stdout:
-                alog.write(raw)
-                alog.flush()
-                lines.append(raw.rstrip("\n"))
+            try:
+                for raw in app.stdout:
+                    # The startup line follows api.json and contains credentials.
+                    if raw.startswith("[api] Caliper API on "):
+                        started.set()
+                        continue
+                    alog.write(raw)
+                    alog.flush()
+                    if raw.startswith("[api] not started:"):
+                        started.set()
+            finally:
+                started.set()
 
-        threading.Thread(target=drain, daemon=True).start()
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
         api_file = work / "data" / "api.json"
-        deadline = time.monotonic() + 90
-        while not api_file.exists():
-            for line in list(lines):
-                m = re.match(r"\[renderer\] (\S+)", line)
-                if m and m.group(1) != "metal":
-                    raise Skip(f"the renderer is {m.group(1)}, not Metal")
-            if app.poll() is not None:
-                raise Fail("caliper exited before writing api.json: " + str(lines[-8:]))
-            if time.monotonic() > deadline:
-                raise Fail("caliper did not write api.json within 90 s")
-            time.sleep(0.05)
+        started.wait()
+        if not api_file.is_file():
+            raise Fail("Caliper App did not publish api.json")
+        check_renderer((work / "app.log").read_text(errors="replace"), Fail)
 
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
@@ -849,6 +848,8 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
             except OSError:
                 pass
             stop_proc(p)
+        if reader is not None:
+            reader.join()
         alog.close()
         left = [pid for pid in sorted(child_pids | own_pids) if alive(pid)]
         for pid in left:

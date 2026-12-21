@@ -23,6 +23,7 @@ from hashlib import sha256
 import numpy as np
 
 from agent_instrument import Fail, Mcp, ROOT, Session, Skip, build_parser
+from platforms.desktop import check_gpu, check_renderer
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
 from mnist_exemplars import check_morph_frames, decode_values
@@ -806,6 +807,7 @@ def stock_app_log(app: subprocess.Popen, path: Path, opened: Future) -> int:
                 raise Fail(redact(line.strip()))
             if line.rstrip() == "[ui] selected project tab class_separation":
                 # The workspace switch closes the previous command queue. Only connect after the switch.
+                check_renderer(path.read_text(errors="replace"), Fail)
                 opened.set_result(None)
     return app.wait()
 
@@ -993,28 +995,7 @@ def run_acceptance(arguments) -> int:
     try:
         if not (Path(arguments.data_dir).expanduser() / "MNIST/raw").exists():
             raise Skip("cached MNIST dataset not found")
-        if sys.platform == "darwin":
-            gpu = subprocess.run(
-                [
-                    arguments.python,
-                    "-c",
-                    "try:\n"
-                    "    import torch\n"
-                    "except ModuleNotFoundError as exc:\n"
-                    "    if exc.name == 'torch':\n"
-                    "        raise SystemExit(77)\n"
-                    "    raise\n"
-                    "raise SystemExit(0 if torch.backends.mps.is_available() else 3)\n",
-                ],
-                check=False, capture_output=True, text=True,
-            )
-            if gpu.returncode == 77:
-                raise Skip("Python runtime module missing: torch")
-            if gpu.returncode == 3:
-                raise Skip("PyTorch MPS is unavailable on this machine")
-            if gpu.returncode != 0:
-                detail = (gpu.stderr.strip() or gpu.stdout.strip())[-300:]
-                raise Fail(f"PyTorch MPS probe failed (exit {gpu.returncode}): {detail}")
+        check_gpu(arguments.python, os.environ, Skip, Fail)
         report = main(arguments)
     except Skip as exc:
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":

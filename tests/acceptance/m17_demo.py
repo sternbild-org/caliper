@@ -46,6 +46,7 @@ import tomllib
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
+from platforms.desktop import check_gpu, check_renderer
 
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
@@ -319,16 +320,12 @@ class App:
         def ready():
             if self.p.poll() is not None:
                 text = self.log_path.read_text(errors="replace")
-                if "no Metal device" in text or "renderer could not start" in text:
-                    raise Skip("this machine has no Metal device")
                 raise Fail(f"caliper ({self.label}) exited early ({self.p.returncode}): {text[-1200:]}")
             return self.api_file.exists() and API_LINE.search(self.log_path.read_text(errors="replace"))
 
         m = self.budget.until(f"api.json and session token ({self.label})", ready, POLL_FAST_S)
-        renderer = re.search(r"\[renderer\] (\S+)", self.log_path.read_text(errors="replace"))
-        if renderer and renderer.group(1).lower() != "metal":
-            raise Skip(f"the renderer is {renderer.group(1)}, not Metal")
         log = self.log_path.read_text(errors="replace")
+        check_renderer(log, Fail)
         if f"with the session token from {os.path.abspath(self.token_file)}" not in log:
             raise Fail(f"caliper ({self.label}) does not name its token file {self.token_file}")
         self.base = m.group(1)
@@ -570,17 +567,8 @@ def drive(a) -> dict:
     if not (data_dir / "MNIST" / "raw").exists():
         raise Skip(f"cached MNIST dataset not found under {data_dir}")
 
-    if not packaged and sys.platform == "darwin":
-        gpu = subprocess.run(
-            [runner_python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            check=False, env=base_env, capture_output=True, text=True,
-            timeout=budget.timeout("PyTorch MPS preflight"),
-        )
-        if gpu.returncode == 3:
-            raise Skip("PyTorch MPS is unavailable on this machine")
-        if gpu.returncode != 0:
-            detail = (gpu.stderr.strip() or gpu.stdout.strip())[-300:]
-            raise Fail(f"PyTorch MPS probe failed (exit {gpu.returncode}): {detail}")
+    if not packaged:
+        check_gpu(runner_python, base_env, Skip, Fail)
 
     try:
         work.mkdir(mode=0o700, parents=True)

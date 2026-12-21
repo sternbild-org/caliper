@@ -31,6 +31,8 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from platforms.desktop import check_gpu
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)
@@ -299,19 +301,7 @@ for name in sys.argv[1:]:
         raise Skip(detail)
     if pre.returncode != 0:
         raise Fail(f"Python dependency check failed (exit {pre.returncode}): {detail}")
-    if sys.platform == "linux":
-        device = "cuda"
-        available = "torch.cuda.is_available()"
-    else:
-        device = "mps"
-        available = "torch.backends.mps.is_available()"
-    gpu = subprocess.run([a.python, "-c", f"import torch; raise SystemExit(0 if {available} else 3)"],
-                         env=env, capture_output=True, text=True)
-    if gpu.returncode == 3:
-        raise Skip(f"PyTorch {device.upper()} is unavailable on this machine")
-    if gpu.returncode != 0:
-        detail = gpu.stderr.strip() or gpu.stdout.strip()
-        raise Fail(f"PyTorch {device.upper()} probe failed (exit {gpu.returncode}): {detail}")
+    device = check_gpu(a.python, env, Skip, Fail)
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
     work.mkdir(parents=True, mode=0o700)
