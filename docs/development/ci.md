@@ -113,7 +113,7 @@ The Linux job uses the same scope and cancellation rules as Build.
 
 ## Sanitizer Workflow
 
-The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft receives the same checks as any other pull request. The `asan` job runs AddressSanitizer and UndefinedBehaviorSanitizer. It reports its own result.
+The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft receives the same checks as any other pull request. The `asan` job runs AddressSanitizer and UndefinedBehaviorSanitizer. It reports its own result. It excludes the virtual pointer check. In run 50854589902, Apple Clang 17 added a reference to `RunControl` type information that the standalone UI tests cannot link.
 
 ThreadSanitizer took 3948 seconds and AddressSanitizer took 2587 seconds in the median of eight runs. Thus two jobs share the ThreadSanitizer suites. The `tsan-blueprint` job runs serial `blueprint_runtime` tests. The `tsan-main` job runs the CPU tests and the other GPU tests. The required `tsan` job checks both results unless the run ends by cancellation.
 

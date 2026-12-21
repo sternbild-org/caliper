@@ -34,7 +34,10 @@ case $STEP in
 esac
 # Keep frame pointers and line tables for report attribution.
 case $KIND in
-  asan) SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -gline-tables-only" ;;
+  # Apple Clang 17 adds vptr checks to undefined. In run 50854589902
+  # ui_imgui.cpp then needed RunControl typeinfo in the standalone UI tests.
+  # Those tests do not link the application that supplies it.
+  asan) SAN="-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer -gline-tables-only" ;;
   tsan) SAN="-fsanitize=thread -fno-omit-frame-pointer -gline-tables-only" ;;
   *) echo "kind must be asan or tsan" >&2; exit 2 ;;
 esac
@@ -57,7 +60,13 @@ if [ $STEP = build ]; then
       "$@" \
       > $B/sanitize-configure.log 2>&1 || { echo "configure failed"; cat $B/sanitize-configure.log; exit 1; }
   fi
-  cmake --build $B --parallel $JOBS > $B/sanitize-build.log 2>&1 || { echo "build failed"; grep -E "error|FAILED" $B/sanitize-build.log; exit 1; }
+  cmake --build $B --parallel $JOBS > $B/sanitize-build.log 2>&1 || {
+    # Keep linker diagnostics such as undefined symbols. They can span
+    # several lines before the compiler prints the word "error".
+    echo "build failed"
+    grep -vE '^\[[0-9]+/[0-9]+\] ' $B/sanitize-build.log
+    exit 1
+  }
   echo "build done"
   exit 0
 fi
