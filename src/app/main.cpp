@@ -3671,6 +3671,13 @@ private:
         using Event = caliper_live::Attachment::Event;
         if (live_.status().alive && !live_.status().pending) replaced_ = {};
         for (const Event ev : live_.take_events()) {
+            if (ev == Event::Attached && !live_url_.empty()) {
+                // The handshake supplies the script and PID after launch.
+                const auto& status = live_.status();
+                live_script_ = live_display_text(status.script, live_display_text(status.session, live_script_));
+                live_pid_ = status.pid;
+                if (page_ == AppPage::Live) set_live_title();
+            }
             const std::string pid = "pid " + std::to_string(live_pid_);
             const char* what = "";
             switch (ev) {

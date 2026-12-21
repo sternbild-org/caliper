@@ -3232,12 +3232,15 @@ TEST_CASE("live/app: Attachment::attach_url through a hosted core, as the Calipe
     // A direct link must return control to the frame loop before WELCOME.
     a.poll();
     CHECK(a.status().pending);
+    using Event = caliper_live::Attachment::Event;
+    CHECK(a.take_events() == std::vector<Event>{Event::Ended, Event::Detached});
     welcome.set_value();
     while (a.status().pending) {
         a.poll();
         std::this_thread::yield();
     }
     REQUIRE(a.status().alive);
+    CHECK(a.take_events() == std::vector<Event>{Event::Attached});
     CHECK(a.status().attached);
     CHECK(a.status().session == "clp-test-4242");
     CHECK(a.status().script == "fake_train.py");

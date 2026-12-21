@@ -144,17 +144,22 @@ bool Attachment::attach_with(caliper_host::HostRenderer* renderer, int (*go)(Cal
     window_ns_ = now_ns();
     activity_ = begin_viewer_activity("caliper: attached to a live session");
     refresh_status(/*reset_window=*/true);
-    events_.push_back(Event::Attached);
+    // A network launch has no session identity yet. Announce the session
+    // after the handshake, and never announce a refused connection.
+    if (!caliper_live_stream(core_) || (status_.alive && !status_.pending))
+        events_.push_back(Event::Attached);
     return true;
 }
 
 int Attachment::poll() {
     if (!core_) return 0;
+    const bool connecting = status_.pending && caliper_live_stream(core_);
     const int n = caliper_core_live_poll(core_);
     const uint64_t t = now_ns();
     const bool reset = t - window_ns_ >= kStatsNs;
     if (reset) window_ns_ = t;
     refresh_status(reset);
+    if (connecting && !status_.pending && status_.alive) events_.push_back(Event::Attached);
     if (!status_.alive && !ended_) {   // the script exited or died: once
         ended_ = true;
         if (auto* net = dynamic_cast<NetSource*>(caliper_live_stream(core_)))
