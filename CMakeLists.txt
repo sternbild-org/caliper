@@ -1074,20 +1074,20 @@ if(BUILD_TESTS)
     endif()
 
     # caliper_host_names_no_instrument: no instrument id, name or window title
-    # from examples/ may appear as a string literal in src/ or sdk/c/include
+    # from examples/ may appear in the general host code.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME caliper_host_names_no_instrument COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tools/check_app_names_no_instrument.py"
             --root "${CMAKE_SOURCE_DIR}")
-        set_tests_properties(caliper_host_names_no_instrument PROPERTIES LABELS "boundary;manual" TIMEOUT 0)
+        set_tests_properties(caliper_host_names_no_instrument PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_theme_colors: the theme holds no raw colour literal outside the generated
         # header of the design tokens. caliper_theme_colors_script tests the check itself.
         add_test(NAME caliper_theme_colors COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tools/check_theme_colors.py" --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_theme_colors_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_theme_colors.py")
-        set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary;manual" TIMEOUT 0)
+        set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_registry: tools/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
         # caliper_registry_script tests tools/registry.py.

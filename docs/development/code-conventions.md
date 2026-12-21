@@ -54,10 +54,10 @@ The top `CMakeLists.txt` defines four link tiers under `src/`:
 3. **Platform core (`libcaliper`):** Joins `caliper_host_lib`, `caliper_tensor_bridge`, `caliper_net`, `caliper_scene`, `src/runtime/live/`, `src/runtime/embed/`, and the OS renderer backend (`caliper_metal_backend` or `caliper_vulkan_backend`). Only `libcaliper` exposes `sdk/c/include/` (`sdk/c/include/caliper/embed.h`) for the Caliper C++ view part, while `caliper::sdk` exposes only `sdk/instrument/include/`. The `caliper_sdk_install` test (`tests/install/sdk_install_probe/`) verifies that instrument code cannot include `caliper/embed.h`.
 4. **Caliper App (`caliper`):** `src/app/main.cpp` links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).
 
-Two repository scripts check host hygiene on request, and CI runs neither of them:
+Two scripts check host hygiene. CI checks instrument names. The Windows include check runs on request.
 
 - **`tools/check_windows_includes.py`:** Preprocesses every Windows translation unit on macOS with Clang for `x86_64-pc-windows-msvc` and `-nostdinc`. It fails if Windows code reaches a macOS-only or POSIX-only header (`unistd.h`, `dlfcn.h`, `pthread.h`, `sys/mman.h`) or non-MSVC extensions.
-- **`tools/check_app_names_no_instrument.py`:** Collects every `[instrument]` ID, name, and `ImGui::Begin(...)` title from `instruments/` and `examples/`. It fails if any appears as a C or C++ string literal under `src/` or `sdk/c/include/`. Its local CTest entry is `caliper_host_names_no_instrument`, with the `manual` label.
+- **`tools/check_app_names_no_instrument.py`** checks host literals in the merge lane. [Package and Boundary Tests](testing.md#package-and-boundary-tests) gives its scope.
 
 ## File Shape, Unused Code and Repeated Code
 

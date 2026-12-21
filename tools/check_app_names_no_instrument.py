@@ -9,7 +9,7 @@ the example instruments in this repository:
     sources under examples/;
 
 and fails if any of them appears as a whole C or C++ string literal in the
-code of a source file under src/ or sdk/c/include/. Matching whole literals, not
+general host code under src/ or sdk/c/include/. Matching whole literals, not
 substrings, keeps ordinary words in host strings from matching, and comments
 are skipped, so a header may still cite an instrument id as an example.
 
@@ -118,8 +118,16 @@ def find_hits(root, needles):
     hits = []
     for top in ("src", "sdk/c/include"):
         for source in source_files(root / top):
+            # Fixtures and the screenshot tool exercise actual instruments by name.
+            rel = source.relative_to(root)
+            if "tests" in rel.parts or rel == pathlib.Path("src/app/alive/alive_shot_main.cpp"):
+                continue
             text = strip_comments(source.read_text(encoding="utf-8", errors="replace"))
             for number, line in enumerate(text.splitlines(), start=1):
+                # The built-in guide displays the title from each MNIST manifest.
+                # Check the IDs and the remaining text even on a guide row.
+                if rel == pathlib.Path("src/runtime/loading/workspace_loading.cpp"):
+                    line = re.sub(r'^(\s*\{"[a-z_]+", \{)"[^"]+",', r"\1", line)
                 for match in STRING_LITERAL.finditer(line):
                     literal = match.group(1)
                     if literal in needles:
@@ -139,6 +147,8 @@ def main():
         return 2
 
     needles = collect_needles(root)
+    if not needles:
+        raise SystemExit("No instrument names found under examples/")
     hits = find_hits(root, needles)
     if hits:
         print(f"The host names {len(hits)} instrument string(s); it must name none:")

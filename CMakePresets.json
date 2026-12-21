@@ -52,7 +52,6 @@
       "output": { "outputOnFailure": true }
     },
     { "name": "release", "inherits": "diagnostics", "configurePreset": "release" },
-    { "name": "debug", "inherits": "diagnostics", "configurePreset": "debug" },
     { "name": "release-notorch", "inherits": "diagnostics", "configurePreset": "release-notorch" }
   ]
 }

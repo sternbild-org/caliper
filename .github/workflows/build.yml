@@ -125,6 +125,7 @@ jobs:
           -DCALIPER_CPP_PROBE_DIR="$RUNNER_TEMP/cpp-probe"
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
           -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
+          -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
           -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_TEST_PYTHON"
       # The checks use the release binaries. Keep them available if Debug or another check fails.
       - id: build
@@ -154,6 +155,9 @@ jobs:
       # failures. builder_agent_py and the acceptance tests below run in their own steps.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Run CTest in parallel
+        env: &lane-env
+          # Full colormap comparisons require the explicit opt-in and run only at night.
+          CALIPER_SLOW_TESTS: ${{ inputs.nightly && '1' || '0' }}
         run: |
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
@@ -309,7 +313,7 @@ jobs:
           set -euo pipefail
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
             -n auto --dist worksteal \
-            sdk/python/tests -m "not gpu and not window and not notebook and not timing and not serial" --strict-markers
+            sdk/python/tests tests/acceptance src/core/runner/tests -m "not gpu and not window and not notebook and not timing and not serial" --strict-markers
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
             sdk/python/tests -m "serial and not gpu and not window and not notebook and not timing" --strict-markers
       # Two default probe intervals (10 steps each) exercise an initial update and its successor.
@@ -534,7 +538,8 @@ jobs:
             echo "::error::Draw parity, app side: exit $app, neither drawn nor skipped for lack of Metal"
             exit 1
           fi
-          test -s "$out/frames.bin" && test -s "$out/plan.json"
+          test -s "$out/frames.bin"
+          test -s "$out/plan.json"
           set +e
           cmake-build-release/caliper_scene_parity_app "$out" | tee "$RUNNER_TEMP/scene-parity-app.log"
           sapp=$?
@@ -724,6 +729,7 @@ jobs:
       - run: cmake --build --preset release --parallel
         id: build
       - name: Run CTest Lane
+        env: *lane-env
         run: |
           if [ "${{ inputs.nightly }}" = true ]; then
             ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -L '^nightly$'

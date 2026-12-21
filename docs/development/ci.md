@@ -17,7 +17,7 @@ Caliper builds and checks code on GitHub Actions. Thirteen workflows validate na
 | Interpretability | `.github/workflows/interp.yml` | Pull requests and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
 | Release | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `tests/install/acceptance_packaged_install.py`, and creates a draft release. |
 | Docs | `.github/workflows/docs.yml` | Pull requests that change `docs/`, reference sources, or doc scripts, plus manual runs. A site change also selects Docs for cross-site links. | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. |
-| Site | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page, runs the site examples tests, and opens the landing page in headless Chrome. |
+| Site | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page and opens the landing page in headless Chrome. |
 | Deploy Pages | `.github/workflows/pages.yml` | Pushes to `main` that change `site/`, `docs/`, or embedded sources, plus manual runs | Requires the static replay module and the generated pages. On `main` it deploys `site/` and `build/wiki-site/` to GitHub Pages. |
 
 A new revision cancels only the older check of that pull request. Independent manual and push runs keep separate results. Pages serializes deployments to one site. Release serializes uploads to each tag.
@@ -94,7 +94,7 @@ The macOS merge lane adds Python, builder, and interpretability checks:
 - Builds `_producer`, `_native`, and `_live` in `cmake-build-python` against `libcaliper_wgsl.a` and copies them into `sdk/python/caliper/`.
 - Runs `builder_agent_py` in its own CTest step. A skip fails the step.
 - Runs the individual acceptance suites for MNIST and programmable graphics. Each Metal or PyTorch MPS skip emits a CI log notice, and any other prerequisite skip fails the step.
-- Runs the `sdk/python/tests/` CPU suite with `pytest -q -rs -p no:cacheprovider sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` and the canonical MNIST example check (`python -m caliper.examples.mnist --mode none --steps 20`).
+- Runs the `sdk/python/tests/` CPU suite with `pytest -q -rs -p no:cacheprovider sdk/python/tests tests/acceptance src/core/runner/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` and the canonical MNIST example check (`python -m caliper.examples.mnist --mode none --steps 20`).
 - Runs `tests/commands/interp/test_native_capability.py` and `tests/commands/interp/test_command_sidecar.py` against `caliper-interpret-command-host` and Caliper MCP (`caliper-mcp`).
 
 On a pull request, `Browser Fixtures and Module` can use the three Release WebAssembly files from `Browser views`. Build selects the artifact for the exact merge commit, runner OS, architecture and Emscripten version. It verifies the files and their checksums. If the files are unavailable or invalid, Build uses the pinned Emscripten version to build them. The `acceptance` action runs `caliper_dashboard_viewer_acceptance` and `caliper_browser_session_acceptance` by name. It runs after the build, Python modules and browser fixtures succeed. The same action checks the other native suites after the Python modules build. It reuses the test Python, MNIST cache, web packages, and headless Chromium. It copies the WebAssembly files from the fixture output folder into `sdk/python/caliper/_web/`.
@@ -171,7 +171,7 @@ The `site-build` action prepares the generated pages. Deploy Pages uses the same
 `.github/workflows/site.yml` checks the landing site in `site/` on pull requests and manual runs:
 
 - The `site-build` action checks the index and generates the interfaces, offerings and examples before the link check.
-- The `site` extra in `pyproject.toml` pins the Python driver for Chrome. The site unit tests check the list and example generators and their templates.
+- The `site` extra in `pyproject.toml` pins the Python driver for Chrome.
 - `python tools/smoke_site.py`: Serves `site/`, opens the landing page in the Chrome of the runner image, scrolls through every section, and fails on an uncaught page error.
 
 ## Documentation Checks
@@ -184,8 +184,9 @@ Docs and Deploy Pages run `python tools/check_site.py` after both builds. The ch
 - `python tools/generate_mcp_reference.py --check`: Fails if `docs/reference/mcp-commands.md` drifts from `src/core/commands/command_table.json`.
 - `python tools/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
 - `python tools/registry.py --check`: Fails if generated registry files or listed literal copies drift from `registry/`.
+- `python tools/check_api_reference.py` checks that each public symbol has a reference page.
 - `python tools/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
-- `python -m unittest tests/commands/tools/test_doc_generators.py tests/commands/tools/test_check_doc_references.py tests/commands/tools/test_registry.py tests/commands/tools/test_registry_demos.py tests/commands/tools/test_ctest_summary.py tests/commands/tools/test_sanitizer_expectations.py tests/commands/tools/test_sanitize_summary.py -v`: Runs generator, registry, and checker unit tests. Site checks the examples separately. The `docs-build` action checks headings and builds with the dependencies of this revision.
+- `python -m unittest discover -s tests/commands/tools -v` runs the tool tests. They include the site generators, reference coverage and shared colors.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
 ## Caliper JS Tests

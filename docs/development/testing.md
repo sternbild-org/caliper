@@ -98,7 +98,7 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 The merge lane runs deterministic behavior tests on macOS and Windows. It keeps wire golden tests, crash and data-loss tests, and acceptance suites. SDK install checks, Windows builds, the macOS minimum version check, registry checks, and documentation links also remain in this lane. The packaged install check runs nightly.
 
-The nightly lane runs native and browser tests with measured bounds, soak runs, saved image comparisons, and pixel parity. Mixed doctest binaries have separate CTest entries, which select cases through the `nightly` test suite. Other behavior cases remain in the original entry. Mock clock tests and product resource limits remain in the merge lane because they check deterministic behavior.
+The nightly lane sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. The merge lane supplies the app path to `builder_mcp_app`. The nightly lane runs native and browser tests with measured bounds, soak runs, saved image comparisons, and pixel parity. Mixed doctest binaries have separate CTest entries, which select cases through the `nightly` test suite. Other behavior cases remain in the original entry. Mock clock tests and product resource limits remain in the merge lane because they check deterministic behavior.
 
 Run either native lane with these commands:
 
@@ -115,7 +115,7 @@ The nightly macOS job compares native captures with browser output on SwiftShade
 
 The nightly lane also runs the browser memory soak on the machine's GPU. The other nightly browser job uses SwiftShader and Canvas 2D.
 
-The scripts `check_app_names_no_instrument.py`, `check_theme_colors.py`, and `check_api_reference.py` remain available for local use. CI does not run them. The host-name and theme checks have CTest entries with the `manual` label. An unfiltered local CTest run still includes all entries.
+The merge lane checks host names and theme colors. Docs checks the coverage of the public reference.
 
 `caliper_tests`, `caliper_app_session` (from `test_app_session.cpp`), and `caliper_api_commands` use `RUN_SERIAL`. Thus their network and timer cases do not compete with other CTest entries.
 
@@ -364,7 +364,7 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 `caliper_theme_colors` (label `boundary`) runs `tools/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/shared_colors.json`, like `python3 tools/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
 
-`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `instruments/` or `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script skips comments. CMake registers the test only when it finds Python 3.
+`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. The built-in MNIST guide can display each instrument title. CMake registers the test only when it finds Python 3.
 
 ## Builder Suites
 
@@ -637,7 +637,7 @@ Only compare transfer times when the producer and viewer use the same clock.
 
 ## Test Runs
 
-The `release`, `debug`, and `release-notorch` presets configure with `BUILD_TESTS=ON`:
+The three native presets build tests. The two release presets also supply CTest commands. Use the build directory for a Debug test.
 
 ```bash
 cmake --preset release

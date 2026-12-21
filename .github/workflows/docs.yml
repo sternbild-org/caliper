@@ -39,4 +39,9 @@ jobs:
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/check_doc_references.py
-      - run: python -m unittest tests/commands/tools/test_check_site.py tests/commands/tools/test_doc_generators.py tests/commands/tools/test_check_doc_references.py tests/commands/tools/test_registry.py tests/commands/tools/test_registry_demos.py tests/commands/tools/test_ctest_summary.py tests/commands/tools/test_sanitizer_expectations.py tests/commands/tools/test_sanitize_summary.py -v
+      - run: python tools/check_api_reference.py
+      # Python unittest can exit successfully when discovery finds no cases.
+      - run: |
+          set -o pipefail
+          python -m unittest discover -s tests/commands/tools -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
+          grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"

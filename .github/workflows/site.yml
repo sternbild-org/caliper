@@ -6,7 +6,6 @@ on:
     paths: ['site/**', 'examples/**', 'registry/**', 'pyproject.toml', 'tools/registry.py',
             'tools/registry_examples.py', 'tools/registry_offerings.py', 'tools/registry_demos.py',
             'tools/smoke_site.py',
-            'tests/commands/tools/test_site_examples.py', 'tests/commands/tools/test_site_lists.py',
             '.github/actions/site-build/**', '.github/actions/pip-cache/**', '.github/workflows/site.yml']
   workflow_dispatch:
 permissions:
@@ -25,5 +24,4 @@ jobs:
         with:
           extra: site
       - uses: ./.github/actions/site-build
-      - run: python -m unittest tests/commands/tools/test_site_examples.py tests/commands/tools/test_site_lists.py
       - run: python tools/smoke_site.py
