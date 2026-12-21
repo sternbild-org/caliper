@@ -11,7 +11,7 @@ Caliper builds and checks code on GitHub Actions. Thirteen workflows validate na
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data. |
 | Linux | `.github/workflows/linux.yml` | Every pull request with drafts, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds the app and the builder without Torch and CUDA on a hosted Linux aarch64 runner and runs the tests that need no GPU ([Linux Workflow](#linux-workflow)). |
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `web/`, WebAssembly sources, or packaging scripts, plus manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
-| Nightly Tests | `.github/workflows/nightly.yml` | Daily at 09:23 UTC and manual runs | Runs native tests with the `nightly` label on macOS and Windows, browser bounds, pixel parity, and packaged install on macOS, plus the TSan stress job. |
+| Nightly Tests | `.github/workflows/nightly.yml` | Daily at 00:00 UTC and manual runs | Runs native tests with the `nightly` label on macOS and Windows, browser bounds, pixel parity, and packaged install on macOS, plus the TSan stress job. |
 | Shaders | `.github/workflows/shaders.yml` | Pull requests and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, or `tools/shaders/`, plus manual runs | Builds pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
 | WGSL Library | `.github/workflows/wgsl.yml` | Pull requests and pushes to `main` that change `tools/shaders/caliper-wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
 | Interpretability | `.github/workflows/interp.yml` | Pull requests and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
@@ -44,13 +44,15 @@ Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `wi
 
 ## Lane Workflows
 
-[Test Lanes](testing.md#test-lanes) in Testing gives what the merge lane and the nightly lane run. Pull requests and pushes use the merge lane. The nightly workflow, which runs daily at 09:23 UTC and by hand (`workflow_dispatch`), calls the same native and browser workflows with `nightly: true`, and Sanitizers with `stress: true`. Thus both lanes use the same platforms, build options, and dependencies. The nightly workflow selects the nightly tests and the packaged install job.
+[Test Lanes](testing.md#test-lanes) in Testing gives what the merge lane and the nightly lane run. Pull requests and pushes use the merge lane. The nightly workflow, which runs daily at 00:00 UTC and by hand (`workflow_dispatch`), calls the same native and browser workflows with `nightly: true`, and Sanitizers with `stress: true`. Thus both lanes use the same platforms, build options, and dependencies. The nightly workflow selects the nightly tests and the packaged install job.
 
 [Time Limits](#time-limits) gives the rule for the time limits of jobs and steps.
 
 Hosted macOS runners expose no GPU for PyTorch MPS, thus GPU and MPS acceptance suites can skip for lack of a device. At the end of each native job, `CTest summary` reads the JUnit files of every `ctest` step with `tools/ctest_summary.py`. The script writes the passed, failed, and `NOT RUN ON THIS RUNNER` table to the CI log and the job summary. It lists each skipped test with its reason and emits one `notice` annotation with those names and reasons. A skipped test never counts as passed there, because the `ctest` line counts skipped tests as passed.
 
 The [local real-model gate](testing.md#local-real-model-gate) of Testing runs outside hosted CI, and Testing gives its rules.
+
+A scheduled run skips the three lanes only when its revision and the default branch match the last successful scheduled revision. A manual request always selects the tests. The report uses the last result of each job across attempts.
 
 The nightly job uploads parity metrics and failure captures. An owner must inspect each nightly failure before the next merge.
 
