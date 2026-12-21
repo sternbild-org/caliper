@@ -1152,7 +1152,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             --staged "${CALIPER_PACKAGED_STAGED}"
             --work "${CMAKE_CURRENT_BINARY_DIR}/stroke-live-work" --ctest)
         set_tests_properties(caliper_stroke_evidence_live_pen_acceptance PROPERTIES
-            LABELS "mnist;ui;acceptance" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
+            LABELS "mnist;ui;acceptance;packaged" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
     endif()
     if(CALIPER_PACKAGED_STAGED)
         set(_eval_reply_package --staged "${CALIPER_PACKAGED_STAGED}")
@@ -1167,7 +1167,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-captures"
             --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" ${_eval_reply_package}
             --work "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-work" --ctest)
-        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance;packaged" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
 endif()

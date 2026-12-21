@@ -66,6 +66,8 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN) OR WIN32)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
     if(TARGET caliper_producer_tests)
+        # This configuration adds the CUDA storage and Vulkan device cases.
+        set_tests_properties(caliper_producer_tests PROPERTIES LABELS "spark")
         target_sources(caliper_producer_tests PRIVATE tests/test_cuda_storage.cpp)
         target_link_libraries(caliper_producer_tests PRIVATE caliper_cuda_storage)
         if(WIN32)
@@ -93,7 +95,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
                     ENVIRONMENT "VK_LAYER_VALIDATE_SYNC=1")
             endif()
             add_test(NAME caliper_gfx_vulkan_tests COMMAND caliper_gfx_vulkan_tests)
-            set_tests_properties(caliper_gfx_vulkan_tests PROPERTIES LABELS gfx TIMEOUT 0 RESOURCE_LOCK gpu
+            set_tests_properties(caliper_gfx_vulkan_tests PROPERTIES LABELS "gfx;spark" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "VK_LAYER_VALIDATE_SYNC=1")
         endif()
     endif()
