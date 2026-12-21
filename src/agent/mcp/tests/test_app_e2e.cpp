@@ -22,6 +22,7 @@
 #include "stb_image.h"
 
 #include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -312,14 +313,34 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     CHECK(call("blueprint_new", {{"title", "One"}})["isError"] == false);
     CHECK(call("instrument_save", json::object())["isError"] == false);
     CHECK(call("blueprint_new", {{"title", "Draft"}})["isError"] == false);
-    auto edit = [&](const std::string& id, const std::string& turn, Process& connection) {
+    auto approve = [&](Process& connection, const json& id) {
+        auto events = [&](json args) {
+            args["kinds"] = {"approval"};
+            return request(connection, &out_log, &buf, ++n, "tools/call",
+                           {{"name", "events_wait"}, {"arguments", args}}).at("result").at("structuredContent");
+        };
+        const auto snapshot = events({{"snapshot", true}});
+        const auto& cards = snapshot.at("events");
+        REQUIRE(std::any_of(cards.begin(), cards.end(), [&](const json& row) { return row.at("approval") == id; }));
         std::ofstream(approvals, std::ios::app) << "approve panel.create mcp\n";
+        const auto answer = events({{"cursor", snapshot["cursor"]}, {"follow", true}});
+        REQUIRE(answer["events"].size() == 1);
+        CHECK(answer["events"][0]["approval"] == id);
+        CHECK(answer["events"][0]["state"] == "allowed");
+    };
+    auto submit = [&](const std::string& id, const std::string& turn, Process& connection) {
         json meta = modern_meta();
         if (!turn.empty()) meta["x-codex-turn-metadata"] = {{"turn_id", turn}};
         const json args = {{"id", id}, {"primitive", "text"}, {"options", {{"text", id}}}};
         const json r = request(connection, &out_log, &buf, ++n, "tools/call",
                                {{"name", "panel_create"}, {"arguments", args}, {"_meta", meta}});
-        REQUIRE_MESSAGE(r["result"]["isError"] == false, r.dump());
+        REQUIRE_MESSAGE(r["result"]["isError"] == true, r.dump());
+        const auto reply = json::parse(r.at("result").at("content").at(0).at("text").get<std::string>());
+        REQUIRE(reply["error"]["code"] == "command.needs_approval");
+        return reply.at("error").at("approval");
+    };
+    auto edit = [&](const std::string& id, const std::string& turn, Process& connection) {
+        approve(connection, submit(id, turn, connection));
     };
     edit("first", "one", *server);
     edit("second", "one", *server);
@@ -360,18 +381,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     CHECK(still_draft["open"] == true);
     CHECK(still_draft["text"].get<std::string>().find("title = \"Draft\"") != std::string::npos);
 
-    const auto log_offset = app_out.text().size();
-    const json pending = {{"jsonrpc", "2.0"}, {"id", ++n}, {"method", "tools/call"},
-        {"params", {{"name", "panel_create"}, {"_meta", modern_meta()},
-                    {"arguments", {{"id", "late"}, {"primitive", "text"}, {"options", {{"text", "late"}}}}}}}};
-    const std::string line = pending.dump() + "\n";
-    REQUIRE(server->write_stdin_all(line.data(), line.size(), 10000) == IoStatus::ok);
-    const auto end = Clock::now() + std::chrono::seconds(30);  // hang guard for the approval card
-    while (app_out.text().find("panel.create (mcp) waiting", log_offset) == std::string::npos) {
-        REQUIRE(Clock::now() < end);
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-
+    const auto late = submit("late", "", *server);
     server->close_stdin();
     ExitStatus mcp_exit;
     REQUIRE(server->wait_for(10000, &mcp_exit));
@@ -380,15 +390,10 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     REQUIRE(next);
     Drain next_err(*next, true);
     buf.clear();
-    // No other edit separates the original run from this delayed approval.
-    std::ofstream(approvals, std::ios::app) << "approve panel.create mcp\n";
-    json steps;
-    const auto deadline = Clock::now() + std::chrono::seconds(30);  // hang guard for the approval
-    do {
-        const auto list = request(*next, &out_log, &buf, ++n, "tools/call", {{"name", "history_list"}});
-        steps = list["result"]["structuredContent"]["undo"];
-        REQUIRE(Clock::now() < deadline);
-    } while (steps[0]["id"] == turns[0]["id"] && steps[0]["count"] == turns[0]["count"]);
+    // The new connection sees the old connection's card in its snapshot.
+    approve(*next, late);
+    const auto list = request(*next, &out_log, &buf, ++n, "tools/call", {{"name", "history_list"}});
+    const auto steps = list["result"]["structuredContent"]["undo"];
     REQUIRE(steps[0]["count"] == 1);
     CHECK(steps[1]["id"] == turns[0]["id"]);
     CHECK(steps[1]["count"] == turns[0]["count"]);

@@ -110,23 +110,28 @@ std::string error_code(const json& tool_result) {
     return json::parse(tool_result["content"][0]["text"].get<std::string>())["error"]["code"].get<std::string>();
 }
 
-// Sends a tool call that the host holds for approval, answers the approval
-// with `decision` when the host asks, and returns the tool result.
+// The caller can subscribe before the person decides.
 json call_with_approval(McpChild& child, Host& host, const json& id, const std::string& command, const json& args,
                         const std::string& decision, const std::string& origin = "mcp") {
-    child.send({{"jsonrpc", "2.0"},
-                {"id", id},
-                {"method", "tools/call"},
-                {"params", {{"name", command_tool_name(command)}, {"arguments", args}, {"_meta", modern_meta()}}}});
+    const auto reply = child.call(id, command_tool_name(command), args);
+    REQUIRE(error_code(reply) == "command.needs_approval");
+    const auto request = json::parse(reply.at("content").at(0).at("text").get<std::string>());
     const json asked = host.next_approval();
     REQUIRE_MESSAGE(asked.is_object(), "the host asked for no approval for " << command);
     CHECK(asked["name"] == command);
     CHECK(asked["origin"] == origin);
     CHECK(asked["args"] == args);
+    CHECK(asked["approval"] == request["error"]["approval"]);
+    const json snapshot = structured(child.call("cards", "events_wait", {{"snapshot", true}, {"kinds", {"approval"}}}),
+                                     "events.wait");
     host.decide(asked, decision);
-    const json r = child.await(id, 30000);
-    REQUIRE_MESSAGE(r.contains("result"), r.dump());
-    return r["result"];
+    const auto page = structured(child.call("answer", "events_wait",
+        {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}}, {"follow", true}}), "events.wait");
+    REQUIRE(page["events"].size() == 1);
+    CHECK(page["events"][0]["approval"] == asked["approval"]);
+    CHECK(page["events"][0]["state"] == (decision == "allow" ? "allowed" : "denied"));
+    return structured(child.call("output", "approval_result", {{"approval", asked["approval"]}}),
+                      "approval.result").at("response");
 }
 
 }  // namespace
@@ -195,7 +200,8 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     for (const auto& l : imported["loaders"]) {
         const json ran = call_with_approval(child, host, "run-" + std::to_string(n++), "loader.run", {{"id", l["id"]}},
                                             "allow");
-        CHECK(structured(ran, "loader.run")["outputs"].size() == 1);
+        REQUIRE(ran["ok"] == true);
+        CHECK(ran["result"]["outputs"].size() == 1);
     }
 
     // Read the catalog and query the table.
@@ -266,7 +272,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
 
     // The same server under the origin agent, as the app's agent pane runs it,
     // against a host whose token is the agent's: the stand-in asks with that
-    // origin, and a denial is a tool error.
+    // origin, and the same event carries the denial.
     {
         Host agent_host(ws, root + "/api-agent", "agent");
         const std::string agent_token =
@@ -274,7 +280,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
         McpChild pane({"--api-file", agent_host.api_file, "--origin", "agent"});
         const json denied = call_with_approval(pane, agent_host, "delete", "loader.delete",
                                                {{"id", imported["loaders"][0]["id"]}}, "deny", "agent");
-        CHECK(error_code(denied) == "command.denied");
+        CHECK(denied["error"]["code"] == "command.denied");
         CHECK(pane.finish().success());
         CHECK(pane.all_out().find(agent_token) == std::string::npos);
         CHECK(pane.all_err().find(agent_token) == std::string::npos);
