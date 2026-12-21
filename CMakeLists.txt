@@ -918,6 +918,7 @@ endif()
 # sdk/cpp/tests finalize after src/compute/producer below.
 if(BUILD_TESTS)
     enable_testing()
+    include(cmake/HeadlessTests.cmake)
 endif()
 set(CALIPER_CPP_DEFER_PRODUCER_AND_TESTS ON)
 # The build tree loader looks for the producer next to the C++ library in cpp/.
@@ -1004,6 +1005,8 @@ if(BUILD_TESTS)
         endif()
         add_test(NAME caliper_live_posix_tests COMMAND caliper_live_posix_tests)
         set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77)
+        # The Mac and Linux shared memory implementations differ.
+        caliper_headless_test(caliper_live_posix_tests KEEP_MAC)
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a

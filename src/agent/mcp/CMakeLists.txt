@@ -84,7 +84,7 @@ if(BUILD_TESTS)
     if(NOT WIN32)
         set(CALIPER_BUILDER_TEST_APP "" CACHE FILEPATH
             "A caliper executable for the end-to-end test of caliper-mcp; empty skips it")
-        caliper_builder_add_tests(mcp_app SOURCES tests/test_app_e2e.cpp LIBS caliper_builder_mcp caliper_builder_acp)
+        caliper_builder_add_tests(mcp_app APP SOURCES tests/test_app_e2e.cpp LIBS caliper_builder_mcp caliper_builder_acp)
         add_dependencies(caliper_builder_mcp_app_tests caliper-mcp)
         target_include_directories(caliper_builder_mcp_app_tests SYSTEM PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/stb")

@@ -56,6 +56,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_test(NAME caliper_producer_tests COMMAND caliper_producer_tests)
     # Runs calibrated long Metal compute passes to trip the 50 ms watchdog and checks reaper timing.
     set_tests_properties(caliper_producer_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE)
+    caliper_headless_test(caliper_producer_tests KEEP_MAC)
 endif()
 
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN) OR WIN32)
