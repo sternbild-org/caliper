@@ -47,6 +47,7 @@ import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
+from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
@@ -215,7 +216,7 @@ class Mcp:
         res = r.get("result")
         if res is None:
             raise Fail(f"{tool}: {json.dumps(r)[:900]}")
-        return res
+        return command_answer(self.request, res)
 
     def call(self, tool: str, arguments: dict | None = None, meta: dict | None = None, *, allow_error: bool = False):
         res = self.call_raw(tool, arguments or {}, meta)
