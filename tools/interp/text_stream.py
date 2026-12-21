@@ -105,7 +105,7 @@ def _parquet_units(source, file_bytes):
 
 
 def _admit_parquet_decode(memory, required):
-    """Require fresh process headroom and host memory above a 20 percent reserve."""
+    """Check the decode estimate against the process budget and available RAM."""
     if memory is None:
         raise CleanStop("Parquet decode requires a process memory guard")
     import psutil
@@ -118,8 +118,9 @@ def _admit_parquet_decode(memory, required):
     memory.peak = max(memory.peak, process, memory.peak_reader())
     if memory.peak > memory.limit:
         raise CleanStop("process or MPS allocation exceeds the memory limit")
-    host = psutil.virtual_memory()
-    headroom = min(memory.limit - process, host.available - host.total // 5)
+    # MemoryGuard already selects the platform budget and checks OS pressure.
+    # A row must also fit the RAM still available after other processes run.
+    headroom = min(memory.limit - process, psutil.virtual_memory().available)
     if required > headroom:
         raise CleanStop("Parquet decode exceeds available memory headroom")
 
