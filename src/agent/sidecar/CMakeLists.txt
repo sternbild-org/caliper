@@ -101,7 +101,7 @@ endif()
 # without the interpreter.
 if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET caliper-builder-host)
     caliper_builder_add_tests(agent_e2e SOURCES tests/test_dashboard_e2e.cpp
-        LIBS caliper_builder_session caliper_builder_acp caliper_builder_duckdb)
+        LIBS caliper_builder_session ${CALIPER_HOST_CHECKS} caliper_builder_acp caliper_builder_duckdb)
     add_dependencies(caliper_builder_agent_e2e_tests caliper-builder-host caliper-acp-harness)
     target_compile_definitions(caliper_builder_agent_e2e_tests PRIVATE
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
@@ -116,7 +116,7 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
     # that runs in the test behind the stand-in's server, and the test commits
     # it from the builder origin (tests/test_inline_chat_e2e.cpp).
     caliper_builder_add_tests(agent_widget SOURCES tests/test_inline_chat_e2e.cpp
-        LIBS caliper_builder_session_host caliper_builder_session caliper_builder_acp caliper_builder_duckdb)
+        LIBS caliper_builder_session_host caliper_builder_session ${CALIPER_HOST_CHECKS} caliper_builder_acp caliper_builder_duckdb)
     add_dependencies(caliper_builder_agent_widget_tests caliper-acp-harness)
     target_compile_definitions(caliper_builder_agent_widget_tests PRIVATE
         CALIPER_ACP_HARNESS="$<TARGET_FILE:caliper-acp-harness>"
@@ -140,7 +140,7 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
     target_include_directories(caliper-agent-conformance
         PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
         PRIVATE "${_caliper_repo_root}/src")
-    target_link_libraries(caliper-agent-conformance PRIVATE caliper_builder_session_host caliper_builder_session
+    target_link_libraries(caliper-agent-conformance PRIVATE caliper_builder_session_host caliper_builder_session ${CALIPER_HOST_CHECKS}
         caliper_builder_acp caliper_builder_agent caliper_builder_duckdb)
     target_compile_definitions(caliper-agent-conformance PRIVATE
         CALIPER_TEST_SOURCE_ROOT="${_caliper_repo_root}")

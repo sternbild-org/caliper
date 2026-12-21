@@ -40,4 +40,4 @@ endif()
 caliper_builder_add_tests(operators
     SOURCES
         tests/test_operators.cpp
-    LIBS caliper_builder_operators)
+    LIBS caliper_builder_operators caliper_headless_checks)

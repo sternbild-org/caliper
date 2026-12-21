@@ -12,28 +12,8 @@ function(caliper_match_behavior name)
     endforeach()
 endfunction()
 
-# A mixed binary keeps its behavior cases in the merge lane.
-# Its nightly entry runs only cases marked with doctest::test_suite("nightly").
-function(caliper_nightly_cases name)
-    add_test(NAME ${name}_nightly COMMAND ${name} --test-suite=nightly)
-    foreach(prop LABELS ENVIRONMENT SKIP_RETURN_CODE RESOURCE_LOCK RUN_SERIAL TIMEOUT)
-        get_test_property(${name} ${prop} value)
-        if(NOT value STREQUAL "NOTFOUND")
-            set_tests_properties(${name}_nightly PROPERTIES ${prop} "${value}")
-        endif()
-    endforeach()
-    set_property(TEST ${name}_nightly APPEND PROPERTY LABELS nightly)
-endfunction()
-
 # doctest is declared and fetched in cmake/Dependencies.cmake.
 caliper_fetch_doctest()
-
-# The app-data guard's marker (src/protocol/base/app_paths.h, THE GUARD): every test binary
-# that can open the stores links it, so a run without CALIPER_DATA_DIR, from a
-# shell or an IDE, stops instead of using your own app-data folder. An object
-# library, so its static initializer is always linked in.
-add_library(caliper_test_run_marker OBJECT support/test_run_marker.cpp)
-target_link_libraries(caliper_test_run_marker PRIVATE caliper_app_paths)
 
 # Windows has no rpath: a test binary that links libtorch (or dlopens a torch
 # instrument) finds c10.dll / torch_cpu.dll only beside itself or on PATH. Without
@@ -67,16 +47,7 @@ add_executable(caliper_tests
     ../src/runtime/instrument_host/tests/test_negotiation.cpp
     commands/test_crash_guard.cpp
     ../src/runtime/instrument_host/tests/test_watchdog.cpp
-    ../src/core/jobs/tests/test_progress_watchdog.cpp
-    ../src/core/jobs/tests/test_jobs.cpp
-    ../src/core/platform/tests/test_device.cpp
-    ../src/core/stores/tests/test_metrics_store.cpp
-    ../src/core/stores/tests/test_feed_store.cpp
-    ../src/core/platform/tests/test_feed_provider.cpp
-    ../src/core/stores/tests/test_artifact_store.cpp
-    ../src/core/stores/tests/test_data_store.cpp
     ../src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
-    commands/test_machine_budget.cpp
 )
 # On Windows the host build provides ZLIB::ZLIB in-tree (Dependencies.cmake).
 if(NOT TARGET ZLIB::ZLIB)
@@ -161,10 +132,9 @@ add_executable(caliper_loader_noblueprint_tests support/test_main.cpp ../src/run
     ${CMAKE_SOURCE_DIR}/src/runtime/instrument_host/instrument_manifest.cpp
     ${CMAKE_SOURCE_DIR}/src/runtime/instrument_host/instrument_loader.cpp
     ${CMAKE_SOURCE_DIR}/src/runtime/instrument_host/negotiation.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/platform/crash_guard.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/jobs/job_system.cpp)
+)
 target_include_directories(caliper_loader_noblueprint_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_loader_noblueprint_tests PRIVATE doctest::doctest caliper::sdk caliper_workspace_files
+target_link_libraries(caliper_loader_noblueprint_tests PRIVATE doctest::doctest caliper::sdk caliper_workspace_files caliper_jobs
     tomlplusplus::tomlplusplus)
 if(UNIX)
     target_link_libraries(caliper_loader_noblueprint_tests PRIVATE ${CMAKE_DL_LIBS})

@@ -305,63 +305,31 @@ install(FILES
 # tomlplusplus::tomlplusplus is declared and fetched in cmake/Dependencies.cmake.
 caliper_fetch_tomlplusplus()
 
-add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
-target_include_directories(caliper_workspace_files PUBLIC ${CMAKE_SOURCE_DIR}/src)
+include(src/core/services.cmake)
+# Session tools select a compiler at the final link. A core-only build
+# uses the headless provider, without any runtime headers.
+if(CALIPER_BUILD_runtime)
+    caliper_fetch_luau()
+    add_subdirectory(src/runtime/interface_engine)
+endif()
+if(CALIPER_WITH_BUILDER)
+    add_subdirectory(src/core)
+    include(src/core/runner/runner.cmake)
+endif()
+if(NOT CALIPER_BUILD_runtime)
+    return()
+endif()
 
 add_library(caliper_host_lib STATIC
     src/runtime/instrument_host/instrument_manifest.cpp
     src/runtime/instrument_host/negotiation.cpp
-    src/core/platform/crash_guard.cpp
     src/runtime/instrument_host/instrument_loader.cpp
     src/app/shell/demo_workspace.cpp
-    src/app/builder/demo_files.cpp
-    src/core/jobs/job_system.cpp
-    src/core/stores/metrics_store.cpp
-    src/core/stores/feed_store.cpp
-    src/core/stores/artifact_store.cpp
-    src/core/stores/data_store.cpp
-)
+    src/app/builder/demo_files.cpp)
 target_include_directories(caliper_host_lib PUBLIC ${CMAKE_SOURCE_DIR}/src)
-# DuckDB is a host implementation detail: it backs
-# MetricsStore but no DuckDB type crosses metrics_store.h (pimpl). Link PRIVATE
-# so the ABI seam stays clean; <duckdb.hpp> flows via duckdb_static's INTERFACE.
 target_link_libraries(caliper_host_lib
-    PRIVATE caliper_workspace_files caliper_sha256
-    PUBLIC caliper::sdk
-           sternbild::tokens   # src/runtime/ui/sternbild_theme.h reads the design tokens
-    PRIVATE tomlplusplus::tomlplusplus
-            ${CALIPER_DUCKDB_LIBS})
-
-# Device query (caliper.device.v1): Metal-API-only on Apple, no ML framework
-# linked. The Metal/Foundation frameworks flow PUBLIC so consumers of
-# caliper_host_lib (the caliper executable, the test binary) link them too.
-if(APPLE)
-    target_sources(caliper_host_lib PRIVATE
-        src/core/platform/device_query_apple.mm
-        src/core/platform/feed_provider_mac.mm)   # caliper.feed.v1 macOS sensor provider (T2)
-    # IOKit backs the feed provider's GPU/SMC/power reads; Foundation carries
-    # NSProcessInfo (thermal state). Both flow PUBLIC so consumers (the exe, the
-    # test binary) link them too.
-    target_link_libraries(caliper_host_lib PUBLIC
-        "-framework Metal" "-framework Foundation" "-framework IOKit")
-else()
-    # Real CUDA detection (Phase 4) via the runtime-loaded driver API — still
-    # no ML framework and no CUDA toolkit linked. Machines without an
-    # NVIDIA driver fall through to the same CPU defaults as the old stub.
-    target_sources(caliper_host_lib PRIVATE
-        src/core/platform/device_query_cuda.cpp)
-    target_link_libraries(caliper_host_lib PUBLIC caliper_cuda_driver)
-    if(UNIX)
-        target_link_libraries(caliper_host_lib PRIVATE ${CMAKE_DL_LIBS})
-    endif()
-    if(WIN32)
-        target_sources(caliper_host_lib PRIVATE
-            src/core/platform/feed_provider_win.cpp)   # caliper.feed.v1 Windows sensor provider (§6.2)
-        # powrprof backs CallNtPowerInformation (sys.power.battery). PUBLIC so
-        # consumers of the static lib (the exe, the test binary) link it too.
-        target_link_libraries(caliper_host_lib PUBLIC powrprof)
-    endif()
-endif()
+    PRIVATE caliper_workspace_files caliper_sha256 tomlplusplus::tomlplusplus ${CMAKE_DL_LIBS}
+    PUBLIC caliper::sdk sternbild::tokens caliper_platform caliper_jobs caliper_stores)
 set_target_properties(caliper_host_lib PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 # What the host was built with, for the loader to compare with the [build] and
@@ -637,7 +605,6 @@ else()
 endif()
 add_library(libcaliper STATIC
     src/runtime/instrument_host/host_services.cpp
-    src/core/stores/export_service.cpp
     src/runtime/embed/core_lifecycle.cpp
     src/runtime/embed/embed_core.cpp
     src/runtime/embed/embed_views.cpp
@@ -735,8 +702,6 @@ set_target_properties(caliper_sternbild_ui PROPERTIES CXX_STANDARD 17 CXX_STANDA
 # Sandboxed Luau UI piece VM and shared ImGui/ImPlot panel host (src/runtime/interface_engine).
 # Built unconditionally before tests and builder so caliper_ui_tests runs everywhere
 # and installs nothing into the sdk or embed components.
-caliper_fetch_luau()
-add_subdirectory(src/runtime/interface_engine)
 
 # Desktop miniaudio playback engine (linked only into desktop playback targets).
 include(cmake/CaliperAudio.cmake)
@@ -1032,7 +997,6 @@ endif()
 # blueprint-based instruments; it installs nothing, so the sdk and embed install
 # components do not change.
 if(CALIPER_WITH_BUILDER)
-    add_subdirectory(src/core)
     # The draw half of programs in a viewer (src/runtime/draw/draw_runtime.h,
     # design/programmable-graphics.md): the render graph on the graphics
     # layer, over the composer of the builder's programs library. The browser
@@ -1040,7 +1004,7 @@ if(CALIPER_WITH_BUILDER)
     add_library(caliper_draw STATIC src/runtime/draw/draw_runtime.cpp src/runtime/draw/draw_pick.cpp
                 src/runtime/draw/draw_text.cpp src/runtime/draw/key_mask.cpp)
     target_include_directories(caliper_draw PUBLIC ${CMAKE_SOURCE_DIR}/src)
-    target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_builder_programs)
+    target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_programs PRIVATE caliper_ui_vm)
     # On Metal the runtime translates each composed pass with caliper-wgsl and its bounds
     # checks (CALIPER_HAS_WGSL); without the library a program is refused with
     # program.compiler_unavailable, and the browser module takes the WGSL as it is.
@@ -1083,7 +1047,7 @@ if(CALIPER_WITH_BUILDER)
     # blueprint-based instrument as refused, and instrument_loader.cpp has no
     # builder dependency.
     target_sources(caliper_host_lib PRIVATE src/runtime/instrument_host/instrument_blueprint.cpp)
-    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint)
+    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint PRIVATE caliper_ui_vm)
     target_compile_definitions(caliper_host_lib PRIVATE CALIPER_HOST_BLUEPRINT_RUNTIME=1)
     # Caliper API's command gateway over the builder session
     # (src/app/api/session_gateway.h), which serves the session's command
@@ -1126,7 +1090,7 @@ include(cmake/CaliperPackage.cmake)
 if(TARGET caliper_builder_session)
     # Propagate CALIPER_WITH_BUILDER=1 once from caliper_builder_session so
     # every host target and test that links the session shares one switch.
-    target_compile_definitions(caliper_session_core PUBLIC CALIPER_WITH_BUILDER=1)
+    target_compile_definitions(caliper_builder_session PUBLIC CALIPER_WITH_BUILDER=1)
     target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
         caliper_catalog_providers)
     if(BUILD_TESTS)
@@ -1229,7 +1193,7 @@ if(TARGET caliper_builder_session)
     # The approval cards' link to the diff card and their tests.
     include(src/app/builder/approval_cards.cmake)
     # The model runner of Hosted Runs and its tests.
-    include(src/core/runner/runner.cmake)
+    target_link_libraries(caliper PRIVATE caliper_runner)
     # The runs panel, caliper-runs-panel-shot and their tests.
     include(src/app/builder/runs_pane.cmake)
 endif()

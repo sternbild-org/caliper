@@ -40,7 +40,7 @@ target_include_directories(caliper_builder_mcp
     PRIVATE "${_caliper_repo_root}/src")
 # The built-in library of pieces is served as resources (caliper_builder_programs).
 target_link_libraries(caliper_builder_mcp PUBLIC caliper_builder_commands nlohmann_json::nlohmann_json Threads::Threads
-                      PRIVATE caliper_builder_programs)
+                      PRIVATE caliper_programs)
 target_compile_features(caliper_builder_mcp PUBLIC cxx_std_17)
 target_compile_definitions(caliper_builder_mcp PRIVATE CALIPER_MCP_VERSION="0.1.0")
 
@@ -71,7 +71,7 @@ if(BUILD_TESTS)
     # endpoints, which exists only when DuckDB is given.
     if(NOT WIN32 AND TARGET caliper_builder_session AND TARGET caliper-builder-host)
         caliper_builder_add_tests(mcp_acceptance SOURCES tests/test_acceptance_mcp.cpp
-            LIBS caliper_builder_mcp caliper_builder_session caliper_builder_acp caliper_builder_duckdb)
+            LIBS caliper_builder_mcp caliper_builder_session ${CALIPER_HOST_CHECKS} caliper_builder_acp caliper_builder_duckdb)
         add_dependencies(caliper_builder_mcp_acceptance_tests caliper-mcp caliper-builder-host)
         target_compile_definitions(caliper_builder_mcp_acceptance_tests PRIVATE
             CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"

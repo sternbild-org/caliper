@@ -174,6 +174,8 @@ The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_
 
 ## Fast Unit Suite
 
+The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_machine_budget_tests` target checks memory pressure across jobs and the hub. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
+
 The `caliper_instrument_tests` target checks Instrument ABI, the fixture host and the C++ wrappers. The `builder_programs` suite checks the sandbox without a host. The blueprint suite checks library layouts and the interface engine checks compiler diagnostics.
 
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic and hub scenes. Run it with `ctest --preset release -R '^caliper_net_tests$'`.

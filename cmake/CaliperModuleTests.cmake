@@ -16,3 +16,23 @@ function(caliper_module_tests module)
     set_tests_properties(${target} PROPERTIES TIMEOUT 0 LABELS module
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}")
 endfunction()
+
+# A mixed binary keeps its behavior cases in the merge lane.
+# Its nightly entry runs only cases marked with doctest::test_suite("nightly").
+function(caliper_nightly_cases name)
+    add_test(NAME ${name}_nightly COMMAND ${name} --test-suite=nightly)
+    foreach(prop LABELS ENVIRONMENT SKIP_RETURN_CODE RESOURCE_LOCK RUN_SERIAL TIMEOUT)
+        get_test_property(${name} ${prop} value)
+        if(NOT value STREQUAL "NOTFOUND")
+            set_tests_properties(${name}_nightly PROPERTIES ${prop} "${value}")
+        endif()
+    endforeach()
+    set_property(TEST ${name}_nightly APPEND PROPERTY LABELS nightly)
+endfunction()
+
+# The app-data guard's marker (src/protocol/base/app_paths.h, THE GUARD): every test binary
+# that can open the stores links it, so a run without CALIPER_DATA_DIR, from a
+# shell or an IDE, stops instead of using your own app-data folder. An object
+# library, so its static initializer is always linked in.
+add_library(caliper_test_run_marker OBJECT tests/support/test_run_marker.cpp)
+target_link_libraries(caliper_test_run_marker PRIVATE caliper_app_paths)

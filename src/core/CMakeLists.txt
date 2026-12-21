@@ -205,37 +205,51 @@ if(CALIPER_BUILDER_STANDALONE)
 else()
     set(_module_build_root "${CMAKE_BINARY_DIR}/src")
 endif()
-# The builder selects the compiler for the final link. The programs archive
-# sees only its own verdict interface, also when the host supplies Luau.
-add_library(caliper_builder_programs INTERFACE)
-target_link_libraries(caliper_builder_programs INTERFACE caliper_programs)
+# The standalone builder has no parent to configure the sandbox.
 if(NOT TARGET caliper_programs)
     add_subdirectory("${_caliper_repo_root}/src/compute/programs" "${_module_build_root}/compute/programs")
 endif()
-foreach(_module core/blueprint core/text core/operators core/catalog
-                core/commands core/loaders agent/acp core/session agent/mcp agent/sidecar)
-    if(EXISTS "${_caliper_repo_root}/src/${_module}/CMakeLists.txt")
-        add_subdirectory("${_caliper_repo_root}/src/${_module}" "${_module_build_root}/${_module}")
-    endif()
-endforeach()
 
-if(TARGET caliper_ui_vm)
-    target_link_libraries(caliper_builder_programs INTERFACE "$<LINK_ONLY:caliper_ui_vm>")
-else()
-    # A standalone builder has no Luau compiler.
-    target_sources(caliper_builder_blueprint PRIVATE blueprint/manifest_headless.cpp)
+# Both the Python loader and the agent launch child processes.
+find_package(Threads REQUIRED)
+add_library(caliper_subprocess STATIC platform/subprocess.cpp platform/fd_io.cpp)
+target_include_directories(caliper_subprocess PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
+target_link_libraries(caliper_subprocess PUBLIC Threads::Threads nlohmann_json::nlohmann_json)
+if(BUILD_TESTS)
+    add_executable(caliper_acp_test_child ../../tests/support/builder/test_child.cpp)
+    # The fixture uses POSIX signals and file descriptors.
+    if(NOT WIN32)
+        caliper_builder_add_tests(subprocess SOURCES platform/tests/test_subprocess.cpp LIBS caliper_subprocess)
+        add_dependencies(caliper_builder_subprocess_tests caliper_acp_test_child)
+        target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
+            CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
+    endif()
 endif()
 
-# The host links the session and its provider together. The session archive
-# itself needs only the check declarations, even in a build with Luau.
-if(TARGET caliper_session_core)
-    add_library(caliper_session_checks STATIC "${_caliper_repo_root}/src/runtime/interface_engine/session_checks.cpp")
-    target_link_libraries(caliper_session_checks PRIVATE nlohmann_json::nlohmann_json)
-    target_compile_features(caliper_session_checks PRIVATE cxx_std_17)
-    if(TARGET caliper_ui_vm)
-        # The standalone builder can check host frame times without a VM.
-        target_link_libraries(caliper_session_checks PRIVATE caliper_ui_vm)
-        target_compile_definitions(caliper_session_checks PRIVATE CALIPER_HAVE_UI_VM=1)
+# A final host supplies one immutable set of callbacks. Static libraries
+# cannot choose the compiler for their callers.
+add_library(caliper_headless_checks STATIC blueprint/manifest_headless.cpp session/headless_checks.cpp)
+target_link_libraries(caliper_headless_checks PRIVATE nlohmann_json::nlohmann_json)
+if(TARGET caliper_ui_vm)
+    set(CALIPER_HOST_CHECKS caliper_ui_vm)
+else()
+    set(CALIPER_HOST_CHECKS caliper_headless_checks)
+endif()
+if(NOT CALIPER_BUILDER_STANDALONE)
+    set(CALIPER_HOST_CHECKS "${CALIPER_HOST_CHECKS}" PARENT_SCOPE)
+endif()
+
+foreach(module blueprint text operators catalog commands loaders session)
+    add_subdirectory(${module})
+endforeach()
+
+# The standalone developer tools include the clients of the command server.
+if(CALIPER_BUILDER_STANDALONE OR CALIPER_BUILD_agent)
+    foreach(module acp mcp sidecar)
+        add_subdirectory("../agent/${module}" "${_module_build_root}/agent/${module}")
+    endforeach()
+    if(BUILD_TESTS AND TARGET caliper_builder_session_host)
+        caliper_builder_add_tests(command_server SOURCES ../../tests/commands/test_command_server.cpp
+            LIBS caliper_builder_session_host caliper_builder_mcp ${CALIPER_HOST_CHECKS})
     endif()
-    target_link_libraries(caliper_builder_session INTERFACE caliper_session_core caliper_session_checks)
 endif()

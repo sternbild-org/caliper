@@ -16,7 +16,7 @@
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
-#include "runtime/interface_engine/ui_frame_diagnostics.h"
+#include "core/session/ui_frame_diagnostics.h"
 #include "runtime/interface_engine/ui_vm.h"
 
 #if defined(__APPLE__)

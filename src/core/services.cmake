@@ -1,0 +1,53 @@
+# Host services that also run without a renderer. Shared libraries load these
+# archives through the embed interface, so each needs relocatable code.
+add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
+add_library(caliper_crash_guard STATIC src/core/platform/crash_guard.cpp)
+add_library(caliper_jobs STATIC src/core/jobs/job_system.cpp)
+add_library(caliper_stores STATIC
+    src/core/stores/metrics_store.cpp src/core/stores/feed_store.cpp
+    src/core/stores/artifact_store.cpp src/core/stores/data_store.cpp
+    src/core/stores/export_service.cpp)
+foreach(target caliper_workspace_files caliper_crash_guard caliper_jobs caliper_stores)
+    target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR}/src)
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endforeach()
+target_link_libraries(caliper_jobs PUBLIC caliper::sdk PRIVATE caliper_crash_guard)
+# DuckDB types stay behind the store implementations. The image exporter
+# uses stb, and the artifact store names content by its digest.
+target_include_directories(caliper_stores PRIVATE ${THIRD_PARTY_DIR}/stb)
+target_link_libraries(caliper_stores PUBLIC caliper::sdk
+    PRIVATE caliper_sha256 ${CALIPER_DUCKDB_LIBS})
+
+# The sensor provider writes to FeedStore. Linux only queries the device.
+if(APPLE)
+    add_library(caliper_platform STATIC src/core/platform/device_query_apple.mm
+        src/core/platform/feed_provider_mac.mm)
+    target_link_libraries(caliper_platform PRIVATE caliper_stores
+        "-framework Metal" "-framework Foundation" "-framework IOKit")
+else()
+    add_library(caliper_platform STATIC src/core/platform/device_query_cuda.cpp)
+    target_link_libraries(caliper_platform PUBLIC caliper_cuda_driver)
+    if(WIN32)
+        # CallNtPowerInformation supplies the battery level.
+        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp)
+        target_link_libraries(caliper_platform PRIVATE caliper_stores powrprof)
+    endif()
+endif()
+target_include_directories(caliper_platform PUBLIC ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(caliper_platform PUBLIC caliper::sdk)
+set_target_properties(caliper_platform PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(BUILD_TESTS)
+    caliper_module_tests(jobs SOURCES src/core/jobs/tests/test_jobs.cpp
+        src/core/jobs/tests/test_progress_watchdog.cpp LIBS caliper_jobs)
+    # The cancellation cases measure elapsed time and belong in the nightly lane.
+    caliper_nightly_cases(caliper_jobs_tests)
+    caliper_module_tests(platform SOURCES src/core/platform/tests/test_device.cpp
+        src/core/platform/tests/test_feed_provider.cpp LIBS caliper_platform caliper_stores)
+    caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
+        src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
+        src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
+    # The pressure cases coordinate jobs and the network relay in one process.
+    caliper_module_tests(machine_budget SOURCES tests/commands/test_machine_budget.cpp
+        LIBS caliper_jobs caliper_net)
+endif()

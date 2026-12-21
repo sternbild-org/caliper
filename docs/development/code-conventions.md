@@ -41,7 +41,7 @@ The layers of [System Architecture](system-architecture.md#layers) decide where 
 
 ### Current Build Boundaries
 
-The CMake targets keep the headless builder separate from Caliper App. The file `src/core/CMakeLists.txt` configures eleven modules in `src/core/`, `src/compute/programs/` and `src/agent/`. Each module contains its headers. The headless builder links no GLFW, ImGui, Metal, Vulkan or LibTorch. The session declares `LuauChecks` in `core`. CMake links `caliper_session_core` with the provider in `runtime` through `caliper_builder_session`. The standalone builder checks frame times but has no Luau compiler.
+The builder modules in `src/core/` use `caliper_programs` and `caliper_subprocess` without a window or an agent. The session declares `LuauChecks` in `core`. The final host selects the runtime compiler or `caliper_headless_checks`. The standalone builder checks frame times but has no Luau compiler.
 
 `src/app/builder/` holds the UI integration layer between the headless builder session and the ImGui window of the app. Its components cover `app_session.cpp`, `blueprint_page.cpp`, `app_providers.cpp`, `approval_cards.cpp`, `chat_pane.cpp`, `side_chat.cpp`, `inline_chat_surface.cpp`, `agent_settings.cpp`, `builder_pane`, and `runs_pane`. Keep pure blueprint, command, catalog, and session logic in `src/core/`, and keep ImGui rendering and frame-loop integration in `src/app/builder/` and `src/runtime/blueprint_runtime/`.
 

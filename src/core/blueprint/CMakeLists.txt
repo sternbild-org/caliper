@@ -27,11 +27,11 @@ add_library(caliper_builder_blueprint STATIC
     validate_states.cpp)
 target_include_directories(caliper_builder_blueprint PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
 # The validator holds programs to the sandbox's declaration checks
-# (caliper_builder_programs), so that the editor and the hosts share one set
+# (caliper_programs), so that the editor and the hosts share one set
 # of limits.
 target_link_libraries(caliper_builder_blueprint
     PUBLIC nlohmann_json::nlohmann_json
-    PRIVATE tomlplusplus::tomlplusplus caliper_builder_programs caliper_builder_text)
+    PRIVATE tomlplusplus::tomlplusplus caliper_programs caliper_builder_text)
 target_compile_features(caliper_builder_blueprint PUBLIC cxx_std_17)
 if(NOT MSVC)
     target_compile_options(caliper_builder_blueprint PRIVATE -Wall -Wextra)
@@ -51,7 +51,7 @@ caliper_builder_add_tests(blueprint
         tests/test_schema.cpp
         tests/test_validate.cpp
         "${_caliper_repo_root}/tests/commands/test_piece_layouts.cpp"
-    LIBS caliper_builder_blueprint)
+    LIBS caliper_builder_blueprint caliper_headless_checks)
 if(TARGET caliper_builder_blueprint_tests)
     # The tests read their fixtures from tests/fixtures and the schema from a
     # copy in the build folder.

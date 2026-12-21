@@ -22,7 +22,6 @@ set_target_properties(caliper_runner PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQ
 if(NOT MSVC)
     target_compile_options(caliper_runner PRIVATE -Wall -Wextra)
 endif()
-target_link_libraries(caliper PRIVATE caliper_runner)
 
 if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     # A Python that imports Caliper Py from this checkout: the acceptance Python, else
@@ -33,7 +32,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     endif()
     add_executable(caliper_runner_tests ${_runner_dir}/tests/test_model_runner.cpp)
     target_include_directories(caliper_runner_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-    target_link_libraries(caliper_runner_tests PRIVATE caliper_runner caliper_builder_test_main doctest::doctest)
+    target_link_libraries(caliper_runner_tests PRIVATE caliper_runner caliper_builder_test_main caliper_headless_checks)
     target_compile_definitions(caliper_runner_tests PRIVATE
         CALIPER_RUNNER_TEST_PYTHON="${_runner_python}"
         CALIPER_RUNNER_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"
@@ -47,6 +46,6 @@ endif()
 
 if(BUILD_TESTS AND NOT WIN32)
     add_executable(caliper-interpret-command-host ${CMAKE_SOURCE_DIR}/tests/commands/interp/command_host.cpp)
-    target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host)
+    target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host ${CALIPER_HOST_CHECKS})
     target_compile_features(caliper-interpret-command-host PRIVATE cxx_std_17)
 endif()
