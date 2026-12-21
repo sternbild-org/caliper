@@ -312,7 +312,7 @@ struct AcpClient::State {
         std::vector<char> buf(4096);
         while (process) {
             std::size_t got = 0;
-            const IoStatus st = process->read_stderr(buf.data(), buf.size(), &got, 50);
+            const IoStatus st = process->read_stderr(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs);
             if (st == IoStatus::ok) {
                 {
                     std::lock_guard<std::mutex> lock(log_mutex);
@@ -631,11 +631,11 @@ void AcpClient::State::stop_agent() {
     if (!process) return;
     shutting_down = true;
     if (peer) {
-        peer->flush(200);
+        peer->flush(caliper_limits::kAcpFlushMs);
         peer->close();
     }
     ExitStatus st;
-    if (!process->wait_for(std::min(options.kill_grace_ms, 1000), &st)) process->terminate(options.kill_grace_ms);
+    if (!process->wait_for(std::min(options.kill_grace_ms, caliper_limits::kAcpExitMs), &st)) process->terminate(options.kill_grace_ms);
     if (stderr_thread.joinable()) stderr_thread.join();
     std::lock_guard<std::mutex> lock(mutex);
     agent_gone = true;

@@ -1,5 +1,6 @@
 // Db: DuckDB opened with the safety settings, behind a small interface. This is
 // the one file of the module that includes duckdb.hpp.
+#include "protocol/limits.gen.h"
 #include "core/loaders/db.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -286,7 +287,7 @@ QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeo
     std::condition_variable cv;
     bool done = false, fired = false;
     caliper_host::ProgressWatchdog watchdog(static_cast<int64_t>(timeout_ms));
-    const auto poll_ms = std::clamp<uint32_t>(timeout_ms / 4, 5, 50);
+    const auto poll_ms = std::clamp<uint32_t>(timeout_ms / 4, caliper_limits::kQueryPollMinMs, caliper_limits::kQueryPollMaxMs);
     std::thread watchdog_thread([&] {
         uint64_t last_rows = 0;
         double last_pct = 0.0;

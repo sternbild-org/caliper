@@ -162,7 +162,7 @@ struct BlueprintGestureStep {
     double wheel_y = 0.0;
     std::string key;
     int frames = 0;  // 0 => default (4 for drag, 1 for wait, 60 for settle)
-    double dt = 1.0 / 60.0;
+    double dt = 1.0 / caliper_limits::kWireDefaultRateHz;
     bool expect_linked_change = false;
 };
 

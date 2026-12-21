@@ -1136,7 +1136,7 @@ def session(auto_launch: bool = False, viewer_path: str | None = None,
 
 
 def window(width: int = 1280, height: int = 800, title: str = "caliper", *,
-           offscreen: bool = False, fps: float = 60.0, rate=None, activate: bool = True,
+           offscreen: bool = False, fps: float = _limits.PY_DEFAULT_RATE_HZ, rate=None, activate: bool = True,
            heartbeat: bool = False):
     """Open the in-process window and route every call to it.
 

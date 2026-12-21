@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "runtime/interface_engine/ui_anim.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
@@ -11,7 +12,7 @@
 namespace caliper_ui {
 namespace {
 
-constexpr double kSettleTimeTolerance = 1e-9;
+constexpr double kSettleTimeTolerance = caliper_limits::kAnimationSettleS;
 
 double clamp01(double t) {
     if (!std::isfinite(t))

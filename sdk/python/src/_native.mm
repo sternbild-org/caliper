@@ -1570,7 +1570,7 @@ private:
     // claim must clear first (a points payload is read until the next one's
     // first frame retired), so render frames until it does (bounded, 2 s).
     void settle_sync(const std::string& name) {
-        for (int i = 0; i < 2000; ++i) {
+        for (int i = 0; i < caliper_limits::kPyRetireProbes; ++i) {
             {
                 std::lock_guard<std::mutex> lk(mu_);
                 auto it = claims_.find(name);
@@ -1945,7 +1945,7 @@ NB_MODULE(_native, m) {
         .def("open_offscreen", &Core::open_offscreen, "width"_a, "height"_a)
         .def("poll", &Core::poll)
         .def("wait_events", &Core::wait_events, "timeout"_a)
-        .def("run_event_loop", &Core::run_event_loop, "signal_check"_a = 0.1, "timeout"_a = -1.0)
+        .def("run_event_loop", &Core::run_event_loop, "signal_check"_a = caliper_limits::kPyEventSliceS, "timeout"_a = -1.0)
         .def("stop_event_loop", &Core::stop_event_loop)
         .def("frame", &Core::frame, "Pump one frame; returns the wall time of the call in ms.")
         .def("should_close", &Core::should_close)

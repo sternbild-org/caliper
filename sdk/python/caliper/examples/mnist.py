@@ -595,9 +595,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="steps between fixed-digit activation and embedding updates")
     ap.add_argument("--probe-size", type=int, default=512,
                     help="number of fixed test digits in the hidden-layer point cloud")
-    ap.add_argument("--linger", type=float, default=3.0,
+    ap.add_argument("--linger", type=float, default=_limits.MNIST_LINGER_S,
                     help="window mode: seconds to keep the window open after training")
-    ap.add_argument("--wait", type=float, default=120.0,
+    ap.add_argument("--wait", type=float, default=_limits.MNIST_WAIT_S,
                     help="app mode: seconds to wait for the Caliper app to attach")
     ap.add_argument("--pace", type=float, default=0.0,
                     help="optional hold in seconds at each step, which serves viewer requests "
@@ -717,7 +717,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             sess = caliper.session(auto_launch=True)
             print(f"session {sess.session}: waiting for caliper-viewer to attach", flush=True)
-            if not sess.wait_attached(15.0):
+            if not sess.wait_attached(_limits.MNIST_ATTACH_S):
                 print("caliper-viewer did not attach within 15 s", file=sys.stderr)
                 return 3
             result = train(model, optimizer, scheduler, train_loader, test_loader,

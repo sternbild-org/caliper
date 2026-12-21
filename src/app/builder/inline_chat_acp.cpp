@@ -316,7 +316,7 @@ void AcpWidgetAgent::close() {
             client->cancel();
             // The turn's end arrives as an event; wait for it within the
             // cancel timeout before closing.
-            for (int i = 0; i < options_.cancel_timeout_ms / 20 && client->turn_active(); ++i)
+            for (int i = 0; i < options_.cancel_timeout_ms / caliper_limits::kChatTurnPollMs && client->turn_active(); ++i)
                 std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kChatTurnPollMs));
         }
         (void)client->close_session();

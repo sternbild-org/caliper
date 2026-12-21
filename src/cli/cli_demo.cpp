@@ -988,7 +988,7 @@ int run_process_ex(const std::vector<std::string>& args,
             pfds[count].events = POLLIN;
             ++count;
         }
-        const int prc = ::poll(pfds, count, opts.cancel ? 50 : -1);
+        const int prc = ::poll(pfds, count, opts.cancel ? caliper_limits::kDemoCancelPollMs : -1);
         if (prc < 0) {
             if (errno == EINTR) {
                 cancelled = is_cancelled(opts);

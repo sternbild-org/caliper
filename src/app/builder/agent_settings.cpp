@@ -302,7 +302,7 @@ AgentCapabilities read_cached_capabilities(const std::string& cache_dir, const s
                                            const std::string& model, double now) {
     AgentCapabilities caps;
     if (cache_dir.empty() || model.empty()) return caps;
-    const std::string text = read_file((std::filesystem::path(cache_dir) / kCacheFile).string(), 1 << 20);
+    const std::string text = read_file((std::filesystem::path(cache_dir) / kCacheFile).string(), caliper_limits::kAgentCapabilityCacheMaxBytes);
     const json j = json::parse(text, nullptr, false);
     if (!j.is_object() || j.value("version", 0) != 1 || !j.contains("entries") || !j["entries"].is_array()) return caps;
     for (const json& e : j["entries"]) {
@@ -398,11 +398,11 @@ LocalOllamaOffer probe_local_ollama(const std::string& address, int timeout_ms, 
     const std::string normalized_base = base + path;
 
     caliper_builder::mcp::HttpLimits lim;
-    const int total = std::clamp(timeout_ms, 50, 5000);
-    lim.connect_timeout_ms = std::min(total, 250);
+    const int total = std::clamp(timeout_ms, caliper_limits::kProbeMinMs, caliper_limits::kProbeMaxMs);
+    lim.connect_timeout_ms = std::min(total, caliper_limits::kProbeConnectMaxMs);
     lim.read_timeout_ms = total;
     lim.total_timeout_ms = total;
-    lim.max_body_bytes = 1u << 20;
+    lim.max_body_bytes = caliper_limits::kProbeResponseBytes;
 
     caliper_builder::mcp::HttpRequest req;
     req.method = "GET";
@@ -1122,12 +1122,12 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
             }
             std::size_t got = 0;
             if (out_open) {
-                const acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, 50);
+                const acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs);
                 take(st, got, &r.out, &r.out_truncated, &out_open);
             }
             if (err_open) {
                 got = 0;
-                const acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : 50);
+                const acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : caliper_limits::kChildPipeMs);
                 take(st, got, &r.err, &r.err_truncated, &err_open);
             }
             std::lock_guard<std::mutex> lock(shared->m);
@@ -1143,7 +1143,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
         } else {
             // Both streams closed: the child is ending. Wait for it within a
             // bounded reaping window, and end it if the settings go meanwhile.
-            const std::int64_t reap_ms = timeout_ms > 0 ? std::min<std::int64_t>(timeout_ms, 5000) : 5000;
+            const std::int64_t reap_ms = timeout_ms > 0 ? std::min<std::int64_t>(timeout_ms, caliper_limits::kProbeReapMs) : caliper_limits::kProbeReapMs;
             watchdog.reset(reap_ms);
             while (!p->wait_for(caliper_limits::kFeatureChildPollMs, &r.status)) {
                 bool c = false;
@@ -1382,7 +1382,7 @@ struct AgentSettings::FeatureInstallShared {
                     }
                     if (out_open) {
                         std::size_t got = 0;
-                        acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, 50);
+                        acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs);
                         take(st, got, &r.out, &r.out_truncated, &out_open);
                         while (out_open && st == acp::IoStatus::ok && !shared->cancel.load()) {
                             got = 0;
@@ -1392,7 +1392,7 @@ struct AgentSettings::FeatureInstallShared {
                     }
                     if (err_open && !shared->cancel.load()) {
                         std::size_t got = 0;
-                        acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : 50);
+                        acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : caliper_limits::kChildPipeMs);
                         take(st, got, &r.err, &r.err_truncated, &err_open);
                         while (err_open && st == acp::IoStatus::ok && !shared->cancel.load()) {
                             got = 0;

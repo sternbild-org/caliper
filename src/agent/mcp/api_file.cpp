@@ -158,7 +158,7 @@ ApiFileRead read_api_file(const std::string& path) {
                          path};
             return out;
         }
-        if (!detail::read_small_file(path, 64u << 10, &text, &why)) {
+        if (!detail::read_small_file(path, caliper_limits::kAgentApiFileMaxBytes, &text, &why)) {
             out.error = {caliper_codes::kMcpBadApiFile, "The API file cannot be read: " + why + ".", path};
             return out;
         }

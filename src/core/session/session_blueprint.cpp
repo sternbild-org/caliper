@@ -1,5 +1,6 @@
 // session_blueprint.cpp: open-blueprint, instrument save/list/open, and panel.data command
 // handlers of Session::Impl (session_internal.h).
+#include "protocol/limits.gen.h"
 #include "protocol/base/load_log.h"
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
@@ -478,7 +479,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
                 gs.frames = static_cast<int>(
                     std::clamp<std::int64_t>(item["frames"].get<std::int64_t>(), 1, max_frames));
             }
-            gs.dt = std::clamp(read_opt_num("dt").value_or(1.0 / 60.0), 0.001, 1.0);
+            gs.dt = std::clamp(read_opt_num("dt").value_or(1.0 / caliper_limits::kWireDefaultRateHz), caliper_limits::kGestureStepMinS, caliper_limits::kGestureStepMaxS);
             gs.expect_linked_change = bool_arg(item, "expect_linked_change", false);
             check_opts.gestures.push_back(std::move(gs));
         }

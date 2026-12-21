@@ -266,7 +266,7 @@ void sample_loop() {
             else warn_once(&g_prov.warned_power, "sys.power.battery");
         }
         // Sleep the period in short slices so stop() joins within ~20 ms.
-        for (int i = 0; i < kPeriodMs / 20 &&
+        for (int i = 0; i < kPeriodMs / caliper_limits::kFeedStopPollMs &&
                         !g_prov.stop.load(std::memory_order_relaxed); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kFeedStopPollMs));
     }

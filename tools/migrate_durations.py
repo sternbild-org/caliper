@@ -1,6 +1,6 @@
 """Register the remaining literal sites after migrate_limits.py.
 
-Run with "sdk host views sizes pending futures budgets", then write the limits registry.
+Run with "sdk host views sizes pending futures budgets remaining", then write the limits registry.
 A site template encloses its old expression in
 brackets. The migration fails if a template no longer matches the source.
 """
@@ -1806,10 +1806,238 @@ def budgets():
         )
 
 
+def remaining():
+    global registry
+    f = "src/app/builder/agent_settings.cpp"
+    bind(
+        f,
+        "probe_connect_max_ms",
+        250,
+        "Connect to the local model service.",
+        "lim.connect_timeout_ms = std::min(total, [250])",
+        reason=JOB,
+    )
+    bind(
+        f,
+        "probe_min_ms",
+        50,
+        "Minimum duration of a model probe.",
+        "std::clamp(timeout_ms, [50],",
+        reason=JOB,
+    )
+    bind(
+        f,
+        "probe_max_ms",
+        5000,
+        "Maximum duration of a local probe.",
+        "std::clamp(timeout_ms, caliper_limits::kProbeMinMs, [5000])",
+        reason=JOB,
+    )
+    bind(
+        f,
+        "probe_reap_ms",
+        5000,
+        "Wait for a probe child to exit.",
+        "(timeout_ms, [5000]) :",
+        "kProbeReapMs) : [5000]",
+        reason=END,
+    )
+    bind(
+        f,
+        "agent_capability_cache_max_bytes",
+        1048576,
+        "",
+        "kCacheFile).string(), [1 << 20]",
+    )
+    bind(
+        f,
+        "probe_response_bytes",
+        1048576,
+        "Maximum response size of a local model probe.",
+        "lim.max_body_bytes = [1u << 20]",
+        reason=JOB,
+        kind="input_safety",
+    )
+    bind(
+        f,
+        "child_pipe_ms",
+        50,
+        "Inspect a child pipe for data and cancellation.",
+        "&got, [50])",
+        "out_open ? 0 : [50]",
+        reason=JOB,
+    )
+    f = "src/agent/acp/acp_client.cpp"
+    bind(f, "child_pipe_ms", 50, "", "&got, [50])")
+    bind(
+        f,
+        "acp_flush_ms",
+        200,
+        "Wait for the last RPC message to leave the process.",
+        "peer->flush([200])",
+    )
+    bind(f, "acp_exit_ms", 1000, "", "options.kill_grace_ms, [1000])")
+    bind(
+        "src/app/alive/alive_ui.cpp",
+        "alive_progress_s",
+        1.6,
+        "Duration of a progress sweep.",
+        "kPeriodSec = [1.6]",
+        reason=FRAME,
+    )
+    bind(
+        "src/app/builder/inline_chat_acp.cpp",
+        "chat_turn_poll_ms",
+        20,
+        "",
+        "options_.cancel_timeout_ms / [20]",
+    )
+    bind(
+        "src/cli/cli_demo.cpp",
+        "demo_cancel_poll_ms",
+        50,
+        "Check for a canceled demo while the child pipes are quiet.",
+        "opts.cancel ? [50] : -1",
+    )
+    f = "src/core/loaders/db.cpp"
+    bind(
+        f,
+        "query_poll_min_ms",
+        5,
+        "Minimum wait before a query progress check.",
+        "timeout_ms / 4, [5],",
+        reason=JOB,
+    )
+    bind(
+        f,
+        "query_poll_max_ms",
+        50,
+        "Maximum wait before a query progress check.",
+        "kQueryPollMinMs, [50]",
+        reason=JOB,
+    )
+    bind(
+        "src/protocol/net/net_sender.cpp",
+        "subscription_min_hz",
+        1e-3,
+        "Lower bound of a subscription rate.",
+        "std::max(max_rate, [1e-3])",
+        reason=FRAME,
+        kind="tuning",
+    )
+    bind(
+        "src/protocol/net/ws.cpp",
+        "socket_poll_max_ms",
+        1 << 30,
+        "Maximum finite interval passed to poll.",
+        "deadline - now, [1u << 30]",
+        reason=END,
+    )
+    for file in (
+        "src/core/platform/feed_provider_mac.mm",
+        "src/core/platform/feed_provider_win.cpp",
+    ):
+        bind(file, "feed_stop_poll_ms", 20, "", "kPeriodMs / [20]")
+    f = "src/core/session/session_blueprint.cpp"
+    bind(
+        f,
+        "gesture_step_min_s",
+        0.001,
+        "Minimum gesture replay time step.",
+        "1.0 / 60.0), [0.001],",
+        reason=FRAME,
+    )
+    bind(
+        f,
+        "gesture_step_max_s",
+        1.0,
+        "Maximum gesture replay time step.",
+        "kGestureStepMinS, [1.0]",
+        reason=FRAME,
+    )
+    for file in (f, "src/core/session/session.h"):
+        bind(file, "wire_default_rate_hz", 60, "", "1.0 / [60.0]")
+    bind(
+        "src/runtime/interface_engine/ui_anim.cpp",
+        "animation_settle_s",
+        1e-9,
+        "Tolerance at the end of an animation.",
+        "kSettleTimeTolerance = [1e-9]",
+        reason="A nanosecond is one tick of the animation clock expressed in seconds.",
+    )
+    p = "sdk/python/caliper/"
+    bind(
+        p + "_net_ring.py",
+        "py_tick_slack_s",
+        0.001,
+        "Slack for an offer to join a network tick.",
+        "tick * 1.01 else [0.001]",
+        reason=FRAME,
+    )
+    for file in (p + "__init__.py", p + "_inproc.py"):
+        bind(file, "py_default_rate_hz", 60.0, "", "fps: float = [60.0]")
+    bind(p + "_inproc.py", "py_default_rate_hz", 60.0, "", "if sync else [60.0]")
+    bind(
+        "sdk/python/src/_native.mm",
+        "py_event_slice_s",
+        0.1,
+        "",
+        '"signal_check"_a = [0.1]',
+    )
+    bind(
+        "sdk/python/src/_native.mm",
+        "py_retire_probes",
+        2000,
+        "Probes before the native bridge abandons a previous payload.",
+        "i < [2000];",
+        reason=FRAME,
+        kind="tuning",
+    )
+    f = "examples/mnist/train.cpp"
+    local(
+        f,
+        "mnist_linger_s",
+        "MNIST_LINGER_SECONDS",
+        3.0,
+        "Keep the last training frame on screen.",
+        FRAME,
+        "#include",
+    )
+    change(f, "!is_hidden) ? 3.0", "!is_hidden) ? MNIST_LINGER_SECONDS")
+    local(
+        f,
+        "mnist_hub_min_s",
+        "MNIST_HUB_MIN_SECONDS",
+        5.0,
+        "Minimum wait for a hub connection.",
+        END,
+        "#include",
+    )
+    change(
+        f, "(std::max)(5.0, args.wait)", "(std::max)(MNIST_HUB_MIN_SECONDS, args.wait)"
+    )
+    f = p + "examples/mnist.py"
+    bind(f, "mnist_linger_s", 3.0, "", '"--linger", type=float, default=[3.0]')
+    bind(f, "mnist_wait_s", 120.0, "", '"--wait", type=float, default=[120.0]')
+    bind(f, "mnist_attach_s", 15.0, "", "sess.wait_attached([15.0])")
+    registry = registry.replace(
+        'value = "64 KiB"\ncopies = [\n    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = \'^MAX_API_FILE_BYTES',
+        'value = 65536\ncopies = [\n    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = \'^MAX_API_FILE_BYTES',
+    )
+    bind(
+        "src/agent/mcp/api_file.cpp",
+        "agent_api_file_max_bytes",
+        65536,
+        "",
+        "read_small_file(path, [64u << 10],",
+    )
+
+
 def main():
     for group in sys.argv[1:]:
         {
             "budgets": budgets,
+            "remaining": remaining,
             "sdk": sdk,
             "futures": futures,
             "pending": pending,

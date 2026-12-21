@@ -13,6 +13,8 @@ static constexpr auto MNIST_LINGER_MS = 100;
 static constexpr auto MNIST_ATTACH_MS = 15;
 static constexpr auto MNIST_ATTACH_SECONDS = 15.0;
 static constexpr auto MNIST_WAIT_SECONDS = 120.0;
+static constexpr auto MNIST_LINGER_SECONDS = 3.0;
+static constexpr auto MNIST_HUB_MIN_SECONDS = 5.0;
 // END generated limits
 
 #include "attach_rule.hpp"
@@ -1162,7 +1164,7 @@ int main(int argc, char** argv) {
             copts.control = true;
             copts.programs = true;
             caliper::connect(args.url, copts);
-            const int wait_ms = static_cast<int>((std::max)(5.0, args.wait) * 1000.0);
+            const int wait_ms = static_cast<int>((std::max)(MNIST_HUB_MIN_SECONDS, args.wait) * 1000.0);
             if (!caliper::default_session().wait_connected(wait_ms)) {
                 std::cerr << "error: failed to connect to hub " << args.url << "\n";
                 caliper::close();
@@ -1217,7 +1219,7 @@ int main(int argc, char** argv) {
         const double effective_linger =
             args.linger.has_value()
                 ? *args.linger
-                : ((args.mode == "window" && !is_hidden) ? 3.0 : 0.0);
+                : ((args.mode == "window" && !is_hidden) ? MNIST_LINGER_SECONDS : 0.0);
         const std::string probe_act_view = args.watch_activations ? "conv1.probe_act" : "conv1.act";
         const double core_wait_s = args.wait_set ? (std::max)(MNIST_ATTACH_SECONDS, args.wait) : MNIST_ATTACH_SECONDS;
 

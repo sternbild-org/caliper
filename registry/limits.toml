@@ -1373,6 +1373,8 @@ bindings = [
     "src/runtime/live/viewer_main.mm",
     "web/wasm/src/web_input.cpp",
     { file = "examples/embed_host/main.mm", name = "EXAMPLE_FRAME_HZ" },
+    "src/core/session/session_blueprint.cpp",
+    "src/core/session/session.h",
 ]
 
 [limit.wire_limit_rate_hz]
@@ -6273,9 +6275,12 @@ summary = "Maximum byte size of the `api.json` endpoint file read by Caliper AI.
 source = "Treats the local endpoint file as untrusted input in `sdk/python/caliper/agent/caliper_api.py`."
 status = "active"
 class = "input_safety"
-value = "64 KiB"
+value = 65536
 copies = [
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_API_FILE_BYTES = 64 << 10$' },
+]
+bindings = [
+    "src/agent/mcp/api_file.cpp",
 ]
 
 [limit.agent_api_args_max_bytes]
@@ -6360,6 +6365,7 @@ class = "input_safety"
 value = 1048576
 bindings = [
     "sdk/python/caliper/agent/capabilities.py",
+    "src/app/builder/agent_settings.cpp",
 ]
 
 [limit.agent_base_url_max_chars]
@@ -6672,6 +6678,7 @@ bindings = [
     "sdk/python/caliper/_scene.py",
     "sdk/python/caliper/_inproc.py",
     "sdk/cpp/include/caliper/caliper.hpp",
+    "sdk/python/caliper/__init__.py",
 ]
 
 [limit.py_cadence_program_share]
@@ -7638,6 +7645,7 @@ class = "wait"
 value = 0.1
 bindings = [
     "sdk/python/caliper/_inproc.py",
+    "sdk/python/src/_native.mm",
 ]
 
 [limit.py_event_return_s]
@@ -8562,6 +8570,7 @@ class = "wait"
 value = 15.0
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_ATTACH_SECONDS" },
+    "sdk/python/caliper/examples/mnist.py",
 ]
 
 [limit.mnist_wait_s]
@@ -8572,6 +8581,7 @@ class = "wait"
 value = 120.0
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_WAIT_SECONDS" },
+    "sdk/python/caliper/examples/mnist.py",
 ]
 
 [limit.mnist_transition_s]
@@ -9202,4 +9212,206 @@ class = "tuning"
 value = 16000
 bindings = [
     "src/core/stores/duckdb_sizing.h",
+]
+
+[limit.probe_connect_max_ms]
+summary = "Connect to the local model service."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 250
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.probe_min_ms]
+summary = "Minimum duration of a model probe."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 50
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.probe_max_ms]
+summary = "Maximum duration of a local probe."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 5000
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.probe_reap_ms]
+summary = "Wait for a probe child to exit."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5000
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.probe_response_bytes]
+summary = "Maximum response size of a local model probe."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "input_safety"
+value = 1048576
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+]
+
+[limit.child_pipe_ms]
+summary = "Inspect a child pipe for data and cancellation."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 50
+bindings = [
+    "src/app/builder/agent_settings.cpp",
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.acp_flush_ms]
+summary = "Wait for the last RPC message to leave the process."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 200
+bindings = [
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.alive_progress_s]
+summary = "Duration of a progress sweep."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1.6
+bindings = [
+    "src/app/alive/alive_ui.cpp",
+]
+
+[limit.demo_cancel_poll_ms]
+summary = "Check for a canceled demo while the child pipes are quiet."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 50
+bindings = [
+    "src/cli/cli_demo.cpp",
+]
+
+[limit.query_poll_min_ms]
+summary = "Minimum wait before a query progress check."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "src/core/loaders/db.cpp",
+]
+
+[limit.query_poll_max_ms]
+summary = "Maximum wait before a query progress check."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 50
+bindings = [
+    "src/core/loaders/db.cpp",
+]
+
+[limit.subscription_min_hz]
+summary = "Lower bound of a subscription rate."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 0.001
+bindings = [
+    "src/protocol/net/net_sender.cpp",
+]
+
+[limit.socket_poll_max_ms]
+summary = "Maximum finite interval passed to poll."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1073741824
+bindings = [
+    "src/protocol/net/ws.cpp",
+]
+
+[limit.gesture_step_min_s]
+summary = "Minimum gesture replay time step."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.001
+bindings = [
+    "src/core/session/session_blueprint.cpp",
+]
+
+[limit.gesture_step_max_s]
+summary = "Maximum gesture replay time step."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    "src/core/session/session_blueprint.cpp",
+]
+
+[limit.animation_settle_s]
+summary = "Tolerance at the end of an animation."
+source = "A nanosecond is one tick of the animation clock expressed in seconds."
+status = "active"
+class = "wait"
+value = 1e-09
+bindings = [
+    "src/runtime/interface_engine/ui_anim.cpp",
+]
+
+[limit.py_tick_slack_s]
+summary = "Slack for an offer to join a network tick."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.001
+bindings = [
+    "sdk/python/caliper/_net_ring.py",
+]
+
+[limit.py_retire_probes]
+summary = "Probes before the native bridge abandons a previous payload."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 2000
+bindings = [
+    "sdk/python/src/_native.mm",
+]
+
+[limit.mnist_linger_s]
+summary = "Keep the last training frame on screen."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 3.0
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_LINGER_SECONDS" },
+    "sdk/python/caliper/examples/mnist.py",
+]
+
+[limit.mnist_hub_min_s]
+summary = "Minimum wait for a hub connection."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5.0
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_HUB_MIN_SECONDS" },
 ]

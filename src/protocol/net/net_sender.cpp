@@ -587,7 +587,7 @@ bool NetSender::sub_open_json(ConnId c, uint32_t sub, std::string view, int64_t 
     s.sub = sub;
     s.view = std::move(view);
     s.kind = kind;
-    s.interval_ns = (uint64_t)(1e9 / std::max(max_rate, 1e-3));
+    s.interval_ns = (uint64_t)(1e9 / std::max(max_rate, caliper_limits::kSubscriptionMinHz));
     if (kind == CALIPER_NET_KIND_SERIES) {
         s.series = true;
         History& h = histories_[s.view];

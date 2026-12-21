@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "app/alive/alive_ui.h"
 
 #include "runtime/ui/sternbild_fonts.h"
@@ -1214,7 +1215,7 @@ ImRect draw_view_loading_cover(const ImRect& view_rect,
     } else if (inner_w > 0.0f) {
         double phase = anim_phase_01;
         if (phase < 0.0 || !std::isfinite(phase)) {
-            constexpr double kPeriodSec = 1.6;
+            constexpr double kPeriodSec = caliper_limits::kAliveProgressS;
             constexpr double kTwoPi = 6.28318530717958647692;
             const double t = std::fmod(std::max(0.0, ImGui::GetTime()), kPeriodSec) / kPeriodSec;
             phase = 0.5 - 0.5 * std::cos(t * kTwoPi);

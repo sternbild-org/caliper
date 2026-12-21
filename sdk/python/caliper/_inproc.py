@@ -173,7 +173,7 @@ class Window:
     """
 
     def __init__(self, width: int = 1280, height: int = 800, title: str = "caliper", *,
-                 offscreen: bool = False, sync: bool = False, fps: float = 60.0,
+                 offscreen: bool = False, sync: bool = False, fps: float = _limits.PY_DEFAULT_RATE_HZ,
                  rate: float | None = None, activate: bool = True, heartbeat: bool = False,
                  data_dir: str | None = None, on_pending: Callable | None = None):
         if threading.current_thread() is not threading.main_thread():
@@ -209,7 +209,7 @@ class Window:
         self.sync = sync
         self.transport = WindowTransport(self.core)
         if rate is None:
-            rate = 0.0 if sync else 60.0       # the test mode shows every call
+            rate = 0.0 if sync else _limits.PY_DEFAULT_RATE_HZ       # the test mode shows every call
         self.ring = SnapshotRing(self.transport, rate, on_pending=None if sync else on_pending)
         self._in_run = False
         self._next_pump = 0.0

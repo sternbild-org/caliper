@@ -614,7 +614,7 @@ class NetRing:
         interval, so that it never exceeds its rate."""
         iv = max(g.interval, v.iv)
         tick = self.tick_interval
-        slack = tick / 2 if joining or iv <= tick * 1.01 else 0.001
+        slack = tick / 2 if joining or iv <= tick * 1.01 else _limits.PY_TICK_SLACK_S
         return now - g.last >= iv - slack
 
     def _complete(self, t: Tick, now: float) -> bool:

@@ -1,6 +1,7 @@
 // ws.cpp: the WebSocket layer of ws.h. One Conn per TCP connection carries the
 // HTTP handshake, the frame parser and the send queue; Server and Client own
 // Conns and drive them from poll(2). See ws.h for the model.
+#include "protocol/limits.gen.h"
 #include "protocol/net/ws.h"
 
 #include "protocol/net/sha1.h"
@@ -1396,7 +1397,7 @@ std::vector<short> wait_round(Waker* waker, intptr_t listen_fd, bool listen_read
 
 int clamp_timeout(int timeout_ms, uint64_t now, uint64_t deadline) {
     if (deadline == 0) return timeout_ms;
-    const int until = deadline <= now ? 0 : (int)std::min<uint64_t>(deadline - now, 1u << 30);
+    const int until = deadline <= now ? 0 : (int)std::min<uint64_t>(deadline - now, caliper_limits::kSocketPollMaxMs);
     return timeout_ms < 0 ? until : std::min(timeout_ms, until);
 }
 

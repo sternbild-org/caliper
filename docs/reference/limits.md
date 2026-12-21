@@ -271,6 +271,23 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_listen_wait_s` | `15` | None | Wait for the listener startup result. | no reason, goes with Teardown and Stated Ends |
 | `py_drain_wait_s` | `3` | None | Wait for the final network drain result. | no reason, goes with Teardown and Stated Ends |
 | `py_stop_wait_s` | `10` | None | Wait for the listener shutdown result. | no reason, goes with Teardown and Stated Ends |
+| `probe_connect_max_ms` | `250` | None | Connect to the local model service. | no reason, goes with Slow Commands as Jobs |
+| `probe_min_ms` | `50` | None | Minimum duration of a model probe. | no reason, goes with Slow Commands as Jobs |
+| `probe_max_ms` | `5000` | None | Maximum duration of a local probe. | no reason, goes with Slow Commands as Jobs |
+| `probe_reap_ms` | `5000` | None | Wait for a probe child to exit. | no reason, goes with Teardown and Stated Ends |
+| `child_pipe_ms` | `50` | None | Inspect a child pipe for data and cancellation. | no reason, goes with Slow Commands as Jobs |
+| `acp_flush_ms` | `200` | None | Wait for the last RPC message to leave the process. | no reason, goes with Teardown and Stated Ends |
+| `alive_progress_s` | `1.6` | None | Duration of a progress sweep. | no reason, goes with Whole Publication |
+| `demo_cancel_poll_ms` | `50` | None | Check for a canceled demo while the child pipes are quiet. | no reason, goes with Teardown and Stated Ends |
+| `query_poll_min_ms` | `5` | None | Minimum wait before a query progress check. | no reason, goes with Slow Commands as Jobs |
+| `query_poll_max_ms` | `50` | None | Maximum wait before a query progress check. | no reason, goes with Slow Commands as Jobs |
+| `socket_poll_max_ms` | `1073741824` | None | Maximum finite interval passed to poll. | no reason, goes with Teardown and Stated Ends |
+| `gesture_step_min_s` | `0.001` | None | Minimum gesture replay time step. | no reason, goes with Whole Publication |
+| `gesture_step_max_s` | `1.0` | None | Maximum gesture replay time step. | no reason, goes with Whole Publication |
+| `animation_settle_s` | `1e-09` | None | Tolerance at the end of an animation. | A nanosecond is one tick of the animation clock expressed in seconds. |
+| `py_tick_slack_s` | `0.001` | None | Slack for an offer to join a network tick. | no reason, goes with Whole Publication |
+| `mnist_linger_s` | `3.0` | None | Keep the last training frame on screen. | no reason, goes with Whole Publication |
+| `mnist_hub_min_s` | `5.0` | None | Minimum wait for a hub connection. | no reason, goes with Teardown and Stated Ends |
 
 ## Input Safety Limits
 
@@ -635,7 +652,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `agent_acp_max_line_bytes` | `8388608` | None | Maximum JSON-RPC line length in bytes accepted over stdio by Caliper AI. | Matches the 8 MiB ACP transport bound in `docs/agents/inline-chat.md`. |
 | `agent_max_sessions` | `16` | None | Maximum concurrent ACP sessions held by one Caliper AI process. | Matches the 16-session cap in `docs/agents/inline-chat.md`. |
 | `agent_max_prompt_chars` | `200000` | None | Maximum prompt characters accepted in one `session/prompt` request by Caliper AI. | Input length bound in `sdk/python/caliper/agent/agent.py`. |
-| `agent_api_file_max_bytes` | `64 KiB` | None | Maximum byte size of the `api.json` endpoint file read by Caliper AI. | Treats the local endpoint file as untrusted input in `sdk/python/caliper/agent/caliper_api.py`. |
+| `agent_api_file_max_bytes` | `65536` | None | Maximum byte size of the `api.json` endpoint file read by Caliper AI. | Treats the local endpoint file as untrusted input in `sdk/python/caliper/agent/caliper_api.py`. |
 | `agent_api_args_max_bytes` | `1 MiB` | None | Maximum JSON request body size sent by Caliper AI to Caliper API. | Matches the 1 MiB request body cap of Caliper API. |
 | `agent_api_response_max_bytes` | `32 MiB` | None | Maximum HTTP response body size accepted by Caliper AI from Caliper API. | Bounds response reads in `sdk/python/caliper/agent/caliper_api.py`. |
 | `agent_api_image_max_bytes` | `3750000` | None | Maximum raw PNG image size forwarded to a vision model by Caliper AI. | Equals 3/4 of 5 MB so base64 encoding stays under the 5 MB image limit of the Anthropic Claude endpoint. |
@@ -690,6 +707,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wasm_statejson_bytes` | `4194304` | None | Maximum byte count in a browser StateJson input. | no reason, goes with Whole Publication |
 | `wasm_audiojson_bytes` | `1048576` | None | Maximum byte count in a browser AudioJson input. | no reason, goes with Whole Publication |
 | `wasm_base64_bytes` | `33554432` | None | Maximum byte count in a browser Base64 input. | no reason, goes with Whole Publication |
+| `probe_response_bytes` | `1048576` | None | Maximum response size of a local model probe. | no reason, goes with Slow Commands as Jobs |
 
 ## Tuning Constants
 
@@ -867,6 +885,8 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `duckdb_artifacts_memory_ceiling_mb` | `2000` | None | Maximum DuckDB memory in decimal megabytes for the artifacts store. | no reason, goes with Slow Commands as Jobs |
 | `duckdb_data_memory_ceiling_mb` | `32000` | None | Maximum DuckDB memory in decimal megabytes for the data store. | no reason, goes with Slow Commands as Jobs |
 | `duckdb_workspace_memory_ceiling_mb` | `16000` | None | Maximum DuckDB memory in decimal megabytes for the workspace store. | no reason, goes with Slow Commands as Jobs |
+| `subscription_min_hz` | `0.001` | None | Lower bound of a subscription rate. | no reason, goes with Whole Publication |
+| `py_retire_probes` | `2000` | None | Probes before the native bridge abandons a previous payload. | no reason, goes with Whole Publication |
 
 ## Retired Limits
 
