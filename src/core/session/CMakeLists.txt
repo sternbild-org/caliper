@@ -96,6 +96,11 @@ if(CALIPER_BUILDER_STANDALONE)
     target_link_libraries(caliper-builder-host PRIVATE ${CALIPER_SESSION_LIBS})
 endif()
 
+# The negative case needs its own process because registration lasts for
+# the life of the host.
+caliper_builder_add_tests(session_without_provider
+    SOURCES tests/test_session_without_provider.cpp LIBS caliper_builder_session)
+
 caliper_builder_add_tests(session
     SOURCES
         tests/test_control_edit.cpp

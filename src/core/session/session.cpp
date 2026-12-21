@@ -3,6 +3,7 @@
 // session_catalog.cpp, session_blueprint.cpp, session_preview.cpp, and
 // session_permissions.cpp.
 #include "protocol/caliper_codes.gen.h"
+#include "core/blueprint/luau_checks.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
@@ -589,6 +590,12 @@ Session::~Session() { close(); }
 
 Session::Open Session::open(const std::string& workspace, SessionOptions options) {
     Open out;
+    // Commands need both type checks and lint. Refuse the host before it
+    // creates a workspace or takes the checkpoint lock.
+    if (!luau_checks()) {
+        out.error = Error(caliper_codes::kSessionOpenFailed, "The session host did not register a Luau provider.");
+        return out;
+    }
     try {
         std::unique_ptr<Session> s(new Session());
         Impl& im = *s->impl_;

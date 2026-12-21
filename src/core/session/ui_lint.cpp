@@ -168,8 +168,6 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
             collect_panel_refs(panel, view_refs);
         } else if (panel.primitive == blueprint::Primitive::ui) {
             collect_panel_refs(panel, view_refs);
-            // Without the compiler we cannot rule out a gesture inside a UI panel.
-            if (!checks) has_continuous_link = true;
             if (auto it = ui_panel_by_id.find(panel.id); it != ui_panel_by_id.end()) {
                 if (ui_panels[it->second].analysis.has_geometric_view) any_geometric_view = true;
             }

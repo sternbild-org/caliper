@@ -226,8 +226,19 @@ if(BUILD_TESTS)
     endif()
 endif()
 
-# The parent supplies the provider object to executable hosts. The session
-# library has no dependency on a compiler.
+# The isolated builder has only test hosts and no runtime. Its fixture
+# reports an unavailable compiler for Luau sources.
+if(CALIPER_BUILDER_STANDALONE OR NOT CALIPER_BUILD_runtime)
+    add_library(caliper_test_checks OBJECT ../../tests/support/builder/no_compiler.cpp)
+    target_include_directories(caliper_test_checks PRIVATE "${CALIPER_BUILDER_INCLUDE_ROOT}")
+    target_link_libraries(caliper_test_checks PRIVATE nlohmann_json::nlohmann_json)
+    set(CALIPER_HOST_CHECKS caliper_test_checks)
+    if(NOT CALIPER_BUILDER_STANDALONE)
+        set(CALIPER_HOST_CHECKS caliper_test_checks PARENT_SCOPE)
+    endif()
+endif()
+
+# The session library has no dependency on a compiler.
 set(CALIPER_SESSION_LIBS caliper_builder_session ${CALIPER_HOST_CHECKS})
 if(NOT CALIPER_BUILDER_STANDALONE)
     set(CALIPER_SESSION_LIBS "${CALIPER_SESSION_LIBS}" PARENT_SCOPE)
