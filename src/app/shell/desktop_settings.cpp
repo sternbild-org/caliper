@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "app/shell/desktop_settings.h"
 
 #include "core/workspace/workspace_files.h"
@@ -32,7 +33,7 @@ constexpr char kLegacy[] = "desktop-zoom.json";
 constexpr char kMigrated[] = ".desktop-zoom-migrated";
 constexpr char kSize[] = "interface_size";
 constexpr char kWriteError[] = "Check write access for settings.json.";
-constexpr std::size_t kMaxBytes = 64 << 10;
+constexpr std::size_t kMaxBytes = caliper_limits::kDesktopSettingsBytes;
 
 // Check the numeric tokens of an already validated JSON document. The shared
 // parser can round a large integer, overflow to infinity, or underflow to zero.

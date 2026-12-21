@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include <core/catalog/catalog.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -19,7 +20,7 @@ using catalog_detail::has_control;
 using catalog_detail::repair_utf8;
 using catalog_detail::valid_utf8;
 
-constexpr std::size_t kMaxWarnings = 32;
+constexpr std::size_t kMaxWarnings = caliper_limits::kCatalogWarningCount;
 
 Error bad_request(std::string message, std::string where) {
     return Error(caliper_codes::kCatalogBadRequest, std::move(message), std::move(where));

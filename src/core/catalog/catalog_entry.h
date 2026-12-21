@@ -12,6 +12,7 @@
 // an id at its first colon and checks both parts ("catalog.invalid_id").
 // Strings must be valid UTF-8, so that a JSON dump of an entry never throws.
 // No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <nlohmann/json.hpp>
@@ -46,13 +47,13 @@ std::size_t catalog_dtype_size(CatalogDtype dtype);  // in bytes
 struct CatalogLimits {
     static constexpr std::size_t max_name = 256;           // a name and a title
     static constexpr std::size_t max_origin_value = 1024;  // a string of `origin`
-    static constexpr std::size_t max_columns = 4096;
-    static constexpr std::size_t max_column_name = 256;
-    static constexpr std::size_t max_column_type = 1024;
-    static constexpr std::size_t max_rank = 8;
+    static constexpr std::size_t max_columns = caliper_limits::kCatalogColumns;
+    static constexpr std::size_t max_column_name = caliper_limits::kCatalogColumnName;
+    static constexpr std::size_t max_column_type = caliper_limits::kCatalogColumnType;
+    static constexpr std::size_t max_rank = caliper_limits::kCatalogRank;
     static constexpr std::int64_t max_elements = std::int64_t(1) << 62;  // product of a shape
-    static constexpr std::size_t max_warnings = 16;
-    static constexpr std::size_t max_warning = 1024;
+    static constexpr std::size_t max_warnings = caliper_limits::kCatalogWarnings;
+    static constexpr std::size_t max_warning = caliper_limits::kCatalogWarningBytes;
     static constexpr double max_rate_hz = 1e9;
 };
 

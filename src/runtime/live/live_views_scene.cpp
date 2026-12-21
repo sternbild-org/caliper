@@ -379,7 +379,7 @@ void program_hover(SceneView& view, SceneRectState& state, bool active, float x,
     }
     const double now = ImGui::GetTime();
     if (active && !h.ticket && !h.answered && !state.click && !state.frame_pending &&
-        now - h.asked_at >= 1.0 / 30.0) {
+        now - h.asked_at >= 1.0 / caliper_limits::kWireControlRateHz) {
         h.ticket = view.request_program_pick(x, y, nullptr);
         h.asked_epoch = h.epoch;
         h.asked_at = now;

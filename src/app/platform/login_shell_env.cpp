@@ -49,7 +49,7 @@ namespace caliper_host {
 
 namespace {
 
-constexpr size_t kMaxOutputBytes = 1024u * 1024u;
+constexpr size_t kMaxOutputBytes = caliper_limits::kShellOutputBytes;
 
 constexpr char kShellCommand[] =
     "printf '__CALIPER_ENV_BEGIN__\\0'; /usr/bin/env -0; printf '__CALIPER_ENV_END__\\0'";

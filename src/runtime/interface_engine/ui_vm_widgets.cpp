@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 #include "runtime/interface_engine/ui_limits.h"
 
@@ -16,10 +17,10 @@
 namespace caliper_ui {
 namespace {
 
-constexpr int kMaxLayoutDepth = 32;
-constexpr int kMaxTableDepth = 4;
-constexpr int kMaxTabBarDepth = 4;
-constexpr std::size_t kMaxHintBytes = 256;
+constexpr int kMaxLayoutDepth = caliper_limits::kUiLayoutDepth;
+constexpr int kMaxTableDepth = caliper_limits::kUiTableDepth;
+constexpr int kMaxTabBarDepth = caliper_limits::kUiTabDepth;
+constexpr std::size_t kMaxHintBytes = caliper_limits::kUiHintBytes;
 
 thread_local int g_layout_depth = 0;
 

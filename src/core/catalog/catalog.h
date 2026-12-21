@@ -49,10 +49,10 @@ struct CatalogSampleLimits {
     static constexpr std::size_t max_list = caliper_limits::kCatalogMaxList;
     static constexpr std::size_t default_list = 100;
     static constexpr std::size_t max_rows = caliper_limits::kCatalogMaxSampleRows;
-    static constexpr std::size_t default_rows = 20;
+    static constexpr std::size_t default_rows = caliper_limits::kCatalogDefaultRows;
     static constexpr std::size_t max_cell_bytes = caliper_limits::kCatalogMaxCellBytes;
     static constexpr std::size_t max_sample_json = caliper_limits::kCatalogMaxSampleJsonBytes;  // 4 MiB
-    static constexpr std::int64_t max_slice_axis = 64;
+    static constexpr std::int64_t max_slice_axis = caliper_limits::kCatalogSliceAxis;
     static constexpr std::int64_t max_slice_values = caliper_limits::kCatalogMaxSliceValues;
     static constexpr std::uint64_t max_stats_elements = std::uint64_t(1) << 26;
     static constexpr std::size_t max_providers = caliper_limits::kCatalogMaxProviders;

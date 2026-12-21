@@ -292,6 +292,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `audio_device_period_ms` | `10` | None | Requested device period and fallback until the first audio snapshot. | no reason, goes with Whole Publication |
 | `viewer_stats_period_s` | `2.0` | None | Reporting interval for the optional viewer statistics. | no reason, goes with Whole Publication |
 | `elapsed_label_s` | `1.0` | None | First complete second in the elapsed time label. | The label reports completed whole seconds. Until one full second it would display zero. |
+| `demo_start_limit_s` | `1800` | None | Wait for the first demo run to publish its link after the download. | no reason, goes with Slow Commands as Jobs |
 
 ## Input Safety Limits
 
@@ -729,6 +730,31 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `gfx_dynamic_offsets` | `4` | None | Dynamic offsets on a draw or dispatch. | no reason, goes with Whole Publication |
 | `gfx_attributes_per_buffer` | `4` | None | Vertex attributes in one graphics buffer. | no reason, goes with Whole Publication |
 | `gfx_max_constants` | `8` | None | Constants in one pipeline descriptor. | no reason, goes with Whole Publication |
+| `catalog_columns` | `4096` | None | Columns in one catalog entry. | no reason, goes with Whole Publication |
+| `catalog_column_name` | `256` | None | Bytes in one column name. | no reason, goes with Whole Publication |
+| `catalog_column_type` | `1024` | None | Bytes in one column type. | no reason, goes with Whole Publication |
+| `catalog_rank` | `8` | None | Dimensions in one catalog entry. | no reason, goes with Whole Publication |
+| `catalog_warnings` | `16` | None | Warnings on one catalog entry. | no reason, goes with Whole Publication |
+| `catalog_warning_bytes` | `1024` | None | Bytes in one catalog warning. | no reason, goes with Whole Publication |
+| `catalog_default_rows` | `20` | None | Rows per catalog preview. | no reason, goes with Whole Publication |
+| `catalog_slice_axis` | `64` | None | Elements along a preview axis. | no reason, goes with Whole Publication |
+| `catalog_warning_count` | `32` | None | Warnings on the complete catalog. | no reason, goes with Whole Publication |
+| `acp_id_bytes` | `1024` | None | Bytes in an ACP identifier. | no reason, goes with Slow Commands as Jobs |
+| `acp_options` | `64` | None | Options in one ACP request. | no reason, goes with Slow Commands as Jobs |
+| `shell_output_bytes` | `1048576` | None | Bytes in the reply from the login shell. | no reason, goes with Slow Commands as Jobs |
+| `desktop_settings_bytes` | `65536` | None | Bytes in the desktop settings file. | no reason, goes with Whole Publication |
+| `ui_json_nesting` | `32` | None | Depth of a JSON value in the UI VM. | no reason, goes with Whole Publication |
+| `ui_command_depth` | `8` | None | Depth of UI command arguments. | no reason, goes with Whole Publication |
+| `ui_command_entries` | `256` | None | Entries in one UI command argument container. | no reason, goes with Whole Publication |
+| `ui_command_name_bytes` | `64` | None | Bytes in the name of a UI command. | no reason, goes with Whole Publication |
+| `ui_annotation_bytes` | `256` | None | Bytes in a pick annotation. | no reason, goes with Whole Publication |
+| `ui_pick_fields` | `32` | None | Keys in a pick record. | no reason, goes with Whole Publication |
+| `ui_pick_key_bytes` | `64` | None | Bytes in a pick key. | no reason, goes with Whole Publication |
+| `ui_format_bytes` | `32` | None | Bytes in a format string. | no reason, goes with Whole Publication |
+| `ui_layout_depth` | `32` | None | Levels in a widget layout. | no reason, goes with Whole Publication |
+| `ui_table_depth` | `4` | None | Levels of nested widget tables. | no reason, goes with Whole Publication |
+| `ui_tab_depth` | `4` | None | Levels of nested tab bars. | no reason, goes with Whole Publication |
+| `ui_hint_bytes` | `256` | None | Bytes in a widget hint. | no reason, goes with Whole Publication |
 
 ## Tuning Constants
 
@@ -909,6 +935,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `subscription_min_hz` | `0.001` | None | Lower bound of a subscription rate. | no reason, goes with Whole Publication |
 | `py_retire_probes` | `2000` | None | Probes before the native bridge abandons a previous payload. | no reason, goes with Whole Publication |
 | `resource_backlog_overhead` | `65536` | None | Bytes for other messages beside a queued resource part. | no reason, goes with Whole Publication |
+| `ui_sync_instructions` | `16000000` | None | Instruction count before a synchronous script stops. | no reason, goes with Slow Commands as Jobs |
 
 ## Retired Limits
 

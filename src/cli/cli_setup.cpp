@@ -42,7 +42,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kProbeTimeoutMs = caliper_limits::kDemoGitProbeTimeoutMs;
-constexpr size_t kMaxProbeOutputBytes = 256u * 1024u;
+constexpr size_t kMaxProbeOutputBytes = caliper_limits::kDemoProbeOutputCapBytes;
 
 const SetupFeatureSpec* find_feature_by_id(const std::string& id) {
     for (const SetupFeatureSpec& f : setup_features()) {

@@ -27,9 +27,9 @@ int default_acp_silence_ms() {
 
 namespace {
 
-constexpr std::size_t kMaxIdBytes = 1024;
+constexpr std::size_t kMaxIdBytes = caliper_limits::kAcpIdBytes;
 constexpr std::size_t kMaxCaliperCommandBytes = 128;   // a command name of the table is far shorter
-constexpr std::size_t kMaxOptions = 64;
+constexpr std::size_t kMaxOptions = caliper_limits::kAcpOptions;
 
 const char* const kDeclinedMethods[] = {
     "fs/read_text_file", "fs/write_text_file", "terminal/create",      "terminal/output",

@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "protocol/base/load_log.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
@@ -56,17 +57,17 @@ namespace {
 constexpr const char* kUiModuleName = "ui.luau";
 constexpr const char* kUiChunkName = "=ui.luau";
 constexpr int kTypeFunctionHeapLimitBytes = 4 * 1024 * 1024;
-constexpr int kMaxJsonNestingDepth = 32;
-constexpr int kCmdArgsMaxDepth = 8;
-constexpr std::size_t kCmdArgsMaxContainerEntries = 256;
+constexpr int kMaxJsonNestingDepth = caliper_limits::kUiJsonNesting;
+constexpr int kCmdArgsMaxDepth = caliper_limits::kUiCommandDepth;
+constexpr std::size_t kCmdArgsMaxContainerEntries = caliper_limits::kUiCommandEntries;
 constexpr std::size_t kCmdArgsMaxTotalScalars = limits::kCmdArrayValuesMax + kCmdArgsMaxContainerEntries;
 constexpr std::size_t kCmdArgsMaxTables = kCmdArgsMaxContainerEntries;
-constexpr std::size_t kCmdNameMaxBytes = 64;
-constexpr std::size_t kPickAnnotationMaxBytes = 256;
-constexpr std::size_t kPickFieldsMaxKeys = 32;
-constexpr std::size_t kPickFieldKeyMaxBytes = 64;
+constexpr std::size_t kCmdNameMaxBytes = caliper_limits::kUiCommandNameBytes;
+constexpr std::size_t kPickAnnotationMaxBytes = caliper_limits::kUiAnnotationBytes;
+constexpr std::size_t kPickFieldsMaxKeys = caliper_limits::kUiPickFields;
+constexpr std::size_t kPickFieldKeyMaxBytes = caliper_limits::kUiPickKeyBytes;
 constexpr std::size_t kPickKeysMax = 4096;
-constexpr double kMaxSafeInt = 9007199254740991.0;
+constexpr double kMaxSafeInt = caliper_limits::kBlueprintMaxSafeInteger;
 
 bool same_pick_key_set(const UiPickData& a, const UiPickData& b) {
     if (a.key != b.key)
@@ -2596,7 +2597,7 @@ void register_table_funcs(lua_State* L, const char* global_name, const luaL_Reg*
 }
 
 bool validate_ui_numeric_format(std::string_view fmt) {
-    constexpr std::size_t kMaxFormatBytes = 32;
+    constexpr std::size_t kMaxFormatBytes = caliper_limits::kUiFormatBytes;
     if (fmt.size() > kMaxFormatBytes)
         return false;
     if (fmt.find('\0') != std::string_view::npos)
@@ -2663,7 +2664,7 @@ bool validate_ui_numeric_format(std::string_view fmt) {
 }
 
 bool validate_ui_int_format(std::string_view fmt) {
-    constexpr std::size_t kMaxFormatBytes = 32;
+    constexpr std::size_t kMaxFormatBytes = caliper_limits::kUiFormatBytes;
     if (fmt.size() > kMaxFormatBytes)
         return false;
     if (fmt.find('\0') != std::string_view::npos)
@@ -4599,7 +4600,7 @@ void UiVm::Impl::guard_interrupt(lua_State* state, int gc) {
     if (self->host_memory_exceeded)
         luaL_error(state, "UI piece frame exceeded its native memory limit");
     // Synchronous tools and controls have no opportunity to service Stop.
-    constexpr std::uint64_t synchronous_limit = 16000000;
+    constexpr std::uint64_t synchronous_limit = caliper_limits::kUiSyncInstructions;
     bool synchronous = !self->stop;
 #ifdef __EMSCRIPTEN__
     if (self->deadline_ms > 0) {

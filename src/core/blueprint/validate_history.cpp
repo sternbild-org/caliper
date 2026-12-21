@@ -3,6 +3,7 @@
 // Transport). The codes are blueprint.history_not_allowed, blueprint.no_history,
 // blueprint.reference_in_history, blueprint.out_of_range, blueprint.bad_transform and
 // blueprint.too_many.
+#include "protocol/limits.gen.h"
 #include "core/blueprint/validate_additions.h"
 
 #include <core/source_gate.h>
@@ -14,7 +15,7 @@ namespace caliper_builder::blueprint::detail {
 
 namespace {
 
-constexpr std::int64_t kMaxHistory = 65536;
+constexpr std::int64_t kMaxHistory = caliper_limits::kBlueprintMaxHistorySteps;
 
 const Source* find_source(const Blueprint& s, const std::string& id) {
     for (const Source& c : s.sources)

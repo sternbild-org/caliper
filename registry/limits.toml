@@ -1498,6 +1498,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/runtime/live/live_views_draw.cpp",
     "web/src/element.ts",
+    "src/runtime/live/live_views_scene.cpp",
 ]
 
 [limit.wire_max_item_spaces]
@@ -3058,6 +3059,7 @@ class = "input_safety"
 value = 9007199254740991
 bindings = [
     "src/core/blueprint/blueprint.h",
+    "src/runtime/interface_engine/ui_vm.cpp",
 ]
 
 [limit.blueprint_max_diagnostics]
@@ -3078,6 +3080,7 @@ class = "input_safety"
 value = 65536
 bindings = [
     "src/core/blueprint/blueprint.h",
+    "src/core/blueprint/validate_history.cpp",
 ]
 
 [limit.blueprint_max_saved_views]
@@ -6496,6 +6499,7 @@ class = "input_safety"
 value = 64
 bindings = [
     "sdk/python/caliper/agent/schema.py",
+    "src/core/commands/schema.h",
 ]
 
 [limit.agent_schema_max_values]
@@ -6517,6 +6521,7 @@ value = 32
 bindings = [
     "sdk/python/caliper/agent/schema.py",
     "sdk/python/caliper/agent/tools.py",
+    "src/core/commands/schema.h",
 ]
 
 [limit.agent_schema_pattern_max_bytes]
@@ -6527,6 +6532,7 @@ class = "input_safety"
 value = 4096
 bindings = [
     "sdk/python/caliper/agent/schema.py",
+    "src/core/commands/schema.h",
 ]
 
 [limit.agent_tools_table_max_bytes]
@@ -7338,6 +7344,7 @@ class = "input_safety"
 value = 262144
 bindings = [
     "src/cli/cli_demo.cpp",
+    "src/cli/cli_setup.cpp",
 ]
 
 # ---------------------------------------------------------------------------
@@ -9696,4 +9703,274 @@ class = "wait"
 value = 1.0
 bindings = [
     "src/runtime/loading/workspace_loading_surfaces.cpp",
+]
+
+[limit.catalog_columns]
+summary = "Columns in one catalog entry."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 4096
+bindings = [
+    "src/core/catalog/catalog_entry.h",
+]
+
+[limit.catalog_column_name]
+summary = "Bytes in one column name."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 256
+bindings = [
+    "src/core/catalog/catalog_entry.h",
+]
+
+[limit.catalog_column_type]
+summary = "Bytes in one column type."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 1024
+bindings = [
+    "src/core/catalog/catalog_entry.h",
+]
+
+[limit.catalog_rank]
+summary = "Dimensions in one catalog entry."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    "src/core/catalog/catalog_entry.h",
+]
+
+[limit.catalog_warnings]
+summary = "Warnings on one catalog entry."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 16
+bindings = [
+    "src/core/catalog/catalog_entry.h",
+]
+
+[limit.catalog_warning_bytes]
+summary = "Bytes in one catalog warning."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 1024
+bindings = [
+    "src/core/catalog/catalog_entry.h",
+]
+
+[limit.catalog_default_rows]
+summary = "Rows per catalog preview."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 20
+bindings = [
+    "src/core/catalog/catalog.h",
+]
+
+[limit.catalog_slice_axis]
+summary = "Elements along a preview axis."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 64
+bindings = [
+    "src/core/catalog/catalog.h",
+]
+
+[limit.catalog_warning_count]
+summary = "Warnings on the complete catalog."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 32
+bindings = [
+    "src/core/catalog/catalog.cpp",
+]
+
+[limit.acp_id_bytes]
+summary = "Bytes in an ACP identifier."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "input_safety"
+value = 1024
+bindings = [
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.acp_options]
+summary = "Options in one ACP request."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "input_safety"
+value = 64
+bindings = [
+    "src/agent/acp/acp_client.cpp",
+]
+
+[limit.shell_output_bytes]
+summary = "Bytes in the reply from the login shell."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "input_safety"
+value = 1048576
+bindings = [
+    "src/app/platform/login_shell_env.cpp",
+]
+
+[limit.desktop_settings_bytes]
+summary = "Bytes in the desktop settings file."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 65536
+bindings = [
+    "src/app/shell/desktop_settings.cpp",
+]
+
+[limit.ui_json_nesting]
+summary = "Depth of a JSON value in the UI VM."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 32
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_command_depth]
+summary = "Depth of UI command arguments."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_command_entries]
+summary = "Entries in one UI command argument container."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 256
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_command_name_bytes]
+summary = "Bytes in the name of a UI command."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 64
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_annotation_bytes]
+summary = "Bytes in a pick annotation."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 256
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_pick_fields]
+summary = "Keys in a pick record."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 32
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_pick_key_bytes]
+summary = "Bytes in a pick key."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 64
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_format_bytes]
+summary = "Bytes in a format string."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 32
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_sync_instructions]
+summary = "Instruction count before a synchronous script stops."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "tuning"
+value = 16000000
+bindings = [
+    "src/runtime/interface_engine/ui_vm.cpp",
+]
+
+[limit.ui_layout_depth]
+summary = "Levels in a widget layout."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 32
+bindings = [
+    "src/runtime/interface_engine/ui_vm_widgets.cpp",
+]
+
+[limit.ui_table_depth]
+summary = "Levels of nested widget tables."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 4
+bindings = [
+    "src/runtime/interface_engine/ui_vm_widgets.cpp",
+]
+
+[limit.ui_tab_depth]
+summary = "Levels of nested tab bars."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 4
+bindings = [
+    "src/runtime/interface_engine/ui_vm_widgets.cpp",
+]
+
+[limit.ui_hint_bytes]
+summary = "Bytes in a widget hint."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 256
+bindings = [
+    "src/runtime/interface_engine/ui_vm_widgets.cpp",
+]
+
+[limit.demo_start_limit_s]
+summary = "Wait for the first demo run to publish its link after the download."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 1800
+copies = [
+    { file = "src/app/main.cpp", pattern = 'ro\.start_limit_s = (?P<value>1800)\.0;' },
 ]

@@ -19,6 +19,7 @@
 //
 // Values come from agents and are treated as hostile; schemas come from the
 // descriptor table. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <nlohmann/json.hpp>
@@ -31,10 +32,10 @@
 namespace caliper_builder {
 
 struct CommandSchemaLimits {
-    static constexpr std::size_t max_value_depth = 64;
+    static constexpr std::size_t max_value_depth = caliper_limits::kAgentSchemaMaxDepth;
     static constexpr std::size_t max_value_nodes = std::size_t(1) << 20;
-    static constexpr std::size_t max_schema_depth = 32;
-    static constexpr std::size_t max_pattern_input = 4096;
+    static constexpr std::size_t max_schema_depth = caliper_limits::kAgentSchemaMaxSchemaDepth;
+    static constexpr std::size_t max_pattern_input = caliper_limits::kAgentSchemaPatternMaxBytes;
 };
 
 Error check_command_schema(const nlohmann::json& schema);
