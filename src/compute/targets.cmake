@@ -29,18 +29,31 @@ elseif(WIN32)
     target_link_libraries(caliper_gfx PUBLIC Vulkan::Headers PRIVATE volk::volk)
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/live/audio.cmake")
+
 # POSIX session client and reader. The headless tests link this without the app
 # or viewer. The Apple buffer wrapper still uses the device selected by each caller.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(APPLE)
+        set(_live_os mac)
+    else()
+        set(_live_os linux)
+    endif()
     add_library(caliper_live_posix OBJECT
+        src/compute/live/discovery.cpp
+        src/compute/live/platform/discovery_${_live_os}.cpp
+        src/compute/live/platform/reader_${_live_os}.cpp
+        src/compute/live/platform/ownership_${_live_os}.cpp
+        src/compute/live/platform/publication_posix.cpp
+        src/compute/live/platform/publication_${_live_os}.cpp
         src/compute/live/live_client.cpp
         src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net)
+    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net caliper_audio_config)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     if(APPLE)
-        target_sources(caliper_live_posix PRIVATE src/compute/live/live_metal.mm)
-        set_source_files_properties(src/compute/live/live_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_sources(caliper_live_posix PRIVATE src/compute/live/platform/live_metal_mac.mm)
+        set_source_files_properties(src/compute/live/platform/live_metal_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         set_target_properties(caliper_live_posix PROPERTIES
             OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
         target_link_libraries(caliper_live_posix PUBLIC "-framework Foundation" "-framework Metal")
@@ -58,7 +71,8 @@ add_subdirectory(src/compute/producer)
 
 if(BUILD_TESTS)
     if(TARGET caliper_live_posix)
-        add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp)
+        add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp
+            src/compute/live/platform/test_live_${_live_os}.cpp)
         target_link_libraries(caliper_live_posix_tests PRIVATE
             caliper_live_posix doctest::doctest)
         set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

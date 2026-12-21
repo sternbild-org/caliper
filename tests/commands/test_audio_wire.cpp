@@ -16,7 +16,7 @@
 #  include "../support/test_wait.h"
 #  if defined(CALIPER_TESTS_HAVE_LIVE_POSIX)
 #    include "caliper/live.h"
-#    include "compute/live/live_metal.h"
+#    include "compute/live/platform/live_metal_mac.h"
 #    include "compute/live/live_source.h"
 #  endif
 

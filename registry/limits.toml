@@ -4600,12 +4600,12 @@ copies = [
 
 [limit.live_stream_file_max_bytes]
 summary = "Maximum byte size of a local stream discovery file read by Caliper App."
-source = "64 KiB read guard on stream discovery files in src/compute/live/live_run.cpp."
+source = "64 KiB read guard on stream discovery files in src/compute/live/discovery.cpp."
 status = "active"
 class = "input_safety"
 value = 65536
 copies = [
-    { file = "src/compute/live/live_run.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
+    { file = "src/compute/live/discovery.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
 ]
 
 [limit.duckdb_threads_override_max]

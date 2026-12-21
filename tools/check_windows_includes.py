@@ -77,6 +77,13 @@ MACOS_ONLY = {
     "tests/commands/test_service_proxies.cpp",
     # The POSIX client maps shared memory. Windows builds live_unsupported.cpp.
     "src/compute/live/live_client.cpp",
+    "src/compute/live/discovery.cpp",
+    "src/compute/live/platform/publication_posix.cpp",
+    "src/compute/live/platform/publication_mac.cpp",
+    "src/compute/live/platform/reader_mac.cpp",
+    "src/compute/live/platform/ownership_mac.cpp",
+    "src/compute/live/platform/discovery_mac.cpp",
+    "src/compute/live/platform/test_live_mac.cpp",
     "src/compute/live/live_run.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
     "src/runtime/live/live_core.cpp",

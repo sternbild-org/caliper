@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
-#include "compute/live/live_metal.h"
+#include "compute/live/platform/live_metal_mac.h"
 
 namespace caliper_live {
 namespace {

@@ -17,9 +17,11 @@ if(EMSCRIPTEN)
     return()
 endif()
 
+include("${_CALIPER_AUDIO_ROOT}/src/compute/live/audio.cmake")
 add_library(caliper_audio_engine STATIC
     "${_CALIPER_AUDIO_ROOT}/src/runtime/audio/audio_engine.cpp"
 )
+target_link_libraries(caliper_audio_engine PUBLIC caliper_audio_config)
 target_include_directories(caliper_audio_engine PUBLIC
     "${_CALIPER_AUDIO_ROOT}/src"
 )

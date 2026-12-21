@@ -27,6 +27,7 @@ endif()
 caliper_fetch_luau()
 caliper_fetch_nlohmann_json()
 
+include("${_CALIPER_UI_PIECE_ROOT}/src/compute/live/audio.cmake")
 add_library(caliper_ui_vm STATIC ${CALIPER_VM_SOURCES})
 target_include_directories(caliper_ui_vm PUBLIC
     ${_CALIPER_UI_PIECE_ROOT}/src
@@ -36,7 +37,7 @@ target_include_directories(caliper_ui_vm PRIVATE
 )
 target_link_libraries(caliper_ui_vm
     PUBLIC nlohmann_json::nlohmann_json
-    PRIVATE caliper_system ${CALIPER_VM_LIBS}
+    PRIVATE caliper_audio_config caliper_system ${CALIPER_VM_LIBS}
 )
 if(EMSCRIPTEN)
     target_compile_options(caliper_ui_vm PUBLIC -fwasm-exceptions)
