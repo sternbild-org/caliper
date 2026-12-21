@@ -1101,7 +1101,7 @@ TEST_CASE("running a Python loader asks every origin but the person's own, per i
     CHECK(ok(*f.s, "loader.run", {{"id", "py"}}, kUi)["outputs"][0]["id"] == "tensor:py_w");
     const auto created = invoke(*f.s, "loader.create", {{"text", recipe("py3")}, {"run", true}}, kAgent);
     REQUIRE(created.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(created.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(created.approval)).ok);
     CHECK(ok(*f.s, "loader.describe", {{"id", "py3"}})["status"] == "ok");
     // A redo puts the recipe back but never runs the script.
     ok(*f.s, "history.undo");

@@ -243,6 +243,33 @@ TEST_CASE("loader.run reports the committed sources, missing loader or cancellat
     }
 }
 
+const std::string points_recipe =
+    R"(caliper_loader = 0
+[loader]
+id = "points"
+[input]
+path = "points.csv"
+[[output]]
+name = "points"
+)";
+
+TEST_CASE("loader.create reports the new recipe, parse error or cancellation") {
+    Bench bench("loader-create-end");
+    const json args{{"text", points_recipe}};
+    SUBCASE("create") {
+        const auto reply = bench.job("loader.create", args);
+        REQUIRE(reply.ok);
+        CHECK(reply.result == json{{"id", "points"}, {"outputs", json::array()}});
+    }
+    SUBCASE("invalid text") {
+        CHECK(bench.job("loader.create", {{"text", "invalid"}}).error.code == "loader.invalid");
+    }
+    SUBCASE("cancel") {
+        CHECK_FALSE(bench.job("loader.create", args, true).ok);
+        CHECK(bench.session->store().list().empty());
+    }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

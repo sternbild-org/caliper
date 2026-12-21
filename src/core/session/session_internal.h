@@ -352,7 +352,6 @@ struct Session::Impl {
     void bind_all();
 
     // ---- catalog, data and loaders (session_catalog.cpp) ----
-    Error check_loader_input(const Loader& l, CommandOrigin origin);
     static Error loader_save_error(Error e);
     struct LoaderWork;
     CommandOutput loader_job(const CommandContext&, CommandOutput (LoaderWork::*)(const CommandInvocation&), bool);

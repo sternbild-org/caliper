@@ -62,7 +62,9 @@ struct Session::Impl::LoaderWork {
     std::map<std::string, double> elapsed;
 
     RunResult run_loader(const std::string& id, bool allow, double* elapsed_ms = nullptr);
+    Error check_loader_input(const Loader& l, CommandOrigin origin);
     CommandOutput loader_run(const CommandInvocation& inv);
+    CommandOutput loader_create(const CommandInvocation& inv);
     CommandOutput data_import(const CommandInvocation& inv);
 };
 
@@ -82,7 +84,7 @@ CommandOutput Session::Impl::loader_job(const CommandContext& ctx,
 
 // Checks the input path of a loader for its origin, and grants a path
 // outside the workspace that the person named.
-Error Session::Impl::check_loader_input(const Loader& l, CommandOrigin origin) {
+Error Session::Impl::LoaderWork::check_loader_input(const Loader& l, CommandOrigin origin) {
     const fs::path pattern = fs::u8path(l.path);
     if (!pattern.is_absolute()) return {};  // inside the workspace; the store refuses `..` and escapes
     const auto [fixed, wildcard] = fixed_part(pattern);
@@ -345,7 +347,11 @@ CommandOutput Session::Impl::loader_describe(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::loader_create(const CommandContext& ctx) {
-    const json& a = ctx.invocation.args;
+    return loader_job(ctx, &LoaderWork::loader_create, bool_arg(ctx.invocation.args, "run", false) && python_approved(ctx.invocation));
+}
+
+CommandOutput Session::Impl::LoaderWork::loader_create(const CommandInvocation& inv) {
+    const json& a = inv.args;
     LoaderParse parsed = parse_loader(str_arg(a, "text"));
     if (parsed.error)
         return fail(caliper_codes::kLoaderInvalid, parsed.error.message + " (" + parsed.error.code + ")",
@@ -354,18 +360,17 @@ CommandOutput Session::Impl::loader_create(const CommandContext& ctx) {
     if (store->get(l.id).error.code != caliper_codes::kLoaderNotFound)
         return fail(caliper_codes::kLoaderExists,
                     "A loader " + l.id + " exists already; loader.update changes it.", "args.text");
-    if (Error e = check_loader_input(l, ctx.invocation.origin)) return CommandOutput::fail(e);
+    if (!control->commit()) return {};  // Grant and save can both write files.
+    if (Error e = check_loader_input(l, inv.origin)) return CommandOutput::fail(e);
     if (Error e = store->save(l)) return CommandOutput::fail(loader_save_error(e));
-    provider->touch();
     MadeLoader m{l.id, store->get(l.id).record.recipe, false};
     json outputs = json::array();
     if (bool_arg(a, "run", false)) {
-        RunResult r = run_loader(l.id, python_approved(ctx.invocation));
+        RunResult r = run_loader(l.id, allow_python);
         if (r.error) {
             // A loader that fails its first run is not kept, so a failed
             // command changes nothing.
             store->remove(l.id);
-            provider->touch();
             return CommandOutput::fail(r.error);
         }
         m.ran = true;
@@ -388,7 +393,8 @@ CommandOutput Session::Impl::loader_update(const CommandContext& ctx) {
     if (parsed.loader.id != id)
         return fail(caliper_codes::kLoaderIdMismatch,
                     "The recipe's [loader] id is " + parsed.loader.id + ", not " + id + ".", "args.text");
-    if (Error e = check_loader_input(parsed.loader, ctx.invocation.origin)) return CommandOutput::fail(e);
+    LoaderWork work{store.get(), workspace, false, nullptr, {}};
+    if (Error e = work.check_loader_input(parsed.loader, ctx.invocation.origin)) return CommandOutput::fail(e);
     const std::string previous = before.record.recipe;
     if (Error e = store->save(parsed.loader)) return CommandOutput::fail(loader_save_error(e));
     provider->touch();
