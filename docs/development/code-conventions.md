@@ -59,16 +59,18 @@ Two repository scripts check host hygiene on request, and CI runs neither of the
 - **`tools/check_windows_includes.py`:** Preprocesses every Windows translation unit on macOS with Clang for `x86_64-pc-windows-msvc` and `-nostdinc`. It fails if Windows code reaches a macOS-only or POSIX-only header (`unistd.h`, `dlfcn.h`, `pthread.h`, `sys/mman.h`) or non-MSVC extensions.
 - **`tools/check_app_names_no_instrument.py`:** Collects every `[instrument]` ID, name, and `ImGui::Begin(...)` title from `instruments/` and `examples/`. It fails if any appears as a C or C++ string literal under `src/` or `sdk/c/include/`. Its local CTest entry is `caliper_host_names_no_instrument`, with the `manual` label.
 
-## File Size, Unused Code and Repeated Code
+## File Shape, Unused Code and Repeated Code
 
-Product code and tests stay small, as property 9 of [System Architecture](system-architecture.md#architecture-properties) states. These rules apply to product files and to test files alike:
+Property 9 of [System Architecture](system-architecture.md#architecture-properties) applies to product code and tests alike. In a well-run production codebase, a file holds a cohesive area that a maintainer works on as a unit. For example, the methods that select, open and switch workspaces belong together. The methods that attach and detach a live session form a separate area.
 
-- **Size limit.** No product file or test file has more than 2,000 lines. Generated files and third-party files are outside the rule. The rule has no exception list.
+A file with one small helper has the same fault as a file that holds everything. The first separates code that changes together, and the second combines areas that change independently.
+
+- **File shape.** The reviewer checks that each file keeps the code of its area together. No rule requires a separate file for each function, task or subject. A line count cannot show which parts change together. Thus files have no line limit, and CI has no line count check.
 - **Unused code.** Vulture checks Python and knip checks TypeScript for the unused code of property 9. A check confirms that every source file under `src/` belongs to a CMake target.
-- **Repeated code.** jscpd scans product code and tests. Its failure threshold stays at the measured level, thus repeated code cannot grow.
+- **Repeated code.** One piece of logic exists in one place. jscpd scans product code and tests and lists each new repeated block in the pull request. The reviewer decides each block: it moves to one shared place, or it stays with a stated reason, such as two tests that read better with their setup in view. The scan has no numeric threshold, because a count of repeated lines does not tell a harmful copy from a clear one.
 - **Reach of checks.** A check builds or runs each part that the repository declares. Each CMake preset builds in a CI job. Each test belongs to a lane of [Test Lanes](testing.md#test-lanes) or to the local real-model gate. Each build output names every input file that it copies or reads, thus a changed input builds it again. Each link of the site and the docs resolves in a check. A part that no check reaches gets a check or goes, because nobody knows whether it works.
 
-No check for these rules runs in CI. The Plan entries for these checks are [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) for unused code and the line count, and [One Name per Concept](../roadmap/plan.md#one-name-per-concept) for jscpd. A change makes no file pass the size limit, adds no unused file and copies no existing code.
+No check for these rules runs in CI. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers unused code and the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change keeps related code together, adds no unused file and copies no existing code.
 
 ## State Changes and Threads
 

@@ -4,7 +4,7 @@ Caliper tests use doctest, pytest, and Playwright across native C++, Caliper Py,
 
 ## Test Suite Design
 
-This section states the target design of the test suite, and the suite does not meet it. A first count on `main` on 19 December 2026 found 599 test files, and 23 of them have more than 2,000 lines. The same count found 189 sleep calls in 98 files and 79 lines with a numeric wait or time limit in 43 files. The [Plan](../roadmap/plan.md) gives the entries that bring the suite to this design. [Old Tests](#old-tests) states the rules for the tests that do not meet it.
+This section states the target design of the test suite, and the suite does not meet it. A first count on `main` on 19 December 2026 found 599 test files, and 23 of them have more than 2,000 lines. These counts report the state, and the design sets no line limit. The same count found 189 sleep calls in 98 files and 79 lines with a numeric wait or time limit in 43 files. The [Plan](../roadmap/plan.md) gives the entries that bring the suite to this design. [Old Tests](#old-tests) states the rules for the tests that do not meet it.
 
 ### Test Structure
 
@@ -32,7 +32,7 @@ These rules apply to every test of the design, and a new or changed test keeps t
 - **No timed waits.** The support library offers no wait that takes a time. The only time guard is the job limit of CI.
 - **Shared fixtures.** Shared fixtures live only in `support/` under `tests/`.
 - **No repeats.** No test repeats another test. A new check extends the existing test of its behavior.
-- **Product code rules.** Tests follow the names, the style and the size limit of product code, as [Code Conventions](code-conventions.md#file-size-unused-code-and-repeated-code) states.
+- **Product code rules.** Tests follow the names, style and file shape rules of product code in [Code Conventions](code-conventions.md#file-shape-unused-code-and-repeated-code). A test file groups the tests for a cohesive area that a maintainer works on as a unit. Each test still proves one behavior.
 - **Deletion.** A change deletes a test only when the test repeats another test or guards no behavior. The pull request says which of the two applies.
 
 ### Skip Reports
@@ -51,8 +51,7 @@ The checks in the table hold the design in CI. None of them runs in CI, and the 
 |---|---|---|
 | Time scan | Test code calls a sleep or sets a numeric time limit. Ruff's banned-API rule checks Python, the Playwright lint rule `no-wait-for-timeout` checks web tests, and a repository check script checks C++. | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Boundary checks | A test target includes, imports or links code against the layer order | [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) |
-| Line count | A test file has more than 2,000 lines | [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) |
-| Repeated-code scan | jscpd finds more repeated lines in tests than the measured level | [One Name per Concept](../roadmap/plan.md#one-name-per-concept) |
+| Repeated-code scan | It does not fail. jscpd lists each new repeated block of a pull request for its reviewer. | [One Name per Concept](../roadmap/plan.md#one-name-per-concept) |
 | Retry scan | A workflow or the test setup adds an option that runs a failed test again until it passes | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Interface driver check | A test outside `interface/` under `tests/` uses the scripted interface drivers, `CALIPER_TEST_UI` and `CALIPER_TEST_BLUEPRINT_UI` | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
