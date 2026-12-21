@@ -23,11 +23,16 @@
 
 // v1.2 built-in tensor views (embed.h "v1.2 — built-in tensor views"). One
 // record per named view; CaliperCore keeps them in a vector so draw order is
-// creation order. Every GPU resource here (the bridge texture, the MTLBuffer
+// creation order. Every GPU resource here (the bridge texture, the buffer
 // import) is released through the process TensorBridge — by view_remove, by a
 // recreate, or by caliper_core_shutdown BEFORE the renderer is unbound.
 namespace caliper_live { struct SlotImage; }
 namespace caliper_embed_views {
+// Live sources lend the allocation through the update. A C caller lends
+// only a tensor, thus the adapter must supply its descriptor.
+int view_tensor(CaliperCore*, const CaliperViewDesc*, const caliper::device::ExternalMemory*,
+                const uint8_t** hover = nullptr);
+
 struct TensorView {
     // The image owns the slot during hover and each UI submission.
     std::shared_ptr<caliper_live::SlotImage> slot;
@@ -39,9 +44,8 @@ struct TensorView {
     float            vmin = 0.0f, vmax = 1.0f;
     uint32_t         flags = 0;        // CALIPER_VIEW_FLAG_* of the last update
 
-    // METAL import cache: the MTLBuffer this view last read in place (strong-
-    // retained by the renderer while alloc != 0). Re-imported when the buffer
-    // pointer changes or the addressed window outgrows alloc_bytes.
+    // The renderer retains the buffer. A different pointer or a larger
+    // window needs a new import because the bridge checks the original size.
     CaliperAllocId   alloc = 0;
     void*            alloc_buf = nullptr;
     uint64_t         alloc_bytes = 0;

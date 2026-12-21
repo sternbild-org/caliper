@@ -119,11 +119,8 @@ const char* caliper_core_last_error(CaliperCore* core) {
 // host-side so it can reach the host-only set_mapping), an ImGui window per view
 // composited after the instrument. Frame-thread only, like every bridge op.
 //
-// ZERO-COPY HONESTY. A METAL tensor goes through the v1.2 import path only
-// (import_allocation + update_texture_from_alloc: the renderer's compute/blit
-// reads the MTLBuffer in place at byte_offset). If that path refuses, the call
-// fails — there is deliberately NO fallback that downloads the buffer and
-// CPU-stages it, so info.imported/path never lie about what happened.
+// A native buffer must import in place because view_info reports this path
+// to the caller. A failed import leaves the previous view intact.
 // ===========================================================================
 using caliper_embed_views::TensorView;
 
@@ -231,8 +228,7 @@ void caliper_embed_views_destroy_all(CaliperCore* core) {
 
 // Draw every view into the current ImGui frame (between canvas_new_frame and
 // canvas_render). The ImTextureID is the bridge's public CaliperTextureId: the
-// bridge hands out renderer->tex_imtexture_id(tex), which on Metal is the
-// id<MTLTexture> pointer imgui_impl_metal binds directly (tensor_bridge.h §5.4).
+// renderer supplies that value through tex_imtexture_id.
 void caliper_embed_views_draw(CaliperCore* core) {
     if (core->views.empty()) return;
     const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
@@ -320,6 +316,11 @@ void caliper_embed_views_draw(CaliperCore* core) {
 }
 
 int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
+    return caliper_embed_views::view_tensor(core, desc, nullptr);
+}
+
+int caliper_embed_views::view_tensor(CaliperCore* core, const CaliperViewDesc* desc,
+                                     const caliper::device::ExternalMemory* source, const uint8_t** hover) {
     if (!core) return 0;
     const auto t0 = std::chrono::steady_clock::now();
     if (!desc || desc->struct_size < sizeof(CaliperViewDesc)) {
@@ -372,22 +373,24 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     }
     const uint64_t extent_bytes =
         (uint64_t)H * (uint64_t)W * (mapped ? sizeof(float) : 4u);
-    auto* adapter = caliper::device::find(src.device);
-    const auto caps = adapter ? adapter->capabilities(src.device_index) : caliper::device::Capabilities{};
-    const auto handle = adapter && caliper::device::description(src.device)->supports(caliper::device::Export::NativeBuffer)
-                            ? adapter->allocation_handle() : 0;
-    if (src.device != CALIPER_DEV_CPU && !handle)
-        return vfail(std::string("unsupported tensor device: ") + view_device_name(src.device));
+    auto* adapter = caliper::device::view_adapter(src.device);
+    if (!adapter) return vfail(std::string("unsupported tensor device: ") + view_device_name(src.device));
     if (!src.data) return vfail("null data");
+    const auto caps = adapter->capabilities(src.device_index);
+    uint64_t offset = desc->byte_offset;
+    caliper::device::ExternalMemory memory;
+    std::string error;
+    if (!caliper::device::view_memory(src, source, offset, extent_bytes, memory, error))
+        return vfail("import refused: " + error);
+    const auto handle = memory.kind == caliper::device::ExternalKind::NativeBuffer
+                            ? adapter->allocation_handle(memory.handle_type) : 0;
     if (handle) {
         if (core->renderer->interop_device() != src.device)
             return vfail("The active renderer cannot import this tensor device");
         // Both formats use one 32-bit shader word per texel.
-        if (desc->byte_offset % sizeof(uint32_t) != 0)
+        if (offset % sizeof(uint32_t) != 0)
             return vfail(std::string(caps.device_name) + " byte_offset must be a multiple of 4; got " +
-                         std::to_string(desc->byte_offset));
-        if (desc->byte_offset > UINT64_MAX - extent_bytes)
-            return vfail("byte_offset overflows");
+                         std::to_string(offset));
     }
     if (mapped) {
         if (colormap_lut(desc->colormap) == nullptr)
@@ -400,7 +403,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     // An object import carries its own offset. A pointer addresses the first byte.
     CaliperTensor t = src;
     t.struct_size = sizeof(CaliperTensor);
-    if (!handle) t.data = (uint8_t*)src.data + desc->byte_offset;
+    t.data = handle ? memory.handle : static_cast<uint8_t*>(memory.handle) + offset;
     const int32_t cm   = mapped ? desc->colormap : 0;
     const float   vmin = mapped ? desc->vmin : 0.0f;
     const float   vmax = mapped ? desc->vmax : 1.0f;
@@ -415,18 +418,16 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     // are the renderer's count from here to the commit (embed/render_stats.h).
     const caliper_stats::CopyCount copies0 = caliper_stats::renderer_total(core);
 
-    // ---- 1. Import the buffer before the renderer creates a
-    // texture exists. Cached per view by buffer pointer (our strong retain keeps
-    // that object alive, so an equal pointer IS the same buffer).
+    // The renderer retains each imported object. The address thus identifies
+    // the same allocation until the bridge releases it.
     CaliperAllocId alloc = 0;
     bool fresh_import = false;
-    const uint64_t window = desc->byte_offset + extent_bytes;
+    const uint64_t window = offset + extent_bytes;
     if (handle) {
-        if (v && v->alloc && v->alloc_buf == src.data && v->alloc_bytes >= window) {
+        if (v && v->alloc && v->alloc_buf == memory.handle && v->alloc_bytes >= window) {
             alloc = v->alloc;
         } else {
-            alloc = bridge->import_allocation(src.data, window,
-                                              handle);
+            alloc = bridge->import_allocation(memory.handle, window, handle);
             if (!alloc)
                 return vfail(std::string(caps.buffer_name) + " import refused — the buffer is shorter than "
                              "byte_offset + extent (" + std::to_string(window) +
@@ -441,7 +442,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
 
     // ---- 2. texture: (re)create on a new view or a shape/dtype change — the new
     // one is built BEFORE the old is released, so a failed recreate keeps the old
-    // view intact. A METAL create runs the bridge's direct device pass at offset
+    // view intact. A native create runs the bridge's direct device pass at offset
     // 0 (in bounds: window <= buffer length was just proven); the imported update
     // in step 3 overwrites it in queue order before any frame samples it. A CPU
     // create uploads the data itself (it IS this call's update).
@@ -469,7 +470,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     bool imported = false;
     std::string path = "cpu-staged";
     if (handle) {
-        ok = bridge->update_texture_from_alloc(tex, alloc, desc->byte_offset, &t);
+        ok = bridge->update_texture_from_alloc(tex, alloc, offset, &t);
         if (ok) {
             imported = true;
             const char* p = core->renderer->last_device_path();
@@ -504,11 +505,11 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
         if (fresh_import) {
             if (v->alloc) bridge->release_allocation(v->alloc);   // stale import
             v->alloc = alloc;
-            v->alloc_buf = src.data;
+            v->alloc_buf = memory.handle;
             v->alloc_bytes = window;
         }
     } else if (v->alloc) {
-        // A CPU update: stop pinning the previous MTLBuffer.
+        // A CPU update: stop pinning the previous buffer.
         bridge->release_allocation(v->alloc);
         v->alloc = 0; v->alloc_buf = nullptr; v->alloc_bytes = 0;
     }
@@ -521,6 +522,9 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     v->vmin = vmin;
     v->vmax = vmax;
     v->flags = desc->flags;
+    // The live caller copies host bytes before return. Its native mapping
+    // remains valid only while the renderer retains this allocation.
+    if (hover) *hover = memory.host_at(offset);
     v->device = src.device;
     v->imported = imported;
     v->path = path;

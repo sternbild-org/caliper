@@ -37,6 +37,13 @@ struct ExternalMemory {
     // An import can outlive its caller. Keep the allocation until the last use.
     std::shared_ptr<void> owner;
     const void* handle_type = nullptr;  // host bytes carry no native type
+    const void* mapped = nullptr;       // a private object has no CPU address
+
+    // The caller checks the full byte range before a CPU read.
+    const uint8_t* host_at(uint64_t offset) const {
+        const void* base = kind == ExternalKind::HostMemory ? handle : mapped;
+        return base ? static_cast<const uint8_t*>(base) + offset : nullptr;
+    }
 };
 
 }  // namespace caliper::device

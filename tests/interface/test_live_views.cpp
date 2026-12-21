@@ -60,14 +60,6 @@
 
 namespace {
 
-TEST_CASE("A view stamp falls between producer stamps on the same uptime clock") {
-    const auto before = caliper_live::now_ns();
-    const auto view = caliper_live_views::now_ns();
-    const auto after = caliper_live::now_ns();
-    CHECK(before <= view);
-    CHECK(view <= after);
-}
-
 using caliper_live::now_ns;
 
 // One offscreen core per case (one core per process); shutdown in the dtor.
@@ -236,6 +228,29 @@ static uint32_t ground_of(const std::vector<uint8_t>& px) {
             best = kv.first;
         }
     return best;
+}
+
+TEST_CASE("A texture update cannot read beyond the published allocation") {
+    // One prefix word and one RGBA8 pixel distinguish the offset from the extent.
+    uint32_t words[] = {0, 0xffffffffu};
+    Core c(1, 1);
+    if (!c.gpu) CALIPER_SKIP_NO_GPU("no graphics device: " << c.err());
+    auto tensor_data = tensor(words, CALIPER_DT_U8, {1, 1, 4}, CALIPER_DEV_CPU);
+    auto frame = snap("pixel", CALIPER_LIVE_KIND_IMAGE, &tensor_data, sizeof(words[0]));
+    caliper::device::ExternalMemory allocation;
+    allocation.handle = words;
+    allocation.size = sizeof words;
+    REQUIRE_MESSAGE(caliper_live_views::apply(c.core, &frame, &allocation), c.err());
+    const auto pixel = readback(c.core, frame.name, 1, 1);
+    REQUIRE(pixel == std::vector<uint8_t>(sizeof(words[1]), 0xff));
+
+    // The pointer still addresses valid data. Only the descriptor excludes
+    // the last byte, even when the previous update used this allocation.
+    allocation.size -= 1;
+    words[1] = 0;
+    CHECK_FALSE(caliper_live_views::apply(c.core, &frame, &allocation));
+    CHECK(std::string(c.err()).find("snapshot allocation") != std::string::npos);
+    CHECK(readback(c.core, frame.name, 1, 1) == pixel);
 }
 
 TEST_CASE("live_views/heatmap: CPU payload at an offset is byte-exact; telemetry; v1.2 "

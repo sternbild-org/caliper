@@ -219,7 +219,7 @@ bool resolve_range(View& v, const CaliperLiveSnapshot& s, float* lo, float* hi,
 
 // ---- per-kind apply ------------------------------------------------------
 bool apply_texture(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
-                   std::string* why) {
+                   const caliper::device::ExternalMemory* source, std::string* why) {
     // Canonical row-major strides (validate() accepted any stride on a size-1
     // dim, which the v1.2 gate would refuse).
     CaliperTensor t = *s.data;
@@ -241,7 +241,8 @@ bool apply_texture(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
         d.vmin = 0.0f;
         d.vmax = 1.0f;
     }
-    if (!caliper_core_view_tensor(core, &d)) {
+    const uint8_t* hover = nullptr;
+    if (!caliper_embed_views::view_tensor(core, &d, source, &hover)) {
         std::string e = core->last_error;
         const std::string pre = "view_tensor('" + v.name + "'): ";
         if (e.compare(0, pre.size(), pre) == 0) e = e.substr(pre.size());
@@ -256,24 +257,15 @@ bool apply_texture(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
     // Hover values: a copy of a CPU payload (the caller may free its bytes on
     // return), or the CPU view of a native buffer (NULL for private storage),
     // read only while the v1.2 view still imports this very buffer.
-    v.tex_buf = nullptr;
-    v.tex_cpu = nullptr;
-    if (s.data->device == CALIPER_DEV_CPU) {
-        // (H,W) f32 and (H,W,4) u8 are both H * W * 4 bytes (validate()); the
-        // copy keeps its capacity between applies.
-        const size_t bytes = (size_t)t.shape[0] * (size_t)t.shape[1] * 4u;
-        const uint8_t* src = (const uint8_t*)s.data->data + s.data_offset;
-        v.tex_copy.assign(src, src + bytes);
+    v.tex_buf = v.imported ? tv->alloc_buf : nullptr;
+    v.tex_cpu = hover;
+    if (!v.imported) {
+        // Both f32 and RGBA8 use one 32-bit word per pixel.
+        const size_t bytes = size_t(t.shape[0]) * size_t(t.shape[1]) * sizeof(uint32_t);
+        v.tex_copy.assign(hover, hover + bytes);
         v.tex_cpu = v.tex_copy.data();
     } else {
         v.tex_copy.clear();
-        std::string reason;
-        // Both mapped f32 and RGBA8 have four bytes per pixel.
-        auto view = caliper::device::wrap(*s.data, s.data_offset, uint64_t(t.shape[0]) * t.shape[1] * 4, reason);
-        if (view && view->host_pointer) {
-            v.tex_buf = s.data->data;
-            v.tex_cpu = static_cast<const uint8_t*>(view->host_pointer);
-        }
     }
     // The device update was committed on the renderer's queue and not waited
     // on: keep a +1 handle on its command buffer until it retires (WAIT_GPU
@@ -307,20 +299,8 @@ bool bind_buffer(CaliperCore* core, View& v, const CaliperTensor& t, uint64_t of
     caliper_gfx::Backend& g = sc->gfx();
     using namespace caliper::device;
     ExternalMemory e;
-    if (source) {
-        e = *source;
-        if (off > e.size || bytes > e.size - off) {
-            *why = std::string(what) + " exceeds the snapshot allocation";
-            return false;
-        }
-    } else {
-        // The C service lends a tensor without an allocation descriptor.
-        auto view = wrap(t, off, bytes, *why);
-        if (!view) return false;
-        e = std::move(view->memory);
-        off = view->offset;  // a host view already points at the requested byte
-    }
-    const bool cacheable = e.kind != ExternalKind::HostMemory && !e.transient;
+    if (!view_memory(t, source, off, bytes, e, *why)) return false;
+    const bool cacheable = e.kind == ExternalKind::NativeBuffer;  // host slots can change after release
     const uint64_t end = cacheable ? off + bytes : bytes;
     if (cacheable) {
         for (auto& p : v.imports)
@@ -447,23 +427,28 @@ bool apply_points(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
 }
 
 // CPU pointer to `bytes` of a SERIES/HISTOGRAM payload, or NULL with *why.
-const uint8_t* cpu_view(const CaliperTensor& t, uint64_t off, uint64_t bytes,
-                        int32_t kind, std::string* why) {
-    auto view = caliper::device::wrap(t, off, bytes, *why);
-    if (!view) return nullptr;
-    if (!view->host_pointer) {
-        *why = std::string(kind_name(kind)) + " needs a CPU-visible payload in shared storage";
+const float* cpu_view(const CaliperLiveSnapshot& s, const caliper::device::ExternalMemory* source,
+                      std::string* why) {
+    // Both CPU views use contiguous f32 elements. Check the extent before
+    // multiplication because the shape comes from the public tensor.
+    const auto count = uint64_t(s.data->shape[0]);
+    if (count > SIZE_MAX / sizeof(float)) {
+        *why = "The payload exceeds the address space.";
         return nullptr;
     }
-    return static_cast<const uint8_t*>(view->host_pointer);
+    auto off = s.data_offset;
+    caliper::device::ExternalMemory memory;
+    if (!caliper::device::view_memory(*s.data, source, off, count * sizeof(float), memory, *why)) return nullptr;
+    const auto* base = memory.host_at(off);
+    if (!base) *why = std::string(kind_name(s.kind)) + " needs a CPU-visible payload in shared storage";
+    return reinterpret_cast<const float*>(base);
 }
 
-bool apply_series(View& v, const CaliperLiveSnapshot& s, std::string* why) {
-    const CaliperTensor& d = *s.data;
-    const uint64_t M = (uint64_t)d.shape[0];
-    const uint8_t* base = cpu_view(d, s.data_offset, M * 4u, s.kind, why);
-    if (!base) return false;
-    const float* ring = (const float*)base;
+bool apply_series(View& v, const CaliperLiveSnapshot& s, const caliper::device::ExternalMemory* source,
+                  std::string* why) {
+    const uint64_t M = uint64_t(s.data->shape[0]);
+    const float* ring = cpu_view(s, source, why);
+    if (!ring) return false;
     const uint64_t total = s.series_total;
     const uint64_t count = std::min(total, M);
     const uint64_t first = total - count;
@@ -477,12 +462,11 @@ bool apply_series(View& v, const CaliperLiveSnapshot& s, std::string* why) {
     return true;
 }
 
-bool apply_histogram(View& v, const CaliperLiveSnapshot& s, std::string* why) {
-    const CaliperTensor& d = *s.data;
-    const uint64_t B = (uint64_t)d.shape[0];
-    const uint8_t* base = cpu_view(d, s.data_offset, B * 4u, s.kind, why);
-    if (!base) return false;
-    const float* bins = (const float*)base;
+bool apply_histogram(View& v, const CaliperLiveSnapshot& s, const caliper::device::ExternalMemory* source,
+                     std::string* why) {
+    const uint64_t B = uint64_t(s.data->shape[0]);
+    const float* bins = cpu_view(s, source, why);
+    if (!bins) return false;
     v.values.assign(bins, bins + B);
     // Range: stats[0..1] (lo, hi). Missing or non-finite: bin indices [0, B).
     float lo = 0.0f, hi = (float)B;
@@ -524,10 +508,9 @@ bool validate(CaliperCore* core, const CaliperLiveSnapshot& s, std::string* why)
     const char* kn = kind_name(s.kind);
     if (d.ndim < 1 || d.ndim > 8) return no("data ndim must be 1..8; got " + std::to_string(d.ndim));
     const bool imported = d.device != CALIPER_DEV_CPU;
-    auto* adapter = caliper::device::find(d.device);
-    if (!adapter || (imported && (!caliper::device::description(d.device)->supports(caliper::device::Export::NativeBuffer) ||
-                                  core->renderer->interop_device() != d.device)))
-    {
+    auto* adapter = caliper::device::view_adapter(d.device);
+    // A native view must import on the active device to preserve its zero-copy contract.
+    if (!adapter || (imported && core->renderer->interop_device() != d.device)) {
         auto* active = caliper::device::find(core->renderer->interop_device());
         return no(active ? std::string("device must be CPU or ") + active->capabilities(0).device_name
                          : "device must be CPU");
@@ -1002,10 +985,10 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
     bool ok = false;
     switch (s.kind) {
         case CALIPER_LIVE_KIND_HEATMAP:
-        case CALIPER_LIVE_KIND_IMAGE:     ok = apply_texture(core, *target, s, &why); break;
+        case CALIPER_LIVE_KIND_IMAGE:     ok = apply_texture(core, *target, s, source, &why); break;
         case CALIPER_LIVE_KIND_POINTS:    ok = apply_points(core, *target, s, source, &why); break;
-        case CALIPER_LIVE_KIND_SERIES:    ok = apply_series(*target, s, &why); break;
-        case CALIPER_LIVE_KIND_HISTOGRAM: ok = apply_histogram(*target, s, &why); break;
+        case CALIPER_LIVE_KIND_SERIES:    ok = apply_series(*target, s, source, &why); break;
+        case CALIPER_LIVE_KIND_HISTOGRAM: ok = apply_histogram(*target, s, source, &why); break;
     }
     // Series and histogram values are copied into the view at apply (path "cpu-read").
     if (ok && (s.kind == CALIPER_LIVE_KIND_SERIES || s.kind == CALIPER_LIVE_KIND_HISTOGRAM))

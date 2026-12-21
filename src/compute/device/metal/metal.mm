@@ -42,8 +42,10 @@ std::unique_ptr<Segment> describe(id<MTLBuffer> buffer, uint64_t offset, uint64_
     memory.read_only = read_only;
     result->bytes = bytes;
     result->offset = offset;
-    if (buffer.storageMode != MTLStorageModePrivate && buffer.contents)
+    if (buffer.storageMode != MTLStorageModePrivate && buffer.contents) {
+        memory.mapped = buffer.contents;
         result->host_pointer = static_cast<unsigned char*>(buffer.contents) + offset;
+    }
     return result;
 }
 
@@ -70,7 +72,10 @@ public:
         }
     }
 
-    uint32_t allocation_handle() const override { return CALIPER_ALLOC_HANDLE_MTLBUFFER; }
+    uint32_t allocation_handle(const void* type) const override {
+        // The public import service accepts only a buffer of this protocol.
+        return type == (__bridge const void*)@protocol(MTLBuffer) ? CALIPER_ALLOC_HANDLE_MTLBUFFER : 0;
+    }
 
     Capabilities capabilities(int index) const override {
         if (index != 0) return {};

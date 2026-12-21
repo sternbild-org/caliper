@@ -124,7 +124,7 @@ public:
 
     // Pointer-based devices have no object to retain. Object-based devices
     // resolve the caller's device, the buffer's device or the system default.
-    virtual uint32_t allocation_handle() const { return 0; }
+    virtual uint32_t allocation_handle(const void*) const { return 0; }
     virtual NativeDevice native_device(void*, void*) const { return {}; }
     virtual std::unique_ptr<Segment> allocate(uint64_t bytes, void* device, std::string& error) = 0;
 
@@ -218,6 +218,42 @@ inline std::unique_ptr<Segment> wrap(const CaliperTensor& t, uint64_t offset,
         return {};
     }
     return adapter->wrap_tensor({dlpack_type(t.device), t.device_index, t.data, offset, bytes, {}}, error);
+}
+
+// A C view lends host bytes or an object buffer. A stream address alone
+// cannot identify the graphics allocation or order a read of its contents.
+inline DeviceAdapter* view_adapter(CaliperDeviceKind kind) {
+    const auto* row = description(kind);
+    return row && (kind == CALIPER_DEV_CPU || row->supports(Export::NativeBuffer)) ? find(kind) : nullptr;
+}
+
+// Only the public C entry points lack an allocation descriptor. A host wrap
+// folds the offset into the pointer. A native object keeps its byte offset.
+inline bool view_memory(const CaliperTensor& tensor, const ExternalMemory* source,
+                        uint64_t& offset, uint64_t bytes, ExternalMemory& memory, std::string& error) {
+    if (source) {
+        // A slot can occupy less than its backing allocation. A cached import
+        // must never grant access to bytes outside the published window.
+        if (!source->handle || source->handle != tensor.data ||
+            offset > source->size || bytes > source->size - offset) {
+            error = "The tensor lies outside the snapshot allocation.";
+            return false;
+        }
+        memory = *source;
+    } else {
+        auto view = wrap(tensor, offset, bytes, error);
+        if (!view) return false;
+        memory = std::move(view->memory);
+        offset = view->offset;
+    }
+    // A transient object cannot back a retained import. Only host bytes can
+    // take the call-scoped copy path.
+    if (tensor.device == CALIPER_DEV_CPU && memory.kind == ExternalKind::HostMemory) return true;
+    auto* adapter = view_adapter(tensor.device);
+    if (adapter && memory.kind == ExternalKind::NativeBuffer && !memory.transient &&
+        adapter->allocation_handle(memory.handle_type)) return true;
+    error = "The snapshot handle does not match the tensor device.";
+    return false;
 }
 
 }  // namespace caliper::device

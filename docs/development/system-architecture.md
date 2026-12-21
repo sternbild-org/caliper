@@ -101,6 +101,10 @@ The registry defines the mechanisms below. The `exports` field lists the memory,
 
 The `host` adapter wraps CPU tensors in place. A view copies the data at upload. This adapter supports machines without a GPU and views from Caliper Net. Caliper Web uses the WebGPU backend with the `host` adapter.
 
+A live source supplies one `ExternalMemory` descriptor for a snapshot. Texture, point and CPU views check each byte range against that allocation before use. The slot claim protects the contents. A retained object protects only the allocation.
+
+The public C structures `CaliperLiveSnapshot` and `CaliperViewDesc` carry tensors and offsets. They have no field for the descriptor or its C++ owner. Only these entry points reconstruct the descriptor. The registry identifies the adapter from the tensor device and its exports. The adapter wraps the tensor and supplies the memory kind and handle type.
+
 The public seam of the instrument side stays as it is. An instrument fills a `CaliperTensor`, whose `device` field is a `CaliperDeviceKind`, and passes it to the tensor bridge service ([Zero-Copy Tensors](../python/zero-copy-tensors.md)). The tensor bridge in `runtime` selects the adapter by that kind, and the live client and the producer select it in the same way. Thus each path of that page is one adapter with one graphics backend, and no condition in shared code selects a path.
 
 Shared code reaches an adapter only through the interface and the registry. A registry file, `registry/devices.toml`, lists the device kinds with the values of `CaliperDeviceKind`, which do not change, and it generates the kind tables of C++, Caliper Py and Caliper JS. CMake compiles an adapter folder only on a platform that has its device. Caliper Py finds the device of a tensor through the DLPack protocol in one module, and no other Python module names a device kind. One conformance suite runs against every registered adapter, and an adapter is complete when it passes that suite.

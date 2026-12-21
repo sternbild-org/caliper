@@ -68,14 +68,14 @@ struct Look {
 };
 
 // ---- points --------------------------------------------------------------
-// One import of the graphics layer. An MTLBuffer is imported in place and shared
+// One import of the graphics layer. A native buffer is imported in place and shared
 // by every payload of the view that lives in the same buffer up to the end of
 // its window (a shm segment holds all slots of a view in one buffer; the window
 // transport may use one buffer per slot); host memory is copied. Refcounted by
 // the payloads that use it; released to the layer when the last one retires,
 // and the layer frees it once the last frame that read it completed.
 struct Import {
-    void*    key = nullptr;       // the MTLBuffer of an in-place import (cache key); null for a copy
+    void*    key = nullptr;       // the retained buffer identifies the import. A copy has no key.
     caliper_gfx::Buffer buffer;   // the layer's buffer
     uint64_t bytes = 0;           // imported length, from byte 0 of the handle
     caliper_gfx::Route route = caliper_gfx::Route::Refused;
