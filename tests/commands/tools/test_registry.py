@@ -3337,6 +3337,33 @@ class LimitsRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertEqual(stderr, "")
 
+    def test_one_limit_supplies_each_language_and_checks_the_binding(self):
+        self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML + """
+[limit.header_bytes]
+summary = "Header size in bytes."
+source = "One unsigned 32-bit word."
+status = "active"
+class = "input_safety"
+value = 4
+bindings = ["src/protocol/frame.h", "sdk/codec.py", "web/frame.ts",
+            {file = "examples/ui.luau", name = "HEADER_BYTES"}]
+""")
+        self._write(self.root, "src/protocol/frame.h", "auto size = caliper_limits::kHeaderBytes;")
+        self._write(self.root, "sdk/codec.py", "size = _limits.HEADER_BYTES")
+        self._write(self.root, "web/frame.ts", "const size = limits.HEADER_BYTES;")
+        self._write(self.root, "examples/ui.luau", "-- BEGIN generated limits\n-- END generated limits\n")
+        registry.write_registries(self.root, ["limits"])
+        for file, text in (
+            ("src/protocol/limits.gen.h", "kHeaderBytes = 4;"),
+            ("sdk/python/caliper/_limits_gen.py", "HEADER_BYTES = 4"),
+            ("web/src/limits.gen.ts", "HEADER_BYTES = 4;"),
+            ("examples/ui.luau", "local HEADER_BYTES = 4"),
+        ):
+            self.assertIn(text, (self.root / file).read_text())
+        self.assertEqual(registry.check_registries(self.root, ["limits"]), [])
+        self._write(self.root, "sdk/codec.py", "size = 4")
+        self.assertIn("missing limit reference", registry.check_registries(self.root, ["limits"])[0])
+
     def test_rendered_limits_page_sections_and_formatting(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "limits"])
         self.assertEqual(code, 0, stderr)

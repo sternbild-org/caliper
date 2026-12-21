@@ -146,6 +146,11 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
         validate_offerings_paths,
     )
 
+if __package__:
+    from . import registry_limits
+else:
+    import registry_limits
+
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
     "versions",
@@ -323,6 +328,7 @@ LIMITS_DOC_REL = "docs/reference/limits.md"
 LIMITS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "limit"})
 LIMITS_ENTRY_KEYS: frozenset[str] = frozenset(
     {
+        "bindings",
         "summary",
         "source",
         "status",
@@ -2438,6 +2444,10 @@ def validate_limits(data: dict[str, Any]) -> None:
         if has_value and has_derive:
             raise ValueError(f"{ctx} must not specify both 'value' and 'derive'")
 
+        if "bindings" in entry:
+            if not isinstance(entry["bindings"], list) or not entry["bindings"]:
+                raise ValueError(f"{ctx}.bindings must be a non-empty list")
+            entry.setdefault("copies", [])
         validate_common_entry(
             "limits",
             limit_id,
@@ -2445,7 +2455,7 @@ def validate_limits(data: dict[str, Any]) -> None:
             allow_value_groups=has_value,
             section="limit",
         )
-        if entry["status"] == "active" and not entry["copies"]:
+        if entry["status"] == "active" and not entry["copies"] and "bindings" not in entry:
             raise ValueError(f"{ctx}.copies must be non-empty when status is 'active'")
 
         if entry["status"] == "active":
@@ -2559,6 +2569,8 @@ def validate_limits(data: dict[str, Any]) -> None:
                     f"unique CALIPER_* strings"
                 )
 
+    registry_limits.validate(data, _validate_relative_path)
+
 
 def _format_limit_rule_or_value(entry: dict[str, Any]) -> str:
     if "value" in entry:
@@ -2593,13 +2605,11 @@ def render_limits_page(data: dict[str, Any]) -> str:
         "# Product Limits",
         "",
         (
-            "Caliper records every product limit in `registry/limits.toml`. "
-            "Memory budgets scale with hardware memory and OS memory pressure, "
-            "and large results use paging or chunked streams. "
-            "Fixed bounds remain only for input safety, silence watchdogs, "
-            "and measured tuning constants. "
-            "The script `tools/registry.py` validates that file, checks code copies, "
-            "and generates this page."
+            "The source of each value is in `registry/limits.toml`. "
+            "The `bindings` list names the files that use the generated value. "
+            "A file with a local table also specifies the constant name. "
+            "The script `tools/registry.py` checks these references and the remaining code copies. "
+            "It generates this page and the tables for C, C++, Python, TypeScript and Luau."
         ),
     ]
 
@@ -2668,6 +2678,12 @@ def render_limits_page(data: dict[str, Any]) -> str:
 def check_limits_copies(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
     """Check all code copies declared in registry/limits.toml."""
     issues: list[str] = []
+    for key, _, file in registry_limits.entries(data):
+        if isinstance(file, str):
+            path = root / file
+            name = registry_limits.reference(file, key)
+            if not path.is_file() or not re.search(r"\b" + re.escape(name) + r"\b", path.read_text(encoding="utf-8")):
+                issues.append(f"{file}: missing limit reference {name}")
     for limit_id, entry in data["limit"].items():
         expected_value = entry.get("value")
         issues.extend(
@@ -2785,7 +2801,11 @@ HANDLERS: dict[str, RegistryHandler] = {
     "limits": RegistryHandler(
         name="limits",
         validate=validate_limits,
-        full_targets=(FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),),
+        full_targets=(
+            FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
+            *(FullTarget(file, lambda data, file=file: registry_limits.render(data, file, gen_banner("limits")))
+              for file in registry_limits.TABLES),
+        ),
         check_copies=check_limits_copies,
     ),
     "examples": RegistryHandler(
@@ -2888,6 +2908,14 @@ def load_registry(root: pathlib.Path, name: str) -> dict[str, Any]:
     return data
 
 
+def managed_blocks(handler: RegistryHandler, data: dict[str, Any]):
+    """Return the fixed blocks and any standalone sources in this registry."""
+    yield from handler.block_targets
+    if handler.name == "limits":
+        for file, begin, end, body in registry_limits.blocks(data):
+            yield BlockTarget(file, begin, end, lambda _, body=body: body)
+
+
 def check_registries(
     root: pathlib.Path,
     selected: list[str] | None = None,
@@ -2913,7 +2941,7 @@ def check_registries(
             if actual != expected:
                 issues.append(f"{target.rel}: drifted from {source_rel}")
 
-        for target in handler.block_targets:
+        for target in managed_blocks(handler, data):
             path = root / target.rel
             if not path.is_file():
                 issues.append(f"{target.rel}: managed file is missing")
@@ -2962,7 +2990,7 @@ def write_registries(
     for handler, data in loaded:
         for target in handler.full_targets:
             outputs[target.rel] = target.render(data)
-        for target in handler.block_targets:
+        for target in managed_blocks(handler, data):
             if target.rel in outputs:
                 existing = outputs[target.rel]
             else:

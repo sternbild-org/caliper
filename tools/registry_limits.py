@@ -1,0 +1,126 @@
+"""Render product limits for the modules that use them.
+
+The registry owns the data. These functions have no mutable state and reject
+invalid targets before the registry writes any files.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+import json
+from pathlib import PurePosixPath
+import re
+
+if __package__:
+    from .registry_binding import cpp_const_name
+else:
+    from registry_binding import cpp_const_name
+
+CPP = "src/protocol/limits.gen.h"
+SDK = "sdk/cpp/include/caliper/limits.gen.hpp"
+PYTHON = "sdk/python/caliper/_limits_gen.py"
+WEB = "web/src/limits.gen.ts"
+TABLES = (CPP, SDK, PYTHON, WEB)
+
+
+def table(file):
+    if file.endswith(".py"):
+        return PYTHON
+    if file.endswith(".ts"):
+        return WEB
+    if file.startswith("sdk/cpp/include/"):
+        return SDK
+    if file.endswith((".cc", ".cpp", ".h", ".hpp", ".mm", ".inc")):
+        return CPP
+    raise ValueError(f"{file}: unsupported limit consumer")
+
+
+def reference(file, key):
+    target = table(file)
+    if target == PYTHON:
+        return f"_limits.{key.upper()}"
+    if target == WEB:
+        return f"limits.{key.upper()}"
+    namespace = "caliper_sdk_limits" if target == SDK else "caliper_limits"
+    return f"{namespace}::{cpp_const_name(key)}"
+
+
+def markers(file):
+    prefix = {".h": "//", ".py": "#", ".luau": "--"}[PurePosixPath(file).suffix]
+    return f"{prefix} BEGIN generated limits", f"{prefix} END generated limits"
+
+
+def entries(data):
+    for key, row in data["limit"].items():
+        for binding in row.get("bindings", []):
+            yield key, row, binding
+
+
+def validate(data, validate_path):
+    names = set()
+    for key, row, binding in entries(data):
+        if row["status"] != "active" or "value" not in row:
+            raise ValueError(f"{key}: only an active value can supply a binding")
+        if isinstance(binding, str):
+            file = validate_path(key, binding)
+            ident = table(file), reference(file, key)
+            if file in TABLES:
+                raise ValueError(f"{key}: a generated table cannot consume itself")
+        elif isinstance(binding, dict) and binding.keys() == {"file", "name"}:
+            file = validate_path(key, binding["file"])
+            name = binding["name"]
+            if not isinstance(name, str) or not re.fullmatch("[A-Z][A-Z0-9_]*", name):
+                raise ValueError(f"{key}: invalid local constant name")
+            if not file.endswith((".h", ".py", ".luau")):
+                raise ValueError(f"{key}: unsupported local limit table in {file}")
+            ident = file, name
+        else:
+            raise ValueError(f"{key}: expected a source path or an inline binding")
+        if (file, ident) in names:
+            raise ValueError(f"{key}: duplicate binding in {file}")
+        names.add((file, ident))
+
+
+def render(data, target, banner):
+    lines = [("# " if target == PYTHON else "// ") + banner]
+    if target in (CPP, SDK):
+        namespace = "caliper_sdk_limits" if target == SDK else "caliper_limits"
+        lines.extend(["#pragma once", "", f"namespace {namespace} {{"])
+    symbols = {}
+    for key, row, file in entries(data):
+        if not isinstance(file, str) or table(file) != target:
+            continue
+        name = reference(file, key).split(".")[-1].split("::")[-1]
+        if symbols.setdefault(name, key) != key:
+            raise ValueError(f"{target}: duplicate symbol {name}")
+    for name, key in sorted(symbols.items()):
+        value = data["limit"][key]["value"]
+        if target == PYTHON:
+            lines.append(f"{name} = {value!r}")
+        elif target == WEB:
+            lines.append(f"export const {name} = {json.dumps(value)};")
+        else:
+            lines.append(f"inline constexpr auto {name} = {json.dumps(value)};")
+    if target in (CPP, SDK):
+        lines.append(f"}}  // namespace {namespace}")
+    return "\n".join(lines) + "\n"
+
+
+def blocks(data):
+    """Standalone headers, scripts and Luau pieces cannot import a package table."""
+    groups = defaultdict(list)
+    for key, row, binding in entries(data):
+        if not isinstance(binding, dict):
+            continue
+        file = binding["file"]
+        name = binding["name"]
+        value = row["value"]
+        if file.endswith(".h"):
+            suffix = "u" if isinstance(value, int) else ""
+            line = f"#define {name} {value}{suffix}"
+        else:
+            prefix = "local " if file.endswith(".luau") else ""
+            line = f"{prefix}{name} = {json.dumps(value)}"
+        groups[file].append(line)
+    for file, lines in groups.items():
+        yield file, *markers(file), "\n".join(lines) + "\n"
