@@ -297,6 +297,37 @@ def output_from_envelope(envelope: Any) -> ToolOutput:
     return ToolOutput(ok=True, text=_truncate(text), result=result)
 
 
+async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
+    """Subscribe to a command job before another tool needs its output."""
+    if not output.ok or not isinstance(output.result, dict):
+        return output
+    response = output.result.get("response")
+    receipt = response.get("result") if isinstance(response, dict) else output.result
+    if not isinstance(receipt, dict) or set(receipt) != {"job"}:
+        return output
+    job = receipt["job"]
+    query = {"job": job, "snapshot": True}
+    while True:
+        page = await api.call("events.wait", query)
+        if not page.ok:
+            return page
+        if page.result["lost"]:
+            query = {"job": job, "snapshot": True}
+            continue
+        events = page.result["events"]
+        for event in events:
+            if event["state"] == "done":
+                result = event["result"]
+                if response is not None:
+                    result = {**output.result, "response": {**response, "result": result}}
+                return output_from_envelope({"ok": True, "result": result})
+            if event["state"] in ("failed", "cancelled"):
+                return _error(event["code"], event["reason"], event["where"])
+        if not events or events[-1]["state"] == "removed":
+            return _error(COMMAND_FAILED, f"Job {job} left the tray before its result arrived.")
+        query = {"job": job, "cursor": page.result["cursor"], "follow": True}
+
+
 class CaliperApi:
     """Calls Caliper API on behalf of the model. One instance per sidecar, and one
     for each session that `session/new` hands an API file of its own."""

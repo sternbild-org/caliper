@@ -106,7 +106,7 @@ from caliper._codes_gen import (
 from caliper._names_gen import PRODUCT_TITLES, PROGRAM_AGENT
 
 from .acp import Connection, PeerClosed, RpcError
-from .caliper_api import CaliperApi, ToolOutput
+from .caliper_api import CaliperApi, ToolOutput, follow_job
 from .keyguard import scrub
 from .openai_compat import refusal_kind
 from .provider import AgentError, Provider, Retry, Settings, TurnUsage
@@ -969,6 +969,7 @@ class TurnRunner:
         if command.name == "approval.result" and out.ok:
             before = self._edit_bases.pop(args["approval"], None)
             previewable = before is not None
+        out = await follow_job(self._api, out)
         await self._report(call_id, out, before, previewable)
         # Workspace data could hold a secret; the model never sees one.
         text = scrub(out.text)
@@ -1011,6 +1012,7 @@ class TurnRunner:
         before = await self._api.blueprint_text(widget.preview) if edit else None
         sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "in_progress"})
         out = await self._api.call(command.name, args, self._group, widget.preview)
+        out = await follow_job(self._api, out)
         if out.ok and edit and isinstance(out.result, dict) and out.result.get("applied") is True \
                 and out.result.get("diff"):
             self.widget_edits += 1

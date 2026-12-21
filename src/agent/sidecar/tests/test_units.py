@@ -13,7 +13,7 @@ import pytest
 from conftest import COMMAND_TABLE, FAKE_KEY, general_tool_count, tiny_png
 
 from caliper.agent import keyguard
-from caliper.agent.caliper_api import (ApiFileError, MAX_IMAGE_BYTES, default_api_file, output_from_envelope,
+from caliper.agent.caliper_api import (ApiFileError, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
                                        parse_api_file, png_size)
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ToolFailed
 from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart
@@ -554,3 +554,23 @@ def test_a_blank_string_on_an_optional_argument_is_dropped_as_the_command_layer_
     patch = table["panel.patch"].args
     patched, n = drop_null_optionals({"id": "loss", "patch": {"title": "", "options": {"colormap": "", "x_label": ""}}}, patch)
     assert n == 2 and patched == {"id": "loss", "patch": {"options": {"x_label": ""}}} and validate(patched, patch) is None
+
+
+def test_approved_command_follows_the_job_before_the_next_tool():
+    import asyncio
+
+    class Reader:
+        async def call(self, name, query):
+            assert name == "events.wait"
+            if "snapshot" in query:
+                assert query == {"job": 7, "snapshot": True}
+                event = {"state": "started"}
+            else:
+                assert query == {"job": 7, "cursor": 12, "follow": True}
+                event = {"state": "done", "result": {"id": "points", "outputs": []}}
+            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0}})
+
+    response = {"ok": True, "id": "c-1", "result": {"job": 7}}
+    receipt = output_from_envelope({"ok": True, "result": {"response": response}})
+    out = asyncio.run(follow_job(Reader(), receipt))
+    assert out.result["response"] == {**response, "result": {"id": "points", "outputs": []}}
