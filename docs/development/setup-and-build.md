@@ -26,7 +26,7 @@ Caliper builds native C++ and Objective-C++ binaries, Python extensions, Rust sh
 
 ### Native Toolchains
 
-Every platform requires Git, CMake 3.25 or later, Ninja, and a C++20 compiler. A manual configure without presets accepts CMake 3.20, but `CMakePresets.json` uses Ninja and requires CMake 3.25 or later. Caliper App targets (`caliper` and `caliper_host_lib`) compile as C++20, while portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
+Every platform requires Git, CMake 3.25 or later, Ninja, and a C++20 compiler. A manual configure without presets accepts CMake 3.20, but `CMakePresets.json` uses Ninja and requires CMake 3.25 or later. Caliper App, `caliper_host_lib` and module tests use C++20. The instrument fixtures use designated initializers. Portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
 
 On macOS, build on macOS 14 (Sonoma) or later on Apple Silicon with Xcode, Command Line Tools, and `xcrun --find metal`. Every Apple binary targets macOS 14.0 (`cmake/CaliperMacOSTarget.cmake`). Set `-DCMAKE_OSX_DEPLOYMENT_TARGET=<version>` or `MACOSX_DEPLOYMENT_TARGET` to choose a different minimum version.
 

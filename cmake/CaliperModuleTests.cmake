@@ -8,6 +8,9 @@ function(caliper_module_tests module)
     cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})
     set(target caliper_${module}_tests)
     add_executable(${target} ${ARG_SOURCES})
+    # Module tests share the instrument fixtures. Their descriptor macros
+    # use C++20 designated initializers. Portable libraries still target C++17.
+    target_compile_features(${target} PRIVATE cxx_std_20)
     target_link_libraries(${target} PRIVATE caliper_builder_test_main ${ARG_LIBS})
     target_compile_definitions(${target} PRIVATE CALIPER_TEST_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
     # Nightly cases have their own lane. A private data folder keeps each
