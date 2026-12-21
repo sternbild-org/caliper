@@ -2656,7 +2656,14 @@ json expand(const json& v, const std::map<std::string, json>& fragments, std::ve
 // command cannot go without a class. When in doubt a command is `change`,
 // which asks.
 using E = CommandEffect;
-const std::pair<const char*, CommandEffect> kEffects[] = {
+struct Effect {
+    const char* name;
+    CommandEffect kind;
+    // Destructive actions, edits and run commands can need consent by
+    // effect. Only the rows with a different review rule override it.
+    std::optional<bool> review = std::nullopt;
+};
+const Effect kEffects[] = {
     {"app.info", E::read},
     {"app.instruments", E::read},
     {"app.launch", E::change},  // changes the page the app shows, and may replace the open blueprint
@@ -2668,12 +2675,12 @@ const std::pair<const char*, CommandEffect> kEffects[] = {
     {"data.import", E::change},
     {"loader.list", E::read},
     {"loader.describe", E::read},
-    {"loader.create", E::change},
+    {"loader.create", E::change, true},  // The recipe can run Python.
     {"loader.update", E::change},
     {"loader.run", E::change},
     {"loader.delete", E::change},
-    {"blueprint.new", E::change},  // replaces the open blueprint
-    {"blueprint.open", E::change},
+    {"blueprint.new", E::change, true},  // A new document can replace unsaved work.
+    {"blueprint.open", E::change, true},  // An open can replace unsaved work.
     {"blueprint.get", E::read},
     {"blueprint.set_text", E::edit},
     {"blueprint.validate", E::read},
@@ -2691,13 +2698,13 @@ const std::pair<const char*, CommandEffect> kEffects[] = {
     {"layout.lock", E::edit},
     {"preview.begin", E::read},  // a proposal: the workspace does not change
     {"preview.diff", E::read},
-    {"preview.commit", E::edit},
+    {"preview.commit", E::edit, false},  // The person already chose to apply the preview.
     {"preview.discard", E::read},
     {"instrument.save", E::change},
     {"instrument.copy", E::change},
     {"instrument.rename", E::change},
     {"instrument.remove", E::change},
-    {"instrument.open", E::change},
+    {"instrument.open", E::change, true},  // An open can replace unsaved work.
     {"instrument.list", E::read},
     {"review.status", E::read},
     {"approval.cancel", E::change},
@@ -2730,7 +2737,7 @@ const std::pair<const char*, CommandEffect> kEffects[] = {
     {"run.pause", E::run},
     {"run.list", E::read},
     {"run.start", E::run},
-    {"run.fork", E::run},
+    {"run.fork", E::run, false},  // The runner refuses a fork before review.
     {"run.stop", E::run},
     {"run.logs", E::read},
     {"run.eval", E::read},
@@ -2890,18 +2897,15 @@ Table build() {
         t.commands.push_back(page_snapshot_descriptor());
         for (auto& d : t.commands) {
             const auto* e = std::find_if(std::begin(kEffects), std::end(kEffects),
-                                         [&](const auto& x) { return d.name == x.first; });
+                                         [&](const auto& x) { return d.name == x.name; });
             if (e == std::end(kEffects))
                 t.errors.push_back(d.name + " has no effect: say whether it reads, edits the open blueprint or changes "
                                             "something else (kEffects).");
-            else
-                d.effect = e->second;
-            // Both tool catalogs come from these descriptors. A document open
-            // can replace unsaved work, and loader.create can run Python.
-            if (d.agents && d.name != "run.fork" &&
-                (d.destructive || d.effect == E::run || (d.effect == E::edit && d.name != "preview.commit") ||
-                 d.name == "loader.create" || d.name == "blueprint.new" || d.name == "blueprint.open" ||
-                 d.name == "instrument.open")) {
+            else {
+                d.effect = e->kind;
+                d.needs_approval = e->review.value_or(d.destructive || d.effect == E::run || d.effect == E::edit);
+            }
+            if (d.agents && d.needs_approval) {
                 d.brief.pop_back();  // The action and its alternative form one sentence.
                 d.brief += " or returns an approval ID at once.";
                 d.summary = "If review is necessary, command.needs_approval returns the approval ID at once. "
@@ -2909,8 +2913,8 @@ Table build() {
             }
         }
         for (const auto& e : kEffects)
-            if (std::none_of(t.commands.begin(), t.commands.end(), [&](const CommandDescriptor& d) { return d.name == e.first; }))
-                t.errors.push_back(std::string(e.first) + " has an effect but is not in the table.");
+            if (std::none_of(t.commands.begin(), t.commands.end(), [&](const CommandDescriptor& d) { return d.name == e.name; }))
+                t.errors.push_back(std::string(e.name) + " has an effect but is not in the table.");
     } catch (const std::exception& e) {
         t.errors.push_back(std::string("The table could not be built: ") + e.what());
     }

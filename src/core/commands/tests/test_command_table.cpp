@@ -138,6 +138,8 @@ TEST_CASE("every command has a unique one-sentence brief within the length limit
         CHECK(d.brief.front() <= 'Z');
         CHECK(d.brief.back() == '.');
         CHECK(briefs.insert(d.brief).second);
+        if (d.agents)
+            CHECK((d.brief.find("approval ID at once") != std::string::npos) == d.needs_approval);
     }
 }
 

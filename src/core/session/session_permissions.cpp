@@ -439,6 +439,9 @@ ApprovalNote Session::Impl::note_of(const CommandInvocation& inv) {
 }
 
 ApprovalDecision Session::Impl::base_policy(const CommandDescriptor& d, const CommandInvocation& inv) {
+    // Share the table's review classification with both tool catalogs.
+    // The mode check still applies to every command after this base decision.
+    if (!d.needs_approval) return default_approval_policy(d, inv);
     if (starts_run(inv.name)) {
         // A start or a fork of a managed run runs Python code: it waits for
         // a card from every origin, the person's own panel too
