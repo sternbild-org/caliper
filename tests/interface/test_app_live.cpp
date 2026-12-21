@@ -28,6 +28,7 @@
 #include "protocol/env_gen.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
+#include "../support/test_wait.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -128,19 +129,12 @@ json command(uint16_t port, const std::string& token, const std::string& name, c
 }
 
 json ok(uint16_t port, const std::string& token, const std::string& name, const json& args = json::object()) {
-    const json env = command(port, token, name, args);
+    json env = command(port, token, name, args);
+    caliper_test::follow_command_job(env, [&](const json& query) {
+        return command(port, token, "events.wait", query).at("result");
+    });
     REQUIRE_MESSAGE(env["ok"] == true, name << ": " << env.dump());
-    if (!env.at("result").contains("job")) return env.at("result");
-    const auto id = env.at("result").at("job");
-    json query{{"job", id}, {"snapshot", true}};
-    for (;;) {
-        const auto page = ok(port, token, "events.wait", query);
-        REQUIRE_FALSE(page.at("events").empty());
-        const auto& last = page.at("events").back();
-        REQUIRE_MESSAGE(!last.contains("code"), last.dump());
-        if (last.at("state") == "done") return last.at("result");
-        query = {{"job", id}, {"cursor", page.at("cursor")}, {"follow", true}};
-    }
+    return env.at("result");
 }
 
 std::string unb64(const std::string& in) {
@@ -1253,7 +1247,7 @@ bool lists(SaveApp& a, const std::string& id) {
 
 }  // namespace
 
-TEST_CASE("app save: the window asks about the draft while a workspace scan runs") {
+TEST_CASE("app save: closing the window asks about the draft while a workspace scan runs") {
     const Env env = test_env();
     if (!env.ok) return;
     TempDir t("save-busy");

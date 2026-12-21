@@ -167,26 +167,9 @@ json command(uint16_t port, const std::string& name, const json& args, const std
     json env = r.value();
     auto& response = name == "approval.result" && env.value("ok", false)
         ? env.at("result").at("response") : env;
-    if (response.value("ok", false) && response.at("result").contains("job")) {
-        const auto job = response.at("result").at("job");
-        json query{{"job", job}, {"snapshot", true}};
-        for (;;) {
-            const auto page = command(port, "events.wait", query, origin).at("result");
-            REQUIRE_FALSE(page.at("events").empty());
-            const auto& end = page.at("events").back();
-            if (end.at("state") == "done") {
-                response["result"] = end.at("result");
-                break;
-            }
-            if (end.contains("code")) {
-                response.erase("result");
-                response["ok"] = false;
-                response["error"] = {{"code", end.at("code")}, {"message", end.at("reason")}, {"where", end.at("where")}};
-                break;
-            }
-            query = {{"job", job}, {"cursor", page.at("cursor")}, {"follow", true}};
-        }
-    }
+    caliper_test::follow_command_job(response, [&](const json& query) {
+        return command(port, "events.wait", query, origin).at("result");
+    });
     CHECK(env["id"].get<std::string>().rfind("api-", 0) == 0);
     return env;
 }

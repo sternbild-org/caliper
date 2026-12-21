@@ -16,6 +16,7 @@
 #include "parquet_writer.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
+#include "../support/test_wait.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -125,9 +126,12 @@ json command(uint16_t port, const std::string& token, const std::string& name, c
 }
 
 json ok(uint16_t port, const std::string& token, const std::string& name, const json& args = json::object()) {
-    const json env = command(port, token, name, args);
+    json env = command(port, token, name, args);
+    caliper_test::follow_command_job(env, [&](const json& query) {
+        return command(port, token, "events.wait", query).at("result");
+    });
     REQUIRE_MESSAGE(env["ok"] == true, name << ": " << env.dump());
-    return env["result"];
+    return env.at("result");
 }
 
 size_t count_in(const std::string& text, const std::string& what) {

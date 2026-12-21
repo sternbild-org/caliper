@@ -8,6 +8,7 @@
 // For new and changed tests, wait for the event that proves the behavior.
 #include <fstream>
 #include <future>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -16,6 +17,39 @@
 #endif
 
 namespace caliper_test {
+
+// HTTP fixtures use different credentials and transports. The cursor and
+// receipt have the same format for a direct command and an approval answer.
+template<class Json, class Read>
+void follow_command_job(Json& response, Read read) {
+    if (!response.value("ok", false) || !response.at("result").contains("job")) return;
+    const auto job = response.at("result").at("job");
+    const Json snapshot{{"job", job}, {"snapshot", true}};
+    auto query = snapshot;
+    for (;;) {
+        const auto page = read(query);
+        if (page.at("lost") != 0) {
+            query = snapshot;
+            continue;
+        }
+        const auto& events = page.at("events");
+        for (const auto& event : events) {
+            if (event.at("state") == "done") {
+                response["result"] = event.at("result");
+                return;
+            }
+            if (event.contains("code")) {
+                response.erase("result");
+                response["ok"] = false;
+                response["error"] = {{"code", event.at("code")}, {"message", event.at("reason")}, {"where", event.at("where")}};
+                return;
+            }
+        }
+        if (events.empty() || events.back().at("state") == "removed")
+            throw std::runtime_error("The command job left the tray before its end arrived.");
+        query = {{"job", job}, {"cursor", page.at("cursor")}, {"follow", true}};
+    }
+}
 
 // One producer reports the first publication or exit. A read error or
 // incomplete line must also release the reader. Only the producer sets done_.
