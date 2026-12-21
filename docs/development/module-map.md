@@ -66,6 +66,10 @@ A node key has the form `<kind>:<id>`, and the editor registers screen rectangle
 
 The patch commands accept no `x` key. Thus a node drag writes the positions into the root extension `x.node_editor` with one `blueprint.set_text` command. A compound wire runs as one plan group, and a failed step undoes the whole group.
 
+### Caliper CLI
+
+`src/cli/cli.h` parses the arguments and declares the commands. `src/cli/cli.cpp` dispatches the commands and implements instrument operations, reports and the hub. Build, setup and demo commands keep their own source files.
+
 ### UI Piece Runtime
 
 The headers in `src/runtime/interface_engine/` separate frame data from the draw interface. `ui_frame.h` defines inputs, writes and results. `ui_backend.h` defines the draw options and the calls that each host implements. `ui_vm.h` exposes the piece checks and the VM that runs a piece.

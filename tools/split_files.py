@@ -104,5 +104,72 @@ namespace caliper_ui {
 """ + lint + analysis + lifetime)
 
 
+def cli():
+    folder = Path("src/cli")
+    header = folder / "cli.h"
+    source = folder / "cli.cpp"
+    (parser, helpers, copy_type, install, commands, names, make_names, new_decl,
+     reports, hub, _, serve, external, dispatch, end) = sections(
+        header.read_text(), "inline bool passes(", "// One file or folder that install",
+        "inline bool install_all(", "// ---- caliper list ", "// ---- caliper new ",
+        "inline NewInstrumentNames new_instrument_names(", "// Defined in cli.cpp",
+        "// ---- caliper info ", "// ---- caliper serve ", "// SIGINT and SIGTERM's handler",
+        "// Runs the hub until", "// ---- caliper build ", "// Runs a subcommand",
+        "} // namespace caliper_host",
+    )
+    _, includes, signal, new = sections(
+        source.read_text(), '#include "cli/cli.h"', 'extern "C" void caliper_serve_on_signal(',
+        "int run_new(",
+    )
+    # The parser needs no network or file operations from the commands.
+    private = ("protocol/caliper_versions.gen.h", "protocol/net/hub.h", "protocol/net/json.h")
+    lines = [f'#include "{name}"' for name in private]
+    lines.extend(f"#include <{name}>" for name in (
+        "atomic", "iterator", "cctype", "chrono", "csignal", "cstdint", "fstream", "map", "set",
+    ))
+    parser, platform, context = sections(parser, "#ifdef _WIN32", "namespace caliper_host {")
+    for line in lines:
+        parser = parser.replace(line + "\n", "")
+    parser += "#include <utility>\n\n" + context
+    includes = includes.replace("#include <cctype>", "\n".join(lines))
+    includes = includes.replace("namespace caliper_host {", platform + "namespace caliper_host {")
+    # The public signatures and the install default stay visible to all callers.
+    declarations = """\
+bool install_all(const std::vector<InstallCopy>& copies, std::string& error, int fail_at = -1);
+
+} // namespace cli_detail
+
+int run_list(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
+int run_check(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
+int run_install(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
+
+"""
+    header.write_text(
+        parser + copy_type + declarations + names
+        + "NewInstrumentNames new_instrument_names(const std::string& arg);\n\n"
+        + new_decl
+        + """int run_info(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
+std::string info_json(const CliContext& ctx);
+std::string instruments_json(const InstrumentLoader& loader);
+int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
+
+"""
+        + external + dispatch[:dispatch.index("inline ")]
+        + "int run_subcommand(const CommandLine& cl, const CliContext& ctx,\n"
+        + "                   std::ostream& out, std::ostream& err);\n\n" + end
+    )
+    implementation = (
+        install.replace("int fail_at = -1", "int fail_at") + commands
+        + make_names + new.removesuffix(end) + reports + hub + signal + serve
+        + dispatch[dispatch.index("inline "):] + end
+    )
+    source.write_text(
+        "// Caliper CLI runs one command on the main thread and returns its exit status.\n"
+        "// The command owns its resources. The signal handler can stop the active hub.\n"
+        + includes + helpers + implementation.replace("\ninline ", "\n").removeprefix("inline ")
+    )
+
+
 if __name__ == "__main__":
     interface_engine()
+    cli()
