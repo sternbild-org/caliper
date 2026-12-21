@@ -1,13 +1,14 @@
 // Unit tests for the TensorBridge core — validation, colormap index math, and
 // the CPU staging bytes. Headless: a StubRenderer stands in for the Metal or
 // Vulkan backend so the acceptance-rule matrix and the LUT arithmetic are
-// exercised without a window; one named "staged" has no device path. The
+// exercised without a window. The default renderer accepts host uploads. The
 // windowed pixel-exact proof lives in tests/support/gfx/gfx_main.cpp (caliper_gfx_tests,
 // ctest label "gfx").
 #include <doctest/doctest.h>
 
 #include "runtime/tensor_bridge/tensor_bridge.h"
-#include "runtime/renderer/host_renderer.h"
+#include "gfx/bridge_renderer.h"
+
 #include <caliper/services/tensor_bridge_v1_2.h>
 
 #include <cmath>
@@ -17,74 +18,9 @@
 #include <vector>
 
 using namespace caliper_host;
+using caliper_test::StubRenderer;
 
 namespace {
-
-// Minimal HostRenderer that records the staged bytes and the device-path
-// calls, so we can assert the bridge's logic without any GPU context.
-class StubRenderer : public HostRenderer {
-public:
-    explicit StubRenderer(const char* backend_name) : name_(backend_name) {}
-
-    bool init(GLFWwindow*) override { return true; }
-    void new_frame() override {}
-    void render(int, int) override {}
-    void shutdown() override {}
-    const char* name() const override { return name_; }
-    // Mirror the real backends' name->interop-device mapping so a stub named
-    // "metal"/"vulkan" activates the device path (the bridge reads this, not
-    // name(), since spec §3.4).
-    CaliperDeviceKind interop_device() const override {
-        if (std::strcmp(name_, "metal") == 0)  return CALIPER_DEV_METAL;
-        if (std::strcmp(name_, "vulkan") == 0) return CALIPER_DEV_CUDA;
-        return CALIPER_DEV_CPU;
-    }
-    unsigned tensor_imports() const override {
-        return interop_device() == CALIPER_DEV_METAL ? caliper::device::Export::NativeBuffer
-                                                    : caliper::device::Export::SharedHandle;
-    }
-    void window_hints() override {}
-
-    uint64_t tex_create_rgba8(int w, int h) override {
-        if (w <= 0 || h <= 0) return 0;
-        uint64_t id = next_id_++;
-        created_[id] = {w, h};
-        return id;
-    }
-    bool tex_upload_rgba8(uint64_t tex, const void* data, int w, int h) override {
-        if (created_.find(tex) == created_.end() || data == nullptr) return false;
-        last_upload_id = tex;
-        last_upload.assign((const uint8_t*)data,
-                           (const uint8_t*)data + (size_t)w * h * 4);
-        ++upload_count;
-        return true;
-    }
-    void tex_release(uint64_t tex) override { created_.erase(tex); ++release_count; }
-    uint64_t tex_imtexture_id(uint64_t tex) override { return tex; }
-
-    bool tex_update_from_device(uint64_t tex, const CaliperTensor&,
-                                const uint32_t* lut, float, float) override {
-        if (created_.find(tex) == created_.end()) return false;
-        ++device_count;
-        last_device_lut = lut;
-        return device_return;
-    }
-
-    // knobs / observations
-    bool device_return = true;
-    int  upload_count = 0;
-    int  device_count = 0;
-    int  release_count = 0;
-    uint64_t last_upload_id = 0;
-    std::vector<uint8_t> last_upload;
-    const uint32_t* last_device_lut = nullptr;
-
-private:
-    const char* name_;
-    uint64_t next_id_ = 1;
-    struct WH { int w, h; };
-    std::unordered_map<uint64_t, WH> created_;
-};
 
 // A CPU f32 (h,w) tensor over caller-owned storage, contiguous row-major.
 CaliperTensor f32_2d(const float* data, int64_t h, int64_t w) {
@@ -179,7 +115,7 @@ TEST_CASE("expand_u8_to_rgba8: channel replication / alpha rules") {
 }
 
 TEST_CASE("acceptance matrix: only the frozen v1 shapes/dtypes are accepted") {
-    StubRenderer staged("staged");   // active device == CPU
+    StubRenderer staged;   // active device == CPU
     TensorBridge b(staged);
 
     float f[4] = {0, 1, 2, 3};
@@ -241,7 +177,7 @@ TEST_CASE("acceptance matrix: only the frozen v1 shapes/dtypes are accepted") {
 }
 
 TEST_CASE("CPU staging bytes match the reference conversion") {
-    StubRenderer staged("staged");
+    StubRenderer staged;
     TensorBridge b(staged);
 
     float f[4] = {0.0f, 1.0f, 2.0f, 3.0f};   // 2x2 ramp
@@ -265,7 +201,7 @@ TEST_CASE("CPU staging bytes match the reference conversion") {
 }
 
 TEST_CASE("device tensor is validated then forwarded to the device path") {
-    StubRenderer metal("metal");   // active device == METAL
+    StubRenderer metal(CALIPER_DEV_METAL, caliper::device::Export::NativeBuffer);   // active device == METAL
     TensorBridge b(metal);
 
     float f[4] = {0, 1, 2, 3};
@@ -300,7 +236,6 @@ TEST_CASE("device tensor is validated then forwarded to the device path") {
 namespace {
 class HostMapStub : public StubRenderer {
 public:
-    HostMapStub() : StubRenderer("webgpu") {}
     bool tex_update_mapped_from_host(uint64_t, const float*, int, int, const uint32_t*, float,
                                      float) override {
         ++mapped_count;
@@ -314,7 +249,7 @@ public:
 TEST_CASE("copy counters: a CPU upload counts one copy, a device update none, a host colormap its upload") {
     float f[6] = {0, 1, 2, 3, 4, 5};   // 2x3
     SUBCASE("CPU tensor: one upload of the RGBA8 texels per create or update") {
-        StubRenderer staged("staged");
+        StubRenderer staged;
         TensorBridge b(staged);
         CaliperTensor t = f32_2d(f, 2, 3);
         CaliperTextureId id = b.texture_from_tensor_mapped(&t, CALIPER_CMAP_VIRIDIS, 0, 5, 0);
@@ -331,7 +266,7 @@ TEST_CASE("copy counters: a CPU upload counts one copy, a device update none, a 
         CHECK(staged.copy_count().bytes == 2 * 2 * 3 * 4 + 2 * 2 * 4);
     }
     SUBCASE("device tensor: read in place, no copy") {
-        StubRenderer metal("metal");
+        StubRenderer metal(CALIPER_DEV_METAL, caliper::device::Export::NativeBuffer);
         TensorBridge b(metal);
         CaliperTensor t = f32_2d(f, 2, 3);
         t.device = CALIPER_DEV_METAL;
@@ -355,7 +290,7 @@ TEST_CASE("copy counters: a CPU upload counts one copy, a device update none, a 
         CHECK(web.copy_count().bytes == 2 * 3 * sizeof(float));
     }
     SUBCASE("a refused upload counts nothing") {
-        StubRenderer staged("staged");
+        StubRenderer staged;
         TensorBridge b(staged);
         CaliperTensor t = f32_2d(f, 2, 3);
         CaliperTextureId id = b.texture_from_tensor_mapped(&t, CALIPER_CMAP_VIRIDIS, 0, 5, 0);
@@ -367,7 +302,7 @@ TEST_CASE("copy counters: a CPU upload counts one copy, a device update none, a 
 }
 
 TEST_CASE("release_texture / update_texture lifecycle") {
-    StubRenderer staged("staged");
+    StubRenderer staged;
     TensorBridge b(staged);
 
     float f[4] = {0, 1, 2, 3};
@@ -395,7 +330,7 @@ TEST_CASE("release_texture / update_texture lifecycle") {
 }
 
 TEST_CASE("alloc_shared: host buffer + texture pair, update-on-demand") {
-    StubRenderer staged("staged");
+    StubRenderer staged;
     TensorBridge b(staged);
 
     int64_t shape[3] = {2, 2, 4};
@@ -422,7 +357,7 @@ TEST_CASE("alloc_shared: host buffer + texture pair, update-on-demand") {
 
 TEST_CASE("bridge caps() surfaces the renderer's stream-handoff capability (D24)") {
     // Default renderer: no stream honor -> caps 0 (adapters must drain).
-    StubRenderer plain("staged");
+    StubRenderer plain;
     TensorBridge b_plain(plain);
     CHECK(b_plain.caps() == 0u);
 
@@ -432,7 +367,7 @@ TEST_CASE("bridge caps() surfaces the renderer's stream-handoff capability (D24)
         using StubRenderer::StubRenderer;
         bool honors_stream_ordered_handoff() const override { return true; }
     };
-    StreamStub honored("metal");
+    StreamStub honored;
     TensorBridge b_honored(honored);
     CHECK(b_honored.caps() == CALIPER_BRIDGE_CAP_STREAM_ORDERED);
 }
@@ -464,16 +399,16 @@ struct ImportStub : StubRenderer {
 } // namespace
 
 TEST_CASE("caps() adds IMPORT_ALLOC only when the renderer supports it") {
-    StubRenderer plain("vulkan");
+    StubRenderer plain;
     TensorBridge b1(plain);
     CHECK((b1.caps() & CALIPER_BRIDGE_CAP_IMPORT_ALLOC) == 0u);
-    ImportStub imp("vulkan");
+    ImportStub imp;
     TensorBridge b2(imp);
     CHECK((b2.caps() & CALIPER_BRIDGE_CAP_IMPORT_ALLOC) != 0u);
 }
 
 TEST_CASE("import_allocation: id lifecycle, invalid args, double release") {
-    ImportStub imp("vulkan");
+    ImportStub imp;
     TensorBridge b(imp);
     uint64_t dummy = 42;
     CaliperAllocId a = b.import_allocation(&dummy, 4096,
@@ -496,7 +431,7 @@ TEST_CASE("import_allocation: host gate forwards kind 3 (in-process MTLBuffer)")
     // The bridge stays kind-agnostic: it passes handle_type through to the
     // renderer unchanged. A renderer that speaks kind 3 accepts; this fails if
     // the host gate rejected the tag before it ever reached the renderer.
-    ImportStub imp("metal");
+    ImportStub imp;
     TensorBridge b(imp);
     uint64_t dummy = 42;
     CaliperAllocId a = b.import_allocation(&dummy, 4096,
@@ -507,7 +442,7 @@ TEST_CASE("import_allocation: host gate forwards kind 3 (in-process MTLBuffer)")
 }
 
 TEST_CASE("update_texture_from_alloc: acceptance gates + bounds + fallback contract") {
-    ImportStub imp("vulkan");
+    ImportStub imp;
     TensorBridge b(imp);
     uint64_t dummy = 42;
     // 4x4 f32 mapped texture created through the normal path first

@@ -88,6 +88,7 @@ add_executable(caliper_tests
 if(NOT TARGET ZLIB::ZLIB)
     find_package(ZLIB REQUIRED)
 endif()
+target_include_directories(caliper_tests PRIVATE support)
 target_link_libraries(caliper_tests PRIVATE doctest::doctest caliper::sdk caliper_host_lib
     caliper_tensor_bridge caliper::sdk_testing caliper::ui_stack ZLIB::ZLIB caliper_test_run_marker)
 # Wire protocol v3 networking (src/protocol/net): the codec against the golden

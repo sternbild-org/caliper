@@ -211,6 +211,8 @@ The suite runs on the backend that the platform offers:
 - Metal runs on macOS when a Metal device is present. It also covers the device paths, built from raw `MTLBuffer` allocations: the compute path for `f32` with a lookup table, the blit path for `u8`, stream-ordered updates, and imported allocations.
 - Vulkan runs on Windows with the CPU-staged path. Cases that need CUDA hardware run only when a CUDA device is present.
 
+The Metal suite also sends a native buffer to a renderer that accepts only host uploads. The pixels must match the CPU reference. The bridge counts the device copy and the upload separately. It refuses a foreign stream because a synchronous copy cannot order the read.
+
 ### Renderer Core Rows
 
 The Metal rows check the graphics layer, colormap compute programs and library scene pieces.

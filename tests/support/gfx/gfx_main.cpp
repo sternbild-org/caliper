@@ -19,6 +19,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 #include "../gpu_skip.h"
+#include "bridge_renderer.h"
 
 #include <GLFW/glfw3.h>
 #include "../glfw_background.h"
@@ -303,6 +304,38 @@ TEST_CASE("gfx/Metal: invalid tensors return id 0") {
 TEST_CASE("gfx/Metal: alloc_shared roundtrip — write buffer, update, readback") {
     if (!metal_env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
     Backend bk = metal_backend(); mat_alloc_shared(bk);
+}
+
+TEST_CASE("gfx/Metal: a host renderer receives a device copy and one mapped upload") {
+    if (!metal_env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
+    // Distinct rows expose an incorrect stride. The endpoints span the full colormap.
+    const float input[2][3] = {{0, 1, 2}, {3, 4, 5}};
+    auto& adapter = caliper::device::require_adapter(caliper::device::Export::NativeBuffer);
+    std::string error;
+    auto view = adapter.allocate(sizeof(input), nullptr, error);
+    REQUIRE_MESSAGE(view, error);
+    REQUIRE(view->host_pointer);
+    std::memcpy(view->host_pointer, input, sizeof(input));
+    auto tensor = f32_2d(input[0], 2, 3);
+    caliper_test::StubRenderer host, copied;
+    TensorBridge baseline(host), bridge(copied);
+    REQUIRE(baseline.texture_from_tensor_mapped(&tensor, CALIPER_CMAP_VIRIDIS, 0, 5, 0));
+    tensor.device = adapter.kind();
+    tensor.data = view->data;
+    REQUIRE(bridge.texture_from_tensor_mapped(&tensor, CALIPER_CMAP_VIRIDIS, 0, 5, 0));
+    CHECK(copied.last_upload == host.last_upload);
+    CHECK(copied.device_count == 0);
+    CHECK(copied.upload_count == 1);
+    // The first copy reads the floats. The second uploads the RGBA8 pixels.
+    CHECK(copied.copy_count().copies == 2);
+    CHECK(copied.copy_count().bytes == sizeof(input) + copied.last_upload.size());
+
+    // A synchronous copy cannot wait for a foreign producer queue.
+    tensor.stream = &tensor;
+    CHECK_FALSE(bridge.texture_from_tensor_mapped(&tensor, CALIPER_CMAP_VIRIDIS, 0, 5, 0));
+    CHECK(copied.upload_count == 1);
+    CHECK(copied.device_count == 0);
+    CHECK(copied.copy_count().copies == 2);
 }
 
 // ---- DEVICE PATHS (first-ever execution of C2's compute/blit) --------------
