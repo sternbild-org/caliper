@@ -775,7 +775,7 @@ TEST_CASE("rename and remove restore both saved files and preserve the open draf
     const auto draft = f.s->open_blueprint()->text;
     const auto rename = invoke(*f.s, "instrument.rename", {{"id", "first"}, {"to", "second"}}, kMcp);
     REQUIRE(rename.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(rename.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(rename.approval)).ok);
     CHECK(f.s->open_blueprint()->id == "second");
     CHECK_FALSE(fs::exists(root + "first"));
     const auto renamed = read_text(root + "second/second.caliper.toml");

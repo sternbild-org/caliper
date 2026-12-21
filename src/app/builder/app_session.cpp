@@ -113,7 +113,7 @@ enum class WorkerTask { none, workspace_scan, other_command };
 // history commands must run on the frame thread (design/command-layer.md).
 WorkerTask worker_task(const cb::CommandInvocation& inv) {
     const std::string& n = inv.name;
-    if (n == "instrument.rename" || n == "instrument.remove")
+    if (n == "instrument.remove")
         return WorkerTask::other_command;
     return WorkerTask::none;
 }
