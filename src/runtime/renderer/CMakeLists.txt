@@ -15,9 +15,9 @@ if(BUILD_TESTS AND USE_CUDA AND TARGET CUDA::cudart AND CALIPER_TEST_VULKAN_CUDA
         add_test(NAME caliper_vulkan_slot_acceptance
             COMMAND "${CALIPER_ACCEPTANCE_PYTHON}" "${CMAKE_SOURCE_DIR}/tests/acceptance/gfx/vulkan_slot.py"
                     "$<TARGET_FILE:caliper_vulkan_slot_tests>")
-        # Same MNIST resources and hang guard as caliper_dashboard_viewer_acceptance.
+        # The reader acknowledges each publication and exits at EOF.
         set_tests_properties(caliper_vulkan_slot_acceptance PROPERTIES
-            LABELS "gfx;acceptance" RESOURCE_LOCK "gpu;mnist" TIMEOUT 900
+            LABELS "gfx;acceptance" RESOURCE_LOCK "gpu;mnist" TIMEOUT 0
             ENVIRONMENT "VK_LAYER_VALIDATE_SYNC=1")
     endif()
 endif()

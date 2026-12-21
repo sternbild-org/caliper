@@ -304,6 +304,7 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
         g_core = nullptr;
         std::exit(2);
     }
+    caliper_core_live_poll(g_core);
     [self updateTitle];
     // The CGWindowID, for screenshots / automation (screencapture -l <id>).
     std::fprintf(stderr, "[caliper-viewer] ready pid=%d window=%ld session=%s data_root=%s\n", (int)getpid(),

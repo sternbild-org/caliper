@@ -337,6 +337,7 @@ static int run_headless() {
         std::fprintf(stderr, "[caliper-viewer] %s\n", caliper_core_last_error(g_core));
         rc = 2;
     } else {
+        caliper_core_live_poll(g_core);
         std::fprintf(stderr, "[caliper-viewer] ready pid=%d headless session=%s\n", (int)getpid(),
                      !g_opt.url.empty() ? url_display(g_opt.url).c_str() : g_opt.session.c_str());
         run_frames([] { offscreen_frame(); return true; });

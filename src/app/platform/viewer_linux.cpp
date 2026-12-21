@@ -39,6 +39,7 @@ static int show_session(GLFWwindow* window, caliper_host::HostRenderer& renderer
         std::fprintf(stderr, "[caliper-viewer] %s\n", caliper_core_last_error(g_core));
         return 2;
     }
+    caliper_core_live_poll(g_core);
     if (caliper::app_data_guard_reason().empty()) glfwShowWindow(window);
     std::fprintf(stderr, "[caliper-viewer] ready pid=%d renderer=%s session=%s\n",
                  getpid(), renderer.name(), g_opt.url.empty() ? g_opt.session.c_str() : url_display(g_opt.url).c_str());

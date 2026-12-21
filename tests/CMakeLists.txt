@@ -1076,6 +1076,14 @@ endif()
 # recovers on clear, and saves visible-size before/after captures. Exits 77 when Metal or a
 # required runtime module is unavailable.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
+    if(TARGET caliper-viewer)
+        add_test(NAME caliper_session_viewer_acceptance COMMAND "${_acceptance_python}"
+            "${CMAKE_SOURCE_DIR}/tests/acceptance/gfx/session_viewer.py" "$<TARGET_FILE:caliper-viewer>")
+        set_tests_properties(caliper_session_viewer_acceptance PROPERTIES LABELS "mnist;live;acceptance"
+            RESOURCE_LOCK "gpu;mnist" TIMEOUT 0 SKIP_RETURN_CODE 77
+            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python")
+    endif()
+
     add_test(NAME caliper_mnist_agent_acceptance COMMAND "${_acceptance_python}"
         "${CMAKE_SOURCE_DIR}/tests/acceptance/agent_instrument.py"
         "${CMAKE_CURRENT_BINARY_DIR}/mnist-agent-captures"

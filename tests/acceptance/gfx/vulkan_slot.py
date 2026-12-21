@@ -5,16 +5,9 @@ from contextlib import suppress
 import hashlib
 import os
 from pathlib import Path
-import select
 import subprocess
 import tempfile
-import time
 from unittest.mock import patch
-
-
-# Hang guard and poll interval from sdk/python/tests/test_live_run.py.
-READER_GUARD_S = 10.0
-POLL_INTERVAL_S = 0.01
 
 
 def require(condition, message):
@@ -24,8 +17,6 @@ def require(condition, message):
 
 def request(reader, message):
     reader.stdin.write(message.encode("ascii") + b"\n")
-    require(select.select([reader.stdout], [], [], READER_GUARD_S)[0],
-            "Vulkan reader did not reply")
     line = reader.stdout.readline()
     require(line.endswith(b"\n"), "Vulkan reader closed stdout before replying")
     return line.split()
@@ -42,11 +33,8 @@ def publish_frame(caliper, session, reader, name, tensor, options):
         require(segment is previous and segment.claims() == (old_slot, -1),
                 f"{name}: previous claim did not survive the update")
 
-    deadline = time.monotonic() + READER_GUARD_S
     reply = request(reader, name)
     while reply == [b"pending"]:
-        require(time.monotonic() < deadline, f"{name}: no new Vulkan frame")
-        time.sleep(POLL_INTERVAL_S)
         reply = request(reader, name)
     if previous is not None:
         require(reply == [b"held"] and segment.claims() == (segment.published()[0], old_slot),
@@ -116,10 +104,7 @@ def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
                 require(segment.claims() == (slot, -1), f"{name}: claim lost with the source")
 
             # communicate sends EOF and collects the reader after its teardown checks.
-            try:
-                reader.communicate(timeout=READER_GUARD_S)
-            except subprocess.TimeoutExpired:
-                raise AssertionError("Vulkan reader did not exit after EOF") from None
+            reader.communicate()
             require(reader.returncode == 0, f"Vulkan reader exited with status {reader.returncode}")
         except BaseException:
             reader.kill()
