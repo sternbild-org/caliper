@@ -124,7 +124,7 @@ The source files now use the layer folders above. The live client and its POSIX 
 
 The move script, rules and index map are in `tools/`. The map gives the new path for each file in the original index. [Ordered Layers](../roadmap/plan.md#ordered-layers) gives the sequence of changes.
 
-The entry point in `src/app/main.cpp` starts `CaliperApp`. The build compiles each [task](module-map.md#caliper-app-and-public-interfaces) in `src/app/application/` separately. The tasks still share the fields of `CaliperApp`. The frame thread still applies deferred actions and releases page resources after the draw.
+The entry point in `src/app/main.cpp` starts `CaliperApp`. The [source files](module-map.md#caliper-app-and-public-interfaces) in `src/app/application/` group methods by area. CMake compiles each file separately, but the methods still share the fields of `CaliperApp`. The frame thread still applies deferred actions and releases page resources after the draw.
 
 Most properties do not hold. The table states the state of each property.
 

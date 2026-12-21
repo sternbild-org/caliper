@@ -1,5 +1,5 @@
-// The frame thread owns the desktop state. Declaration order fixes the
-// order of construction and the reverse order of destruction.
+// The frame thread owns the desktop state and handles startup failures.
+// Field order fixes construction and reverse destruction order.
 #pragma once
 
 #include "app/api/api_server.h"
@@ -78,6 +78,8 @@ public:
 
     bool initialize();
     void attach_at_start(const std::string& link);
+    void cleanup();
+
     void run();
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
     std::string pen_frame(int width, int height, std::int64_t submit_ns);
@@ -100,11 +102,13 @@ public:
         "moves\tbuttons\twheel\tother\tmouse_x\tmouse_y\tmouse_down\tpopup\tpanel\tpanel_down\tpick_pending\t"
         "scene_frames\tredrew\tprogram_frames\tstep\tdrawn_is_now\tcamera\tsources\tscene_height";
     void log_frame();
+
     void set_workspace(std::string dir);
     void choose_launch_workspace(const caliper_host::CommandLine& cl);
     void reopen_at_launch();
     void start_session(const caliper_host::CommandLine& cl);
     void configure_workspace_session(caliper_host::AppSession::Options so);
+
     void start_api(const caliper_host::CommandLine& cl);
     // Who uses a Caliper API that the app started without --api: the side
     // chat's agent, or Open in browser.
@@ -113,13 +117,35 @@ public:
     bool start_api_here(ApiUser user, std::string* started);
     std::string open_in_browser(const std::string& instrument);
     void take_back_from_browser();
-    void cleanup();
 
 private:
     bool create_window_and_init(int ww, int wh);
 #ifdef __APPLE__
     bool desktop_menu_enabled(caliper_host::DesktopMenu::Action action);
 #endif
+    void request_window_close();
+    void on_close_request();
+
+    void sync_alive_host();
+    void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
+    void platform_button(int button, bool down, float x, float y);
+    void feed_blueprint_ui();
+    void give_ui_driver_blueprint_hooks();
+#if CALIPER_WITH_BUILDER
+    bool scene_panel_ready(const std::string& id);
+#endif
+    void feed_ui_driver();
+
+    void request_project(const std::string& folder, const char* from);
+    void open_project_now(const std::string& folder, const std::string& from);
+    std::string project_name() const;
+    void show_project_workspace();
+    void show_open_workspace();
+    void resume_project_instrument();
+    void open_first_instrument();
+    void switch_workspace(const std::string& new_workspace, const std::string& from);
+    std::string workspace_relative(const std::string& path) const;
+    static std::string home_relative(const std::string& path);
     static bool demo_workspace(const std::string& dir);
     void remember_project(const std::string& dir);
     struct RecentUpdate {
@@ -144,16 +170,9 @@ private:
     void queue_recent_update(const std::string& folder, int64_t opened, bool remove);
     void poll_recent_updates();
     bool recent_updates_pending() const;
-    void request_project(const std::string& folder, const char* from);
-    void open_project_now(const std::string& folder, const std::string& from);
-    std::string project_name() const;
-    void show_project_workspace();
-    void show_open_workspace();
-    void resume_project_instrument();
-    void open_first_instrument();
-    void switch_workspace(const std::string& new_workspace, const std::string& from);
-    std::string workspace_relative(const std::string& path) const;
-    static std::string home_relative(const std::string& path);
+    void on_drop(std::vector<std::string> paths);
+    void note_drops();
+
     void scan_instruments();
     std::string workspace_instrument_id(const caliper_host::InstrumentEntry& a) const;
     void note_blueprint_instruments();
@@ -161,6 +180,25 @@ private:
     std::string listed_instruments_json();
     int workspace_blueprint_entry(const std::string& id) const;
     void log_scan(const std::string& dir, int added);
+    void launch_from_landing(int idx);
+    caliper_host::LaunchOutcome launch_by_id(const std::string& id, const caliper_api::CommandSource& source);
+    void launch_instrument(int idx);
+    void restart_instrument(int idx);
+    void enter_instrument(int idx);
+    void request_new_instrument();
+    bool launch_blueprint_instrument(int idx, std::string* why, const caliper_api::CommandSource& source = {"ui"});
+    void note_blueprint_open_answers();
+    void new_blueprint(const std::string& title);
+    void show_live_page();
+    void open_blueprint_page();
+    void mark_blueprint_entry(int idx);
+    void note_agent_blueprint();
+    bool agent_settings_open() const;
+    bool blueprint_escape_pressed() const;
+    void leave_instrument_page(int idx);
+    void leave_live_page();
+    void leave_blueprint_page();
+
 #if CALIPER_WITH_BUILDER
     void refresh_external_demos();
     const caliper_host::BuiltInDemo* find_builtin_demo(const std::string& id) const;
@@ -181,78 +219,32 @@ private:
 #else
     void launch_builtin_demo_now(const std::string&, const std::string&, const std::string&, bool);
 #endif
-    void launch_from_landing(int idx);
-    caliper_host::LaunchOutcome launch_by_id(const std::string& id, const caliper_api::CommandSource& source);
-    void launch_instrument(int idx);
-    void restart_instrument(int idx);
-    void enter_instrument(int idx);
-    void request_new_instrument();
-    bool launch_blueprint_instrument(int idx, std::string* why, const caliper_api::CommandSource& source = {"ui"});
-    void note_blueprint_open_answers();
-    void new_blueprint(const std::string& title);
-    void on_drop(std::vector<std::string> paths);
-    void note_drops();
-    void show_live_page();
-    void open_blueprint_page();
-    void mark_blueprint_entry(int idx);
-    void note_agent_blueprint();
-    bool agent_settings_open() const;
-    bool blueprint_escape_pressed() const;
-    void leave_instrument_page(int idx);
-    void leave_live_page();
-    void leave_blueprint_page();
-    void detach_live();
-    // ---- Live page (F4 Attach to process) ---------------------------------
 
-    // An attach while a session is attached: the attached one again shows
-    // its live page; another replaces it, the attached one detached first
-    // (one attachment at a time). True when the attach should go on.
-    // One hosted core per process, so the attached session is detached
-    // before another is tried; what it was is kept in `previous`, so that a
-    // failed attach (a stale row, a refusal) can attach it again
-    // (restore_previous), and nothing is lost.
-    struct Previous {
-        bool attached = false;
-        bool stream_demo = false;
-        std::string session, url, script, run;
-#if CALIPER_WITH_BUILDER
-        std::string managed_run;
-#endif
-        int32_t pid = 0;
-    };
+    void detach_live();
+    struct Previous;
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
     void attach_session(const std::string& token);
     void attach_stream(const std::string& link);
     void attach_stream(caliper_host::StreamAttachRequest request);
     void autoattach();
+    void set_live_title();
+    void wait_for_live_frame();
+    void draw_live_page();
     std::string live_display_text(const std::string& text, const std::string& fallback) const;
     void note_control_lines();
     void tap_live_events();
     void note_live_events();
-    void set_live_title();
-    void wait_for_live_frame();
-    void draw_live_page();
 #if CALIPER_WITH_BUILDER
     void frame_runner();
     void close_runner();
 #endif
-    void sync_alive_host();
-    void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
-    void platform_button(int button, bool down, float x, float y);
-    void feed_blueprint_ui();
-    void give_ui_driver_blueprint_hooks();
-#if CALIPER_WITH_BUILDER
-    bool scene_panel_ready(const std::string& id);
-#endif
-    void feed_ui_driver();
+
     void serve_api();
     void api_audio(const caliper_api::Call& c);
     void api_launch(const caliper_api::Call& c);
     void capture_error(uint64_t t, int status, const std::string& why);
     std::string api_address() const;
-    void request_window_close();
-    void on_close_request();
 
     std::vector<std::string> instrument_dirs_;  // --instruments, in order
     bool hidden_ = false;                       // --hidden: the window is never shown

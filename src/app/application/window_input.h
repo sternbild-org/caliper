@@ -1,5 +1,5 @@
-// Convert pointer coordinates and zoom shortcuts between GLFW and ImGui.
-// CaliperApp owns the state. The frame thread handles errors within the app.
+// The frame thread keeps pointer positions in window points between polls.
+// WindowPointer preserves the ImGui sentinel for an absent pointer.
 #pragma once
 
 #include "runtime/ui/sternbild_theme.h"

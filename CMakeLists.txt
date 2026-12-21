@@ -786,45 +786,17 @@ include(cmake/CaliperAudio.cmake)
 
 add_executable(caliper
     src/app/main.cpp
-    src/app/application/api_calls.cpp
-    src/app/application/api_server.cpp
+    src/app/application/api.cpp
+    src/app/application/application.cpp
     src/app/application/application.h
-    src/app/application/blueprint_open.cpp
-    src/app/application/browser_handoff.cpp
-    src/app/application/connection_status.cpp
-    src/app/application/demo_catalog.cpp
-    src/app/application/demo_feature_probe.cpp
     src/app/application/demo_feature_probe.h
-    src/app/application/demo_launch.cpp
-    src/app/application/desktop_menu.cpp
-    src/app/application/file_drop.cpp
-    src/app/application/frame_log.cpp
+    src/app/application/demos.cpp
     src/app/application/frame_loop.cpp
-    src/app/application/instrument_catalog.cpp
-    src/app/application/instrument_launch.cpp
-    src/app/application/job_failures.cpp
-    src/app/application/live_attachment.cpp
-    src/app/application/live_events.cpp
-    src/app/application/live_look.cpp
-    src/app/application/live_look.h
-    src/app/application/live_page.cpp
-    src/app/application/model_runner.cpp
-    src/app/application/page_navigation.cpp
-    src/app/application/page_teardown.cpp
-    src/app/application/recent_workspaces.cpp
-    src/app/application/scripted_input.cpp
-    src/app/application/shutdown.cpp
-    src/app/application/startup.cpp
-    src/app/application/window.cpp
-    src/app/application/window_close.cpp
-    src/app/application/window_input.cpp
+    src/app/application/instruments.cpp
+    src/app/application/live.cpp
     src/app/application/window_input.h
-    src/app/application/window_title.cpp
     src/app/application/window_title.h
-    src/app/application/workspace_open.cpp
-    src/app/application/workspace_paths.cpp
-    src/app/application/workspace_session.cpp
-    src/app/application/workspace_start.cpp
+    src/app/application/workspace.cpp
     src/app/api/process_start.cpp
     # The landing screen, drawn with ImGui on every renderer backend, with its
     # recent projects and the Caliper icon of its rail.

@@ -1,4 +1,4 @@
-// Check optional packages in the Python environment of a demo.
+// The frame thread checks optional Python packages through a probe.
 // The probe owns its workers. A failed check leaves the feature unavailable.
 #pragma once
 
@@ -10,8 +10,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-bool paths_refer_same(const std::string& a, const std::string& b);
 
 // Lightweight non-blocking probe of optional Python features (e.g. "examples")
 // against an active runner Python interpreter when it is not the managed

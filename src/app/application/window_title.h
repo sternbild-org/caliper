@@ -1,5 +1,5 @@
-// Format the window title for a page.
-// CaliperApp owns the state. The frame thread handles errors within the app.
+// The caller owns the title. An empty detail gives the product name.
+// This function uses no mutable shared state.
 #pragma once
 
 #include <string>
