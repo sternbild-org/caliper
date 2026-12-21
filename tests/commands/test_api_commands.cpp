@@ -165,21 +165,23 @@ json command(uint16_t port, const std::string& name, const json& args, const std
     INFO(name << ": " << r.status << " " << r.body.substr(0, 1000));
     REQUIRE(r.status == 200);
     json env = r.value();
-    if (env.value("ok", false) && env.at("result").contains("job")) {
-        const auto job = env.at("result").at("job");
+    auto& response = name == "approval.result" && env.value("ok", false)
+        ? env.at("result").at("response") : env;
+    if (response.value("ok", false) && response.at("result").contains("job")) {
+        const auto job = response.at("result").at("job");
         json query{{"job", job}, {"snapshot", true}};
         for (;;) {
             const auto page = command(port, "events.wait", query, origin).at("result");
             REQUIRE_FALSE(page.at("events").empty());
             const auto& end = page.at("events").back();
             if (end.at("state") == "done") {
-                env["result"] = end.at("result");
+                response["result"] = end.at("result");
                 break;
             }
             if (end.contains("code")) {
-                env.erase("result");
-                env["ok"] = false;
-                env["error"] = {{"code", end.at("code")}, {"message", end.at("reason")}, {"where", end.at("where")}};
+                response.erase("result");
+                response["ok"] = false;
+                response["error"] = {{"code", end.at("code")}, {"message", end.at("reason")}, {"where", end.at("where")}};
                 break;
             }
             query = {{"job", job}, {"cursor", page.at("cursor")}, {"follow", true}};
@@ -467,7 +469,7 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
         REQUIRE_FALSE(events.at("events").empty());
         const auto& last = events.at("events").back();
         REQUIRE(last.at("command") == "instrument.list");
-        REQUIRE_FALSE(last.contains("reason"));
+        REQUIRE_FALSE(last.contains("code"));
         if (last.at("state") == "done") {
             CHECK(last.at("result").at("instruments").size() == 1);
             break;

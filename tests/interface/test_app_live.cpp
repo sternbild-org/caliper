@@ -137,7 +137,7 @@ json ok(uint16_t port, const std::string& token, const std::string& name, const 
         const auto page = ok(port, token, "events.wait", query);
         REQUIRE_FALSE(page.at("events").empty());
         const auto& last = page.at("events").back();
-        REQUIRE_MESSAGE(!last.contains("reason"), last.dump());
+        REQUIRE_MESSAGE(!last.contains("code"), last.dump());
         if (last.at("state") == "done") return last.at("result");
         query = {{"job", id}, {"cursor", page.at("cursor")}, {"follow", true}};
     }

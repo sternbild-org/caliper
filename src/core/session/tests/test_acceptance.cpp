@@ -249,7 +249,7 @@ struct Host {
     }
 
     json call(const std::string& name, const json& args) {
-        const HttpReply r = http(port, "POST", "/v0/commands/" + name, token, args.dump(), {"X-Caliper-Origin: mcp"}, 150000);
+        const HttpReply r = http(port, "POST", "/v0/commands/" + name, token, args.dump(), {"X-Caliper-Origin: mcp"});
         INFO(name << " answered HTTP " << r.status << ": " << r.body);
         REQUIRE(r.status == 200);
         return follow(r.json_body());

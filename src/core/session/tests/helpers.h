@@ -179,7 +179,7 @@ inline HttpReply http_raw(int port, const std::string& request, int timeout_ms =
 
 inline HttpReply http(int port, const std::string& method, const std::string& path, const std::string& token,
                       const std::string& body = {}, const std::vector<std::string>& extra = {},
-                      int timeout_ms = -1) {
+                      int timeout_ms = -1, bool close_write = false) {
     std::string req = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n";
     if (!token.empty()) req += "Authorization: Bearer " + token + "\r\n";
     for (const auto& h : extra) req += h + "\r\n";
@@ -187,7 +187,9 @@ inline HttpReply http(int port, const std::string& method, const std::string& pa
         req += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
     }
     req += "\r\n" + body;
-    return http_raw(port, req, timeout_ms);
+    // Content-Length ends the request. EOF would withdraw a follow before
+    // the worker can send its end.
+    return http_raw(port, req, timeout_ms, close_write);
 }
 
 #endif

@@ -5,7 +5,7 @@ import json
 
 def job_answer(read, response: dict) -> dict:
     """Read the current job before a follow because the worker can finish first."""
-    if not response.get("ok") or set(response["result"]) != {"job"}:
+    if not response.get("ok") or not isinstance(response["result"], dict) or set(response["result"]) != {"job"}:
         return response
     job = response["result"]["job"]
     args = {"snapshot": True, "job": job}
@@ -25,6 +25,22 @@ def job_answer(read, response: dict) -> dict:
             if event["state"] == "removed":
                 raise RuntimeError(f"Job {job} left the tray.")
         args = {"cursor": page["cursor"], "job": job, "follow": True}
+
+
+def wait_for_approval(read, approval):
+    # A scripted decision can precede the first read. Take a snapshot to
+    # distinguish a completed request from a card that still needs an answer.
+    while True:
+        page = read({"snapshot": True, "kinds": ["approval"]})
+        if any(card["approval"] == approval for card in page["events"]):
+            while True:
+                page = read({"cursor": page["cursor"], "kinds": ["approval"], "follow": True})
+                if page["lost"] or any(event["approval"] == approval and event["state"] != "requested"
+                                       for event in page["events"]):
+                    break
+            if page["lost"]:
+                continue
+        return
 
 
 def command_answer(request, reply: dict) -> dict:
@@ -49,19 +65,9 @@ def command_answer(request, reply: dict) -> dict:
     if error["code"] != "command.needs_approval":
         return reply
 
-    # A scripted decision can precede the first read. Take a snapshot to
-    # distinguish a completed request from a card that still needs an answer.
     approval = error["approval"]
     while True:
-        page = read("events_wait", {"snapshot": True, "kinds": ["approval"]})
-        if any(card["approval"] == approval for card in page["events"]):
-            while True:
-                page = read("events_wait", {"cursor": page["cursor"], "kinds": ["approval"], "follow": True})
-                if page["lost"] or any(event["approval"] == approval and event["state"] != "requested"
-                                       for event in page["events"]):
-                    break
-            if page["lost"]:
-                continue
+        wait_for_approval(read_job, approval)
         answer = job_answer(read_job, read("approval_result", {"approval": approval})["response"])
         if answer["ok"]:
             return {"isError": False, "structuredContent": answer["result"]}

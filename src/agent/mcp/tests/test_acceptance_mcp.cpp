@@ -118,7 +118,7 @@ json job_result(McpChild& child, const json& receipt) {
         REQUIRE_FALSE(page.at("events").empty());
         const auto& last = page.at("events").back();
         if (last.at("state") == "done") return last.at("result");
-        REQUIRE_MESSAGE(!last.contains("reason"), last.dump());
+        REQUIRE_MESSAGE(!last.contains("code"), last.dump());
         args = {{"job", receipt.at("job")}, {"follow", true}, {"cursor", page.at("cursor")}};
     }
 }

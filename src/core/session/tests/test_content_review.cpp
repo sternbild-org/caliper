@@ -175,7 +175,7 @@ TEST_CASE("approved file commands compare the saved content under the workspace 
         write_text(file, edit);
         return true;
     });
-    CHECK(f.s->registry().approve(asked.approval).error.code == "history.conflict");
+    CHECK(f.s->follow_job(f.s->registry().approve(asked.approval)).error.code == "history.conflict");
     CHECK(read_text(file) == edit);
     CHECK(f.saved_file() == (file == folder + "dash.blueprint.toml" ? edit : before));
     CHECK_FALSE(std::filesystem::exists(f.ws + "/instruments/copy"));
