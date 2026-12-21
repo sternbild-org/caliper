@@ -303,6 +303,24 @@ TEST_CASE("instrument.save reports published paths, conflict or cancellation") {
     }
 }
 
+TEST_CASE("instrument.copy reports the affected instrument, missing files or cancellation") {
+    Bench bench("instrument-copy");
+    session_test::ok(*bench.session, "blueprint.new", {{"title", "Draft"}});
+    session_test::ok(*bench.session, "instrument.save", {{"id", "draft"}});
+    const json args{{"from", "draft"}, {"id", "another"}};
+    SUBCASE("copy") {
+        const auto changed = bench.job("instrument.copy", args);
+        REQUIRE(changed.ok);
+        CHECK(changed.result == json{{"id", "another"}});
+    }
+    SUBCASE("missing source") { CHECK_FALSE(bench.job("instrument.copy", {{"from", "missing"}, {"id", "another"}}).ok); }
+    SUBCASE("cancel") {
+        CHECK_FALSE(bench.job("instrument.copy", args, true).ok);
+        CHECK(std::filesystem::exists(bench.session->workspace() + "/instruments/draft"));
+        CHECK_FALSE(std::filesystem::exists(bench.session->workspace() + "/instruments/another"));
+    }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

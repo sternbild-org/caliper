@@ -736,7 +736,7 @@ TEST_CASE("a bundled instrument stays read-only and its saved files can be copie
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, AgentMode::allow_all).ok());
     const auto asked = invoke(*f.s, "instrument.copy", {{"from", "tour"}, {"id", "copy"}, {"title", "Tour Copy"}}, kMcp);
     REQUIRE(asked.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(asked.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(asked.approval)).ok);
     const auto copied = read_text(f.ws + "/instruments/copy/copy.blueprint.toml");
     CHECK(blueprint::parse_toml(copied).blueprint.instrument.title == "Tour Copy");
     CHECK(read_text(f.ws + "/instruments/copy/copy.caliper.toml").find("Tour Copy") != std::string::npos);
