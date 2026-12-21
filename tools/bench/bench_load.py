@@ -11,6 +11,7 @@ import math
 import os
 import platform
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -39,9 +40,9 @@ TABS = ("digit_occlusion", "stroke_evidence", "decision_boundary", "spatial_robu
 # switch. Use the same sample window for each state, up to the next whole
 # second. An incomplete sample reports its state and does not fail the run.
 OBSERVE_S = 7
-# Sample at the trace consumer's interpreter switch interval. The trace
-# timestamps measure the work independently of the reader's cadence.
-POLL_S = sys.getswitchinterval()
+# File markers and state_get have no notification. Sample once per live
+# frame at the 60 Hz cadence of the app (src/app/main.cpp).
+POLL_S = 1 / 60
 # The bundled MNIST demo runs this many steps on a normal launch.
 STEPS = 400
 # The five-tab run in README.md finished 400 steps in 2.29 seconds.
@@ -215,6 +216,19 @@ def publication_wait(before, window, programs, changed, state):
 
 
 def observe(app, trace, tab, state, start, programs, changed):
+    # The Mac benchmark reads an append-only trace. Register before the
+    # first read so an append between the read and the wait wakes the reader.
+    with trace.path.open("ab") as log, contextlib.closing(select.kqueue()) as queue:
+        queue.control([
+            select.kevent(log, filter=select.KQ_FILTER_VNODE, flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                          fflags=select.KQ_NOTE_WRITE),
+            select.kevent(app.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
+                          fflags=select.KQ_NOTE_EXIT),
+        ], 0)
+        return observe_trace(queue, app, trace, tab, state, start, programs, changed)
+
+
+def observe_trace(queue, app, trace, tab, state, start, programs, changed):
     deadline = time.monotonic_ns() + OBSERVE_S * 10**9
     while True:
         now = time.monotonic_ns()
@@ -243,7 +257,8 @@ def observe(app, trace, tab, state, start, programs, changed):
             return status, now, before, window, publication
         if app.poll() is not None:
             raise Fail(f"Caliper exited during observation of {tab}")
-        time.sleep(POLL_S)
+        # The end of the sample also wakes the reader for an incomplete view.
+        queue.control(None, 1, max(0, deadline - time.monotonic_ns()) / 10**9)
 
 
 def union_ns(events):
