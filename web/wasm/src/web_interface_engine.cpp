@@ -1,4 +1,5 @@
 // web_interface_engine.cpp: WebAssembly host controller for a single UI piece panel.
+#include "protocol/limits.gen.h"
 #include "web_interface_engine.h"
 #include "compute/live/audio_gate.h"
 #include "runtime/draw/key_mask.h"
@@ -22,11 +23,11 @@ namespace caliper_web {
 
 namespace {
 
-constexpr std::size_t kMaxPieceJsonBytes = 4u << 20;
-constexpr std::size_t kMaxDataJsonBytes = 64u << 20;
-constexpr std::size_t kMaxStateJsonBytes = 4u << 20;
-constexpr std::size_t kMaxAudioJsonBytes = 1u << 20;
-constexpr std::size_t kMaxBase64Bytes = 32u << 20;
+constexpr std::size_t kMaxPieceJsonBytes = caliper_limits::kWasmPiecejsonBytes;
+constexpr std::size_t kMaxDataJsonBytes = caliper_limits::kWasmDatajsonBytes;
+constexpr std::size_t kMaxStateJsonBytes = caliper_limits::kWasmStatejsonBytes;
+constexpr std::size_t kMaxAudioJsonBytes = caliper_limits::kWasmAudiojsonBytes;
+constexpr std::size_t kMaxBase64Bytes = caliper_limits::kWasmBase64Bytes;
 
 std::vector<std::uint8_t> decode_base64(std::string_view s) {
     auto val = [](char c) -> int {

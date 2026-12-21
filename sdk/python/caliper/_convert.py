@@ -18,6 +18,7 @@ Layouts (the payload a slot holds):
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import math
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -29,7 +30,7 @@ from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, FLAG_RAW, KIND_HEATMAP, KIND
 
 CMAPS = dict(LIVE_COLORMAPS)
 """The colormaps of the view calls, as a dict from name to index."""
-SERIES_CAPACITY = 4096
+SERIES_CAPACITY = _limits.WIRE_SERIES_RETAIN_MIN
 """Number of values a series view keeps: the last 4096 appended."""
 # The label_count field of the slot metadata is an int32_t (caliper/live.h).
 CLASSES_MAX = 2**31 - 1

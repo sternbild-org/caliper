@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/workspace/workspace_files.h"
 #include "core/platform/crash_guard.h"
@@ -206,7 +207,7 @@ uint32_t read_data_schema_stamp_locked(const fs::path& stamp) {
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return 0;
     std::string text;
-    constexpr size_t kMaxStampBytes = 64 * 1024;
+    constexpr size_t kMaxStampBytes = caliper_limits::kStampBytes;
     char buf[1024];
     bool ok = false;
     for (;;) {

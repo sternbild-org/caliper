@@ -1341,7 +1341,7 @@ struct AgentSettings::FeatureInstallShared {
                     const std::string& installer_script,
                     const std::string& home_dir,
                     const std::string& demo_catalog_path) {
-        constexpr std::size_t kMaxOutput = 4u << 20;
+        constexpr std::size_t kMaxOutput = caliper_limits::kProbeMaxOutputBytes;
         if (shared->cancel.load()) {
             std::lock_guard<std::mutex> lock(shared->m);
             shared->done = true;

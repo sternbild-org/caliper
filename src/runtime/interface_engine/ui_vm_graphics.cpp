@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
@@ -2088,7 +2089,7 @@ int l_plot_finish(lua_State* state) {
 
 // ---- canvas module ---------------------------------------------------------
 
-constexpr float kCanvasMaxDimension = 16384.0f;
+constexpr float kCanvasMaxDimension = caliper_limits::kCanvasMaxDimension;
 
 void require_canvas_scope_creatable(lua_State* state, UiVm::Impl* self, const char* fn_name) {
     if (self->plot_open) {

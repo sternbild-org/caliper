@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "app/shell/demo_workspace.h"
 
 #include <toml++/toml.hpp>
@@ -21,9 +22,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::uintmax_t kMaxManifestBytes = 64u * 1024u;
-constexpr std::size_t kMaxDemoSubdirs = 512u;
-constexpr std::size_t kMaxWalkEntries = 4096u;
+constexpr std::uintmax_t kMaxManifestBytes = caliper_limits::kDemoManifestBytes;
+constexpr std::size_t kMaxDemoSubdirs = caliper_limits::kDemoSubdirs;
+constexpr std::size_t kMaxWalkEntries = caliper_limits::kDemoWalkEntries;
 constexpr char kInstrumentManifestSuffix[] = ".caliper.toml";
 
 std::string ascii_lower(std::string s) {

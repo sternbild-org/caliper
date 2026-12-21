@@ -626,7 +626,7 @@ std::size_t LaunchLog::poll_load_log_file(const std::string& path, std::int64_t 
     if (!stream.good()) return 0;
 
     constexpr std::size_t kChunkBytes = 64 * 1024;
-    constexpr std::size_t kMaxLineBytes = 1024 * 1024;
+    constexpr std::size_t kMaxLineBytes = caliper_limits::kLoadLineBytes;
     std::array<char, kChunkBytes> chunk{};
     std::string pending;
     std::uint64_t remaining = file_size - file_offset_;

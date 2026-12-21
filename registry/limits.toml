@@ -1290,6 +1290,9 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SERIES_RETAIN_MIN" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_convert.py",
+    "sdk/python/caliper/_net_ring.py",
+    "sdk/cpp/include/caliper/caliper.hpp",
 ]
 
 [limit.wire_series_max_values]
@@ -2186,6 +2189,8 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_MAX_BYTES", section = "v32" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
+    "sdk/cpp/include/caliper/caliper.hpp",
+    "web/src/audio/player.ts",
 ]
 
 [limit.wire_resource_version_max_bytes]
@@ -3658,6 +3663,7 @@ class = "input_safety"
 value = 32
 bindings = [
     "src/runtime/interface_engine/ui_limits.h",
+    "src/runtime/live/ui_scene_host.cpp",
 ]
 
 [limit.piece_ui_anim_channels_max]
@@ -5530,9 +5536,6 @@ bindings = [
     "sdk/cpp/include/caliper/caliper.hpp",
 ]
 copies = [
-    { file = "sdk/python/caliper/_net_ring.py", pattern = '^SERIES_CAPACITY = 4096\b' },
-    { file = "sdk/python/caliper/_convert.py", pattern = '^SERIES_CAPACITY = 4096$' },
-    { file = "sdk/cpp/include/caliper/caliper.hpp", pattern = '^constexpr size_t kSeriesLocalCapacity = 4096;$' },
 ]
 
 [limit.py_producer_broadcast_backpressure]
@@ -8580,4 +8583,346 @@ bindings = [
     { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", name = "RETRY_MAX" },
     { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", name = "RETRY_MAX" },
     "src/runtime/blueprint_runtime/stroke_evidence.cpp",
+]
+
+[limit.wire_audio_min_rate_hz]
+summary = "Minimum audio sample rate in hertz."
+source = "Caliper Net AUDIO format in sdk/c/include/caliper/live_net.h, sample rate and channel fields."
+status = "active"
+class = "input_safety"
+value = 8000
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MIN_RATE_HZ" },
+    "sdk/cpp/include/caliper/caliper.hpp",
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/messages.ts",
+    "web/src/audio/player.ts",
+]
+
+[limit.wire_audio_max_rate_hz]
+summary = "Maximum audio sample rate in hertz."
+source = "Caliper Net AUDIO format in sdk/c/include/caliper/live_net.h, sample rate and channel fields."
+status = "active"
+class = "input_safety"
+value = 192000
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_RATE_HZ" },
+    "sdk/cpp/include/caliper/caliper.hpp",
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/messages.ts",
+    "web/src/audio/player.ts",
+]
+
+[limit.wire_audio_max_channels]
+summary = "Maximum channel count of a mono or stereo clip."
+source = "Caliper Net AUDIO format in sdk/c/include/caliper/live_net.h, sample rate and channel fields."
+status = "active"
+class = "input_safety"
+value = 2
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_CHANNELS" },
+    "sdk/cpp/include/caliper/caliper.hpp",
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/messages.ts",
+    "web/src/audio/player.ts",
+]
+
+[limit.wire_audio_max_frames]
+summary = "Maximum frame count of a mono float32 clip."
+source = "Caliper Net AUDIO layout in live_net.h. A mono frame takes four bytes of the resource payload."
+status = "active"
+class = "input_safety"
+value = 16760832
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_FRAMES" },
+    "sdk/cpp/include/caliper/caliper.hpp",
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/messages.ts",
+    "web/src/audio/player.ts",
+]
+
+[limit.web_audio_clips]
+summary = "Maximum number of audio clips in the browser cache."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 16
+bindings = [
+    "web/src/audio/player.ts",
+]
+
+[limit.web_audio_bytes]
+summary = "Byte capacity of the browser audio cache."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 67108864
+bindings = [
+    "web/src/audio/player.ts",
+]
+
+[limit.web_audio_actions]
+summary = "Maximum number of audio actions per frame."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 16
+bindings = [
+    "web/src/audio/player.ts",
+]
+
+[limit.web_series_capacity]
+summary = "Retained browser samples per series."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 65536
+bindings = [
+    "web/wasm/src/net_source.h",
+]
+
+[limit.runner_snapshot_count]
+summary = "Retained snapshots per run view."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 64
+bindings = [
+    "src/core/runner/run_connection.h",
+]
+
+[limit.runner_snapshot_bytes]
+summary = "Bytes retained for run snapshots."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 67108864
+bindings = [
+    "src/core/runner/run_connection.h",
+]
+
+[limit.picker_index_options]
+summary = "Show a numeric input above this many indices."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 256
+bindings = [
+    "web/src/views/picker.ts",
+    "src/runtime/live/live_controls.cpp",
+]
+
+[limit.stamp_bytes]
+summary = "Maximum size of the instrument stamp in bytes."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 65536
+bindings = [
+    "src/runtime/instrument_host/instrument_loader.cpp",
+]
+
+[limit.demo_manifest_bytes]
+summary = "Maximum manifest or receipt size in bytes."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 65536
+bindings = [
+    "src/app/shell/demo_workspace.cpp",
+]
+
+[limit.demo_subdirs]
+summary = "Maximum demo directory count in a search."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 512
+bindings = [
+    "src/app/shell/demo_workspace.cpp",
+]
+
+[limit.demo_walk_entries]
+summary = "Maximum file count in a demo workspace scan."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 4096
+bindings = [
+    "src/app/shell/demo_workspace.cpp",
+    "src/app/builder/demo_files.cpp",
+]
+
+[limit.load_line_bytes]
+summary = "Maximum byte count per load log line."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 1048576
+bindings = [
+    "src/app/alive/load_log.cpp",
+]
+
+[limit.source_preview_bytes]
+summary = "Maximum byte count in an external source preview."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 16384
+bindings = [
+    "src/runtime/blueprint_runtime/blueprint_runtime.cpp",
+]
+
+[limit.canvas_max_dimension]
+summary = "Maximum canvas dimension in pixels."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 16384.0
+bindings = [
+    "src/runtime/interface_engine/ui_vm_graphics.cpp",
+]
+
+[limit.viewport_target_px]
+summary = "Maximum viewport dimension in pixels."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 8192
+bindings = [
+    "src/runtime/live/ui_scene_host.cpp",
+]
+
+[limit.immediate_pick_count]
+summary = "Maximum number of immediate selections."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 65536
+bindings = [
+    "src/runtime/live/ui_scene_host.cpp",
+]
+
+[limit.frame_error_reports]
+summary = "Maximum number of frame error reports."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "tuning"
+value = 8
+bindings = [
+    "src/runtime/renderer/metal_renderer.mm",
+]
+
+[limit.wasm_piecejson_bytes]
+summary = "Maximum byte count in a browser PieceJson input."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 4194304
+bindings = [
+    "web/wasm/src/web_interface_engine.cpp",
+]
+
+[limit.wasm_datajson_bytes]
+summary = "Maximum byte count in a browser DataJson input."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 67108864
+bindings = [
+    "web/wasm/src/web_interface_engine.cpp",
+]
+
+[limit.wasm_statejson_bytes]
+summary = "Maximum byte count in a browser StateJson input."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 4194304
+bindings = [
+    "web/wasm/src/web_interface_engine.cpp",
+]
+
+[limit.wasm_audiojson_bytes]
+summary = "Maximum byte count in a browser AudioJson input."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 1048576
+bindings = [
+    "web/wasm/src/web_interface_engine.cpp",
+]
+
+[limit.wasm_base64_bytes]
+summary = "Maximum byte count in a browser Base64 input."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "input_safety"
+value = 33554432
+bindings = [
+    "web/wasm/src/web_interface_engine.cpp",
+]
+
+[limit.mnist_max_digits]
+summary = "Number of probe digits in a projection."
+source = "The stock MNIST probe publishes 512 digits per sample."
+status = "active"
+class = "wait"
+value = 512
+bindings = [
+    { file = "examples/mnist/pieces/mnist_class_axes/1/ui.luau", name = "MAX_DIGITS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", name = "MAX_DIGITS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", name = "MAX_DIGITS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", name = "MAX_DIGITS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", name = "MAX_DIGITS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", name = "MAX_DIGITS" },
+    { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", name = "MAX_DIGITS" },
+]
+
+[limit.mnist_rows_per_frame]
+summary = "Maximum number of new rows in a stage."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 15
+bindings = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "ROWS_PER_FRAME" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "ROWS_PER_FRAME" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "ROWS_PER_FRAME" },
+]
+
+[limit.mnist_coarse_count]
+summary = "Rows in the coarse sweep."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 15
+bindings = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "COARSE_COUNT" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "COARSE_COUNT" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "COARSE_COUNT" },
+]
+
+[limit.mnist_fine_one_count]
+summary = "Rows in the first refinement."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 12
+bindings = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "FINE_ONE_COUNT" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "FINE_ONE_COUNT" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "FINE_ONE_COUNT" },
+]
+
+[limit.mnist_fine_two_count]
+summary = "Rows in the last refinement before the final row."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 11
+bindings = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "FINE_TWO_COUNT" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "FINE_TWO_COUNT" },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "FINE_TWO_COUNT" },
 ]

@@ -32,17 +32,17 @@
 
 namespace caliper {
 
-constexpr size_t kSeriesLocalCapacity = 4096;
+constexpr size_t kSeriesLocalCapacity = caliper_sdk_limits::kWireSeriesRetainMin;
 constexpr size_t kSeriesNetworkRetain = caliper_sdk_limits::kPySeriesRetainedRing;
 constexpr double kDefaultRateHz = caliper_sdk_limits::kPyDefaultRateHz;
 constexpr int kDefaultMaxConnections = caliper_sdk_limits::kPyNetMaxConnections;
 constexpr int kDefaultHistogramBins = caliper_sdk_limits::kCppDefaultHistogramBins;
 constexpr int kDefaultWaitConnectedMs = static_cast<int>(caliper_sdk_limits::kPyNetWaitConnectedS * 1000);
-constexpr int kAudioMinSampleRateHz = 8000;
-constexpr int kAudioMaxSampleRateHz = 192000;
-constexpr int kAudioMaxChannels = 2;
-constexpr size_t kAudioMaxFrames = 16760832;
-constexpr size_t kAudioMaxBytes = 67043328;
+constexpr int kAudioMinSampleRateHz = caliper_sdk_limits::kWireAudioMinRateHz;
+constexpr int kAudioMaxSampleRateHz = caliper_sdk_limits::kWireAudioMaxRateHz;
+constexpr int kAudioMaxChannels = caliper_sdk_limits::kWireAudioMaxChannels;
+constexpr size_t kAudioMaxFrames = caliper_sdk_limits::kWireAudioMaxFrames;
+constexpr size_t kAudioMaxBytes = caliper_sdk_limits::kWireResourceMaxBytes;
 constexpr size_t kViewNameMaxBytes = 63;
 
 // ---- Tensor types and views -------------------------------------------------

@@ -1106,9 +1106,322 @@ def views():
     )
 
 
+def sizes():
+    discard_patterns("SERIES_CAPACITY = 4096", "kSeriesLocalCapacity = 4096")
+    p = "sdk/python/caliper/"
+    c = "sdk/cpp/include/caliper/caliper.hpp"
+    for f in (p + "_convert.py", p + "_net_ring.py", c):
+        bind(
+            f,
+            "wire_series_retain_min",
+            4096,
+            "",
+            "kSeriesLocalCapacity = [4096]" if f == c else "SERIES_CAPACITY = [4096]",
+        )
+    h = "sdk/c/include/caliper/live_net.h"
+    audio = "web/src/audio/player.ts"
+    change(
+        audio,
+        "// Self-contained module with zero relative imports so it compiles cleanly under\n// web/tsconfig.json and bundles directly with web/build.mjs.\n",
+        "",
+    )
+    for name, cpp, value, summary in (
+        ("MIN_RATE_HZ", "MinSampleRateHz", 8000, "Minimum audio sample rate in hertz."),
+        (
+            "MAX_RATE_HZ",
+            "MaxSampleRateHz",
+            192000,
+            "Maximum audio sample rate in hertz.",
+        ),
+        (
+            "MAX_CHANNELS",
+            "MaxChannels",
+            2,
+            "Maximum channel count of a mono or stereo clip.",
+        ),
+        (
+            "MAX_FRAMES",
+            "MaxFrames",
+            16760832,
+            "Maximum frame count of a mono float32 clip.",
+        ),
+    ):
+        k = "wire_audio_" + name.lower()
+        macro = "CALIPER_NET_AUDIO_" + name
+        register(
+            k,
+            value,
+            summary,
+            "Caliper Net AUDIO layout in live_net.h. A mono frame takes four bytes of the resource payload."
+            if name == "MAX_FRAMES"
+            else "Caliper Net AUDIO format in sdk/c/include/caliper/live_net.h, sample rate and channel fields.",
+            [(h, macro)],
+            "input_safety",
+        )
+        change(
+            h,
+            next(
+                l
+                for l in sources.get(h, Path(h).read_text()).splitlines(True)
+                if l.startswith("#define " + macro + " ")
+            ),
+            "",
+        )
+        bind(c, k, value, "", f"kAudio{cpp} = [{value}]")
+        for f in (p + "_wire_frame.py", "web/src/protocol/messages.ts", audio):
+            label = name.replace("RATE_HZ", "SAMPLE_RATE") if f == audio else name
+            old = "16_760_832" if f == audio and name == "MAX_FRAMES" else str(value)
+            bind(f, k, value, "", f"AUDIO_{label} = [{old}]")
+    bind(c, "wire_resource_max_bytes", 67043328, "", "kAudioMaxBytes = [67043328]")
+    bind(
+        audio,
+        "wire_resource_max_bytes",
+        67043328,
+        "",
+        "AUDIO_MAX_PAYLOAD_BYTES = [67_043_328]",
+    )
+    for f, name, key, old, value, summary in (
+        (
+            audio,
+            "DEFAULT_MAX_CLIPS",
+            "web_audio_clips",
+            "16",
+            16,
+            "Maximum number of audio clips in the browser cache.",
+        ),
+        (
+            audio,
+            "DEFAULT_MAX_BYTES",
+            "web_audio_bytes",
+            "64 * 1024 * 1024",
+            64 << 20,
+            "Byte capacity of the browser audio cache.",
+        ),
+        (
+            audio,
+            "MAX_ACTIONS_PER_FRAME",
+            "web_audio_actions",
+            "16",
+            16,
+            "Maximum number of audio actions per frame.",
+        ),
+        (
+            "web/wasm/src/net_source.h",
+            "kSeriesCapacity",
+            "web_series_capacity",
+            "65536",
+            65536,
+            "Retained browser samples per series.",
+        ),
+        (
+            "src/core/runner/run_connection.h",
+            "kMaxSnapshotsPerView",
+            "runner_snapshot_count",
+            "64",
+            64,
+            "Retained snapshots per run view.",
+        ),
+        (
+            "src/core/runner/run_connection.h",
+            "kMaxSnapshotHistoryBytes",
+            "runner_snapshot_bytes",
+            "64ull << 20",
+            64 << 20,
+            "Bytes retained for run snapshots.",
+        ),
+        (
+            "web/src/views/picker.ts",
+            "MAX_OPTIONS",
+            "picker_index_options",
+            "256",
+            256,
+            "Show a numeric input above this many indices.",
+        ),
+        (
+            "src/runtime/live/live_controls.cpp",
+            "kMaxIndexEntries",
+            "picker_index_options",
+            "256",
+            256,
+            "",
+        ),
+        (
+            "src/app/builder/agent_settings.cpp",
+            "kMaxOutput",
+            "probe_max_output_bytes",
+            "4u << 20",
+            4 << 20,
+            "",
+        ),
+        (
+            "src/runtime/instrument_host/instrument_loader.cpp",
+            "kMaxStampBytes",
+            "stamp_bytes",
+            "64 * 1024",
+            65536,
+            "Maximum size of the instrument stamp in bytes.",
+        ),
+        (
+            "src/app/shell/demo_workspace.cpp",
+            "kMaxManifestBytes",
+            "demo_manifest_bytes",
+            "64u * 1024u",
+            65536,
+            "Maximum manifest or receipt size in bytes.",
+        ),
+        (
+            "src/app/shell/demo_workspace.cpp",
+            "kMaxDemoSubdirs",
+            "demo_subdirs",
+            "512u",
+            512,
+            "Maximum demo directory count in a search.",
+        ),
+        (
+            "src/app/shell/demo_workspace.cpp",
+            "kMaxWalkEntries",
+            "demo_walk_entries",
+            "4096u",
+            4096,
+            "Maximum file count in a demo workspace scan.",
+        ),
+        (
+            "src/app/builder/demo_files.cpp",
+            "kMaxCheckedEntries",
+            "demo_walk_entries",
+            "4096",
+            4096,
+            "",
+        ),
+        (
+            "src/app/alive/load_log.cpp",
+            "kMaxLineBytes",
+            "load_line_bytes",
+            "1024 * 1024",
+            1 << 20,
+            "Maximum byte count per load log line.",
+        ),
+        (
+            "src/runtime/blueprint_runtime/blueprint_runtime.cpp",
+            "kForeignSourcePreviewMaxBytes",
+            "source_preview_bytes",
+            "16384",
+            16384,
+            "Maximum byte count in an external source preview.",
+        ),
+        (
+            "src/runtime/interface_engine/ui_vm_graphics.cpp",
+            "kCanvasMaxDimension",
+            "canvas_max_dimension",
+            "16384.0f",
+            16384.0,
+            "Maximum canvas dimension in pixels.",
+        ),
+        (
+            "src/runtime/live/ui_scene_host.cpp",
+            "kMaxViewportTargetPx",
+            "viewport_target_px",
+            "8192",
+            8192,
+            "Maximum viewport dimension in pixels.",
+        ),
+        (
+            "src/runtime/live/ui_scene_host.cpp",
+            "kMaxCachedViewports",
+            "piece_ui_scene_views_max",
+            "32",
+            32,
+            "",
+        ),
+        (
+            "src/runtime/live/ui_scene_host.cpp",
+            "kImmediatePickCap",
+            "immediate_pick_count",
+            "65536",
+            65536,
+            "Maximum number of immediate selections.",
+        ),
+        (
+            "src/runtime/renderer/metal_renderer.mm",
+            "kMaxLoggedFrameErrors",
+            "frame_error_reports",
+            "8",
+            8,
+            "Maximum number of frame error reports.",
+        ),
+    ):
+        bind(f, key, value, summary, f"{name} = [{old}]", reason=FRAME, kind="tuning")
+    for kind, mib in (
+        ("PieceJson", 4),
+        ("DataJson", 64),
+        ("StateJson", 4),
+        ("AudioJson", 1),
+        ("Base64", 32),
+    ):
+        bind(
+            "web/wasm/src/web_interface_engine.cpp",
+            "wasm_" + kind.lower() + "_bytes",
+            mib << 20,
+            f"Maximum byte count in a browser {kind} input.",
+            f"kMax{kind}Bytes = [{mib}u << 20]",
+            reason=FRAME,
+            kind="input_safety",
+        )
+    base = Path("examples/mnist/pieces")
+    for piece, name, value, summary in (
+        (
+            "mnist_class_axes",
+            "MAX_DIGITS",
+            512,
+            "Number of probe digits in a projection.",
+        ),
+        (
+            "morph_boundary_stage",
+            "ROWS_PER_FRAME",
+            15,
+            "Maximum number of new rows in a stage.",
+        ),
+        ("morph_boundary_stage", "COARSE_COUNT", 15, "Rows in the coarse sweep."),
+        ("morph_boundary_stage", "FINE_ONE_COUNT", 12, "Rows in the first refinement."),
+        (
+            "morph_boundary_stage",
+            "FINE_TWO_COUNT",
+            11,
+            "Rows in the last refinement before the final row.",
+        ),
+    ):
+        for path in sorted(base.glob(piece + "/*/ui.luau")):
+            f = str(path)
+            text = sources.get(f, path.read_text())
+            expr = f"local {name} = {value}"
+            if expr not in text:
+                continue
+            start, end = markers(f)
+            if start in text and text.index(start) > text.index(expr):
+                block = text[text.index(start) : text.index(end) + len(end)]
+                change(f, block + "\n", "")
+                change(f, expr, block + "\n" + expr)
+            local(
+                f,
+                "mnist_" + name.lower(),
+                name,
+                value,
+                summary,
+                "The stock MNIST probe publishes 512 digits per sample."
+                if name == "MAX_DIGITS"
+                else FRAME,
+                expr,
+            )
+            change(
+                f,
+                next(l for l in sources[f].splitlines(True) if l.startswith(expr)),
+                "",
+            )
+
+
 def main():
     for group in sys.argv[1:]:
-        {"sdk": sdk, "views": views, "host": host}[group]()
+        {"sdk": sdk, "sizes": sizes, "views": views, "host": host}[group]()
     tomllib.loads(registry)
     for file, text in sources.items():
         Path(file).write_text(text)

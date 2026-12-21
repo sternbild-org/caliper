@@ -5,17 +5,16 @@
 // mode negotiated audio). Creates no AudioContext and issues no /v0/audio
 // requests until enabled playback or clip readiness.
 //
-// Self-contained module with zero relative imports so it compiles cleanly under
-// web/tsconfig.json and bundles directly with web/build.mjs.
 
-export const AUDIO_MIN_SAMPLE_RATE = 8000;
-export const AUDIO_MAX_SAMPLE_RATE = 192000;
-export const AUDIO_MAX_CHANNELS = 2;
-export const AUDIO_MAX_FRAMES = 16_760_832;
-export const AUDIO_MAX_PAYLOAD_BYTES = 67_043_328;
-export const DEFAULT_MAX_CLIPS = 16;
-export const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
-export const MAX_ACTIONS_PER_FRAME = 16;
+import * as limits from '../limits.gen';
+export const AUDIO_MIN_SAMPLE_RATE = limits.WIRE_AUDIO_MIN_RATE_HZ;
+export const AUDIO_MAX_SAMPLE_RATE = limits.WIRE_AUDIO_MAX_RATE_HZ;
+export const AUDIO_MAX_CHANNELS = limits.WIRE_AUDIO_MAX_CHANNELS;
+export const AUDIO_MAX_FRAMES = limits.WIRE_AUDIO_MAX_FRAMES;
+export const AUDIO_MAX_PAYLOAD_BYTES = limits.WIRE_RESOURCE_MAX_BYTES;
+export const DEFAULT_MAX_CLIPS = limits.WEB_AUDIO_CLIPS;
+export const DEFAULT_MAX_BYTES = limits.WEB_AUDIO_BYTES;
+export const MAX_ACTIONS_PER_FRAME = limits.WEB_AUDIO_ACTIONS;
 
 /** Compact audio slot metadata delivered by panel.data in data["audio_sources"]. */
 export interface AudioSourceMeta {

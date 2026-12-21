@@ -371,6 +371,10 @@ typedef enum CaliperNetEncoding {
 #define CALIPER_NET_MAX_DETAIL_ITEMS 32u
 #define CALIPER_NET_MAX_DETAIL_FIELDS 16u
 #define CALIPER_NET_DETAIL_TEXT_MAX 256u
+#define CALIPER_NET_AUDIO_MIN_RATE_HZ 8000u
+#define CALIPER_NET_AUDIO_MAX_RATE_HZ 192000u
+#define CALIPER_NET_AUDIO_MAX_CHANNELS 2u
+#define CALIPER_NET_AUDIO_MAX_FRAMES 16760832u
 // END generated limits
 /* 3.1 */
 #define CALIPER_NET_RELEASE_GRACE_MS    10000u       /* legacy value; pause release has no deadline */
@@ -666,10 +670,6 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 /* 3.2 draft, audio live view kind (frames-first little-endian float32 PCM). */
 #define CALIPER_NET_CAP_AUDIO            "audio"
 #define CALIPER_NET_KIND_AUDIO           9
-#define CALIPER_NET_AUDIO_MIN_RATE_HZ    8000u
-#define CALIPER_NET_AUDIO_MAX_RATE_HZ    192000u
-#define CALIPER_NET_AUDIO_MAX_CHANNELS   2u
-#define CALIPER_NET_AUDIO_MAX_FRAMES     16760832u
 
 #ifdef __cplusplus
 }  /* extern "C" */

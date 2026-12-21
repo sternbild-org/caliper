@@ -64,8 +64,8 @@ public:
         std::uint64_t total = 0;     // the values the script appended so far
     };
 
-    static constexpr std::size_t kMaxSnapshotsPerView = 64;
-    static constexpr std::size_t kMaxSnapshotHistoryBytes = 64ull << 20;
+    static constexpr std::size_t kMaxSnapshotsPerView = caliper_limits::kRunnerSnapshotCount;
+    static constexpr std::size_t kMaxSnapshotHistoryBytes = caliper_limits::kRunnerSnapshotBytes;
 
     enum class SnapshotDtype { f32, u8 };
 

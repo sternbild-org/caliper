@@ -921,7 +921,7 @@ private:
     }
 
     static constexpr size_t kMaxFramesInFlight = 3;
-    static constexpr uint32_t kMaxLoggedFrameErrors = 8;
+    static constexpr uint32_t kMaxLoggedFrameErrors = caliper_limits::kFrameErrorReports;
 
     // Log a failed uncaptured frame command buffer once on completion, capped so a
     // revoked device never floods stderr. Static so the completion block cannot capture `this`.

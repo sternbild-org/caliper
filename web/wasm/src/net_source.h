@@ -25,6 +25,7 @@
 // and a series ring of fixed capacity indexed by absolute value index.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "runtime/live/live_clock.h"
 #include "compute/live/live_source.h"
 #include "runtime/live/scene_piece_form.h"
@@ -44,7 +45,7 @@ namespace caliper_web {
 class NetSource final : public caliper_live::Source {
 public:
     // Values a series view keeps (the newest kSeriesCapacity indices).
-    static constexpr uint64_t kSeriesCapacity = 65536;
+    static constexpr uint64_t kSeriesCapacity = caliper_limits::kWebSeriesCapacity;
 
     struct Options {
         std::string url;    // ws://127.0.0.1:<port>/v3/stream?token=<token>

@@ -12,7 +12,10 @@ local CLASS_SEG_ITEMS: { string } = { "All", "0", "1", "2", "3", "4", "5", "6", 
 -- is 20.20 at step 390 (19.15 at step 400), and the largest single component is 15.46. After the division the longest
 -- vector is 1.44. With the start basis the longest projected distance is 0.79 at step 206.
 local LOGIT_SCALE = 14.0
+-- BEGIN generated limits
+local TRANSITION_SECONDS = 0.5
 local MAX_DIGITS = 512
+-- END generated limits
 
 type StepSummary = {
 	step: number,
@@ -206,9 +209,6 @@ end
 -- Grand Tour motion of Li, Zhao and Scheidegger, Distill 2020 (distillpub/post--grand-tour).
 local STEP_SIZE = 0.02 -- GrandTour.js:5
 local HOVER_RATE = 0.2 -- TeaserOverlay.js:445-450, the step size on a hovered handle
--- BEGIN generated limits
-local TRANSITION_SECONDS = 0.5
--- END generated limits
 
 local TOUR_LABEL = "Grand Tour Rotation"
 

@@ -5,11 +5,12 @@
 // to choose but "all", so it gets no dimension controls, and a view with one
 // such source gets no picker.
 
+import * as limits from '../limits.gen';
 import { KIND_IDS, REDUCTIONS, type DataView, type Reduction, type SourceInfo, type ViewEntry } from '../protocol/messages.js';
 
 type Choice = { kind: 'all' } | { kind: 'index'; i: number } | { kind: 'reduce'; op: Reduction };
 
-const MAX_OPTIONS = 256;
+const MAX_OPTIONS = limits.PICKER_INDEX_OPTIONS;
 
 /** The dimensions a data view of each kind keeps at the least (wire protocol v3, "Resolving a data view"). */
 const MIN_KEPT: Record<number, number> = { [KIND_IDS.heatmap]: 2, [KIND_IDS.image]: 2, [KIND_IDS.points]: 1 };

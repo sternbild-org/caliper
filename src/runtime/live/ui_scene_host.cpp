@@ -48,11 +48,11 @@
 namespace caliper_live_views {
 namespace {
 
-constexpr int kMaxViewportTargetPx = 8192;
+constexpr int kMaxViewportTargetPx = caliper_limits::kViewportTargetPx;
 constexpr int kViewportResizeHysteresisPx = 8;
 constexpr double kHoverPickIntervalMs = caliper_limits::kHoverPickMs;  // ~30 Hz hover picking
 constexpr int kViewportIdleEvictFrames = 2;
-constexpr std::size_t kMaxCachedViewports = 32;
+constexpr std::size_t kMaxCachedViewports = caliper_limits::kPieceUiSceneViewsMax;
 constexpr int kSourceTextureIdleEvictFrames = 120;
 // Preserve the original widget cache bound for source bytes without history ownership.
 constexpr std::size_t kMaxTransientSourceTextures = caliper_limits::kUiSourceTextureTransientEntries;
@@ -1493,7 +1493,7 @@ struct UiSceneHost::Impl {
         const caliper_ui::UiCanvasInput& canvas_inp,
         ImVec2 p0,
         ImVec2 p1) {
-        constexpr std::size_t kImmediatePickCap = 65536;
+        constexpr std::size_t kImmediatePickCap = caliper_limits::kImmediatePickCount;
         if (vp.gesture_captured_this_frame) {
             vp.hover_pick.reset();
             vp.frame_click_pick.reset();

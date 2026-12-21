@@ -249,6 +249,11 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `mnist_transition_s` | `0.5` | None | Interpolate between the digit projections. | TeaserRenderer.js, framesPerTransition. Thirty frames at 60 Hz take half a second. |
 | `evaluation_retry_s` | `1.0` | None | First wait for a missing evaluation result. | no reason, goes with Whole Publication |
 | `evaluation_retry_cap_s` | `30.0` | None | Longest wait before another request for a missing result. | no reason, goes with Whole Publication |
+| `mnist_max_digits` | `512` | None | Number of probe digits in a projection. | The stock MNIST probe publishes 512 digits per sample. |
+| `mnist_rows_per_frame` | `15` | None | Maximum number of new rows in a stage. | no reason, goes with Whole Publication |
+| `mnist_coarse_count` | `15` | None | Rows in the coarse sweep. | no reason, goes with Whole Publication |
+| `mnist_fine_one_count` | `12` | None | Rows in the first refinement. | no reason, goes with Whole Publication |
+| `mnist_fine_two_count` | `11` | None | Rows in the last refinement before the final row. | no reason, goes with Whole Publication |
 
 ## Input Safety Limits
 
@@ -659,6 +664,15 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `instrument_service_log_entries` | `256` | None | Maximum log lines in the instrument host queue. | Estimate for a burst while the worker waits for the app. |
 | `instrument_remote_job_entries` | `256` | None | Maximum number of remote job entries in the app tray across all instruments. | Estimate for concurrent jobs and recent job history in the app. |
 | `piece_draw_frame_ms_min` | `0.1` | None | Minimum draw pass duration in milliseconds. | Piece manifest draw.frame_ms range in the piece schema, minimum 0.1 ms. |
+| `wire_audio_min_rate_hz` | `8000` | None | Minimum audio sample rate in hertz. | Caliper Net AUDIO format in sdk/c/include/caliper/live_net.h, sample rate and channel fields. |
+| `wire_audio_max_rate_hz` | `192000` | None | Maximum audio sample rate in hertz. | Caliper Net AUDIO format in sdk/c/include/caliper/live_net.h, sample rate and channel fields. |
+| `wire_audio_max_channels` | `2` | None | Maximum channel count of a mono or stereo clip. | Caliper Net AUDIO format in sdk/c/include/caliper/live_net.h, sample rate and channel fields. |
+| `wire_audio_max_frames` | `16760832` | None | Maximum frame count of a mono float32 clip. | Caliper Net AUDIO layout in live_net.h. A mono frame takes four bytes of the resource payload. |
+| `wasm_piecejson_bytes` | `4194304` | None | Maximum byte count in a browser PieceJson input. | no reason, goes with Whole Publication |
+| `wasm_datajson_bytes` | `67108864` | None | Maximum byte count in a browser DataJson input. | no reason, goes with Whole Publication |
+| `wasm_statejson_bytes` | `4194304` | None | Maximum byte count in a browser StateJson input. | no reason, goes with Whole Publication |
+| `wasm_audiojson_bytes` | `1048576` | None | Maximum byte count in a browser AudioJson input. | no reason, goes with Whole Publication |
+| `wasm_base64_bytes` | `33554432` | None | Maximum byte count in a browser Base64 input. | no reason, goes with Whole Publication |
 
 ## Tuning Constants
 
@@ -814,6 +828,23 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `piece_ui_lint_heap_samples` | `4` | None | Number of post-GC heap samples in the offscreen check. | Estimate of four checkpoints to distinguish initial caches from sustained growth. |
 | `piece_ui_lint_heap_drift_bytes` | `2048` | None | Post-GC heap drift allowance in bytes. | Measured exemplar stack variation of 1360 bytes with a 2 KiB allowance in src/runtime/interface_engine/tests/test_ui_soak.cpp. |
 | `instrument_service_refresh_ms` | `100` | None | Interval in milliseconds between telemetry and job updates. | The Mac telemetry provider samples at 10 Hz. |
+| `web_audio_clips` | `16` | None | Maximum number of audio clips in the browser cache. | no reason, goes with Whole Publication |
+| `web_audio_bytes` | `67108864` | None | Byte capacity of the browser audio cache. | no reason, goes with Whole Publication |
+| `web_audio_actions` | `16` | None | Maximum number of audio actions per frame. | no reason, goes with Whole Publication |
+| `web_series_capacity` | `65536` | None | Retained browser samples per series. | no reason, goes with Whole Publication |
+| `runner_snapshot_count` | `64` | None | Retained snapshots per run view. | no reason, goes with Whole Publication |
+| `runner_snapshot_bytes` | `67108864` | None | Bytes retained for run snapshots. | no reason, goes with Whole Publication |
+| `picker_index_options` | `256` | None | Show a numeric input above this many indices. | no reason, goes with Whole Publication |
+| `stamp_bytes` | `65536` | None | Maximum size of the instrument stamp in bytes. | no reason, goes with Whole Publication |
+| `demo_manifest_bytes` | `65536` | None | Maximum manifest or receipt size in bytes. | no reason, goes with Whole Publication |
+| `demo_subdirs` | `512` | None | Maximum demo directory count in a search. | no reason, goes with Whole Publication |
+| `demo_walk_entries` | `4096` | None | Maximum file count in a demo workspace scan. | no reason, goes with Whole Publication |
+| `load_line_bytes` | `1048576` | None | Maximum byte count per load log line. | no reason, goes with Whole Publication |
+| `source_preview_bytes` | `16384` | None | Maximum byte count in an external source preview. | no reason, goes with Whole Publication |
+| `canvas_max_dimension` | `16384.0` | None | Maximum canvas dimension in pixels. | no reason, goes with Whole Publication |
+| `viewport_target_px` | `8192` | None | Maximum viewport dimension in pixels. | no reason, goes with Whole Publication |
+| `immediate_pick_count` | `65536` | None | Maximum number of immediate selections. | no reason, goes with Whole Publication |
+| `frame_error_reports` | `8` | None | Maximum number of frame error reports. | no reason, goes with Whole Publication |
 
 ## Retired Limits
 

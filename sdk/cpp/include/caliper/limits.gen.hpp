@@ -8,5 +8,11 @@ inline constexpr auto kPyNetMaxConnections = 64;
 inline constexpr auto kPyNetWaitConnectedS = 10.0;
 inline constexpr auto kPySeriesRetainedRing = 1048576;
 inline constexpr auto kPyWatchSceneRateHz = 10.0;
+inline constexpr auto kWireAudioMaxChannels = 2;
+inline constexpr auto kWireAudioMaxFrames = 16760832;
+inline constexpr auto kWireAudioMaxRateHz = 192000;
+inline constexpr auto kWireAudioMinRateHz = 8000;
 inline constexpr auto kWireMaxSources = 64;
+inline constexpr auto kWireResourceMaxBytes = 67043328;
+inline constexpr auto kWireSeriesRetainMin = 4096;
 }  // namespace caliper_sdk_limits

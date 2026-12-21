@@ -12,7 +12,10 @@ local CLASS_SEG_ITEMS: { string } = { "All", "0", "1", "2", "3", "4", "5", "6", 
 -- is 20.20 at step 390 (19.15 at step 400), and the largest single component is 15.46. After the division the longest
 -- vector is 1.44. With the start basis the longest projected distance is 0.79 at step 206.
 local LOGIT_SCALE = 14.0
+-- BEGIN generated limits
+local TRANSITION_SECONDS = 0.5
 local MAX_DIGITS = 512
+-- END generated limits
 
 type StepSummary = {
 	step: number,
@@ -203,9 +206,6 @@ local function rotate_basis_for_drag(q: { { number } }, dragged_row: number, tx:
 	return true
 end
 
--- BEGIN generated limits
-local TRANSITION_SECONDS = 0.5
--- END generated limits
 
 
 -- Module-local interactive state

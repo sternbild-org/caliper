@@ -1,6 +1,7 @@
 // blueprint_runtime.cpp: the blueprint runtime (blueprint_runtime.h): the look, the
 // textures, the drawing of each primitive and the runtime that lays a blueprint
 // out and keeps its panels' data.
+#include "protocol/limits.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #ifndef __EMSCRIPTEN__
 #include "runtime/blueprint_runtime/stroke_evidence.h"
@@ -475,7 +476,7 @@ caliper_ui::UiLookColors to_ui_look(const BlueprintLook& L) {
     return out;
 }
 
-constexpr std::size_t kForeignSourcePreviewMaxBytes = 16384;
+constexpr std::size_t kForeignSourcePreviewMaxBytes = caliper_limits::kSourcePreviewBytes;
 
 std::string build_piece_source_preview(const blueprint::Piece& piece) {
     std::string out;

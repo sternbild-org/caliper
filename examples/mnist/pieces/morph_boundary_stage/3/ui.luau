@@ -66,12 +66,15 @@ local film_pred_version = -1
 -- Rows of the current input, normalized and rounded to float32 once, by alpha.
 local row_cache: { [string]: buffer } = {}
 local row_scratch: { number } = table.create(784, 0.0)
-local ROWS_PER_FRAME = 15 -- the largest number of new rows of one stage, as the old sweep computed in one frame
-
--- The scan. Each request holds every alpha of the curve so far, so each reply is one curve at one model step.
+-- BEGIN generated limits
+local ROWS_PER_FRAME = 15
 local COARSE_COUNT = 15
 local FINE_ONE_COUNT = 12
 local FINE_TWO_COUNT = 11
+-- END generated limits
+
+
+-- The scan. Each request holds every alpha of the curve so far, so each reply is one curve at one model step.
 local SCAN_ROWS_MAX = 1 + COARSE_COUNT + FINE_ONE_COUNT + FINE_TWO_COUNT
 local scan_stage = 1 -- stage of the next request: 1 coarse, 2 first refinement, 3 second refinement, 4 complete
 local scan_alphas: { number } = {}

@@ -731,10 +731,10 @@ export const RECORDING_LINGER_MS = limits.WIRE_RECORDING_LINGER_MS;
 
 export const CAP_AUDIO = 'audio';
 export const KIND_AUDIO = 9;
-export const AUDIO_MIN_RATE_HZ = 8000;
-export const AUDIO_MAX_RATE_HZ = 192000;
-export const AUDIO_MAX_CHANNELS = 2;
-export const AUDIO_MAX_FRAMES = 16760832;
+export const AUDIO_MIN_RATE_HZ = limits.WIRE_AUDIO_MIN_RATE_HZ;
+export const AUDIO_MAX_RATE_HZ = limits.WIRE_AUDIO_MAX_RATE_HZ;
+export const AUDIO_MAX_CHANNELS = limits.WIRE_AUDIO_MAX_CHANNELS;
+export const AUDIO_MAX_FRAMES = limits.WIRE_AUDIO_MAX_FRAMES;
 
 // --- 3.2 draft: GPU programs and interventions (sdk/c/include/caliper/live_net.h, capabilities "programs" and "interventions") ---
 

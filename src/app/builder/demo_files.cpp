@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "app/builder/demo_files.h"
 
 #include "core/workspace/workspace_files.h"
@@ -21,7 +22,7 @@ namespace fs = std::filesystem;
 
 namespace {
 // A folder with more entries is not checked, and it stays where it is.
-constexpr std::size_t kMaxCheckedEntries = 4096;
+constexpr std::size_t kMaxCheckedEntries = caliper_limits::kDemoWalkEntries;
 // An unchanged instrument that left the bundle moves here, out of the instrument scan, before it is deleted.
 constexpr char kRemovalPrefix[] = "caliper-removing-";
 using BlueprintRefreshes = std::map<std::string, std::map<std::string, std::string>>;
