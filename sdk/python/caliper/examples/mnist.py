@@ -21,6 +21,7 @@ documentation through pymdownx.snippets.
 """
 from __future__ import annotations
 
+from caliper import _limits_gen as _limits
 import argparse
 from contextlib import nullcontext
 import os
@@ -260,7 +261,7 @@ def wait_for_app(timeout: float) -> bool:
             getattr(link, "attached", False) for link in tuple(server.producer.links))
         if attached:
             return True
-        time.sleep(0.05)
+        time.sleep(_limits.PY_DEMO_CONTROL_POLL_S)
     return False
 
 

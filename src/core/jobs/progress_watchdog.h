@@ -10,6 +10,7 @@
 // the original 10 s heartbeat from Caliper Net wire protocol v3.
 //
 // Header-only C++17, zero background threads, zero link dependencies.
+#include "protocol/limits.gen.h"
 #include "protocol/env_gen.h"
 
 #include <atomic>
@@ -27,7 +28,7 @@
 namespace caliper_host {
 
 // Original Wire Protocol v3 heartbeat period.
-inline constexpr int64_t kProtocolHeartbeatMs = 10000;
+inline constexpr int64_t kProtocolHeartbeatMs = caliper_limits::kProgressHeartbeatMs;
 
 // Default progress silence window.
 inline constexpr int64_t kDefaultSilenceMs = 3 * kProtocolHeartbeatMs;

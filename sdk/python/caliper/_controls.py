@@ -21,6 +21,7 @@ action can be called from Python.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import collections
 from contextlib import contextmanager
 import heapq
@@ -125,12 +126,12 @@ __all__ = [
     "intervention_key",
 ]
 
-ACTION_WAIT_S = 600.0                  # CALIPER_NET_ACTION_WAIT_MS
-DETAILS_TIMEOUT_S = 2.0                # CALIPER_NET_DETAILS_TIMEOUT_MS
-WAIT_POLL_S = 0.1
-STEPS_REPORT_S = 0.1
-RUN_REPORT_S = 1.0
-LINGER_CHECK_S = 0.25
+ACTION_WAIT_S = _limits.WIRE_ACTION_WAIT_MS / 1000                  # CALIPER_NET_ACTION_WAIT_MS
+DETAILS_TIMEOUT_S = _limits.WIRE_DETAILS_TIMEOUT_MS / 1000                # CALIPER_NET_DETAILS_TIMEOUT_MS
+WAIT_POLL_S = _limits.PY_CONTROL_WAIT_POLL_S
+STEPS_REPORT_S = _limits.PY_CONTROL_STEPS_REPORT_S
+RUN_REPORT_S = _limits.PY_CONTROL_RUN_REPORT_S
+LINGER_CHECK_S = _limits.PY_CONTROL_LINGER_CHECK_S
 
 
 # ===========================================================================

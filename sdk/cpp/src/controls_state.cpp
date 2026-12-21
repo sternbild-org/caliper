@@ -1,4 +1,5 @@
 // controls_state.cpp: run control state machine, parameters, actions, and selection.
+#include "protocol/limits.gen.h"
 #include "controls_state.h"
 
 #include "protocol/net/wire_internal.h"
@@ -21,9 +22,9 @@ namespace wire = caliper_net::wire;
 namespace {
 
 constexpr int64_t kInt53Max = int64_t(1) << 53;
-constexpr int kControlsOrderPollMs = 5;
-constexpr int kControlsPausePollMs = 25;
-constexpr int kControlsStepReportMs = 100;
+constexpr int kControlsOrderPollMs = caliper_limits::kControlOrderMs;
+constexpr int kControlsPausePollMs = caliper_limits::kControlPauseMs;
+constexpr int kControlsStepReportMs = caliper_limits::kControlStepReportMs;
 
 bool in_int53_range(int64_t v) { return v >= -kInt53Max && v <= kInt53Max; }
 

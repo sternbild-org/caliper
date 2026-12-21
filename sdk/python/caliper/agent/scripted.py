@@ -185,7 +185,7 @@ class ScriptedModel(FunctionModel):
                 pieces += [{index: DeltaToolCall(json_args=p)} for p in _chunks(raw, 16)]
             for piece in pieces:
                 if hang_after is not None and count >= hang_after:
-                    await asyncio.sleep(3600)
+                    await asyncio.sleep(_limits.PY_STUB_STALL_S)
                 yield piece
                 count += 1
                 await asyncio.sleep(0)

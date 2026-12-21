@@ -1,5 +1,6 @@
 // local_shm.cpp: pure C++17 POSIX shared-memory client implementing
 // sdk/c/include/caliper/live.h without Metal, Foundation, or Objective-C.
+#include "protocol/limits.gen.h"
 #include "local_shm.h"
 
 #include <stdexcept>
@@ -625,7 +626,7 @@ namespace {
 // The time between two completion polls while a write is pending. It is the
 // interval of the Python publisher: the default of Publisher.__init__ in
 // sdk/python/caliper/_ring.py (0.002 s).
-constexpr std::chrono::milliseconds kCompletionPoll{2};
+constexpr std::chrono::milliseconds kCompletionPoll{caliper_limits::kShmCompletionMs};
 
 // One segment generation of a CUDA view and its pending writes, oldest first.
 // Each entry holds one acquired slot, so the slot count bounds the list.

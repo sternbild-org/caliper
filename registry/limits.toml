@@ -201,12 +201,7 @@ env = "CALIPER_MEMORY_PRESSURE_OVERRIDE"
 copies = [
     { file = "src/protocol/base/memory_pressure.h", pattern = 'std::getenv\(caliper_env::kMemoryPressureOverride\)' },
     { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiLimit = 60\.0;' },
-    { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiDuration = 30\.0;' },
-    { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiAverageWindow = 10\.0;' },
     { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_FULL_LIMIT = 60\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_FULL_DURATION = 30\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_AVERAGE_WINDOW = 10\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_POLL_INTERVAL = 0\.5$' },
     { file = "sdk/python/caliper/_memory_pressure.py", pattern = 'ENV_PRESSURE_OVERRIDE = CALIPER_MEMORY_PRESSURE_OVERRIDE\b' },
 ]
 
@@ -331,7 +326,6 @@ class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
 env = "CALIPER_WATCHDOG_SILENCE_MS"
 copies = [
-    { file = "src/core/jobs/progress_watchdog.h", pattern = 'kProtocolHeartbeatMs = 10000;' },
     { file = "src/core/jobs/progress_watchdog.h", pattern = 'inline constexpr int64_t kDefaultSilenceMs = 3 \* kProtocolHeartbeatMs;' },
     { file = "sdk/python/caliper/_watchdog.py", pattern = 'DEFAULT_SILENCE_S: float = 3\.0 \* PROTOCOL_HEARTBEAT_S' },
 ]
@@ -458,6 +452,7 @@ value = 600000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ACTION_WAIT_MS" },
     "sdk/python/caliper/_wire_controls.py",
+    "sdk/python/caliper/_controls.py",
 ]
 
 [limit.wire_details_timeout_ms]
@@ -469,6 +464,7 @@ value = 2000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAILS_TIMEOUT_MS" },
     "sdk/python/caliper/_wire_controls.py",
+    "sdk/python/caliper/_controls.py",
 ]
 
 [limit.wire_reply_wait_ms]
@@ -5472,7 +5468,6 @@ class = "memory_budget"
 derive = { rule = "memory_pressure", warning = "alternate_frame_shed_and_cache_shrink", critical = "drop_snapshots_and_stop_jobs" }
 env = "CALIPER_MEMORY_PRESSURE_OVERRIDE"
 copies = [
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_SHRINK_MIN_INTERVAL_S = 1\.0$' },
     { file = "sdk/python/caliper/_ring.py", pattern = 'def drop_pending_for_pressure\(self\) -> int:' },
     { file = "sdk/python/caliper/_dataview.py", pattern = '_register_warning_handler\(_clear_index_cache\)' },
     { file = "sdk/python/caliper/interp/_memory.py", pattern = 'self\.pressure = sample_pressure if pressure is None else pressure' },
@@ -5570,7 +5565,6 @@ class = "wait"
 derive = { rule = "silence_watchdog", default = "30 s", heartbeat = "10 s", missed_heartbeats = 3 }
 env = "CALIPER_WATCHDOG_SILENCE_MS"
 copies = [
-    { file = "sdk/python/caliper/_watchdog.py", pattern = '^PROTOCOL_HEARTBEAT_S: float = 10\.0$' },
     { file = "sdk/python/caliper/_watchdog.py", pattern = '^DEFAULT_SILENCE_S: float = 3\.0 \* PROTOCOL_HEARTBEAT_S$' },
 ]
 
@@ -5594,6 +5588,7 @@ value = 5.0
 bindings = [
     "sdk/python/caliper/__init__.py",
     "sdk/python/caliper/_ring.py",
+    "sdk/python/caliper/_net_ring.py",
 ]
 
 [limit.py_close_flush_timeout_s]
@@ -6707,7 +6702,6 @@ class = "tuning"
 derive = { rule = "derived", grow = 2.0, shrink = 1.5, ceiling_s = 10.0, over_updates = 3 }
 copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^GROW, SHRINK = 2\.0, 1\.5\b' },
-    { file = "sdk/python/caliper/_programs.py", pattern = '^CEILING_S = 10\.0\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^OVER_UPDATES = 3\b' },
 ]
 
@@ -6739,7 +6733,6 @@ class = "tuning"
 derive = { rule = "derived", short_waits = 2, wait_empty_s = 0.0002 }
 copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^SHORT_WAITS = 2\b' },
-    { file = "sdk/python/caliper/_programs.py", pattern = '^WAIT_EMPTY = 2e-4\b' },
 ]
 
 [limit.py_cadence_floor_s]
@@ -6855,20 +6848,6 @@ bindings = [
     "sdk/python/caliper/_net_ring.py",
 ]
 
-[limit.py_controls_poll_cadence]
-summary = "Polling and status reporting intervals for run controls in Caliper Py."
-source = "Pacing intervals in `sdk/python/caliper/_controls.py` and `sdk/python/caliper/_net_controls.py`, including 0.25 s linger checks from `docs/agents/gpu-programs.md`."
-status = "active"
-class = "tuning"
-derive = { rule = "derived", wait_poll_s = 0.1, steps_report_s = 0.1, run_report_s = 1.0, linger_check_s = 0.25, recheck_s = 0.002 }
-copies = [
-    { file = "sdk/python/caliper/_controls.py", pattern = '^WAIT_POLL_S = 0\.1$' },
-    { file = "sdk/python/caliper/_controls.py", pattern = '^STEPS_REPORT_S = 0\.1$' },
-    { file = "sdk/python/caliper/_controls.py", pattern = '^RUN_REPORT_S = 1\.0$' },
-    { file = "sdk/python/caliper/_controls.py", pattern = '^LINGER_CHECK_S = 0\.25$' },
-    { file = "sdk/python/caliper/_net_controls.py", pattern = '^RECHECK_S = 0\.002\b' },
-]
-
 [limit.py_dataview_compiled_cache]
 summary = "Maximum compiled data view programs cached by `DataViewEngine`."
 source = "LRU cache size in `sdk/python/caliper/_net_dataview.py`."
@@ -6908,21 +6887,6 @@ class = "tuning"
 value = 64
 bindings = [
     "sdk/cpp/include/caliper/caliper.hpp",
-]
-
-[limit.cpp_poll_cadence]
-summary = "Polling and step-report intervals in milliseconds for Caliper C++ run controls, connection waits, scene backlog draining, and GPU reaping."
-source = "Short sleep and step-reporting cadences matching Python control (`STEPS_REPORT_S = 0.1` in `_controls.py`), scene-drain (`0.004` s in `_net_scene.py`), and reaping polls."
-status = "active"
-class = "tuning"
-derive = { rule = "derived", order_poll_ms = 5, pause_poll_ms = 25, step_report_ms = 100, wait_connected_poll_ms = 10, scene_drain_poll_ms = 4, reaper_poll_ms = 10 }
-copies = [
-    { file = "sdk/cpp/src/controls_state.cpp", pattern = '^constexpr int kControlsOrderPollMs = 5;$' },
-    { file = "sdk/cpp/src/controls_state.cpp", pattern = '^constexpr int kControlsPausePollMs = 25;$' },
-    { file = "sdk/cpp/src/controls_state.cpp", pattern = '^constexpr int kControlsStepReportMs = 100;$' },
-    { file = "sdk/cpp/src/run_impl.cpp", pattern = '^constexpr int kWaitConnectedPollMs = 10;$' },
-    { file = "sdk/cpp/src/run_impl.cpp", pattern = '^constexpr int kSceneDrainPollMs = 4;$' },
-    { file = "sdk/cpp/src/program_runtime.cpp", pattern = '^constexpr int kReaperPollMs = 10;$' },
 ]
 
 [limit.py_interp_node_cap]
@@ -7058,16 +7022,6 @@ class = "tuning"
 value = 15
 bindings = [
     "sdk/python/caliper/interp/_memory.py",
-]
-
-[limit.py_interp_hosted_poll_s]
-summary = "Condition-wait poll intervals in seconds for the hosted inference service loop."
-source = "Uses 0.05 s while publication is blocked and 1.0 s while idle in `sdk/python/caliper/interp/_hosted.py`."
-status = "active"
-class = "tuning"
-derive = { rule = "derived", blocked_s = 0.05, idle_s = 1.0 }
-copies = [
-    { file = "sdk/python/caliper/interp/_hosted.py", pattern = 'timeout=0\.05 if blocked else 1\.0\)' },
 ]
 
 [limit.py_interp_admission_overhead_bytes]
@@ -7493,4 +7447,439 @@ class = "input_safety"
 value = 256
 bindings = [
     "src/core/jobs/job_system.cpp",
+]
+
+[limit.control_order_ms]
+summary = "Check for earlier control messages."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "sdk/cpp/src/controls_state.cpp",
+]
+
+[limit.control_pause_ms]
+summary = "Check for a change to the pause state."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 25
+bindings = [
+    "sdk/cpp/src/controls_state.cpp",
+]
+
+[limit.control_step_report_ms]
+summary = "Publish a step count to control clients."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 100
+bindings = [
+    "sdk/cpp/src/controls_state.cpp",
+]
+
+[limit.connection_ms]
+summary = "Check whether the sender has a connection."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    "sdk/cpp/src/run_impl.cpp",
+]
+
+[limit.scene_drain_ms]
+summary = "Check for a free scene slot."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 4
+bindings = [
+    "sdk/cpp/src/run_impl.cpp",
+]
+
+[limit.program_reaper_ms]
+summary = "Check for a program that can release its resources."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    "sdk/cpp/src/program_runtime.cpp",
+]
+
+[limit.shm_completion_ms]
+summary = "Check for completion of a local copy."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2
+bindings = [
+    "sdk/cpp/src/local_shm.cpp",
+]
+
+[limit.py_native_poll_us]
+summary = "Return control to the Python event loop."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 500
+bindings = [
+    "sdk/python/src/_native.mm",
+]
+
+[limit.py_control_wait_poll_s]
+summary = "Check the pending control queue."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.1
+bindings = [
+    "sdk/python/caliper/_controls.py",
+]
+
+[limit.py_control_steps_report_s]
+summary = "Publish the step count."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.1
+bindings = [
+    "sdk/python/caliper/_controls.py",
+]
+
+[limit.py_control_run_report_s]
+summary = "Publish the current run state."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    "sdk/python/caliper/_controls.py",
+]
+
+[limit.py_control_linger_check_s]
+summary = "Check for controls after the run ends."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.25
+bindings = [
+    "sdk/python/caliper/_controls.py",
+]
+
+[limit.py_control_recheck_s]
+summary = "Check for a change to a held run state."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.002
+bindings = [
+    "sdk/python/caliper/_net_controls.py",
+]
+
+[limit.py_adapter_sleep_s]
+summary = "Yield the adapter thread after a busy wait."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2e-05
+bindings = [
+    "sdk/python/caliper/_adapter.py",
+]
+
+[limit.py_adapter_spin_s]
+summary = "Switch the adapter from a yield to a timed wait."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.0005
+bindings = [
+    "sdk/python/caliper/_adapter.py",
+]
+
+[limit.py_event_slice_s]
+summary = "Check for a training thread exit."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.1
+bindings = [
+    "sdk/python/caliper/_inproc.py",
+]
+
+[limit.py_event_return_s]
+summary = "Return from the frame loop if the worker finished before entry."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.25
+bindings = [
+    "sdk/python/caliper/_inproc.py",
+]
+
+[limit.py_training_join_s]
+summary = "Check for a training thread exit after the window closes."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.1
+bindings = [
+    "sdk/python/caliper/_inproc.py",
+]
+
+[limit.py_final_send_s]
+summary = "Wait for an error or shutdown frame to leave the socket."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
+[limit.py_peer_close_s]
+summary = "Wait for the server or a rejected connection to close."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 3.0
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
+[limit.py_net_stop_poll_s]
+summary = "Inspect the outgoing queue during shutdown."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.005
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
+[limit.py_network_join_s]
+summary = "Wait for the network thread to exit."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "sdk/python/caliper/_net.py",
+    "sdk/python/caliper/_net_native.py",
+]
+
+[limit.py_native_drain_poll_s]
+summary = "Inspect the native queue at shutdown."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.002
+bindings = [
+    "sdk/python/caliper/_net_native.py",
+]
+
+[limit.py_native_ready_poll_s]
+summary = "Check the native connection state."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.01
+bindings = [
+    "sdk/python/caliper/_net_native.py",
+]
+
+[limit.py_net_copy_poll_s]
+summary = "Inspect the network ring for a complete copy."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.001
+bindings = [
+    "sdk/python/caliper/_net_ring.py",
+]
+
+[limit.py_tick_min_s]
+summary = "Schedule the next network tick after a late copy."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.0001
+bindings = [
+    "sdk/python/caliper/_net_ring.py",
+]
+
+[limit.py_cadence_ceiling_s]
+summary = "Cap the step interval of a paced program."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 10.0
+bindings = [
+    "sdk/python/caliper/_programs.py",
+]
+
+[limit.py_cadence_empty_wait_s]
+summary = "Classify a short synchronization as an empty queue."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.0002
+bindings = [
+    "sdk/python/caliper/_programs.py",
+]
+
+[limit.py_ring_copy_poll_s]
+summary = "Check for a complete device copy."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5e-05
+bindings = [
+    "sdk/python/caliper/_ring.py",
+]
+
+[limit.py_ring_check_s]
+summary = "Check for work in a local ring."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.002
+bindings = [
+    "sdk/python/caliper/_ring.py",
+]
+
+[limit.py_stub_stall_s]
+summary = "Hold a scripted reply until cancellation."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 3600
+bindings = [
+    "sdk/python/caliper/agent/scripted.py",
+    "sdk/python/caliper/agent/stub_transport.py",
+]
+
+[limit.py_demo_control_poll_s]
+summary = "Check for a demo control action."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.05
+bindings = [
+    "sdk/python/caliper/examples/mnist.py",
+]
+
+[limit.py_hosted_blocked_s]
+summary = "Check pending controls while the interpreter blocks."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.05
+bindings = [
+    "sdk/python/caliper/interp/_hosted.py",
+]
+
+[limit.py_hosted_idle_s]
+summary = "Check for interpreter work when idle."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    "sdk/python/caliper/interp/_hosted.py",
+]
+
+[limit.py_live_poll_s]
+summary = "Check for the live viewer."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.05
+bindings = [
+    "sdk/python/caliper/live.py",
+]
+
+[limit.py_live_close_s]
+summary = "Check for the end of a live run."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.01
+bindings = [
+    "sdk/python/caliper/live.py",
+]
+
+[limit.py_shrink_min_interval_s]
+summary = "Space out requests to release cached data."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 1.0
+bindings = [
+    "sdk/python/caliper/_memory_pressure.py",
+]
+
+[limit.psi_pressure_s]
+summary = "Sustained full stall before a critical pressure event."
+source = "systemd-oomd 255, oomd.conf, DefaultMemoryPressureDurationSec."
+status = "active"
+class = "wait"
+value = 30.0
+bindings = [
+    "src/protocol/base/memory_pressure.h",
+    "sdk/python/caliper/_memory_pressure.py",
+]
+
+[limit.psi_average_s]
+summary = "Window for the Linux full stall average."
+source = "Linux kernel Documentation/accounting/psi.rst, avg10."
+status = "active"
+class = "wait"
+value = 10.0
+bindings = [
+    "src/protocol/base/memory_pressure.h",
+    "sdk/python/caliper/_memory_pressure.py",
+]
+
+[limit.pressure_poll_ms]
+summary = "Check for pressure while the monitor has no signal."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 500
+bindings = [
+    "src/protocol/base/memory_pressure.h",
+]
+
+[limit.py_pressure_poll_s]
+summary = "Check for pressure while the monitor has no signal."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.5
+bindings = [
+    "sdk/python/caliper/_memory_pressure.py",
+]
+
+[limit.psi_trigger_us]
+summary = "Window for a full stall trigger in microseconds."
+source = "Linux kernel Documentation/accounting/psi.rst, maximum supported trigger window of two seconds on unprivileged descriptors."
+status = "active"
+class = "wait"
+value = 2000000
+bindings = [
+    "src/protocol/base/memory_pressure.h",
+]
+
+[limit.progress_heartbeat_ms]
+summary = "Time between progress reports."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 10000
+bindings = [
+    "sdk/python/caliper/_watchdog.py",
+    "src/core/jobs/progress_watchdog.h",
 ]

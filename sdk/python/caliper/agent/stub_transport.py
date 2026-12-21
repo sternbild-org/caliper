@@ -32,6 +32,7 @@ model objects in the API's shape (`id`, `display_name`, `max_input_tokens`,
 
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import asyncio
 import json
 import threading
@@ -113,7 +114,7 @@ class _EventStream(httpx2.AsyncByteStream):
     async def __aiter__(self):
         for n, event in enumerate(self._events):
             if self._hang_after is not None and n >= self._hang_after:
-                await asyncio.sleep(3600)
+                await asyncio.sleep(_limits.PY_STUB_STALL_S)
             yield event
             await asyncio.sleep(0)
 

@@ -257,7 +257,7 @@ class Window:
             return
         if threading.current_thread() is not threading.main_thread():
             raise RuntimeError("caliper.spin() with a window must run on the main thread")
-        closed = self.core.run_event_loop(0.1, -1.0 if seconds is None else float(seconds))
+        closed = self.core.run_event_loop(_limits.PY_EVENT_SLICE_S, -1.0 if seconds is None else float(seconds))
         if closed:
             self.close()
 
@@ -301,11 +301,11 @@ class Window:
         try:
             while worker.is_alive():
                 if self.offscreen or self._closed or user_closed:
-                    worker.join(0.1)
+                    worker.join(_limits.PY_TRAINING_JOIN_S)
                     continue
                 # Bounded: run_event_loop clears its stop flag on entry, so a
                 # worker that finished just before re-entry must not be missed.
-                if self.core.run_event_loop(0.1, 0.25):
+                if self.core.run_event_loop(_limits.PY_EVENT_SLICE_S, _limits.PY_EVENT_RETURN_S):
                     user_closed = True
                     with LOCK:
                         self.transport.close()   # show() becomes a no-op at once

@@ -10,6 +10,7 @@ native extension.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import math
 import os
 import re
@@ -29,7 +30,7 @@ __all__ = [
 ]
 
 # Original Wire Protocol v3 heartbeat period.
-PROTOCOL_HEARTBEAT_S: float = 10.0
+PROTOCOL_HEARTBEAT_S: float = _limits.PROGRESS_HEARTBEAT_MS / 1000
 # Default progress silence window.
 DEFAULT_SILENCE_S: float = 3.0 * PROTOCOL_HEARTBEAT_S
 

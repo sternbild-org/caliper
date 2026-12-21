@@ -42,7 +42,7 @@ namespace wire = caliper_net::wire;
 namespace {
 
 constexpr uint64_t kProgramDefaultMemoryMb = caliper_limits::kProgramDefaultMemoryMb;
-constexpr int kReaperPollMs = 10;
+constexpr int kReaperPollMs = caliper_limits::kProgramReaperMs;
 constexpr size_t kPieceMaxPasses = caliper_limits::kPieceMaxDerivePasses;
 constexpr size_t kPieceMaxFields = caliper_limits::kPieceMaxFields;
 constexpr size_t kProgramMaxParams = caliper_limits::kProgramParamsMax;

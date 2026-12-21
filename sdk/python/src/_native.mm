@@ -39,6 +39,7 @@
 // snapshot of a view is taken only once its previous claim cleared. The v1.2
 // route (switch off: caliper_core_view_tensor + WAIT_GPU on this thread) has
 // retired its read when the call returns, so it leaves no claim.
+#include "protocol/limits.gen.h"
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
@@ -1581,7 +1582,7 @@ private:
                 return;
             }
             caliper_core_frame(core_);
-            std::this_thread::sleep_for(std::chrono::microseconds(500));
+            std::this_thread::sleep_for(std::chrono::microseconds(caliper_limits::kPyNativePollUs));
         }
         log_.push(2, ("publish_live('" + name + "'): previous payload read did not retire in 2 s").c_str());
         std::lock_guard<std::mutex> lk(mu_);

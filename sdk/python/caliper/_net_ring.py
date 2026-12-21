@@ -648,7 +648,7 @@ class NetRing:
             return
         self.tick = None
         if not immediate:
-            self.tick_next = max(t.t0 + self.tick_interval, time.perf_counter() + 1e-4)
+            self.tick_next = max(t.t0 + self.tick_interval, time.perf_counter() + _limits.PY_TICK_MIN_S)
             # The calls after the tick in its step still reach due(), which keeps
             # their views counted as called (v.seen), so that a view called after
             # the tick completed is waited for by the next one; the first call of
@@ -969,7 +969,7 @@ class NetRing:
             self._wake()
 
     # -- lifetime --------------------------------------------------------------------
-    def flush(self, name: str | None = None, timeout: float = 5.0) -> int:
+    def flush(self, name: str | None = None, timeout: float = _limits.PY_FLUSH_TIMEOUT_S) -> int:
         """Move gathered series values to the host and wait (polling) until the
         queued snapshots and chunks have completed on the device. Returns how
         many are still in flight. Not for the training loop."""
@@ -989,7 +989,7 @@ class NetRing:
                         if isinstance(c, Chunk) and not c.ready())
             if not left or time.perf_counter() >= deadline:
                 return left
-            time.sleep(0.001)
+            time.sleep(_limits.PY_NET_COPY_POLL_S)
 
     def selects(self, name: str, source: str) -> bool:
         """Whether a subscription to view ``name`` selects source ``source``."""

@@ -521,7 +521,7 @@ class SnapshotRing:
                     left = len(v.pending)
             if not left or time.perf_counter() >= deadline:
                 return left
-            time.sleep(50e-6)
+            time.sleep(_limits.PY_RING_COPY_POLL_S)
 
     def _poll_view(self, name: str, v: _View) -> None:
         done = None
@@ -668,7 +668,7 @@ class Publisher:
     does not wait for the next show() call. It wakes only while snapshots are
     pending and polls every ``interval`` s under the owner's lock."""
 
-    def __init__(self, lock, interval: float = 0.002):
+    def __init__(self, lock, interval: float = _limits.PY_RING_CHECK_S):
         self.lock = lock
         self.interval = interval
         self.rings: list[SnapshotRing] = []

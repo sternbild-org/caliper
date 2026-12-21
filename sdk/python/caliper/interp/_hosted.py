@@ -1,6 +1,7 @@
 """Hosted inference run loop, controls, and checkpoints over Backend."""
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import argparse
 from contextlib import contextmanager
 from copy import deepcopy
@@ -643,7 +644,7 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
             publication = _programs.inference_pending() and not blocked
             with self.controls.cond:
                 if not publication:
-                    self.controls.cond.wait_for(pending, timeout=0.05 if blocked else 1.0)
+                    self.controls.cond.wait_for(pending, timeout=_limits.PY_HOSTED_BLOCKED_S if blocked else _limits.PY_HOSTED_IDLE_S)
                 work = pending()
             if not publication:
                 blocked = _programs.inference_blocked()

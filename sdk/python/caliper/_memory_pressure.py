@@ -13,6 +13,7 @@ Importing this module does not import ``torch``, GLFW, AppKit, or Metal.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import ctypes
 from enum import IntEnum
 from functools import lru_cache
@@ -54,7 +55,7 @@ _XNU_VM_PRESSURE_WARNING = 2
 _XNU_VM_PRESSURE_CRITICAL = 4
 
 # Minimum seconds between automatic shrinks when real OS pressure stays elevated.
-_SHRINK_MIN_INTERVAL_S = 1.0
+_SHRINK_MIN_INTERVAL_S = _limits.PY_SHRINK_MIN_INTERVAL_S
 
 
 class PressureLevel(IntEnum):
@@ -162,11 +163,11 @@ def macos_vm_pressure_level() -> PressureLevel:
 # https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L579
 # Keep the start time across delayed observations above the limit.
 _PSI_FULL_LIMIT = 60.0
-_PSI_FULL_DURATION = 30.0
+_PSI_FULL_DURATION = _limits.PSI_PRESSURE_S
 # The kernel computes avg10 as a moving average with a 10-second period.
-_PSI_AVERAGE_WINDOW = 10.0
+_PSI_AVERAGE_WINDOW = _limits.PSI_AVERAGE_S
 # Use the existing native Caliper poll interval for the in-process sampler.
-_PSI_POLL_INTERVAL = 0.5
+_PSI_POLL_INTERVAL = _limits.PY_PRESSURE_POLL_S
 
 
 def _linux_counter(text: str) -> int | None:

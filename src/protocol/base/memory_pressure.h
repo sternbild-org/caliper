@@ -28,6 +28,7 @@
 // Override: CALIPER_MEMORY_PRESSURE_OVERRIDE ("normal", "warning", "critical",
 // case-insensitive) overrides current_level() and current_memory_pressure_level()
 // for deterministic testing and diagnosis.
+#include "protocol/limits.gen.h"
 #include "protocol/env_gen.h"
 #include "protocol/base/machine_budget.h"
 
@@ -315,16 +316,16 @@ namespace pressure_detail {
 // https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L579
 // Keep the start time across delayed observations above the limit.
 inline constexpr double kLinuxPsiLimit = 60.0;
-inline constexpr double kLinuxPsiDuration = 30.0;
+inline constexpr double kLinuxPsiDuration = caliper_limits::kPsiPressureS;
 // The kernel computes `avg10` as a moving average with a period of 10
 // seconds. Two readings that are further apart than this period do not show
 // the pressure between them.
-inline constexpr double kLinuxPsiAverageWindow = 10.0;
+inline constexpr double kLinuxPsiAverageWindow = caliper_limits::kPsiAverageS;
 
 // GLib 2.86.0 uses a 2 s trigger window. The kernel limits reports to one per window.
 // https://raw.githubusercontent.com/GNOME/glib/2.86.0/gio/gmemorymonitorpsi.c
 // https://docs.kernel.org/accounting/psi.html
-inline constexpr auto kLinuxPsiTriggerWindow = std::chrono::microseconds(2'000'000);
+inline constexpr auto kLinuxPsiTriggerWindow = std::chrono::microseconds(caliper_limits::kPsiTriggerUs);
 
 inline double linux_monotonic_seconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -905,7 +906,7 @@ private:
         poll_thread_ = std::thread([this] {
             std::unique_lock<std::mutex> lk(stop_mu_);
             while (!stop_flag_) {
-                if (stop_cv_.wait_for(lk, std::chrono::milliseconds(500), [&] { return stop_flag_; })) {
+                if (stop_cv_.wait_for(lk, std::chrono::milliseconds(caliper_limits::kPressurePollMs), [&] { return stop_flag_; })) {
                     break;
                 }
                 lk.unlock();

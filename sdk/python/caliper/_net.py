@@ -1675,11 +1675,11 @@ class _Listener:
                 if exc.error and exc.code != _wire.CLOSE_NORMAL:
                     try:
                         await asyncio.wait_for(
-                            ws.send(_wire.encode(_wire.Error(_wire.ERR_BAD_REQUEST, exc.error, True))), 1.0)
+                            ws.send(_wire.encode(_wire.Error(_wire.ERR_BAD_REQUEST, exc.error, True))), _limits.PY_FINAL_SEND_S)
                     except Exception:
                         pass
                 try:                                 # a peer that reads nothing cannot take the close
-                    await asyncio.wait_for(ws.close(exc.code, exc.reason[:120]), 3.0)
+                    await asyncio.wait_for(ws.close(exc.code, exc.reason[:120]), _limits.PY_PEER_CLOSE_S)
                 except asyncio.TimeoutError:
                     ws.transport.abort()
             elif exc is not None:
@@ -1770,21 +1770,21 @@ class _Listener:
             reason = _wire.BYE_NORMAL if finished else _wire.BYE_SHUTDOWN
             bye = _wire.encode(_wire.Bye(reason, "the producer is closing"))
             try:
-                await asyncio.wait_for(ws.send(bye), 1.0)
+                await asyncio.wait_for(ws.send(bye), _limits.PY_FINAL_SEND_S)
             except Exception:
                 finished = False
             try:
                 if finished:
                     await ws.close(_wire.CLOSE_NORMAL, reason)
                     return
-                await asyncio.wait_for(ws.close(_wire.CLOSE_GOING_AWAY, "shutdown"), 2.0)
+                await asyncio.wait_for(ws.close(_wire.CLOSE_GOING_AWAY, "shutdown"), _limits.PY_NET_SHUTDOWN_WAIT_S)
             except Exception:
                 pass
         await asyncio.gather(*(close_one(ws, link) for ws, link in self.conns.items()), return_exceptions=True)
         if self.ws_server is not None:
             self.ws_server.close()
             try:
-                await asyncio.wait_for(self.ws_server.wait_closed(), 3.0)
+                await asyncio.wait_for(self.ws_server.wait_closed(), _limits.PY_PEER_CLOSE_S)
             except asyncio.TimeoutError:
                 pass
 
@@ -2084,7 +2084,7 @@ class NetServer:
                     self._finished = False  # A writer still has data or replies.
                     return
                 final, end = True, now + FINAL_S
-            await asyncio.sleep(0.005)
+            await asyncio.sleep(_limits.PY_NET_STOP_POLL_S)
 
     async def _shutdown(self) -> None:
         if self._pump_task is not None:
@@ -2095,7 +2095,7 @@ class NetServer:
         if self._loop.is_running():
             self._loop.call_soon_threadsafe(self._loop.stop)
         if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(5)
+            self._thread.join(_limits.PY_NETWORK_JOIN_S)
 
     def __enter__(self):
         return self

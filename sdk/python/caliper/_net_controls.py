@@ -41,6 +41,7 @@ of the controls stores a message and wakes the server's thread.
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import sys
 import threading
 import weakref
@@ -55,7 +56,7 @@ __all__ = ["ControlsPort", "capabilities"]
 _CAPS = frozenset((_wire.CAP_CONTROLS, _wire.CAP_SELECTION, _wire.CAP_PROGRAMS,
                    _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS,
                    _wire.CAP_FINISHED_RUNS))
-RECHECK_S = 0.002                            # how often a held run state looks again
+RECHECK_S = _limits.PY_CONTROL_RECHECK_S                            # how often a held run state looks again
 
 
 def capabilities(controls: bool) -> list:

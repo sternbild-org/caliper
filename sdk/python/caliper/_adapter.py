@@ -22,6 +22,7 @@ it patches torch. The shipped torch reductions of the data views and the forward
 """
 from __future__ import annotations
 
+from . import _limits_gen as _limits
 import atexit
 import functools
 import io
@@ -437,7 +438,7 @@ class StepMarks:
             out += self.poll(now)
             if not self._pending or self._pending[0][0] > step:
                 return out
-            time.sleep(0 if now - start < 5e-4 else 2e-5)
+            time.sleep(0 if now - start < _limits.PY_ADAPTER_SPIN_S else _limits.PY_ADAPTER_SLEEP_S)
 
     def pending(self) -> int:
         """The marks that did not complete yet."""

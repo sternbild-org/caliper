@@ -510,7 +510,7 @@ class SessionTransport:
         while self.attached():
             if end is not None and time.monotonic() >= end:
                 return False
-            time.sleep(0.05)
+            time.sleep(_limits.PY_LIVE_POLL_S)
         return True
 
     def wait_attached(self, timeout: float = _limits.PY_NET_WAIT_CONNECTED_S) -> bool:
@@ -528,7 +528,7 @@ class SessionTransport:
         while not self.attached():
             if time.monotonic() >= end or (self._viewer is not None and self._viewer.poll() is not None):
                 return False
-            time.sleep(0.01)
+            time.sleep(_limits.PY_LIVE_CLOSE_S)
         return True
 
     # -- telemetry -------------------------------------------------------------------

@@ -550,7 +550,7 @@ class NativeServer(NetServer):
                 self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
                 end = time.monotonic() + 1.0
                 while self.producer.busy() and time.monotonic() < end:
-                    time.sleep(0.002)
+                    time.sleep(_limits.PY_NATIVE_DRAIN_POLL_S)
             except Exception:
                 finished = False
         self.closed = True
@@ -573,7 +573,7 @@ class NativeServer(NetServer):
         self.nio.close(finished and not self._thread.is_alive()
                        and not self.counters["pump_errors"] and not self.producer.busy())
         if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(5)
+            self._thread.join(_limits.PY_NETWORK_JOIN_S)
         q = self.producer._event_q
         if q is not None:
             q.put(None)
@@ -652,7 +652,7 @@ class HubConnection:
         while time.monotonic() < end:
             if self.connected:
                 return True
-            time.sleep(0.01)
+            time.sleep(_limits.PY_NATIVE_READY_POLL_S)
         return self.connected
 
     def close(self) -> None:

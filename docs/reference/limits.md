@@ -141,6 +141,49 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (`kProbeTimeoutMs`). |
 | `piece_pick_snapshot_wait_ms` | `10000` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | Estimate. The ten-second hang guard stops an incomplete readback. Replay has no frame-count or frame-time requirement. |
 | `instrument_service_call_timeout_ms` | `10000` | None | Maximum milliseconds to wait for one instrument service call. | Estimate for a worker that waits for the app store or the service socket. |
+| `control_order_ms` | `5` | None | Check for earlier control messages. | no reason, goes with Teardown and Stated Ends |
+| `control_pause_ms` | `25` | None | Check for a change to the pause state. | no reason, goes with Teardown and Stated Ends |
+| `control_step_report_ms` | `100` | None | Publish a step count to control clients. | no reason, goes with Teardown and Stated Ends |
+| `connection_ms` | `10` | None | Check whether the sender has a connection. | no reason, goes with Teardown and Stated Ends |
+| `scene_drain_ms` | `4` | None | Check for a free scene slot. | no reason, goes with Teardown and Stated Ends |
+| `program_reaper_ms` | `10` | None | Check for a program that can release its resources. | no reason, goes with Teardown and Stated Ends |
+| `shm_completion_ms` | `2` | None | Check for completion of a local copy. | no reason, goes with Teardown and Stated Ends |
+| `py_native_poll_us` | `500` | None | Return control to the Python event loop. | no reason, goes with Teardown and Stated Ends |
+| `py_control_wait_poll_s` | `0.1` | None | Check the pending control queue. | no reason, goes with Whole Publication |
+| `py_control_steps_report_s` | `0.1` | None | Publish the step count. | no reason, goes with Whole Publication |
+| `py_control_run_report_s` | `1.0` | None | Publish the current run state. | no reason, goes with Whole Publication |
+| `py_control_linger_check_s` | `0.25` | None | Check for controls after the run ends. | no reason, goes with Whole Publication |
+| `py_control_recheck_s` | `0.002` | None | Check for a change to a held run state. | no reason, goes with Teardown and Stated Ends |
+| `py_adapter_sleep_s` | `2e-05` | None | Yield the adapter thread after a busy wait. | no reason, goes with Teardown and Stated Ends |
+| `py_adapter_spin_s` | `0.0005` | None | Switch the adapter from a yield to a timed wait. | no reason, goes with Teardown and Stated Ends |
+| `py_event_slice_s` | `0.1` | None | Check for a training thread exit. | no reason, goes with Teardown and Stated Ends |
+| `py_event_return_s` | `0.25` | None | Return from the frame loop if the worker finished before entry. | no reason, goes with Teardown and Stated Ends |
+| `py_training_join_s` | `0.1` | None | Check for a training thread exit after the window closes. | no reason, goes with Teardown and Stated Ends |
+| `py_final_send_s` | `1.0` | None | Wait for an error or shutdown frame to leave the socket. | no reason, goes with Teardown and Stated Ends |
+| `py_peer_close_s` | `3.0` | None | Wait for the server or a rejected connection to close. | no reason, goes with Teardown and Stated Ends |
+| `py_net_stop_poll_s` | `0.005` | None | Inspect the outgoing queue during shutdown. | no reason, goes with Teardown and Stated Ends |
+| `py_network_join_s` | `5` | None | Wait for the network thread to exit. | no reason, goes with Teardown and Stated Ends |
+| `py_native_drain_poll_s` | `0.002` | None | Inspect the native queue at shutdown. | no reason, goes with Teardown and Stated Ends |
+| `py_native_ready_poll_s` | `0.01` | None | Check the native connection state. | no reason, goes with Teardown and Stated Ends |
+| `py_net_copy_poll_s` | `0.001` | None | Inspect the network ring for a complete copy. | no reason, goes with Teardown and Stated Ends |
+| `py_tick_min_s` | `0.0001` | None | Schedule the next network tick after a late copy. | no reason, goes with Whole Publication |
+| `py_cadence_ceiling_s` | `10.0` | None | Cap the step interval of a paced program. | no reason, goes with Whole Publication |
+| `py_cadence_empty_wait_s` | `0.0002` | None | Classify a short synchronization as an empty queue. | no reason, goes with Whole Publication |
+| `py_ring_copy_poll_s` | `5e-05` | None | Check for a complete device copy. | no reason, goes with Teardown and Stated Ends |
+| `py_ring_check_s` | `0.002` | None | Check for work in a local ring. | no reason, goes with Teardown and Stated Ends |
+| `py_stub_stall_s` | `3600` | None | Hold a scripted reply until cancellation. | no reason, goes with Teardown and Stated Ends |
+| `py_demo_control_poll_s` | `0.05` | None | Check for a demo control action. | no reason, goes with Teardown and Stated Ends |
+| `py_hosted_blocked_s` | `0.05` | None | Check pending controls while the interpreter blocks. | no reason, goes with Teardown and Stated Ends |
+| `py_hosted_idle_s` | `1.0` | None | Check for interpreter work when idle. | no reason, goes with Teardown and Stated Ends |
+| `py_live_poll_s` | `0.05` | None | Check for the live viewer. | no reason, goes with Teardown and Stated Ends |
+| `py_live_close_s` | `0.01` | None | Check for the end of a live run. | no reason, goes with Teardown and Stated Ends |
+| `py_shrink_min_interval_s` | `1.0` | None | Space out requests to release cached data. | no reason, goes with Whole Publication |
+| `psi_pressure_s` | `30.0` | None | Sustained full stall before a critical pressure event. | systemd-oomd 255, oomd.conf, DefaultMemoryPressureDurationSec. |
+| `psi_average_s` | `10.0` | None | Window for the Linux full stall average. | Linux kernel Documentation/accounting/psi.rst, avg10. |
+| `pressure_poll_ms` | `500` | None | Check for pressure while the monitor has no signal. | no reason, goes with Teardown and Stated Ends |
+| `py_pressure_poll_s` | `0.5` | None | Check for pressure while the monitor has no signal. | no reason, goes with Teardown and Stated Ends |
+| `psi_trigger_us` | `2000000` | None | Window for a full stall trigger in microseconds. | Linux kernel Documentation/accounting/psi.rst, maximum supported trigger window of two seconds on unprivileged descriptors. |
+| `progress_heartbeat_ms` | `10000` | None | Time between progress reports. | no reason, goes with Slow Commands as Jobs |
 
 ## Input Safety Limits
 
@@ -664,12 +707,10 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_net_ring_pass_slack` | `0.9` | None | Share of a view interval at which the network ring requests the next pass. | Requests passes slightly early in `sdk/python/caliper/_net_ring.py` because view calls occur on the following step. |
 | `py_net_ring_pass_rate_samples` | `8` | None | Recent passes averaged to report view snapshot rate in status metadata. | Smoothing window in `sdk/python/caliper/_net_ring.py`. |
 | `py_net_ring_idle_intervals_s` | `1.0` | None | One-second idle timers for offer refreshes, unwatched series flushes, ticks, and step checks. | Pacing constants in `sdk/python/caliper/_net_ring.py`. |
-| `py_controls_poll_cadence` | derived (linger_check_s=0.25, recheck_s=0.002, run_report_s=1.0, steps_report_s=0.1, wait_poll_s=0.1) | None | Polling and status reporting intervals for run controls in Caliper Py. | Pacing intervals in `sdk/python/caliper/_controls.py` and `sdk/python/caliper/_net_controls.py`, including 0.25 s linger checks from `docs/agents/gpu-programs.md`. |
 | `py_dataview_compiled_cache` | `256` | None | Maximum compiled data view programs cached by `DataViewEngine`. | LRU cache size in `sdk/python/caliper/_net_dataview.py`. |
 | `py_dataview_index_cache` | `64` | None | Maximum device pooling and stride index tensors cached by `caliper._dataview`. | LRU cache size in `sdk/python/caliper/_dataview.py`, cleared automatically under OS memory-pressure warnings. |
 | `py_watch_scene_rate_hz` | `10.0` | None | Default color refresh rate in hertz for the watched model scene in `caliper.watch()`. | Default pacing rate in `sdk/python/caliper/_watch_run.py`. |
 | `cpp_default_histogram_bins` | `64` | None | Default histogram bin count in the Caliper C++ sending API. | Matches the 64-bin default of `caliper.histogram(bins=64)` in `sdk/python/caliper/__init__.py`. |
-| `cpp_poll_cadence` | derived (order_poll_ms=5, pause_poll_ms=25, reaper_poll_ms=10, scene_drain_poll_ms=4, step_report_ms=100, wait_connected_poll_ms=10) | None | Polling and step-report intervals in milliseconds for Caliper C++ run controls, connection waits, scene backlog draining, and GPU reaping. | Short sleep and step-reporting cadences matching Python control (`STEPS_REPORT_S = 0.1` in `_controls.py`), scene-drain (`0.004` s in `_net_scene.py`), and reaping polls. |
 | `py_interp_node_cap` | `512` | None | Default display node cap for pruned attribution graphs in Caliper Py. | Matches `docs/python/interpretability.md` in `sdk/python/caliper/interp/_graph.py`. |
 | `py_interp_edge_cap` | `8192` | None | Default display edge cap for pruned attribution graphs in Caliper Py. | Matches `docs/python/interpretability.md` in `sdk/python/caliper/interp/_graph.py`. |
 | `py_interp_large_node_cap` | `8192` | None | Expanded display node cap for large attribution graphs in Caliper Py. | Matches `docs/python/interpretability.md` in `sdk/python/caliper/interp/_graph.py`. |
@@ -683,7 +724,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_interp_label_batch` | `512` | None | Maximum distinct features labeled per batch in an attribution graph or index. | Batch cap in `sdk/python/caliper/interp/_index.py` and `sdk/python/caliper/interp/_feature_labels.py`. |
 | `py_interp_label_vocab_chunk` | `4096` | None | Vocabulary chunk size used when scoring promoted tokens for feature labels. | Bounds temporary logit matrix memory during labeling in `sdk/python/caliper/interp/_index.py`. |
 | `py_interp_memory_check_interval_s` | `15` | None | Default polling interval in seconds for non-forced `MemoryGuard` checks. | Periodic memory and pressure sample cadence in `sdk/python/caliper/interp/_memory.py`. |
-| `py_interp_hosted_poll_s` | derived (blocked_s=0.05, idle_s=1.0) | None | Condition-wait poll intervals in seconds for the hosted inference service loop. | Uses 0.05 s while publication is blocked and 1.0 s while idle in `sdk/python/caliper/interp/_hosted.py`. |
 | `py_interp_admission_overhead_bytes` | `512000000` | None | Reserve added to safetensors weight size during interpretability model admission. | Covers loader metadata, tokenizer buffers, and allocator headroom in `sdk/python/caliper/interp/_admission.py`. |
 | `py_interp_trace_validation_thresholds` | derived (features=10, min_sign_matches=8, min_spearman=0.6) | None | Ablation count, rank correlation, and sign-match thresholds for attribution validation. | Validates top 10 features against Spearman correlation 0.6 and 8 matching signs in `sdk/python/caliper/interp/_validate.py`. |
 | `agent_claude_max_tokens` | `64000` | None | Maximum output tokens requested per Anthropic Claude turn in Caliper AI. | Matches the streamed agentic turn budget in `docs/agents/inline-chat.md`. |
