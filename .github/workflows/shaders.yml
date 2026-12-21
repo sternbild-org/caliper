@@ -3,9 +3,9 @@ name: Shaders
 on:
   push:
     branches: [main]
-    paths: ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', '.github/workflows/shaders.yml']
+    paths: ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
   pull_request:
-    paths: ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', '.github/workflows/shaders.yml']
+    paths: ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,5 +44,5 @@ jobs:
           python3 tools/shaders/validate_spirv.py
       - name: Compile the generated headers as C++17
         run: |
-          printf '#include "gfx/shaders/generated/programs_metal.h"\n#include "gfx/shaders/generated/programs_vulkan.h"\n#include "gfx/shaders/generated/programs_webgpu.h"\nint main() { return 0; }\n' > "$RUNNER_TEMP/shaders.cpp"
-          g++ -std=c++17 -Wall -Wextra -fsyntax-only -Isrc/host -Isdk/include -Iinclude "$RUNNER_TEMP/shaders.cpp"
+          printf '#include "gpu/shaders/generated/programs_metal.h"\n#include "gpu/shaders/generated/programs_vulkan.h"\n#include "gpu/shaders/generated/programs_webgpu.h"\nint main() { return 0; }\n' > "$RUNNER_TEMP/shaders.cpp"
+          g++ -std=c++17 -Wall -Wextra -fsyntax-only -Isrc -Isdk/instrument/include -Isdk/c/include "$RUNNER_TEMP/shaders.cpp"

@@ -67,7 +67,7 @@ async function startApp(root: string): Promise<App> {
   const ws = path.join(root, 'workspace');
   const dataDir = path.join(root, 'app-data');
   fs.mkdirSync(dataDir, { recursive: true });
-  const fixture = fs.readFileSync(path.join(REPO, 'src', 'builder', 'blueprint', 'tests', 'fixtures', 'dashboard.blueprint.toml'), 'utf8');
+  const fixture = fs.readFileSync(path.join(REPO, 'src', 'core', 'blueprint', 'tests', 'fixtures', 'dashboard.blueprint.toml'), 'utf8');
   const script = [
     { name: 'data.import', args: { paths: [path.join(data, 'run42_metrics.parquet'), path.join(data, 'attn.safetensors')], run: true } },
     { name: 'blueprint.new', args: {} },

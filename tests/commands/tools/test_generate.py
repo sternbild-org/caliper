@@ -18,9 +18,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-GENERATE = REPO / "tools" / "shaders" / "../../../tools/shaders/generate.py"
-REL = Path("src") / "host" / "gfx" / "shaders"
+REPO = Path(__file__).resolve().parents[3]
+GENERATE = REPO / "tools" / "shaders" / "generate.py"
+REL = Path("src") / "gpu" / "shaders"
 
 
 def run(driver: str, root: Path, *extra: str) -> subprocess.CompletedProcess:
@@ -58,16 +58,16 @@ def main() -> int:
         m = json.loads(manifest.read_text())
         prog = next(p for p in m["programs"] if p["name"] == "fill_texture")
         prog["outputs"] = ["wgsl", "spirv"]
-        prog["hand_written"] = {"msl": "gfx/shaders/hand/fill_texture_msl.h"}
+        prog["hand_written"] = {"msl": "gpu/shaders/hand/fill_texture_msl.h"}
         manifest.write_text(json.dumps(m, indent=2))
-        hand = root / "src" / "host" / "gfx" / "shaders" / "hand" / "fill_texture_msl.h"
+        hand = root / "src" / "gpu" / "shaders" / "hand" / "fill_texture_msl.h"
         hand.parent.mkdir(parents=True)
         hand.write_text("// hand-written\n")
         r = run(driver, root)
         gen = root / REL / "generated"
         expect(r.returncode == 0, "a program with a hand-written MSL generates")
         expect(not (gen / "fill_texture_msl.h").exists(), "the hand-written output is not generated")
-        expect('#include "gfx/shaders/hand/fill_texture_msl.h"' in (gen / "programs_metal.h").read_text(),
+        expect('#include "gpu/shaders/hand/fill_texture_msl.h"' in (gen / "programs_metal.h").read_text(),
                "the Metal table includes the hand-written header")
         expect(hand.read_text() == "// hand-written\n", "the hand-written file is left alone")
         expect(run(driver, root, "--check").returncode == 0, "the check passes with the hand-written output")

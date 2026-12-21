@@ -1350,7 +1350,7 @@ def test_classification_snapshot_pairs_inputs_scores_and_model_step():
 # 5. Scores reply (reply, tag, expand) and the pace hold of caliper.watch
 # ---------------------------------------------------------------------------
 EVAL_REPLY_CASES = json.loads(
-    (pathlib.Path(__file__).resolve().parents[2] / "tests/support/fixtures/wire_v3/eval_reply.json").read_text())
+    (pathlib.Path(__file__).resolve().parents[3] / "tests/support/fixtures/wire_v3/eval_reply.json").read_text())
 
 
 @pytest.mark.parametrize("case", EVAL_REPLY_CASES, ids=lambda c: c["name"])

@@ -179,7 +179,7 @@ protected:
 // until the file FAKE_PROBE_GATE exists (at most ten minutes), then prints
 // FAKE_PROBE_ANSWER as its answer.
 void write_fake_probe(const std::string& source) {
-    const fs::path caliper_pkg = fs::path(source) / "python" / "caliper";
+    const fs::path caliper_pkg = fs::path(source) / "sdk" / "python" / "caliper";
     const fs::path pkg = caliper_pkg / "agent";
     fs::create_directories(pkg);
     std::ofstream(caliper_pkg / "__init__.py") << "";
@@ -2419,7 +2419,7 @@ TEST_CASE("agent settings: List and Probe through caliper-agent on a fake local 
         MESSAGE("caliper_agent_settings_agent skipped: no CALIPER_BUILDER_TEST_PYTHON");
         return;
     }
-    const std::string agent_dir = std::string(CALIPER_BUILDER_SOURCE_DIR) + "/agent";
+    const std::string agent_dir = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/agent/sidecar";
     std::string why;
     auto server = test::FakeModelServer::start(
         python, agent_dir, {"--models", "local-a,local-b", "--context", "65536", "--ollama-show"}, &why);
@@ -2489,7 +2489,7 @@ TEST_CASE("agent settings: the probe never passes on a key or an endpoint from t
         MESSAGE("caliper_agent_settings_agent skipped: no CALIPER_BUILDER_TEST_PYTHON");
         return;
     }
-    const std::string agent_dir = std::string(CALIPER_BUILDER_SOURCE_DIR) + "/agent";
+    const std::string agent_dir = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/agent/sidecar";
     const std::string dir = tmp_dir("probe-env");
     const std::string record = dir + "/requests.jsonl";
     std::string why;
@@ -2680,7 +2680,7 @@ TEST_CASE("agent settings: first-run local Ollama detection and offer against a 
         MESSAGE("caliper_agent_settings_agent skipped: no CALIPER_BUILDER_TEST_PYTHON");
         return;
     }
-    const std::string agent_dir = std::string(CALIPER_BUILDER_SOURCE_DIR) + "/agent";
+    const std::string agent_dir = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/agent/sidecar";
     std::string why;
     auto ollama = test::FakeModelServer::start(
         python, agent_dir, {"--models", "local-qwen,local-llama", "--ollama-tags"}, &why);
@@ -2753,7 +2753,7 @@ TEST_CASE("agent settings: probe child stays alive on stderr heartbeats and time
         return;
     }
     const std::string dir = tmp_dir("probe-watchdog");
-    const fs::path caliper_pkg = fs::path(dir) / "src" / "python" / "caliper";
+    const fs::path caliper_pkg = fs::path(dir) / "src" / "sdk" / "python" / "caliper";
     const fs::path pkg = caliper_pkg / "agent";
     fs::create_directories(pkg);
     std::ofstream(caliper_pkg / "__init__.py") << "";
@@ -2854,7 +2854,7 @@ TEST_CASE("agent settings: caliper-agent-settings-shot draws the cache note of a
     acp::SpawnOptions o;
     o.argv = {CALIPER_AGENT_SETTINGS_SHOT_EXE, "--scenario", "large-cache", "--out", file, "--data-dir",
               (fs::path(dir) / "data").string(), "--size", "1440x900", "--python", python, "--agent-dir",
-              std::string(CALIPER_BUILDER_SOURCE_DIR) + "/agent"};
+              std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/agent/sidecar"};
     o.env = {{"CALIPER_AGENT_OFFLINE", "1"}};
     acp::RunLimits limits;
     limits.timeout_ms = 240000;

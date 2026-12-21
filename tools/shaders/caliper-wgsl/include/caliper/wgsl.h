@@ -89,7 +89,7 @@ typedef enum caliper_wgsl_stage {
     CALIPER_WGSL_STAGE_COMPUTE = 2
 } caliper_wgsl_stage;
 
-/** The kind of a binding. The names follow BindingType of src/host/gfx/gfx.h. */
+/** The kind of a binding. The names follow BindingType of src/compute/gfx/gfx.h. */
 typedef enum caliper_wgsl_binding_kind {
     CALIPER_WGSL_BINDING_UNIFORM_BUFFER = 1,
     CALIPER_WGSL_BINDING_STORAGE_BUFFER = 2,

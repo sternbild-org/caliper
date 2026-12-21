@@ -1,6 +1,6 @@
 """Self-tests of the headless harness.
 
-Run from the repository root with `python -m pytest tests/support/headless`. Screenshots
+Run from the repository root with `python -m pytest tests/interface/headless`. Screenshots
 go to `$CALIPER_HEADLESS_DIR/shots` (see README.md), never into the repository.
 """
 
@@ -16,8 +16,8 @@ import nbformat
 import pytest
 from nbformat.v4 import new_code_cell, new_notebook
 
-from .browser import HeadedBrowserRefused, launch, probe_webgpu, work_dir
-from .notebook import (
+from tests.support.headless.browser import HeadedBrowserRefused, launch, probe_webgpu, work_dir
+from tests.support.headless.notebook import (
     NotebookCellError,
     _alive,
     _children,
@@ -25,9 +25,9 @@ from .notebook import (
     run_notebook,
     screenshot_notebook,
 )
-from .screenshot import png_difference, png_stats, screenshot_element, screenshot_page
+from tests.support.headless.screenshot import png_difference, png_stats, screenshot_element, screenshot_page
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parents[2] / "support" / "headless"
 SELFTEST = HERE / "mock_widget" / "selftest.ipynb"
 CANVAS = ".mock-view canvas"  # inside the widget's open shadow root
 RECEIVED = "() => Number(__caliperHarness.deepQueryAll('.mock-view')[0].dataset.received || 0)"

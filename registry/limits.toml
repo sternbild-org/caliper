@@ -516,7 +516,7 @@ copies = [
 
 [limit.live_attach_window_ns]
 summary = "Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment."
-source = "Shared-memory live protocol v2 definition in include/caliper/live.h."
+source = "Shared-memory live protocol v2 definition in sdk/c/include/caliper/live.h."
 status = "active"
 class = "wait"
 value = 1000000000
@@ -684,7 +684,7 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#lingering_time
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum wait in milliseconds to drain unread request bytes before CommandServer closes."
-source = "Bounds error-response socket drain in src/builder/session/command_server.cpp."
+source = "Bounds error-response socket drain in src/core/session/command_server.cpp."
 status = "active"
 class = "wait"
 value = 30000
@@ -707,7 +707,7 @@ copies = [
 
 [limit.events_wait_default_s]
 summary = "Default long-poll wait in seconds for the events.wait command."
-source = "Default timeout when a caller omits timeout_s in src/builder/session/event_ring.cpp."
+source = "Default timeout when a caller omits timeout_s in src/core/session/event_ring.cpp."
 status = "active"
 class = "wait"
 value = 10
@@ -868,7 +868,7 @@ copies = [
 
 [limit.program_draw_late_ms]
 summary = "Wall-clock latency in milliseconds that marks a draw submission late and skips new submits."
-source = "Draw-runtime safety policy in src/host/draw/draw_runtime.cpp."
+source = "Draw-runtime safety policy in src/runtime/draw/draw_runtime.cpp."
 status = "active"
 class = "wait"
 value = 1000
@@ -898,7 +898,7 @@ copies = [
 
 [limit.program_draw_late_frames]
 summary = "Consecutive late frames without GPU timestamps before DrawRuntime records program.draw_over_time."
-source = "Three-frame late threshold in src/host/draw/draw_runtime.cpp."
+source = "Three-frame late threshold in src/runtime/draw/draw_runtime.cpp."
 status = "active"
 class = "wait"
 value = 3
@@ -908,7 +908,7 @@ copies = [
 
 [limit.piece_ui_frame_ms_default]
 summary = "Default per-panel quality frame budget in milliseconds when a UI piece omits frame_ms."
-source = "One quarter of the 16.0 ms 60 Hz display frame interval so four UI panels fit inside one 60 Hz frame in src/host/ui_piece/ui_limits.h."
+source = "One quarter of the 16.0 ms 60 Hz display frame interval so four UI panels fit inside one 60 Hz frame in src/runtime/interface_engine/ui_limits.h."
 status = "active"
 class = "wait"
 value = 4
@@ -919,7 +919,7 @@ copies = [
 
 [limit.piece_ui_frame_ms_max]
 summary = "Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check."
-source = "Matches one 60 Hz display frame interval (16 ms) and piece_limits::kFrameMsMax in src/host/ui_piece/ui_limits.h."
+source = "Matches one 60 Hz display frame interval (16 ms) and piece_limits::kFrameMsMax in src/runtime/interface_engine/ui_limits.h."
 status = "active"
 class = "wait"
 value = 16
@@ -960,7 +960,7 @@ copies = [
 
 [limit.runner_drain_ms]
 summary = "Drain window in milliseconds after a managed run exits to read final stream replies."
-source = "Final socket drain interval in src/host/runner/model_runner.cpp."
+source = "Final socket drain interval in src/core/runner/model_runner.cpp."
 status = "active"
 class = "wait"
 value = 250
@@ -970,7 +970,7 @@ copies = [
 
 [limit.python_loader_default_timeout_s]
 summary = "Default execution time limit in seconds for a Python loader script."
-source = "Default two-minute run limit in src/builder/include/caliper_builder/loaders/python_loader.h."
+source = "Default two-minute run limit in src/core/loaders/python_loader.h."
 status = "active"
 class = "wait"
 value = 120
@@ -980,7 +980,7 @@ copies = [
 
 [limit.python_loader_max_timeout_s]
 summary = "Maximum configurable execution time limit in seconds for a Python loader script."
-source = "One-hour maximum run limit in src/builder/include/caliper_builder/loaders/python_loader.h."
+source = "One-hour maximum run limit in src/core/loaders/python_loader.h."
 status = "active"
 class = "wait"
 value = 3600
@@ -990,7 +990,7 @@ copies = [
 
 [limit.preview_idle_timeout_ms]
 summary = "Idle lifetime in milliseconds before an unused stacked blueprint preview expires."
-source = "30-minute idle expiration in PreviewLimits inside src/builder/include/caliper_builder/session/session.h."
+source = "30-minute idle expiration in PreviewLimits inside src/core/session/session.h."
 status = "active"
 class = "wait"
 value = 1800000
@@ -1010,7 +1010,7 @@ copies = [
 
 [limit.live_net_attach_wait_ms]
 summary = "Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server."
-source = "Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/host/live/live_core.cpp."
+source = "Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp."
 status = "active"
 class = "wait"
 value = 2000
@@ -1020,7 +1020,7 @@ copies = [
 
 [limit.live_net_stop_flush_ms]
 summary = "Flush wait in milliseconds when the native network viewer source stops."
-source = "Short teardown flush wait in src/host/live/live_net_source.mm."
+source = "Short teardown flush wait in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "wait"
 value = 300
@@ -1030,7 +1030,7 @@ copies = [
 
 [limit.live_net_backoff_first_ms]
 summary = "Initial reconnect delay in milliseconds for the native network viewer source."
-source = "Exponential reconnect base delay in src/host/live/live_net_source.mm."
+source = "Exponential reconnect base delay in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "wait"
 value = 250
@@ -1040,7 +1040,7 @@ copies = [
 
 [limit.live_net_backoff_max_ms]
 summary = "Maximum reconnect delay in milliseconds for the native network viewer source."
-source = "Exponential reconnect cap for loopback viewer links in src/host/live/live_net_source.mm."
+source = "Exponential reconnect cap for loopback viewer links in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "wait"
 value = 2000
@@ -1099,7 +1099,7 @@ copies = [
 
 [limit.wire_max_sections]
 summary = "Maximum binary payload sections carried in one Caliper Net wire-protocol frame."
-source = "Caliper Net wire protocol v3 framing cap in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 framing cap in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 8
@@ -1111,7 +1111,7 @@ copies = [
 
 [limit.wire_max_json_depth]
 summary = "Maximum JSON object and array nesting depth in Caliper Net wire-protocol metadata."
-source = "Caliper Net wire protocol v3 parser guard in sdk/c/include/caliper/live_net.h and src/host/net/json.h."
+source = "Caliper Net wire protocol v3 parser guard in sdk/c/include/caliper/live_net.h and src/protocol/net/json.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -1138,7 +1138,7 @@ copies = [
 
 [limit.wire_session_id_max]
 summary = "Maximum byte length of a Caliper Net wire-protocol session identifier."
-source = "Caliper Net wire protocol v3 identifier limit in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 identifier limit in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 63
@@ -1160,7 +1160,7 @@ copies = [
 
 [limit.wire_token_max]
 summary = "Maximum character length of a Caliper Net wire-protocol authentication token."
-source = "Caliper Net wire protocol v3 token cap in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 token cap in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 128
@@ -1171,7 +1171,7 @@ copies = [
 
 [limit.wire_max_views]
 summary = "Maximum number of views that one Caliper Net wire-protocol session advertises."
-source = "Caliper Net wire protocol v3 session bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 session bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -1182,7 +1182,7 @@ copies = [
 
 [limit.wire_max_sources]
 summary = "Maximum number of tensor sources declared under one wire view."
-source = "Caliper Net wire protocol v3 view bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 view bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -1207,7 +1207,7 @@ copies = [
 
 [limit.wire_max_subscriptions]
 summary = "Maximum concurrent view subscriptions allowed on one wire connection."
-source = "Caliper Net wire protocol v3 connection bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 connection bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -1240,7 +1240,7 @@ copies = [
 
 [limit.wire_limit_max_extent]
 summary = "Upper bound on requested row and column extent for heatmap and image views."
-source = "Caliper Net wire protocol v3 data-view cap in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 data-view cap in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1251,7 +1251,7 @@ copies = [
 
 [limit.wire_default_max_points]
 summary = "Default point-count budget for point-cloud data views."
-source = "Caliper Net wire protocol v3 data-view default in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 data-view default in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 100000
@@ -1262,7 +1262,7 @@ copies = [
 
 [limit.wire_limit_max_points]
 summary = "Upper bound on requested point count for a point-cloud data view."
-source = "Caliper Net wire protocol v3 data-view cap in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 data-view cap in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 1000000
@@ -1285,7 +1285,7 @@ copies = [
 
 [limit.wire_series_retain_min]
 summary = "Minimum retained value count that a producer keeps per live series view."
-source = "Caliper Net wire protocol v3 retention floor in include/caliper/live_net.h."
+source = "Caliper Net wire protocol v3 retention floor in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1297,7 +1297,7 @@ copies = [
 
 [limit.wire_series_max_values]
 summary = "Maximum scalar values carried in one SERIES message."
-source = "262,144 float32 values equal 1 MiB of payload in include/caliper/live_net.h."
+source = "262,144 float32 values equal 1 MiB of payload in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -1321,7 +1321,7 @@ copies = [
 
 [limit.wire_default_rate_hz]
 summary = "Default subscription frame rate limit in hertz."
-source = "Matches standard 60 Hz display refresh in include/caliper/live_net.h."
+source = "Matches standard 60 Hz display refresh in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 60
@@ -1332,7 +1332,7 @@ copies = [
 
 [limit.wire_limit_rate_hz]
 summary = "Maximum subscription frame rate in hertz allowed by the Caliper Net wire protocol."
-source = "Matches high-refresh 240 Hz displays in include/caliper/live_net.h."
+source = "Matches high-refresh 240 Hz displays in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 240
@@ -1343,7 +1343,7 @@ copies = [
 
 [limit.wire_max_queued_events]
 summary = "Maximum unread viewer events a producer buffers per connection before oldest-event drop."
-source = "Caliper Net wire protocol v3 event queue bound in sdk/c/include/caliper/live_net.h and python/src/_netio.cpp."
+source = "Caliper Net wire protocol v3 event queue bound in sdk/c/include/caliper/live_net.h and sdk/python/src/_netio.cpp."
 status = "active"
 class = "input_safety"
 value = 256
@@ -1355,7 +1355,7 @@ copies = [
 
 [limit.wire_max_params]
 summary = "Maximum mutable parameters advertised in one session CONTROLS message."
-source = "Caliper Net wire protocol 3.1 controls bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.1 controls bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -1367,7 +1367,7 @@ copies = [
 
 [limit.wire_max_actions]
 summary = "Maximum runnable actions advertised in one session CONTROLS message."
-source = "Caliper Net wire protocol 3.1 controls bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.1 controls bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -1379,7 +1379,7 @@ copies = [
 
 [limit.wire_max_choices]
 summary = "Maximum options in one choice-type run control parameter."
-source = "Caliper Net wire protocol 3.1 controls bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.1 controls bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -1429,7 +1429,7 @@ copies = [
 
 [limit.wire_max_item_spaces]
 summary = "Maximum linked-selection item spaces declared by one session."
-source = "Caliper Net wire protocol 3.1 selection bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.1 selection bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -1441,7 +1441,7 @@ copies = [
 
 [limit.wire_max_detail_items]
 summary = "Maximum selected items returned in one SELECTION details payload."
-source = "Caliper Net wire protocol 3.1 selection bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.1 selection bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -1453,7 +1453,7 @@ copies = [
 
 [limit.wire_max_detail_fields]
 summary = "Maximum fields per item returned in one SELECTION details payload."
-source = "Caliper Net wire protocol 3.1 selection bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.1 selection bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -1465,7 +1465,7 @@ copies = [
 
 [limit.wire_detail_text_max]
 summary = "Maximum byte length of one string field in a SELECTION details payload."
-source = "Caliper Net wire protocol 3.1 selection bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.1 selection bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -1477,7 +1477,7 @@ copies = [
 
 [limit.scene_path_max]
 summary = "Maximum byte length of a scene entity path."
-source = "Caliper Net wire protocol 3.2 scene bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 255
@@ -1489,7 +1489,7 @@ copies = [
 
 [limit.scene_path_segments_max]
 summary = "Maximum slash-separated segments in a scene entity path."
-source = "Caliper Net wire protocol 3.2 scene bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 scene bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -1642,7 +1642,7 @@ copies = [
 
 [limit.wire_max_timelines]
 summary = "Maximum timelines advertised by a Caliper Net wire-protocol session."
-source = "Caliper Net wire protocol 3.2 timeline bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 timeline bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 8
@@ -1654,7 +1654,7 @@ copies = [
 
 [limit.scene_default_max_items]
 summary = "Default item budget for a scene data view."
-source = "Caliper Net wire protocol 3.2 scene budget default in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 scene budget default in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 100000
@@ -1676,7 +1676,7 @@ copies = [
 
 [limit.scene_default_max_vertices]
 summary = "Default vertex budget for a scene data view."
-source = "Caliper Net wire protocol 3.2 scene budget default in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 scene budget default in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 1000000
@@ -1698,7 +1698,7 @@ copies = [
 
 [limit.scene_default_max_extent]
 summary = "Default image extent budget for a scene data view."
-source = "Caliper Net wire protocol 3.2 scene budget default in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 scene budget default in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -1732,7 +1732,7 @@ copies = [
 
 [limit.wire_max_pieces]
 summary = "Maximum pieces into which one split SCENE_UPDATE may be divided."
-source = "Caliper Net wire protocol 3.2 split-update cap in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 split-update cap in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -1756,7 +1756,7 @@ copies = [
 
 [limit.wire_max_incomplete_updates]
 summary = "Maximum incomplete split updates or split resources held concurrently per subscription."
-source = "Caliper Net wire protocol 3.2 reassembly bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 reassembly bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 2
@@ -1768,7 +1768,7 @@ copies = [
 
 [limit.wire_text_line_max]
 summary = "Maximum UTF-8 bytes in one line of a wire TEXT message."
-source = "Caliper Net wire protocol 3.2 text log bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 text log bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1780,7 +1780,7 @@ copies = [
 
 [limit.wire_text_max_lines]
 summary = "Maximum lines carried in one wire TEXT message."
-source = "Caliper Net wire protocol 3.2 text log bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 text log bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 65536
@@ -1792,7 +1792,7 @@ copies = [
 
 [limit.wire_text_retain_min]
 summary = "Minimum retained lines that a producer keeps per text log view."
-source = "Caliper Net wire protocol 3.2 text retention floor in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 text retention floor in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1804,7 +1804,7 @@ copies = [
 
 [limit.wire_max_bars]
 summary = "Maximum bars in one bar-chart snapshot."
-source = "Caliper Net wire protocol 3.2 bar-chart bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 bar-chart bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1816,7 +1816,7 @@ copies = [
 
 [limit.wire_max_recordings]
 summary = "Maximum recordings listed in one RECORDINGS message."
-source = "Caliper Net wire protocol 3.2 recordings bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 recordings bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -1828,7 +1828,7 @@ copies = [
 
 [limit.wire_max_recorded]
 summary = "Maximum recorded data views advertised per view in VIEWS."
-source = "Caliper Net wire protocol 3.2 recordings bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 recordings bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -1840,7 +1840,7 @@ copies = [
 
 [limit.wire_max_cursor_step]
 summary = "Maximum step count in one CURSOR step message."
-source = "Caliper Net wire protocol 3.2 cursor bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 cursor bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 1000
@@ -1876,7 +1876,7 @@ copies = [
 
 [limit.wire_max_speed]
 summary = "Maximum playback speed multiplier for recording cursor playback."
-source = "Caliper Net wire protocol 3.2 playback bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 playback bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -1929,7 +1929,7 @@ copies = [
 
 [limit.program_state_rate_hz]
 summary = "Maximum unrequested PROGRAM_STATE messages per second from a producer."
-source = "Caliper Net wire protocol 3.2 status cadence in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 status cadence in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 2
@@ -1941,7 +1941,7 @@ copies = [
 
 [limit.program_point_max]
 summary = "Maximum byte length of a model intervention point name."
-source = "Caliper Net wire protocol 3.2 intervention bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 intervention bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 255
@@ -1953,7 +1953,7 @@ copies = [
 
 [limit.program_max_points_listed]
 summary = "Maximum intervention points listed in CONTROLS interventions."
-source = "Caliper Net wire protocol 3.2 intervention bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 intervention bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1965,7 +1965,7 @@ copies = [
 
 [limit.program_max_interventions]
 summary = "Maximum active interventions carried in CONTROLS interventions."
-source = "Caliper Net wire protocol 3.2 intervention bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 intervention bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2020,7 +2020,7 @@ copies = [
 
 [limit.program_time_ms_min]
 summary = "Least stated per-pass GPU time in milliseconds of a GPU program or a derive half."
-source = "The bound that the app's sandbox and the command table's schema of limits.time_ms and derive.time_ms accept in src/builder/programs/sandbox.cpp."
+source = "The bound that the app's sandbox and the command table's schema of limits.time_ms and derive.time_ms accept in src/compute/programs/sandbox.cpp."
 status = "active"
 class = "input_safety"
 value = 0.01
@@ -2207,7 +2207,7 @@ copies = [
 
 [limit.wire_resource_part_wait]
 summary = "Maximum subsequent RESOURCE frames waited before discard of an incomplete multi-part resource."
-source = "Caliper Net wire protocol 3.2 reassembly timeout in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 reassembly timeout in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -2285,7 +2285,7 @@ copies = [
 
 [limit.wire_piece_segments_max]
 summary = "Maximum source-map segments listed for a composed piece common section."
-source = "Caliper Net wire protocol 3.2 piece bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 piece bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -2297,7 +2297,7 @@ copies = [
 
 [limit.wire_tensor_name_max]
 summary = "Maximum byte length of a GPU program tensor input source name."
-source = "Caliper Net wire protocol 3.2 tensor name bound in include/caliper/live_net.h."
+source = "Caliper Net wire protocol 3.2 tensor name bound in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 255
@@ -2345,7 +2345,7 @@ copies = [
 
 [limit.eval_input_rank_max]
 summary = "Maximum tensor rank (shape dimension count) accepted in one run.eval input tensor."
-source = "Matches piece tensor rank_max (8) across src/protocol/net/wire_controls.cpp, src/core/session/intervene_commands.cpp, and python/caliper/_interpret_protocol.py."
+source = "Matches piece tensor rank_max (8) across src/protocol/net/wire_controls.cpp, src/core/session/intervene_commands.cpp, and sdk/python/caliper/_interpret_protocol.py."
 status = "active"
 class = "input_safety"
 value = 8
@@ -2407,7 +2407,7 @@ copies = [
 
 [limit.eval_waiters_max]
 summary = "Maximum coalesced run.eval reply callbacks awaiting one model step."
-source = "Estimate bounding pending coalesced run.eval reply callbacks in python/caliper/_watch_eval.py."
+source = "Estimate bounding pending coalesced run.eval reply callbacks in sdk/python/caliper/_watch_eval.py."
 status = "active"
 class = "input_safety"
 value = 256
@@ -2439,7 +2439,7 @@ copies = [
 
 [limit.live_eval_aliases_max]
 summary = "Maximum coalesced run.eval request ID aliases retained in RunControls."
-source = "Matches the 64-entry retained interpretation reply cap in src/host/live/live_controls.cpp."
+source = "Matches the 64-entry retained interpretation reply cap in src/runtime/live/live_controls.cpp."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2449,7 +2449,7 @@ copies = [
 
 [limit.live_shm_max_views]
 summary = "Maximum live views held in the fixed shared-memory control table."
-source = "Fixed binary C struct layout of CaliperLiveControl in include/caliper/live.h."
+source = "Fixed binary C struct layout of CaliperLiveControl in sdk/c/include/caliper/live.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2459,7 +2459,7 @@ copies = [
 
 [limit.live_shm_slots]
 summary = "Number of snapshot ring slots per non-series view in shared memory."
-source = "Triple-buffer C struct layout of CaliperLiveSegmentHeader in include/caliper/live.h."
+source = "Triple-buffer C struct layout of CaliperLiveSegmentHeader in sdk/c/include/caliper/live.h."
 status = "active"
 class = "input_safety"
 value = 3
@@ -2588,7 +2588,7 @@ copies = [
 
 [limit.ws_max_connections]
 summary = "Maximum concurrent TCP connections accepted by the WebSocket server."
-source = "Socket exhaustion guard in caliper_net::Options inside src/host/net/ws.h."
+source = "Socket exhaustion guard in caliper_net::Options inside src/protocol/net/ws.h."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -2609,7 +2609,7 @@ copies = [
 
 [limit.command_server_max_drain_bytes]
 summary = "Maximum unread request bytes drained before CommandServer closes a refused connection."
-source = "8 MiB drain cap in src/builder/session/command_server.cpp."
+source = "8 MiB drain cap in src/core/session/command_server.cpp."
 status = "active"
 class = "input_safety"
 value = 8388608
@@ -2619,7 +2619,7 @@ copies = [
 
 [limit.hub_max_viewers]
 summary = "Maximum concurrent viewer WebSocket connections served by one hub."
-source = "256-viewer hub cap documented in docs/python/stream-links.md and src/host/net/hub.h."
+source = "256-viewer hub cap documented in docs/python/stream-links.md and src/protocol/net/hub.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -2629,7 +2629,7 @@ copies = [
 
 [limit.hub_max_producers]
 summary = "Maximum concurrent live producer sessions accepted by one hub."
-source = "64-producer hub cap in HubOptions inside src/host/net/hub.h."
+source = "64-producer hub cap in HubOptions inside src/protocol/net/hub.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2639,7 +2639,7 @@ copies = [
 
 [limit.hub_max_ended_sessions]
 summary = "Maximum ended sessions kept for inspection in one hub."
-source = "32-session retention cap documented in docs/python/stream-links.md and src/host/net/hub.h."
+source = "32-session retention cap documented in docs/python/stream-links.md and src/protocol/net/hub.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -2649,7 +2649,7 @@ copies = [
 
 [limit.hub_max_idle_channels]
 summary = "Maximum unwatched data-view channels retained per session in the hub."
-source = "Bounds stale channel retention for late viewers in src/host/net/hub.h."
+source = "Bounds stale channel retention for late viewers in src/protocol/net/hub.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2659,7 +2659,7 @@ copies = [
 
 [limit.hub_max_tcp_connections]
 summary = "Maximum total TCP sockets accepted by one hub, with plain HTTP doors counted."
-source = "512-socket hub cap documented in docs/python/stream-links.md and src/host/net/hub.h."
+source = "512-socket hub cap documented in docs/python/stream-links.md and src/protocol/net/hub.h."
 status = "active"
 class = "input_safety"
 value = 512
@@ -2669,7 +2669,7 @@ copies = [
 
 [limit.hub_event_queue_limit_bytes]
 summary = "Producer send queue byte threshold above which the hub drops viewer EVENT frames."
-source = "1 MiB event drop guard in src/host/net/hub_internal.h."
+source = "1 MiB event drop guard in src/protocol/net/hub_internal.h."
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -2679,7 +2679,7 @@ copies = [
 
 [limit.hub_meta_queue_limit_bytes]
 summary = "Viewer send queue byte threshold above which hub state broadcasts coalesce."
-source = "256 KiB metadata backpressure threshold in src/host/net/hub_internal.h."
+source = "256 KiB metadata backpressure threshold in src/protocol/net/hub_internal.h."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -2689,7 +2689,7 @@ copies = [
 
 [limit.hub_max_controls_waiting]
 summary = "Maximum in-flight CONTROL requests that one viewer connection may hold in the hub."
-source = "Per-viewer control flood bound in src/host/net/hub_internal.h."
+source = "Per-viewer control flood bound in src/protocol/net/hub_internal.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2699,7 +2699,7 @@ copies = [
 
 [limit.hub_max_routes]
 summary = "Maximum routed control requests tracked concurrently per session in the hub."
-source = "Per-session control routing bound in src/host/net/hub_internal.h."
+source = "Per-session control routing bound in src/protocol/net/hub_internal.h."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -2713,7 +2713,7 @@ copies = [
 
 [limit.blueprint_check_gestures_max]
 summary = "Maximum scripted gesture steps accepted by one blueprint.check call."
-source = "Offscreen replay bound in src/core/session/session.h and src/builder/commands/command_table.cpp."
+source = "Offscreen replay bound in src/core/session/session.h and src/core/commands/command_table.cpp."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2724,7 +2724,7 @@ copies = [
 
 [limit.blueprint_check_gesture_drag_frames_max]
 summary = "Maximum interpolation or idle frames allowed for a single drag or wait step in blueprint.check."
-source = "Offscreen replay bound in src/builder/include/caliper_builder/session/session.h."
+source = "Offscreen replay bound in src/core/session/session.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -2734,7 +2734,7 @@ copies = [
 
 [limit.blueprint_check_gesture_settle_frames_max]
 summary = "Maximum settle frames allowed for a single settle step in blueprint.check."
-source = "Offscreen motion settle bound (4 seconds at 60 Hz) in src/core/session/session.h and src/builder/commands/command_table.cpp."
+source = "Offscreen motion settle bound (4 seconds at 60 Hz) in src/core/session/session.h and src/core/commands/command_table.cpp."
 status = "active"
 class = "input_safety"
 value = 240
@@ -2756,7 +2756,7 @@ copies = [
 
 [limit.blueprint_max_values]
 summary = "Maximum total JSON or TOML values parsed inside one blueprint document."
-source = "Blueprint parser complexity cap in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint parser complexity cap in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 65536
@@ -2766,7 +2766,7 @@ copies = [
 
 [limit.blueprint_max_json_depth]
 summary = "Maximum table or array nesting depth allowed inside one blueprint document."
-source = "Blueprint parser depth guard in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint parser depth guard in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -2776,7 +2776,7 @@ copies = [
 
 [limit.blueprint_max_sources]
 summary = "Maximum source definitions allowed inside one blueprint document."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2786,7 +2786,7 @@ copies = [
 
 [limit.blueprint_max_panels]
 summary = "Maximum panel definitions allowed inside one blueprint document."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2796,7 +2796,7 @@ copies = [
 
 [limit.blueprint_max_transforms]
 summary = "Maximum transform steps chained on one blueprint source."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -2806,7 +2806,7 @@ copies = [
 
 [limit.blueprint_max_y_bindings]
 summary = "Maximum Y series bindings on one blueprint series panel."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -2816,7 +2816,7 @@ copies = [
 
 [limit.blueprint_max_columns]
 summary = "Maximum columns bound on one blueprint table panel."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -2826,7 +2826,7 @@ copies = [
 
 [limit.blueprint_max_layout_depth]
 summary = "Maximum nesting depth of split and tab containers in a blueprint layout."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 8
@@ -2836,7 +2836,7 @@ copies = [
 
 [limit.blueprint_max_layout_nodes]
 summary = "Maximum total nodes in a blueprint layout tree."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -2846,7 +2846,7 @@ copies = [
 
 [limit.blueprint_max_layout_children]
 summary = "Maximum direct children in one blueprint split or tabs layout container."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2856,7 +2856,7 @@ copies = [
 
 [limit.blueprint_max_id_chars]
 summary = "Maximum character length of a blueprint source, panel, control, or state identifier."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2866,7 +2866,7 @@ copies = [
 
 [limit.blueprint_max_title_chars]
 summary = "Maximum character length of a blueprint title or catalog identifier."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -2877,7 +2877,7 @@ copies = [
 
 [limit.blueprint_max_description_chars]
 summary = "Maximum character length of a blueprint instrument description."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -2897,7 +2897,7 @@ copies = [
 
 [limit.blueprint_max_text_chars]
 summary = "Maximum character length of static text inside a blueprint text panel."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16384
@@ -2907,7 +2907,7 @@ copies = [
 
 [limit.blueprint_max_string_chars]
 summary = "Maximum character length of any single string value inside a blueprint."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 65536
@@ -2927,7 +2927,7 @@ copies = [
 
 [limit.blueprint_max_diagnostics]
 summary = "Maximum diagnostic records collected in one blueprint validation report."
-source = "Bounds validation error output in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Bounds validation error output in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -2937,7 +2937,7 @@ copies = [
 
 [limit.blueprint_max_history_steps]
 summary = "Maximum step history depth requested on a blueprint source or window step."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 65536
@@ -2947,7 +2947,7 @@ copies = [
 
 [limit.blueprint_max_saved_views]
 summary = "Maximum saved camera views declared on one blueprint scene panel."
-source = "Blueprint format bound in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -2968,7 +2968,7 @@ copies = [
 
 [limit.blueprint_max_controls]
 summary = "Maximum interactive control entries declared in one blueprint."
-source = "Blueprint control bound in src/builder/include/caliper_builder/blueprint/control.h."
+source = "Blueprint control bound in src/core/blueprint/control.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2978,7 +2978,7 @@ copies = [
 
 [limit.blueprint_max_scene_patterns]
 summary = "Maximum include or exclude entity path patterns on a blueprint scene panel."
-source = "Blueprint scene filter bound in src/builder/include/caliper_builder/blueprint/control.h."
+source = "Blueprint scene filter bound in src/core/blueprint/control.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2988,7 +2988,7 @@ copies = [
 
 [limit.blueprint_max_entities]
 summary = "Maximum declarative scene entities defined inside one blueprint scene panel."
-source = "Blueprint entity bound in src/builder/include/caliper_builder/blueprint/entity.h."
+source = "Blueprint entity bound in src/core/blueprint/entity.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -2998,7 +2998,7 @@ copies = [
 
 [limit.blueprint_entity_path_segments]
 summary = "Maximum path segments in one blueprint scene entity path."
-source = "Blueprint entity bound in src/builder/include/caliper_builder/blueprint/entity.h."
+source = "Blueprint entity bound in src/core/blueprint/entity.h."
 status = "active"
 class = "input_safety"
 value = 8
@@ -3030,7 +3030,7 @@ copies = [
 
 [limit.blueprint_surface_max_side]
 summary = "Maximum grid side length allowed on a blueprint surface entity."
-source = "Blueprint entity bound in src/builder/include/caliper_builder/blueprint/entity.h."
+source = "Blueprint entity bound in src/core/blueprint/entity.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -3040,7 +3040,7 @@ copies = [
 
 [limit.blueprint_panel_array_bytes]
 summary = "Maximum byte size of one resolved blueprint panel entity array."
-source = "64 MiB cap that matches the wire frame bound in src/builder/include/caliper_builder/blueprint/entity.h."
+source = "64 MiB cap that matches the wire frame bound in src/core/blueprint/entity.h."
 status = "active"
 class = "input_safety"
 value = 67108864
@@ -3050,7 +3050,7 @@ copies = [
 
 [limit.blueprint_max_states]
 summary = "Maximum shared state variables declared in one blueprint."
-source = "Blueprint state bound in src/builder/include/caliper_builder/blueprint/state.h."
+source = "Blueprint state bound in src/core/blueprint/state.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -3060,7 +3060,7 @@ copies = [
 
 [limit.blueprint_max_state_choices]
 summary = "Maximum allowed choices declared on one blueprint state variable."
-source = "Blueprint state bound in src/builder/include/caliper_builder/blueprint/state.h."
+source = "Blueprint state bound in src/core/blueprint/state.h."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -3070,7 +3070,7 @@ copies = [
 
 [limit.blueprint_max_state_list_items]
 summary = "Maximum items stored in one list-typed blueprint state variable."
-source = "Blueprint state bound in src/builder/include/caliper_builder/blueprint/state.h."
+source = "Blueprint state bound in src/core/blueprint/state.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -3091,7 +3091,7 @@ copies = [
 
 [limit.blueprint_bound_text_max_chars]
 summary = "Maximum template and formatted output character count for bound text panels."
-source = "Bound text formatter caps in src/builder/text/bound_text.cpp."
+source = "Bound text formatter caps in src/core/text/bound_text.cpp."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -3102,7 +3102,7 @@ copies = [
 
 [limit.blueprint_bound_text_max_fields]
 summary = "Maximum bound fields referenced inside one bound text format string."
-source = "Bound text formatter cap in src/builder/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.cpp."
 status = "active"
 class = "input_safety"
 value = 16
@@ -3112,7 +3112,7 @@ copies = [
 
 [limit.blueprint_bound_text_max_precision]
 summary = "Maximum decimal precision digits allowed in a bound text format specifier."
-source = "Bound text formatter cap in src/builder/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.cpp."
 status = "active"
 class = "input_safety"
 value = 20
@@ -3168,7 +3168,7 @@ copies = [
 
 [limit.piece_max_draw_passes]
 summary = "Maximum compute and render passes declared in one piece draw half."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -3178,7 +3178,7 @@ copies = [
 
 [limit.piece_max_draw_buffers]
 summary = "Maximum persistent buffers kept between frames by one piece draw half."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 4
@@ -3188,7 +3188,7 @@ copies = [
 
 [limit.piece_max_targets]
 summary = "Maximum offscreen color targets declared by one piece draw half."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 4
@@ -3198,7 +3198,7 @@ copies = [
 
 [limit.piece_max_imports]
 summary = "Maximum library WGSL modules imported by one piece."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 8
@@ -3208,7 +3208,7 @@ copies = [
 
 [limit.piece_max_depends]
 summary = "Maximum piece dependencies declared in one piece manifest."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 8
@@ -3218,7 +3218,7 @@ copies = [
 
 [limit.piece_max_sample_bytes]
 summary = "Maximum total bytes across sample preview files in one piece folder."
-source = "1 MiB sample preview cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "1 MiB sample preview cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -3228,7 +3228,7 @@ copies = [
 
 [limit.piece_max_instances]
 summary = "Maximum render instances submitted by one draw pass of a piece."
-source = "Matches scene_max_batch_points (4,194,304) in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Matches scene_max_batch_points (4,194,304) in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 4194304
@@ -3238,7 +3238,7 @@ copies = [
 
 [limit.piece_max_vertices]
 summary = "Maximum vertices per instance submitted by one draw pass of a piece."
-source = "65,536-vertex draw pass cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "65,536-vertex draw pass cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 65536
@@ -3258,7 +3258,7 @@ copies = [
 
 [limit.piece_max_pick_fields]
 summary = "Maximum resource fields returned in one piece pick event."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 8
@@ -3268,7 +3268,7 @@ copies = [
 
 [limit.piece_max_strings]
 summary = "Maximum literal strings declared in a piece text table."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -3288,7 +3288,7 @@ copies = [
 
 [limit.piece_max_string_bytes]
 summary = "Maximum UTF-8 bytes in one piece text table string entry."
-source = "Piece manifest cap in src/builder/include/caliper_builder/blueprint/piece.h."
+source = "Piece manifest cap in src/compute/programs/piece.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -3321,7 +3321,7 @@ copies = [
 
 [limit.piece_max_selected]
 summary = "Maximum selection entries passed in the caliper_selection draw uniform buffer."
-source = "Fixed selection array length in src/builder/include/caliper_builder/programs/pieces.h."
+source = "Fixed selection array length in src/compute/programs/pieces.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -3397,7 +3397,7 @@ copies = [
 
 [limit.piece_manifest_max_bytes]
 summary = "Maximum byte size of one piece.toml manifest file in a workspace."
-source = "256 KiB manifest read guard in src/builder/session/piece_commands.cpp."
+source = "256 KiB manifest read guard in src/core/session/piece_commands.cpp."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -3509,7 +3509,7 @@ copies = [
 
 [limit.piece_ui_input_text_bytes_max]
 summary = "Maximum UTF-8 byte length accepted by ui.input_text and state string writes in a UI piece."
-source = "Matches blueprint::limits::kParamTextBytes (4 KiB) in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Matches blueprint::limits::kParamTextBytes (4 KiB) in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -3529,7 +3529,7 @@ copies = [
 
 [limit.piece_ui_choice_items_max]
 summary = "Maximum item labels permitted in one ui.combo, ui.segmented, or ui.tabs call in a UI piece."
-source = "Matches blueprint::limits::kChoices (1,024) in src/builder/include/caliper_builder/blueprint/blueprint.h."
+source = "Matches blueprint::limits::kChoices (1,024) in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -3599,7 +3599,7 @@ copies = [
 
 [limit.piece_ui_scene_views_max]
 summary = "Maximum GPU scene viewports that scene.begin opens during one UI panel frame."
-source = "Equals UiSceneHost::kMaxCachedViewports (32) in src/host/live/ui_scene_host.cpp. More viewports in one frame than the cache holds evict and recreate their render targets in every frame."
+source = "Equals UiSceneHost::kMaxCachedViewports (32) in src/runtime/live/ui_scene_host.cpp. More viewports in one frame than the cache holds evict and recreate their render targets in every frame."
 status = "active"
 class = "input_safety"
 value = 32
@@ -3619,7 +3619,7 @@ copies = [
 
 [limit.piece_ui_area_depth_max]
 summary = "Maximum nested ui.area regions permitted during one UI panel frame."
-source = "Equals kMaxLayoutDepth (32) in src/host/ui_piece/ui_vm_widgets.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
+source = "Equals kMaxLayoutDepth (32) in src/runtime/interface_engine/ui_vm_widgets.cpp. Each nested area is a nested lua_call, and Luau 0.748 limits nested C calls to LUAI_MAXCCALLS (200) in VM/include/luaconf.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -3629,7 +3629,7 @@ copies = [
 
 [limit.piece_ui_source_texture_side_max]
 summary = "Maximum width or height in texels for a source-bound GPU texture in ui.image, canvas.image, or plot.heatmap."
-source = "Backend::create_texture in src/compute/gfx/core.cpp refuses a side above max_texture_dimension_2d, which is 8,192 by default on WebGPU. The value also matches CALIPER_NET_RESOURCE_SIDE_MAX in include/caliper/live_net.h."
+source = "Backend::create_texture in src/compute/gfx/core.cpp refuses a side above max_texture_dimension_2d, which is 8,192 by default on WebGPU. The value also matches CALIPER_NET_RESOURCE_SIDE_MAX in sdk/c/include/caliper/live_net.h."
 status = "active"
 class = "input_safety"
 value = 8192
@@ -3669,7 +3669,7 @@ copies = [
 
 [limit.line_diff_max_cells]
 summary = "Maximum dynamic-programming matrix cells allowed for a unified line diff."
-source = "Bounds worst-case LCS memory at 4,194,304 cells in src/builder/session/line_diff.cpp."
+source = "Bounds worst-case LCS memory at 4,194,304 cells in src/core/session/line_diff.cpp."
 status = "active"
 class = "input_safety"
 value = 4194304
@@ -3683,7 +3683,7 @@ copies = [
 
 [limit.loader_max_text_bytes]
 summary = "Maximum byte size of a loader recipe file in TOML or JSON form."
-source = "1 MiB loader recipe cap in src/builder/include/caliper_builder/loaders/loader.h."
+source = "1 MiB loader recipe cap in src/core/loaders/loader.h."
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -3703,7 +3703,7 @@ copies = [
 
 [limit.loader_max_outputs]
 summary = "Maximum output tables or tensors declared in one loader recipe."
-source = "Loader recipe bound in src/builder/include/caliper_builder/loaders/loader.h."
+source = "Loader recipe bound in src/core/loaders/loader.h."
 status = "active"
 class = "input_safety"
 value = 256
@@ -3713,7 +3713,7 @@ copies = [
 
 [limit.loader_max_transforms]
 summary = "Maximum tensor transforms declared on one loader output."
-source = "Loader recipe bound in src/builder/include/caliper_builder/loaders/loader.h."
+source = "Loader recipe bound in src/core/loaders/loader.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -3723,7 +3723,7 @@ copies = [
 
 [limit.loader_max_toml_depth]
 summary = "Maximum TOML nesting depth accepted in a loader recipe."
-source = "Parser recursion guard in src/builder/loaders/loader.cpp."
+source = "Parser recursion guard in src/core/loaders/loader.cpp."
 status = "active"
 class = "input_safety"
 value = 16
@@ -3733,7 +3733,7 @@ copies = [
 
 [limit.loader_max_inputs_text_bytes]
 summary = "Maximum byte size of a workspace inputs.toml grant file."
-source = "4 MiB grant-file read guard in src/builder/loaders/store.cpp."
+source = "4 MiB grant-file read guard in src/core/loaders/store.cpp."
 status = "active"
 class = "input_safety"
 value = 4194304
@@ -3865,7 +3865,7 @@ copies = [
 
 [limit.reader_max_wav_chunks]
 summary = "Maximum RIFF chunks scanned in one WAV audio file."
-source = "Malformed RIFF loop guard in src/builder/loaders/wav.cpp."
+source = "Malformed RIFF loop guard in src/core/loaders/wav.cpp."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -4062,7 +4062,7 @@ copies = [
 
 [limit.mcp_max_subscriptions]
 summary = "Maximum active resource subscriptions held by one Caliper MCP server."
-source = "Subscription bound in ServerOptions inside src/builder/include/caliper_builder/mcp/server.h."
+source = "Subscription bound in ServerOptions inside src/agent/mcp/server.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -4175,7 +4175,7 @@ copies = [
 
 [limit.acp_max_session_meta_bytes]
 summary = "Maximum compact JSON byte size of session/new _meta metadata."
-source = "64 KiB metadata bound in src/builder/include/caliper_builder/acp/acp_client.h."
+source = "64 KiB metadata bound in src/agent/acp/acp_client.h."
 status = "active"
 class = "input_safety"
 value = 65536
@@ -4185,7 +4185,7 @@ copies = [
 
 [limit.acp_max_session_meta_depth]
 summary = "Maximum nesting depth of session/new _meta metadata."
-source = "32-level nesting bound in src/builder/include/caliper_builder/acp/acp_client.h."
+source = "32-level nesting bound in src/agent/acp/acp_client.h."
 status = "active"
 class = "input_safety"
 value = 32
@@ -4195,7 +4195,7 @@ copies = [
 
 [limit.acp_max_session_meta_values]
 summary = "Maximum JSON values contained inside session/new _meta metadata."
-source = "16,384-value cap in src/builder/include/caliper_builder/acp/acp_client.h."
+source = "16,384-value cap in src/agent/acp/acp_client.h."
 status = "active"
 class = "input_safety"
 value = 16384
@@ -4235,7 +4235,7 @@ copies = [
 
 [limit.probe_max_output_bytes]
 summary = "Maximum stdout or stderr bytes captured from a model capability probe child."
-source = "4 MiB probe output cap in src/host/builder/agent_settings.cpp."
+source = "4 MiB probe output cap in src/app/builder/agent_settings.cpp."
 status = "active"
 class = "input_safety"
 value = 4194304
@@ -4315,7 +4315,7 @@ copies = [
 
 [limit.side_chat_max_item_text_bytes]
 summary = "Maximum text bytes kept in one side-chat message, thought, or prompt item."
-source = "256 KiB per-item text bound in src/host/builder/side_chat.cpp."
+source = "256 KiB per-item text bound in src/app/builder/side_chat.cpp."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -4325,7 +4325,7 @@ copies = [
 
 [limit.side_chat_max_faults]
 summary = "Maximum protocol fault entries retained by the side chat pane."
-source = "200-fault memory guard in src/host/builder/side_chat.cpp."
+source = "200-fault memory guard in src/app/builder/side_chat.cpp."
 status = "active"
 class = "input_safety"
 value = 200
@@ -4335,7 +4335,7 @@ copies = [
 
 [limit.widget_surface_max_reply_chars]
 summary = "Maximum reply or thought characters displayed in the inline widget surface."
-source = "4,000-character inline display bound in src/host/builder/widget_surface.cpp."
+source = "4,000-character inline display bound in src/app/builder/inline_chat_surface.cpp."
 status = "active"
 class = "input_safety"
 value = 4000
@@ -4366,7 +4366,7 @@ copies = [
 
 [limit.context_bundle_max_selection_bytes]
 summary = "Maximum serialized bytes of selected rows included in one widget context bundle."
-source = "32 KiB selection cap in src/builder/session/context_bundle.cpp."
+source = "32 KiB selection cap in src/core/session/context_bundle.cpp."
 status = "active"
 class = "input_safety"
 value = 32768
@@ -4376,7 +4376,7 @@ copies = [
 
 [limit.context_bundle_max_selection_rows]
 summary = "Maximum selected rows included in one widget context bundle."
-source = "1,000-row selection cap in src/builder/session/context_bundle.cpp."
+source = "1,000-row selection cap in src/core/session/context_bundle.cpp."
 status = "active"
 class = "input_safety"
 value = 1000
@@ -4386,7 +4386,7 @@ copies = [
 
 [limit.preview_max_count]
 summary = "Maximum stacked blueprint previews open concurrently in one Session."
-source = "16-preview bound in PreviewLimits inside src/builder/include/caliper_builder/session/session.h."
+source = "16-preview bound in PreviewLimits inside src/core/session/session.h."
 status = "active"
 class = "input_safety"
 value = 16
@@ -4396,7 +4396,7 @@ copies = [
 
 [limit.preview_max_edits]
 summary = "Maximum stacked edits accumulated inside one blueprint preview."
-source = "64-edit bound in PreviewLimits inside src/builder/include/caliper_builder/session/session.h."
+source = "64-edit bound in PreviewLimits inside src/core/session/session.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -4426,7 +4426,7 @@ copies = [
 
 [limit.events_read_max_limit]
 summary = "Maximum events returned in one events.wait response."
-source = "256-event batch cap in src/builder/session/event_ring.cpp."
+source = "256-event batch cap in src/core/session/event_ring.cpp."
 status = "active"
 class = "input_safety"
 value = 256
@@ -4466,7 +4466,7 @@ copies = [
 
 [limit.permissions_max_file_bytes]
 summary = "Maximum byte size of the saved agent-permissions.json file."
-source = "1 MiB file size guard in src/builder/commands/permissions.cpp."
+source = "1 MiB file size guard in src/core/commands/permissions.cpp."
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -4476,7 +4476,7 @@ copies = [
 
 [limit.permissions_max_rules]
 summary = "Maximum saved allow-always agent permission rules loaded from disk."
-source = "4,096-rule cap in src/builder/commands/permissions.cpp."
+source = "4,096-rule cap in src/core/commands/permissions.cpp."
 status = "active"
 class = "input_safety"
 value = 4096
@@ -4549,7 +4549,7 @@ copies = [
 
 [limit.runner_output_log_bytes]
 summary = "Maximum byte size of a managed run output.log before rotation."
-source = "8 MiB log rotation size in ModelRunner::Options inside src/host/runner/model_runner.h."
+source = "8 MiB log rotation size in ModelRunner::Options inside src/core/runner/model_runner.h."
 status = "active"
 class = "input_safety"
 value = 8388608
@@ -4559,7 +4559,7 @@ copies = [
 
 [limit.runner_log_tail_bytes]
 summary = "Maximum tail bytes read from output.log by run.logs."
-source = "256 KiB log-tail cap in src/host/runner/model_runner.cpp."
+source = "256 KiB log-tail cap in src/core/runner/model_runner.cpp."
 status = "active"
 class = "input_safety"
 value = 262144
@@ -4569,7 +4569,7 @@ copies = [
 
 [limit.runner_log_line_bytes]
 summary = "Maximum bytes kept per line returned by run.logs."
-source = "2,000-byte line cap in src/host/runner/model_runner.cpp."
+source = "2,000-byte line cap in src/core/runner/model_runner.cpp."
 status = "active"
 class = "input_safety"
 value = 2000
@@ -4579,7 +4579,7 @@ copies = [
 
 [limit.resource_read_max_elements]
 summary = "Maximum elements returned by one program.read command."
-source = "1,024-element inspection cap in src/builder/session/resource_commands.cpp."
+source = "1,024-element inspection cap in src/core/session/resource_commands.cpp."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -4589,7 +4589,7 @@ copies = [
 
 [limit.viewer_programs_max]
 summary = "Maximum piece instances serialized in one panel.data response for Caliper Web."
-source = "64-program viewer response cap in src/builder/include/caliper_builder/session/panel_data.h."
+source = "64-program viewer response cap in src/core/session/panel_data.h."
 status = "active"
 class = "input_safety"
 value = 64
@@ -4599,7 +4599,7 @@ copies = [
 
 [limit.live_stream_file_max_bytes]
 summary = "Maximum byte size of a local stream discovery file read by Caliper App."
-source = "64 KiB read guard on stream discovery files in src/host/live/live_session.cpp."
+source = "64 KiB read guard on stream discovery files in src/compute/live/live_run.cpp."
 status = "active"
 class = "input_safety"
 value = 65536
@@ -4609,7 +4609,7 @@ copies = [
 
 [limit.duckdb_threads_override_max]
 summary = "Maximum integer thread count accepted by CALIPER_DUCKDB_THREADS environment overrides."
-source = "Validation upper bound of 1,024 threads in parse_threads inside src/host/duckdb_sizing.h."
+source = "Validation upper bound of 1,024 threads in parse_threads inside src/core/stores/duckdb_sizing.h."
 status = "active"
 class = "input_safety"
 value = 1024
@@ -4637,7 +4637,7 @@ copies = [
 
 [limit.duckdb_metrics_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper App metrics DuckDB store."
-source = "Scales at physical cores divided by 4 up to 4 threads in src/host/duckdb_sizing.h."
+source = "Scales at physical cores divided by 4 up to 4 threads in src/core/stores/duckdb_sizing.h."
 status = "active"
 class = "tuning"
 value = 4
@@ -4648,7 +4648,7 @@ copies = [
 
 [limit.duckdb_artifacts_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper App artifacts DuckDB store."
-source = "Scales at physical cores divided by 16 up to 2 threads in src/host/duckdb_sizing.h."
+source = "Scales at physical cores divided by 16 up to 2 threads in src/core/stores/duckdb_sizing.h."
 status = "active"
 class = "tuning"
 value = 2
@@ -4659,7 +4659,7 @@ copies = [
 
 [limit.duckdb_data_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper CLI data DuckDB store."
-source = "Scales at physical cores divided by 2 up to 16 threads in src/host/duckdb_sizing.h."
+source = "Scales at physical cores divided by 2 up to 16 threads in src/core/stores/duckdb_sizing.h."
 status = "active"
 class = "tuning"
 value = 16
@@ -4681,7 +4681,7 @@ copies = [
 
 [limit.app_command_frame_budget_ms]
 summary = "Wall-clock millisecond budget spent per UI frame on queued session commands."
-source = "4.0 ms frame slice leaves 12 ms for GPU render work at 60 Hz in src/host/builder/app_session.h."
+source = "4.0 ms frame slice leaves 12 ms for GPU render work at 60 Hz in src/app/builder/app_session.h."
 status = "active"
 class = "tuning"
 value = 4.0
@@ -4691,7 +4691,7 @@ copies = [
 
 [limit.app_command_max_per_frame]
 summary = "Maximum queued session commands drained in one Caliper App UI frame."
-source = "256-command per-frame batch cap in AppSession::Options inside src/host/builder/app_session.h."
+source = "256-command per-frame batch cap in AppSession::Options inside src/app/builder/app_session.h."
 status = "active"
 class = "tuning"
 value = 256
@@ -4701,7 +4701,7 @@ copies = [
 
 [limit.program_runtime_share]
 summary = "Target fraction of training step wall time budgeted for GPU derive programs."
-source = "4 percent training-overhead target in src/builder/include/caliper_builder/blueprint/program.h."
+source = "4 percent training-overhead target in src/compute/programs/program.h."
 status = "active"
 class = "tuning"
 value = 0.04
@@ -4723,7 +4723,7 @@ copies = [
 
 [limit.webgpu_spare_pool_count]
 summary = "Maximum retired WebGPU buffers kept in the spare pool for reuse."
-source = "16-buffer pool count in WebGpuBackend inside src/host/renderer/webgpu_backend.h."
+source = "16-buffer pool count in WebGpuBackend inside src/compute/gfx/webgpu_backend.h."
 status = "active"
 class = "tuning"
 value = 16
@@ -4733,7 +4733,7 @@ copies = [
 
 [limit.webgpu_min_buffer_capacity]
 summary = "Minimum rounded allocation size in bytes for pooled WebGPU buffers."
-source = "4,096-byte page floor for power-of-two buffer growth in src/host/renderer/webgpu_backend.h."
+source = "4,096-byte page floor for power-of-two buffer growth in src/compute/gfx/webgpu_backend.h."
 status = "active"
 class = "tuning"
 value = 4096
@@ -4743,7 +4743,7 @@ copies = [
 
 [limit.camera_click_tolerance_pt]
 summary = "Maximum pointer travel in points during a press classified as a camera click."
-source = "2.0-point click threshold in src/host/live/camera_click.h."
+source = "2.0-point click threshold in src/runtime/live/camera_click.h."
 status = "active"
 class = "tuning"
 value = 2.0
@@ -4753,7 +4753,7 @@ copies = [
 
 [limit.camera_orbit_max_elevation_deg]
 summary = "Maximum absolute orbit camera elevation angle in degrees to prevent gimbal lock."
-source = "89-degree polar clamp in src/host/scene/camera.h."
+source = "89-degree polar clamp in src/runtime/scene/camera.h."
 status = "active"
 class = "tuning"
 value = 89
@@ -4763,7 +4763,7 @@ copies = [
 
 [limit.camera_point_atten_min]
 summary = "Minimum perspective size attenuation scale applied to 3D point cloud markers."
-source = "0.5x floor keeps distant markers visible in src/host/scene/camera.h."
+source = "0.5x floor keeps distant markers visible in src/runtime/scene/camera.h."
 status = "active"
 class = "tuning"
 value = 0.5
@@ -4773,7 +4773,7 @@ copies = [
 
 [limit.camera_point_atten_max]
 summary = "Maximum perspective size attenuation scale applied to 3D point cloud markers."
-source = "2.0x ceiling stops close markers from excess viewport size in src/host/scene/camera.h."
+source = "2.0x ceiling stops close markers from excess viewport size in src/runtime/scene/camera.h."
 status = "active"
 class = "tuning"
 value = 2.0
@@ -4783,7 +4783,7 @@ copies = [
 
 [limit.hub_rate_burst]
 summary = "Token-bucket burst multiplier applied to per-client Hub message rate limits."
-source = "2.0-message burst factor in src/host/net/hub_internal.h."
+source = "2.0-message burst factor in src/protocol/net/hub_internal.h."
 status = "active"
 class = "tuning"
 value = 2.0
@@ -4805,7 +4805,7 @@ copies = [
 
 [limit.gfx_max_bind_groups]
 summary = "Maximum shader bind groups supported by the internal graphics abstraction."
-source = "Matches the WebGPU standard default maxBindGroups of 4 in src/host/gfx/gfx.h."
+source = "Matches the WebGPU standard default maxBindGroups of 4 in src/compute/gfx/gfx.h."
 status = "active"
 class = "tuning"
 value = 4
@@ -4815,7 +4815,7 @@ copies = [
 
 [limit.gfx_max_vertex_buffers]
 summary = "Maximum vertex buffer slots supported by the internal graphics abstraction."
-source = "Matches the WebGPU standard default maxVertexBuffers of 8 in src/host/gfx/gfx.h."
+source = "Matches the WebGPU standard default maxVertexBuffers of 8 in src/compute/gfx/gfx.h."
 status = "active"
 class = "tuning"
 value = 8
@@ -4837,7 +4837,7 @@ copies = [
 
 [limit.metal_precompiled_cache_max]
 summary = "Maximum precompiled Metal shader libraries cached in memory."
-source = "8-entry LRU cache bound in src/host/gfx/metal_backend.mm."
+source = "8-entry LRU cache bound in src/compute/gfx/metal_backend.mm."
 status = "active"
 class = "tuning"
 value = 8
@@ -4847,7 +4847,7 @@ copies = [
 
 [limit.vulkan_swapchain_min_images]
 summary = "Minimum Vulkan swapchain image count requested for triple-buffered presentation."
-source = "Triple-buffering count of 3 images in src/host/renderer/vulkan_renderer.cpp."
+source = "Triple-buffering count of 3 images in src/runtime/renderer/vulkan_renderer.cpp."
 status = "active"
 class = "tuning"
 value = 3
@@ -4868,7 +4868,7 @@ copies = [
 
 [limit.operator_surface_default_cells]
 summary = "Default output cell count for the built-in surface operator kernel."
-source = "32,768-cell default in src/builder/include/caliper_builder/programs/operator_kernels.h."
+source = "32,768-cell default in src/compute/programs/operator_kernels.h."
 status = "active"
 class = "tuning"
 value = 32768
@@ -4878,7 +4878,7 @@ copies = [
 
 [limit.operator_path_default_points]
 summary = "Default output point count for the built-in path operator kernel."
-source = "65,536-point default in src/builder/include/caliper_builder/programs/operator_kernels.h."
+source = "65,536-point default in src/compute/programs/operator_kernels.h."
 status = "active"
 class = "tuning"
 value = 65536
@@ -4921,7 +4921,7 @@ copies = [
 
 [limit.panel_series_max_rows]
 summary = "Maximum series lines extracted from one rank-2 tensor y binding."
-source = "64-line display limit in PanelDataLimits inside src/builder/include/caliper_builder/session/panel_data.h."
+source = "64-line display limit in PanelDataLimits inside src/core/session/panel_data.h."
 status = "active"
 class = "tuning"
 value = 64
@@ -4976,7 +4976,7 @@ copies = [
 
 [limit.history_default_live_depth]
 summary = "Default number of historical steps kept for a live tensor source."
-source = "64-step default depth in src/builder/include/caliper_builder/session/history.h."
+source = "64-step default depth in src/core/session/history.h."
 status = "active"
 class = "tuning"
 value = 64
@@ -5029,7 +5029,7 @@ copies = [
 
 [limit.live_view_click_slop_px]
 summary = "Maximum pointer movement in pixels allowed during a live view selection click."
-source = "3.0-pixel drag threshold in src/host/live/live_views_draw.cpp."
+source = "3.0-pixel drag threshold in src/runtime/live/live_views_draw.cpp."
 status = "active"
 class = "tuning"
 value = 3.0
@@ -5039,7 +5039,7 @@ copies = [
 
 [limit.live_program_max_sends]
 summary = "Maximum wire delivery attempts per installed GPU program before backoff stops."
-source = "3-attempt retry cap in src/host/live/live_programs.h."
+source = "3-attempt retry cap in src/runtime/live/live_programs.h."
 status = "active"
 class = "tuning"
 value = 3
@@ -5060,7 +5060,7 @@ copies = [
 
 [limit.live_net_max_outgoing]
 summary = "Maximum outbound control messages queued from the UI thread to the network thread."
-source = "1,024-message outbox bound in src/host/live/live_net_source.mm."
+source = "1,024-message outbox bound in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "tuning"
 value = 1024
@@ -5070,7 +5070,7 @@ copies = [
 
 [limit.live_net_max_replies]
 summary = "Maximum unread CONTROL_REPLY messages retained between UI frames."
-source = "256-reply queue bound in src/host/live/live_net_source.mm."
+source = "256-reply queue bound in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "tuning"
 value = 256
@@ -5080,7 +5080,7 @@ copies = [
 
 [limit.live_net_max_program_answers]
 summary = "Maximum unread GPU program reply messages retained between UI frames."
-source = "64-reply queue bound in src/host/live/live_net_source.mm."
+source = "64-reply queue bound in src/runtime/live/live_net_source.mm."
 status = "active"
 class = "tuning"
 value = 64
@@ -5090,7 +5090,7 @@ copies = [
 
 [limit.live_pending_retry_ms]
 summary = "Retry interval in milliseconds while Caliper App opens a newly started live session."
-source = "50 ms startup attach retry interval in src/host/live/live_core.cpp."
+source = "50 ms startup attach retry interval in src/runtime/live/live_core.cpp."
 status = "active"
 class = "tuning"
 value = 50
@@ -5100,7 +5100,7 @@ copies = [
 
 [limit.live_picker_refresh_ms]
 summary = "Refresh interval in milliseconds for the live stream picker list in Caliper App."
-source = "1,000 ms discovery refresh cadence in src/host/live/live_core.cpp."
+source = "1,000 ms discovery refresh cadence in src/runtime/live/live_core.cpp."
 status = "active"
 class = "tuning"
 value = 1000
@@ -5110,7 +5110,7 @@ copies = [
 
 [limit.live_scene_max_notes]
 summary = "Maximum diagnostic status notes retained on one live scene overlay."
-source = "8-note display cap in src/host/live/live_scene.cpp."
+source = "8-note display cap in src/runtime/live/live_scene.cpp."
 status = "active"
 class = "tuning"
 value = 8
@@ -5120,7 +5120,7 @@ copies = [
 
 [limit.ws_read_budget_bytes]
 summary = "Maximum inbound bytes read per socket poll iteration on one WebSocket connection."
-source = "4 MiB per-poll read slice keeps Hub event-loop latency fair in src/host/net/ws.h."
+source = "4 MiB per-poll read slice keeps Hub event-loop latency fair in src/protocol/net/ws.h."
 status = "active"
 class = "tuning"
 value = 4194304
@@ -5130,7 +5130,7 @@ copies = [
 
 [limit.acp_jsonrpc_poll_ms]
 summary = "Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks."
-source = "25 ms stop-flag check cadence in src/builder/include/caliper_builder/acp/jsonrpc.h."
+source = "25 ms stop-flag check cadence in src/agent/acp/jsonrpc.h."
 status = "active"
 class = "tuning"
 value = 25
@@ -5140,7 +5140,7 @@ copies = [
 
 [limit.metrics_catalog_refresh_ms]
 summary = "Minimum interval in milliseconds between live metrics catalog summary refreshes."
-source = "250 ms refresh throttle in src/host/catalog_providers/metrics_catalog.h."
+source = "250 ms refresh throttle in src/runtime/catalog_providers/metrics_catalog.h."
 status = "active"
 class = "tuning"
 value = 250
@@ -5150,7 +5150,7 @@ copies = [
 
 [limit.approval_cards_read_interval_s]
 summary = "Minimum interval in seconds between reads of the pending approval queue."
-source = "0.1-second UI poll interval in src/host/builder/approval_cards.h."
+source = "0.1-second UI poll interval in src/app/builder/approval_cards.h."
 status = "active"
 class = "tuning"
 value = 0.1
@@ -5160,7 +5160,7 @@ copies = [
 
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
-source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/host/frame_log.h."
+source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h."
 status = "active"
 class = "tuning"
 value = 20000
@@ -5170,7 +5170,7 @@ copies = [
 
 [limit.frame_log_flush_lines]
 summary = "Number of frame-timing CSV lines buffered before one fflush call."
-source = "60-line flush cadence (~1 second at 60 Hz) in src/host/frame_log.h."
+source = "60-line flush cadence (~1 second at 60 Hz) in src/app/shell/frame_log.h."
 status = "active"
 class = "tuning"
 value = 60
@@ -5180,7 +5180,7 @@ copies = [
 
 [limit.undo_history_max_steps]
 summary = "Maximum blueprint undo history steps kept in one session."
-source = "200-step undo stack limit in src/builder/include/caliper_builder/commands/history.h."
+source = "200-step undo stack limit in src/core/commands/history.h."
 status = "active"
 class = "tuning"
 value = 200
@@ -5210,7 +5210,7 @@ copies = [
 
 [limit.undo_history_max_bytes]
 summary = "Maximum estimated bytes for undo and redo records, including snapshots, invocation arguments, and metadata. The history always keeps the newest step."
-source = "64 MiB undo stack byte cap in src/builder/include/caliper_builder/commands/history.h."
+source = "64 MiB undo stack byte cap in src/core/commands/history.h."
 status = "active"
 class = "tuning"
 value = 67108864
@@ -5220,7 +5220,7 @@ copies = [
 
 [limit.resolve_cache_max_entries]
 summary = "Maximum transformed tensors held in the blueprint resolver LRU cache."
-source = "64-entry transform cache limit in src/builder/include/caliper_builder/session/resolve.h."
+source = "64-entry transform cache limit in src/core/session/resolve.h."
 status = "active"
 class = "tuning"
 value = 64
@@ -5230,7 +5230,7 @@ copies = [
 
 [limit.resolve_cache_max_bytes]
 summary = "Maximum total bytes held in the blueprint resolver transformed-tensor cache."
-source = "256 MiB transform cache budget in src/builder/include/caliper_builder/session/resolve.h."
+source = "256 MiB transform cache budget in src/core/session/resolve.h."
 status = "active"
 class = "tuning"
 value = 268435456
@@ -5240,7 +5240,7 @@ copies = [
 
 [limit.agent_settings_max_rules_shown]
 summary = "Maximum saved permission rules displayed directly in the Caliper AI settings pane."
-source = "8-row display cap before collapse in src/host/builder/agent_settings.h."
+source = "8-row display cap before collapse in src/app/builder/agent_settings.h."
 status = "active"
 class = "tuning"
 value = 8
@@ -5250,7 +5250,7 @@ copies = [
 
 [limit.agent_settings_large_cache_bytes]
 summary = "Disk cache size threshold in bytes that triggers the large-cache notice in settings."
-source = "4 GB disk usage warning threshold in src/host/builder/agent_settings.h."
+source = "4 GB disk usage warning threshold in src/app/builder/agent_settings.h."
 status = "active"
 class = "tuning"
 value = 4000000000
@@ -5260,7 +5260,7 @@ copies = [
 
 [limit.blueprint_axes_fit_frames]
 summary = "Initial render frames used to fit blueprint plot axes to incoming data."
-source = "2-frame initial autorange window in src/host/blueprint_runtime/blueprint_runtime.h."
+source = "2-frame initial autorange window in src/runtime/blueprint_runtime/blueprint_runtime.h."
 status = "active"
 class = "tuning"
 value = 2
@@ -5270,7 +5270,7 @@ copies = [
 
 [limit.live_controls_result_show_s]
 summary = "Display duration in seconds for a completed live control action result banner."
-source = "15-second UI banner duration in src/host/live/live_controls.cpp."
+source = "15-second UI banner duration in src/runtime/live/live_controls.cpp."
 status = "active"
 class = "tuning"
 value = 15
@@ -5280,7 +5280,7 @@ copies = [
 
 [limit.live_controls_notice_show_s]
 summary = "Display duration in seconds for a live control refusal notice banner."
-source = "10-second UI refusal banner duration in src/host/live/live_controls.cpp."
+source = "10-second UI refusal banner duration in src/runtime/live/live_controls.cpp."
 status = "active"
 class = "tuning"
 value = 10
@@ -5290,7 +5290,7 @@ copies = [
 
 [limit.live_controls_max_log]
 summary = "Maximum live control log entries kept in the Caliper App controls panel."
-source = "256-entry UI log history bound in src/host/live/live_controls.cpp."
+source = "256-entry UI log history bound in src/runtime/live/live_controls.cpp."
 status = "active"
 class = "tuning"
 value = 256
@@ -5340,7 +5340,7 @@ copies = [
 
 [limit.piece_ui_lint_baked_numeric_literals_max]
 summary = "Maximum numeric constant literals in a ui.luau table literal before UI lint flags baked static data."
-source = "Estimate of 128 numeric constants per table literal in src/host/ui_piece/ui_limits.h. Reference palettes hold at most 50 numbers, but a baked 28x28 tensor (784 floats) exceeds 128 (docs/agents/instrument-design.md#real-tensors-and-published-methods)."
+source = "Estimate of 128 numeric constants per table literal in src/runtime/interface_engine/ui_limits.h. Reference palettes hold at most 50 numbers, but a baked 28x28 tensor (784 floats) exceeds 128 (docs/agents/instrument-design.md#real-tensors-and-published-methods)."
 status = "active"
 class = "tuning"
 value = 128
@@ -7352,7 +7352,7 @@ copies = []
 
 [limit.piece_ui_lint_heap_sample_frames]
 summary = "Frames between post-GC heap samples in the offscreen check."
-source = "Estimate for a bounded check, with a 20-frame warmup from tests/ui_piece/test_ui_soak.cpp."
+source = "Estimate for a bounded check, with a 20-frame warmup from src/runtime/interface_engine/tests/test_ui_soak.cpp."
 status = "active"
 class = "tuning"
 value = 20
@@ -7372,7 +7372,7 @@ copies = [
 
 [limit.piece_ui_lint_heap_drift_bytes]
 summary = "Post-GC heap drift allowance in bytes."
-source = "Measured exemplar stack variation of 1360 bytes with a 2 KiB allowance in tests/ui_piece/test_ui_soak.cpp."
+source = "Measured exemplar stack variation of 1360 bytes with a 2 KiB allowance in src/runtime/interface_engine/tests/test_ui_soak.cpp."
 status = "active"
 class = "tuning"
 value = 2048

@@ -563,7 +563,7 @@ def _iter_codes_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]
                 for d in dirs
                 if d not in reg.ENV_SKIP_DIR_PARTS
                 and d != "tests"
-                and (rel_dir / d).parts[:3] != ("python", "caliper", "_web")
+                and (rel_dir / d).parts[:4] != ("sdk", "python", "caliper", "_web")
             )
             for fname in sorted(files):
                 if fname.endswith(".inc"):
@@ -577,7 +577,7 @@ def _iter_codes_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]
                     for part in rel_path.parts
                 ):
                     continue
-                if rel_path.parts[:3] == ("python", "caliper", "_web"):
+                if rel_path.parts[:4] == ("sdk", "python", "caliper", "_web"):
                     continue
                 rel_file = rel_path.as_posix()
                 if rel_file in reg.ENV_SKIP_REL_FILES:

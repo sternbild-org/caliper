@@ -106,10 +106,10 @@ struct AcpRig {
             std::ofstream out(script);
             out << json{{"steps", steps}, {"record", record}, {"backoff_scale", 0}}.dump();
         }
-        const std::string builder = CALIPER_BUILDER_SOURCE_DIR;
+        const std::string builder = CALIPER_TEST_SOURCE_ROOT;
         AcpWidgetAgentOptions o;
         o.argv = {CALIPER_BUILDER_TEST_PYTHON, "-P", "-m", "caliper.agent", "--command-table",
-                  builder + "/commands/command_table.json", "--api-file", api_file};
+                  builder + "/src/core/commands/command_table.json", "--api-file", api_file};
         o.argv.insert(o.argv.end(), extra_args.begin(), extra_args.end());
         o.env = {{"ANTHROPIC_API_KEY", kFakeKey},
                  {"CALIPER_AGENT_OFFLINE", "1"},
@@ -337,12 +337,12 @@ TEST_CASE("widget agent over ACP: the sidecar inherits the offline switch and re
     const char* inherited = std::getenv("CALIPER_AGENT_OFFLINE");
     REQUIRE_MESSAGE(inherited, "run this test through ctest, which sets CALIPER_AGENT_OFFLINE=1");
     const std::string root = fresh_dir("widget-acp-offline");
-    const std::string builder = CALIPER_BUILDER_SOURCE_DIR;
+    const std::string builder = CALIPER_TEST_SOURCE_ROOT;
     std::string api;   // a Caliper API file on loopback that nothing serves; no command is called
     REQUIRE(caliper_builder::write_api_file(root + "/api", 9, caliper_builder::generate_session_token(), &api).ok());
     AcpWidgetAgentOptions o;
     o.argv = {CALIPER_BUILDER_TEST_PYTHON, "-P", "-m", "caliper.agent", "--command-table",
-              builder + "/commands/command_table.json", "--api-file", api};
+              builder + "/src/core/commands/command_table.json", "--api-file", api};
     o.env = {{"ANTHROPIC_API_KEY", kFakeKey}, {"PYTHONPATH", CALIPER_PYTHON_SOURCE_DIR}, {"PYTHONDONTWRITEBYTECODE", "1"}};
     o.env_remove = {"CALIPER_AGENT_TEST_SCRIPT", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CALIPER_DATA_DIR"};
     o.cwd = root;

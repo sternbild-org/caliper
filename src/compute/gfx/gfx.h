@@ -55,7 +55,7 @@
 //     function constants, so a value that varies goes in a uniform block. The fields stay so
 //     that the descriptor keeps its layout.
 // 16. The layer is used from one thread. Only completion is reported from other threads.
-// 17. The header and src/host/gfx/ build as C++17, the host's standard: View<T>, a pointer
+// 17. The header and src/compute/gfx/ build as C++17, the host's standard: View<T>, a pointer
 //     and a count, stands in for the C++20 span.
 #pragma once
 

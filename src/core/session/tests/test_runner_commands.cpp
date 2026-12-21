@@ -561,7 +561,7 @@ TEST_CASE("runner commands: run.start takes the script only as the path that the
     Fixture f("runner_resolved");
     // Another path to the same file gets no card; the error names the path.
     for (const std::string& other : {f.ws + "/scripts/train.py", std::string("./scripts/train.py"),
-                                     std::string("scripts/../scripts/train.py"), std::string("tools//train.py")}) {
+                                     std::string("scripts/../scripts/train.py"), std::string("scripts//train.py")}) {
         const CommandResult r = send(*f.s, "run.start", {{"script", other}}, CommandOrigin::mcp, "");
         INFO(other << " answered " << r.error.code << ": " << r.error.message);
         CHECK(r.error.code == kRunScriptRefused);

@@ -1,6 +1,6 @@
 """What caliper.serve() costs bench_net.py's training loop, measured in pairs.
 
-    PYTHONPATH=python CALIPER_SESSION=0 .venv/bin/python tools/bench/bench_net_pairs.py \\
+    PYTHONPATH=sdk/python CALIPER_SESSION=0 .venv/bin/python tools/bench/bench_net_pairs.py \\
         [--arms heatmap-1024:1,all:2,...] [--pairs 12] [--seconds 1.0] [--tag=-run1]
 
 For each arm, a kind of view call with K viewers, it trains in pairs of short

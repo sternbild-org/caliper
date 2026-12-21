@@ -803,6 +803,7 @@ set_tests_properties(caliper_export_tests PROPERTIES LABELS "export" TIMEOUT 0
 # ---------------------------------------------------------------------------
 if(CALIPER_WITH_TORCH)   # torch-linking test binaries; closed below
 add_executable(caliper_torch_tests ../sdk/instrument/tests/test_torch_adapter.cpp)
+target_include_directories(caliper_torch_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 caliper_test_needs_torch_dlls(caliper_torch_tests)
 target_link_libraries(caliper_torch_tests PRIVATE
     doctest::doctest caliper::sdk "${TORCH_LIBRARIES}")
@@ -1211,11 +1212,15 @@ endif()
 # in its own folder with its own CMakeLists.txt once it exists: the acceptance
 # test, the match of points@1 with the built-in draw, and the pixel
 # comparison of the app and the browser module.
-foreach(_caliper_pg_dir programmable_graphics points_match draw_parity surface_match
-        lines_match arrows_match path_match image_match depth_match segmentation_match
-        boxes_match mesh_match frustum_match interp_pieces)
+foreach(_caliper_pg_dir acceptance/programmable_graphics interface/points_match
+        interface/draw_parity interface/surface_match interface/lines_match
+        interface/arrows_match interface/path_match interface/image_match
+        interface/depth_match interface/segmentation_match interface/boxes_match
+        interface/mesh_match interface/frustum_match interface/interp_pieces)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_caliper_pg_dir}/CMakeLists.txt")
-        add_subdirectory(${_caliper_pg_dir})
+        # Browser tests read parity data from the original build folders.
+        get_filename_component(_caliper_pg_build "${_caliper_pg_dir}" NAME)
+        add_subdirectory("${_caliper_pg_dir}" "${_caliper_pg_build}")
     endif()
 endforeach()
 

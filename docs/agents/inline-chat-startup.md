@@ -18,7 +18,7 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 |---|---|
 | `--api-file <path>` | Connection file for Caliper API, which gives the loopback address and a token. The app gives its sidecar a dedicated file with origin `agent`. A session whose `session/new` passes Caliper MCP uses that server's file instead ([Side Chat Use](inline-chat.md#side-chat-use)) |
 | `--command-table <path>` | The command table as JSON |
-| `--widget-scopes <path>` | The scope rule (see [Tool Scope](inline-chat.md#tool-scope)). By default, `inline_chat_scopes.json` beside the command table. Without it, the agent refuses widget sessions |
+| `--widget-scopes <path>` | The [scope rule](inline-chat.md#tool-scope). The default file is `widget_scopes.json` beside the command table in the package, or `src/core/commands/inline_chat_scopes.json` in the source tree. Without a rule, the agent refuses widget sessions. |
 | `--preset <id>` | A provider preset, which sets the provider and base URL ([Presets](#presets)) |
 | `--provider claude\|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint and defaults for a session in the general role |
 | `--cache-dir <path>` | Folder for the capability cache that `caliper-agent probe` writes. The agent reads the cached answer for the model at startup |

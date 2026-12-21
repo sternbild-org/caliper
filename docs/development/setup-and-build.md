@@ -112,7 +112,7 @@ The core build compiles no instruments by default. External C++ instruments buil
 | `CALIPER_BUILDER_TEST_PYTHON` | Auto-detected | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests |
 | `CALIPER_ACCEPTANCE_PYTHON` | Empty | Python interpreter with `torch` and Caliper Py for acceptance and runner tests |
 
-When `CALIPER_BUILDER_TEST_PYTHON` is empty, `src/core/CMakeLists.txt` probes `src/builder/agent/.venv`, `.venv`, and `CALIPER_ACCEPTANCE_PYTHON` in order. It selects the first interpreter that imports `numpy`, `pydantic_ai`, `anthropic`, `openai`, `pytest`, and `acp.schema`. When you pass `-DCALIPER_BUILDER_TEST_PYTHON` explicitly, CMake stops at configure time if any package is absent. Pass both variables together to match the macOS CI lane.
+When `CALIPER_BUILDER_TEST_PYTHON` is empty, `src/core/CMakeLists.txt` probes `src/agent/sidecar/.venv`, `.venv`, and `CALIPER_ACCEPTANCE_PYTHON` in order. It selects the first interpreter that imports `numpy`, `pydantic_ai`, `anthropic`, `openai`, `pytest`, and `acp.schema`. When you pass `-DCALIPER_BUILDER_TEST_PYTHON` explicitly, CMake stops at configure time if any package is absent. Pass both variables together to match the macOS CI lane.
 
 ```sh
 cmake --preset release \
@@ -171,7 +171,7 @@ tools/py_stage.sh cmake-build-notorch
 PYTHONPATH=cmake-build-notorch/py .venv/bin/python -c "import caliper"
 ```
 
-When you need `_producer` beside a full `release` build, configure a second persistent folder (`cmake-build-python`). Pass `-DCALIPER_WITH_TORCH=OFF`, `-DCALIPER_BUILD_PYTHON=ON`, and `-DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a"`. That separate directory leaves `cmake-build-release` untouched, avoids a second Cargo build of `caliper_wgsl`, and preserves DuckDB objects across builds. Copy `_producer`, `_native`, and `_live` into `sdk/python/caliper/` beside `_netio` to test with `PYTHONPATH=python`. See [Caliper Py Reference](../python/caliper-lib-api.md) and [Testing](testing.md) for Python test commands.
+When you need `_producer` beside a full `release` build, configure a second persistent folder (`cmake-build-python`). Pass `-DCALIPER_WITH_TORCH=OFF`, `-DCALIPER_BUILD_PYTHON=ON`, and `-DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a"`. That separate directory leaves `cmake-build-release` untouched, avoids a second Cargo build of `caliper_wgsl`, and preserves DuckDB objects across builds. Copy `_producer`, `_native`, and `_live` into `sdk/python/caliper/` beside `_netio` to test with `PYTHONPATH=sdk/python`. See [Caliper Py Reference](../python/caliper-lib-api.md) and [Testing](testing.md) for Python test commands.
 
 ## Linux Training Build
 

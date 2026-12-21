@@ -935,7 +935,7 @@ namespace {
 // A golden message of the draft, decoded; the buffers stay alive for the test run.
 wire::Message golden32(const char* name) {
     static std::deque<std::vector<uint8_t>> keep;
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "fixtures" / "wire_v3" / "v3_2" /
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "support" / "fixtures" / "wire_v3" / "v3_2" /
                       (std::string(name) + ".bin");
     std::ifstream f(path, std::ios::binary);
     keep.emplace_back((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());

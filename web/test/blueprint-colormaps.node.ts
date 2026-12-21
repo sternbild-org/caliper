@@ -12,7 +12,7 @@ import { C } from '../src/views/theme.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..');
-const shared = JSON.parse(fs.readFileSync(path.join(repoRoot, 'scripts', 'shared_colors.json'), 'utf8')) as {
+const shared = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools', 'shared_colors.json'), 'utf8')) as {
   colormaps: { entries: { id: number; name: string; kind: string; rgba8?: string[] }[] };
   theme: {
     tokens: { name: string; rgb: [number, number, number] }[];

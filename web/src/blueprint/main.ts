@@ -4,7 +4,7 @@
 // the launch code for a session that follows the app's open instrument.
 
 import { BlueprintPage, type PageCredentials } from './page.js';
-import { exchangeLinkToken, holdSession } from './session.js';
+import { exchangeLinkToken, holdSession } from './client.js';
 
 const params = new URLSearchParams(location.search);
 const byId = (id: string) => document.getElementById(id) as HTMLElement;

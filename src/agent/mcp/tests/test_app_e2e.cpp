@@ -170,7 +170,7 @@ TEST_CASE("caliper-mcp drives the real app end to end") {
     // caliper-mcp against that file.
     SpawnOptions mcp_opts;
     mcp_opts.argv = {kExe, "--api-file", api_file, "--docs",
-                     (fs::path(CALIPER_BUILDER_SOURCE_DIR) / ".." / ".." / "docs").string()};
+                     (fs::path(CALIPER_TEST_SOURCE_ROOT) / "docs").string()};
     mcp_opts.env_remove = {"CALIPER_DATA_DIR"};
     std::unique_ptr<Process> server = Process::spawn(mcp_opts, &err);
     REQUIRE_MESSAGE(server, "caliper-mcp did not start: " << err.message);

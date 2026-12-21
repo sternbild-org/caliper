@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
+ROOT = HERE.parents[2]
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -147,7 +147,7 @@ def run(a):
     env.update({"CALIPER_AGENT_OFFLINE": "1", "CALIPER_HIDDEN": "1", "CALIPER_DATA_DIR": str(work / "data"),
                 "CALIPER_USER_INSTRUMENTS_DIR": str(work / "user"), "CALIPER_WINDOW_SIZE": "1280x800",
                 "CALIPER_MNIST_DATA_DIR": str(mnist_data),
-                "PYTHONPATH": str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")})
+                "PYTHONPATH": str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")})
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
             raise Skip(f"{exe or 'a program'} is not built")
@@ -161,7 +161,7 @@ def run(a):
     procs = []
     result = {}
     try:
-        train_script = ROOT / "python" / "caliper" / "examples" / "mnist.py"
+        train_script = ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py"
         script = subprocess.Popen(
             [a.python, "-u", str(train_script), "--mode", "app", "--print-lr",
              "--pace", "0.01", "--probe-every", "50", "--data-dir", str(mnist_data)],

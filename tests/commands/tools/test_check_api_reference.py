@@ -7,7 +7,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
@@ -133,7 +133,7 @@ PAGE = '''\
 
 ## Calls
 
-<!-- c-api calls sdk/include/caliper/services/thing_v1.h -->
+<!-- c-api calls sdk/instrument/include/caliper/services/thing_v1.h -->
 
 <!-- c-api calls sdk/c/include/caliper/embed.h -->
 
@@ -151,11 +151,11 @@ class Repo:
         self.root = Path(self.tmp.name)
         files = {
             "sdk/python/caliper/__init__.py": INIT,
-            "python/caliper/_consts.py": CONSTS,
+            "sdk/python/caliper/_consts.py": CONSTS,
             "sdk/python/caliper/live.py": LIVE,
             "sdk/python/caliper/interp/__init__.py": INTERP_INIT,
             "sdk/python/caliper/interp/_graph.py": INTERP_GRAPH,
-            "sdk/include/caliper/services/thing_v1.h": SERVICE,
+            "sdk/instrument/include/caliper/services/thing_v1.h": SERVICE,
             "sdk/c/include/caliper/embed.h": EMBED,
             "sdk/c/include/caliper/live.h": LIVE_H,
             "sdk/c/include/caliper/live_views.h": LIVE_VIEWS_H,
@@ -209,7 +209,7 @@ class CheckTest(unittest.TestCase):
             self.assertIn(name, text)
 
     def test_name_imported_on_first_use_is_found(self):
-        self.repo.write("python/caliper/_lazy.py", 'class Lazy:\n    """A thing imported on first use."""\n')
+        self.repo.write("sdk/python/caliper/_lazy.py", 'class Lazy:\n    """A thing imported on first use."""\n')
         self.repo.edit("sdk/python/caliper/__init__.py", '__all__ += ["Thing"]\n',
                        '__all__ += ["Thing", "Lazy"]\n\nfrom typing import TYPE_CHECKING\n\n'
                        'if TYPE_CHECKING:\n    from ._lazy import Lazy\n')
@@ -222,7 +222,7 @@ class CheckTest(unittest.TestCase):
         self.assertProblem("caliper.show: no docstring")
 
     def test_missing_constant_docstring_fails(self):
-        self.repo.edit("python/caliper/_consts.py", '"""The limit."""\n', "")
+        self.repo.edit("sdk/python/caliper/_consts.py", '"""The limit."""\n', "")
         self.assertProblem("caliper.LIMIT: no docstring")
 
     def test_symbol_on_no_page_fails(self):
@@ -246,21 +246,21 @@ class CheckTest(unittest.TestCase):
         self.assertProblem("caliper.Thing: no page")
 
     def test_function_pointer_without_comment_fails(self):
-        self.repo.edit("sdk/include/caliper/services/thing_v1.h", "    /** Close a thing. */\n", "")
+        self.repo.edit("sdk/instrument/include/caliper/services/thing_v1.h", "    /** Close a thing. */\n", "")
         self.assertProblem("CaliperThingV1.close has no /** */ comment")
 
     def test_plain_comment_is_not_a_doc_comment(self):
-        self.repo.edit("sdk/include/caliper/services/thing_v1.h", "/** Close a thing. */", "/* Close a thing. */")
+        self.repo.edit("sdk/instrument/include/caliper/services/thing_v1.h", "/** Close a thing. */", "/* Close a thing. */")
         self.assertProblem("CaliperThingV1.close has no /** */ comment")
 
     def test_function_pointer_in_no_table_fails(self):
-        self.repo.edit("docs/things.md", "<!-- c-api calls sdk/include/caliper/services/thing_v1.h -->",
-                       "<!-- c-api calls sdk/include/caliper/services/thing_v1.h open -->")
+        self.repo.edit("docs/things.md", "<!-- c-api calls sdk/instrument/include/caliper/services/thing_v1.h -->",
+                       "<!-- c-api calls sdk/instrument/include/caliper/services/thing_v1.h open -->")
         self.assertProblem("CaliperThingV1.close is in no generated table")
 
     def test_function_pointer_in_a_types_table_counts(self):
-        self.repo.edit("docs/things.md", "<!-- c-api calls sdk/include/caliper/services/thing_v1.h -->",
-                       "<!-- c-api types sdk/include/caliper/services/thing_v1.h CaliperThingV1 -->")
+        self.repo.edit("docs/things.md", "<!-- c-api calls sdk/instrument/include/caliper/services/thing_v1.h -->",
+                       "<!-- c-api types sdk/instrument/include/caliper/services/thing_v1.h CaliperThingV1 -->")
         self.assertEqual(self.repo.problems(), [])
 
     def test_embed_function_in_no_table_fails(self):

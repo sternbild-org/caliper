@@ -1,4 +1,4 @@
-"""Unit tests for tools/registry_codes.py and the codes handler in scripts/registry.py."""
+"""Unit tests for tools/registry_codes.py and the codes handler in tools/registry.py."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
@@ -34,7 +34,7 @@ copies = [
 [prefixes.agent]
 title = "Widget Agent Runtime"
 summary = "Widget agent startup and session codes."
-source = "python/caliper/agent/session.py"
+source = "sdk/python/caliper/agent/session.py"
 status = "active"
 copies = []
 
@@ -76,10 +76,10 @@ copies = []
 
 [entries."agent.offline"]
 summary = "The widget agent runs without a configured provider."
-source = "python/caliper/agent/session.py"
+source = "sdk/python/caliper/agent/session.py"
 status = "active"
 copies = [
-    { file = "python/caliper/agent/session.py", pattern = '"(?P<value>agent\\.offline)"' },
+    { file = "sdk/python/caliper/agent/session.py", pattern = '"(?P<value>agent\\.offline)"' },
 ]
 
 [entries."legacy.old_format"]
@@ -124,7 +124,7 @@ class CodesRegistryTest(unittest.TestCase):
         )
         self._write(
             root,
-            "python/caliper/agent/session.py",
+            "sdk/python/caliper/agent/session.py",
             'OFFLINE_CODE = "agent.offline"\n',
         )
 
@@ -183,7 +183,7 @@ class CodesRegistryTest(unittest.TestCase):
 
         # Direct subprocess invocation exercises __main__ script execution.
         proc = subprocess.run(
-            [sys.executable, str(HERE / "../../../tools/registry.py"), "--root", str(self.root), "--check", "codes"],
+            [sys.executable, str(HERE / "registry.py"), "--root", str(self.root), "--check", "codes"],
             capture_output=True,
             text=True,
             check=False,
@@ -366,7 +366,7 @@ export const CODES = {} as const satisfies Readonly<Record<string, string>>;
         )
         self.assertIn(
             "| `agent.*` | Widget Agent Runtime | "
-            "`python/caliper/agent/session.py` | "
+            "`sdk/python/caliper/agent/session.py` | "
             "Widget agent startup and session codes. |",
             doc,
         )
@@ -380,7 +380,7 @@ export const CODES = {} as const satisfies Readonly<Record<string, string>>;
             doc,
         )
         self.assertIn(
-            "| `agent.offline` | `python/caliper/agent/session.py` | "
+            "| `agent.offline` | `sdk/python/caliper/agent/session.py` | "
             "The widget agent runs without a configured provider. |",
             doc,
         )
@@ -539,8 +539,8 @@ copies = [
 
         # 4. Missing entry source file.
         missing_source_toml = SAMPLE_CODES_TOML.replace(
-            'source = "python/caliper/agent/session.py"',
-            'source = "python/caliper/agent/missing_file.py"',
+            'source = "sdk/python/caliper/agent/session.py"',
+            'source = "sdk/python/caliper/agent/missing_file.py"',
         )
         self._write(self.root, "registry/codes.toml", missing_source_toml)
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "codes"])
@@ -548,7 +548,7 @@ copies = [
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "codes"])
         self.assertEqual(code, 1)
         self.assertIn(
-            "python/caliper/agent/missing_file.py: source file is missing",
+            "sdk/python/caliper/agent/missing_file.py: source file is missing",
             stderr,
         )
 
@@ -559,8 +559,8 @@ copies = [
         cases = (
             ("src/new_err.cpp", 'const char* e = "blueprint.unregistered_cpp";\n', "blueprint", "blueprint.unregistered_cpp"),
             ("src/raw_err.cpp", 'const char* e = R"(blueprint.unregistered_raw)";\n', "blueprint", "blueprint.unregistered_raw"),
-            ("python/caliper/new_err.py", 'CODE = "agent.unregistered_py"\n', "agent", "agent.unregistered_py"),
-            ("python/src/binding_err.cpp", 'const char* e = "blueprint.unregistered_pysrc";\n', "blueprint", "blueprint.unregistered_pysrc"),
+            ("sdk/python/caliper/new_err.py", 'CODE = "agent.unregistered_py"\n', "agent", "agent.unregistered_py"),
+            ("sdk/python/src/binding_err.cpp", 'const char* e = "blueprint.unregistered_pysrc";\n', "blueprint", "blueprint.unregistered_pysrc"),
             ("web/src/new_err.ts", "export const ERR = 'blueprint.unregistered_ts';\n", "blueprint", "blueprint.unregistered_ts"),
             ("web/src/tpl_err.ts", "export const ERR = `agent.unregistered_tpl`;\n", "agent", "agent.unregistered_tpl"),
             ("web/wasm/src/wasm_err.cpp", 'const char* e = "blueprint.unregistered_wasm";\n', "blueprint", "blueprint.unregistered_wasm"),
@@ -620,7 +620,7 @@ const char* uppercase = "blueprint.BadCase";
         )
         self._write(
             self.root,
-            "python/caliper/clean.py",
+            "sdk/python/caliper/clean.py",
             '''\
 """Docstring mentioning "agent.in_docstring" is ignored."""
 # "agent.in_comment"
@@ -641,11 +641,11 @@ export const FILE = 'agent.png';
 
         # Skipped directories and files must not be scanned.
         self._write(self.root, "src/core/blueprint/tests/test_validate.cpp", 'const char* x = "blueprint.test_only";\n')
-        self._write(self.root, "python/caliper/tests/test_agent.py", 'X = "agent.test_only"\n')
-        self._write(self.root, "python/tests/test_outside.py", 'X = "agent.outside_scan_dir"\n')
-        self._write(self.root, "python/caliper/__pycache__/cached.py", 'X = "agent.pycache_ignored"\n')
+        self._write(self.root, "sdk/python/caliper/tests/test_agent.py", 'X = "agent.test_only"\n')
+        self._write(self.root, "sdk/python/tests/test_outside.py", 'X = "agent.outside_scan_dir"\n')
+        self._write(self.root, "sdk/python/caliper/__pycache__/cached.py", 'X = "agent.pycache_ignored"\n')
         self._write(self.root, "web/src/node_modules/pkg/index.js", 'const x = "blueprint.nm_ignored";\n')
-        self._write(self.root, "python/caliper/_web/bundle.js", 'const x = "blueprint.web_bundle_ignored";\n')
+        self._write(self.root, "sdk/python/caliper/_web/bundle.js", 'const x = "blueprint.web_bundle_ignored";\n')
         self._write(self.root, "src/generated.inc", 'const char* x = "blueprint.inc_ignored";\n')
         self._write(self.root, "src/core/names_gen.h", 'const char* x = "blueprint.names_gen_ignored";\n')
         self._write(self.root, "src/protocol/env_gen.h", 'const char* x = "blueprint.env_gen_ignored";\n')
@@ -690,7 +690,7 @@ export const FILE = 'agent.png';
             ("src/unbound_cpp.cpp", 'const char* c = "blueprint.bad_binding";\n', "blueprint.bad_binding"),
             ("src/unbound_retired.cpp", 'const char* c = "blueprint.unsupported_control";\n', "blueprint.unsupported_control"),
             ("src/unbound_legacy.cpp", 'const char* c = "legacy.old_format";\n', "legacy.old_format"),
-            ("python/caliper/unbound_py.py", 'CODE = "agent.offline"\n', "agent.offline"),
+            ("sdk/python/caliper/unbound_py.py", 'CODE = "agent.offline"\n', "agent.offline"),
             ("web/src/unbound_ts.ts", "export const CODE = 'blueprint.unknown_key';\n", "blueprint.unknown_key"),
         )
         for rel_path, content, code_lit in unlisted_cases:
@@ -709,7 +709,7 @@ export const FILE = 'agent.png';
         # Raw registered literals in tests/ directories stay exempted.
         test_only = self._write(
             self.root,
-            "src/builder/blueprint/tests/test_codes_usage.cpp",
+            "src/core/blueprint/tests/test_codes_usage.cpp",
             'const char* ok = "blueprint.bad_binding";\n'
             'const char* retired_ok = "blueprint.unsupported_control";\n',
         )
@@ -734,7 +734,7 @@ copies = [
 [prefixes.agent]
 title = "Widget Agent Runtime"
 summary = "Widget agent codes."
-source = "python/caliper/agent/session.py"
+source = "sdk/python/caliper/agent/session.py"
 status = "active"
 copies = []
 
@@ -757,10 +757,10 @@ copies = [
 
 [entries."agent.offline"]
 summary = "Agent offline."
-source = "python/caliper/agent/session.py"
+source = "sdk/python/caliper/agent/session.py"
 status = "active"
 copies = [
-    { file = "python/caliper/agent/session.py", pattern = '\bAGENT_OFFLINE\b' },
+    { file = "sdk/python/caliper/agent/session.py", pattern = '\bAGENT_OFFLINE\b' },
 ]
 """
         self._write(self.root, "registry/codes.toml", bound_toml)
@@ -773,7 +773,7 @@ copies = [
         )
         self._write(
             self.root,
-            "python/caliper/agent/session.py",
+            "sdk/python/caliper/agent/session.py",
             "from caliper._codes_gen import AGENT_OFFLINE\nCODE = AGENT_OFFLINE\n",
         )
         self._write(
@@ -797,7 +797,7 @@ copies = [
                 "blueprint.bad_binding",
             ),
             (
-                "python/caliper/agent/session.py",
+                "sdk/python/caliper/agent/session.py",
                 'from caliper._codes_gen import AGENT_OFFLINE\nCODE = AGENT_OFFLINE\nLEAK = "agent.offline"\n',
                 "agent.offline",
             ),
@@ -827,14 +827,14 @@ copies = [
         # Unnamed capture group exempts validate.cpp, but NOT another unlisted file.
         other_unknown = self._write(
             self.root,
-            "src/builder/blueprint/other.cpp",
+            "src/core/blueprint/other.cpp",
             'const char* c = "blueprint.unknown_key";\n',
         )
         try:
             code, _, stderr = self._run_main(["--root", str(self.root), "--check", "codes"])
             self.assertEqual(code, 1)
             self.assertIn(
-                f"src/builder/blueprint/other.cpp: raw code literal 'blueprint.unknown_key' {expected_hint}",
+                f"src/core/blueprint/other.cpp: raw code literal 'blueprint.unknown_key' {expected_hint}",
                 stderr,
             )
         finally:

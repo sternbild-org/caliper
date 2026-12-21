@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-GENERATED = Path(__file__).resolve().parents[2] / "src" / "host" / "gfx" / "shaders" / "generated"
+GENERATED = Path(__file__).resolve().parents[2] / "src" / "gpu" / "shaders" / "generated"
 
 
 def main() -> int:

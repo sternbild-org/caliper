@@ -514,7 +514,7 @@ def drive(a) -> dict:
         ("--app", Path(a.app)),
         ("--app instrument host", app_path.parent / "caliper-instrument-host"),
         ("--mcp", Path(a.mcp)),
-        ("--root Python source", Path(a.root) / "python"),
+        ("--root Python source", Path(a.root) / "sdk" / "python"),
     ]
     bundle = next((path for path in app_path.parents if path.suffix == ".app"), None)
     if bundle is not None:
@@ -560,7 +560,7 @@ def drive(a) -> dict:
     if packaged:
         base_env.pop("PYTHONPATH", None)
     else:
-        base_env["PYTHONPATH"] = str(root / "python") + os.pathsep + base_env.get("PYTHONPATH", "")
+        base_env["PYTHONPATH"] = str(root / "sdk" / "python") + os.pathsep + base_env.get("PYTHONPATH", "")
         pre = subprocess.run([runner_python, "-c", "import torch, torchvision, caliper, caliper._netio, caliper._producer"],
                              check=False, env=base_env, capture_output=True, text=True,
                              timeout=budget.timeout("Python preflight"))

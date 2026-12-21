@@ -20,7 +20,7 @@ import caliper  # noqa: E402
 from caliper import _scene  # noqa: E402
 from caliper._net_scene import route_of  # noqa: E402
 
-BENCH = Path(__file__).resolve().parents[1] / "bench" / "bench_landscape.py"
+BENCH = Path(__file__).resolve().parents[3] / "tools" / "bench" / "bench_landscape.py"
 
 
 def bench():
@@ -49,7 +49,7 @@ def server(monkeypatch):
 def test_the_drain_viewer_fails_when_it_cannot_reach_the_server():
     url = f"ws://127.0.0.1:{closed_port()}/v3/stream"
     p = subprocess.run([sys.executable, str(BENCH), "--drain", url], capture_output=True, text=True,
-                       env={**os.environ, "PYTHONPATH": str(BENCH.parents[1])})
+                       env={**os.environ, "PYTHONPATH": str(BENCH.parents[2] / "sdk" / "python")})
     assert p.returncode != 0, p.stdout + p.stderr
 
 

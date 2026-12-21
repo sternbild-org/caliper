@@ -7,7 +7,7 @@ This page describes the processes of Caliper, its three runtime pipelines and th
 ```mermaid
 flowchart TB
     subgraph desktop["Caliper App Process"]
-        host["Caliper App (src/app/main.cpp, src/host/)"]
+        host["Caliper App (src/app/main.cpp, src/runtime/)"]
         embed["Caliper C++ View Part (sdk/c/include/caliper/, src/runtime/embed/)"]
         builder["Headless Builder (src/core/)"]
         runner["ModelRunner (src/core/runner/)"]

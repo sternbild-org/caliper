@@ -1,4 +1,4 @@
-"""Unit tests for ../../../tools/generate_mcp_reference.py, ../../../tools/generate_piece_reference.py, ../../../tools/generate_packages_reference.py, and generate_examples_docs.py."""
+"""Unit tests for generate_mcp_reference.py, generate_piece_reference.py, generate_packages_reference.py, and generate_examples_docs.py."""
 
 import json
 import subprocess
@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(HERE))
 
 import generate_examples_docs as gen_examples
@@ -362,7 +362,7 @@ value = "0.1.0"
         problems, rendered = gen_pkgs.generate(self.root)
         self.assertEqual(problems, [])
         self.assertIn(
-            "<!-- Generated at MkDocs build time by scripts/generate_packages_reference.py. -->",
+            "<!-- Generated at MkDocs build time by tools/generate_packages_reference.py. -->",
             rendered,
         )
         self.assertIn("## Shipped Packages", rendered)
@@ -385,7 +385,7 @@ value = "0.1.0"
         self.assertIn("[Caliper Viewer](../python/viewer.md)", rendered)
         self.assertIn("[Caliper JS Elements](../web/browser-elements.md)", rendered)
         self.assertIn("[Caliper C++](../cpp/index.md)", rendered)
-        self.assertIn("[Program Embedding](../cpp/program-embedding.md)", rendered)
+        self.assertIn("[Program Embedding](../cpp/embedding.md)", rendered)
         self.assertIn("[Caliper SDK Package](../instruments/sdk-package.md)", rendered)
         self.assertIn("`caliper_add_instrument()`", rendered)
         self.assertIn("`caliper-agent` (`caliper.agent.cli:main`)", rendered)
@@ -405,14 +405,14 @@ value = "0.1.0"
 
     def test_cli_validates_and_prints_stdout(self):
         proc = subprocess.run(
-            [sys.executable, str(HERE / "../../../tools/generate_packages_reference.py"), "--root", str(self.root)],
+            [sys.executable, str(HERE / "generate_packages_reference.py"), "--root", str(self.root)],
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         proc_out = subprocess.run(
-            [sys.executable, str(HERE / "../../../tools/generate_packages_reference.py"), "--root", str(self.root), "--stdout"],
+            [sys.executable, str(HERE / "generate_packages_reference.py"), "--root", str(self.root), "--stdout"],
             capture_output=True,
             text=True,
             check=False,
@@ -763,7 +763,7 @@ playback = "site/assets/examples/alpha.json"
         self.assertIn("[alpha-demo.json](assets/alpha-demo.json)", alpha_md)
 
         proc = subprocess.run(
-            [sys.executable, str(HERE / "../../../tools/generate_examples_docs.py"), "--root", str(self.root), "--stdout"],
+            [sys.executable, str(HERE / "generate_examples_docs.py"), "--root", str(self.root), "--stdout"],
             capture_output=True,
             text=True,
             check=False,
@@ -812,7 +812,7 @@ media = {{ poster = "site/assets/examples/missing.jpg", video = "" }}
         self.assertEqual(assets, {})
 
         proc = subprocess.run(
-            [sys.executable, str(HERE / "../../../tools/generate_examples_docs.py"), "--root", str(self.root)],
+            [sys.executable, str(HERE / "generate_examples_docs.py"), "--root", str(self.root)],
             capture_output=True,
             text=True,
             check=False,

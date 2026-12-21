@@ -46,17 +46,17 @@ if(APPLE AND TARGET caliper_producer_shared)
 endif()
 
 install(FILES
-    "${CMAKE_SOURCE_DIR}/cpp/include/caliper/caliper.hpp"
-    "${CMAKE_SOURCE_DIR}/cpp/include/caliper/torch.hpp"
-    "${CMAKE_SOURCE_DIR}/include/caliper/live_net.h"
+    "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/caliper.hpp"
+    "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/torch.hpp"
+    "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/live_net.h"
     DESTINATION include/caliper-cpp/caliper
     COMPONENT cpp
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES
-        "${CMAKE_SOURCE_DIR}/cpp/include/caliper/detail/local_cuda.hpp"
-        "${CMAKE_SOURCE_DIR}/cpp/include/caliper/detail/torch_cuda.hpp"
+        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/local_cuda.hpp"
+        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/torch_cuda.hpp"
         DESTINATION include/caliper-cpp/caliper/detail
         COMPONENT cpp
     )
@@ -74,16 +74,16 @@ if((APPLE OR WIN32) AND TARGET caliper_embed)
     )
 
     install(FILES
-        "${CMAKE_SOURCE_DIR}/cpp/include/caliper/embed.hpp"
-        "${CMAKE_SOURCE_DIR}/include/caliper/embed.h"
-        "${CMAKE_SOURCE_DIR}/include/caliper/live.h"
-        "${CMAKE_SOURCE_DIR}/include/caliper/live_views.h"
-        "${CMAKE_SOURCE_DIR}/sdk/include/caliper/tensor.h"
-        "${CMAKE_SOURCE_DIR}/sdk/include/caliper/arrow_c.h"
+        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/embed.hpp"
+        "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/embed.h"
+        "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/live.h"
+        "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/live_views.h"
+        "${CMAKE_SOURCE_DIR}/sdk/instrument/include/caliper/tensor.h"
+        "${CMAKE_SOURCE_DIR}/sdk/instrument/include/caliper/arrow_c.h"
         DESTINATION include/caliper-cpp/caliper
         COMPONENT cpp
     )
-    install(DIRECTORY "${CMAKE_SOURCE_DIR}/sdk/include/caliper/services/"
+    install(DIRECTORY "${CMAKE_SOURCE_DIR}/sdk/instrument/include/caliper/services/"
         DESTINATION include/caliper-cpp/caliper/services
         COMPONENT cpp
     )

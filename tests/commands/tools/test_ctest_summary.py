@@ -1,4 +1,4 @@
-"""Tests for scripts/ctest_summary.py."""
+"""Tests for tools/ctest_summary.py."""
 import io
 import os
 import sys
@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 
 import ctest_summary  # noqa: E402
 
@@ -96,7 +96,7 @@ class CtestSummaryTest(unittest.TestCase):
             buf = io.StringIO()
             with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary_file)}):
                 with redirect_stdout(buf):
-                    rc = ctest_summary.main(["../../../tools/ctest_summary.py", str(junit_dir)])
+                    rc = ctest_summary.main(["ctest_summary.py", str(junit_dir)])
             self.assertEqual(rc, 0)
             out = buf.getvalue()
             summary_text = summary_file.read_text(encoding="utf-8")
@@ -127,7 +127,7 @@ class CtestSummaryTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("GITHUB_STEP_SUMMARY", None)
                 with redirect_stdout(buf):
-                    rc = ctest_summary.main(["../../../tools/ctest_summary.py", str(junit_dir)])
+                    rc = ctest_summary.main(["ctest_summary.py", str(junit_dir)])
             self.assertEqual(rc, 0)
             out = buf.getvalue()
             self.assertIn("| Passed | 2 |", out)

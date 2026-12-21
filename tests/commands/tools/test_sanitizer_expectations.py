@@ -1,4 +1,4 @@
-"""Tests for scripts/sanitizer_expectations.py."""
+"""Tests for tools/sanitizer_expectations.py."""
 import io
 import os
 import re
@@ -11,11 +11,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 
 import sanitizer_expectations as se  # noqa: E402
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 EXPECTATIONS = """# comment
 app_hidden | api: hidden app restart | 409 == 200 | restart returns 409
@@ -58,7 +58,7 @@ TEST CASE:  net/ws: read budget
 
 ../../../src/protocol/net/tests/test_net_ws.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
   values: REQUIRE( false )
-../test_net_hub.cpp:77: ERROR: CHECK( x ) is NOT correct!
+../tests/commands/test_net_hub.cpp:77: ERROR: CHECK( x ) is NOT correct!
   values: CHECK( false )
 
 ===============================================================================
@@ -197,10 +197,10 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/cmake-build-asan/_
 SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/cmake-build-asan/_deps/luau-src/VM/src/lgc.cpp:1423:54
 """
 
-STB_UB_REPORT = """/work/src/builder/loaders/../../../third_party/stb/stb_image_write.h:1263:14: runtime error: left shift of negative value -128
+STB_UB_REPORT = """/work/src/core/loaders/../../../third_party/stb/stb_image_write.h:1263:14: runtime error: left shift of negative value -128
     #0 0x105001100 in stbiw__jpg_writeBits(stbi__write_context*, int*, int*, unsigned short const*) stb_image_write.h:1263
     #2 0x104002200 in DOCTEST_ANON_FUNC_12() test_image_wav.cpp:102
-SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/src/builder/loaders/../../../third_party/stb/stb_image_write.h:1263:14
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/src/core/loaders/../../../third_party/stb/stb_image_write.h:1263:14
 """
 
 
@@ -1130,7 +1130,7 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
 
                 # Unexpected Caliper UBSan report fails even with green JUnit.
                 (r_dir / "asan.105").write_text(
-                    "/work/src/host/ui_piece/ui_vm.cpp:42:9: runtime error: signed integer overflow: 1 + 2\n"
+                    "/work/src/runtime/interface_engine/ui_vm.cpp:42:9: runtime error: signed integer overflow: 1 + 2\n"
                     "    #0 0x100 in caliper_ui::UiVm::tick() ui_vm.cpp:42\n",
                     encoding="utf-8",
                 )

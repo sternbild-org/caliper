@@ -219,7 +219,7 @@ def render_colormap_tables_h(data: dict[str, Any]) -> str:
         "// half to even. An entry packs r | g << 8 | b << 16 | 0xff << 24.",
         "#pragma once",
         "",
-        '#include "gfx/colormap_ref.h"   // caliper_host::colormap_lut and CALIPER_CMAP_*',
+        '#include "gpu/colormaps/colormap_ref.h"   // caliper_host::colormap_lut and CALIPER_CMAP_*',
         "",
         "#include <cstdint>",
         "",
@@ -308,7 +308,7 @@ def render_sternbild_theme_colors_inc(data: dict[str, Any]) -> str:
 
     lines = [
         f"// {GEN_BANNER}",
-        "// Included inside namespace sternbild::col in src/host/ui/sternbild_theme.h.",
+        "// Included inside namespace sternbild::col in src/runtime/ui/sternbild_theme.h.",
         "",
     ]
     role_width = max(len(t["name"]) for t in role_tokens)
@@ -419,7 +419,7 @@ def render_colormaps_gen_ts(data: dict[str, Any]) -> str:
 
     lines = [
         f"// {GEN_BANNER}",
-        "// All 16 built-in colormaps (ids 0 to 15), matching src/host/gfx/colormap_tables.h.",
+        "// All 16 built-in colormaps (ids 0 to 15), matching src/gpu/colormaps/colormap_tables.h.",
         "",
         "import type { Rgb } from './palette.gen.js';",
         "",

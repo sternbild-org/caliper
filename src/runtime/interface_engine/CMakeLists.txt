@@ -38,12 +38,10 @@ add_library(caliper_ui_vm STATIC
     ui_vm_graphics.cpp
 )
 target_include_directories(caliper_ui_vm PUBLIC
-    ${_CALIPER_UI_PIECE_ROOT}/src/builder/include
     ${_CALIPER_UI_PIECE_ROOT}/src
-    ${_CALIPER_UI_PIECE_ROOT}/src/host
 )
 target_include_directories(caliper_ui_vm PRIVATE
-    ${_CALIPER_UI_PIECE_ROOT}/sdk/include
+    ${_CALIPER_UI_PIECE_ROOT}/sdk/instrument/include
 )
 target_link_libraries(caliper_ui_vm
     PUBLIC nlohmann_json::nlohmann_json
@@ -64,7 +62,6 @@ if(TARGET caliper::ui_stack)
     )
     target_include_directories(caliper_ui_vector PUBLIC
         ${_CALIPER_UI_PIECE_ROOT}/src
-        ${_CALIPER_UI_PIECE_ROOT}/src/host
     )
     target_link_libraries(caliper_ui_vector PUBLIC
         caliper::ui_stack
@@ -106,7 +103,6 @@ elseif(TARGET caliper_view_layer)
     )
     target_include_directories(caliper_ui_vector PUBLIC
         ${_CALIPER_UI_PIECE_ROOT}/src
-        ${_CALIPER_UI_PIECE_ROOT}/src/host
     )
     target_link_libraries(caliper_ui_vector PUBLIC
         caliper_view_layer

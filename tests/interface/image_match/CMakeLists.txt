@@ -15,7 +15,7 @@ function(caliper_image_match_target name)
        OR NOT TARGET caliper_scene OR NOT TARGET caliper_producer OR NOT TARGET caliper_builder_session)
         return()
     endif()
-    set(_src "${CMAKE_SOURCE_DIR}/tests/${name}_match/test_${name}_match.mm")
+    set(_src "${CMAKE_SOURCE_DIR}/tests/interface/${name}_match/test_${name}_match.mm")
     add_executable(caliper_${name}_match_tests "${_src}"
         "${CMAKE_SOURCE_DIR}/src/runtime/live/live_scene.cpp" "${CMAKE_SOURCE_DIR}/src/runtime/live/scene_legacy.cpp"
         "${CMAKE_SOURCE_DIR}/src/runtime/live/scene_piece_form.cpp")

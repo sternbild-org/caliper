@@ -26,7 +26,7 @@ from caliper._env_gen import (
     CALIPER_WEB_DIR,
 )
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 TRAITS = {"src", "view", "kind", "height", "data_view", "selection"}
 
 needs_anywidget = pytest.mark.skipif(importlib.util.find_spec("anywidget") is None,
@@ -34,7 +34,7 @@ needs_anywidget = pytest.mark.skipif(importlib.util.find_spec("anywidget") is No
 
 
 def run_python(code: str, **env) -> subprocess.CompletedProcess:
-    full = {**os.environ, "PYTHONPATH": str(REPO / "python"), **env}
+    full = {**os.environ, "PYTHONPATH": str(REPO / "sdk" / "python"), **env}
     return subprocess.run([sys.executable, "-c", code], env=full, capture_output=True, text=True)
 
 
@@ -299,7 +299,7 @@ def test_widget_draws_in_jupyterlab(tmp_path, mode):
     out.mkdir()
     path = tmp_path / "widget.ipynb"
     path.write_text(json.dumps(notebook(CELL_PRODUCER, CELL_WIDGET)))
-    env = {"PYTHONPATH": os.pathsep.join(filter(None, [str(REPO / "python"),
+    env = {"PYTHONPATH": os.pathsep.join(filter(None, [str(REPO / "sdk" / "python"),
                                                        os.environ.get("PYTHONPATH")])),
            CALIPER_E2E_OUT: str(out), CALIPER_SESSION: "0"}
     with notebook_session(path, env=env, mode=mode, viewport=(1100, 900)) as nb:

@@ -6,7 +6,7 @@ training step.
 
 Needs torch and pytest:
 
-    PYTHONPATH=python .venv/bin/python -m pytest --noconftest sdk/python/tests/test_ablate.py
+    PYTHONPATH=sdk/python .venv/bin/python -m pytest --noconftest sdk/python/tests/test_ablate.py
 """
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "python"))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from caliper import _ablate  # noqa: E402
 from caliper import _controls as C  # noqa: E402
 from caliper._adapter import TORCH  # noqa: E402

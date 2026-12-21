@@ -71,7 +71,7 @@ plugins:
       custom_templates: docs-theme/.mkdocstrings
       handlers:
         python:
-          paths: [python]
+          paths: [sdk/python]
           load_external_modules: false
           options:
             docstring_style: google

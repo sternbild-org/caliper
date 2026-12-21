@@ -300,8 +300,8 @@ test('a null key of a scene means the same as an absent one, as in the golden VI
   expect(sceneViewInfo(entry)).toEqual({ space: '3d', up: '+y', units: 'm' });
 });
 
-test('the 3.2 constants agree with sdk/c/include/caliper/live_net.h', () => {
-  const text = fs.readFileSync(path.join(REPO, 'include', 'caliper', 'live_net.h'), 'utf8');
+test('the 3.2 constants agree with include/caliper/live_net.h', () => {
+  const text = fs.readFileSync(path.join(REPO, 'sdk', 'c', 'include', 'caliper', 'live_net.h'), 'utf8');
   const block = text.slice(text.indexOf('PROTOCOL 3.2 DRAFT: THE SCENES SUBSET'));
   expect(block.length).toBeGreaterThan(100);
   const defs: Record<string, string | number> = {};

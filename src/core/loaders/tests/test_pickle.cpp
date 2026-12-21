@@ -12,7 +12,7 @@ using namespace loaders_test;
 
 namespace {
 
-const std::string kFixtures = std::string(CALIPER_BUILDER_SOURCE_DIR) + "/loaders/tests/fixtures/";
+const std::string kFixtures = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/loaders/tests/fixtures/";
 
 std::string file(const std::string& dir, const std::string& name, const std::vector<uint8_t>& bytes) {
     write_bytes(dir + "/" + name, bytes);

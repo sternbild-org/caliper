@@ -47,12 +47,9 @@ LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 REPO_PREFIXES = (
     "src/",
-    "sdk/c/include/",
-    "sdk/instrument/",
+    "sdk/",
     "examples/",
-    "sdk/python/",
     "web/",
-    "tools/",
     "tests/",
     "tools/",
     "registry/",
@@ -153,7 +150,7 @@ class _MkDocsSafeLoader(yaml.SafeLoader):
     pass
 
 
-_MkDocsSafeLoader.add_multi_constructor("tag:yaml.org,2002:sdk/python/", lambda loader, suffix, node: None)
+_MkDocsSafeLoader.add_multi_constructor("tag:yaml.org,2002:python/", lambda loader, suffix, node: None)
 
 
 def excluded_docs(root: pathlib.Path) -> set[str]:
@@ -310,7 +307,7 @@ def load_known_commands_and_codes(root: pathlib.Path) -> tuple[set[str], set[str
             known.add(name)
             groups.add(name.split(".", 1)[0])
     dotted_str_re = re.compile(r'"([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)"|\'([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)\'')
-    for folder in ("src", "include", "sdk", "python", "web/src"):
+    for folder in ("src", "sdk/c/include", "sdk/instrument", "sdk/python", "tools/bench", "web/src"):
         base = root / folder
         if not base.is_dir():
             continue

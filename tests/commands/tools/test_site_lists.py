@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 REPO_ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -173,7 +173,7 @@ copies = []
 title = "Caliper C++"
 code_names = ["caliper/embed.h"]
 summary = "C++ library."
-source = "include/caliper/embed.h."
+source = "sdk/c/include/caliper/embed.h."
 status = "active"
 site_order = 2
 site_summary = "Stream from C++ programs."
@@ -285,10 +285,10 @@ class SiteListsGeneratorTest(unittest.TestCase):
 
     def test_doc_path_to_url(self) -> None:
         cases = (
-            ("docs/index.md", "../../../docs/"),
-            ("docs/python/index.md", "../../../docs/python/"),
+            ("docs/index.md", "../docs/"),
+            ("docs/python/index.md", "../docs/python/"),
             ("docs/embed/index.md", "../docs/embed/"),
-            ("docs/web/index.md", "../../../docs/web/"),
+            ("docs/web/index.md", "../docs/web/"),
             ("docs/introduction/installation.md", "../docs/introduction/installation/"),
             ("docs/reference/wire-protocol.md", "../docs/reference/wire-protocol/"),
             ("docs/contents.md", "../docs/contents/"),
@@ -376,8 +376,8 @@ class SiteListsGeneratorTest(unittest.TestCase):
         ]
         expected_examples = {
             "home": (["docs/examples/mnist/", "examples/#example-circuit-trace"], "examples/", None),
-            "interfaces": (["../docs/examples/mnist/", "../../../examples/#example-circuit-trace"], "../../../examples/", None),
-            "offerings": (["../docs/examples/mnist/", "../../../examples/#example-circuit-trace"], "../../../examples/", None),
+            "interfaces": (["../docs/examples/mnist/", "../examples/#example-circuit-trace"], "../examples/", None),
+            "offerings": (["../docs/examples/mnist/", "../examples/#example-circuit-trace"], "../examples/", None),
             "examples": (["../docs/examples/mnist/", "#example-circuit-trace"], "./", "page"),
         }
 
@@ -700,12 +700,12 @@ class SiteListsGeneratorTest(unittest.TestCase):
         self.assertEqual(iface_parser.rows, [item["id"] for item in interfaces])
         self.assertEqual(len(iface_parser.rows), 11)
         self.assertIn("../docs/reference/wire-protocol/", iface_parser.links)
-        self.assertIn("../../../docs/cpp/", iface_parser.links)
+        self.assertIn("../docs/cpp/", iface_parser.links)
         self.assertIn("../docs/reference/cli/", iface_parser.links)
         self.assertIn("The <code>caliper</code> command-line commands.", iface_html)
         self.assertIn("../docs/examples/mnist/", iface_parser.links)
-        self.assertIn("../../../examples/#example-circuit-trace", iface_parser.links)
-        self.assertIn("../../../examples/", iface_parser.links)
+        self.assertIn("../examples/#example-circuit-trace", iface_parser.links)
+        self.assertIn("../examples/", iface_parser.links)
         self.assertNotIn('<span class="entry-status">', iface_html)
         # The interfaces sit in the registry's groups, each row under its group's heading.
         self.assertEqual(

@@ -41,7 +41,7 @@ public:
     void plot_finish() override {}
 };
 
-// Reference WGSL formulas from src/builder/programs/library/lib/easing/1.wgsl.
+// Reference WGSL formulas from src/compute/programs/library/lib/easing/1.wgsl.
 double ref_easing_smooth(double t) {
     const double x = std::clamp(t, 0.0, 1.0);
     return x * x * (3.0 - 2.0 * x);

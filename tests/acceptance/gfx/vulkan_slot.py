@@ -12,7 +12,7 @@ import time
 from unittest.mock import patch
 
 
-# Hang guard and poll interval from python/tests/test_live_session.py.
+# Hang guard and poll interval from sdk/python/tests/test_live_run.py.
 READER_GUARD_S = 10.0
 POLL_INTERVAL_S = 0.01
 
@@ -68,7 +68,7 @@ def publish_frame(caliper, session, reader, name, tensor, options):
             and 0 <= offset <= info["segment_bytes"] - payload_bytes,
             f"{name}: frame range differs from producer layout")
 
-    # Inspect the producer aliases as in python/tests/test_live_session.py.
+    # Inspect the producer aliases as in sdk/python/tests/test_live_run.py.
     aliases = caliper._session_route.ring._views[name].slots[slot]
     for alias, offsets in ((aliases.payload, "slot_offsets"), (aliases.stats, "stats_offsets")):
         require(alias.device == tensor.device and alias.data_ptr() == info["host_ptr"] + info[offsets][slot],

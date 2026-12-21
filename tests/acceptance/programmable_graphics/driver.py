@@ -34,11 +34,11 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
+ROOT = HERE.parents[2]
 SKIP = 77
 
 # The client, the process helpers and the waits of the GPU programs test.
-_spec = importlib.util.spec_from_file_location("gpu_programs_driver", ROOT / "tests" / "gpu_programs" / "driver.py")
+_spec = importlib.util.spec_from_file_location("gpu_programs_driver", ROOT / "tests" / "acceptance" / "gpu_programs" / "driver.py")
 gp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gp)
 Fail, Skip = gp.Fail, gp.Skip
@@ -596,7 +596,7 @@ def run(a):
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH")
            and not k.startswith("CALIPER_RUN_")}
-    env["PYTHONPATH"] = str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
     pre = subprocess.run([a.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
                          env=env, capture_output=True, text=True)
     if pre.returncode != 0:
@@ -612,7 +612,7 @@ def run(a):
     (work / "user").mkdir()
     ws = work / "workspace"
     ws.mkdir()
-    (ws / SCRIPT).write_text((ROOT / "python" / "caliper" / "examples" / "mnist.py").read_text())
+    (ws / SCRIPT).write_text((ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py").read_text())
     env.update({
         "CALIPER_AGENT_OFFLINE": "1", "CALIPER_HIDDEN": "1", "CALIPER_DATA_DIR": str(work / "data"),
         "CALIPER_USER_INSTRUMENTS_DIR": str(work / "user"), "CALIPER_WINDOW_SIZE": "1280x800",

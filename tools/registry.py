@@ -178,7 +178,7 @@ ENV_TYPES: frozenset[str] = frozenset({"bool", "int", "float", "string", "path",
 ENV_AREAS: tuple[str, ...] = ("host", "renderer", "examples", "test", "python", "memory")
 ENV_VAR_NAME_RE = re.compile(r"^CALIPER_[A-Z0-9_]+\Z")
 ENV_FALSE_POSITIVE_KEY_RE = re.compile(r"^CALIPER_[A-Z0-9_]*\Z")
-ENV_SCAN_DIRS: tuple[str, ...] = ("src", "python", "web/src", "include", "sdk")
+ENV_SCAN_DIRS: tuple[str, ...] = ("src", "sdk/python", "tools/bench", "web/src", "sdk/c/include", "sdk/instrument", "tests/support/builder")
 ENV_SCAN_SUFFIXES: frozenset[str] = frozenset(
     {".c", ".cc", ".cpp", ".cu", ".h", ".hpp", ".mm", ".py", ".ts", ".mts", ".js", ".mjs"}
 )
@@ -296,7 +296,7 @@ NAMES_ENV_VAR_RULE_RE = re.compile(r"^CALIPER_[A-Z0-9]+(?:_[A-Z0-9]+)+\Z")
 NAMES_MANIFEST_ID_RE = re.compile(
     r"^ai\.caliperapp\.(?:test\.[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)\Z"
 )
-NAMES_RETIRED_CODE_DIRS: tuple[str, ...] = ("src", "python", "web/src")
+NAMES_RETIRED_CODE_DIRS: tuple[str, ...] = ("src", "sdk/python", "tools/bench", "web/src")
 NAMES_CMAKE_SKIP_DIRS: frozenset[str] = frozenset(
     {"third_party", "site", "docs-theme", ".git", "node_modules", "build", "dist", ".venv", "out"}
 )
@@ -1170,9 +1170,18 @@ def _extract_clike_strings_and_code(
     return strings, "".join(code_parts)
 
 
+def _separate_test_paths() -> set[str]:
+    # The environment scan includes module tests. The separate tests tree was outside
+    # its roots. The index map identifies those files in the new folders.
+    path_map = pathlib.Path(__file__).with_name("codebase-structure-map.tsv")
+    rows = path_map.read_text(encoding="utf-8").splitlines()
+    return {row.split("\t")[1] for row in rows if row.startswith("tests/")}
+
+
 def _iter_env_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
     """Yield sorted (path, rel_posix) pairs under ENV_SCAN_DIRS."""
     scanned: list[tuple[pathlib.Path, str]] = []
+    separate_tests = _separate_test_paths()
     for scan_dir_rel in ENV_SCAN_DIRS:
         scan_dir = root / scan_dir_rel
         if not scan_dir.is_dir():
@@ -1184,7 +1193,7 @@ def _iter_env_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
                 d
                 for d in dirs
                 if d not in ENV_SKIP_DIR_PARTS
-                and (rel_dir / d).parts[:3] != ("python", "caliper", "_web")
+                and (rel_dir / d).parts[:4] != ("sdk", "python", "caliper", "_web")
             )
             for fname in sorted(files):
                 if fname.endswith(".inc"):
@@ -1195,10 +1204,10 @@ def _iter_env_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
                 rel_path = path.relative_to(root)
                 if any(part in ENV_SKIP_DIR_PARTS for part in rel_path.parts):
                     continue
-                if rel_path.parts[:3] == ("python", "caliper", "_web"):
+                if rel_path.parts[:4] == ("sdk", "python", "caliper", "_web"):
                     continue
                 rel_file = rel_path.as_posix()
-                if rel_file in ENV_SKIP_REL_FILES:
+                if rel_file in ENV_SKIP_REL_FILES or rel_file in separate_tests:
                     continue
                 scanned.append((path, rel_file))
     return scanned
@@ -1950,7 +1959,7 @@ def _iter_retired_code_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str
                 for d in dirs
                 if d not in ENV_SKIP_DIR_PARTS
                 and d not in ("tests", "test")
-                and (rel_dir / d).parts[:3] != ("python", "caliper", "_web")
+                and (rel_dir / d).parts[:4] != ("sdk", "python", "caliper", "_web")
             )
             for fname in sorted(fnames):
                 if fname.endswith(".inc"):
@@ -1961,7 +1970,7 @@ def _iter_retired_code_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str
                 rel_path = pathlib.PurePosixPath(path.relative_to(root).as_posix())
                 if any(part in ENV_SKIP_DIR_PARTS for part in rel_path.parts):
                     continue
-                if rel_path.parts[:3] == ("python", "caliper", "_web"):
+                if rel_path.parts[:4] == ("sdk", "python", "caliper", "_web"):
                     continue
                 if _is_test_code_path(rel_path):
                     continue

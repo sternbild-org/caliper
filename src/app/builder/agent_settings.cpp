@@ -2336,7 +2336,7 @@ void AgentSettings::run_probe(std::vector<std::string> extra, bool list_only) {
     for (auto& a : extra) spawn.argv.push_back(std::move(a));
     if (!options_.source.empty()) {
         const fs::path source(options_.source);
-        spawn.env = {{"PYTHONPATH", (source / "python").string()},
+        spawn.env = {{"PYTHONPATH", (source / "sdk" / "python").string()},
                      {"PYTHONDONTWRITEBYTECODE", "1"},
                      {caliper_env::kProbeHeartbeat, "1"}};
     } else {

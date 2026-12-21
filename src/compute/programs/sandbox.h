@@ -28,7 +28,7 @@
 // compiler_available() is false and compile_and_reflect() answers
 // program.compiler_unavailable; the editor then applies an edit with the
 // warning program.not_checked, and the hosts check again before any backend
-// sees the program. The functions are defined in src/builder/programs/.
+// sees the program. The functions are defined in src/compute/programs/.
 // Nothing here throws. Every function is safe from any thread.
 #include <compute/programs/reflection.h>
 #include <compute/programs/program.h>

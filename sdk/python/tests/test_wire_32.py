@@ -19,13 +19,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "tests" / "fixtures" / "wire_v3"
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = ROOT / "tests" / "support" / "fixtures" / "wire_v3"
 V32 = FIXTURES / "v3_2"
-HEADER_H = ROOT / "include" / "caliper" / "live_net.h"
+HEADER_H = ROOT / "sdk" / "c" / "include" / "caliper" / "live_net.h"
 PAGE = ROOT / "docs" / "reference" / "wire-protocol-3-2.md"
 
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from caliper import _wire as w  # noqa: E402
 
 VALID = sorted(f"v3_2/{p.stem}" for p in V32.glob("*.bin"))

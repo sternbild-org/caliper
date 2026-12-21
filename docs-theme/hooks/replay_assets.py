@@ -41,7 +41,7 @@ def on_files(files, config, **kwargs):
     for src_rel, dest_rel in STATIC_ASSETS:
         _register(files, config, os.path.join(root, src_rel), dest_rel)
 
-    wasm_dir = os.environ.get("CALIPER_WASM_DIR") or os.path.join(root, "python", "caliper", "_web")
+    wasm_dir = os.environ.get("CALIPER_WASM_DIR") or os.path.join(root, "sdk", "python", "caliper", "_web")
     if all(os.path.isfile(os.path.join(wasm_dir, name)) for name in WASM_NAMES):
         for name in WASM_NAMES:
             _register(

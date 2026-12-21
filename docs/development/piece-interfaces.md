@@ -526,7 +526,7 @@ Borrowed scenes contribute their entity sources to the enclosing gate. Caliper A
 
 ### Host Gestures
 
-The C++ runtime owns pointer capture, drag constraints, region selection, and `Escape` cancellation in `src/host/ui_piece/ui_gestures.{h,cpp}`. Native targets and `caliper-views.wasm` compile this same gesture store. `canvas.drag`, `canvas.brush`, `canvas.lasso`, and `canvas.mark` work inside `canvas.begin`, `canvas.reserve`, `plot.begin`, and `scene.begin`. Inside `plot.begin`, active host gestures suppress ImPlot pan, box-select, wheel zoom, and double-click fit automatically. Inside `scene.begin`, active host gestures suppress left-drag `SceneView` orbit and pan automatically. `canvas.input()` and `canvas.local_pointer()` remain available for raw pointer loops.
+The C++ runtime owns pointer capture, drag constraints, region selection, and `Escape` cancellation in `src/runtime/interface_engine/ui_gestures.{h,cpp}`. Native targets and `caliper-views.wasm` compile this same gesture store. `canvas.drag`, `canvas.brush`, `canvas.lasso`, and `canvas.mark` work inside `canvas.begin`, `canvas.reserve`, `plot.begin`, and `scene.begin`. Inside `plot.begin`, active host gestures suppress ImPlot pan, box-select, wheel zoom, and double-click fit automatically. Inside `scene.begin`, active host gestures suppress left-drag `SceneView` orbit and pan automatically. `canvas.input()` and `canvas.local_pointer()` remain available for raw pointer loops.
 
 `canvas.drag(id, x, y, opts?)` owns press, grab offset, out-of-bounds capture, release, and `Escape` cancellation for any handle `id`. Set `button = "right"` for an erase stroke. The default is `"left"`. Capture keeps its original button until release or cancellation.
 
@@ -1127,7 +1127,7 @@ CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_
 Run the optional source-view benchmarks on an idle machine:
 
 ```sh
-cmake-build-release/src/host/blueprint_runtime/caliper_blueprint_runtime_tests --no-skip --test-case="gallery source benchmark:*"
+cmake-build-release/src/runtime/blueprint_runtime/caliper_blueprint_runtime_tests --no-skip --test-case="gallery source benchmark:*"
 ```
 
 Each benchmark measures 60 frames after four warm-up frames. It reports the median and 95th percentile against the 16.67 ms display period. These measurements describe the local machine. CTest skips both benchmark cases.

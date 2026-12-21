@@ -1,7 +1,7 @@
 # The embed install proof, run by ctest as caliper_embed_install:
 #   1. install the embed component of the core build, alone, to
 #      <WORK_DIR>/prefix and check the installed tree: the headers under
-#      include/caliper-embed, nothing under the SDK's sdk/c/include/caliper, the
+#      include/caliper-embed, nothing under the SDK's include/caliper, the
 #      config and version files, and no path into the source or build tree in
 #      the installed CMake files;
 #   2. with NM and CORE_LIBRARY (macOS), check that the embedding library
@@ -60,7 +60,7 @@ foreach(path
     endif()
 endforeach()
 if(EXISTS "${prefix}/include/caliper")
-    message(FATAL_ERROR "the embed package installed into the SDK include root sdk/c/include/caliper")
+    message(FATAL_ERROR "the embed package installed into the SDK include root include/caliper")
 endif()
 file(READ "${package}/caliper-embed-config-version.cmake" version_file)
 if(NOT version_file MATCHES "set\\(PACKAGE_VERSION \"${EXPECT_VERSION}\"\\)")

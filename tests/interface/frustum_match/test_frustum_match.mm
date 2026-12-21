@@ -1,6 +1,6 @@
 // test_frustum_match.mm: the match of the library piece frustum@1 with the built-in frustum of a
 // camera entity in the scene view (design/programmable-graphics.md, Library Pieces), through
-// tests/image_match/image_match_rig.h. The piece's derive half runs in the producer runtime over a
+// tests/interface/image_match/image_match_rig.h. The piece's derive half runs in the producer runtime over a
 // pose and a pinhole tensor, its draw half in the draw runtime with the scene view's camera, and the
 // built-in draws the same camera as protocol 3.2 messages. The cases: a camera that faces the view
 // at a slant in each convention, a wide pinhole off its centre with a far plane, and a camera that

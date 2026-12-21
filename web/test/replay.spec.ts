@@ -17,7 +17,7 @@ import {
 } from '../src/protocol/messages.js';
 import { decodePng, REPO, shotPath, WEB } from './util.js';
 
-const WASM_DIR = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'python', 'caliper', '_web');
+const WASM_DIR = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 const WASM_FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
 const MNIST_RECORDING = path.join(REPO, 'examples', 'mnist', 'recording', 'recording.calrec');
 const MNIST_FALLBACK = path.join(WEB, 'docs-embed', 'mnist-fallback.png');

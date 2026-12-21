@@ -268,7 +268,7 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
 }
 
 TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees the same tools") {
-    const std::string path = std::string(CALIPER_BUILDER_SOURCE_DIR) + "/commands/command_table.json";
+    const std::string path = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/commands/command_table.json";
     std::ifstream in(path, std::ios::binary);
     REQUIRE_MESSAGE(in.good(), "command_table.json is missing; regenerate it with caliper-builder-command-table --write");
     std::stringstream ss;

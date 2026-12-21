@@ -139,7 +139,7 @@ class References {
 public:
     References() {
         const char* other = env(caliper_env::kGfxReferences);
-        path_ = other ? other : std::string(CALIPER_TEST_SOURCE_ROOT) + "/tests/gfx/references/texture_path.txt";
+        path_ = other ? other : std::string(CALIPER_TEST_SOURCE_ROOT) + "/tests/support/gfx/references/texture_path.txt";
         std::ifstream in(path_);
         std::string text;
         while (std::getline(in, text)) {

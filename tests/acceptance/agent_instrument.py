@@ -46,8 +46,8 @@ from pathlib import Path
 from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(ROOT / "python"))
+if str(ROOT / "sdk" / "python") not in sys.path:
+    sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
 from caliper._env_gen import (  # noqa: E402
     CALIPER_AGENT_OFFLINE,
@@ -65,12 +65,12 @@ from caliper._env_gen import (  # noqa: E402
     CALIPER_WORKSPACE,
 )
 
-TRAIN_SCRIPT = ROOT / "python" / "caliper" / "examples" / "mnist.py"
+TRAIN_SCRIPT = ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py"
 DEFAULT_DATA_DIR = Path(
     os.environ.get(CALIPER_MNIST_DATA_DIR, str(Path.home() / ".cache" / "caliper" / "mnist"))
 ).expanduser()
 
-PLACES = {"caliper": "caliper", "caliper-mcp": "src/builder/mcp/caliper-mcp"}
+PLACES = {"caliper": "caliper", "caliper-mcp": "src/agent/mcp/caliper-mcp"}
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
     "io.modelcontextprotocol/clientCapabilities": {},
@@ -756,7 +756,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
         if k not in (CALIPER_API, CALIPER_AUTOLAUNCH, CALIPER_EXIT_AFTER, CALIPER_INSTRUMENT_PATH)
         and not k.startswith("CALIPER_RUN_")
     }
-    env["PYTHONPATH"] = str(ROOT / "python") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     pre = subprocess.run(
         [a.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
         env=env, capture_output=True, text=True,

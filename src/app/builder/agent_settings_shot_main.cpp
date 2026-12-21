@@ -445,7 +445,7 @@ int main(int argc, char** argv) {
     if (!agent_dir.empty()) {
         fs::path p(agent_dir);
         while (!p.empty()) {
-            if (fs::is_directory(p / "python" / "caliper" / "agent", ec)) {
+            if (fs::is_directory(p / "sdk" / "python" / "caliper" / "agent", ec)) {
                 o.source = p.string();
                 break;
             }

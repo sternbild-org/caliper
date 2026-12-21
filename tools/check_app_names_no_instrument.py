@@ -9,7 +9,7 @@ the example instruments in this repository:
     sources under examples/;
 
 and fails if any of them appears as a whole C or C++ string literal in the
-code of a source file under src/ or include/. Matching whole literals, not
+code of a source file under src/ or sdk/c/include/. Matching whole literals, not
 substrings, keeps ordinary words in host strings from matching, and comments
 are skipped, so a header may still cite an instrument id as an example.
 
@@ -116,7 +116,7 @@ def collect_needles(root):
 
 def find_hits(root, needles):
     hits = []
-    for top in ("src", "include"):
+    for top in ("src", "sdk/c/include"):
         for source in source_files(root / top):
             text = strip_comments(source.read_text(encoding="utf-8", errors="replace"))
             for number, line in enumerate(text.splitlines(), start=1):

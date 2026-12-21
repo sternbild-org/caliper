@@ -6,7 +6,7 @@ Three companion pages hold the rest of the reference. [Caliper AI Startup](inlin
 
 ## Tool Scope
 
-The commands that a widget session may use come from one rule. Both Caliper AI and Caliper App read it from `inline_chat_scopes.json`, beside the command table:
+One rule specifies the commands that a widget session can use. Caliper AI and Caliper App use the same rule. The source file is `src/core/commands/inline_chat_scopes.json`. The Python package installs it as `widget_scopes.json` beside the command table.
 
 | Target | Reads | Edits |
 |---|---|---|

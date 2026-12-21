@@ -11,7 +11,7 @@ import {
 import { attachUiPiece } from './ui-snapshot.js';
 import { REPO } from './util.js';
 
-const FIXTURE = path.join(REPO, 'tests', 'draw_parity', 'dashboard');
+const FIXTURE = path.join(REPO, 'tests', 'interface', 'draw_parity', 'dashboard');
 const INSTRUMENT_ID = 'mnist_parity';
 
 test.beforeEach(({}, info) => test.skip(info.project.name === 'canvas2d', 'the programs require WebGPU'));

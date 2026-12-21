@@ -11,7 +11,7 @@ on:
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
             'tools/build_wasm.py', 'tools/fetch_wasm.py', 'tools/wasm_views.py',
-            'tools/build_web.py', 'pyproject.toml', 'tests/shaders/**', '.github/workflows/web.yml']
+            'tools/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/workflows/web.yml']
   merge_group:
     types: [checks_requested]
   pull_request:
@@ -23,7 +23,7 @@ on:
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
             'tools/build_wasm.py', 'tools/fetch_wasm.py', 'tools/wasm_views.py',
-            'tools/build_web.py', 'pyproject.toml', 'tests/shaders/**', '.github/workflows/web.yml']
+            'tools/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/workflows/web.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -157,7 +157,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' && !inputs.nightly }}
         continue-on-error: true
         run: |
-          PYTHONPATH=scripts python -B - <<'PY'
+          PYTHONPATH=tools python -B - <<'PY'
           import hashlib
           import json
           import os
@@ -184,7 +184,7 @@ jobs:
       # which the browser rows of the colormap by keys and the Canvas 2D colormap compare with.
       - name: Write the colormap's cases
         run: |
-          c++ -std=c++17 -O2 -Isrc/host -Isdk/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
+          c++ -std=c++17 -O2 -Isrc -Isdk/instrument/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
               src/runtime/tensor_bridge/tensor_bridge.cpp -o "$RUNNER_TEMP/caliper_colormap_cases"
           "$RUNNER_TEMP/caliper_colormap_cases" "$RUNNER_TEMP/colormap_cases.bin"
           echo "CALIPER_COLORMAP_CASES=$RUNNER_TEMP/colormap_cases.bin" >> "$GITHUB_ENV"
@@ -233,14 +233,14 @@ jobs:
         run: '"$CALIPER_PYTHON" tools/build_web.py --check --no-install'
       - run: '"$CALIPER_PYTHON" -m pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py'
         env:
-          PYTHONPATH: python
+          PYTHONPATH: sdk/python
       - uses: actions/upload-artifact@v7
         with:
           name: caliper-views
           path: |
-            python/caliper/_web/caliper-views-loader.js
-            python/caliper/_web/caliper-views.js
-            python/caliper/_web/caliper-views.wasm
+            sdk/python/caliper/_web/caliper-views-loader.js
+            sdk/python/caliper/_web/caliper-views.js
+            sdk/python/caliper/_web/caliper-views.wasm
           if-no-files-found: error
       # The checks' screenshots, Playwright's HTML report and the failed tests'
       # traces and screenshots (npx playwright show-trace reads a trace).

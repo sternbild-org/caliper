@@ -11,7 +11,7 @@ import {
 } from '../src/protocol/messages.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const fixtureDir = path.resolve(here, '..', '..', 'tests', 'fixtures', 'wire_v3', 'v3_2');
+const fixtureDir = path.resolve(here, '..', '..', 'tests', 'support', 'fixtures', 'wire_v3', 'v3_2');
 
 test('Audio protocol constants match Wire 3.2 contract', () => {
   assert.equal(CAP_AUDIO, 'audio');

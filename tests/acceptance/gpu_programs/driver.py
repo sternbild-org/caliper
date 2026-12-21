@@ -28,12 +28,12 @@ import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
+ROOT = HERE.parents[2]
 SKIP = 77
 # Shared overhead target helpers. Each call prints the measured share with its target, prints a
 # warning on a miss, and fails only when the share is missing or invalid.
 _targets_spec = importlib.util.spec_from_file_location("overhead_targets",
-                                                       ROOT / "python" / "tests" / "overhead_targets.py")
+                                                       ROOT / "sdk" / "python" / "tests" / "overhead_targets.py")
 targets = importlib.util.module_from_spec(_targets_spec)
 _targets_spec.loader.exec_module(targets)
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -133,7 +133,7 @@ def sha256(path):
 
 def package_files():
     """The files of the installed Python package: the sources and the native modules, not the caches."""
-    pkg = ROOT / "python" / "caliper"
+    pkg = ROOT / "sdk" / "python" / "caliper"
     return sorted(p for p in pkg.rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc")
 
 
@@ -582,7 +582,7 @@ def run(a):
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH")
            and not k.startswith("CALIPER_RUN_")}
-    env["PYTHONPATH"] = str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
     pre = subprocess.run([a.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
                          env=env, capture_output=True, text=True)
     if pre.returncode != 0:
@@ -598,7 +598,7 @@ def run(a):
     (work / "user").mkdir()
     ws = work / "workspace"
     ws.mkdir()
-    (ws / "train.py").write_text((ROOT / "python" / "caliper" / "examples" / "mnist.py").read_text())
+    (ws / "train.py").write_text((ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py").read_text())
     mnist_data = Path(
         os.environ.get("CALIPER_MNIST_DATA_DIR", str(Path.home() / ".cache" / "caliper" / "mnist"))
     ).expanduser()

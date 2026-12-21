@@ -139,7 +139,7 @@ def hidden_session(args, work, ui):
         CALIPER_WINDOW_SIZE="1440x900",
         CALIPER_WORKSPACE=str(work / "workspace"),
         PYTHONDONTWRITEBYTECODE="1",
-        PYTHONPATH=os.pathsep.join(filter(None, (str(ROOT / "python"), env.get("PYTHONPATH")))),
+        PYTHONPATH=os.pathsep.join(filter(None, (str(ROOT / "sdk" / "python"), env.get("PYTHONPATH")))),
     )
     with (work / "app.log").open("w") as app_log, (work / "mcp.jsonl").open("w") as transcript:
         app = subprocess.Popen(

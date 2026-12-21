@@ -79,12 +79,26 @@ MACOS_ONLY = {
 # Windows; design/windows-parity.md lists what that takes. A path that ends in
 # "/" excludes a folder.
 OFF_ON_WINDOWS = (
-    "src/core/",
+    "src/core/blueprint/",
+    "src/core/catalog/",
+    "src/core/commands/",
+    "src/core/loaders/",
+    "src/core/operators/",
+    "src/core/platform/child_process_posix.cpp",
+    "src/core/platform/child_process_win.cpp",
+    "src/core/platform/fd_io.cpp",
+    "src/core/platform/subprocess.cpp",
+    "src/core/platform/tests/test_subprocess.cpp",
+    "src/core/session/",
+    "src/core/text/",
+    "src/compute/programs/",
+    "src/agent/",
     "src/app/builder/",
     "src/runtime/blueprint_runtime/",
     "src/runtime/catalog_providers/",
     "src/core/runner/",   # the model runner (design/hosted-runs.md); its Windows process code is untested
     "src/app/api/session_gateway.cpp",
+    "tests/support/builder/test_main.cpp",
     "tests/support/live_attention_producer.cpp",
     "tests/commands/test_api_commands.cpp",
     "tests/interface/test_app_live.cpp",
@@ -95,6 +109,9 @@ OFF_ON_WINDOWS = (
 
 
 def off_on_windows(rel: str) -> bool:
+    # The WGSL tests build without the builder.
+    if rel == "src/compute/programs/tests/wgsl_tests.cpp":
+        return False
     # The host also uses these workspace file operations when the builder is off.
     if rel in {"src/core/workspace/workspace_files.cpp", "src/app/builder/demo_files.cpp"}:
         return False

@@ -55,7 +55,7 @@ std::string find_blueprint_assets_dir() {
     if (!exe.empty()) {
         tries.push_back(fs::path(exe) / ".." / "Resources" / "web");
         tries.push_back(fs::path(exe) / "web");
-        tries.push_back(fs::path(exe) / ".." / "python" / "caliper" / "_web");
+        tries.push_back(fs::path(exe) / ".." / "sdk" / "python" / "caliper" / "_web");
     }
     for (const fs::path& d : tries) {
         std::error_code ec;

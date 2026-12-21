@@ -125,6 +125,9 @@ endif()
 # The widget agent sidecar (caliper[agent]) ships the command table and widget scope
 # definitions beside caliper/agent/cli.py so installed wheels need no source checkout.
 install(FILES
-    ${CMAKE_SOURCE_DIR}/src/builder/commands/command_table.json
-    ${CMAKE_SOURCE_DIR}/src/builder/commands/widget_scopes.json
+    ${CMAKE_SOURCE_DIR}/src/core/commands/command_table.json
     DESTINATION caliper/agent COMPONENT python)
+# The wheel and the Python component use the published scope file name.
+install(FILES
+    ${CMAKE_SOURCE_DIR}/src/core/commands/inline_chat_scopes.json
+    DESTINATION caliper/agent COMPONENT python RENAME widget_scopes.json)

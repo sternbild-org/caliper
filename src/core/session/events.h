@@ -36,7 +36,7 @@
 // thread of a Caliper API request), then reads through the queue again.
 // Nothing here throws.
 //
-// The ring, the handler and the feeds are in src/builder/session/event_ring.cpp.
+// The ring, the handler and the feeds are in src/core/session/event_ring.cpp.
 // The blueprint runtime and its controls push picks, selections, control changes and
 // run changes through EventSink, which event.h declares with the event itself.
 #include "protocol/caliper_codes.gen.h"

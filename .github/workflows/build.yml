@@ -144,11 +144,11 @@ jobs:
           import os, pathlib, sysconfig
           purelib = pathlib.Path(sysconfig.get_path("purelib"))
           (purelib / "caliper_repo.pth").write_text(
-              f"{os.getcwd()}/python\n",
+              f"{os.getcwd()}/sdk/python\n",
               encoding="utf-8",
           )
           PY
-          PYTHONPATH=python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"
+          PYTHONPATH=sdk/python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"
       - name: Check the Rust toolchain
         run: |
           if ! command -v rustc >/dev/null || ! command -v cargo >/dev/null; then
@@ -268,7 +268,7 @@ jobs:
           "$RUNNER_TEMP/embed-probe/embed_host-build/embed_host"
           "$RUNNER_TEMP/cpp-probe/sending_only-build/sending_only"
           "$RUNNER_TEMP/cpp-probe/with_embed-build/with_embed"
-      # The agent and parity group. Its ctest run comes before the Python modules go into python/caliper.
+      # The agent and parity group. Its ctest run comes before the Python modules go into sdk/python/caliper.
       # Both lanes need native interpretation fixtures for their browser cases.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Build Agent or Parity Targets
@@ -315,7 +315,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" tools/build_netio.py
           sccache --show-stats || true
-          PYTHONPATH=python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
+          PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
       # Build the Python extension modules (_producer, _native and _live) in a second folder with
       # CALIPER_WITH_TORCH=OFF so they carry no LibTorch alongside Python's own torch. That folder
       # reuses the WGSL compiler library from cmake-build-release, keeps CALIPER_WITH_BUILDER=ON for
@@ -335,14 +335,14 @@ jobs:
             -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$RUNNER_TEMP/acceptance-py/bin/python"
           cmake --build cmake-build-python --target _producer _native _live --parallel
           for mod in _producer _native _live; do
-            built=$(find cmake-build-python/python -maxdepth 2 -name "${mod}*.so" | head -n 1)
+            built=$(find cmake-build-python/sdk/python -maxdepth 2 -name "${mod}*.so" | head -n 1)
             if [ -z "$built" ]; then
               echo "::error::The build made no caliper.${mod} module"
               exit 1
             fi
             cp "$built" sdk/python/caliper/
           done
-          PYTHONPATH=python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
+          PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
       # Both presets write to this archive, so a failed build of either leaves it incomplete.
       # The Python modules add the last objects. The nightly lane ends compilation with the parity targets.
       # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.
@@ -366,7 +366,7 @@ jobs:
         with:
           path: ~/.cache/caliper/mnist
           key: mnist-dataset-v1
-      # Set up Node before the Python tests so npm is on PATH for python/tests/test_assets.py.
+      # Set up Node before the Python tests so npm is on PATH for sdk/python/tests/test_assets.py.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
         uses: actions/setup-node@v7
         with:
@@ -389,7 +389,7 @@ jobs:
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
         name: Python tests of Caliper Py
         env:
-          PYTHONPATH: python
+          PYTHONPATH: sdk/python
           CALIPER_AGENT_OFFLINE: '1'
           CALIPER_TEST_NO_WINDOW: '1'
           CALIPER_TEST_CALIPER_EXE: ${{ github.workspace }}/cmake-build-release/caliper
@@ -445,7 +445,7 @@ jobs:
           CALIPER_TEST_NO_WINDOW: '1'
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
-          PYTHONPATH: python
+          PYTHONPATH: sdk/python
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._netio"
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/interp/test_native_capability.py
@@ -460,8 +460,8 @@ jobs:
           CALIPER_DATA_DIR: ${{ runner.temp }}/interpretation-sidecar/data
           TMPDIR: ${{ runner.temp }}/interpretation-sidecar/temp
           CALIPER_INTERPRET_HOST: ${{ github.workspace }}/cmake-build-release/caliper-interpret-command-host
-          CALIPER_MCP_EXE: ${{ github.workspace }}/cmake-build-release/src/builder/mcp/caliper-mcp
-          PYTHONPATH: python
+          CALIPER_MCP_EXE: ${{ github.workspace }}/cmake-build-release/src/agent/mcp/caliper-mcp
+          PYTHONPATH: sdk/python
           OMP_NUM_THREADS: '2'
           VECLIB_MAXIMUM_THREADS: '2'
         run: |
@@ -797,7 +797,7 @@ jobs:
         if: ${{ !cancelled() && steps.restore-pr-views.outcome == 'success' && steps.restore-pr-views.outputs.found == 'true' }}
         continue-on-error: true
         run: |
-          PYTHONPATH=scripts python3 -B - <<'PY'
+          PYTHONPATH=tools python3 -B - <<'PY'
           import hashlib
           import json
           import os

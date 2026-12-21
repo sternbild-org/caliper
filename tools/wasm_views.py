@@ -3,7 +3,7 @@ tools/build_wasm.py and tools/fetch_wasm.py: their names, the checks a
 copy must pass, and where the copies go.
 
 The three files are build outputs and are not checked in. They go into
-sdk/python/caliper/_web/, where PYTHONPATH=python and a wheel built from this tree
+sdk/python/caliper/_web/, where PYTHONPATH=sdk/python and a wheel built from this tree
 find them (git ignores them there), and into the caliper package that the
 running Python has installed, if it has one that is not this tree.
 """
@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE_WEB = ROOT / "python" / "caliper" / "_web"
+PACKAGE_WEB = ROOT / "sdk" / "python" / "caliper" / "_web"
 # The Emscripten release the module is built with, in CI and by build_wasm.py.
 PIN_FILE = ROOT / "web" / "wasm" / "emscripten-version.txt"
 # The loader (hand-written, web/wasm/caliper-views-loader.js), the JavaScript
@@ -25,7 +25,7 @@ FILES = ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")
 # Everything the module is compiled from. A build of one commit serves every
 # later commit that changes none of these paths. The Browser views workflow
 # runs when any of them changes, and fetch_wasm.py relies on that.
-INPUTS = ("web/wasm", "src", "include", "sdk/instrument/include", "cmake/Dependencies.cmake",
+INPUTS = ("web/wasm", "src", "sdk/c/include", "sdk/instrument/include", "cmake/Dependencies.cmake",
           "cmake/SternbildTokens.cmake", "third_party/imgui", "third_party/implot",
           "third_party/implot3d")
 # Far above the real sizes (about 1.4 MB for the module), and a bound on what

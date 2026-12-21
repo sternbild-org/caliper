@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained offline unit tests for scripts/install.sh."""
+"""Self-contained offline unit tests for tools/install.sh."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ import unittest
 import zipfile
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-INSTALL_SCRIPT = REPO_ROOT / "scripts" / "install.sh"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+INSTALL_SCRIPT = REPO_ROOT / "tools" / "install.sh"
 MINIMAL_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 ARCHIVE_NAME = "Caliper-macos-arm64.tar.gz"
 WHEEL_NAME = "caliper-0.1.0-py3-none-any.whl"
@@ -358,7 +358,7 @@ class InstallScriptTest(unittest.TestCase):
         home.mkdir()
         prefix = home / "private producer"
         checkout = self.root / "source checkout"
-        script = checkout / "scripts" / "install.sh"
+        script = checkout / "tools" / "install.sh"
         script.parent.mkdir(parents=True)
         shutil.copy2(INSTALL_SCRIPT, script)
         (checkout / "pyproject.toml").touch()

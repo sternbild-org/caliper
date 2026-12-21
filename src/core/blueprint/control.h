@@ -10,7 +10,7 @@
 //
 // The blueprint library reads and writes these types, and the control edits and
 // the blueprint runtime edit and draw them. The functions are declared here and
-// defined in src/builder/blueprint/control.cpp. Nothing here throws.
+// defined in src/core/blueprint/control.cpp. Nothing here throws.
 #include <nlohmann/json.hpp>
 
 #include <cstddef>

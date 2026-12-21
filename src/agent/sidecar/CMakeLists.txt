@@ -143,11 +143,11 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
     target_link_libraries(caliper-agent-conformance PRIVATE caliper_builder_session_host caliper_builder_session
         caliper_builder_acp caliper_builder_agent caliper_builder_duckdb)
     target_compile_definitions(caliper-agent-conformance PRIVATE
-        CALIPER_BUILDER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../core")
+        CALIPER_TEST_SOURCE_ROOT="${_caliper_repo_root}")
 endif()
 
 if(BUILD_TESTS)
-    # CALIPER_BUILDER_TEST_PYTHON is defined and validated in src/builder/CMakeLists.txt.
+    # CALIPER_BUILDER_TEST_PYTHON is defined and validated in src/core/CMakeLists.txt.
     set(_agent_py "${CALIPER_BUILDER_TEST_PYTHON}")
     set(_agent_use_xdist FALSE)
     if(NOT "${_CALIPER_CI_AGENT_TEST_PYTHON}" STREQUAL "")

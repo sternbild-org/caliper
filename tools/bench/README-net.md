@@ -14,10 +14,10 @@ Make a local environment in the checkout and run from its root:
 
 ```sh
 uv venv && uv pip install torch numpy websockets
-export PYTHONPATH=python CALIPER_SESSION=0
+export PYTHONPATH=sdk/python CALIPER_SESSION=0
 ```
 
-`PYTHONPATH=python` imports the package from the checkout. `CALIPER_SESSION=0`
+`PYTHONPATH=sdk/python` imports the package from the checkout. `CALIPER_SESSION=0`
 stops the first view call from opening the shared-memory live session, so
 no native extension is needed.
 

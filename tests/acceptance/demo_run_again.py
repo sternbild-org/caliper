@@ -57,8 +57,8 @@ from class_separation_instrument import (
     stop_proc,
 )
 
-if str(ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(ROOT / "python"))
+if str(ROOT / "sdk" / "python") not in sys.path:
+    sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
 from caliper._env_gen import (  # noqa: E402
     CALIPER_AGENT_OFFLINE,
@@ -248,7 +248,7 @@ def drive(args: argparse.Namespace) -> dict:
         if k not in (CALIPER_API, CALIPER_AUTOLAUNCH, CALIPER_EXIT_AFTER, CALIPER_INSTRUMENT_PATH)
         and not k.startswith("CALIPER_RUN_")
     }
-    env["PYTHONPATH"] = str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
     pre = subprocess.run(
         [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],

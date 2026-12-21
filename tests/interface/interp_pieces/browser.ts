@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Expect } from '../../web/node_modules/@playwright/test/index';
-import { appSideMissing, decodePng, recordParityMetrics, REPO, WEB, serve } from '../../web/test/util.js';
-import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, type MockApp } from '../../web/test/blueprint-mock.js';
-import { ColorStats, pixelDeltaE, sameColor, DELTA_E_JND } from '../../web/test/color.js';
+import type { Expect } from '../../../web/node_modules/@playwright/test/index';
+import { appSideMissing, decodePng, recordParityMetrics, REPO, WEB, serve } from '../../../web/test/util.js';
+import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, type MockApp } from '../../../web/test/blueprint-mock.js';
+import { ColorStats, pixelDeltaE, sameColor, DELTA_E_JND } from '../../../web/test/color.js';
 
 // The rules of web/test/draw_parity.spec.ts, without a bloom: an interior pixel has the same color in
 // both pictures under the one color rule of web/test/color.ts (ΔE*ab at most 2.3 and the same alpha)
@@ -49,7 +49,7 @@ function compare(size: number, app: Uint8Array, aIds: Uint32Array, web: Uint8Arr
     idMismatch, color };
 }
 
-export function registerInterpPieceTests(test: typeof import('../../web/node_modules/@playwright/test/index').test, expect: Expect) {
+export function registerInterpPieceTests(test: typeof import('../../../web/node_modules/@playwright/test/index').test, expect: Expect) {
   // Ten seconds is a hang guard for asynchronous browser behavior.
   expect = expect.configure({ timeout: 10_000 });
   for (const variant of ['', 'density', 'density_narrow', 'narrow_cells', 'connected_cells', 'exposure', 'sparse_graph']) test(

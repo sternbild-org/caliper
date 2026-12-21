@@ -2,7 +2,7 @@
 # design/hosted-runs.md), included from the top-level CMakeLists.txt with the
 # builder session. The caliper executable links it; its tests start real child
 # processes and, with a Python that imports Caliper Py, the stand-in run
-# src/host/runner/tests/stand_in_run.py.
+# src/core/runner/tests/stand_in_run.py.
 #
 #   caliper_runner         the child processes, the runner's connection and
 #                          the model runner

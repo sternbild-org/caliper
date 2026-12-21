@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Summarize sanitizer reports: one line per distinct report, with its kind and the first frame in
-Caliper code (src/, tests/, sdk/cpp/, examples/, sdk/python/), or the third-party frame when none is ours.
+Caliper code (src/, tests/, sdk/cpp/, sdk/instrument/tests/, examples/, sdk/python/, tools/bench/),
+or the third-party frame when none is ours.
 Paths are normalized before matching against repository files, excluding cmake-build-*, _deps/, and
 third_party/. A symbolizer such as atos prints a frame's file without its folder. Such a frame
 resolves to Caliper code when that basename exists under those repository roots.
@@ -13,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOTS = ("src", "tests", "cpp", "examples", "python")
+REPO_ROOTS = ("src", "tests", "sdk/cpp", "sdk/instrument/tests", "examples", "sdk/python", "tools/bench")
 REPORT_HEADER_BODY = (
     r"(?:"
     r"(?:==\d+==)?(?:WARNING|ERROR|FATAL): (?:AddressSanitizer|ThreadSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|Sanitizer)\b"
@@ -24,7 +25,9 @@ REPORT_HEADER_BODY = (
 REPORT_HEADER = re.compile(rf"^{REPORT_HEADER_BODY}")
 REPORT_SPLIT = re.compile(rf"(?=^{REPORT_HEADER_BODY})", re.MULTILINE)
 FRAME_LINE = re.compile(r"^\s*#\d+\b(.*)$")
-PATH_LOC = re.compile(r"(?P<path>/[^\s:]+|\.\.[^\s:]+|(?:src|tests|cpp|examples|python)/[^\s:]+):(?P<line>\d+)")
+PATH_LOC = re.compile(
+    r"(?P<path>/[^\s:]+|\.\.[^\s:]+|(?:src|tests|sdk/cpp|sdk/instrument/tests|examples|sdk/python|tools/bench)/[^\s:]+):(?P<line>\d+)"
+)
 BASE_LOC = re.compile(r"\b(?P<base>[\w.+-]+\.(?:c|cc|cpp|cxx|m|mm|h|hpp)):(?P<line>\d+)\b")
 UBSAN_HEADER = re.compile(r"^(?P<path>[^\n]+):(?P<line>\d+):(?P<col>\d+): runtime error:")
 
@@ -58,11 +61,10 @@ def resolve_repo_path(raw_path: str, repo_files: set[str]) -> str | None:
     if "/cmake-build-" in padded or "/_deps/" in padded or "/third_party/" in padded:
         return None
     parts = [p for p in norm.split("/") if p and p != "."]
-    for i, part in enumerate(parts):
-        if part in REPO_ROOTS:
-            candidate = "/".join(parts[i:])
-            if candidate in repo_files:
-                return candidate
+    for i in range(len(parts)):
+        candidate = "/".join(parts[i:])
+        if candidate in repo_files:
+            return candidate
     return None
 
 

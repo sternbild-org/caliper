@@ -8,7 +8,7 @@ target_link_libraries(caliper-instrument-host PRIVATE libcaliper caliper_sternbi
 # The same ImGui Vulkan declarations as caliper_vulkan_backend.
 target_compile_definitions(caliper-instrument-host PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
 set_target_properties(caliper-instrument-host PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-target_sources(caliper PRIVATE ${_surface_dir}/session_linux.cpp ${_surface_dir}/shared_surface_linux.cpp)
+target_sources(caliper PRIVATE ${_surface_dir}/surface_linux.cpp ${_surface_dir}/shared_surface_linux.cpp)
 if(NOT TARGET caliper_runner)
     target_sources(caliper PRIVATE src/core/platform/child_process_posix.cpp)
 endif()
@@ -18,13 +18,13 @@ set_target_properties(caliper-instrument-host PROPERTIES BUILD_RPATH "${_host_bu
     INSTALL_RPATH "${_host_install_rpath}")
 add_dependencies(caliper caliper-instrument-host)
 
-target_sources(caliper_host_lib PRIVATE ${_surface_dir}/data_session.cpp)
+target_sources(caliper_host_lib PRIVATE ${_surface_dir}/data_connection.cpp)
 
 add_library(caliper_process_services STATIC
     ${_surface_dir}/arrow_stream.cpp
     ${_surface_dir}/feed_proxy.cpp
     ${_surface_dir}/remote_jobs.cpp
-    ${_surface_dir}/service_channel.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/stores/service_channel.cpp
     ${_surface_dir}/service_client.cpp
     ${_surface_dir}/service_server.cpp
     ${_surface_dir}/store_proxy.cpp)

@@ -1,6 +1,6 @@
 // The pixel comparison of a whole instrument page between the app and Caliper Web, where both draw it with
 // the app's own blueprint runtime: the MNIST probe dashboard as a short seeded run left it, recorded once into
-// tests/draw_parity/dashboard. The app's side, tests/interface/draw_parity/dashboard_parity_app.cpp (ctest
+// tests/interface/draw_parity/dashboard. The app's side, tests/interface/draw_parity/dashboard_parity_app.cpp (ctest
 // caliper_draw_parity_dashboard_app), draws the recording with the runtime on Metal at 1280 by 750, as the app's
 // blueprint page draws an open instrument (with its loading surfaces, workspace_loading.h), and writes
 // what it drew from as an answer of page.snapshot (app/snapshot.json). Here the browser module's instrument page

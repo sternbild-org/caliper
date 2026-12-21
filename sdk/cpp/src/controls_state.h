@@ -1,7 +1,7 @@
 #pragma once
 // controls_state.h: run control state machine (pause/resume/step), typed
 // parameters with validation/clamping/coalescing, FIFO actions, and linked
-// item-space selection matching python/caliper/_controls.py.
+// item-space selection matching sdk/python/caliper/_controls.py.
 #include "caliper/caliper.hpp"
 #include "caliper/live_net.h"
 #include "protocol/net/json.h"

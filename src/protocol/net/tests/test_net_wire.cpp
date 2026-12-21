@@ -30,7 +30,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-fs::path fixtures() { return fs::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "fixtures" / "wire_v3"; }
+fs::path fixtures() { return fs::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "support" / "fixtures" / "wire_v3"; }
 
 std::vector<uint8_t> read_bytes(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);

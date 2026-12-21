@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
+ROOT = HERE.parents[2]
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -270,7 +270,7 @@ def run(a):
     (work / "user").mkdir()
     ws = work / "workspace"
     ws.mkdir()
-    (ws / "train.py").write_text((ROOT / "python" / "caliper" / "examples" / "mnist.py").read_text())
+    (ws / "train.py").write_text((ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py").read_text())
     (ws / "infer.py").write_text((HERE / "infer.py").read_text())
     mnist_data = Path(
         os.environ.get("CALIPER_MNIST_DATA_DIR", str(Path.home() / ".cache" / "caliper" / "mnist"))
@@ -282,7 +282,7 @@ def run(a):
                 "CALIPER_USER_INSTRUMENTS_DIR": str(work / "user"), "CALIPER_WINDOW_SIZE": "1280x800",
                 "CALIPER_WORKSPACE": str(ws), "CALIPER_RUN_PYTHON": a.python,
                 "CALIPER_MNIST_DATA_DIR": str(mnist_data),
-                "PYTHONPATH": str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")})
+                "PYTHONPATH": str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")})
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
             raise Skip(f"{exe or 'a program'} is not built")

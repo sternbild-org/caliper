@@ -181,7 +181,7 @@ TEST_CASE("agent settings app: List and Probe from the input driver, and a wait 
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     std::string why;
     auto server = caliper_host::test::FakeModelServer::start(CALIPER_BUILDER_TEST_PYTHON,
-                                                             std::string(CALIPER_BUILDER_SOURCE_DIR) + "/agent",
+                                                             std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/agent/sidecar",
                                                              {"--models", "local-a,local-b", "--ollama-show"}, &why);
     REQUIRE_MESSAGE(server, why);
     const std::string root = fresh_dir("agent-settings-probe");
@@ -327,7 +327,7 @@ TEST_CASE("agent settings app: first-run local Ollama offers Use Ollama for ⌘K
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     std::string why;
     auto server = caliper_host::test::FakeModelServer::start(
-        CALIPER_BUILDER_TEST_PYTHON, std::string(CALIPER_BUILDER_SOURCE_DIR) + "/agent",
+        CALIPER_BUILDER_TEST_PYTHON, std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/agent/sidecar",
         {"--models", "local-qwen", "--ollama-tags"}, &why);
     REQUIRE_MESSAGE(server, why);
 

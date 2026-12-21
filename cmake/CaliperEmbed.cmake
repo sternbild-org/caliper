@@ -129,11 +129,11 @@ install(TARGETS caliper_embed EXPORT CaliperEmbedTargets
     LIBRARY DESTINATION lib COMPONENT embed
     ARCHIVE DESTINATION lib COMPONENT embed
     RUNTIME DESTINATION bin COMPONENT embed)
-install(DIRECTORY include/caliper/
+install(DIRECTORY sdk/c/include/caliper/
     DESTINATION include/caliper-embed/caliper COMPONENT embed)
-install(FILES sdk/include/caliper/tensor.h sdk/include/caliper/arrow_c.h
+install(FILES sdk/instrument/include/caliper/tensor.h sdk/instrument/include/caliper/arrow_c.h
     DESTINATION include/caliper-embed/caliper COMPONENT embed)
-install(DIRECTORY sdk/include/caliper/services/
+install(DIRECTORY sdk/instrument/include/caliper/services/
     DESTINATION include/caliper-embed/caliper/services COMPONENT embed)
 install(EXPORT CaliperEmbedTargets NAMESPACE caliper::
     DESTINATION lib/cmake/caliper-embed COMPONENT embed)

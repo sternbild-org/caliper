@@ -6,7 +6,7 @@ while a loop calls caliper.step() on another thread or on this one.
 
 Needs numpy and pytest only (anywidget for the panel widget's tests):
 
-    PYTHONPATH=python .venv/bin/python -m pytest --noconftest sdk/python/tests/test_controls.py
+    PYTHONPATH=sdk/python .venv/bin/python -m pytest --noconftest sdk/python/tests/test_controls.py
 
 The tests have no time limit. With --noconftest, pytest also skips the root conftest.py, and a
 test that waits for more than 60 seconds does not print the shared notice with thread stacks.
@@ -30,8 +30,8 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "python"))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "sdk" / "python"))
 import caliper  # noqa: E402
 from caliper import _controls as C  # noqa: E402
 from caliper import _wire as w  # noqa: E402
@@ -257,7 +257,7 @@ def test_using_controls_imports_nothing_heavy():
             "print(','.join(m for m in ('numpy', 'torch', 'websockets', 'caliper._wire', "
             "'caliper._native', 'caliper._widget') if m in sys.modules))")
     r = subprocess.run([sys.executable, "-c", code], env={**os.environ,
-                       "PYTHONPATH": str(ROOT / "python")}, capture_output=True, text=True)
+                       "PYTHONPATH": str(ROOT / "sdk" / "python")}, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == ""
 

@@ -57,7 +57,7 @@ inline std::string read_text(const std::string& path) {
 }
 
 inline std::string fixture_path(const std::string& name) {
-    return std::string(CALIPER_BUILDER_SOURCE_DIR) + "/blueprint/tests/fixtures/" + name;
+    return std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/blueprint/tests/fixtures/" + name;
 }
 
 inline caliper_builder::blueprint::Blueprint parse_fixture(const std::string& name) {

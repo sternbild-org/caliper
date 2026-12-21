@@ -1,6 +1,6 @@
 // test_depth_match.mm: the match of the library piece depth@1 with the built-in depth image of the
 // scene view (design/programmable-graphics.md, Library Pieces), through
-// tests/image_match/image_match_rig.h. The cases cover each option of a depth map: f32 depths
+// tests/interface/image_match/image_match_rig.h. The cases cover each option of a depth map: f32 depths
 // with NaN, zero, negative and infinite values through a fixed range, u16 depths in hundredths
 // through the range of the data in another colormap, a range from the data with one fixed end, a
 // flat one and an empty one, the image plane of a camera in 3-D with the back-projected cloud,

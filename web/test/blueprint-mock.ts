@@ -7,7 +7,7 @@ import { decodePng, REPO, WEB } from './util.js';
 
 export const ORIGIN = 'http://127.0.0.1:7399';
 export const TOKEN = 'viewer_token-0123456789abcdefghij';
-export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'python', 'caliper', '_web');
+export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 export const VIEWS_FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
 export const PAGE_CANVAS = 'canvas';
 

@@ -2919,7 +2919,7 @@ TEST_CASE("live/net: the native source announces controls and selection, and a s
     // The golden frames of 3.1 at any moment: tolerated, the views keep drawing.
     p.call([](FakeProducer& f) {
         for (const char* name : {"controls", "control_reply_queued", "selection", "selection_clear"}) {
-            std::ifstream in(std::string(CALIPER_TEST_SOURCE_ROOT) + "/tests/fixtures/wire_v3/v3_1/" + name + ".bin",
+            std::ifstream in(std::string(CALIPER_TEST_SOURCE_ROOT) + "/tests/support/fixtures/wire_v3/v3_1/" + name + ".bin",
                              std::ios::binary);
             f.send_raw(std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
         }
@@ -4725,7 +4725,7 @@ TEST_CASE("live/net: every scene piece restores its source arrays and rejects ma
         CAPTURE(suffix);
         std::vector<std::vector<uint8_t>> frames;
         auto load = [&](const std::string& name) {
-            std::ifstream in(std::string(CALIPER_TEST_SOURCE_ROOT) + "/tests/fixtures/wire_v3/v3_2/" + name + ".bin",
+            std::ifstream in(std::string(CALIPER_TEST_SOURCE_ROOT) + "/tests/support/fixtures/wire_v3/v3_2/" + name + ".bin",
                              std::ios::binary);
             REQUIRE(in.good());
             frames.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());

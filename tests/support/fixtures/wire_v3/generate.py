@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[2] / "python"))
+sys.path.insert(0, str(HERE.parents[3] / "sdk" / "python"))
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402

@@ -1,4 +1,4 @@
-"""Unit tests for tools/registry_env_binding.py and env binding in scripts/registry.py."""
+"""Unit tests for tools/registry_env_binding.py and env binding in tools/registry.py."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
@@ -60,10 +60,10 @@ type = "bool"
 default = "0"
 area = "python"
 summary = "Selects the 3.1 wire fallback in tests."
-source = "Read by python/caliper/wire.py."
+source = "Read by sdk/python/caliper/wire.py."
 status = "active"
 copies = [
-    { file = "python/caliper/wire.py", pattern = 'os\\.environ\\.get\\("(?P<value>CALIPER_WIRE_3_1)"\\)' },
+    { file = "sdk/python/caliper/wire.py", pattern = 'os\\.environ\\.get\\("(?P<value>CALIPER_WIRE_3_1)"\\)' },
 ]
 """
 
@@ -133,7 +133,7 @@ class EnvBindingTest(unittest.TestCase):
         )
         self._write(
             root,
-            "python/caliper/wire.py",
+            "sdk/python/caliper/wire.py",
             'import os\nWIRE = os.environ.get("CALIPER_WIRE_3_1")\n',
         )
 

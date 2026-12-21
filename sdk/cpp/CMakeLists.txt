@@ -22,7 +22,6 @@ target_include_directories(caliper_cpp
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/sdk/c/include
         ${CMAKE_SOURCE_DIR}/sdk/instrument/include
-        ${CMAKE_SOURCE_DIR}/src
 )
 
 target_compile_features(caliper_cpp PUBLIC cxx_std_17)
@@ -80,7 +79,7 @@ endif()
 
 # When configured standalone or after src/compute/producer is already available,
 # also wire caliper_producer_shared and sdk/cpp/tests directly. In the root build,
-# root CMakeLists.txt includes sdk/cpp/producer_and_tests.cmake after src/host/producer.
+# root CMakeLists.txt includes sdk/cpp/producer_and_tests.cmake after src/compute/producer.
 if(NOT CALIPER_CPP_DEFER_PRODUCER_AND_TESTS)
     include("${CMAKE_CURRENT_SOURCE_DIR}/producer_and_tests.cmake")
 endif()

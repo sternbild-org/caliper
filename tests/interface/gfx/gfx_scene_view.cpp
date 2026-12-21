@@ -255,7 +255,7 @@ std::vector<uint8_t> pixels(SceneView& v) {
     return px;
 }
 
-fs::path golden_dir() { return fs::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "fixtures" / "wire_v3" / "v3_2"; }
+fs::path golden_dir() { return fs::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "support" / "fixtures" / "wire_v3" / "v3_2"; }
 
 }  // namespace
 
@@ -1124,7 +1124,7 @@ TEST_CASE("gfx/Metal scene view: library pieces match the saved scene pictures a
         // Every shape of the demo, its surface's mesh of flat faces and indices too.
         const SceneShapeCounts counts = pr.view->shape_counts();
         CHECK(counts.pieces == 4);
-        // Interior gap 0 (exact match inside triangles); edge pixels follow tests/match_references/README.md.
+        // Interior gap 0 (exact match inside triangles); edge pixels follow tests/support/match_references/README.md.
         compare_fixture("demo", pr, int(scene_fixtures::SurfaceRowFixture::kSize), 0);
     }
 }

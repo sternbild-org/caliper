@@ -113,7 +113,7 @@ private:
 
 // Sends one reply. A descriptor goes only with the first bytes, and this call
 // closes it after the send, also after a failure. Linux has no SO_NOSIGPIPE,
-// thus each send uses MSG_NOSIGNAL, as in src/host/net/ws.cpp.
+// thus each send uses MSG_NOSIGNAL, as in src/protocol/net/ws.cpp.
 bool send_reply(int socket, const Reply& reply, int fd);
 
 // The app reads the frame socket only through receive(), because recv() on

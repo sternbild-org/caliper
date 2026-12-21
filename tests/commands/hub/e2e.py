@@ -1,7 +1,7 @@
 """The hub end to end, headless: `caliper serve`, two training scripts, a Python
 viewer and the native viewer, as separate processes on 127.0.0.1.
 
-    PYTHONPATH=python CALIPER_SESSION=0 python tests/commands/hub/e2e.py --build cmake-build-release
+    PYTHONPATH=sdk/python CALIPER_SESSION=0 python tests/commands/hub/e2e.py --build cmake-build-release
 
 It needs a build with the `caliper` and `caliper-viewer` targets, and a
 Python environment with torch, numpy and websockets. It checks, in order:
@@ -149,8 +149,7 @@ def main() -> int:
     os.makedirs(work, exist_ok=True)
     hub_file = os.path.join(work, "hub.json")
     env = dict(os.environ, CALIPER_HUB_FILE=hub_file, CALIPER_SESSION="0")
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, [os.path.join(os.path.dirname(os.path.dirname(HERE)),
-                                                                   "python"), env.get("PYTHONPATH")]))
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "sdk", "python"), env.get("PYTHONPATH")]))
     procs: list[subprocess.Popen] = []
     rss: list[tuple[float, float]] = []
 
@@ -400,7 +399,7 @@ def bench(spawn, url: str, hub_file: str, work: str) -> None:
             % (HERE, url))
     vs = [subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
                            env=dict(os.environ, CALIPER_SESSION="0",
-                                    PYTHONPATH=os.path.join(os.path.dirname(os.path.dirname(HERE)), "python")))
+                                    PYTHONPATH=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "sdk", "python")))
           for _ in range(4)]
     results = [json.loads(v.communicate(timeout=60)[0].strip().splitlines()[-1]) for v in vs]  # hang guard
     prod.wait(timeout=30)  # hang guard

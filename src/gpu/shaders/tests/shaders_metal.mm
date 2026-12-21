@@ -7,7 +7,7 @@
 //    format, and once more with a depth attachment.
 // 2. The colormap by keys, through the generated MSL of the colormap probe, matches the CPU
 //    reference map_f32_to_rgba8 byte for byte on the boundary cases of ../../../../tests/support/shaders/colormap_cases.h, with
-//    the compiler's fast math on and off. The keys come from src/host/gfx/colormap_keys.h.
+//    the compiler's fast math on and off. The keys come from src/gpu/colormaps/colormap_keys.h.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../../../../tests/support/gpu_skip.h"
 #include "../../../../tests/support/shaders/colormap_cases.h"

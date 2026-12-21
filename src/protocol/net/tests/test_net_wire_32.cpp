@@ -40,7 +40,7 @@ namespace fs = std::filesystem;
 namespace {
 
 fs::path v32_dir() {
-    return fs::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "fixtures" / "wire_v3" / "v3_2";
+    return fs::path(CALIPER_TEST_SOURCE_ROOT) / "tests" / "support" / "fixtures" / "wire_v3" / "v3_2";
 }
 
 std::vector<uint8_t> read_bytes(const fs::path& p) {

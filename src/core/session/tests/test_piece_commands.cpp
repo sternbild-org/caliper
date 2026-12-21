@@ -1107,9 +1107,9 @@ TEST_CASE("pieces: program.create and program.patch target ui panels with at mos
 }
 
 TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and instruments and flag mnist_dashboard") {
-    const fs::path repo_root = fs::path(CALIPER_BUILDER_SOURCE_DIR).parent_path().parent_path();
+    const fs::path repo_root = fs::path(CALIPER_TEST_SOURCE_ROOT);
     const fs::path mnist_ws = repo_root / "examples" / "mnist";
-    const fs::path dash_ws = repo_root / "tests" / "fixtures" / "mnist_dashboard";
+    const fs::path dash_ws = repo_root / "tests" / "support" / "fixtures" / "mnist_dashboard";
 
     auto copy_pieces_into = [](const fs::path& src_pieces, const fs::path& dst_ws) {
         fs::create_directories(dst_ws / "pieces");

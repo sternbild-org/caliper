@@ -143,14 +143,14 @@ struct WidgetWorkspace {
     }
 
     std::vector<std::string> agent_argv(const std::string& python) const {
-        const std::string builder = CALIPER_BUILDER_SOURCE_DIR;
-        return {python, "-P", "-m", "caliper.agent", "--command-table", builder + "/commands/command_table.json",
+        const std::string builder = CALIPER_TEST_SOURCE_ROOT;
+        return {python, "-P", "-m", "caliper.agent", "--command-table", builder + "/src/core/commands/command_table.json",
                 "--api-file", api_file};
     }
 
     std::vector<acp::EnvVar> agent_env() const {
         const std::string python_dir =
-            (fs::path(CALIPER_BUILDER_SOURCE_DIR) / ".." / ".." / "python").lexically_normal().string();
+            (fs::path(CALIPER_TEST_SOURCE_ROOT) / "sdk" / "python").lexically_normal().string();
         return {{"ANTHROPIC_API_KEY", kFakeKey},
                 {"CALIPER_AGENT_TEST_SCRIPT", script},
                 {"PYTHONPATH", python_dir},

@@ -82,16 +82,16 @@ cmake.build-type = "Release"
 # component (the root's SDK install rules stay out of the wheel).
 build.targets = ["_native", "_live", "_netio", "_producer", "caliper-viewer"]
 install.components = ["python"]
-wheel.packages = ["python/caliper"]
+wheel.packages = ["sdk/python/caliper"]
 # The browser's WebAssembly views (sdk/python/caliper/_web/caliper-views*) are git-ignored
 # build outputs; naming them includes them in the sdist and the wheel whenever they are
 # there (sdk/python/check_web_views.cmake warns, or fails in CI, when a wheel lacks them).
 sdist.include = [
-    "python",
+    "sdk/python",
     "pyproject.toml",
-    "python/caliper/_web/caliper-views*",
-    "src/builder/commands/command_table.json",
-    "src/builder/commands/widget_scopes.json",
+    "sdk/python/caliper/_web/caliper-views*",
+    "src/core/commands/command_table.json",
+    "src/core/commands/inline_chat_scopes.json",
 ]
 sdist.exclude = ["build", "dist", ".venv", "cmake-build-*", "site", "dump"]
 

@@ -1,6 +1,6 @@
 // test_segmentation_match.mm: the match of the library piece segmentation@1 with the built-in
 // segmentation image of the scene view (design/programmable-graphics.md, Library Pieces), through
-// tests/image_match/image_match_rig.h. The cases cover each option of a mask: u8 class ids over a
+// tests/interface/image_match/image_match_rig.h. The cases cover each option of a mask: u8 class ids over a
 // class table at the default opacity, u16 ids up to 65,535 with a translucent class color and ids
 // throughout the palette at another opacity, the image plane of a camera in 3-D, one pixel,
 // a minified mask, invalid dimensions and an empty mask. Without a Metal device the test skips (exit 77).

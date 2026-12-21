@@ -982,7 +982,7 @@ def render_markdown(parsed: dict) -> str:
         scripts_sentence = "The package declares no console entry points in `[project.scripts]`."
 
     lines: list[str] = [
-        "<!-- Generated at MkDocs build time by scripts/generate_packages_reference.py. -->",
+        "<!-- Generated at MkDocs build time by tools/generate_packages_reference.py. -->",
         "",
         "# Packages and Dependencies",
         "",
@@ -1014,7 +1014,7 @@ def render_markdown(parsed: dict) -> str:
         % md_code(cpp_ver),
         "On macOS and Windows, that package can also include `Caliper::Embed`. Both platforms also offer the standalone `caliper-embed` C view library (`sdk/c/include/caliper/embed.h`).",
         "**Caliper SDK** (`caliper-sdk`) installs `sdk/instrument/include/caliper/abi.h`, `sdk/instrument/include/caliper/caliper.hpp`, `caliper_add_instrument()`, the fixture host, and the pinned UI stack for out-of-tree C++ instruments.",
-        "See [Caliper JS Elements](../web/browser-elements.md), [Caliper C++](../cpp/index.md), [Program Embedding](../cpp/program-embedding.md), and [Caliper SDK Package](../instruments/sdk-package.md) for integration details.",
+        "See [Caliper JS Elements](../web/browser-elements.md), [Caliper C++](../cpp/index.md), [Program Embedding](../cpp/embedding.md), and [Caliper SDK Package](../instruments/sdk-package.md) for integration details.",
         "",
         "### Shipped Package Summary",
         "",

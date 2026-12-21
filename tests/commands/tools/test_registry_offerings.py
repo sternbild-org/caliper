@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 REPO_ROOT = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -101,7 +101,7 @@ def _sample_names_doc(
                 "title": "Caliper C++",
                 "code_names": ["caliper/embed.h"],
                 "summary": "C++ library.",
-                "source": "include/caliper/embed.h.",
+                "source": "sdk/c/include/caliper/embed.h.",
                 "status": "active",
                 "site_order": 2,
                 "site_summary": "Stream from C++ programs.",

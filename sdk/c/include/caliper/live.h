@@ -311,7 +311,7 @@ typedef struct CaliperLiveSegmentHeader {
 } CaliperLiveSegmentHeader;
 
 /* --- client API (training process) ----------------------------------------
- * Implemented in src/host/live/live_client.cpp. Each function returns 0/NULL on
+ * Implemented in src/compute/live/live_client.cpp. Each function returns 0/NULL on
  * refusal with a reason in caliper_live_last_error() (thread-local). */
 
 /** The opaque client of a live session. It owns the control segment and the session file. */

@@ -36,14 +36,14 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-AGENT_DIR = REPO_ROOT / "src" / "builder" / "agent"
+AGENT_DIR = REPO_ROOT / "src" / "agent" / "sidecar"
 UV_LOCK_SRC = AGENT_DIR / "uv.lock"
 REQ_LOCK_SRC = AGENT_DIR / "requirements.lock"
-INSTALL_SCRIPT_SRC = REPO_ROOT / "scripts" / "install.sh"
-DEMOS_JSON_SRC = REPO_ROOT / "src" / "host" / "demos.gen.json"
-BUILD_WASM_SCRIPT = REPO_ROOT / "scripts" / "build_wasm.py"
-CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "scripts" / "check_macos_min.py"
-PACKAGE_WEB_DIR = REPO_ROOT / "python" / "caliper" / "_web"
+INSTALL_SCRIPT_SRC = REPO_ROOT / "tools" / "install.sh"
+DEMOS_JSON_SRC = REPO_ROOT / "src" / "cli" / "demos.gen.json"
+BUILD_WASM_SCRIPT = REPO_ROOT / "tools" / "build_wasm.py"
+CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "check_macos_min.py"
+PACKAGE_WEB_DIR = REPO_ROOT / "sdk" / "python" / "caliper" / "_web"
 EXAMPLES_MNIST_SRC = REPO_ROOT / "examples" / "mnist"
 
 WASM_VIEW_FILES = (
@@ -674,7 +674,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skip-wasm",
         action="store_true",
-        help="Skip building WebAssembly views when they are absent from python/caliper/_web.",
+        help="Skip building WebAssembly views when they are absent from sdk/python/caliper/_web.",
     )
     parser.add_argument(
         "--work-dir",

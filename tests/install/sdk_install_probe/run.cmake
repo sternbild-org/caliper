@@ -152,7 +152,7 @@ endforeach()
 
 # An instrument cannot include caliper/embed.h: the copy of no_embed/ configures,
 # and its build fails on that include.
-file(COPY "${CALIPER_SOURCE_DIR}/tests/sdk_install_probe/no_embed/" DESTINATION "${WORK_DIR}/no_embed")
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/no_embed/" DESTINATION "${WORK_DIR}/no_embed")
 run("Configuring no_embed" "${CMAKE_COMMAND}" -S "${WORK_DIR}/no_embed"
     -B "${WORK_DIR}/no_embed-build" ${configure_args})
 execute_process(COMMAND "${CMAKE_COMMAND}" --build "${WORK_DIR}/no_embed-build" --target no_embed

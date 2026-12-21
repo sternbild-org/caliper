@@ -13,7 +13,7 @@ import { decodePng, REPO } from './util.js';
 
 export type Json = Record<string, any>;
 
-export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'python', 'caliper', '_web');
+export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 export const MODULE_FILES = ['caliper-views.js', 'caliper-views.wasm'];
 const ORIGIN = 'http://127.0.0.1:7398';
 

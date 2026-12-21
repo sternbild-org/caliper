@@ -47,7 +47,7 @@ from pydantic_ai import BinaryContent
 
 from .tools import PREVIEW_ARG, Command, ToolSpec, choose_strict, derive_tools
 
-SCOPE_FILE = "inline_chat_scopes.json"
+SCOPE_FILE = "widget_scopes.json"
 MAX_SCOPE_FILE_BYTES = 64 << 10
 MAX_META_BYTES = 64 << 10
 MAX_META_DEPTH = 16
@@ -90,14 +90,14 @@ class WidgetError(ValueError):
 
 
 def default_scope_file(table: Path | None) -> Path | None:
-    """`inline_chat_scopes.json` beside the command table, else beside the package."""
+    """Look beside the command table, then in the package and the source tree."""
     candidates = []
     if table is not None:
         candidates.append(Path(table).resolve().parent / SCOPE_FILE)
     here = Path(__file__).resolve().parent
     candidates.append(here / SCOPE_FILE)
-    if len(here.parents) > 2:
-        candidates.append(here.parents[2] / "src" / "builder" / "commands" / SCOPE_FILE)
+    if len(here.parents) > 3:
+        candidates.append(here.parents[3] / "src" / "core" / "commands" / "inline_chat_scopes.json")
     return next((c for c in candidates if c.is_file()), None)
 
 

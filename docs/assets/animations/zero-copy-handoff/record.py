@@ -47,7 +47,7 @@ import caliper
 try:
     from caliper.examples import mnist
 except ModuleNotFoundError:
-    _py_pkg = Path(__file__).resolve().parents[4] / "python" / "caliper"
+    _py_pkg = Path(__file__).resolve().parents[4] / "sdk" / "python" / "caliper"
     if _py_pkg.is_dir() and str(_py_pkg) not in caliper.__path__:
         caliper.__path__.append(str(_py_pkg))
     from caliper.examples import mnist

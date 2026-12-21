@@ -2,7 +2,7 @@
 
 It serves site/ on a free local port, loads index.html, scrolls through the page so that every section starts its
 scripts and loads its data, and reports any uncaught exception. Run from the repository root:
-python3 scripts/smoke_site.py. The Site workflow runs it with the Chrome that the runner image provides.
+python3 tools/smoke_site.py. The Site workflow runs it with the Chrome that the runner image provides.
 """
 from __future__ import annotations
 

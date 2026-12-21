@@ -58,9 +58,9 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 
 | Folder | Holds | Can Use |
 |---|---|---|
-| `sdk/instrument/` | One folder for each interface for other code: Caliper SDK for instruments, Caliper Py, Caliper C++ and the C headers of the embed library | `protocol`, `compute` and the public headers |
+| `sdk/` | One folder for each interface for other code: Caliper SDK for instruments, Caliper Py, Caliper C++ and the C headers of the embed library | `protocol`, `compute` and the public headers |
 | `web/` | Caliper JS and the WebAssembly build that Caliper Web runs | `protocol`, `compute`, `core`, `gpu`, `runtime` |
-| `examples/` | Built-in demos and example instruments | `sdk/instrument/` |
+| `examples/` | Built-in demos and example instruments | `sdk/` |
 | `tests/` | Tests that span modules, in one folder for each kind, and the shared fixtures | Every layer |
 | `tools/` | Build, package, CI, check and generator scripts | Product code uses none of it |
 | `registry/` | The TOML source of product names, codes, limits, versions, demos and environment variables | It is the only source of generated constants |
@@ -112,7 +112,7 @@ The layers tell a contributor where new work goes. A new module or file goes int
 
 A file for one OS carries the OS in its name, such as `_mac`, `_win`, `_linux` or `_posix`. A new platform adds such files to the platform folder of `core` or `app`. A new graphics backend adds one file to the graphics layer in `compute`, named after its graphics interface, such as `metal_backend.mm`. A new GPU adds one device adapter folder, `src/compute/device/<name>/`, one row in the registry file, and a runner or a machine with that GPU for the conformance suite. It edits no shared file. When no graphics backend imports the external memory of the new adapter in place, the views still work through a copy, and the in-place import is one method in one backend file. No folder on the include path takes the name of a graphics interface, because a folder named `vulkan` hides the system header `<vulkan/vulkan.h>`.
 
-A new interface for other code, such as a language binding, goes to `sdk/instrument/<language>/`. It uses only `protocol`, `compute` and the public headers. It reaches a running app through Caliper API and Caliper Net, never through app internals.
+A new interface for other code, such as a language binding, goes to `sdk/<language>/`. It uses only `protocol`, `compute` and the public headers. It reaches a running app through Caliper API and Caliper Net, never through app internals.
 
 A new instrument kind adds its manifest `kind` value and its format checks to `core`, and its loader and host to `runtime`. Its term goes into `registry/names.toml` and the glossary before the code uses it. Its edits are commands, and the kind adds no state path of its own.
 
@@ -120,39 +120,20 @@ A new command adds one row to the command table and one handler in the `core` mo
 
 ## Migration State
 
-The source tree today predates the layers, and this section states the distance to the target. Code sits in `src/host/` (Caliper App and its runtime), `src/core/` (the headless builder) and `src/app/main.cpp`. The interfaces for other code sit in `sdk/python/`, `sdk/cpp/`, `sdk/c/include/` and `sdk/instrument/`. Each pull request that changes the state changes this section.
+The source files now use the layer folders above. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The four interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/cpp/` and `sdk/c/`.
 
-The move script, rules and index map are in `tools/`. The map gives the destination of each tracked path. The current checkout still uses the folders in the table below. [Ordered Layers](../roadmap/plan.md#ordered-layers) gives the sequence of changes.
-
-When the folder of its target layer does not exist, new code goes into the current folder that maps to that layer. It follows the dependency direction of the target, and it adds no include against that direction. For example, new code under `src/core/` adds no include from `src/host/`.
-
-| Folder Today | Target |
-|---|---|
-| `src/protocol/net/`, `src/protocol/base/app_paths.cpp`, `src/protocol/caliper_codes.gen.h`, `src/protocol/caliper_versions.gen.h` | `protocol` |
-| `src/host/gfx/`, `src/compute/producer/`, `src/compute/programs/` | `compute`, with the colormaps and shaders of `src/host/gfx/` in `gpu` |
-| `src/core/commands/`, `session/`, `blueprint/`, `operators/`, `catalog/`, `loaders/`, `text/` | `core` |
-| `src/core/runner/`, and the stores and jobs at the top of `src/host/` | `core` |
-| `src/runtime/renderer/`, `scene/`, `draw/`, `ui_piece/`, `ui/`, `blueprint_runtime/`, `live/`, `audio/`, `catalog_providers/`, `embed/`, `instrument_process/` | `runtime`, with the live client of `src/runtime/live/` in `compute` |
-| `src/agent/acp/`, `src/agent/mcp/`, `src/agent/sidecar/` | `agent` |
-| `src/cli/cli.cpp` and the `cli_*` files at the top of `src/host/` | `cli` |
-| `src/app/main.cpp`, `src/app/pages/`, `src/app/builder/`, `src/app/alive/`, `src/app/api/`, `src/app/shell/` | `app` |
-| OS files at the top of `src/host/` | The platform folders of `core` and `app` |
-| `sdk/python/`, `sdk/cpp/`, `sdk/c/include/`, `sdk/instrument/` | One folder each under `sdk/instrument/` |
-| `tools/` | `tools/` |
-| Tests of one module, in `tests/` or `src/` | `src/<layer>/<module>/tests/` |
-| Other files in `tests/` | `commands/`, `interface/`, `acceptance/`, `install/` and `support/` under `tests/` |
-| `web/`, `examples/`, `registry/` | No change |
+The move script, rules and index map are in `tools/`. The map gives the new path for each file in the original index. [Ordered Layers](../roadmap/plan.md#ordered-layers) gives the sequence of changes.
 
 Most properties do not hold. The table states the state of each property.
 
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
-| Ordered layers | Does not hold. The layer folders do not exist, and [Module Map](module-map.md) lists the current folders. |
-| Enforced boundaries | Does not hold. CMake targets keep the headless builder free of windows and graphics backends, and `caliper_sdk_install` keeps instruments away from `caliper/embed.h`. No tool checks include direction. The headless builder includes generated tables, base utilities and the Luau interface engine from `src/host/`. |
+| Ordered layers | Partly holds. The folders follow the layers. The dependencies between modules still need review. |
+| Enforced boundaries | Does not hold. CMake targets keep the headless builder free of windows and graphics backends, and `caliper_sdk_install` keeps instruments away from `caliper/embed.h`. No tool checks include direction. The headless builder includes generated tables, base utilities and the Luau interface engine from `src/protocol/` and `src/runtime/`. |
 | One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. Deferred actions in `src/app/main.cpp`, the Luau run controls and the live run bar still change state outside the queue. Slow commands drain on a job thread while the frame skips the session, and approval cards close after a wait. |
 | One name per concept | Partly holds. `tools/registry.py --check` checks product names and retired terms in listed copies. Older names, such as `ui_piece`, widget and project, remain in files and types. |
 | Generated surfaces | Partly holds. `registry/` generates names, codes, limits, versions and environment tables, and the command table generates [Caliper MCP Commands](../reference/mcp-commands.md). The [Caliper API](../agents/http-api.md) page is written by hand, and Caliper Py and Caliper JS have no generated command bindings. |
-| Tests as product code | Does not hold. The builder modules keep their tests beside them, and the builder suites drive the session headless. Many other tests sit at the top of `tests/`, and the shared `caliper_tests` executable holds the tests of many modules. App lifecycle changes, such as Home, Detach and a workspace open, need the hidden app and the scripted interface drivers. A first count on `main` found 189 sleep calls in 98 test files and 79 lines with a numeric wait or time limit in 43 files. |
-| Platform code in platform folders | Does not hold. OS files sit at the top of `src/host/` beside shared code, and no platform folder exists. Files for one OS already carry the OS in their names. The graphics layer has its backends and an import of external memory, but no device adapter exists. The Metal and CUDA memory code sits in the live client, the producer, the renderer and the SDK sources. A count on 20 December 2026 found 854 conditions on an OS or a GPU in 178 files that carry no OS or graphics interface in their place. |
+| Tests as product code | Does not hold. The builder modules keep their tests beside them, and the builder suites drive the session headless. Tests across modules use the folders under `tests/`. The shared `caliper_tests` executable holds the tests of many modules. App lifecycle changes, such as Home, Detach and a workspace open, need the hidden app and the scripted interface drivers. A first count on `main` found 189 sleep calls in 98 test files and 79 lines with a numeric wait or time limit in 43 files. |
+| Platform code in platform folders | Does not hold. Some OS files still sit beside shared code. Files for one OS already carry the OS in their names. The graphics layer has its backends and an import of external memory, but no device adapter exists. The Metal and CUDA memory code sits in the live client, the producer, the renderer and the SDK sources. A count on 20 December 2026 found 854 conditions on an OS or a GPU in 178 files that carry no OS or graphics interface in their place. |
 | No unused or repeated code | Does not hold. 28 product files and 23 test files have more than 2,000 lines. No tool checks for unused code or for repeated code. The MNIST demo keeps numbered copies of its pieces, such as seven versions of `mnist_class_axes`. |

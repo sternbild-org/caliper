@@ -17,7 +17,7 @@ import { CALIPER_COLORMAP_CASES } from '../src/env.gen.js';
 import { type ColormapCase, readColormapCases } from './colormap_cases.js';
 import { expect, REPO, serve, test } from './util.js';
 
-const GEN = path.join(REPO, 'src', 'host', 'gfx', 'shaders', 'generated');
+const GEN = path.join(REPO, 'src', 'gpu', 'shaders', 'generated');
 type Prog = { name: string; test_only: boolean; pairs: [string, string][]; bindings: unknown[]; entries: { name: string; stage: string }[] };
 const listing = JSON.parse(fs.readFileSync(path.join(GEN, 'programs.json'), 'utf8')) as { naga: string; programs: Prog[] };
 const programs = Object.fromEntries(listing.programs.map((p) => [p.name, p]));

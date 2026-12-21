@@ -27,7 +27,7 @@ jobs:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15"]' || '["macos-15","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
-      PYTHONPATH: python
+      PYTHONPATH: sdk/python
       CALIPER_AGENT_OFFLINE: '1'
       CALIPER_TEST_RUN: '1'
       HF_HUB_OFFLINE: '1'

@@ -6,7 +6,7 @@ device as it runs; the surface's own time and its peak memory; vmap against
 the loop over perturbed copies; and the per-step cost of the path and marker
 calls.
 
-    PYTHONPATH=python .venv/bin/python tools/bench/bench_landscape.py [--steps 8000] [--repeats 3]
+    PYTHONPATH=sdk/python .venv/bin/python tools/bench/bench_landscape.py [--steps 8000] [--repeats 3]
         [--grid 41] [--diagnose]
 
 The baseline. On MPS, a training loop that never waits for the device and
@@ -71,7 +71,7 @@ def notebook(steps: int) -> dict:
 
 def viewer(url: str) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, __file__, "--drain", url],
-                            env={**os.environ, "PYTHONPATH": str(REPO / "python")})
+                            env={**os.environ, "PYTHONPATH": str(REPO / "sdk" / "python")})
 
 
 def wait_subscribed(server, view: subprocess.Popen, scene: str = "landscape",
@@ -326,7 +326,7 @@ def surface(steps: int) -> None:
 
 def child(args: list[str]) -> dict:
     p = subprocess.run([sys.executable, __file__] + args, capture_output=True, text=True,
-                       env={**os.environ, "PYTHONPATH": str(REPO / "python")}, timeout=1800)
+                       env={**os.environ, "PYTHONPATH": str(REPO / "sdk" / "python")}, timeout=1800)
     if p.returncode:
         sys.stderr.write(p.stdout + p.stderr)
         raise SystemExit(f"{args} failed")

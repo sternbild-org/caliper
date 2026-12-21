@@ -11,7 +11,7 @@
 // has no expressions. It needs no ImGui and no platform code, so that the
 // browser's blueprint runtime can build it to WebAssembly.
 //
-// The functions are defined in src/builder/text/bound_text.cpp. Nothing
+// The functions are defined in src/core/text/bound_text.cpp. Nothing
 // here throws.
 #include <map>
 #include <string>

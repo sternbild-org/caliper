@@ -8,8 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$(cd "$1" && pwd)"
 PKG="$BUILD/py/caliper"
 rm -rf "$PKG" && mkdir -p "$PKG/bin"
-for f in "$ROOT"/python/caliper/*.py; do ln -sf "$f" "$PKG/$(basename "$f")"; done
-for so in "$BUILD"/python/_native*.so "$BUILD"/python/_live*.so; do
+for f in "$ROOT"/sdk/python/caliper/*.py; do ln -sf "$f" "$PKG/$(basename "$f")"; done
+for so in "$BUILD"/sdk/python/_native*.so "$BUILD"/sdk/python/_live*.so; do
     [ -e "$so" ] && ln -sf "$so" "$PKG/$(basename "$so")"
 done
 if [ -e "$BUILD/caliper-viewer" ]; then ln -sf "$BUILD/caliper-viewer" "$PKG/bin/caliper-viewer"; fi

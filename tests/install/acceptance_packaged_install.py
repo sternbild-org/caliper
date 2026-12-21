@@ -13,11 +13,11 @@ produced by tools/package_macos.py without touching /Applications,
      and otool -L relocatability, and build and run standalone out-of-tree CMake
      consumers (sending_only and with_embed, mirroring the CTest
      caliper_cpp_install / CALIPER_CPP_PROBE_DIR proof).
-  2. Idempotent installation via ../../tools/install.sh --from <dist> --prefix <work>/prefix
+  2. Idempotent installation via install.sh --from <dist> --prefix <work>/prefix
      executed twice.
   3. Offline Demo Manager fixture verification: create a local git fixture demo
      repository with a pure-Python wheel and local weights file, install it via
-     ../../tools/install.sh --runtime-only --from <app> --demos fixture-demo --accept-license,
+     install.sh --runtime-only --from <app> --demos fixture-demo --accept-license,
      verify caliper demo list --json, isolated venv imports, weights copy,
      commit-pin update via caliper demo update, and clean removal via
      caliper demo remove.
@@ -56,8 +56,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "scripts" / "../../tools/check_macos_min.py"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "check_macos_min.py"
 CLEAN_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 CPP_FORBIDDEN_LINKS = (
     "libcaliper_embed",
@@ -187,7 +187,7 @@ def _validate_dist_dir(dist_dir: Path) -> Path:
         "Caliper-macos-arm64.dmg",
         "Caliper-macos-arm64.tar.gz",
         "Caliper-cpp-macos-arm64.tar.gz",
-        "../../tools/install.sh",
+        "install.sh",
         "SHA256SUMS",
     )
     for name in required_files:
@@ -209,7 +209,7 @@ def _validate_dist_dir(dist_dir: Path) -> Path:
         "Caliper-macos-arm64.dmg",
         "Caliper-macos-arm64.tar.gz",
         "Caliper-cpp-macos-arm64.tar.gz",
-        "../../tools/install.sh",
+        "install.sh",
         wheels[0].name,
     ):
         _assert(expected_name in sums_entries, f"SHA256SUMS missing entry for {expected_name}: {sums_entries}")
@@ -340,12 +340,12 @@ def _step_cpp_package_check(dist_dir: Path, work_dir: Path) -> None:
 
     _assert(
         CHECK_MACOS_MIN_SCRIPT.is_file(),
-        f"missing ../../tools/check_macos_min.py helper: {CHECK_MACOS_MIN_SCRIPT}",
+        f"missing check_macos_min.py helper: {CHECK_MACOS_MIN_SCRIPT}",
     )
     _run(
         [sys.executable, str(CHECK_MACOS_MIN_SCRIPT), "14.0", *(str(p) for p in dylib_paths)],
         env=clean_env,
-        label="../../tools/check_macos_min.py 14.0 (Caliper C++ dylibs)",
+        label="check_macos_min.py 14.0 (Caliper C++ dylibs)",
     )
 
     for lib_name, dylib in zip(dylib_names, dylib_paths):
@@ -443,7 +443,7 @@ def _step_cpp_package_check(dist_dir: Path, work_dir: Path) -> None:
     # Consumer 1: sending_only (Caliper::Caliper)
     sending_src = consumers_root / "sending_only"
     sending_build = consumers_root / "sending_only-build"
-    shutil.copytree(REPO_ROOT / "tests" / "cpp_install" / "sending_only", sending_src)
+    shutil.copytree(REPO_ROOT / "tests" / "install" / "cpp_install" / "sending_only", sending_src)
     _run(
         [cmake_bin, "-S", str(sending_src), "-B", str(sending_build), *base_configure_args],
         env=cmake_env,
@@ -475,7 +475,7 @@ def _step_cpp_package_check(dist_dir: Path, work_dir: Path) -> None:
     _run(
         [sys.executable, str(CHECK_MACOS_MIN_SCRIPT), "14.0", str(sending_exe)],
         env=clean_env,
-        label="../../tools/check_macos_min.py 14.0 (sending_only)",
+        label="check_macos_min.py 14.0 (sending_only)",
     )
     sending_run = _run(
         [str(sending_exe)],
@@ -496,7 +496,7 @@ def _step_cpp_package_check(dist_dir: Path, work_dir: Path) -> None:
     # Consumer 2: with_embed (Caliper::Embed)
     embed_src = consumers_root / "with_embed"
     embed_build = consumers_root / "with_embed-build"
-    shutil.copytree(REPO_ROOT / "tests" / "cpp_install" / "with_embed", embed_src)
+    shutil.copytree(REPO_ROOT / "tests" / "install" / "cpp_install" / "with_embed", embed_src)
     _run(
         [cmake_bin, "-S", str(embed_src), "-B", str(embed_build), *base_configure_args],
         env=cmake_env,
@@ -517,7 +517,7 @@ def _step_cpp_package_check(dist_dir: Path, work_dir: Path) -> None:
     _run(
         [sys.executable, str(CHECK_MACOS_MIN_SCRIPT), "14.0", str(embed_exe)],
         env=clean_env,
-        label="../../tools/check_macos_min.py 14.0 (with_embed)",
+        label="check_macos_min.py 14.0 (with_embed)",
     )
     embed_png = consumers_root / "with_embed_out.png"
     embed_data = consumers_root / "embed-data"
@@ -840,7 +840,7 @@ def _step_install_idempotent(
     uv_cache_dir: str | None,
 ) -> tuple[Path, Path, Path]:
     _log("Step 2: Running idempotent install twice into isolated prefix")
-    install_sh = dist_dir / "../../tools/install.sh"
+    install_sh = dist_dir / "install.sh"
     env = {
         "HOME": str(home_dir),
         "PATH": CLEAN_PATH,
@@ -851,8 +851,8 @@ def _step_install_idempotent(
         env["UV_CACHE_DIR"] = uv_cache_dir
 
     cmd = ["/bin/sh", str(install_sh), "--from", str(dist_dir), "--prefix", str(prefix_dir)]
-    _run(cmd, env=env, label="../../tools/install.sh (first pass)")
-    _run(cmd, env=env, label="../../tools/install.sh (second pass)")
+    _run(cmd, env=env, label="install.sh (first pass)")
+    _run(cmd, env=env, label="install.sh (second pass)")
 
     app_bundle = prefix_dir / "Applications" / "Caliper.app"
     caliper_bin = app_bundle / "Contents" / "MacOS" / "caliper"
@@ -872,7 +872,7 @@ def _step_install_idempotent(
     _assert(caliper_pkg is not None, f"missing installed caliper package under {venv_python.parent.parent}")
     _assert(
         any(caliper_pkg.glob("__pycache__/__init__.*.pyc")) and any(caliper_pkg.glob("agent/__pycache__/*.pyc")),
-        f"../../tools/install.sh left no compiled bytecode in {caliper_pkg}",
+        f"install.sh left no compiled bytecode in {caliper_pkg}",
     )
 
     zprofile = home_dir / ".zprofile"
@@ -890,11 +890,11 @@ def _step_install_idempotent(
     expected_path_line = f'export PATH="{login_agents_dir}:$PATH"'
     _assert(
         expected_path_line in profile_text,
-        f"../../tools/install.sh did not preserve pre-existing PATH line in {zprofile}:\n{profile_text}",
+        f"install.sh did not preserve pre-existing PATH line in {zprofile}:\n{profile_text}",
     )
     _assert(
         f'export TEST_LOGIN_MARKER="{LOGIN_MARKER_VALUE}"' in profile_text,
-        f"../../tools/install.sh did not preserve TEST_LOGIN_MARKER in {zprofile}",
+        f"install.sh did not preserve TEST_LOGIN_MARKER in {zprofile}",
     )
     _log("Idempotent install verified")
     return app_bundle, cli_link, venv_python
@@ -1025,7 +1025,7 @@ def _step_demo_manager_fixture(
     uv_cache_dir: str | None,
 ) -> None:
     _log("Step 3: Verifying offline Demo Manager install, list, update, and remove")
-    install_sh = dist_dir / "../../tools/install.sh"
+    install_sh = dist_dir / "install.sh"
     data_dir = prefix_dir / "share" / "caliper"
 
     bundled_demos_json = app_bundle / "Contents" / "Resources" / "demos.json"
@@ -1153,7 +1153,7 @@ def _step_demo_manager_fixture(
             "--accept-license",
         ],
         env=demo_env,
-        label="../../tools/install.sh --runtime-only --demos fixture-demo --accept-license (offline)",
+        label="install.sh --runtime-only --demos fixture-demo --accept-license (offline)",
     )
 
     after_install_proc = _run(
@@ -1599,7 +1599,7 @@ def _step_clean_uninstall(
     uv_cache_dir: str | None,
 ) -> None:
     _log("Step 6: Verifying user-data preservation on --uninstall, --uninstall --purge, and fresh home")
-    install_sh = dist_dir / "../../tools/install.sh"
+    install_sh = dist_dir / "install.sh"
 
     # Seed user data in ~/Library/Application Support/Caliper (workspace, database, settings)
     # plus a cache file in ~/Library/Caches/Caliper, then run an upgrade/reinstall into the
@@ -1635,7 +1635,7 @@ def _step_clean_uninstall(
     _run(
         ["/bin/sh", str(install_sh), "--from", str(dist_dir), "--prefix", str(prefix_dir)],
         env=reinstall_env,
-        label="../../tools/install.sh (reinstall over seeded user data)",
+        label="install.sh (reinstall over seeded user data)",
     )
     _assert((user_app_data / "venv" / "bin" / "python").is_file(), "reinstall missing shared venv python")
     _assert((user_app_data / "bin" / "uv").is_file(), "reinstall missing shared uv binary")
@@ -1652,7 +1652,7 @@ def _step_clean_uninstall(
     uninst_proc = _run(
         ["/bin/sh", str(install_sh), "--uninstall", "--prefix", str(prefix_dir)],
         env=env,
-        label="../../tools/install.sh --uninstall (primary prefix, preserving user data)",
+        label="install.sh --uninstall (primary prefix, preserving user data)",
     )
     _assert(not prefix_dir.exists(), f"prefix still exists after uninstall: {prefix_dir}")
     _assert(not user_cache.exists(), f"cache directory still exists after uninstall: {user_cache}")
@@ -1702,7 +1702,7 @@ def _step_clean_uninstall(
     _run(
         ["/bin/sh", str(install_sh), "--uninstall", "--purge", "--prefix", str(prefix_dir)],
         env=env,
-        label="../../tools/install.sh --uninstall --purge (remove kept user data)",
+        label="install.sh --uninstall --purge (remove kept user data)",
     )
     _assert(not user_app_data.exists(), f"app-data folder still exists after --uninstall --purge: {user_app_data}")
     _assert(not user_cache.exists(), f"cache folder still exists after --uninstall --purge: {user_cache}")
@@ -1732,7 +1732,7 @@ def _step_clean_uninstall(
     _run(
         ["/bin/sh", str(install_sh), "--from", str(dist_dir), "--prefix", str(prefix2)],
         env=clean_env,
-        label="../../tools/install.sh (fresh home install)",
+        label="install.sh (fresh home install)",
     )
     _assert((prefix2 / "Applications" / "Caliper.app").is_dir(), f"fresh install missing app bundle: {prefix2}")
     clean_zprofile = clean_home / ".zprofile"
@@ -1747,7 +1747,7 @@ def _step_clean_uninstall(
             "TMPDIR": str(tmp_dir),
             "SHELL": "/bin/zsh",
         },
-        label="../../tools/install.sh --uninstall (fresh home)",
+        label="install.sh --uninstall (fresh home)",
     )
     _assert(not prefix2.exists(), f"prefix2 still exists after uninstall: {prefix2}")
     _assert(not clean_zprofile.exists(), f"fresh home .zprofile was not removed on uninstall: {clean_zprofile}")
@@ -1837,7 +1837,7 @@ def _step_disk_image_route(
     _assert(not os.path.ismount(mnt_dir), f"disk image remained mounted at {mnt_dir}")
     _assert(installed_app.is_dir(), f"copied Caliper.app missing: {installed_app}")
 
-    bundled_installer = installed_app / "Contents" / "Resources" / "../../tools/install.sh"
+    bundled_installer = installed_app / "Contents" / "Resources" / "install.sh"
     _assert(
         bundled_installer.is_file() and os.access(bundled_installer, os.X_OK),
         f"copied Caliper.app missing executable Contents/Resources/install.sh: {bundled_installer}",
@@ -1969,7 +1969,7 @@ def _step_disk_image_route(
         step_label="Step 7b: Running canonical MNIST + Finder-like attachment on disk-image install",
     )
 
-    # Seed user data and cache in dmg_home, then run bundled ../../tools/install.sh --uninstall (offline, no download).
+    # Seed user data and cache in dmg_home, then run bundled install.sh --uninstall (offline, no download).
     dmg_cache = dmg_home / "Library" / "Caches" / "Caliper"
     (dmg_app_data / "workspace").mkdir(parents=True, exist_ok=True)
     dmg_cache.mkdir(parents=True, exist_ok=True)
@@ -2020,9 +2020,9 @@ def _step_disk_image_route(
 
     # Purge remaining user data via --uninstall --purge --app-dir.
     _run(
-        ["/bin/sh", str(dist_dir / "../../tools/install.sh"), "--uninstall", "--purge", "--app-dir", str(apps_dir)],
+        ["/bin/sh", str(dist_dir / "install.sh"), "--uninstall", "--purge", "--app-dir", str(apps_dir)],
         env=uninst_env,
-        label="../../tools/install.sh --uninstall --purge --app-dir (remove kept disk-image user data)",
+        label="install.sh --uninstall --purge --app-dir (remove kept disk-image user data)",
     )
     _assert(not dmg_app_data.exists(), f"dmg_app_data remained after --uninstall --purge: {dmg_app_data}")
     dmg_leftovers = sorted(
@@ -2039,7 +2039,7 @@ def _step_disk_image_route(
     (purge_app_data / "metrics.duckdb").write_bytes(db_bytes)
     (purge_app_data / "workspace" / "saved.blueprint.toml").write_bytes(ws_bytes)
     purge_app = purge_apps_dir / "Caliper.app"
-    purge_bundled_sh = purge_app / "Contents" / "Resources" / "../../tools/install.sh"
+    purge_bundled_sh = purge_app / "Contents" / "Resources" / "install.sh"
     _run(
         ["/bin/sh", str(purge_bundled_sh), "--uninstall", "--purge"],
         env={
@@ -2063,7 +2063,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--dist-dir",
         type=Path,
         required=True,
-        help="Release directory produced by scripts/package_macos.py.",
+        help="Release directory produced by tools/package_macos.py.",
     )
     parser.add_argument(
         "--work-dir",

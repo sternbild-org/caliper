@@ -472,7 +472,7 @@ std::vector<std::string> provider_args(const Options& o, const Provider& p) {
 // offline switch unless --real, and this repository's sidecar on the path.
 bool sidecar_env(const Provider& p, acp::SpawnOptions* spawn, std::string* secret, std::string* problem) {
     const std::string python_dir =
-        (fs::path(CALIPER_BUILDER_SOURCE_DIR) / ".." / ".." / "python").lexically_normal().string();
+        (fs::path(CALIPER_TEST_SOURCE_ROOT) / "sdk" / "python").lexically_normal().string();
     spawn->env.push_back({"PYTHONPATH", python_dir});
     spawn->env.push_back({"PYTHONDONTWRITEBYTECODE", "1"});
     if (p.kind == "scripted") {
@@ -573,7 +573,7 @@ bool build_workspace(const std::string& root, Workspace* w, std::string* problem
         bytes.append(reinterpret_cast<const char*>(v.data()), n * 4);
         if (!write_file(w->ws + "/data/attn.safetensors", bytes)) return *problem = "the safetensors fixture", false;
     }
-    const std::string fixture = std::string(CALIPER_BUILDER_SOURCE_DIR) + "/blueprint/tests/fixtures/dashboard.blueprint.toml";
+    const std::string fixture = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/blueprint/tests/fixtures/dashboard.blueprint.toml";
     if (!write_file(w->ws + "/dashboard.blueprint.toml", read_file(fixture))) return *problem = "the blueprint fixture", false;
     auto opened = Session::open(w->ws);
     if (!opened.error.ok()) return *problem = opened.error.message, false;
@@ -880,7 +880,7 @@ TaskRun run_once(const Options& o, const Provider& p, const ModelCaps& caps, Wor
     }
     acp::AcpClientOptions co;
     co.agent_argv = {o.python, "-P", "-m", "caliper.agent", "--command-table",
-                     std::string(CALIPER_BUILDER_SOURCE_DIR) + "/commands/command_table.json", "--api-file", w.api_file};
+                     std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/commands/command_table.json", "--api-file", w.api_file};
     for (const auto& a : provider_args(o, p)) co.agent_argv.push_back(a);
     if (p.kind == "openai-compatible") {
         co.agent_argv.insert(co.agent_argv.end(), {"--model-vision", caps.vision ? "yes" : "no"});
@@ -1005,7 +1005,7 @@ bool probe(const Options& o, const Provider& p, ModelCaps* caps, std::string* se
 std::string sidecar_version(const Options& o) {
     acp::SpawnOptions spawn;
     const std::string python_dir =
-        (fs::path(CALIPER_BUILDER_SOURCE_DIR) / ".." / ".." / "python").lexically_normal().string();
+        (fs::path(CALIPER_TEST_SOURCE_ROOT) / "sdk" / "python").lexically_normal().string();
     spawn.argv = {o.python, "-P", "-m", "caliper.agent", "--version"};
     spawn.env = {{"PYTHONPATH", python_dir}, {agent::kOfflineVariable, "1"}};
     acp::RunLimits limits;

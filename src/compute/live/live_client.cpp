@@ -1,5 +1,5 @@
 // live_client.cpp: the CLIENT half of the live protocol (caliper/live.h), used
-// by the training process through python/src/_live.mm.
+// by the training process through sdk/python/src/_live.mm.
 //
 // A client owns one session: the control segment "/<session>-ctl", one segment
 // per view and a JSON record in <data_root>/live/ that lets a viewer

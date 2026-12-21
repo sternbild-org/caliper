@@ -19,7 +19,7 @@
                                whose message is invalid
 
 The ids, the kind and the capability are proposals of the 3.2 draft; see the
-3.2 block of include/caliper/live_net.h.
+3.2 block of sdk/c/include/caliper/live_net.h.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from caliper import _wire as w
 # Per-shape encoders exist only in the test tree.
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "sdk/python/tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "sdk/python/tests"))
 import legacy_scene_encoder
 legacy_scene_encoder.install()
 

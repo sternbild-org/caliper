@@ -288,7 +288,7 @@ export CALIPER_PYTHON=/tmp/py/bin/python
 (cd web && npm ci && npx playwright install chromium-headless-shell && node build.mjs --test &&
   npx playwright test --project=swiftshader --project=canvas2d)
 "$CALIPER_PYTHON" tools/build_web.py --check --no-install
-CALIPER_REQUIRE_WEB_VIEWS=1 PYTHONPATH=python "$CALIPER_PYTHON" -m pytest --noconftest \
+CALIPER_REQUIRE_WEB_VIEWS=1 PYTHONPATH=sdk/python "$CALIPER_PYTHON" -m pytest --noconftest \
   sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py
 ```
 

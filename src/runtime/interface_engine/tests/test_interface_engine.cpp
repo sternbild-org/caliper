@@ -5545,10 +5545,10 @@ TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision 
     auto find_repo_root = []() -> fs::path {
         const fs::path file_path(__FILE__);
         if (file_path.is_absolute())
-            return (file_path.parent_path() / ".." / "..").lexically_normal();
+            return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
         fs::path cur = fs::current_path();
         for (int depth = 0; depth < 6; ++depth) {
-            const fs::path via_file = (cur / file_path).parent_path().parent_path().parent_path().lexically_normal();
+            const fs::path via_file = (cur / file_path).parent_path().parent_path().parent_path().parent_path().parent_path().lexically_normal();
             if (fs::is_regular_file(via_file / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
                 return via_file;
             if (fs::is_regular_file(cur / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
@@ -5557,7 +5557,7 @@ TEST_CASE("ui_piece: examples/mnist Class Separation, Stroke Evidence, Decision 
                 break;
             cur = cur.parent_path();
         }
-        return (file_path.parent_path() / ".." / "..").lexically_normal();
+        return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
     };
     const fs::path repo_root = find_repo_root();
     const fs::path mnist_dir = repo_root / "examples" / "mnist";
@@ -6325,10 +6325,10 @@ TEST_CASE("ui_lint: Class Separation, Stroke Evidence, and Decision Boundary pie
     auto find_repo_root = []() -> fs::path {
         const fs::path file_path(__FILE__);
         if (file_path.is_absolute())
-            return (file_path.parent_path() / ".." / "..").lexically_normal();
+            return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
         fs::path cur = fs::current_path();
         for (int depth = 0; depth < 6; ++depth) {
-            const fs::path via_file = (cur / file_path).parent_path().parent_path().parent_path().lexically_normal();
+            const fs::path via_file = (cur / file_path).parent_path().parent_path().parent_path().parent_path().parent_path().lexically_normal();
             if (fs::is_regular_file(via_file / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
                 return via_file;
             if (fs::is_regular_file(cur / "examples" / "mnist" / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml"))
@@ -6337,7 +6337,7 @@ TEST_CASE("ui_lint: Class Separation, Stroke Evidence, and Decision Boundary pie
                 break;
             cur = cur.parent_path();
         }
-        return (file_path.parent_path() / ".." / "..").lexically_normal();
+        return (file_path.parent_path() / ".." / ".." / ".." / "..").lexically_normal();
     };
     auto read_all = [](const fs::path& p) -> std::string {
         std::ifstream in(p, std::ios::binary);
@@ -6429,7 +6429,7 @@ TEST_CASE("ui_lint: Class Separation, Stroke Evidence, and Decision Boundary pie
     // Old M9 dashboard: mnist_training_control emits stock_chart_stack + button_panel (while ok() stays true).
     {
         const std::string src = read_all(
-            repo_root / "tests" / "fixtures" / "mnist_dashboard" / "pieces" / "mnist_training_control" / "1" / "ui.luau");
+            repo_root / "tests" / "support" / "fixtures" / "mnist_dashboard" / "pieces" / "mnist_training_control" / "1" / "ui.luau");
         const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(src);
         REQUIRE_MESSAGE(res.ok(), res.diagnostic.code << ": " << res.diagnostic.message);
         CHECK_FALSE(res.bytecode.empty());
@@ -6447,7 +6447,7 @@ TEST_CASE("ui_lint: Class Separation, Stroke Evidence, and Decision Boundary pie
     // Old M9 dashboard: mnist_probe_digits emits discrete_filter_table (while ok() stays true).
     {
         const std::string src = read_all(
-            repo_root / "tests" / "fixtures" / "mnist_dashboard" / "pieces" / "mnist_probe_digits" / "1" / "ui.luau");
+            repo_root / "tests" / "support" / "fixtures" / "mnist_dashboard" / "pieces" / "mnist_probe_digits" / "1" / "ui.luau");
         const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(src);
         REQUIRE_MESSAGE(res.ok(), res.diagnostic.code << ": " << res.diagnostic.message);
         CHECK_FALSE(res.bytecode.empty());

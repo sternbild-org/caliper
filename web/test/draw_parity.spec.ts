@@ -42,7 +42,7 @@
 // util.ts).
 //
 // The fixture comes from CALIPER_DRAW_PARITY_DIR (the folder the tool wrote), the WebAssembly views
-// from CALIPER_WASM_DIR, else python/caliper/_web. Where the app's side had no Metal device it wrote
+// from CALIPER_WASM_DIR, else sdk/python/caliper/_web. Where the app's side had no Metal device it wrote
 // the frames only. The browser then draws them and checks its refusals and the size of its pictures,
 // and the test ends as below, because no count of the app exists to compare. A test without the
 // fixture, the views or the app's pictures is reported as skipped with the reason, and it fails
@@ -67,7 +67,7 @@ import zlib from 'node:zlib';
 import { appSideMissing, recordParityMetrics, REPO, serve, shotPath, WEB } from './util.js';
 import { ColorStats, DELTA_E_JND, pixelDeltaE, sameColor } from './color.js';
 
-const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'python', 'caliper', '_web');
+const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 const FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
 const FIXTURE = process.env.CALIPER_DRAW_PARITY_DIR ?? '';
 const CAPTURES = process.env.CALIPER_DRAW_PARITY_CAPTURES ?? '';
@@ -392,8 +392,8 @@ test('the module draws the draw halves that PROGRAM and RESOURCE bring over its 
   // app's counts of each program that the shown view holds are the live counts too. Null when the app drew nothing.
   const counts = appCounts();
   const metrics: Record<string, unknown> = {};
-  const proc = spawn(PYTHON, [path.join(REPO, 'tests', 'draw_parity', 'serve_fixture.py'), '--fixture', FIXTURE],
-    { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PYTHONPATH: path.join(REPO, 'python') } });
+  const proc = spawn(PYTHON, [path.join(REPO, 'tests', 'support', 'draw_parity', 'serve_fixture.py'), '--fixture', FIXTURE],
+    { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PYTHONPATH: path.join(REPO, 'sdk', 'python') } });
   const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
   try {
     const url = await new Promise<string>((ok, fail) => {

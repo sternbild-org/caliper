@@ -463,7 +463,7 @@ def main() -> int:
     import caliper._ring as ring_mod
     import caliper.live as live_mod
     # Staged build trees (tools/py_stage.sh) symlink top-level modules, not examples/.
-    py_src = Path(__file__).resolve().parents[4] / "python" / "caliper"
+    py_src = Path(__file__).resolve().parents[4] / "sdk" / "python" / "caliper"
     if py_src.is_dir() and str(py_src) not in caliper.__path__:
         caliper.__path__.append(str(py_src))
     from caliper.examples import mnist

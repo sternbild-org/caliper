@@ -278,7 +278,7 @@ bool shm_exists(const std::string& name) {
 }
 
 #ifdef CALIPER_TEST_LIVE_CUDA
-// The same hang guard as READER_GUARD_S of python/tests/test_live_session.py.
+// The same hang guard as READER_GUARD_S of sdk/python/tests/test_live_run.py.
 constexpr auto kHangGuard = std::chrono::seconds(10);
 
 uint64_t fnv1a(const void* data, size_t bytes) {

@@ -14,9 +14,9 @@ import numpy as np
 from caliper import _controls, _net, _net_ring, _wire
 from caliper._net_dataview import Reduced
 
-FIXTURE = (Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "wire_v3" / "v3_2"
+FIXTURE = (Path(__file__).resolve().parents[3] / "tests" / "support" / "fixtures" / "wire_v3" / "v3_2"
            / "snapshot_stamped.json")
-SERIES_FIXTURE = (Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "wire_v3" / "v3_2"
+SERIES_FIXTURE = (Path(__file__).resolve().parents[3] / "tests" / "support" / "fixtures" / "wire_v3" / "v3_2"
                   / "series_stamps.json")
 INT64_MIN = -(1 << 63)
 

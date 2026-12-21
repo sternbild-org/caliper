@@ -45,7 +45,7 @@ def set_root(root: Path) -> None:
     """Points the generator at a repository root (a copy, in the generator's own test)."""
     global REPO, SHADERS, GENERATED, MANIFEST
     REPO = root
-    SHADERS = root / "src" / "host" / "gfx" / "shaders"
+    SHADERS = root / "src" / "gpu" / "shaders"
     GENERATED = SHADERS / "generated"
     MANIFEST = SHADERS / "manifest.json"
 
@@ -337,8 +337,8 @@ def generate(driver: Path, out_dir: Path, work: Path) -> dict[str, bytes]:
         for k, path in p["hand_written"].items():
             if k not in OUTPUTS or k in p["outputs"]:
                 raise Error(f"{p['name']}: hand-written {k} must be a known output that is not generated")
-            if not (REPO / "src" / "host" / path).exists():
-                raise Error(f"{p['name']}: the hand-written {k}, src/host/{path}, does not exist")
+            if not (REPO / "src" / path).exists():
+                raise Error(f"{p['name']}: the hand-written {k}, src/{path}, does not exist")
         for k in OUTPUTS:
             if k not in p["outputs"] and k not in p["hand_written"]:
                 raise Error(f"{p['name']}: {k} is neither generated nor hand-written")

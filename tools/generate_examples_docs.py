@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate MkDocs examples navigation, index, pages, and media assets from registry/examples.toml.
 
-Reads active entries from registry/examples.toml via scripts/registry_examples.py.
+Reads active entries from registry/examples.toml via tools/registry_examples.py.
 During an MkDocs build, docs-theme/gen_examples.py calls generate() through
 mkdocs-gen-files to emit virtual Markdown pages, examples/.nav.yml, and copied
 media assets without committing generated files under docs/examples/.
@@ -30,7 +30,7 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
 NAV_REL = "examples/.nav.yml"
 INDEX_REL = "examples/index.md"
 ASSETS_PREFIX = "examples/assets"
-GENERATED_COMMENT = "<!-- Generated at MkDocs build time by scripts/generate_examples_docs.py. -->"
+GENERATED_COMMENT = "<!-- Generated at MkDocs build time by tools/generate_examples_docs.py. -->"
 
 _PLAIN_YAML_SCALAR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]*\Z")
 _BACKTICK_RUN_RE = re.compile(r"`+")
@@ -86,7 +86,7 @@ def _blockquote(text: str) -> list[str]:
 def render_nav(entries: list[dict[str, Any]]) -> str:
     """Render virtual examples/.nav.yml preserving registry order."""
     lines = [
-        "# Generated at MkDocs build time by scripts/generate_examples_docs.py.",
+        "# Generated at MkDocs build time by tools/generate_examples_docs.py.",
         "nav:",
         "  - index.md",
         "  - MNIST: mnist.md",

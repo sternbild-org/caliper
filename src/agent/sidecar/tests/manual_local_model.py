@@ -29,8 +29,8 @@ from collections import Counter
 from pathlib import Path
 
 AGENT_DIR = Path(__file__).resolve().parent.parent
-PYTHON_DIR = AGENT_DIR.parents[2] / "python"
-COMMAND_TABLE = AGENT_DIR.parent / "commands" / "command_table.json"
+PYTHON_DIR = AGENT_DIR.parents[2] / "sdk" / "python"
+COMMAND_TABLE = AGENT_DIR.parents[1] / "core" / "commands" / "command_table.json"
 
 PROMPT = (
     "Import the files data/run42_metrics.parquet and data/attn.safetensors and run their loaders. "

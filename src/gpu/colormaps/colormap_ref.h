@@ -2,7 +2,7 @@
 // colormap_ref.h: declarations for the CPU reference colormap LUTs and
 // conversion functions (defined in src/runtime/tensor_bridge/tensor_bridge.cpp).
 //
-// Kept in src/host/gfx/ so graphics-layer headers (colormap_keys.h,
+// Kept in src/gpu/colormaps/ so graphics-layer headers (colormap_keys.h,
 // colormap_tables.h) and renderers (webgpu_renderer.cpp) depend downward on
 // gfx without including the host-level tensor_bridge.h.
 #include <caliper/services/tensor_bridge_v1.h>

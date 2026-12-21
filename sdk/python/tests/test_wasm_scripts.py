@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-SCRIPTS = REPO / "scripts"
+REPO = Path(__file__).resolve().parents[3]
+SCRIPTS = REPO / "tools"
 BUILD_WASM = SCRIPTS / "build_wasm.py"
 FETCH_WASM = SCRIPTS / "fetch_wasm.py"
 sys.path.insert(0, str(SCRIPTS))

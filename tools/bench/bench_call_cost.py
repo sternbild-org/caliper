@@ -2,7 +2,7 @@
 docs/development/performance.md measures it: 100,000 calls per row, each timed
 singly with perf_counter_ns, median and p99 in microseconds.
 
-    PYTHONPATH=python .venv/bin/python tools/bench/bench_call_cost.py [--calls 100000] [--scenes]
+    PYTHONPATH=sdk/python .venv/bin/python tools/bench/bench_call_cost.py [--calls 100000] [--scenes]
 
 A network route is open (caliper.serve(), the Python sender) with no viewer,
 so every call returns False after its check. The rows: caliper.show of a

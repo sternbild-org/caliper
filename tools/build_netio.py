@@ -4,7 +4,7 @@
 It needs a C++17 compiler, CMake, Ninja (or make) and nanobind in the Python
 that runs this script, and nothing else of the project: it compiles
 sdk/python/src/_netio.cpp and src/protocol/net in a few seconds and copies the module
-into sdk/python/caliper/, where ``PYTHONPATH=python`` finds it (git ignores it),
+into sdk/python/caliper/, where ``PYTHONPATH=sdk/python`` finds it (git ignores it),
 and into the caliper package that this Python has installed, if any (a wheel
 in a virtual environment). Run it with the Python of the training script:
 
@@ -39,7 +39,7 @@ def installed_package() -> str | None:
     if spec is None or not spec.submodule_search_locations:
         return None
     d = os.path.realpath(list(spec.submodule_search_locations)[0])
-    return None if d == os.path.realpath(os.path.join(ROOT, "python", "caliper")) else d
+    return None if d == os.path.realpath(os.path.join(ROOT, "sdk", "python", "caliper")) else d
 
 
 def main() -> int:
@@ -49,7 +49,7 @@ def main() -> int:
     args = ap.parse_args()
     build = args.build_dir or os.path.join(ROOT, "build", "netio-asan" if args.asan else "netio")
     gen = ["-G", "Ninja"] if shutil.which("ninja") else []
-    cfg = ["cmake", "-S", os.path.join(ROOT, "python", "netio"), "-B", build, *gen,
+    cfg = ["cmake", "-S", os.path.join(ROOT, "sdk", "python", "netio"), "-B", build, *gen,
            f"-DPython_EXECUTABLE={sys.executable}",
            f"-DCMAKE_BUILD_TYPE={'Debug' if args.asan else 'Release'}",
            f"-DNETIO_ASAN={'ON' if args.asan else 'OFF'}"]
@@ -59,7 +59,7 @@ def main() -> int:
     if not built:
         print("the build produced no module", file=sys.stderr)
         return 1
-    dests = [os.path.join(ROOT, "python", "caliper")]
+    dests = [os.path.join(ROOT, "sdk", "python", "caliper")]
     other = installed_package()
     if other is not None:
         dests.append(other)

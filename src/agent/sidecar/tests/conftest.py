@@ -35,13 +35,13 @@ class _LoopbackHTTPServer(ThreadingHTTPServer):
 
 AGENT_DIR = Path(__file__).resolve().parent.parent
 ROOT = AGENT_DIR.parents[2]
-PYTHON_DIR = ROOT / "python"
+PYTHON_DIR = ROOT / "sdk" / "python"
 # No test reaches a model server off loopback (sdk/python/caliper/agent/offline.py): the
 # switch is on in this process, for the code that runs in it, and in every
 # sidecar a test starts.
 OFFLINE_ENV = "CALIPER_AGENT_OFFLINE"
 os.environ[OFFLINE_ENV] = "1"
-COMMAND_TABLE = AGENT_DIR.parent / "commands" / "command_table.json"
+COMMAND_TABLE = AGENT_DIR.parents[1] / "core" / "commands" / "command_table.json"
 FAKE_KEY = "sk-ant-api03-TESTONLY-" + "Zx9" * 20 + "-fakeAA"
 FAKE_TOKEN = "fakeSessionToken_0123456789abcdef"
 

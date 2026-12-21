@@ -1,4 +1,4 @@
-"""Tests for scripts/shared_colors.py."""
+"""Tests for tools/shared_colors.py."""
 
 import shutil
 import sys
@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 

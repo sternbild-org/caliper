@@ -474,7 +474,7 @@ TEST_CASE("chat pane: local Ollama offer arrives dynamically and saves only the 
     std::ofstream(py) << "#!/bin/sh\nexit 0\n";
     fs::permissions(py, fs::perms::owner_all, fs::perm_options::replace);
     const fs::path src = dir / "src";
-    fs::create_directories(src / "python" / "caliper" / "agent");
+    fs::create_directories(src / "sdk" / "python" / "caliper" / "agent");
 
     const std::string path = (dir / "side-chat.json").string();
     App a(dir / "ws");

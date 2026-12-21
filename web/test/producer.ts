@@ -12,7 +12,7 @@ import { REPO, WEB, wireModule } from './util.js';
 export const PYTHON = process.env.CALIPER_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python');
 // The WebAssembly views' three files: CALIPER_WASM_DIR, else the package's
 // _web folder, where tools/build_wasm.py and tools/fetch_wasm.py put them.
-export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'python', 'caliper', '_web');
+export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 export const HAVE_PYTHON = fs.existsSync(PYTHON);
 
 export interface ProducerEvent { view: string; type: string; detail: Record<string, unknown>; sub?: number; seq?: number }

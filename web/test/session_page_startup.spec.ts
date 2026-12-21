@@ -18,7 +18,7 @@ import path from 'node:path';
 import { REPO } from './util.js';
 import { applySnapshot, MODULE_FILES, openSessionPage, pageStats, WASM, withSessionPage } from './session-page.js';
 
-const ANSWER = path.join(REPO, 'tests', 'draw_parity', 'session', 'grand_tour.json');
+const ANSWER = path.join(REPO, 'tests', 'interface', 'draw_parity', 'session', 'grand_tour.json');
 const STARTS = 40;
 
 test.describe.configure({ timeout: 0 });

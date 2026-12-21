@@ -17,7 +17,7 @@ flowchart LR
 [](){#backends}
 ## Graphics Layer
 
-The graphics layer in `src/host/gfx/` defines the internal C++17 namespace `caliper_gfx` (`src/compute/gfx/gfx.h`). Its resource model and default limits match WebGPU, and none of its types cross Instrument ABI. Caliper JS draws every resource through this layer. Native scene and points views draw through it on Metal.
+The graphics layer in `src/compute/gfx/` defines the internal C++17 namespace `caliper_gfx` (`src/compute/gfx/gfx.h`). Its resource model and default limits match WebGPU, and none of its types cross Instrument ABI. Caliper JS draws every resource through this layer. Native scene and points views draw through it on Metal.
 
 Every public method on `caliper_gfx::Backend` validates inputs once inside `src/compute/gfx/core.cpp` before it invokes a protected backend hook. Typed 64-bit handles (`Buffer`, `Texture`, `Sampler`, `Program`, `Pipeline`, `BindGroup`, `Readback`) pack a 24-bit slot index, a 36-bit generation, and a 4-bit kind. When a caller releases a handle, the core retires that handle immediately. The backend destroys the GPU object only after the last submit (`Serial`) completes. If a slot wraps its generation counter, the core retires that slot permanently so an old identifier never matches a new resource.
 

@@ -3,6 +3,8 @@
 
 Run from the repository root. Use --write-map to update the map after a rule
 or index change, --check to verify it, and --apply on a clean checkout.
+With the move still staged and HEAD at the base, run this version with
+--paths to leave the constructed path changes unstaged for separate review.
 """
 
 import argparse
@@ -189,13 +191,13 @@ def join(directory, path):
 class References:
     """Resolve original paths before a rename changes their scope."""
 
-    def __init__(self, mapping, rules):
+    def __init__(self, mapping, rules, *, moved=False):
         self.files = mapping
         self.folders = {}
         self.renamed_names = {}
         self.generated_headers = {
             spelling
-            for path in mapping
+            for path in (mapping.values() if moved else mapping)
             if path.endswith((".cmake", "CMakeLists.txt")) and not path.startswith("third_party/")
             for spelling in CMAKE_GENERATED_HEADER.findall(Path(path).read_text(encoding="utf-8"))
         }
@@ -506,6 +508,302 @@ class References:
         return result
 
 
+class MovedPaths(References):
+    """Resolve constructed paths in the staged move. HEAD still has the original names."""
+
+    def require(self, path):
+        target = self.target(path.rstrip("/"))
+        if target is None:
+            raise MoveError(f"No destination for {path}")
+        return target + ("/" if path.endswith("/") else "")
+
+    def parts(self, path, separator=' / ', quote='"'):
+        return separator.join(quote + name + quote for name in self.require(path).split('/'))
+
+    def original_tokens(self, old, text, pattern, transform):
+        # The move preserves token order. Match by position so two tokens
+        # with the same moved spelling can still refer to different originals.
+        original = git("show", "HEAD:" + old).decode()
+        matches = list(re.finditer(pattern, original))
+        if len(matches) != len(re.findall(pattern, text)):
+            raise MoveError(f"Different token counts for {old} and {self.files[old]}")
+        tokens = iter(matches)
+        return re.sub(pattern, lambda m: transform(next(tokens)), text)
+
+    def python_roots(self, old, text):
+        new = self.files[old]
+        depth, moved = old.count("/"), new.count("/")
+        file = "Path(__file__).resolve()"
+        # parents[0] is the immediate parent. Package siblings keep their
+        # relative paths when the whole package moves down a level.
+        if depth != moved:
+            root = f"{file}.parents[{moved}]"
+            text = text.replace(f"{file}.parents[{depth}]", root)
+            text = text.replace(file + ".parent" * (depth + 1), root)
+            if old.startswith("scripts/") and new.startswith("tests/commands/"):
+                # HERE locates the tools that these tests import, not the test itself.
+                tools = root + " / " + self.parts("scripts")
+                text = re.sub(r'Path\(__file__\)\.resolve\(\)\.parent\b', tools, text)
+            elif "HERE = " + file + ".parent" in text:
+                text = text.replace(f"HERE.parents[{depth - 1}]", f"HERE.parents[{moved - 1}]")
+                text = text.replace("ROOT = HERE" + ".parent" * depth, f"ROOT = HERE.parents[{moved - 1}]")
+            elif "here = " + file + ".parent" in text:
+                text = text.replace(f"here.parents[{depth - 1}]", f"here.parents[{moved - 1}]")
+                text = text.replace(f"len(here.parents) > {depth - 1}", f"len(here.parents) > {moved - 1}")
+            elif "HERE = os.path.dirname(" in text:
+                def above(n):
+                    return "os.path.dirname(" * n + "HERE" + ")" * n
+                text = re.sub(re.escape(above(depth)) + r',\s*"python"',
+                              above(moved) + ", " + self.parts("python", ", "), text)
+
+        if ' / "bench" / ' in text and old.startswith("python/tests/"):
+            # The benchmarks no longer share a package root with these tests.
+            bench = self.require("python/bench")
+            text = text.replace(f'{file}.parents[{depth - 1}] / "bench"',
+                                f'{file}.parents[{moved}] / ' + self.parts("python/bench"))
+            text = text.replace('BENCH.parents[1]', f'BENCH.parents[{len(bench.split("/"))}] / ' + self.parts("python"))
+
+        # The source copy uses the moved name. The installed copies use
+        # SCOPE_FILE, whose public spelling is part of the install rules.
+        if '"commands" / SCOPE_FILE' in text:
+            scope = re.search(r'^SCOPE_FILE = ("[^"]+")$', text, re.M)
+            if not scope:
+                raise MoveError(f"Missing scope file name in {new}")
+            text = text.replace('"commands" / SCOPE_FILE', '"commands" / ' + scope[1])
+        return text
+
+    def python(self, old, text):
+        new = self.files[old]
+        text = self.python_roots(old, text)
+        if new.startswith(("tests/commands/tools/", "tests/install/")):
+            # Command names and site URLs are relative to the fixture. Only
+            # restore spellings that the first pass made relative to this file.
+            original = git("show", "HEAD:" + old).decode()
+            pattern = r'(?<![\w./-])(?:[\w-]+\.(?:py|sh)\b|\.\./(?:docs|examples)/)'
+            for token in sorted(set(re.findall(pattern, original))):
+                relative = self.literal(token, old, local_first=True)
+                if relative != token:
+                    text = re.sub(r"(?<![\w./-])" + re.escape(relative), token, text)
+
+        if new.startswith("tests/commands/tools/"):
+            # The version fixture declares its own copy paths. The code and
+            # environment scans instead discover files under repository roots.
+            versions = re.search(r'SAMPLE_VERSIONS_TOML = """(.*?)"""', text, re.S)
+            copies = set(re.findall(r'file = "([^"]+)"', versions[1])) if versions else set()
+
+            def fixture(m):
+                if m[0] in copies:
+                    return m[0]
+                return self.require(m[1]) + m[2]
+
+            roots = "python/caliper|sdk/include|src/builder/blueprint"
+            if posixpath.basename(old).startswith("test_registry"):
+                roots += r"|python|include|sdk(?=/[\w-]+\.hpp)"
+            text = re.sub(rf'(?<![\w./!-])({roots})(/[\w./-]+)', fixture, text)
+            for folder in ("src/builder/loaders", "src/host/ui_piece"):
+                text = text.replace("/" + folder + "/", "/" + self.require(folder) + "/")
+
+            text = re.sub(r"(?m)^\.\./(test_\w+\.cpp)(?=:\d+:)", lambda m: "../" + self.require("tests/" + m[1]), text)
+
+        # The prefix comparison must include every component of the web root.
+        web = "python/caliper/_web"
+        for op in ("==", "!="):
+            text = text.replace(f'.parts[:{len(web.split("/"))}] {op} ("python", "caliper", "_web")',
+                                f'.parts[:{len(self.require(web).split("/"))}] {op} ({self.parts(web, ", ")})')
+        text = re.sub(r'Path\("src"\) / "host" / "gfx" / "shaders"',
+                      lambda m: self.parts("src/host/gfx/shaders").replace('"src"', 'Path("src")'), text)
+        if "AGENT_DIR.parent" in text:
+            # Commands and the sidecar now share only the source root.
+            relative = relpath(self.require("src/builder/commands"), self.require("src/builder/agent"))
+            steps = relative.split("/")
+            up = steps.count("..")
+            target = f"AGENT_DIR.parents[{up - 1}]" + "".join(f' / "{part}"' for part in steps[up:])
+            text = text.replace('AGENT_DIR.parent / "commands"', target)
+        return text
+
+    def build_paths(self, old, text):
+        # Standalone builder projects already compute their own repository root.
+        root = "_caliper_repo_root" if old.startswith("src/builder/") else "CMAKE_SOURCE_DIR"
+        text = re.sub(r'CALIPER_BUILDER_SOURCE_DIR="[^"]+"', 'CALIPER_TEST_SOURCE_ROOT="${' + root + '}"', text)
+
+        def surface(m):
+            dest = self.require(join(posixpath.dirname(old), m[1]))
+            if posixpath.dirname(dest) == posixpath.dirname(self.files[old]):
+                return "${_surface_dir}/" + posixpath.basename(dest)
+            return "${CMAKE_SOURCE_DIR}/" + dest
+
+        text = re.sub(r'\$\{_surface_dir\}/([\w.]+)', surface, text)
+        text = re.sub(r'(\$\{CMAKE_SOURCE_DIR\}/)(src/host/renderer/shaders|python/caliper/_web)/(?=\$|\*)',
+                      lambda m: m[1] + self.require(m[2]) + "/", text)
+        # These variables name checkout roots. Install destinations and
+        # paths relative to a build directory use different namespaces.
+        return re.sub(r'(\$\{(?:REPO|_CALIPER_AUDIO_ROOT|_caliper_programs_repo_root|CALIPER_SOURCE_DIR)\}/)'
+                      r'(src/host(?:/net/|/audio/[\w.]+)?|include|python/src/[\w.]+|tests/test_[\w.]+|scripts/[\w.]+)',
+                      lambda m: m[1] + ("src" if m[2] in SOURCE_ROOTS else self.require(m[2])), text)
+
+    def source(self, old, text):
+        depth, moved = old.count("/"), self.files[old].count("/")
+        if depth != moved:
+            text = text.replace("file_path.parent_path()" + ' / ".."' * depth + ")",
+                                "file_path.parent_path()" + ' / ".."' * moved + ")")
+            text = text.replace("(cur / file_path)" + ".parent_path()" * (depth + 1),
+                                "(cur / file_path)" + ".parent_path()" * (moved + 1))
+        # References to the containing graphics module follow its split.
+        if posixpath.dirname(old) == "src/host/gfx":
+            text = re.sub(r"src/host/gfx/(?= )", posixpath.dirname(self.files[old]) + "/", text)
+        # Builder tests use a repository root because the modules now span
+        # layers. The old builder root was two levels below the repository.
+        if "CALIPER_BUILDER_SOURCE_DIR" in text:
+            text = re.sub(r'(fs::path\((?:builder|CALIPER_BUILDER_SOURCE_DIR)\))'
+                          r'(?:\.parent_path\(\)| / "\.\."){2}', r'\1', text)
+            text = re.sub(r'''((?:std::string\(CALIPER_BUILDER_SOURCE_DIR\)|builder|sys\.argv\[1\])\s*\+\s*["']/)([\w./]+)''',
+                          lambda m: m[1] + self.require("src/builder/" + m[2]), text)
+            text = text.replace("CALIPER_BUILDER_SOURCE_DIR", "CALIPER_TEST_SOURCE_ROOT")
+        return re.sub(r'(std::string\(CALIPER_TEST_SOURCE_ROOT\) \+ "/)(tests/[\w./]+)',
+                      lambda m: m[1] + self.require(m[2]), text)
+
+    def javascript(self, old, text):
+        # Node resolves a relative import from the importer. TypeScript uses
+        # the emitted .js extension even when the tracked source ends in .ts.
+        before = posixpath.dirname(old)
+        after = posixpath.dirname(self.files[old])
+
+        pattern = r"""(\b(?:from |import\()["'])([^"'\n]+)"""
+
+        def module(m):
+            prefix, spelling = m.groups()
+            if not spelling.startswith(("./", "../")):
+                return m[0]
+            path = join(before, spelling)
+            if path.endswith(".js"):
+                base = path.removesuffix(".js")
+                source = next((base + ext for ext in (".ts", ".d.ts", ".js") if base + ext in self.files), None)
+                if not source:
+                    raise MoveError(f"Unknown JavaScript import {spelling} in {old}")
+                target = self.files[source].removesuffix(source[len(base):]) + ".js"
+            elif "/node_modules/" in path:
+                target = path
+            else:
+                target = self.require(path)
+            value = relpath(target, after)
+            return prefix + (value if value.startswith(".") else "./" + value)
+
+        text = self.original_tokens(old, text, pattern, module)
+
+        def join_parts(m):
+            path = "/".join(re.findall("'([^']+)'", m[2]))
+            return m[1] + self.parts(path, ", ", "'")
+
+        text = re.sub(r"((?:path\.(?:join|resolve)\((?:REPO|repoRoot|here, '\.\.', '\.\.')|at\('\.\.'), )"
+                      r"('(?:python|scripts|include|src|tests)'(?:, '[\w.-]+')*)", join_parts, text)
+
+        wire = "tests/fixtures/wire_v3"
+        return re.sub(r"(join\(fixtures, ')(\.\./[\w./]+)",
+                      lambda m: m[1] + relpath(self.require(join(wire, m[2])), self.require(wire)), text)
+
+    def components(self, old, text):
+        # Match the root as well as the components. Workspaces, virtual
+        # environments and installed packages have their own directory names.
+        new = self.files[old]
+        depth = new.count("/")
+        if new.endswith(".py"):
+            roots = (r"ROOT|REPO|REPO_ROOT|checkout|root|Path\(a\.root\)|"
+                     rf"Path\(__file__\)\.resolve\(\)\.parents\[{depth}\]|"
+                     rf"(?:here|HERE)\.parents\[{depth - 1}\]|AGENT_DIR\.parents\[{depth - 2}\]")
+            text = re.sub(r'(os\.path\.join\((?:root|ROOT), )"python"',
+                          lambda m: m[1] + self.parts("python", ", "), text)
+        else:
+            roots = (r"src|source|built|p|dir|repo_root|fs::path\((?:builder|source|CALIPER_TEST_SOURCE_ROOT)\)|"
+                     r'fs::path\(exe\) / "\.\."|fs::path\(dir\) / "src"|std::filesystem::path\(CALIPER_TEST_SOURCE_ROOT\)')
+
+        def resolve(m):
+            return m[1] + self.parts("/".join(re.findall(r'"([^"]+)"', m[2])))
+
+        # A workspace can also have a scripts folder.
+        text = re.sub(r'(\b(?:ROOT|REPO|REPO_ROOT|checkout) / )("scripts"|"include" / "caliper")', resolve, text)
+        return re.sub(rf'(\b(?:{roots}) / )'
+                      r'("python"(?: / "bench")?|"tests" / "(?:fixtures|gpu_programs|cpp_install)"|'
+                      r'"src" / "builder" / "(?:agent|operators|commands)"|'
+                      r'"src" / "host" / (?:"gfx" / "shaders"|"demos\.gen\.json"))', resolve, text)
+
+    def constructed(self, old, text):
+        new = self.files[old]
+        if new.endswith(".py"):
+            text = self.components(old, self.python(old, text))
+        elif new.endswith((".cmake", "CMakeLists.txt")):
+            text = self.build_paths(old, text)
+        elif Path(new).suffix in SOURCE_SUFFIXES:
+            text = self.components(old, self.source(old, text))
+        elif new.endswith((".mjs", ".ts")):
+            text = self.javascript(old, text)
+
+        if new.endswith((".py", ".toml")):
+            # These links appear in a generated page, relative to its section.
+            text = re.sub(r"(\]\(\.\./)([\w/-]+\.md)",
+                          lambda m: m[1] + self.slugs.get(m[2][:-3], m[2][:-3]) + ".md", text)
+        # Prose uses a period after a path. Only index entries are file references.
+        text = re.sub(r'(?<![\w./-])((?:src/host|src/builder|tests|scripts|python|include)/[\w./-]*\w)(?=\.(?![\w/]))',
+                      lambda m: self.files.get(m[1], m[1]), text)
+        if new.endswith((".ts", ".py", ".yml")):
+            text = re.sub(r"(?<![\w./-])(python/caliper(?:/_web)?|tests/draw_parity/dashboard)(?=\.\W)",
+                          lambda m: self.require(m[1]), text)
+        # The shader manifest and the compile probes use header spellings
+        # relative to the source include root, including synthetic hand files.
+        if new.endswith((".py", ".yml")):
+            text = re.sub(r'(?<=")gfx/(shaders|colormap_ref\.h)\b',
+                          lambda m: self.require("src/host/" + m[0]).removeprefix("src/"), text)
+        text = re.sub(r'\b(PYTHONPATH(?:=|: ))(scripts|python)\b', lambda m: m[1] + self.require(m[2]), text)
+        text = re.sub(r'(?<![\w.-])(src/builder/(?:mcp|acp)|src/host/blueprint_runtime)(?=/caliper[-_])',
+                      lambda m: self.require(m[1]), text)
+        text = re.sub(r'((?:cmake-build-[\w-]+|"\$(?:ROOT|BUILD)")/)python\b',
+                      lambda m: m[1] + self.require("python"), text)
+        if new.startswith(".github/") and new.endswith(".yml"):
+            # Web CI uses the shared colormap fixtures.
+            shaders = posixpath.dirname(self.require("tests/shaders/colormap_cases.h"))
+            text = text.replace("tests/shaders/**", shaders + "/**")
+            text = re.sub(r"(?m)^(\s+)(python/caliper/_web)/", lambda m: m[1] + self.require(m[2]) + "/", text)
+            text = text.replace('{os.getcwd()}/python', '{os.getcwd()}/' + self.require("python"))
+            text = re.sub(r'(?<=-I)(src/host|sdk/include|include)\b',
+                          lambda m: "src" if m[1] in SOURCE_ROOTS else self.require(m[1]), text)
+        # Use the original token for a test name or a workspace path. Neither
+        # denotes a file in the repository, even if a prefix names a folder.
+        if new.endswith(".spec.ts"):
+            title = r"""\btest\(\s*(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
+            text = self.original_tokens(old, text, title, lambda m: m[0])
+        if new.endswith(".cpp") and re.search(r'"[\w.-]+//', text):
+            text = self.original_tokens(old, text, r'"[\w.-]+//[\w./-]+"', lambda m: m[0])
+        return text
+
+
+def constructed_paths(entries, rules):
+    base = {record.split("\t", 1)[1]: record.split(" ", 1)[0]
+            for record in git("ls-tree", "-rz", "HEAD").decode().split("\0")[:-1]}
+    mapping = expand(base, rules)
+    if Path(MAP).read_bytes() != map_bytes(mapping) or {mapping[p]: mode for p, mode in base.items()} != entries:
+        raise MoveError("Run --paths after --apply, with the original index map and base HEAD")
+    git("diff", "--quiet", "--ignore-submodules=all")
+    refs = MovedPaths(mapping, rules, moved=True)
+    changes = {}
+    # Run generators separately from their updated sources.
+    for old, new in mapping.items():
+        if (old in MOVE_FILES or old.startswith("third_party/") or entries[new] not in {"100644", "100755"} or
+                new.startswith(("docs/reference/", "sdk/python/caliper/_web/")) or "/generated/" in new or
+                ".gen." in new or "_gen." in new):
+            continue
+        if not new.endswith((".cpp", ".mm", ".h", ".py", ".ts", ".mjs", ".md", ".yml",
+                             ".toml", ".sh", ".cmake", "CMakeLists.txt")):
+            continue
+        text = Path(new).read_bytes().decode("utf-8")
+        updated = refs.constructed(old, text)
+        if text != updated:
+            if new.endswith(".py"):
+                compile(updated, new, "exec")
+            changes[new] = updated
+    for new, updated in changes.items():
+        Path(new).write_bytes(updated.encode("utf-8"))
+        print(new)
+
+
 def clean_checkout(entries):
     status = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
     if status:
@@ -602,12 +900,15 @@ def main():
     action.add_argument("--write-map", action="store_true")
     action.add_argument("--check", action="store_true")
     action.add_argument("--apply", action="store_true")
+    action.add_argument("--paths", action="store_true")
     args = parser.parse_args()
     try:
         if git("rev-parse", "--show-prefix") != b"\n":
             raise MoveError("Run from the repository root")
         entries = index_entries()
         rules = read_rules()
+        if args.paths:
+            return constructed_paths(entries, rules)
         mapping = expand(entries, rules)
         expected = map_bytes(mapping)
         if args.write_map:

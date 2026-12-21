@@ -41,7 +41,7 @@ std::string operator_wgsl(const char* op) {
     std::error_code ec;
     fs::path dir = fs::current_path(ec);
     for (int up = 0; up < 8 && !dir.empty(); ++up) {
-        const fs::path file = dir / "src" / "builder" / "operators" / "wgsl" / (std::string(op) + ".wgsl");
+        const fs::path file = dir / "src" / "core" / "operators" / "wgsl" / (std::string(op) + ".wgsl");
         if (fs::exists(file, ec)) {
             std::ifstream in(file);
             std::stringstream ss;

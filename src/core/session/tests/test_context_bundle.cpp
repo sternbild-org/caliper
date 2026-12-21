@@ -417,7 +417,7 @@ TEST_CASE("hostile names and cells stay inside their data block, and the bundle 
 }
 
 TEST_CASE("the scope rule is the file caliper-agent reads, applied to the table and not to a list of schemas") {
-    CHECK(widget_scope_rule_text() == read_text(std::string(CALIPER_BUILDER_SOURCE_DIR) + "/commands/widget_scopes.json"));
+    CHECK(widget_scope_rule_text() == read_text(std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/commands/inline_chat_scopes.json"));
     std::vector<CommandDescriptor> table = command_table();
     CHECK(widget_tool_scope(table, "panel", true) ==
           std::vector<std::string>{"catalog.describe", "catalog.sample", "blueprint.get", "blueprint.validate", "source.add",
@@ -445,15 +445,15 @@ TEST_CASE("the app and the sidecar derive the same scope for every kind of targe
         MESSAGE("skipped: CALIPER_BUILDER_TEST_PYTHON names no interpreter for caliper-agent");
         return;
     }
-    const std::string builder = CALIPER_BUILDER_SOURCE_DIR;
-    const std::string python_src = (fs::path(builder).parent_path().parent_path() / "python").string();
+    const std::string builder = CALIPER_TEST_SOURCE_ROOT;
+    const std::string python_src = (fs::path(builder) / "sdk" / "python").string();
     const std::string code =
         "import json, sys\n"
         "sys.path.insert(0, sys.argv[2])\n"
         "from caliper.agent.tools import load_command_table\n"
         "from caliper.agent.inline_chat import ScopeRule\n"
-        "commands = load_command_table(sys.argv[1] + '/commands/command_table.json')\n"
-        "rule = ScopeRule.load(sys.argv[1] + '/commands/widget_scopes.json')\n"
+        "commands = load_command_table(sys.argv[1] + '/src/core/commands/command_table.json')\n"
+        "rule = ScopeRule.load(sys.argv[1] + '/src/core/commands/inline_chat_scopes.json')\n"
         "print(json.dumps({k + ('' if v else ':blind'): rule.scope(k, commands, vision=v)\n"
         "                  for k in sorted(rule.targets) for v in (True, False)}))\n";
     acp::SpawnOptions spawn;

@@ -1,7 +1,7 @@
 # The unified Caliper C++ package install proof, run by ctest as caliper_cpp_install:
 #   1. install the `cpp` component of the core build alone to <WORK_DIR>/prefix
 #      and verify the installed layout, isolated include root (include/caliper-cpp,
-#      nothing under caliper-sdk's sdk/c/include/caliper), exact package version, and
+#      nothing under caliper-sdk's include/caliper), exact package version, and
 #      zero references to the source or build tree in lib/cmake/Caliper/*.cmake;
 #   2. verify find_package(Caliper 0.1.0 CONFIG REQUIRED COMPONENTS NonExistent)
 #      fails cleanly;
@@ -256,7 +256,7 @@ if(NOT WITH_EMBED AND EXISTS "${prefix}/include/caliper-cpp/caliper/live.h")
 endif()
 
 if(EXISTS "${prefix}/include/caliper")
-    message(FATAL_ERROR "the Caliper C++ package polluted caliper-sdk's sdk/c/include/caliper root")
+    message(FATAL_ERROR "the Caliper C++ package polluted caliper-sdk's include/caliper root")
 endif()
 
 # Verify caliper_embed is installed OPTIONAL under --component cpp so a headless
@@ -344,7 +344,7 @@ endif()
 # ---- 3. Consumer 1: sending_only (Caliper::Caliper) ----
 set(sending_src "${WORK_DIR}/sending_only")
 set(sending_build "${WORK_DIR}/sending_only-build")
-file(COPY "${CALIPER_SOURCE_DIR}/tests/cpp_install/sending_only/" DESTINATION "${sending_src}")
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/sending_only/" DESTINATION "${sending_src}")
 run("Configuring sending_only"
     "${CMAKE_COMMAND}" -E env --unset=MACOSX_DEPLOYMENT_TARGET
     "${CMAKE_COMMAND}" -S "${sending_src}" -B "${sending_build}" ${configure_args})
@@ -402,7 +402,7 @@ if(APPLE)
             list(APPEND min_check_targets "${prefix}/lib/libcaliper_embed.dylib")
         endif()
         run("Checking minimum macOS ${MACOS_MIN} on installed binaries"
-            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/scripts/check_macos_min.py"
+            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/tools/check_macos_min.py"
             "${MACOS_MIN}" ${min_check_targets})
     endif()
 elseif(UNIX)
@@ -429,7 +429,7 @@ endif()
 if(WITH_EMBED)
     set(embed_src "${WORK_DIR}/with_embed")
     set(embed_build "${WORK_DIR}/with_embed-build")
-    file(COPY "${CALIPER_SOURCE_DIR}/tests/cpp_install/with_embed/" DESTINATION "${embed_src}")
+    file(COPY "${CMAKE_CURRENT_LIST_DIR}/with_embed/" DESTINATION "${embed_src}")
     run("Configuring with_embed"
         "${CMAKE_COMMAND}" -E env --unset=MACOSX_DEPLOYMENT_TARGET
         "${CMAKE_COMMAND}" -S "${embed_src}" -B "${embed_build}" ${configure_args})
@@ -447,7 +447,7 @@ if(WITH_EMBED)
 
     if(APPLE AND PYTHON_EXECUTABLE AND MACOS_MIN)
         run("Checking minimum macOS ${MACOS_MIN} on with_embed"
-            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/scripts/check_macos_min.py"
+            "${PYTHON_EXECUTABLE}" "${CALIPER_SOURCE_DIR}/tools/check_macos_min.py"
             "${MACOS_MIN}" "${embed_exe}")
     endif()
 

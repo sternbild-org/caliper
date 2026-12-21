@@ -218,8 +218,8 @@ TEST_CASE("the table refuses what the blueprint refuses where the schema subset 
 }
 
 TEST_CASE("command_table.json carries the aligned schemas") {
-    const json file = json::parse(session_test::read_text(std::string(CALIPER_BUILDER_SOURCE_DIR) +
-                                                          "/commands/command_table.json"));
+    const json file = json::parse(session_test::read_text(std::string(CALIPER_TEST_SOURCE_ROOT) +
+                                                          "/src/core/commands/command_table.json"));
     const json* create = nullptr;
     for (const auto& c : file["commands"])
         if (c["name"] == "panel.create") create = &c;

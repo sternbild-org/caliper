@@ -2,7 +2,7 @@
 against a commit-matched control, per-call cost, snapshots and bytes per second
 on the socket, and step-to-receipt latency at a viewer in a second process.
 
-    PYTHONPATH=python CALIPER_SESSION=0 .venv/bin/python tools/bench/bench_net.py \\
+    PYTHONPATH=sdk/python CALIPER_SESSION=0 .venv/bin/python tools/bench/bench_net.py \\
         --transport serve|standin [--host-copy nonblocking,direct,event-locked,event] \\
         [--device mps|cpu] [--size 1024] [--points 10000,100000] [--viewers 3] \\
         [--arms ...] [--repeat 3] [--seconds 8] [--warmup 1] [--quick]

@@ -32,8 +32,8 @@ from agent_instrument import Fail, Mcp, ROOT, Session, Skip
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built, stop_proc
 from mnist_exemplars import decode_values
 
-if str(ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(ROOT / "python"))
+if str(ROOT / "sdk" / "python") not in sys.path:
+    sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
 from caliper._env_gen import (  # noqa: E402
     CALIPER_AGENT_OFFLINE,
@@ -317,7 +317,7 @@ def drive(args: argparse.Namespace) -> dict:
         if k not in (CALIPER_API, CALIPER_AUTOLAUNCH, CALIPER_EXIT_AFTER, CALIPER_INSTRUMENT_PATH)
         and not k.startswith("CALIPER_RUN_")
     }
-    base_env["PYTHONPATH"] = str(ROOT / "python") + os.pathsep + base_env.get("PYTHONPATH", "")
+    base_env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + base_env.get("PYTHONPATH", "")
     pre = subprocess.run(
         [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
         env=base_env, capture_output=True, text=True,

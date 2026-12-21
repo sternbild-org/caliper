@@ -13,7 +13,7 @@ namespace {
 #ifdef SO_NOSIGPIPE
 constexpr int kSendFlags = 0;  // SO_NOSIGPIPE on each socket instead
 #else
-// Linux has no SO_NOSIGPIPE. Each send uses MSG_NOSIGNAL, as in src/host/net/ws.cpp.
+// Linux has no SO_NOSIGPIPE. Each send uses MSG_NOSIGNAL, as in src/protocol/net/ws.cpp.
 constexpr int kSendFlags = MSG_NOSIGNAL;
 #endif
 #ifdef __linux__

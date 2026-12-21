@@ -58,8 +58,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 def _default_command_table() -> Path | None:
     here = Path(__file__).resolve().parent
     candidates = [here / "command_table.json"]
-    if len(here.parents) > 2:
-        candidates.append(here.parents[2] / "src" / "builder" / "commands" / "command_table.json")
+    if len(here.parents) > 3:
+        candidates.append(here.parents[3] / "src" / "core" / "commands" / "command_table.json")
     for candidate in candidates:
         if candidate.is_file():
             return candidate
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
                                            "server uses that server's --api-file")
     parser.add_argument("--command-table", help="the command descriptor table as JSON")
     parser.add_argument("--widget-scopes", help=f"{PRODUCT_TITLES['agent']}'s widget scope rule (default: "
-                                                "inline_chat_scopes.json beside the command table)")
+                                                "widget_scopes.json beside the command table)")
     parser.add_argument("--tools", help="only these commands, as a comma-separated list of names and groups")
     parser.add_argument("--preset", help="a provider preset of presets.json: anthropic (Claude), openai, gemini, "
                                          "openrouter, ollama, lmstudio or custom")

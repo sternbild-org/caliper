@@ -778,7 +778,7 @@ def packaged_app(args, work: Path) -> tuple[Path, Path]:
         subprocess.run(command, cwd=ROOT, env=dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0"),
                        stdout=log, stderr=subprocess.STDOUT, check=True)
     wheel = next(wheels.glob("caliper-*.whl"))
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(ROOT / "tools"))
     import package_macos
     staged = package_macos.stage_bundle(bundle, wheel, package / "stage")
     return staged / "Contents/MacOS/caliper", staged / "Contents/MacOS/caliper-mcp"

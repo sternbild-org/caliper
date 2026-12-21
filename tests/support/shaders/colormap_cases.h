@@ -3,7 +3,7 @@
 // the ranges, a test table, and for each range the inputs the design lists (each key and its two
 // neighbours, the range's ends and their neighbours, signed zeros, infinities, quiet, signalling
 // and negative NaNs, subnormals, the largest floats and 65,536 random bit patterns), with the
-// reference's RGBA for each. The keys come from the shared header src/host/gfx/colormap_keys.h.
+// reference's RGBA for each. The keys come from the shared header src/gpu/colormaps/colormap_keys.h.
 // The fast CPU test, the Metal rows, the shader tests and the case file of the browser rows
 // (caliper_colormap_cases) all take their cases from here.
 #include "gpu/colormaps/colormap_keys.h"

@@ -139,13 +139,13 @@ TEST_CASE("the BYOK agent builds the dashboard through caliper-builder-host") {
     for (int i = 0; i < 400 && !fs::exists(api_file); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
     REQUIRE(fs::exists(api_file));
 
-    const std::string builder = CALIPER_BUILDER_SOURCE_DIR;
-    const std::string python_dir = (fs::path(builder) / ".." / ".." / "python").lexically_normal().string();
+    const std::string builder = CALIPER_TEST_SOURCE_ROOT;
+    const std::string python_dir = (fs::path(builder) / "sdk" / "python").lexically_normal().string();
     acp::SpawnOptions harness;
     harness.argv = {CALIPER_ACP_HARNESS,
                     "--agent",
                     "'" + python + "' -P -m caliper.agent --command-table '" + builder +
-                        "/commands/command_table.json' --api-file '" + api_file + "'",
+                        "/src/core/commands/command_table.json' --api-file '" + api_file + "'",
                     "--cwd", ws,
                     "--env", std::string("ANTHROPIC_API_KEY=") + kFakeKey,
                     "--env", "CALIPER_AGENT_TEST_SCRIPT=" + script,
@@ -480,13 +480,13 @@ TEST_CASE("the BYOK agent builds the MNIST training-control UI piece instrument 
     for (int i = 0; i < 400 && !fs::exists(api_file); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
     REQUIRE(fs::exists(api_file));
 
-    const std::string builder = CALIPER_BUILDER_SOURCE_DIR;
-    const std::string python_dir = (fs::path(builder) / ".." / ".." / "python").lexically_normal().string();
+    const std::string builder = CALIPER_TEST_SOURCE_ROOT;
+    const std::string python_dir = (fs::path(builder) / "sdk" / "python").lexically_normal().string();
     acp::SpawnOptions harness;
     harness.argv = {CALIPER_ACP_HARNESS,
                     "--agent",
                     "'" + python + "' -P -m caliper.agent --command-table '" + builder +
-                        "/commands/command_table.json' --api-file '" + api_file + "'",
+                        "/src/core/commands/command_table.json' --api-file '" + api_file + "'",
                     "--cwd", ws,
                     "--env", std::string("ANTHROPIC_API_KEY=") + kFakeKey,
                     "--env", "CALIPER_AGENT_TEST_SCRIPT=" + script,

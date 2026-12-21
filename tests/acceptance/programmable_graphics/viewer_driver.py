@@ -30,7 +30,7 @@ from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
+ROOT = HERE.parents[2]
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)
@@ -272,14 +272,14 @@ def run(a):
             raise Skip(f"{exe or 'a program'} is not built")
     if not shutil.which("node") or not (ROOT / "web" / "node_modules" / "@playwright" / "test").exists():
         raise Skip("needs Node and the web package's dependencies (npm ci in web/) for headless Chromium")
-    views = ROOT / "python" / "caliper" / "_web"
+    views = ROOT / "sdk" / "python" / "caliper" / "_web"
     if not all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")):
         raise Skip(f"needs the WebAssembly views in {views} (tools/build_wasm.py or tools/fetch_wasm.py)")
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH",
                         "CALIPER_COMMAND_SCRIPT", "CALIPER_TEST_UI", "CALIPER_TEST_BLUEPRINT_UI", "CALIPER_TEST_OPEN_URL")
            and not k.startswith("CALIPER_RUN_")}
-    env["PYTHONPATH"] = str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
     pre = subprocess.run([a.python, "-c", """
 import importlib
 import sys
@@ -319,7 +319,7 @@ for name in sys.argv[1:]:
     (work / "user").mkdir()
     ws = work / "workspace"
     ws.mkdir()
-    (ws / d.SCRIPT).write_text((ROOT / "python" / "caliper" / "examples" / "mnist.py").read_text())
+    (ws / d.SCRIPT).write_text((ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py").read_text())
     env.update({
         "CALIPER_AGENT_OFFLINE": "1", "CALIPER_HIDDEN": "1", "CALIPER_DATA_DIR": str(work / "data"),
         "CALIPER_USER_INSTRUMENTS_DIR": str(work / "user"), "CALIPER_WINDOW_SIZE": "1280x800",

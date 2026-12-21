@@ -23,9 +23,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "tests" / "fixtures" / "wire_v3"
-HEADER_H = ROOT / "include" / "caliper" / "live_net.h"
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = ROOT / "tests" / "support" / "fixtures" / "wire_v3"
+HEADER_H = ROOT / "sdk" / "c" / "include" / "caliper" / "live_net.h"
 # The wire protocol reference is split across these pages of the docs tree.
 PAGES = [ROOT / "docs" / "reference" / name for name in (
     "wire-protocol.md", "wire-frames.md", "connection-messages.md", "data-messages.md",
@@ -44,7 +44,7 @@ def _section(page, heading):
     end = re.search(r"^## ", rest, re.M)
     return page[m.start():m.end() + (end.start() if end else len(rest))]
 
-sys.path.insert(0, str(ROOT / "python"))
+sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from caliper import _wire as w  # noqa: E402
 
 
@@ -76,7 +76,7 @@ def test_imports_no_torch_or_native():
             "bad = [m for m in ('torch', 'caliper._native', 'caliper._live') if m in sys.modules]; "
             "sys.exit(repr(bad) if bad else 0)")
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
-                       env={"PYTHONPATH": str(ROOT / "python")}, capture_output=True, text=True)
+                       env={"PYTHONPATH": str(ROOT / "sdk" / "python")}, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
 
 

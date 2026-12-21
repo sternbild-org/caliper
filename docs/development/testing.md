@@ -23,7 +23,7 @@ The package and install checks, such as `caliper_sdk_install`, sit in `install/`
 
 ### Design Rules
 
-These rules apply to every test of the design, and a new or changed test keeps them. While `support/` does not exist under `tests/`, shared fixtures stay in their current folders. The rules are:
+These rules apply to every test of the design, and a new or changed test keeps them. The rules are:
 
 - **One behavior.** A test proves one behavior that a person or a format relies on, and its name states that behavior. It survives a refactor. A numeric bound in a test cites its source in a comment.
 - **Events, not time.** A test is deterministic. It waits for the event, output line or published state that proves the behavior. It has no time limit, sleep, retry, frame count or speed check, and it never fails because a computer is slow.
@@ -85,13 +85,13 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Native CTest suites | `tests/`, `src/**/tests/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
 | Builder C++ suites | `src/core/*/tests/`, `src/app/builder/tests/` | `ctest --test-dir cmake-build-release -R '^builder_'` | Runs when `CALIPER_WITH_BUILDER=ON`. |
 | Caliper AI Python | `src/agent/sidecar/tests/` | `ctest --test-dir cmake-build-release -R '^builder_agent_py$'` | Uses `CALIPER_BUILDER_TEST_PYTHON` with agent test extras. |
-| Caliper Py | `sdk/python/tests/` | `PYTHONPATH=python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` | 46 `test_*.py` suites. Omit `-m` on a local macOS Metal host. |
-| Interpretability fixtures | `tests/commands/interp/` | `PYTHONPATH=python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers` | 19 `test_*.py` suites for probes, leases, service, and sidecar RPC. |
+| Caliper Py | `sdk/python/tests/` | `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` | 46 `test_*.py` suites. Omit `-m` on a local macOS Metal host. |
+| Interpretability fixtures | `tests/commands/interp/` | `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers` | 19 `test_*.py` suites for probes, leases, service, and sidecar RPC. |
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_layout_tests`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
-| Headless browser harness | `tests/support/headless/` | `pytest tests/support/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
+| Headless browser harness | `tests/support/headless/` | `pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
 | Caliper JS Playwright | `web/test/` | `cd web && npx playwright test` | 25 `.spec.ts` files across `webgpu`, `swiftshader`, and `canvas2d` projects. |
-| Shader and WGSL checks | `tools/shaders/`, `tests/shaders/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
+| Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
 
@@ -236,7 +236,7 @@ Run them with `-s` to see their messages. The layer timing rows run only when re
 
 ### Shader Tests
 
-`caliper_shader_tests` (`tests/shaders/`), also under the `gfx` label, checks the shader programs of the graphics layer on Metal without a window:
+`caliper_shader_tests` (`src/gpu/shaders/tests/`), also under the `gfx` label, checks the shader programs of the graphics layer on Metal without a window:
 
 - Every generated MSL program compiles on the default device.
 - Every compute entry and checked pair of entries becomes a pipeline state.
@@ -563,7 +563,7 @@ The driver waits on events and published state, never for a fixed time. A terrai
 The interpretability suites in `tests/commands/interp/` verify model probes, transcoder dictionaries, memory admission, publication leases, text parameters, and the interpretation service on deterministic CPU fixtures with no downloads. Run the offline CPU suite with:
 
 ```bash
-PYTHONPATH=python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=1 \
+PYTHONPATH=sdk/python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=1 \
   pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
 

@@ -17,8 +17,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-CHECK_MACOS_MIN = REPO_ROOT / "scripts" / "check_macos_min.py"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CHECK_MACOS_MIN = REPO_ROOT / "tools" / "check_macos_min.py"
 
 FORBIDDEN_BUILD_PATHS = (b"/" + b"Users/", b"." + b"worktrees", b"cmake-build")
 GPU_UNAVAILABLE_MARKERS = (
@@ -201,7 +201,7 @@ class AppBundleTest(unittest.TestCase):
             self.assertTrue(dir_path.is_dir(), f"missing bundle directory: {dir_path}")
 
     def test_web_assets_match_source(self) -> None:
-        source = REPO_ROOT / "python" / "caliper" / "_web"
+        source = REPO_ROOT / "sdk" / "python" / "caliper" / "_web"
         web = self.bundle_path / "Contents" / "Resources" / "web"
         # The WebAssembly build is optional. Check each available asset by content
         # because a rebuild can change the bytes without a change to the name.

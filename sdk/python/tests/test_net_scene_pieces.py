@@ -332,7 +332,7 @@ def test_color_and_grey_images_in_the_piece_form(server):
 def test_every_library_layout_preserves_the_source_arrays():
     from pathlib import Path
     from scene_piece_reader import arrays
-    folder = Path(__file__).resolve().parents[2] / "tests/support/fixtures/wire_v3/v3_2"
+    folder = Path(__file__).resolve().parents[3] / "tests/support/fixtures/wire_v3/v3_2"
     checked = set()
     for path in folder.glob("scene_update_*_bundle.bin"):
         update = w.decode(path.read_bytes())

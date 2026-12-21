@@ -55,7 +55,6 @@ add_library(caliper_view_layer STATIC
 )
 target_include_directories(caliper_view_layer PUBLIC
     ${CALIPER_ROOT}/src
-    ${CALIPER_ROOT}/src
     ${CALIPER_ROOT}/sdk/c/include
     ${CALIPER_ROOT}/sdk/instrument/include
     ${TP}/imgui

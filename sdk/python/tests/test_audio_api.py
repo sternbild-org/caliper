@@ -17,8 +17,8 @@ import caliper
 from caliper import _audio
 from caliper import _wire as w
 
-ROOT = Path(__file__).resolve().parents[2]
-PKG_PARENT = ROOT / "python"
+ROOT = Path(__file__).resolve().parents[3]
+PKG_PARENT = ROOT / "sdk" / "python"
 
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402

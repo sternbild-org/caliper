@@ -113,8 +113,8 @@ endif()
 
 if(IS_DIRECTORY "${CMAKE_SOURCE_DIR}/docs")
     list(APPEND _bundle_commands
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${CMAKE_SOURCE_DIR}/docs" "${_bundle_contents}/Resources/docs"
+        COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${_bundle_contents}/Resources/docs"
+            -P "${CMAKE_SOURCE_DIR}/cmake/CaliperBundleDocs.cmake"
     )
 endif()
 
@@ -191,9 +191,9 @@ if(_bundle_agent_locks)
 endif()
 
 file(GLOB _bundle_web_files CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/python/caliper/_web/*.js"
-    "${CMAKE_SOURCE_DIR}/python/caliper/_web/*.html"
-    "${CMAKE_SOURCE_DIR}/python/caliper/_web/*.wasm"
+    "${CMAKE_SOURCE_DIR}/sdk/python/caliper/_web/*.js"
+    "${CMAKE_SOURCE_DIR}/sdk/python/caliper/_web/*.html"
+    "${CMAKE_SOURCE_DIR}/sdk/python/caliper/_web/*.wasm"
 )
 if(_bundle_web_files)
     list(APPEND _bundle_commands

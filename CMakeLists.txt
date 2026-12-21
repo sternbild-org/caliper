@@ -93,7 +93,7 @@ option(CALIPER_BUILD_INSTRUMENTS "Also build the example instruments in the core
 option(CALIPER_BUILD_VIEWER "Build the caliper-viewer live-viewer process" ON)
 option(CALIPER_BUILD_EXAMPLES "Build the embedder example (examples/embed_host)" ON)
 option(CALIPER_BUILD_PYTHON  "Build the caliper Python extension (sdk/python/, nanobind)" OFF)
-# The sanitizer script sets this factor to 4 for the waits in tests/test_wait.h.
+# The sanitizer script sets this factor to 4 for the waits in tests/support/test_wait.h.
 set(CALIPER_TEST_TIMEOUT_SCALE 1 CACHE STRING "Factor for waits inside tests (sanitizer builds)")
 if(NOT CALIPER_TEST_TIMEOUT_SCALE MATCHES "^[1-9][0-9]*$")
     message(FATAL_ERROR "CALIPER_TEST_TIMEOUT_SCALE must be a positive integer, not '${CALIPER_TEST_TIMEOUT_SCALE}'")
@@ -128,7 +128,7 @@ set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<caliper_imgui_config.h>")
 
 # This file handles all third-party dependencies
 include(cmake/Dependencies.cmake)
-# The factor for tests/test_wait.h. It comes after the dependencies, thus no third-party target gets it.
+# The factor for tests/support/test_wait.h. It comes after the dependencies, thus no third-party target gets it.
 if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
     add_compile_definitions(CALIPER_TEST_TIMEOUT_SCALE=${CALIPER_TEST_TIMEOUT_SCALE})
 endif()
@@ -208,8 +208,8 @@ include(sdk/instrument/cmake/CaliperAddInstrument.cmake)
 
 # ---- SDK install rules (component: sdk) ----
 include(CMakePackageConfigHelpers)
-install(DIRECTORY sdk/include/ DESTINATION include COMPONENT sdk)
-install(DIRECTORY sdk/testing/ DESTINATION include/caliper-testing COMPONENT sdk)
+install(DIRECTORY sdk/instrument/include/ DESTINATION include COMPONENT sdk)
+install(DIRECTORY sdk/instrument/testing/ DESTINATION include/caliper-testing COMPONENT sdk)
 install(FILES "${doctest_SOURCE_DIR}/doctest/doctest.h"
     DESTINATION include/caliper-testing/doctest COMPONENT sdk)
 install(FILES "${doctest_SOURCE_DIR}/LICENSE.txt"
@@ -229,9 +229,9 @@ write_basic_package_version_file(
 configure_file(sdk/instrument/cmake/caliper-sdk-info.cmake.in
     "${CMAKE_BINARY_DIR}/caliper-sdk-info.cmake" @ONLY)
 install(FILES
-    "${CMAKE_SOURCE_DIR}/sdk/cmake/caliper-sdk-config.cmake"
-    "${CMAKE_SOURCE_DIR}/sdk/cmake/caliper-ui-stack.cmake"
-    "${CMAKE_SOURCE_DIR}/sdk/cmake/CaliperAddInstrument.cmake"
+    "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/caliper-sdk-config.cmake"
+    "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/caliper-ui-stack.cmake"
+    "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/CaliperAddInstrument.cmake"
     "${CMAKE_BINARY_DIR}/caliper-sdk-info.cmake"
     "${CMAKE_BINARY_DIR}/caliper-sdk-config-version.cmake"
     DESTINATION lib/cmake/caliper-sdk COMPONENT sdk)
@@ -255,6 +255,7 @@ install(FILES
 caliper_fetch_tomlplusplus()
 
 add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
+target_include_directories(caliper_workspace_files PUBLIC ${CMAKE_SOURCE_DIR}/src)
 
 if(NOT APPLE)
     # Runtime CUDA driver API loader (nvcuda.dll / libcuda.so.1) with zero
@@ -392,7 +393,7 @@ target_link_libraries(caliper_api PUBLIC caliper_net)
 set_target_properties(caliper_api PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
-# The graphics layer of the renderer core (src/host/gfx, gfx.h): its backend-neutral core
+# The graphics layer of the renderer core (src/compute/gfx, gfx.h): its backend-neutral core
 # (validation, handles, the uniform arena, frames, serials, readback) and the recording
 # backend that the headless tests use. Portable C++17 with no graphics API and nothing
 # Emscripten cannot compile, so the native backends, the tests and the WebAssembly views
@@ -554,8 +555,8 @@ if(WIN32)
             COMMAND ${CMAKE_COMMAND} -E make_directory "${CALIPER_SPV_DIR}"
             COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.1
                     --vn ${VN} -o "${CALIPER_SPV_DIR}/${NAME}"
-                    "${CMAKE_SOURCE_DIR}/src/host/renderer/shaders/${SRC}"
-            DEPENDS "${CMAKE_SOURCE_DIR}/src/host/renderer/shaders/${SRC}"
+                    "${CMAKE_SOURCE_DIR}/src/runtime/renderer/shaders/${SRC}"
+            DEPENDS "${CMAKE_SOURCE_DIR}/src/runtime/renderer/shaders/${SRC}"
                     glslang-standalone
             COMMENT "Compiling ${SRC} -> SPIR-V header")
     endfunction()
@@ -693,7 +694,7 @@ target_include_directories(libcaliper PRIVATE ${THIRD_PARTY_DIR}/stb
 # Namespaced alias for the inner headless layer, kept so any consumer can name
 # it as caliper::host_lib (test CMake still links the raw caliper_host_lib).
 add_library(caliper::host_lib ALIAS caliper_host_lib)
-# src/host: internal host headers. sdk/c/include/: the embed C ABI root (caliper/
+# src: internal host headers. sdk/c/include/: the embed C ABI root (caliper/
 # embed.h) — a PUBLIC dir of THIS target ONLY, so embedders (who link
 # libcaliper) can #include <caliper/embed.h> while instruments (who link only
 # caliper::sdk = sdk/instrument/include, never libcaliper) physically cannot. The embed
@@ -919,7 +920,8 @@ if(BUILD_TESTS)
     enable_testing()
 endif()
 set(CALIPER_CPP_DEFER_PRODUCER_AND_TESTS ON)
-add_subdirectory(sdk/cpp)
+# The build tree loader looks for the producer next to the C++ library in cpp/.
+add_subdirectory(sdk/cpp cpp)
 
 # ============================================================================
 # Instruments and MNIST Example
@@ -1088,7 +1090,7 @@ if(BUILD_TESTS)
         set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary;manual" TIMEOUT 0)
         # caliper_registry: tools/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
-        # caliper_registry_script tests scripts/registry.py.
+        # caliper_registry_script tests tools/registry.py.
         add_test(NAME caliper_registry COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tools/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"

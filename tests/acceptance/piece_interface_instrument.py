@@ -52,8 +52,8 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, histor
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-if str(ROOT / "python") not in sys.path:
-    sys.path.insert(0, str(ROOT / "python"))
+if str(ROOT / "sdk" / "python") not in sys.path:
+    sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
 from caliper._env_gen import (  # noqa: E402
     CALIPER_AGENT_OFFLINE,
@@ -73,12 +73,12 @@ from caliper._env_gen import (  # noqa: E402
     CALIPER_WORKSPACE,
 )
 
-TRAIN_SCRIPT = ROOT / "python" / "caliper" / "examples" / "mnist.py"
+TRAIN_SCRIPT = ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py"
 DEFAULT_DATA_DIR = Path(
     os.environ.get(CALIPER_MNIST_DATA_DIR, str(Path.home() / ".cache" / "caliper" / "mnist"))
 ).expanduser()
 
-PLACES = {"caliper": "caliper", "caliper-mcp": "src/builder/mcp/caliper-mcp"}
+PLACES = {"caliper": "caliper", "caliper-mcp": "src/agent/mcp/caliper-mcp"}
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
     "io.modelcontextprotocol/clientCapabilities": {},
@@ -1322,7 +1322,7 @@ class AgentSession:
 def check_web_available(require_web: bool) -> bool:
     has_node = bool(shutil.which("node"))
     has_pw = (ROOT / "web" / "node_modules" / "@playwright" / "test").exists()
-    views = ROOT / "python" / "caliper" / "_web"
+    views = ROOT / "sdk" / "python" / "caliper" / "_web"
     has_wasm = all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm"))
     if has_node and has_pw and has_wasm:
         return True
@@ -1369,7 +1369,7 @@ def drive(args) -> dict:
         if k not in (CALIPER_API, CALIPER_AUTOLAUNCH, CALIPER_EXIT_AFTER, CALIPER_INSTRUMENT_PATH)
         and not k.startswith("CALIPER_RUN_")
     }
-    env["PYTHONPATH"] = str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
     pre = subprocess.run(
         [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],

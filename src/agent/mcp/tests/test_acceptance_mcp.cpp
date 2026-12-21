@@ -141,7 +141,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     for (int i = 0; i < 96; ++i) w[i] = static_cast<float>(i);
     session_test::write_safetensors_f32(ws + "/data/attn.safetensors", "weights", {2, 3, 4, 4}, w);
     const blueprint::Blueprint dashboard = session_test::parse_fixture("dashboard.blueprint.toml");
-    const std::string docs = fs::canonical(fs::path(CALIPER_BUILDER_SOURCE_DIR) / ".." / ".." / "docs").string();
+    const std::string docs = fs::canonical(fs::path(CALIPER_TEST_SOURCE_ROOT) / "docs").string();
 
     Host host(ws, root + "/api");
     const std::string token = json::parse(session_test::read_text(host.api_file))["token"].get<std::string>();

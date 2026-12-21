@@ -99,7 +99,7 @@ class BudgetShareRule:
     source: str = ""
 
 
-# Named RAM-share budget rules matching src/host/machine_budget.h.
+# Named RAM-share budget rules matching src/protocol/base/machine_budget.h.
 # Each floor preserves the prior baseline on smaller machines while the share scales
 # linearly with physical RAM with no upper ceiling.
 HISTORY_BUDGET_RULE = BudgetShareRule(

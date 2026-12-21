@@ -83,10 +83,10 @@ Run the benchmark on a Mac with Metal. Give each invocation a new output file an
 
 ```sh
 python tools/bench/bench_load.py --app cmake-build-release/caliper \
-  --mcp cmake-build-release/src/builder/mcp/caliper-mcp --python .venv/bin/python \
+  --mcp cmake-build-release/src/agent/mcp/caliper-mcp --python .venv/bin/python \
   --work bench-work/switches --out python/bench/results/mnist-switches.txt
 python tools/bench/bench_load.py --mode rate --app cmake-build-release/caliper \
-  --mcp cmake-build-release/src/builder/mcp/caliper-mcp --python .venv/bin/python \
+  --mcp cmake-build-release/src/agent/mcp/caliper-mcp --python .venv/bin/python \
   --work bench-work/rate --out python/bench/results/mnist-program-rate.txt
 ```
 

@@ -98,7 +98,7 @@ ChatAgent ollama_chat_agent(const std::string& python, const std::string& source
     if (python.empty() || model.empty() || !agent_base_url_valid(base_url)) return a;
     std::error_code ec;
     const fs::path src(source);
-    if (!source.empty() && !fs::is_directory(src / "python" / "caliper" / "agent", ec)) return a;
+    if (!source.empty() && !fs::is_directory(src / "sdk" / "python" / "caliper" / "agent", ec)) return a;
     const std::string resolved = acp::find_executable(python, env_path());
     if (resolved.empty()) return a;
     a.needs = {python};
@@ -106,8 +106,8 @@ ChatAgent ollama_chat_agent(const std::string& python, const std::string& source
     a.argv = {resolved, "-P", "-m", "caliper.agent", "--preset", "ollama", "--base-url", base_url, "--model", model};
     if (!source.empty()) {
         a.argv.push_back("--command-table");
-        a.argv.push_back((src / "src" / "builder" / "commands" / "command_table.json").string());
-        a.env.push_back({"PYTHONPATH", (src / "python").string()});
+        a.argv.push_back((src / "src" / "core" / "commands" / "command_table.json").string());
+        a.env.push_back({"PYTHONPATH", (src / "sdk" / "python").string()});
     }
     a.env.push_back({"PYTHONDONTWRITEBYTECODE", "1"});
     if (!cache_dir.empty()) {

@@ -1,4 +1,4 @@
-"""Tests for scripts/check_theme_colors.py."""
+"""Tests for tools/check_theme_colors.py."""
 
 import sys
 import tempfile
@@ -6,7 +6,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(HERE))
 
 import check_theme_colors as chk  # noqa: E402
@@ -131,7 +131,7 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "theme.h").write_text(text, encoding="utf-8")
             argv = sys.argv
-            sys.argv = ["../../../tools/check_theme_colors.py", "--root", tmp, "theme.h"]
+            sys.argv = ["check_theme_colors.py", "--root", tmp, "theme.h"]
             try:
                 return chk.main()
             finally:
@@ -149,7 +149,7 @@ class MainTest(unittest.TestCase):
             for name in ("a.h", "b.h"):
                 (Path(tmp) / name).write_text(region, encoding="utf-8")
             argv = sys.argv
-            sys.argv = ["../../../tools/check_theme_colors.py", "--root", tmp, "a.h", "b.h"]
+            sys.argv = ["check_theme_colors.py", "--root", tmp, "a.h", "b.h"]
             try:
                 self.assertEqual(chk.main(), 1)
             finally:
@@ -158,7 +158,7 @@ class MainTest(unittest.TestCase):
     def test_missing_file_exits_two(self):
         with tempfile.TemporaryDirectory() as tmp:
             argv = sys.argv
-            sys.argv = ["../../../tools/check_theme_colors.py", "--root", tmp, "absent.h"]
+            sys.argv = ["check_theme_colors.py", "--root", tmp, "absent.h"]
             try:
                 self.assertEqual(chk.main(), 2)
             finally:
@@ -167,7 +167,7 @@ class MainTest(unittest.TestCase):
     def test_repo_default_scan_passes(self):
         repo = HERE.parent
         argv = sys.argv
-        sys.argv = ["../../../tools/check_theme_colors.py", "--root", str(repo)]
+        sys.argv = ["check_theme_colors.py", "--root", str(repo)]
         try:
             self.assertEqual(chk.main(), 0)
         finally:
@@ -195,7 +195,7 @@ class MainTest(unittest.TestCase):
             drifted = root / "sdk/python/caliper/_colors_gen.py"
             drifted.write_text(drifted.read_text(encoding="utf-8") + "# drifted\n", encoding="utf-8")
             argv = sys.argv
-            sys.argv = ["../../../tools/check_theme_colors.py", "--root", str(root)]
+            sys.argv = ["check_theme_colors.py", "--root", str(root)]
             try:
                 self.assertEqual(chk.main(), 1)
             finally:

@@ -1,7 +1,7 @@
 # Canonical catalog of built-in and external Caliper demos.
 # tools/registry.py validates every entry, cross-checks external entries
 # against registry/examples.toml, and generates src/cli/demos_gen.h,
-# src/cli/demos.gen.json, and python/caliper/_demos_gen.py.
+# src/cli/demos.gen.json, and sdk/python/caliper/_demos_gen.py.
 
 schema_version = 1
 

@@ -14,7 +14,7 @@ version is refused unless --any-version is given.
 The build goes into web/wasm/build (--build-dir), and the three files the
 browser loads, caliper-views-loader.js, caliper-views.js and
 caliper-views.wasm, are copied into sdk/python/caliper/_web/, where
-PYTHONPATH=python and a wheel built from this tree find them (git ignores
+PYTHONPATH=sdk/python and a wheel built from this tree find them (git ignores
 them), and into the caliper package that this Python has installed, if any.
 --out names other folders instead, and --no-copy only builds.
 

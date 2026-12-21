@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[3]
 SPEC = importlib.util.spec_from_file_location("sanitize_summary", REPO_ROOT / "tools" / "sanitize-summary.py")
 assert SPEC is not None and SPEC.loader is not None
 ss = importlib.util.module_from_spec(SPEC)
@@ -21,11 +21,11 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/caliper/caliper/cm
 SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/caliper/caliper/cmake-build-asan/_deps/luau-src/VM/src/lgc.cpp:1423:54
 """
 
-STB_REPORT = """/work/caliper/caliper/src/builder/loaders/../../../third_party/stb/stb_image_write.h:1263:14: runtime error: left shift of negative value -128
+STB_REPORT = """/work/caliper/caliper/src/core/loaders/../../../third_party/stb/stb_image_write.h:1263:14: runtime error: left shift of negative value -128
     #0 0x105001100 in stbiw__jpg_writeBits(stbi__write_context*, int*, int*, unsigned short const*) stb_image_write.h:1263
     #1 0x105001200 in stbi_write_jpg stb_image_write.h:1580
     #2 0x104002200 in DOCTEST_ANON_FUNC_12() test_image_wav.cpp:102
-SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/caliper/caliper/src/builder/loaders/../../../third_party/stb/stb_image_write.h:1263:14
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /work/caliper/caliper/src/core/loaders/../../../third_party/stb/stb_image_write.h:1263:14
 """
 
 PURE_THIRD_PARTY_REPORT = """WARNING: ThreadSanitizer: data race (pid=9001)

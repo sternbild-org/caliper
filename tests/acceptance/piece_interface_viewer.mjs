@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { installPanelPixelProbe, redactCredentials } from 'programmable_graphics/viewer_page.mjs';
+import { installPanelPixelProbe, redactCredentials } from './programmable_graphics/viewer_page.mjs';
 
 const arg = (k, d = '') => {
   const i = process.argv.indexOf(`--${k}`);

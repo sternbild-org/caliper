@@ -95,14 +95,14 @@ function(caliper_builder_add_tests module)
     target_link_libraries(caliper_builder_${module}_tests PRIVATE
         caliper_builder_test_main doctest::doctest ${ARG_LIBS})
     target_compile_definitions(caliper_builder_${module}_tests PRIVATE
-        CALIPER_BUILDER_SOURCE_DIR="${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
+        CALIPER_TEST_SOURCE_ROOT="${_caliper_repo_root}"
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-${module}")
     add_test(NAME builder_${module} COMMAND caliper_builder_${module}_tests)
     set_tests_properties(builder_${module} PROPERTIES TIMEOUT 0)
 endfunction()
 
-# Public headers are included as <caliper_builder/<module>/<header>.h>.
-set(CALIPER_BUILDER_INCLUDE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+# Internal headers use paths from src/.
+set(CALIPER_BUILDER_INCLUDE_ROOT "${_caliper_repo_root}/src")
 
 # One Python interpreter for the Python loader, session scope-parity and
 # caliper-agent tests across src/core/ and src/host/builder/. When empty,
@@ -136,7 +136,7 @@ if(BUILD_TESTS)
             set(_venv_py "bin/python")
         endif()
         set(_builder_py_candidates
-            "${CMAKE_CURRENT_SOURCE_DIR}/agent/.venv/${_venv_py}"
+            "${_caliper_repo_root}/src/agent/sidecar/.venv/${_venv_py}"
             "${_caliper_repo_root}/.venv/${_venv_py}"
             "${CMAKE_SOURCE_DIR}/.venv/${_venv_py}")
         if(CALIPER_ACCEPTANCE_PYTHON)
@@ -199,8 +199,14 @@ endif()
 
 include_directories("${_caliper_repo_root}/src")
 
-foreach(_module blueprint programs text operators catalog commands loaders acp session mcp agent)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_module}/CMakeLists.txt")
-        add_subdirectory(${_module})
+if(CALIPER_BUILDER_STANDALONE)
+    set(_module_build_root "${CMAKE_CURRENT_BINARY_DIR}")
+else()
+    set(_module_build_root "${CMAKE_BINARY_DIR}/src")
+endif()
+foreach(_module core/blueprint compute/programs core/text core/operators core/catalog
+                core/commands core/loaders agent/acp core/session agent/mcp agent/sidecar)
+    if(EXISTS "${_caliper_repo_root}/src/${_module}/CMakeLists.txt")
+        add_subdirectory("${_caliper_repo_root}/src/${_module}" "${_module_build_root}/${_module}")
     endif()
 endforeach()

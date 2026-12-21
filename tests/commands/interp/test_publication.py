@@ -13,7 +13,7 @@ from caliper.interp._index import FeatureIndex, build_index
 from caliper.interp._service import register_service, unregister_service
 from .test_token_labels import execute
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 BINDINGS = {
     "attribution_graph": {name: "live:trace." + name.removeprefix("graph_") for name in
                           ("graph_counts", "node_i", "node_f", "edge_i", "edge_f", "label_text")},

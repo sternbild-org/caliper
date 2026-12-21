@@ -48,7 +48,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[2] / "python"))
+sys.path.insert(0, str(HERE.parents[2] / "sdk" / "python"))
 from caliper import _wire as w  # noqa: E402
 
 STEPS_PER_TICK = 4

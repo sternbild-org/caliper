@@ -1,5 +1,5 @@
 // Tests for caliper_host::ProgressWatchdog and duration/env helpers in
-// src/host/progress_watchdog.h.
+// src/core/jobs/progress_watchdog.h.
 #include <doctest/doctest.h>
 
 #include "core/jobs/progress_watchdog.h"

@@ -703,7 +703,7 @@ TEST_CASE("component kit: every saved blueprint across examples, tests, and docs
         fs::path(CALIPER_GALLERY_DIR),
         fs::path(CALIPER_EXAMPLES_DIR),
         fs::path(CALIPER_EXAMPLES_DIR).parent_path() / "docs",
-        fs::path(CALIPER_TEST_FIXTURES).parent_path() / "draw_parity" / "dashboard",
+        fs::path(CALIPER_TEST_FIXTURES).parent_path().parent_path() / "interface" / "draw_parity" / "dashboard",
     };
     for (const fs::path& root : roots) {
         if (!fs::exists(root)) continue;

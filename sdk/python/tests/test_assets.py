@@ -1,4 +1,4 @@
-"""The packaged browser assets (caliper._assets) and scripts/build_web.py.
+"""The packaged browser assets (caliper._assets) and tools/build_web.py.
 
 Runs without torch or the native extensions."""
 import os
@@ -18,10 +18,10 @@ from caliper._env_gen import (
     CALIPER_WEB_DIR,
 )
 
-REPO = Path(__file__).resolve().parents[2]
-PACKAGE_WEB = REPO / "python" / "caliper" / "_web"
+REPO = Path(__file__).resolve().parents[3]
+PACKAGE_WEB = REPO / "sdk" / "python" / "caliper" / "_web"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "web_placeholder"
-BUILD_WEB = REPO / "scripts" / "build_web.py"
+BUILD_WEB = REPO / "tools" / "build_web.py"
 PLACEHOLDER_MARK = b"CALIPER PLACEHOLDER ASSET"
 
 
@@ -103,7 +103,7 @@ def test_serve_names_the_two_commands_once_when_the_views_are_missing(tmp_path):
             "s = caliper.serve(); s.close()\n")
     env = {
         **os.environ,
-        "PYTHONPATH": str(REPO / "python"),
+        "PYTHONPATH": str(REPO / "sdk" / "python"),
         CALIPER_WEB_DIR: str(web),
         CALIPER_DATA_DIR: str(tmp_path / "data"),
         CALIPER_SESSION: "0",
@@ -121,11 +121,11 @@ def test_serve_names_the_two_commands_once_when_the_views_are_missing(tmp_path):
 
 
 def test_assets_are_found_with_pythonpath(tmp_path):
-    # Imported from the source tree (PYTHONPATH=python) in a fresh interpreter,
+    # Imported from the source tree (PYTHONPATH=sdk/python) in a fresh interpreter,
     # from an unrelated working directory.
     code = ("import caliper._assets as a; a.check_assets(); "
             "print(a.asset_dir()); print(','.join(a.asset_names()))")
-    env = {**os.environ, "PYTHONPATH": str(REPO / "python")}
+    env = {**os.environ, "PYTHONPATH": str(REPO / "sdk" / "python")}
     env.pop(CALIPER_WEB_DIR, None)
     out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env,
                          capture_output=True, text=True, check=True).stdout.split("\n")
@@ -291,7 +291,7 @@ def test_build_web_leaves_the_wasm_views_alone(tmp_path):
 @pytest.mark.skipif(shutil.which("cmake") is None, reason="cmake is not on PATH")
 def test_a_wheel_build_warns_without_the_wasm_views_and_fails_in_ci(tmp_path):
     # sdk/python/check_web_views.cmake, which sdk/python/CMakeLists.txt runs for wheels.
-    check = REPO / "python" / "check_web_views.cmake"
+    check = REPO / "sdk" / "python" / "check_web_views.cmake"
     web = placeholder_web(tmp_path)
 
     def run(**env):

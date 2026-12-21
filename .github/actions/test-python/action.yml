@@ -48,8 +48,8 @@ runs:
         import os, pathlib, sysconfig
         purelib = pathlib.Path(sysconfig.get_path("purelib"))
         (purelib / "caliper_repo.pth").write_text(
-            f"{os.getcwd()}/python\n",
+            f"{os.getcwd()}/sdk/python\n",
             encoding="utf-8",
         )
         PY
-        PYTHONPATH=python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, caliper, caliper.agent, caliper.interp._service; print('C++ test Python ready, torch', torch.__version__)"
+        PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, caliper, caliper.agent, caliper.interp._service; print('C++ test Python ready, torch', torch.__version__)"

@@ -114,7 +114,7 @@ TEST_CASE("side chat: ollama_chat_agent builds a caliper-agent launch without a 
     const fs::path src = root / "src";
     fs::create_directories(bin);
     fs::create_directories(ws);
-    fs::create_directories(src / "python" / "caliper" / "agent");
+    fs::create_directories(src / "sdk" / "python" / "caliper" / "agent");
     fake_program(bin, "fake-python");
     const std::string py = (bin / "fake-python").string();
     const fs::path api = root / "api.json";
@@ -128,7 +128,7 @@ TEST_CASE("side chat: ollama_chat_agent builds a caliper-agent launch without a 
     CHECK(a.argv == std::vector<std::string>{
                         py, "-P", "-m", "caliper.agent", "--preset", "ollama", "--base-url", "http://localhost:11434/v1",
                         "--model", "qwen3.8:27b", "--command-table",
-                        (src / "src" / "builder" / "commands" / "command_table.json").string(), "--cache-dir",
+                        (src / "src" / "core" / "commands" / "command_table.json").string(), "--cache-dir",
                         (root / "cache").string()});
 
     ChatEnvironment env;
@@ -142,7 +142,7 @@ TEST_CASE("side chat: ollama_chat_agent builds a caliper-agent launch without a 
           l.client.agent_env_remove.end());
     bool has_pythonpath = false;
     for (const auto& v : l.client.agent_env)
-        if (v.name == "PYTHONPATH" && v.value == (src / "python").string()) has_pythonpath = true;
+        if (v.name == "PYTHONPATH" && v.value == (src / "sdk" / "python").string()) has_pythonpath = true;
     CHECK(has_pythonpath);
     REQUIRE(l.mcp_servers.size() == 1);
     CHECK(l.mcp_servers[0].name == "caliper");

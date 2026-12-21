@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 
-ROOT = Path(__file__).resolve().parents[2]
-WIRE = ROOT / "python" / "caliper" / "_wire.py"
+ROOT = Path(__file__).resolve().parents[3]
+WIRE = ROOT / "sdk" / "python" / "caliper" / "_wire.py"
 
 
 def _load(path, name, patch):
@@ -91,7 +91,7 @@ def test_browser_control_consumer(standalone):
 
 
 def test_client_codec_consumer(standalone):
-    client = _load(ROOT / "python" / "bench" / "net_client.py", "wire_client", standalone)
+    client = _load(ROOT / "tools" / "bench" / "net_client.py", "wire_client", standalone)
     standalone.setitem(sys.modules, "caliper_wire_copy", None)
     encode, decode = client.wire_codec("v3", str(WIRE))
     wire = sys.modules["caliper_wire_copy"]

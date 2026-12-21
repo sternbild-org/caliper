@@ -41,7 +41,7 @@ caliper_builder::SlotData color_source(const char* slot, std::int64_t step, bool
 }
 
 void check_reference(const fs::path& path, const Image& actual, bool update) {
-    // The gallery format specifies 960 by 600 pixels in tests/gallery/manifest.json.
+    // The gallery format specifies 960 by 600 pixels in tests/support/gallery/manifest.json.
     if (update) {
         std::string why;
         REQUIRE_MESSAGE(export_write_png_atomic(path.string(), actual.px.data(), 960, 600, &why), why);

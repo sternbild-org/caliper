@@ -11,7 +11,7 @@ using namespace loaders_test;
 
 namespace {
 
-const std::string kFixtures = std::string(CALIPER_BUILDER_SOURCE_DIR) + "/loaders/tests/fixtures/";
+const std::string kFixtures = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/loaders/tests/fixtures/";
 
 std::vector<double> values(const TensorData& t) {
     std::vector<double> v;

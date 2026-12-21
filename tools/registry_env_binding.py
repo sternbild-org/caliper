@@ -1,4 +1,4 @@
-"""Generated environment-variable binding renderers for scripts/registry.py."""
+"""Generated environment-variable binding renderers for tools/registry.py."""
 
 from __future__ import annotations
 

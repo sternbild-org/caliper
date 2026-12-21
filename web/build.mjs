@@ -52,7 +52,7 @@ function localDesignTokens(commit) {
 // tools/shared_colors.py byte for byte so neither tool overwrites the other
 // with different text.
 function writePalette() {
-  const shared = JSON.parse(fs.readFileSync(at('..', 'scripts', 'shared_colors.json'), 'utf8'));
+  const shared = JSON.parse(fs.readFileSync(at('..', 'tools', 'shared_colors.json'), 'utf8'));
   const pin = fs.readFileSync(at('..', 'cmake', 'SternbildTokens.cmake'), 'utf8');
   const tag = /set\(STERNBILD_TOKENS_TAG ([^\s)]+)\)/.exec(pin)?.[1];
   const commit = /set\(STERNBILD_TOKENS_COMMIT ([0-9a-f]{40})\)/.exec(pin)?.[1];
