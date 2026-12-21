@@ -3,156 +3,79 @@ name: Sanitizers
 on:
   push:
     branches: [main]
+    # None of these publishing inputs enter sanitizer binaries.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
                    '.github/workflows/pages.yml']
+  # Required checks cover drafts and merge groups. A change of review state adds no code.
   merge_group:
-    types: [checks_requested]
   pull_request:
-    # Every pull request runs the scope job to publish a check result. The scope job skips the
-    # native macos-15 jobs on draft pull requests and on docs-only or site-only changes.
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       stress:
         description: Run only the nightly TSan stress job
         type: boolean
-        default: false
   # nightly.yml calls this workflow with stress: true.
   workflow_call:
     inputs:
       stress:
         type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: sanitizers-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.run_id) || '' }}${{ inputs.stress && '-stress' || '' }}
-  # A newer push cancels the older run of a pull request. A run on main has its own group, thus nothing cancels it
-  # and no queued run of main is replaced.
+  # Only a new revision of the same pull request supersedes another run.
+  group: sanitizers-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The ASan (with UBSan) and TSan suites of the merge gate run beside the Build workflow. asan runs as one
-# native job and tsan as two shard jobs in parallel. The jobs asan and tsan report the result of their
-# native jobs. Each native job runs tools/sanitize.sh with its flags, sanitizer options, labels, CPU-capped
-# worker counts. The job builds the tests, then runs the CPU and Metal suites.
-#
-# The rule of each job (tools/sanitizer_expectations.py):
-#   - Any UBSan, TSan, or unexpected ASan report (including third-party undefined behavior) fails the job
-#     even when ctest exits zero. The summary retains its full stack and first Caliper frame. Only deliberate
-#     crash-guard zero-page signals in test_crash_guard.cpp are expected under ASan.
-#   - A crash, an abort, a timeout, an unknown exception, or a test that does not start fails the job.
-#   - asan: a plain assertion failure fails the job, unless tools/sanitizer-expectations.txt lists it by
-#     test, exact doctest TEST CASE, and diagnostic text.
-#   - tsan: a plain assertion failure with no sanitizer report is a warning annotation and does not fail the
-#     job. The macos and asan jobs run the same assertions, and an unlisted failure fails them.
-#   - The GPU suites step passes --require-gpu to verify native Metal execution in each required GPU suite
-#     of the job.
-#
-# The caches match the Build workflow: LibTorch, dependency archives, submodules, the uv cache of
-# the test Python, and sccache. sccache keys each object by the compiler, the flags, and the
-# preprocessed source, thus sanitizer objects stay separate from release objects.
 env:
-  # LIBTORCH_VERSION and ACCEPTANCE_TORCH_VERSION are the same as in build.yml (LIBTORCH_VERSION is checked by
-  # tools/registry.py).
+  # The registry pins native LibTorch. Python needs the newer MPS DLPack interface.
   LIBTORCH_VERSION: 2.5.1
   ACCEPTANCE_TORCH_VERSION: 2.15.0
 
 jobs:
   scope:
     name: scope
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
     outputs:
       native: ${{ steps.decide.outputs.native }}
     steps:
-      - name: Checkout pull request for path check
-        if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft != true) }}
-        uses: actions/checkout@v7
+      # Checkout v7 supplies the merge commit and, with full history, its event base.
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: decide
-        name: Decide native sanitizer scope
-        shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-          # The merge-group diff covers every pull request of the group.
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-        run: |
-          if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
-            result=native=true
-          elif [ "$DRAFT" = true ]; then
-            result=native=false
-            echo "Draft pull request. Native jobs run when the pull request is ready for review." >> "$GITHUB_STEP_SUMMARY"
-          else
-            set -eo pipefail
-            # Keep both base paths until Move Completion.
-            new_base_script="$(git ls-tree --name-only "$BASE_SHA" -- tools/sanitizer_expectations.py)"
-            if [ -n "$new_base_script" ]; then
-              base_script=tools/sanitizer_expectations.py
-            else
-              base_script=scripts/sanitizer_expectations.py
-            fi
-            result="$(git show "$BASE_SHA:$base_script" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
-          fi
-          case "$result" in
-            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::Invalid result from the pull request path check."; exit 1 ;;
-          esac
+        uses: ./.github/actions/native-scope
 
-  # As one job, tsan took about 1.5 times as long as asan (medians of 8 runs: 3948 s and 2587 s). Thus tsan
-  # runs as two shards in parallel on standard hosted runners. The blueprint shard runs the suites with the
-  # blueprint_runtime label, which run one at a time and take most of the tsan GPU time. The main shard runs
-  # the CPU suites and the other GPU suites. Each shard uses its own sccache archive. asan runs as one job.
-  # A commit that changes src/ then uses the five macOS jobs that the account runs at once: these three,
-  # macos-build of build.yml and views of web.yml.
-  asan-all:
+  # Median of eight hosted runs: 3948 s for TSan, 2587 s for ASan. Split serial blueprint
+  # cases from other TSan tests. This fits the five Mac slots with Build and Browser views.
+  asan:
     needs: scope
-    if: &shard-check ${{ !cancelled() && inputs.stress != true && needs.scope.result == 'success' && needs.scope.outputs.native == 'true' }}
-    # The native suites need Apple Silicon because the libtorch archive is arm64.
-    runs-on: macos-15
+    # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
+    if: &shard-check ${{ !cancelled() && !inputs.stress && needs.scope.outputs.native != 'false' }}
+    runs-on: macos-15  # Apple Silicon LibTorch and the Metal device of run 50759850291.
     env:
       SANITIZER: asan
       SHARD: all
       GPU_STEP: test-gpu
       GPU_PART: all
     steps: &sanitizer-steps
+      - if: needs.scope.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v7
-      - id: source_cache
-        uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: restore
       - run: brew install ninja uv
-      - id: submodule_cache
-        uses: ./.github/actions/submodule-cache
-        with:
-          mode: restore
-      - id: submodules
-        run: ./init-submodules.sh
       - uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
       - id: sccache
         uses: ./.github/actions/compiler-cache
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      # The C++ tests that invoke Python need the full test Python, as in the macos job of build.yml.
-      - id: test-python
-        uses: ./.github/actions/test-python
+      - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
-      # The release preset builds the runtime WGSL compiler from source (CALIPER_WGSL_FROM_SOURCE=ON), with the
-      # Rust toolchain of the runner image. Cargo's registry and the crate's target folder are cached as in build.yml,
-      # under the sanitizer's build folder.
-      - name: Check the Rust toolchain
-        run: |
-          if ! command -v rustc >/dev/null || ! command -v cargo >/dev/null; then
-            echo "::error::The runner image has no Rust toolchain (rustc and cargo), which the WGSL compiler build needs"
-            exit 1
-          fi
-          rustc --version
-          cargo --version
+      # Each build directory has its own Cargo target. The lock file fixes the crate set.
       - uses: ./.github/actions/main-cache
         with:
           path: |
@@ -169,22 +92,10 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
-      # Later sanitizer findings do not invalidate the compiler outputs.
-      # Check cancellation explicitly to avoid the implicit success() check on all prior steps.
-      # Only trusted pushes and schedules may write the default branch cache that other branches read.
-      # Restore returns no save key on an exact hit because Actions cannot replace an archive.
-      - name: Save the compiler cache
-        if: >-
-          ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' &&
-              (github.event_name == 'push' || github.event_name == 'schedule') && steps.sccache.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
+      # Save after compilation because later test failures leave valid objects.
+      - uses: ./.github/actions/save-compiler-cache
         with:
-          path: ${{ runner.temp }}/sccache
           key: ${{ steps.sccache.outputs.save-key }}
-      # The sccache counters of this build. The server stops after ten idle minutes, thus the stats step at the end
-      # of the job shows only the later compiles.
-      - if: ${{ always() && steps.sccache.outcome == 'success' }}
-        run: sccache --show-stats
       # sanitize.sh exits with the status of ctest, which is non-zero when a test fails. The check after it
       # verifies the exit status, JUnit results, and sanitizer report directory, and decides the result.
       - name: CPU suites
@@ -221,9 +132,6 @@ jobs:
       # assertion once, and an assertion that fails only under repetition needs a classification.
       - name: Stress suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD == 'stress' }}
-        env:
-          # This budget controls admission to another pass. Each pass runs to completion.
-          CALIPER_STRESS_SECONDS: 2700
         run: |
           set +e
           tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-stress
@@ -261,7 +169,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           done
       # A test that skipped did not run, and it is listed as not run, never as passed. The job's result does not change.
-      - if: ${{ always() }}
+      - if: ${{ !cancelled() }}
         name: CTest summary
         run: |
           mkdir -p "$RUNNER_TEMP/ctest-junit"
@@ -285,27 +193,9 @@ jobs:
       - name: Warn about a failed diagnostic upload
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         run: echo "::warning title=Sanitizer artifacts::Upload failed for sanitizer-$SANITIZER-$SHARD. See the job log and summary."
-      # The free disk after the sanitizer build, which is several times larger than the release build.
-      - if: ${{ always() && steps.sccache.outcome == 'success' }}
-        run: |
-          sccache --show-stats
-          df -h "$GITHUB_WORKSPACE"
-      - if: ${{ success() && steps.source_cache.outcome == 'success' && steps.submodules.outcome == 'success' && steps.build.outcome == 'success' }}
-        uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: save
-      - if: ${{ success() && steps.submodule_cache.outcome == 'success' && steps.submodules.outcome == 'success' }}
-        uses: ./.github/actions/submodule-cache
-        with:
-          mode: save
-      - name: Save the test Python cache
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') &&
-              steps.test-python.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.cache/uv
-          key: ${{ steps.test-python.outputs.save-key }}
 
   tsan-main:
     needs: scope
@@ -333,7 +223,7 @@ jobs:
   # required check.
   tsan-stress:
     needs: scope
-    if: ${{ !cancelled() && inputs.stress == true && needs.scope.result == 'success' }}
+    if: inputs.stress
     runs-on: macos-15
     env:
       SANITIZER: tsan
@@ -342,63 +232,16 @@ jobs:
       GPU_STEP: test-stress
     steps: *sanitizer-steps
 
-  # The required checks asan and tsan. Each reports the result of its native jobs, and passes when the pull
-  # request path check finds no native scope.
-  asan:
-    # A draft skips this job. GitHub gives a skipped job with a name expression the expression text as its
-    # name. Thus a draft run leaves no skipped check with the name asan, which branch protection would count
-    # as passed when the pull request becomes ready (the same pattern as macos in build.yml).
-    name: ${{ github.event.pull_request.draft == true && 'asan-draft' || 'asan' }}
-    needs: [scope, asan-all]
-    # Ready pull requests and merge groups report a result even if a dependency fails.
-    if: ${{ (github.event_name == 'merge_group' && always()) ||
-            github.event.pull_request.draft != true &&
-            ((github.event_name == 'pull_request' && always()) ||
-             (github.event_name != 'pull_request' && !cancelled() && inputs.stress != true &&
-              needs.scope.result == 'success' && needs.scope.outputs.native == 'true')) }}
-    runs-on: ubuntu-latest
-    env:
-      SCOPE_RESULT: ${{ needs.scope.result }}
-      NATIVE: ${{ needs.scope.outputs.native }}
-      NATIVE_RESULTS: ${{ needs.asan-all.result }}
-    steps: &aggregate-steps
-      - name: Report the sanitizer result
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The pull request path check did not provide a valid scope."
-            exit 1
-          fi
-          if [ "$NATIVE" = false ]; then
-            echo "Native sanitizer suites are outside the scope of this pull request."
-            exit 0
-          fi
-          if [ "$NATIVE" != true ]; then
-            echo "::error::The pull request path check did not provide a valid scope."
-            exit 1
-          fi
-          echo "native job results: $NATIVE_RESULTS"
-          if [ -z "$NATIVE_RESULTS" ]; then
-            echo "::error::No native sanitizer job gave a result."
-            exit 1
-          fi
-          for result in $NATIVE_RESULTS; do
-            if [ "$result" != success ]; then
-              echo "::error::A native sanitizer job did not succeed. Its job holds the findings."
-              exit 1
-            fi
-          done
-
+  # Only TSan needs a separate result because both shards supply one required check.
+  # Report failed or missing shards, but never turn a superseded run into a failure.
   tsan:
-    name: ${{ github.event.pull_request.draft == true && 'tsan-draft' || 'tsan' }}
     needs: [scope, tsan-main, tsan-blueprint]
-    if: ${{ (github.event_name == 'merge_group' && always()) ||
-            github.event.pull_request.draft != true &&
-            ((github.event_name == 'pull_request' && always()) ||
-             (github.event_name != 'pull_request' && !cancelled() && inputs.stress != true &&
-              needs.scope.result == 'success' && needs.scope.outputs.native == 'true')) }}
-    runs-on: ubuntu-latest
-    env:
-      SCOPE_RESULT: ${{ needs.scope.result }}
-      NATIVE: ${{ needs.scope.outputs.native }}
-      NATIVE_RESULTS: ${{ needs.tsan-main.result }} ${{ needs.tsan-blueprint.result }}
-    steps: *aggregate-steps
+    if: ${{ !cancelled() && !inputs.stress && needs.scope.outputs.native != 'false' }}
+    runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
+    steps:
+      - name: Require both TSan shards
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          MAIN: ${{ needs.tsan-main.result }}
+          BLUEPRINT: ${{ needs.tsan-blueprint.result }}
+        run: test "$SCOPE/$MAIN/$BLUEPRINT" = success/success/success

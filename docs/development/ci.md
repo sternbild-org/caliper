@@ -7,7 +7,7 @@ Caliper builds and checks code on GitHub Actions. Thirteen workflows validate na
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
 | Build | `.github/workflows/build.yml` | Every pull request, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. |
-| Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, runs no native job on draft or docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
+| Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, skips native jobs for docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data. |
 | Linux | `.github/workflows/linux.yml` | Every pull request with drafts, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds the app and the builder without Torch and CUDA on a hosted Linux aarch64 runner and runs the tests that need no GPU ([Linux Workflow](#linux-workflow)). |
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `web/`, WebAssembly sources, or packaging scripts, plus manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
@@ -26,9 +26,9 @@ A newer push to the same branch cancels an active run in the same concurrency gr
 
 GitHub selects most workflows of a pull request from the changed files. Those workflows filter paths with `paths` or `paths-ignore`. A pull request that changes only `site/` runs Site. A pull request that changes only documentation runs Docs. A pull request that changes code runs Build and every other workflow that its files select.
 
-Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
+Sanitizers checks drafts. Build starts its native jobs when the pull request is ready.
 
-The Linux workflow uses the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed check or an invalid result fails the build. Only an explicit `native=false` result skips it.
+Linux and Sanitizers use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed check or an invalid result fails the build. Only an explicit `native=false` result skips it.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -112,13 +112,9 @@ The required `linux` job runs on draft and open pull requests. GitHub reports it
 
 ## Sanitizer Workflow
 
-`.github/workflows/sanitizers.yml` runs on every pull request, pushes to `main` outside docs-only paths, and manual runs. Its `scope` job posts a check result on every pull request. On draft, docs-only, or site-only pull requests the native jobs do not run. On other runs, the workflow builds AddressSanitizer with UndefinedBehaviorSanitizer (`asan`) and ThreadSanitizer (`tsan`) beside Build. Each native job calls `tools/sanitize.sh` to build the release preset in `cmake-build-asan` or `cmake-build-tsan` with sanitizer flags. The suites exclude `acceptance`, `slow`, `soak`, `nightly`, `manual`, `builder_agent_py`, and `caliper_cpp_install`.
+The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft receives the same checks as any other pull request. The `asan` job runs AddressSanitizer and UndefinedBehaviorSanitizer. It reports its own result.
 
-The `tsan` job took about 1.5 times as long as the `asan` job, thus `tsan` runs as two shards in parallel on standard `macos-15` runners. The job `tsan-blueprint` runs the suites with the `blueprint_runtime` label, which run one at a time and take most of the `tsan` GPU time. The job `tsan-main` runs the CPU suites and the other GPU suites. Each shard uses its own [compiler cache](#caches). The job `asan-all` runs every `asan` suite. The required checks `asan` and `tsan` are small jobs that pass when their native jobs pass. A draft run gives these two jobs another name, thus no skipped check counts as passed when the pull request becomes ready.
-
-The account runs five macOS jobs at once. A commit that changes `src/` uses them all: `macos-build`, `views` of `web.yml`, `asan-all`, and the two `tsan` shards. A sixth macOS job, or the jobs of another pull request, wait in the queue.
-
-[Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives the wait factor that `tools/sanitize.sh` sets for sanitizer builds.
+ThreadSanitizer took 3948 seconds and AddressSanitizer took 2587 seconds in the median of eight runs. Thus two jobs share the ThreadSanitizer suites. The `tsan-blueprint` job runs serial `blueprint_runtime` tests. The `tsan-main` job runs the CPU tests and the other GPU tests. The required `tsan` job checks both results unless the run ends by cancellation.
 
 `tools/sanitize.sh` sets sanitizer flags and options, selects suites by label, and limits the worker count.
 
@@ -138,7 +134,7 @@ Each shard attempts to upload its reports, logs, and JUnit files even if a test 
 
 The nightly workflow calls Sanitizers with `stress: true` to run `tsan-stress`. [Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives the suites that it repeats.
 
-`CALIPER_STRESS_SECONDS=2700` controls whether the script starts an extra pass. The script starts an extra pass only if two passes of the longest duration fit in the time left. An active pass can continue until the job limit. A failed pass or a sanitizer report ends the passes and fails the job. After a failed night, the `nightly` issue lists the job. The job is optional for merges.
+The stress job runs one pass and one repeat. This gives the threads another chance to change order without a time budget. A failed pass or a report stops the job.
 
 Before a merge, a contributor reviews the log, summary, and available artifacts of each red sanitizer job. [Test Rules](testing.md#test-rules) gives the rules for a sanitizer report.
 
