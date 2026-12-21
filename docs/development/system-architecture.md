@@ -125,6 +125,10 @@ Caliper C++ and Caliper SDK use the same device values from `registry/devices.to
 
 The source files now use the layer folders above. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The four interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/cpp/` and `sdk/c/`.
 
+Caliper App and Caliper Viewer share the desktop receiver. The platform files in `src/app/platform/` supply the viewer windows.
+On Linux the Vulkan renderer uses the display adapter for each local session. The same adapter supplies optional device counters for the sensor feed.
+Managed runs start the connection on the network thread. The frame thread reads the attachment state on each poll.
+
 The move script, rules and index map are in `tools/`. The map gives the new path for each file in the original index. [Ordered Layers](../roadmap/plan.md#ordered-layers) gives the sequence of changes.
 
 Most properties do not hold. The table states the state of each property.

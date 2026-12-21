@@ -147,7 +147,7 @@ Each MNIST piece keeps one version in the tree, and the demo blueprints pin that
 
 The MNIST demo has five instruments: Class Separation, Decision Boundary, Digit Occlusion, Spatial Robustness and Stroke Evidence. Class Separation, Stroke Evidence and Spatial Robustness are the acceptance set, and most of this entry exists. Each wait shows its current stage, and a view updates in place and never clears between two updates. Decision Boundary and Digit Occlusion get the same checks at the release. An instrument that fails a check leaves the demo list of that release.
 
-This entry is the first one that Caliper App on Linux must pass. Today the Linux machine runs the producer of a session, and a Mac shows the views. Caliper App on Linux gets its live views, the GPU selection, the sensor feed, the viewer of a live session and the desktop GPU acceptance suites. Draft work for these parts exists from before the layer move, and this entry lands it on the new structure.
+This entry is the first one that Caliper App on Linux must pass. The Linux desktop uses the Vulkan renderer for live views and the CUDA adapter for device access. The entry also covers GPU selection, the sensor feed, Caliper Viewer and the desktop GPU acceptance suites. The producer and the app can run on the same machine.
 
 - **A Person Can.** A person watches Class Separation, Stroke Evidence and Spatial Robustness update live during training, in Caliper App and in Caliper Web, with no freeze and no partial draw.
 - **Source.** User walk, step 2.

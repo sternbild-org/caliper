@@ -32,7 +32,7 @@ On macOS, build on macOS 14 (Sonoma) or later on Apple Silicon with Xcode, Comma
 
 On Windows, build from an x64 Visual Studio 2022 (MSVC v143) developer command prompt. Install a CUDA Toolkit to compile CUDA paths and download a CUDA LibTorch archive. Without a CUDA Toolkit, CMake turns `USE_CUDA` off and uses CPU LibTorch. No preinstalled `Vulkan-Headers` package is necessary because CMake fetches `Vulkan-Headers`, `volk`, and `glslang`. At run time, the app loads the Vulkan loader (`vulkan-1.dll`) through `volk`.
 
-On Linux aarch64, use the [Linux Training Build](#linux-training-build) for Caliper Py and the C++ sending library. This build supports headless training with CUDA.
+On Linux aarch64, use the [Linux Desktop Build](#linux-desktop-build) for Caliper App and Caliper Viewer. The [Linux Training Build](#linux-training-build) supplies Caliper Py and the C++ sender.
 
 ### Language and Browser Toolchains
 
@@ -103,7 +103,7 @@ The core build compiles no instruments by default. External C++ instruments buil
 | `CALIPER_WITH_TORCH` | `ON` (`OFF` in `release-notorch`) | Resolves LibTorch 2.5.1 for instruments, Caliper SDK metadata, and Torch tests by default |
 | `CALIPER_TORCH_DIR` | Empty (or env var) | Uses a local LibTorch root or CMake prefix and skips the shared-cache download |
 | `CALIPER_LIBTORCH_CACHE_DIR` | `~/.cache/caliper/libtorch` (or env var) | Sets the shared LibTorch cache folder across checkouts and worktrees |
-| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer (`caliper-viewer`) on macOS |
+| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer (`caliper-viewer`) on macOS and Linux desktops with a live receiver |
 | `CALIPER_BUILD_EXAMPLES` | `ON` | Builds `examples/embed_host` |
 | `CALIPER_STATIC_CRT` | `OFF` | Uses MSVC `/MT` instead of the default dynamic `/MD` runtime |
 | `USE_CUDA` | `ON` | Enables CUDA support when a toolkit exists (turns `OFF` otherwise) |
@@ -172,6 +172,28 @@ PYTHONPATH=cmake-build-notorch/py .venv/bin/python -c "import caliper"
 ```
 
 When you need `_producer` beside a full `release` build, configure a second persistent folder (`cmake-build-python`). Pass `-DCALIPER_WITH_TORCH=OFF`, `-DCALIPER_BUILD_PYTHON=ON`, and `-DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a"`. That separate directory leaves `cmake-build-release` untouched, avoids a second Cargo build of `caliper_wgsl`, and preserves DuckDB objects across builds. Copy `_producer`, `_native`, and `_live` into `sdk/python/caliper/` beside `_netio` to test with `PYTHONPATH=sdk/python`. See [Caliper Py Reference](../python/caliper-lib-api.md) and [Testing](testing.md) for Python test commands.
+
+## Linux Desktop Build
+
+Install the system packages and the Python environment in [Linux Training Build](#linux-training-build).
+Use a desktop session with a Vulkan driver for the CUDA device.
+The app uses the first visible CUDA device. The renderer selects the Vulkan device with the same UUID.
+The CUDA driver must support shared storage on this device. The app reports a startup error if the device cannot supply it.
+
+Activate the Python environment. Install the build dependencies and build the app and viewer from the checkout.
+
+```sh
+uv pip install nanobind
+cmake --preset release-notorch -DUSE_CUDA=ON -DCALIPER_WITH_VULKAN=ON \
+  -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$VIRTUAL_ENV/bin/python" \
+  -DCALIPER_ACCEPTANCE_PYTHON="$VIRTUAL_ENV/bin/python" -DCALIPER_TEST_VULKAN_CUDA=ON
+cmake --build --preset release-notorch --target caliper caliper-mcp caliper-viewer _live _netio _producer
+```
+
+Set `CALIPER_VIEWER` to the full path of the new `caliper-viewer` executable for a local Python session.
+The Linux wheel contains the producer. The desktop build supplies the viewer separately.
+For the built-in demo, set `CALIPER_RUN_PYTHON` to the Python executable with Caliper Py and Torch.
+Start Caliper App and select **Demos**, **MNIST**, then **Launch**.
 
 ## Linux Training Build
 
