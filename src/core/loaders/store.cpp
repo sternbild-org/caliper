@@ -5,6 +5,7 @@
 #include <core/loaders/paths.h>
 #include <core/loaders/pickle.h>
 #include <core/loaders/tensor_ops.h>
+#include "core/platform/file_time.h"
 
 #include "protocol/caliper_codes.gen.h"
 #include "core/loaders/db.h"
@@ -36,12 +37,7 @@ constexpr std::size_t kMaxInputsText = 4u << 20;
 
 std::string now_utc() {
     const std::time_t t = std::time(nullptr);
-    std::tm tm{};
-#ifdef _WIN32
-    gmtime_s(&tm, &t);
-#else
-    gmtime_r(&t, &tm);
-#endif
+    const std::tm tm = caliper::platform::utc_time(t);
     char buf[32];
     std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%SZ", &tm);
     return buf;

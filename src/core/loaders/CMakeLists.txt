@@ -50,6 +50,16 @@ target_link_libraries(caliper_builder_loaders
     PUBLIC nlohmann_json::nlohmann_json
     PRIVATE caliper_builder_duckdb tomlplusplus::tomlplusplus caliper_subprocess)
 target_compile_features(caliper_builder_loaders PUBLIC cxx_std_17)
+include(../platform/time.cmake)
+target_link_libraries(caliper_builder_loaders PRIVATE caliper_time caliper_system)
+# The host file API supplies tensor ranges and interpreter search paths.
+if(WIN32)
+    set(_loader_api win)
+else()
+    set(_loader_api posix)
+endif()
+target_sources(caliper_builder_loaders PRIVATE
+    platform/interpreter_path_${_loader_api}.cpp)
 
 # zlib inflates deflated npz members. Without it, stored members still load and
 # deflated ones are refused with a clear error.
@@ -77,6 +87,9 @@ caliper_builder_add_tests(loaders
         tests/test_store.cpp
     LIBS ${_loaders_test_libs})
 if(TARGET caliper_builder_loaders_tests)
+    if(UNIX)
+        target_sources(caliper_builder_loaders_tests PRIVATE platform/tests/test_links_posix.cpp)
+    endif()
     target_include_directories(caliper_builder_loaders_tests SYSTEM PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/stb")
     if(ZLIB_FOUND)

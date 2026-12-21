@@ -15,6 +15,13 @@ set(CALIPER_BLUEPRINT_READER_SOURCES
 set(CALIPER_PAGE_CATALOG ${_core_dir}/catalog/catalog_entry.cpp ${_core_dir}/catalog/text_util.cpp)
 set(CALIPER_PAGE_COMMANDS ${_core_dir}/commands/command.cpp ${_core_dir}/commands/sha256.cpp)
 set(CALIPER_PAGE_TENSORS ${_core_dir}/loaders/tensor.cpp ${_core_dir}/loaders/tensor_ops.cpp)
+# Both the loader and browser page runtime own tensor ranges. Emscripten
+# supplies the POSIX mapping API for its virtual file system.
+if(WIN32)
+    list(APPEND CALIPER_PAGE_TENSORS ${_core_dir}/loaders/platform/tensor_win.cpp)
+else()
+    list(APPEND CALIPER_PAGE_TENSORS ${_core_dir}/loaders/platform/tensor_posix.cpp)
+endif()
 set(CALIPER_PAGE_STATE
     ${_core_dir}/session/evaluation_scope.cpp
     ${_core_dir}/session/event.cpp
