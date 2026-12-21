@@ -13,7 +13,7 @@ def validate(data: dict[str, Any]) -> None:
         raise ValueError("registry/devices.toml requires a nonempty devices table")
     identifiers = {"adapter": r"[a-z][a-z0-9_]*", "cpp": r"[A-Za-z][A-Za-z0-9_]*"}
     # C enumerators and DLPack use int, and DeviceType uses uint8_t.
-    ranges = {"value": range(2**31), "dlpack": range(1, 2**31), "cpp_value": range(2**8)}
+    ranges = {"value": range(2**8), "dlpack": range(1, 2**31)}
     seen = {key: set() for key in (*identifiers, *ranges)}
     for name, row in rows.items():
         where = f"registry/devices.toml: devices.{name}"
@@ -44,7 +44,7 @@ def c_enum(data):
 
 
 def cpp_enum(data):
-    return "".join(f"    {d['cpp']} = {d['cpp_value']},\n" for d in sorted(data["devices"].values(), key=lambda item: item["cpp_value"]))
+    return "".join(f"    {d['cpp']} = {d['value']},\n" for d in data["devices"].values())
 
 
 def cpp_cases(data):
