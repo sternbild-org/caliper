@@ -7,6 +7,10 @@ figure: none
 
 Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a stream and show its views, with the options, states, and displays below.
 
+The Linux viewer uses the same Vulkan renderer as Caliper App. The window needs a display session.
+Use `--headless` with a session or stream for an offscreen GPU canvas.
+The macOS viewer uses Metal.
+
 ## Options
 
 `caliper-viewer` takes these options. An attach that fails ends with exit status 2.

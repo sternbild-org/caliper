@@ -60,7 +60,7 @@ double now_sec() {
 // window, the renderer, the UI contexts and the stores, exactly as before it
 // had a core; the core borrows the renderer for the view layer and nothing else.
 // ---------------------------------------------------------------------------
-CaliperCore* caliper_core_create_hosted(HostRenderer* renderer) {
+CaliperCore* caliper_core_create_hosted(HostRenderer* renderer, bool live_chrome) {
     if (!renderer) return nullptr;
     CaliperCore* expected = nullptr;
     if (!g_live_core.compare_exchange_strong(expected, kCoreReserved,
@@ -71,6 +71,7 @@ CaliperCore* caliper_core_create_hosted(HostRenderer* renderer) {
     }
     auto* core = new CaliperCore();
     core->hosted = true;
+    core->live_chrome = live_chrome;
     core->renderer.reset(renderer);   // borrowed: released, not deleted, at destroy
     core->canvas_ready = true;        // the host's window is the canvas
     core->canvas_mode = HostRenderer::CANVAS_WINDOW;
@@ -92,7 +93,7 @@ void caliper_core_hosted_frame(CaliperCore* core, float x, float y, float w, flo
     caliper_live_views::layout_views(core);
     caliper_embed_views_draw(core);
     caliper_live_views_frame(core);   // typed views: points/series/histogram
-    caliper_live_frame(core);         // live bookkeeping (no chrome when hosted)
+    caliper_live_frame(core);         // session controls when requested
 }
 
 void caliper_core_destroy_hosted(CaliperCore* core) {

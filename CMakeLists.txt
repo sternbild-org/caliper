@@ -593,7 +593,6 @@ endif()
 # src/runtime/live: the live-streaming attach (typed views fed from shared-memory
 # or network snapshots). Listed explicitly so new files enter libcaliper and
 # caliper_embed only by design; its .mm files compile with ARC like the backend.
-# viewer_main.mm belongs only to caliper-viewer below.
 set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_controls.cpp
     src/runtime/live/live_points.cpp
@@ -701,15 +700,20 @@ endif()
 # cmake/CaliperEmbed.cmake describes the package. macOS and Windows only.
 include(cmake/CaliperEmbed.cmake)
 
-# caliper-viewer — the standalone live viewer process (src/runtime/live/
-# viewer_main.mm): an AppKit window hosting the embed core attached to a
-# training process's live session. Thin shell; the attach logic is in libcaliper.
-if(APPLE AND CALIPER_BUILD_VIEWER)
-    add_executable(caliper-viewer src/runtime/live/viewer_main.mm)
-    set_source_files_properties(src/runtime/live/viewer_main.mm
-        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk
-        "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+# The viewer uses the same session receiver and graphics backend as the app.
+if(CALIPER_BUILD_VIEWER AND NOT CALIPER_LIVE_UNSUPPORTED)
+    add_executable(caliper-viewer src/app/platform/viewer_posix.cpp)
+    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk)
+    if(APPLE)
+        target_sources(caliper-viewer PRIVATE src/app/platform/viewer_mac.mm)
+        set_source_files_properties(src/app/platform/viewer_mac.mm
+            PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(caliper-viewer PRIVATE
+            "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+    else()
+        target_sources(caliper-viewer PRIVATE src/app/platform/viewer_linux.cpp)
+        target_link_libraries(caliper-viewer PRIVATE caliper::ui_stack glfw)
+    endif()
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)

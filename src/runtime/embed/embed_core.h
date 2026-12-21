@@ -125,6 +125,7 @@ struct CaliperCore {
     // loader; the host draws the chrome. Views tile into the host's work area,
     // whose top-left (logical points) is (area_x, area_y); 0 for every other core.
     bool  hosted = false;
+    bool  live_chrome = true;   // The app supplies its own session controls.
     float area_x = 0.0f, area_y = 0.0f;
     // A host that draws each view's name, status and data view picker in its
     // own header (the browser element, web/wasm) sets this: view windows then
@@ -213,10 +214,10 @@ int  window_flags();
 // host's ImGui frame, and the caliper_core_live_* / view calls work on it as
 // on any core. It holds the one-core-per-process slot like any core: null when
 // the slot is taken or `renderer` is null. Frame-thread only.
-CaliperCore* caliper_core_create_hosted(caliper_host::HostRenderer* renderer);
+CaliperCore* caliper_core_create_hosted(caliper_host::HostRenderer* renderer, bool live_chrome = false);
 // Inside the host's ImGui frame: the v1.2 views, the typed live views and the
 // live bookkeeping, tiled into the work area (x, y, w, h in logical points;
-// `scale` physical px per point). No chrome.
+// `scale` physical px per point). The viewer opts into the session controls.
 void caliper_core_hosted_frame(CaliperCore* core, float x, float y, float w, float h,
                                float scale);
 // Releases every view's GPU resources while the renderer is still bound (after
