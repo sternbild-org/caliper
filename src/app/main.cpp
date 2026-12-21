@@ -3486,7 +3486,9 @@ private:
         const auto managed = runner_ ? runner_->run_for_stream(link) : std::string();
         providers_.connect(*session_, live_, program_host_, managed.empty() ? shown : managed);
 #endif
-        if (!live_.attach_url(renderer_.get(), link, &err)) {
+        const bool background = request.intent == caliper_host::StreamAttachIntent::Managed ||
+                                request.intent == caliper_host::StreamAttachIntent::Demo;
+        if (!live_.attach_url(renderer_.get(), link, &err, background)) {
 #if CALIPER_WITH_BUILDER
             if (request.intent == caliper_host::StreamAttachIntent::Demo) stream_demo_ = false;
             if (!managed.empty() && page_run_again_ && *page_run_again_ == managed) {

@@ -113,8 +113,9 @@ bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string&
 }
 
 bool Attachment::attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
-                            std::string* err) {
-    return attach_with(renderer, &caliper_core_live_attach_url, url, "live_attach_url: ", err);
+                            std::string* err, bool managed) {
+    auto start = managed ? &caliper_live_start_stream : &caliper_core_live_attach_url;
+    return attach_with(renderer, start, url, "live_attach_url: ", err);
 }
 
 bool Attachment::attach_with(caliper_host::HostRenderer* renderer, int (*go)(CaliperCore*, const char*),

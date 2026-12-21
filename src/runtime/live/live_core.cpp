@@ -66,7 +66,6 @@ constexpr bool kTextureKindsThroughLiveViews = true;
 
 constexpr uint64_t kPendingRetryNs = 50ull * 1000 * 1000;     // a starting session: retry every 50 ms
 constexpr uint64_t kPickerRefreshNs = 1000ull * 1000 * 1000;  // the picker relists once a second
-constexpr int kNetAttachWaitMs = 2000;                         // attach_url: wait this long for the server
 
 }  // namespace
 
@@ -588,8 +587,6 @@ int attach_impl(CaliperCore* core, const std::string& token, const char* root = 
     return 0;
 }
 
-// A wire protocol v3 stream (live_net_source.h). Waits a little for the
-// server's answer so a refusal fails the attach with its reason.
 // The host's taps on the picks and selections of live views outside a blueprint
 // (caliper_live_set_event_tap), by core; frame thread only. Never destroyed,
 // so that a core shut down at exit can still look.
@@ -608,7 +605,7 @@ void tap_scene_event(CaliperCore* core, uint32_t kind, const caliper_live_views:
     if (it != event_taps().end() && it->second) it->second(e);
 }
 
-int attach_url_impl(CaliperCore* core, const std::string& url) {
+int attach_url_impl(CaliperCore* core, const std::string& url, bool managed) {
     if (!core->canvas_ready || !core->renderer) {
         core->fail("live_attach_url: attach a canvas first (the renderer's device exists only after attach_canvas)");
         return 0;
@@ -628,7 +625,7 @@ int attach_url_impl(CaliperCore* core, const std::string& url) {
         core->fail("live_attach_url: " + err);
         return 0;
     }
-    if (net->wait_ready(kNetAttachWaitMs, &err) == caliper_live::NetSource::Ready::Failed) {
+    if (!managed && net->wait_ready(&err) == caliper_live::NetSource::Ready::Failed) {
         core->fail("live_attach_url: " + err);
         return 0;
     }
@@ -973,7 +970,11 @@ extern "C" int caliper_core_live_attach_url(CaliperCore* core, const char* url) 
         core->fail("live_attach_url: url must be a ws:// or http:// stream link on 127.0.0.1");
         return 0;
     }
-    return attach_url_impl(core, url);
+    return attach_url_impl(core, url, false);
+}
+
+int caliper_live_start_stream(CaliperCore* core, const char* url) {
+    return attach_url_impl(core, url, true);
 }
 
 extern "C" int caliper_core_live_attach_pid(CaliperCore* core, int32_t pid, const char* data_root) {

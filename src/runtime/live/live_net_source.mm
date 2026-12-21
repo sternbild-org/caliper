@@ -732,10 +732,9 @@ public:
 
     // ---- NetSource ------------------------------------------------------------------------
     // The body holds mu_ through std::unique_lock for the wait, which the analysis does not follow.
-    Ready wait_ready(int timeout_ms, std::string* err) override CALIPER_NO_THREAD_SAFETY_ANALYSIS {
+    Ready wait_ready(std::string* err) override CALIPER_NO_THREAD_SAFETY_ANALYSIS {
         std::unique_lock<std::mutex> g(mu_);
-        cv_.wait_for(g, std::chrono::milliseconds(std::max(0, timeout_ms)),
-                     [&]() CALIPER_REQUIRES(mu_) { return ever_attached_ || failed_; });
+        cv_.wait(g, [&]() CALIPER_REQUIRES(mu_) { return ever_attached_ || failed_ || awaiting_session_; });
         if (ever_attached_) return Ready::Attached;
         if (failed_) {
             if (err) *err = problem_;
@@ -1780,12 +1779,19 @@ private:
             if (e.code == CALIPER_NET_ERR_UNKNOWN_SESSION || e.code == CALIPER_NET_ERR_BAD_REQUEST ||
                 e.code == CALIPER_NET_ERR_NOT_ATTACHED || e.code == CALIPER_NET_ERR_LIMIT ||
                 e.code == CALIPER_NET_ERR_UNSUPPORTED || e.code == CALIPER_NET_ERR_INTERNAL)
-                set_problem("the server reported " + e.code);
+                awaiting_session("the server reported " + e.code);
             else
-                set_problem("the server reported a stream error");
+                awaiting_session("the server reported a stream error");
             return;
         }
         set_problem("the server reported " + e.code + (e.message.empty() ? "" : ": " + e.message));
+    }
+
+    void awaiting_session(const std::string& reason) {
+        set_problem(reason);
+        std::lock_guard<std::mutex> g(mu_);
+        awaiting_session_ = true;
+        cv_.notify_all();
     }
 
     void on_sessions(const wire::Sessions& s) {
@@ -1796,7 +1802,7 @@ private:
             const auto it = std::find_if(sessions_.begin(), sessions_.end(),
                                          [&](const wire::SessionInfo& x) { return x.identity.id == want; });
             if (it == sessions_.end()) {
-                set_problem("the server does not have the requested session");
+                awaiting_session("the server does not have the requested session");
             } else if (session_id_ != want && !attach_sent_) {
                 attach_sent_ = true;
                 send(wire::Attach{want});
@@ -1804,9 +1810,9 @@ private:
         } else if (session_id_.empty()) {
             int live = 0;
             for (const auto& x : sessions_) live += x.state == CALIPER_NET_SESSION_LIVE;
-            if (live == 0) set_problem("the server holds no live session yet");
+            if (live == 0) awaiting_session("the server holds no live session yet");
             else if (live > 1)
-                set_problem("the server holds " + std::to_string(live) +
+                awaiting_session("the server holds " + std::to_string(live) +
                             " live sessions; name one with session=<id> in the link");
         }
         // The attached session's state, identity and capabilities.
@@ -1850,6 +1856,8 @@ private:
             forget_session_state();
             std::lock_guard<std::mutex> g(mu_);
             attached_ = false;
+            awaiting_session_ = true;
+            cv_.notify_all();
             return;
         }
         if (!views_session_.empty() && views_session_ != *v.session) {
@@ -2255,6 +2263,7 @@ private:
     uint64_t start_ms_ CALIPER_GUARDED_BY(mu_) = 0;
     std::optional<double> rtt_ms_ CALIPER_GUARDED_BY(mu_);
     int32_t pid_ CALIPER_GUARDED_BY(mu_) = 0;
+    bool awaiting_session_ CALIPER_GUARDED_BY(mu_) = false;
     bool connected_ CALIPER_GUARDED_BY(mu_) = false, attached_ CALIPER_GUARDED_BY(mu_) = false,
          ever_attached_ CALIPER_GUARDED_BY(mu_) = false, ended_ CALIPER_GUARDED_BY(mu_) = false,
          failed_ CALIPER_GUARDED_BY(mu_) = false;

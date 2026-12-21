@@ -107,11 +107,9 @@ public:
     static constexpr uint32_t kSeriesRing = 65536;   // series values a view holds
 
     enum class Ready { Attached, Pending, Failed };
-    // Waits up to timeout_ms for the first attachment (VIEWS of a session) or a
-    // final failure. Pending: connected, but no session yet, or still
-    // connecting. Failed: *err says why (unreachable, refused with an HTTP
-    // status, a protocol error).
-    virtual Ready wait_ready(int timeout_ms, std::string* err) = 0;
+    // A direct caller needs a session, an explicit pending response or
+    // a final failure. A managed run uses pending() on each frame instead.
+    virtual Ready wait_ready(std::string* err) = 0;
     // True until the first attachment or a final failure.
     virtual bool pending() const = 0;
     enum class AttachmentState { pending, attached, reconnecting, ended };

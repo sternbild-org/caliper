@@ -2397,7 +2397,10 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         std::promise<void> release_peer;
         p.hold_welcome = release_peer.get_future().share();
         p.start();
-        REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
+        // The frame thread can still poll a managed run while the server
+        // withholds WELCOME. Only the protocol can end this handshake.
+        REQUIRE(caliper_live_start_stream(core, p.url().c_str()) == 1);
+        CHECK(status(core).pending);
         do {
             caliper_core_live_poll(core);
             std::this_thread::yield();

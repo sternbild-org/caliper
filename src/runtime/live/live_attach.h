@@ -172,8 +172,10 @@ public:
     // The same for a wire protocol v3 stream by its link (caliper_core_live_
     // attach_url: ws://127.0.0.1:<port>/v3/stream?token=..., or the page link
     // http://127.0.0.1:<port>/?token=...). Status::session is the session id.
+    // Managed runs report connection progress through poll(). A direct link
+    // must report a refusal before the app replaces the previous session.
     bool attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
-                    std::string* err);
+                    std::string* err, bool managed = false);
     bool attached() const { return core_ != nullptr; }
     void set_retention(std::shared_ptr<Retention> retention) { retention_ = std::move(retention); }
 

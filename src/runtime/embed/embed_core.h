@@ -171,6 +171,9 @@ void caliper_embed_views_destroy_all(CaliperCore* core);
 // live_core.cpp). frame: draw the live typed views into the current ImGui
 // frame, after the v1.2 views. shutdown: release every live GPU resource while
 // the bridge still has its renderer.
+// A managed run announces its link before the first view. Only poll()
+// consumes connection progress on the frame thread.
+int caliper_live_start_stream(CaliperCore* core, const char* url);
 void caliper_live_frame(CaliperCore* core);
 void caliper_live_shutdown(CaliperCore* core);
 // The attached stream's wire protocol 3.1 state (live_controls.h) and its
