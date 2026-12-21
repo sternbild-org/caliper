@@ -61,6 +61,16 @@ def _vocab_size(model) -> int:
     return int(_output_embedding_weight(model).shape[0])
 
 
+def _output_embedding_weight(model) -> torch.Tensor:
+    if hasattr(model, "W_U"):
+        # TransformerLens W_U has shape (d_model, d_vocab); transpose to (d_vocab, d_model).
+        return model.W_U.T
+    get_out = getattr(model, "get_output_embeddings", None)
+    if callable(get_out):
+        return get_out().weight
+    return model.lm_head.weight
+
+
 def _stable_topk(values: torch.Tensor, offsets: torch.Tensor, k: int = TOP_EXAMPLES):
     """Select top-k rows with deterministic smallest-offset tie breaking."""
     if values.ndim != 2 or values.shape[1] == 0:

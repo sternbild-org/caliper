@@ -17,24 +17,16 @@ from ._labels import token_label
 from ._memory import CleanStop, MemoryGuard, autorelease_scope as _device_scope
 
 from ._index_build import (
-    INDEX_VERSION, MAX_TOKENS, TOP_EXAMPLES, _DOCUMENT, _TopTable, _encode_batch_layers,
-    _positive_integer, _stable_topk, _tokenizer_hash, build_index,
+    INDEX_VERSION, TOP_EXAMPLES, _DOCUMENT, _encode_batch_layers, _output_embedding_weight,
+    _positive_integer, _stable_topk,
+    MAX_TOKENS as MAX_TOKENS, _TopTable as _TopTable, _tokenizer_hash as _tokenizer_hash,
+    build_index as build_index,
 )
 
 WINDOW_TOKENS = 33
 CACHE_FEATURES = 256
 LABEL_FEATURES = 512
 LABEL_VOCAB_CHUNK = 4096
-
-
-def _output_embedding_weight(model) -> torch.Tensor:
-    if hasattr(model, "W_U"):
-        # TransformerLens W_U has shape (d_model, d_vocab); transpose to (d_vocab, d_model).
-        return model.W_U.T
-    get_out = getattr(model, "get_output_embeddings", None)
-    if callable(get_out):
-        return get_out().weight
-    return model.lm_head.weight
 
 
 class _PromotedLabelsMixin:
