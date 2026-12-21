@@ -14,9 +14,9 @@
 //                             ID as soon as the command requests a decision.
 //                             The frame thread drains the queue and
 //                             the PendingCommand completes with the result.
-//   GET  /v0/approvals/{id}   "decided" with the envelope when
-//                             queue().approval_outcome() has it (the last 64
-//                             decisions), "pending" while the registry lists
+//   GET  /v0/approvals/{id}   "decided" while the registry retains the answer.
+//                             Only approval.result returns the actual output.
+//                             "pending" while the registry lists
 //                             the id among its pending approvals, with the
 //                             command's name, its origin and its review (a
 //                             blueprint edit's diff and warnings, else null), else
@@ -82,7 +82,7 @@ std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& sessio
 // The body of GET /v0/approvals/{id}, from the queue's outcome of the
 // approval and the registry's pending approvals.
 std::string approval_state_json(const std::string& approval_id,
-                                const std::optional<caliper_builder::CommandResult>& outcome,
+                                bool decided,
                                 const std::vector<caliper_builder::PendingApproval>& pending,
                                 const std::string& browser_session);
 

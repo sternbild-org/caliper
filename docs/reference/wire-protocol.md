@@ -31,7 +31,7 @@ The card has no time limit.
 Cancellation of the command or closure of its session cancels the request.
 If the content changes and needs a new review, the cancellation names the new ID in `replacement`.
 An allowed command can still fail.
-Read its response with `approval.result` or [the HTTP resource](../agents/http-api.md#get-v0approvalsid).
+Read its response with `approval.result`. The [HTTP resource](../agents/http-api.md#get-v0approvalsid) supplies the review and state.
 The event omits the output because it can contain a large document.
 
 Caliper App assigns a job ID before it starts a worker.

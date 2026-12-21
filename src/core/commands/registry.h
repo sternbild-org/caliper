@@ -176,6 +176,7 @@ public:
     CommandResult deny(const std::string& approval_id);
     CommandResult cancel_approval(const std::string& approval_id, Error error = {});
     std::size_t cancel_pending();
+    bool approval_decided(const std::string& id) const;
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
     std::vector<PendingApproval> pending_approvals() const;
 

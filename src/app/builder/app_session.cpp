@@ -1386,17 +1386,17 @@ public:
     // On the frame thread: the queue's outcomes and the pending approvals of
     // the last frame without a worker, never the registry itself.
     std::string approval_json(const std::string& approval_id, const std::string& browser_session) override {
-        std::optional<cb::CommandResult> outcome;
+        bool decided = false;  // A closed workspace has no retained answers.
         std::vector<cb::PendingApproval> pending;
         {
             std::lock_guard<std::mutex> lock(core_->m);
             if (core_->im) {
-                if (cb::Session* s = core_->im->ready_session()) outcome = s->queue().approval_outcome(approval_id);
+                if (cb::Session* s = core_->im->ready_session()) decided = s->registry().approval_decided(approval_id);
                 std::lock_guard<std::mutex> p(core_->im->pending_m);
                 pending = core_->im->pending;
             }
         }
-        return caliper_api::approval_state_json(approval_id, outcome, pending, browser_session);
+        return caliper_api::approval_state_json(approval_id, decided, pending, browser_session);
     }
 
 private:

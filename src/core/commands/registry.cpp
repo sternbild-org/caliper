@@ -290,6 +290,12 @@ CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult re
     return result;
 }
 
+bool CommandRegistry::approval_decided(const std::string& id) const {
+    // A status lookup must not copy a potentially large command response.
+    std::lock_guard<std::mutex> lock(answers_mutex_);
+    return std::any_of(answers_.begin(), answers_.end(), [&](const auto& answer) { return answer.first == id; });
+}
+
 std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string& id) const {
     std::lock_guard<std::mutex> lock(answers_mutex_);
     for (auto it = answers_.rbegin(); it != answers_.rend(); ++it)

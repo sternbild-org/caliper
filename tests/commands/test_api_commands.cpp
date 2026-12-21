@@ -539,16 +539,10 @@ std::string open_browser_session(SessionApp& app) {
     return g_session_token;
 }
 
-// The outcome of a card once the person decided it (GET /v0/approvals/{id}).
-json decided_outcome(uint16_t port, const std::string& approval) {
-    json look;
-    CHECK(wait_for([&] {
-        const Response r = read_response(send_request(port, "GET", "/v0/approvals/" + approval, bearer("ui")));
-        if (r.status != 200) return false;
-        look = r.value();
-        return look["state"] == "decided";
-    }));
-    return look["result"];
+// The decision enters the queue before the reply to approval.decide.
+// The next command reads the result in the same order.
+json decided_outcome(uint16_t port, const std::string& approval, const std::string& origin = "ui") {
+    return command(port, "approval.result", {{"approval", approval}}, origin).at("result").at("response");
 }
 
 }  // namespace
@@ -702,7 +696,7 @@ TEST_CASE("api commands: browser review preserves interpreter path bytes") {
     card.invocation.client = "browser";
     card.invocation.session = "owner";
     const auto review_for = [&](const std::string& session) {
-        const auto body = caliper_api::approval_state_json(card.approval, std::nullopt, pending, session);
+        const auto body = caliper_api::approval_state_json(card.approval, false, pending, session);
         return json::parse(body).at("review");
     };
 
@@ -756,6 +750,7 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     const int held = send_command(port, "run.start", {{"script", "scripts/train.py"}}, "mcp");
     const std::string agents = approval_id(held);
     REQUIRE_FALSE(agents.empty());
+    CHECK(error_code(command(port, "approval.cancel", {{"approval", agents}}, "ui")) == "command.not_allowed");
     const json agent_card = lookup(agents);
     CHECK(agent_card["state"] == "pending");
     CHECK(agent_card["review"].is_null());
@@ -851,7 +846,7 @@ TEST_CASE("api commands: mcp and agent receive IDs before the person decides") {
     CHECK(get(port, "/v0/commands").status == 200);
     const Response look = get(port, "/v0/approvals/" + id);
     REQUIRE(look.status == 200);
-    CHECK(look.value() == json{{"approval", id}, {"state", "pending"}, {"result", nullptr}, {"name", "instrument.save"},
+    CHECK(look.value() == json{{"approval", id}, {"state", "pending"}, {"name", "instrument.save"},
                                {"origin", "mcp"}, {"review", {{"diff", ""}, {"warnings", json::array()}}}});
     std::string why;
     CHECK_MESSAGE(viewer_handshake(port, &why), why);
@@ -863,7 +858,7 @@ TEST_CASE("api commands: mcp and agent receive IDs before the person decides") {
     REQUIRE(changes["events"].size() == 1);
     CHECK(changes["events"][0]["approval"] == id);
     CHECK(changes["events"][0]["state"] == "allowed");
-    const json env = get(port, "/v0/approvals/" + id).value()["result"];
+    const json env = decided_outcome(port, id, "mcp");
     INFO(env.dump());
     CHECK(env["ok"] == true);
     CHECK(env["result"]["id"] == "dash");
@@ -874,7 +869,7 @@ TEST_CASE("api commands: mcp and agent receive IDs before the person decides") {
     const int denied_fd = send_command(port, "loader.delete", {{"id", "nope"}}, "agent");
     const std::string id2 = approval_id(denied_fd);
     CHECK(app.session->queue().deny(id2).get().error.code == "command.denied");
-    CHECK(error_code(get(port, "/v0/approvals/" + id2).value()["result"]) == "command.denied");
+    CHECK(error_code(decided_outcome(port, id2, "agent")) == "command.denied");
     CHECK(app.session->registry().pending_approvals().empty());
 }
 
@@ -901,7 +896,7 @@ TEST_CASE("api commands: with review on, an agent's blueprint edit is held with 
     // The open blueprint is unchanged while the edit waits.
     CHECK(command(port, "blueprint.get", json::object(), "api")["result"]["json"].value("panel", json::array()).empty());
     CHECK(app.session->queue().approve(id).get().ok);
-    CHECK(get(port, "/v0/approvals/" + id).value()["result"]["ok"] == true);
+    CHECK(decided_outcome(port, id, "mcp")["ok"] == true);
     CHECK(command(port, "blueprint.get", json::object(), "api")["result"]["json"]["panel"].size() == 1);
 }
 
@@ -943,7 +938,7 @@ TEST_CASE("api commands: an api call gets command.needs_approval at once and rea
     const std::string id = asked["error"]["approval"].get<std::string>();
     REQUIRE_FALSE(id.empty());
     CHECK(app.server->stats().commands_held == 0);
-    CHECK(get(port, "/v0/approvals/" + id).value() == json{{"approval", id}, {"state", "pending"}, {"result", nullptr},
+    CHECK(get(port, "/v0/approvals/" + id).value() == json{{"approval", id}, {"state", "pending"},
                                                            {"name", "instrument.save"}, {"origin", "api"},
                                                            {"review", {{"diff", ""}, {"warnings", json::array()}}}});
 
@@ -951,11 +946,13 @@ TEST_CASE("api commands: an api call gets command.needs_approval at once and rea
     const json decided = get(port, "/v0/approvals/" + id).value();
     INFO(decided.dump());
     CHECK(decided["state"] == "decided");
-    CHECK(decided["result"]["ok"] == true);
-    CHECK(decided["result"]["result"]["id"] == "dash");
+    CHECK_FALSE(decided.contains("result"));
+    const auto response = decided_outcome(port, id, "api");
+    CHECK(response["ok"] == true);
+    CHECK(response["result"]["id"] == "dash");
 
     CHECK(get(port, "/v0/approvals/ap-999").value() ==
-          json{{"approval", "ap-999"}, {"state", "unknown"}, {"result", nullptr}});
+          json{{"approval", "ap-999"}, {"state", "unknown"}});
     CHECK(get(port, "/v0/approvals/a%2Fb").status == 400);
 }
 

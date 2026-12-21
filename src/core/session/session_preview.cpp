@@ -145,7 +145,7 @@ CommandOutput Session::Impl::approval_cancel(const CommandContext& ctx) {
 
 CommandOutput Session::Impl::approval_result(const CommandContext& ctx) {
     // The decision event is small even when the command returns a large
-    // document. MCP clients read the same response as the HTTP resource.
+    // document. Every client reads the original response through this command.
     const auto answer = registry->approval_outcome(str_arg(ctx.invocation.args, "approval"));
     if (!answer)
         return fail(caliper_codes::kCommandUnknownApproval, "No result is available for this approval ID.", "args.approval");
@@ -159,8 +159,7 @@ CommandOutput Session::Impl::approval_result(const CommandContext& ctx) {
 // run, an instrument write or an edit's review included, stays the app's. It
 // takes the path of the card's buttons: the queue runs the decision at its
 // next drain, so this handler, which runs inside a drain, never runs another
-// command itself, and the decided command's outcome is the queue's
-// (approval_outcome(), GET /v0/approvals/{id}).
+// command itself. The registry stores the response for approval.result.
 CommandOutput Session::Impl::approval_decide(const CommandContext& ctx) {
     const std::string approval = str_arg(ctx.invocation.args, "approval");
     const std::string decision = str_arg(ctx.invocation.args, "decision");

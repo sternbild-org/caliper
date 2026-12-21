@@ -75,9 +75,8 @@ public:
     virtual std::string agent_table_json() const { return table_json(); }
     // Hands one command to the command layer. On the frame thread.
     virtual std::unique_ptr<PendingCommand> submit(CommandRequest request) = 0;
-    // {"approval": id, "state": "pending" | "decided" | "unknown",
-    //  "result": <envelope> | null}, for GET /v0/approvals/{id}. On the
-    // frame thread. browser_session is set only for its authenticated browser.
+    // The review and state of one ID. Only approval.result returns output.
+    // The frame reads GET /v0/approvals/{id}. Only an authenticated page has a browser session.
     virtual std::string approval_json(const std::string& approval_id, const std::string& browser_session = {}) = 0;
 };
 

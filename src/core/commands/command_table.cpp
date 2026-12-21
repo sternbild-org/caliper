@@ -2798,7 +2798,7 @@ CommandDescriptor approval_decide_descriptor() {
     d.summary =
         "Approves or denies one command that waits for the person's approval on a review card, as the card's Approve "
         "and Deny buttons do. It answers at once; the command the card holds runs or is refused at the app's next "
-        "frame, and GET /v0/approvals/{id} reads its outcome. Only the person's own UI sends it.";
+        "frame, and approval.result reads its outcome. Only the person's own UI sends it.";
     d.args = json::parse(R"json({"type": "object", "additionalProperties": false, "required": ["approval", "decision"],
       "properties": {
         "approval": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$", "description": "The card's approval id, as command.needs_approval gives it."},

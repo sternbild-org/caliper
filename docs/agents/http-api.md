@@ -14,7 +14,7 @@ Frame capture works in Metal and Linux Vulkan app windows and in windowless mode
 | `GET /v0/stream` | Same WebSocket under the HTTP interface prefix |
 | `GET /v0/commands` | Command layer descriptor table |
 | `POST /v0/commands/{name}` | Runs one command with JSON body arguments and returns its result |
-| `GET /v0/approvals/{id}` | Outcome of a command that required approval |
+| `GET /v0/approvals/{id}` | Review and state of an approval |
 | `GET /v0/blueprint` | Caliper Web page for blueprint-based instruments |
 | `GET /v0/blueprint/{file}` | One of the three WebAssembly view files loaded by the browser page |
 | `POST /v0/session` | The browser page exchanges the launch code of its link for the browser session token |
@@ -143,7 +143,7 @@ The browser session token runs these commands, which match what the app's own UI
 | Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
 | Run commands | `run.list`, `run.start`, `run.fork`, `run.stop` |
 | Project tabs | `instrument.list`, `instrument.open` |
-| Review cards | `approval.decide` |
+| Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
 
 A run start from a browser session waits for a card in the app approval tray. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
 
@@ -302,26 +302,27 @@ Use `approval.cancel` with `{"approval":"ap-3"}` to withdraw a request.
 The original client and origin or the person in Caliper App can cancel it.
 A browser page can cancel only its own request in the same session.
 A withdrawal or session closure ends the request with `cancelled`.
-Read `approval.result` or `GET /v0/approvals/{id}` for the command response.
+The stand-in server also releases a follow when the client disconnects.
+Read `approval.result` for the command response.
 
 The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command and its target. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).
 
-**`approval.decide`.** The command approves or denies one pending card by its id, as the card's Approve and Deny buttons do: `{"approval": "ap-3", "decision": "approve"}` or `"deny"`. It answers at once, the decided command runs or is refused at the next frame, and `GET /v0/approvals/{id}` reads its outcome. An id that no card waits under answers `command.unknown_approval`. Only the app's own UI and the browser session token, both origin `ui`, run it. The browser session token decides only the card of a `run.start` that it sent itself, in the same session, and gets `command.not_allowed` for any other card. `run.fork` refuses and shows no card. The command layer refuses `approval.decide` to every other origin with `command.not_allowed`, and the HTTP interface refuses it to the viewer token with 403. The journal records each command of the browser session with `"client": "browser"`.
+**`approval.decide`.** The command approves or denies one pending card by its id, as the card's Approve and Deny buttons do: `{"approval": "ap-3", "decision": "approve"}` or `"deny"`. It answers at once, the decided command runs or is refused at the next frame, and `approval.result` reads its outcome. An id that no card waits under answers `command.unknown_approval`. Only the app's own UI and the browser session token, both origin `ui`, run it. The browser session token decides only the card of a `run.start` that it sent itself, in the same session, and gets `command.not_allowed` for any other card. `run.fork` refuses and shows no card. The command layer refuses `approval.decide` to every other origin with `command.not_allowed`, and the HTTP interface refuses it to the viewer token with 403. The journal records each command of the browser session with `"client": "browser"`.
 
 ### `GET /v0/approvals/{id}`
 
 Returns the state of a pending or decided approval `{id}`. `state` takes one of three values:
 
 - `pending` while undecided.
-- `decided` after a decision, with the command result envelope in `result`. The app retains the last 64 answers to cover one full batch of pending requests.
+- `decided` after a decision, while the registry retains the response. Only `approval.result` returns command output.
 - `unknown` for an unknown or evicted id.
 
 A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null. While a loader runs on the app worker, lookups read the snapshot captured before the loader started and never block.
 
 ```json
-{"approval":"ap-2","name":"panel.create","origin":"mcp","result":null,"review":{"diff":"--- run42-dashboard.blueprint.toml\n+++ ...","warnings":[]},"state":"pending"}
-{"approval":"ap-3","name":"instrument.save","origin":"api","result":null,"review":null,"state":"pending"}
-{"approval":"ap-3","result":{"id":"api-9","ok":true,"result":{"id":"dash","manifest":"...","blueprint":"..."}},"state":"decided"}
+{"approval":"ap-2","name":"panel.create","origin":"mcp","review":{"diff":"--- run42-dashboard.blueprint.toml\n+++ ...","warnings":[]},"state":"pending"}
+{"approval":"ap-3","name":"instrument.save","origin":"api","review":null,"state":"pending"}
+{"approval":"ap-3","state":"decided"}
 ```
 
 An id must have 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, and `-`. The HTTP interface refuses anything else with 400. Approval ids are not secret, and only the user decides.
@@ -465,7 +466,7 @@ curl -X POST -H "Authorization: Bearer $CALIPER_API_TOKEN" -H "Content-Type: app
 curl -H "Authorization: Bearer $CALIPER_API_TOKEN" http://127.0.0.1:7341/v0/approvals/ap-1
 ```
 
-If the instrument already exists, the third call answers `command.needs_approval` with its approval id (`ap-1` here). The last call polls the decision.
+If the instrument already exists, the third call answers `command.needs_approval` with its approval id (`ap-1` here). The last call reads the review. Follow approval events for the decision.
 
 An outside agent uses the token in `api.json`. The edit runs as `mcp` and waits for your review, thus the call returns after you decide:
 

@@ -1444,9 +1444,13 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
     CHECK(a.blueprint()["id"] == "two");
     std::ofstream(decisions, std::ios::app) << "approve instrument.open mcp\n";
     CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "one"; }));
-    CHECK(eventually(a.app, [&] {
-        return json::parse(http(a.port, "GET", "/v0/approvals/" + id, a.token).body)["state"] == "decided";
-    }));
+    const auto approval_reply = [&](const std::string& approval) {
+        const auto reply = http(a.port, "POST", "/v0/commands/approval.result", a.token,
+                                json{{"approval", approval}}.dump());
+        REQUIRE(reply.status == 200);
+        return json::parse(reply.body).at("result").at("response");
+    };
+    CHECK(approval_reply(id).at("ok") == true);
 
     // Held, through app.launch: the same answer; denied, the blueprint is unchanged.
     retitle(a, "One", "One edited");
@@ -1464,11 +1468,23 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
                         return !id2.empty() && id2 != id;
                     }),
                     a.app.text);
+    const auto approvals = [&](json args) {
+        args["kinds"] = {"approval"};
+        return json::parse(http(a.port, "POST", "/v0/commands/events.wait", a.token, args.dump()).body).at("result");
+    };
+    auto cursor = approvals({{"snapshot", true}}).at("cursor");
     std::ofstream(decisions, std::ios::app) << "deny instrument.open mcp\n";
-    CHECK(eventually(a.app, [&] {
-        const json j = json::parse(http(a.port, "GET", "/v0/approvals/" + id2, a.token).body);
-        return j["state"] == "decided" && j["result"]["ok"] == false;
-    }));
+    bool denied = false;
+    while (!denied) {
+        const auto page = approvals({{"cursor", cursor}, {"follow", true}});
+        cursor = page.at("cursor");
+        for (const auto& event : page.at("events"))
+            if (event.at("approval") == id2) {
+                REQUIRE(event.at("state") == "denied");
+                denied = true;
+            }
+    }
+    CHECK(approval_reply(id2).at("ok") == false);
     CHECK(a.blueprint()["id"] == "one");
     CHECK(a.blueprint()["dirty"] == true);
 

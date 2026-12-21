@@ -888,7 +888,7 @@ const std::vector<std::string> kPersonUiCommands = {
     "cursor.get", "cursor.set", "cursor.step", "run.state", "run.pause", "run.set_param", "run.action",
     "state.get", "state.set", "control.set", "selection.get", "selection.set", "blueprint.get", "panel.data",
     "run.eval", "run.list", "run.start", "run.fork", "run.stop", "instrument.list", "instrument.open",
-    "approval.decide", "events.wait"};
+    "approval.decide", "approval.cancel", "approval.result", "events.wait"};
 
 const std::string kUsed = "api_used_launch_code-0123456789abcd";  // the code the live session came from
 

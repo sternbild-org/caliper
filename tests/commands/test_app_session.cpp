@@ -1898,7 +1898,7 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
     CHECK(env["ok"] == true);
     CHECK(fs::exists(t.str("default-ws") + "/journal/commands.jsonl"));
     CHECK(json::parse(gateway->approval_json("ap-9")) ==
-          json{{"approval", "ap-9"}, {"state", "unknown"}, {"result", nullptr}});
+          json{{"approval", "ap-9"}, {"state", "unknown"}});
 
     // A refused request answers at once; after the session closes, commands
     // answer command.shutdown. The server never sends the origin builder (the

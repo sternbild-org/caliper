@@ -32,8 +32,7 @@
 // claim an origin its token does not have. X-Caliper-Group gives its group,
 // and X-Caliper-Preview the id of a stacked preview that its edits apply to.
 // All origins receive command.needs_approval and the ID at once. Read
-// the decision through events.wait and the command result through
-// GET /v0/approvals/{id}.
+// the decision through events.wait and the response through approval.result.
 //
 // TOKENS. Each token has a fixed origin. Options::token is the person's own
 // (api): unreviewed scripting, printed on the app's start line and written to
@@ -227,8 +226,8 @@ inline constexpr const char* kSessionCommands[] = {
     // The project tabs: the saved instruments and the switch to one
     // (instrument.open, as blueprint_page.cpp's request_open sends it).
     "instrument.list", "instrument.open",
-    // The review card's Approve and Deny (approval_cards.cpp's decide).
-    "approval.decide",
+    // The page can decide or withdraw its own request and read the response.
+    "approval.decide", "approval.cancel", "approval.result",
 };
 bool session_command(const std::string& name);
 
