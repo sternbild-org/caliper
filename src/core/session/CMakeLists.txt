@@ -101,7 +101,7 @@ endif()
 add_executable(caliper-builder-host api_stand_in_main.cpp)
 target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
 if(CALIPER_BUILDER_STANDALONE)
-    target_link_libraries(caliper-builder-host PRIVATE caliper_headless_checks)
+    target_link_libraries(caliper-builder-host PRIVATE ${CALIPER_SESSION_LIBS})
 endif()
 
 caliper_builder_add_tests(session
@@ -137,7 +137,7 @@ caliper_builder_add_tests(session
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp
-    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb caliper_headless_checks)
+    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb ${CALIPER_HEADLESS_SESSION_LIBS})
 if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)

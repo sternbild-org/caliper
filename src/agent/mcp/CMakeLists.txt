@@ -72,7 +72,7 @@ if(BUILD_TESTS)
     # endpoints, which exists only when DuckDB is given.
     if(NOT WIN32 AND TARGET caliper_builder_session AND TARGET caliper-builder-host)
         caliper_builder_add_tests(mcp_acceptance SOURCES tests/test_acceptance_mcp.cpp
-            LIBS caliper_builder_mcp caliper_builder_session ${CALIPER_HOST_CHECKS} caliper_subprocess caliper_builder_duckdb)
+            LIBS caliper_builder_mcp ${CALIPER_SESSION_LIBS} caliper_subprocess caliper_builder_duckdb)
         add_dependencies(caliper_builder_mcp_acceptance_tests caliper-mcp caliper-builder-host)
         target_compile_definitions(caliper_builder_mcp_acceptance_tests PRIVATE
             CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"

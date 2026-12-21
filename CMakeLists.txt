@@ -324,10 +324,10 @@ if(CALIPER_WITH_BUILDER)
 
     # The command hosts select the compiler at the final link. The shell
     # fixture uses POSIX pipes to control its child.
-    target_link_libraries(caliper-builder-host PRIVATE ${CALIPER_HOST_CHECKS})
+    target_link_libraries(caliper-builder-host PRIVATE ${CALIPER_SESSION_LIBS})
     if(BUILD_TESTS AND NOT WIN32)
         add_executable(caliper-interpret-command-host ${CMAKE_SOURCE_DIR}/tests/commands/interp/command_host.cpp)
-        target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host ${CALIPER_HOST_CHECKS})
+        target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host ${CALIPER_SESSION_LIBS})
         target_compile_features(caliper-interpret-command-host PRIVATE cxx_std_17)
     endif()
 endif()
@@ -793,6 +793,12 @@ target_link_libraries(caliper_demo_workspace PUBLIC caliper_app_paths
     PRIVATE caliper_workspace_files caliper_wire caliper_sha256 tomlplusplus::tomlplusplus)
 # File names use the C++20 char8_t and u8string types.
 target_compile_features(caliper_demo_workspace PRIVATE cxx_std_20)
+# A verified demo update compares the old blueprint with its canonical
+# form. The build without the parser can compare only file digests.
+if(TARGET caliper_builder_blueprint)
+    target_link_libraries(caliper_demo_workspace PRIVATE caliper_builder_blueprint)
+    target_compile_definitions(caliper_demo_workspace PRIVATE CALIPER_HOST_BLUEPRINT_RUNTIME=1)
+endif()
 
 # The launch handler also serves the crash recovery tests.
 add_library(caliper_process_start STATIC src/app/api/process_start.cpp)

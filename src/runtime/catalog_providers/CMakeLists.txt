@@ -14,7 +14,7 @@ add_library(caliper_catalog_providers STATIC
     feed_catalog.cpp
     live_catalog.cpp
     metrics_catalog.cpp)
-target_link_libraries(caliper_catalog_providers PUBLIC libcaliper caliper_builder_session)
+target_link_libraries(caliper_catalog_providers PUBLIC caliper_builder_session libcaliper)
 set_target_properties(caliper_catalog_providers PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 if(NOT MSVC)

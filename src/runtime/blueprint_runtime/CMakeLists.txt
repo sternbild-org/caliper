@@ -38,7 +38,7 @@ add_library(caliper_blueprint_runtime STATIC
     ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_blueprint_runtime
-    PUBLIC libcaliper caliper_builder_session caliper_sternbild_ui caliper_ui_imgui
+    PUBLIC caliper_builder_session libcaliper caliper_sternbild_ui caliper_ui_imgui
     PRIVATE caliper_audio_engine)
 set_target_properties(caliper_blueprint_runtime PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)

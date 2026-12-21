@@ -235,6 +235,15 @@ if(CALIPER_BUILDER_STANDALONE)
     set(CALIPER_HOST_CHECKS caliper_headless_checks)
 endif()
 
+# Unix linkers search each archive when they reach it. The session must
+# precede the provider even when a command server also links the session.
+set(CALIPER_HEADLESS_SESSION_LIBS caliper_builder_session caliper_headless_checks)
+set(CALIPER_SESSION_LIBS caliper_builder_session ${CALIPER_HOST_CHECKS})
+if(NOT CALIPER_BUILDER_STANDALONE)
+    set(CALIPER_SESSION_LIBS "${CALIPER_SESSION_LIBS}" PARENT_SCOPE)
+    set(CALIPER_HEADLESS_SESSION_LIBS "${CALIPER_HEADLESS_SESSION_LIBS}" PARENT_SCOPE)
+endif()
+
 foreach(module blueprint text operators catalog commands loaders session)
     add_subdirectory(${module})
 endforeach()

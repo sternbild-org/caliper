@@ -5,5 +5,5 @@ foreach(module acp mcp sidecar)
 endforeach()
 if(BUILD_TESTS AND TARGET caliper_builder_session_host)
     caliper_builder_add_tests(command_server SOURCES ../../tests/commands/test_command_server.cpp
-        LIBS caliper_builder_session_host caliper_builder_mcp ${CALIPER_HOST_CHECKS})
+        LIBS caliper_builder_session_host caliper_builder_mcp ${CALIPER_SESSION_LIBS})
 endif()
