@@ -2,9 +2,7 @@
 # tokens, drawing helpers and font loading, one library that the caliper
 # executable and the blueprint runtime (src/runtime/blueprint_runtime) both link, so the
 # two share one copy of the faces sternbild::fonts() points to.
-add_library(caliper_sternbild_ui STATIC
-    src/runtime/ui/sternbild_theme.cpp
-    src/runtime/ui/sternbild_fonts.cpp)
+add_library(caliper_sternbild_ui STATIC ${CALIPER_STYLE_SOURCES})
 target_include_directories(caliper_sternbild_ui PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_sternbild_ui PUBLIC caliper::ui_stack caliper_app_paths sternbild::tokens)
 # A development build also finds the house fonts where the token package keeps them.

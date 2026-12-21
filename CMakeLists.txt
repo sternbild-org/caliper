@@ -309,6 +309,7 @@ include(src/core/services.cmake)
 # Session tools select a compiler at the final link. A core-only build
 # uses the headless provider, without any runtime headers.
 if(CALIPER_BUILD_runtime)
+    include(src/runtime/view_sources.cmake)
     include(src/runtime/ui/style.cmake)
     caliper_fetch_luau()
     add_subdirectory(src/runtime/interface_engine)
@@ -376,14 +377,7 @@ if(CALIPER_WITH_TORCH)
 endif()
 
 # The scene store, transforms, cameras, labels, and frame picks. Library pieces draw the batches.
-add_library(caliper_scene STATIC
-    src/runtime/scene/path.cpp
-    src/runtime/scene/scene_tree.cpp
-    src/runtime/scene/camera.cpp
-    src/runtime/scene/labels.cpp
-    src/runtime/scene/label_layout.cpp
-    src/runtime/scene/pick.cpp
-    src/runtime/scene/scale_bar.cpp)
+add_library(caliper_scene STATIC ${CALIPER_SCENE_SOURCES})
 target_include_directories(caliper_scene PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_scene PUBLIC caliper_gfx caliper::sdk)
 set_target_properties(caliper_scene PROPERTIES
@@ -511,21 +505,10 @@ endif()
 # or network snapshots). Listed explicitly so new files enter libcaliper and
 # caliper_embed only by design; its .mm files compile with ARC like the backend.
 # viewer_main.mm belongs only to caliper-viewer below.
-# The graphics fixture compiles the scene view with its own canvas.
-set(CALIPER_SCENE_VIEW_SOURCES
-    ${PROJECT_SOURCE_DIR}/src/runtime/live/live_scene.cpp
-    ${PROJECT_SOURCE_DIR}/src/runtime/live/scene_legacy.cpp
-    ${PROJECT_SOURCE_DIR}/src/runtime/live/scene_piece_form.cpp)
 set(CALIPER_LIVE_SOURCES
-    ${CALIPER_SCENE_VIEW_SOURCES}
+    ${CALIPER_VIEW_SOURCES}
     src/runtime/live/live_controls.cpp
-    src/runtime/live/live_points.cpp
-    src/runtime/live/live_programs.cpp
-    src/runtime/live/live_views.cpp
-    src/runtime/live/live_views_draw.cpp
-    src/runtime/live/live_views_scene.cpp
-    src/runtime/live/scene_overlays.cpp
-)
+    src/runtime/live/live_programs.cpp)
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/live_activity.mm
@@ -644,8 +627,7 @@ if(CALIPER_WITH_BUILDER)
     # design/programmable-graphics.md): the render graph on the graphics
     # layer, over the composer of the builder's programs library. The browser
     # module compiles the same source (web/wasm/CMakeLists.txt).
-    add_library(caliper_draw STATIC src/runtime/draw/draw_runtime.cpp src/runtime/draw/draw_pick.cpp
-                src/runtime/draw/draw_text.cpp src/runtime/draw/key_mask.cpp)
+    add_library(caliper_draw STATIC ${CALIPER_DRAW_SOURCES})
     target_include_directories(caliper_draw PUBLIC ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_programs PRIVATE ${CALIPER_HOST_CHECKS})
     # On Metal the runtime translates each composed pass with caliper-wgsl and its bounds

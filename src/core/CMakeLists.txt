@@ -244,6 +244,7 @@ if(NOT CALIPER_BUILDER_STANDALONE)
     set(CALIPER_HEADLESS_SESSION_LIBS "${CALIPER_HEADLESS_SESSION_LIBS}" PARENT_SCOPE)
 endif()
 
+include(page_sources.cmake)
 foreach(module blueprint text operators catalog commands loaders session)
     add_subdirectory(${module})
 endforeach()

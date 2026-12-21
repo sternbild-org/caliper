@@ -7,8 +7,7 @@ if(NOT CALIPER_BUILDER_HAVE_DUCKDB)
 endif()
 
 add_library(caliper_builder_loaders STATIC
-    tensor.cpp
-    tensor_ops.cpp
+    ${CALIPER_PAGE_TENSORS}
     file_io.cpp
     npy.cpp
     zip_reader.cpp

@@ -19,22 +19,10 @@ endif()
 # runtime draws with, is defined in the root CMakeLists.txt beside the caliper
 # executable, which links the same library.
 add_library(caliper_blueprint_runtime STATIC
-    blueprint_controls.cpp
-    blueprint_layout.cpp
-    blueprint_mirror.cpp
-    blueprint_prepare.cpp
-    blueprint_runtime.cpp
+    ${CALIPER_PAGE_SOURCES}
     stroke_evidence.cpp
     blueprint_session_source.cpp
     blueprint_offscreen.cpp
-    blueprint_entities.cpp
-    blueprint_shortcuts.cpp
-    blueprint_transport.cpp
-    blueprint_annotations.cpp
-    component_kit.cpp
-    # The loading surfaces of an instrument page (src/runtime/loading/workspace_loading.h) that the app's
-    # blueprint page, Caliper Web's page and the parity tools draw with.
-    ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading_surfaces.cpp
     ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_blueprint_runtime

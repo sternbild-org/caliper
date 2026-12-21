@@ -7,10 +7,8 @@
 # pieces.cpp holds the names, imports, hash, composer and checks of pieces
 # (design/programmable-graphics.md), which the browser module also compiles,
 # and programs_text.cmake embeds the draw prelude and the lib modules for it.
-include("${CMAKE_CURRENT_SOURCE_DIR}/programs_text.cmake")
-caliper_programs_text_source(_caliper_programs_text_cpp)
-add_library(caliper_programs STATIC sandbox.cpp pieces.cpp piece_checks.cpp compose_derive.cpp compose_draw.cpp
-            piece_reflection.cpp "${_caliper_programs_text_cpp}")
+include(sources.cmake)
+add_library(caliper_programs STATIC ${CALIPER_SANDBOX_SOURCES} ${CALIPER_COMPOSER_SOURCES})
 target_include_directories(caliper_programs PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 target_link_libraries(caliper_programs PUBLIC nlohmann_json::nlohmann_json)
 target_compile_features(caliper_programs PUBLIC cxx_std_17)

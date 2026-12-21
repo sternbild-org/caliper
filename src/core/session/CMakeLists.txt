@@ -21,33 +21,27 @@ if(NOT TARGET caliper_workspace_files)
 endif()
 
 add_library(caliper_builder_session STATIC
+    ${CALIPER_PAGE_STATE}
     instrument_files.cpp
     session_instrument_files.cpp
     context_bundle.cpp
     control_edit.cpp
-    event.cpp
     event_ring.cpp
     intervene_commands.cpp
-    evaluation_scope.cpp
     line_diff.cpp
     loader_catalog.cpp
     panel_data.cpp
     panel_data_viewer.cpp
-    panel_snapshot.cpp
-    page_snapshot.cpp
     session_page_snapshot.cpp
     program_commands.cpp
     piece_commands.cpp
-    piece_library.cpp
     piece_usage.cpp
     ui_lint.cpp
     resource_commands.cpp
     program_edit.cpp
     resolve.cpp
-    resolve_served.cpp
     run_commands.cpp
     chat_commands.cpp
-    run_control.cpp
     runner_commands.cpp
     session.cpp
     session_state.cpp
@@ -66,8 +60,6 @@ add_library(caliper_builder_session STATIC
     entity_commands.cpp
     camera_commands.cpp
     annotation_commands.cpp
-    values.cpp
-    history.cpp
     references.cpp
     steps_window.cpp
     operator_steps.cpp

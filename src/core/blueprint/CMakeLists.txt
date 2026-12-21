@@ -2,18 +2,9 @@
 # It parses a blueprint from TOML or its canonical JSON form, validates it, writes
 # it back and applies merge patches to one panel, source or control.
 add_library(caliper_builder_blueprint STATIC
-    annotation.cpp
-    colormaps.cpp
-    common.cpp
-    control.cpp
-    entity.cpp
-    json_form.cpp
+    ${CALIPER_BLUEPRINT_READER_SOURCES}
     layout.cpp
     patch.cpp
-    reference.cpp
-    blueprint.cpp
-    state.cpp
-    toml_form.cpp
     validate.cpp
     validate_additions.cpp
     validate_annotations.cpp
