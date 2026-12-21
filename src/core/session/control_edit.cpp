@@ -226,9 +226,9 @@ using control_layout::layout_with_controls;
 
 // Validates the edited blueprint: the first error refuses the edit; otherwise the
 // warnings are kept.
-BlueprintEdit finish(blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
+BlueprintEdit finish(const LuauChecks& checks, blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
     BlueprintEdit out;
-    blueprint::ValidationReport report = blueprint::validate(next, resolver);
+    blueprint::ValidationReport report = blueprint::validate(checks, next, resolver);
     if (Error err = first_blueprint_error(report.diagnostics)) {
         out.error = std::move(err);
         return out;
@@ -351,7 +351,7 @@ json control_result_json(const Control& c) {
     return out;
 }
 
-BlueprintEdit control_create(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit control_create(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     if (s.instrument.layout_locked.value_or(false))
         return refuse(fail(caliper_codes::kLayoutLocked,
                            "The instrument's layout is locked, so you cannot add a control; unlock the layout with "
@@ -398,10 +398,10 @@ BlueprintEdit control_create(const blueprint::Blueprint& s, const json& args, co
     } else {
         next.layout = add_to_control_row(std::move(layout), next, id);
     }
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
-BlueprintEdit control_patch(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit control_patch(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const std::size_t index = control_index(s, id);
     if (index == s.controls.size())
@@ -436,10 +436,10 @@ BlueprintEdit control_patch(const blueprint::Blueprint& s, const json& args, con
     }
     raise_version(next);
     json result{{"control", control_result_json(c)}};
-    return finish(std::move(next), resolver, std::move(result));
+    return finish(checks, std::move(next), resolver, std::move(result));
 }
 
-BlueprintEdit control_remove(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit control_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const std::size_t index = control_index(s, id);
     if (index == s.controls.size())
@@ -461,16 +461,16 @@ BlueprintEdit control_remove(const blueprint::Blueprint& s, const json& args, co
         remove_leaf(*next.layout, id, &drop);
         if (drop) next.layout.reset();
     }
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
 }  // namespace
 
-BlueprintEdit apply_control_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_control_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                             const blueprint::SourceResolver& resolver) {
-    if (name == "control.create") return control_create(blueprint, args, resolver);
-    if (name == "control.patch") return control_patch(blueprint, args, resolver);
-    if (name == "control.remove") return control_remove(blueprint, args, resolver);
+    if (name == "control.create") return control_create(checks, blueprint, args, resolver);
+    if (name == "control.patch") return control_patch(checks, blueprint, args, resolver);
+    if (name == "control.remove") return control_remove(checks, blueprint, args, resolver);
     return refuse(
         fail(caliper_codes::kCommandUnknown, "This is not a command that edits the blueprint's controls.",
              std::string(name)));

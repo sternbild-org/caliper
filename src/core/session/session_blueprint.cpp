@@ -144,7 +144,7 @@ CommandOutput Session::Impl::blueprint_new(const CommandContext& ctx) {
     Document next;
     next.id = next_doc++;
     next.blueprint = new_blueprint_from_args(ctx.invocation.args);
-    blueprint::ValidationReport report = blueprint::validate(next.blueprint, resolver());
+    blueprint::ValidationReport report = blueprint::validate(checks, next.blueprint, resolver());
     if (Error e = first_blueprint_error(report.diagnostics)) {
         if (e.code == caliper_codes::kBlueprintBadId) e.code = caliper_codes::kBlueprintInvalidId;
         return CommandOutput::fail(e);
@@ -285,11 +285,11 @@ CommandOutput Session::Impl::blueprint_validate(const CommandContext& ctx) {
     auto cameras = [&](const blueprint::Blueprint& s) {
         for (blueprint::Diagnostic& d : check_panel_cameras(PieceLibrary::builtin(), workspace, s))
             diagnostics.push_back(std::move(d));
-        for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, s))
+        for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, s))
             diagnostics.push_back(std::move(d));
     };
     if (ctx.invocation.args.contains("text")) {
-        BlueprintTextCheck checked = check_blueprint_text(str_arg(ctx.invocation.args, "text"), resolver());
+        BlueprintTextCheck checked = check_blueprint_text(checks, str_arg(ctx.invocation.args, "text"), resolver());
         diagnostics = std::move(checked.diagnostics);
         cameras(checked.blueprint);  // an empty blueprint when the text does not parse
     } else {
@@ -301,7 +301,7 @@ CommandOutput Session::Impl::blueprint_validate(const CommandContext& ctx) {
             if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
             s = &p->shadow;
         }
-        diagnostics = blueprint::validate(*s, resolver()).diagnostics;
+        diagnostics = blueprint::validate(checks, *s, resolver()).diagnostics;
         cameras(*s);
     }
     json errors = json::array();
@@ -329,7 +329,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     std::vector<blueprint::Diagnostic> ui_lint_diags;
 
     if (has_text) {
-        BlueprintTextCheck checked = check_blueprint_text(str_arg(ctx.invocation.args, "text"), resolver());
+        BlueprintTextCheck checked = check_blueprint_text(checks, str_arg(ctx.invocation.args, "text"), resolver());
         static_diags = std::move(checked.diagnostics);
         schema_valid = !checked.error;
         if (schema_valid) s = std::move(checked.blueprint);
@@ -347,7 +347,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
             checked_toml = blueprint::to_toml(s);
         }
         s = evaluation_blueprint(std::move(s), doc->instrument_id, doc->id);
-        static_diags = blueprint::validate(s, resolver()).diagnostics;
+        static_diags = blueprint::validate(checks, s, resolver()).diagnostics;
         for (const auto& d : static_diags) {
             if (d.is_error()) schema_valid = false;
         }
@@ -358,7 +358,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
             if (d.is_error()) schema_valid = false;
             static_diags.push_back(std::move(d));
         }
-        ui_lint_diags = lint_blueprint_ui(PieceLibrary::builtin(), workspace, s);
+        ui_lint_diags = lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, s);
     }
 
     auto is_correctness_ui_lint = [](std::string_view code) -> bool {
@@ -690,7 +690,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
 // piece's, and `args` gets that hash so that the journal replays it.
 BlueprintEdit Session::Impl::edit_blueprint(const blueprint::Blueprint& s, const std::string& name, json& args) {
     const blueprint::SourceResolver res = resolver();
-    BlueprintEdit e = apply_blueprint_edit(s, name, args, res);
+    BlueprintEdit e = apply_blueprint_edit(checks, s, name, args, res);
     if (e.error || (name != "program.create" && name != "program.patch")) return e;
     const std::string id = str_arg(args, "id");
     if (Error err = complete_instance(PieceLibrary::builtin(), workspace, e.blueprint, id, res, &args)) {
@@ -804,7 +804,7 @@ CommandOutput Session::Impl::provenance_approve(const CommandContext& ctx) {
                         "provenance.reviewed");
         after.provenance.reviewed.push_back(blueprint::ReviewedSource{target, sha256});
     }
-    const blueprint::ValidationReport report = blueprint::validate(after, resolver());
+    const blueprint::ValidationReport report = blueprint::validate(checks, after, resolver());
     if (Error e = first_blueprint_error(report.diagnostics)) return CommandOutput::fail(e);
     const std::size_t bytes = 2 * blueprint::to_toml(after).size() + 256;
     return CommandOutput::ok({{"approved", true}, {"target", target}, {"sha256", sha256}},
@@ -851,7 +851,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     if (Error e = writable_instrument(ws(), id)) return CommandOutput::fail(e);
     auto saved_blueprint = doc->blueprint;
     if (!title.empty()) saved_blueprint.instrument.title = title;
-    if (Error e = first_blueprint_error(blueprint::validate(saved_blueprint, resolver()).diagnostics)) return CommandOutput::fail(e);
+    if (Error e = first_blueprint_error(blueprint::validate(checks, saved_blueprint, resolver()).diagnostics)) return CommandOutput::fail(e);
     const fs::path folder = ws() / "instruments" / fs::u8path(id);
     const fs::path manifest = folder / fs::u8path(id + ".caliper.toml");
     const fs::path blueprint_file = folder / fs::u8path(id + ".blueprint.toml");

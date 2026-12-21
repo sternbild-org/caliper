@@ -3,6 +3,7 @@
 // each origin, the open blueprint with dry runs, diffs, undo and merging, the
 // instrument files and the approval policy, the SessionHost binding, and the
 // failure paths of each.
+#include "support/builder/format_checks.h"
 #include <core/session/session.h>
 #include <core/session/history.h>
 
@@ -90,7 +91,7 @@ public:
 
 TEST_CASE("opening a workspace makes its folders, binds every windowless command and leaves the app's unbound") {
     Fixture f("open");
-    auto second = Session::open(f.ws + "/.");
+    auto second = Session::open(caliper_test::format_checks, f.ws + "/.");
     CHECK_FALSE(second.session);
     CHECK(second.error.code == caliper_codes::kSessionStateOwned);
     for (const char* dir : {"loaders", "instruments", "journal", "tensors"}) CHECK(fs::is_directory(f.ws + "/" + dir));
@@ -552,7 +553,7 @@ TEST_CASE("a document replacement reserves redo space before undo and restores a
     options.registry.history.max_bytes = sample->registry().history_state().bytes;
     REQUIRE(options.registry.history.max_bytes >= text.size());
     sample.reset();
-    auto opened = Session::open(ws, options);
+    auto opened = Session::open(caliper_test::format_checks, ws, options);
     REQUIRE(opened.error.ok());
     Session& s = *opened.session;
     REQUIRE(s.registry().history_state().undo.size() == 2);
@@ -568,7 +569,7 @@ TEST_CASE("a document replacement reserves redo space before undo and restores a
     CHECK(restored["dirty"] == false);
     CHECK(s.registry().history_state().bytes == options.registry.history.max_bytes);
     opened.session.reset();
-    auto again = Session::open(ws, options);
+    auto again = Session::open(caliper_test::format_checks, ws, options);
     REQUIRE(again.session);
     CHECK(again.session->registry().history_state().undo.size() == 2);
     CHECK(again.session->registry().history_state().bytes == options.registry.history.max_bytes);
@@ -1000,7 +1001,7 @@ TEST_CASE("the journal records the session, and a replay rebuilds the open bluep
     f.s->close();
     CHECK(invoke(*f.s, "blueprint.get").error.code == "command.shutdown");
 
-    const BlueprintReplay replay = replay_blueprint_journal(f.ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, f.ws);
     REQUIRE_MESSAGE(replay.error.ok(), replay.error.message);
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == expected);
@@ -1041,7 +1042,7 @@ TEST_CASE("the journal keeps the orbit that camera.save saved, and a replay need
     CHECK(saw);
     f.s->set_host(nullptr);
     f.s->close();
-    const BlueprintReplay replay = replay_blueprint_journal(f.ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, f.ws);
     REQUIRE_MESSAGE(replay.error.ok(), replay.error.message);
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == expected);
@@ -1151,7 +1152,7 @@ TEST_CASE("a dry run and an edit that changes nothing leave no trace in the hist
     // Replay still gives the open blueprint.
     const blueprint::Blueprint expected = f.s->open_blueprint()->blueprint;
     f.s->close();
-    const BlueprintReplay replay = replay_blueprint_journal(f.ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, f.ws);
     REQUIRE(replay.error.ok());
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == expected);
@@ -1480,7 +1481,7 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         write_text(f.ws + "/" + path, blueprint::to_toml(parse_fixture("minimal.blueprint.toml")));
         expected_code.clear();
     }
-    auto opened = Session::open(f.ws, options);
+    auto opened = Session::open(caliper_test::format_checks, f.ws, options);
     REQUIRE(opened.session);
     if (!expected_code.empty()) {
         REQUIRE(!problems.empty());

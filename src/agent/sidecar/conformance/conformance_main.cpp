@@ -38,6 +38,7 @@
 // verdict, and nothing secret (the key's text is checked to be absent).
 // Exit codes: 0 when the run finished, whatever its verdict; 1 when the
 // workspace or the sidecar could not be set up; 2 for bad usage.
+#include "runtime/interface_engine/luau_checks.h"
 #include <agent/acp/acp_client.h>
 #include <core/platform/subprocess.h>
 #include <agent/sidecar/key_store.h>
@@ -575,7 +576,7 @@ bool build_workspace(const std::string& root, Workspace* w, std::string* problem
     }
     const std::string fixture = std::string(CALIPER_TEST_SOURCE_ROOT) + "/src/core/blueprint/tests/fixtures/dashboard.blueprint.toml";
     if (!write_file(w->ws + "/dashboard.blueprint.toml", read_file(fixture))) return *problem = "the blueprint fixture", false;
-    auto opened = Session::open(w->ws);
+    auto opened = Session::open(caliper_ui::luau_checks(), w->ws);
     if (!opened.error.ok()) return *problem = opened.error.message, false;
     w->session = std::move(opened.session);
     w->session->set_host(w->host);

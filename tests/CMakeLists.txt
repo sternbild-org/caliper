@@ -83,7 +83,7 @@ endif()
 # targets are defined after this folder (CMakeLists.txt, CALIPER_WITH_BUILDER).
 if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_executable(caliper_api_commands_tests support/test_main.cpp commands/test_api_commands.cpp ../src/app/api/tests/test_snapshot_encoder.cpp)
-    target_link_libraries(caliper_api_commands_tests PRIVATE doctest::doctest caliper_api_session caliper_session_checks
+    target_link_libraries(caliper_api_commands_tests PRIVATE doctest::doctest caliper_api_session caliper_ui_vm
         caliper_subprocess caliper_builder_duckdb caliper_test_run_marker)
     target_include_directories(caliper_api_commands_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests)
     set_target_properties(caliper_api_commands_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

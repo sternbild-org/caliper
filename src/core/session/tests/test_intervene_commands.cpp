@@ -5,6 +5,7 @@
 // the request, send it through the run control and say it is pending; the
 // refusals carry their codes; and the effect run asks an agent with the rule
 // key of the point.
+#include "support/builder/format_checks.h"
 #include "core/session/tests/helpers.h"
 
 #include <core/commands/command_table.h>
@@ -666,7 +667,7 @@ TEST_CASE("interpretation: an inline full occlusion needs a live registration at
 }
 
 TEST_CASE("interpretation: source slots use the caller panel and reject ambiguity") {
-    auto opened = Session::open(fresh_dir("eval_panel_slots") + "/workspace");
+    auto opened = Session::open(caliper_test::format_checks, fresh_dir("eval_panel_slots") + "/workspace");
     REQUIRE(opened.error.ok());
     auto& session = *opened.session;
     FakeRun run = training();
@@ -712,7 +713,7 @@ TEST_CASE("interpretation: run.eval and intervene.set accept 3x512x512 buffer or
     const std::string dir = fresh_dir("run_eval_large_journal");
     SessionOptions opts;
     opts.journal.include_read_only = true;
-    auto opened = Session::open(dir + "/workspace", opts);
+    auto opened = Session::open(caliper_test::format_checks, dir + "/workspace", opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto session = std::move(opened.session);
 

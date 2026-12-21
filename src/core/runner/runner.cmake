@@ -28,7 +28,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     endif()
     add_executable(caliper_runner_tests ${_runner_dir}/tests/test_model_runner.cpp)
     target_include_directories(caliper_runner_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-    target_link_libraries(caliper_runner_tests PRIVATE caliper_runner caliper_builder_test_main ${CALIPER_HOST_CHECKS})
+    target_link_libraries(caliper_runner_tests PRIVATE caliper_runner caliper_builder_test_main)
     target_compile_definitions(caliper_runner_tests PRIVATE
         CALIPER_RUNNER_TEST_PYTHON="${_runner_python}"
         CALIPER_RUNNER_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"

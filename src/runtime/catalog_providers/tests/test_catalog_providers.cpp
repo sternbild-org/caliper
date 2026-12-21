@@ -13,6 +13,7 @@
 // transforms, a metric and a feed channel, and the values are checked against
 // a hand computation.
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 #include "../../../../tests/support/gpu_skip.h"
 #include "../../../../tests/support/test_temp.h"
@@ -831,7 +832,7 @@ TEST_CASE("session: a live source with the entropy transforms, a metric and a fe
     REQUIRE(feed.add_channel("sys.cpu.util", "CPU", "%", 10.0f, 64));
     SessionOptions so;
     so.registry.check_results = true;
-    auto opened = Session::open((dir.path / "workspace").string(), so);
+    auto opened = Session::open(caliper_ui::luau_checks(), (dir.path / "workspace").string(), so);
     REQUIRE(opened.error.ok());
     Session& s = *opened.session;
     MetricsCatalog::Options mo;
@@ -932,7 +933,7 @@ TEST_CASE("session: a live source with the entropy transforms, a metric and a fe
 
 TEST_CASE("session: two chains of one live view show one generation in a frame, also when the view updates between their reads") {
     TempDir dir("caliper-catalog-frame");
-    auto opened = Session::open((dir.path / "workspace").string(), SessionOptions{});
+    auto opened = Session::open(caliper_ui::luau_checks(), (dir.path / "workspace").string(), SessionOptions{});
     REQUIRE(opened.error.ok());
     Session& s = *opened.session;
     caliper_host::CatalogProviders p = caliper_host::register_catalog_providers(s, nullptr, nullptr);

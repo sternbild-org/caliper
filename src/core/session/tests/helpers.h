@@ -4,6 +4,7 @@
 // session opener, a command runner that checks results against the table's
 // schemas, and a small HTTP client for the stand-in host. Nothing here touches
 // a path outside the build folder.
+#include "support/builder/format_checks.h"
 #include <core/commands/command.h>
 #include <core/commands/command_table.h>
 #include <core/commands/schema.h>
@@ -83,11 +84,15 @@ inline void write_safetensors_f32(const std::string& path, const std::string& na
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }
 
-inline std::unique_ptr<caliper_builder::Session> open_session(const std::string& ws, caliper_builder::SessionOptions options = {}) {
+inline std::unique_ptr<caliper_builder::Session> open_session(caliper_builder::LuauChecks checks, const std::string& ws, caliper_builder::SessionOptions options = {}) {
     options.registry.check_results = true;  // every result must pass its schema
-    auto opened = caliper_builder::Session::open(ws, options);
+    auto opened = caliper_builder::Session::open(checks, ws, options);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.code << ": " << opened.error.message);
     return std::move(opened.session);
+}
+
+inline std::unique_ptr<caliper_builder::Session> open_session(const std::string& ws, caliper_builder::SessionOptions options = {}) {
+    return open_session(caliper_test::format_checks, ws, std::move(options));
 }
 
 inline caliper_builder::CommandResult invoke(caliper_builder::Session& s, const std::string& name, json args = json::object(),

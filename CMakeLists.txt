@@ -311,10 +311,6 @@ if(CALIPER_BUILD_runtime)
     include(src/runtime/ui/style.cmake)
     caliper_fetch_luau()
     add_subdirectory(src/runtime/interface_engine)
-    # The native hosts supply one compiler for session commands and blueprint validation.
-    if(CALIPER_WITH_BUILDER)
-        set(CALIPER_HOST_CHECKS caliper_session_checks)
-    endif()
 endif()
 if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
@@ -322,12 +318,10 @@ if(CALIPER_WITH_BUILDER)
     target_compile_definitions(caliper_builder_session PUBLIC CALIPER_WITH_BUILDER=1)
     include(src/core/runner/runner.cmake)
 
-    # The command hosts select the compiler at the final link. The shell
-    # fixture uses POSIX pipes to control its child.
-    target_link_libraries(caliper-builder-host PRIVATE ${CALIPER_SESSION_LIBS})
-    if(BUILD_TESTS AND NOT WIN32)
+    # This interpreter fixture drives real session commands through POSIX pipes.
+    if(BUILD_TESTS AND NOT WIN32 AND CALIPER_BUILD_runtime)
         add_executable(caliper-interpret-command-host ${CMAKE_SOURCE_DIR}/tests/commands/interp/command_host.cpp)
-        target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host ${CALIPER_SESSION_LIBS})
+        target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host caliper_ui_vm)
         target_compile_features(caliper-interpret-command-host PRIVATE cxx_std_17)
     endif()
 endif()
@@ -653,12 +647,8 @@ if(CALIPER_WITH_BUILDER)
     # blueprint-based instrument as refused, and instrument_loader.cpp has no
     # builder dependency.
     target_sources(caliper_host_lib PRIVATE src/runtime/instrument_host/instrument_blueprint.cpp)
-    # Every native loader validates blueprints, including hosts that never
-    # open a session. An object library passes its usage requirements through
-    # an interface, but the final link also needs its registration object.
-    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint INTERFACE caliper_session_checks)
-    target_sources(caliper_host_lib INTERFACE
-        "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,STATIC_LIBRARY>>:$<TARGET_OBJECTS:caliper_session_checks>>")
+    # The loader supplies the runtime source check when it validates an instrument.
+    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint PRIVATE caliper_ui_vm)
     target_compile_definitions(caliper_host_lib PRIVATE CALIPER_HOST_BLUEPRINT_RUNTIME=1)
     # The blueprint runtime, which draws a blueprint's panels from the session's data,
     # with its harness caliper-blueprint-shot and its tests.

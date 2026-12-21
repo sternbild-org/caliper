@@ -4,6 +4,7 @@
 // the inline pieces, the hash and the pins of program.create and
 // program.patch, and a test for each refusal of a path that would leave the
 // workspace's pieces folder.
+#include "runtime/interface_engine/luau_checks.h"
 #include "core/session/tests/helpers.h"
 
 #include <core/commands/command_table.h>
@@ -62,7 +63,7 @@ json bars_piece() {
 std::unique_ptr<Session> piece_session(const std::string& name, std::string* workspace = nullptr) {
     const std::string ws = fresh_dir(name) + "/workspace";
     if (workspace) *workspace = ws;
-    auto s = open_session(ws);
+    auto s = open_session(caliper_ui::luau_checks(), ws);
     ok(*s, "blueprint.new");
     ok(*s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
     return s;
@@ -95,7 +96,7 @@ CommandOutput with_library(const std::string& name, const json& args, const blue
     const CommandDescriptor* d = find_command_descriptor(name);
     REQUIRE(d);
     CommandContext ctx{inv, *d};
-    return piece_command(ctx, blueprint, workspace, test_library());
+    return piece_command(caliper_ui::luau_checks(), ctx, blueprint, workspace, test_library());
 }
 
 bool has_code(const json& messages, const std::string& code) {
@@ -405,7 +406,7 @@ TEST_CASE("pieces: a link anywhere in the pieces folder is refused, and nothing 
     const std::string ws2 = fresh_dir("piece_links_root") + "/workspace";
     fs::create_directories(ws2);
     fs::create_directory_symlink(outside + "/copy", ws2 + "/pieces");
-    auto s2 = open_session(ws2);
+    auto s2 = open_session(caliper_ui::luau_checks(), ws2);
     CHECK(err(*s2, "piece.show", {{"name", "uv_field"}, {"from", "workspace"}}) == "piece.bad_path");
     CHECK(err(*s2, "piece.update", {{"piece", uv_field()}}) == "piece.bad_path");
     CHECK(!fs::exists(outside + "/copy/uv_field"));
@@ -628,7 +629,7 @@ TEST_CASE("pieces: program.create pins a workspace piece with its hash and check
     CHECK(err(*s, "piece.remove", {{"name", "uv_field"}, {"version", 1}}) == "piece.in_use");
     // Restored undo history still pins version 1 after the workspace reopens.
     s.reset();
-    s = open_session(ws);
+    s = open_session(caliper_ui::luau_checks(), ws);
     CHECK(err(*s, "piece.remove", {{"name", "uv_field"}, {"version", 1}}) == "piece.in_use");
     const auto unused = ok(*s, "piece.update", {{"piece", next}}).at("version");
     ok(*s, "piece.remove", {{"name", "uv_field"}, {"version", unused}});
@@ -1031,7 +1032,7 @@ TEST_CASE("pieces: every piece of the built-in library passes piece.check, each 
         json files = json::object();
         for (const auto& [file, text] : p.files) files[file.substr(0, file.find('.'))] = text;
         j["files"] = files;
-        const json r = check_piece_json(j, false, nullptr);
+        const json r = check_piece_json(caliper_ui::luau_checks(), j, false, nullptr);
         CHECK_MESSAGE(r["ok"] == true, r["messages"].dump());
     }
 }
@@ -1187,7 +1188,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
     for (const GoodPiece& piece : kGoodPieces) {
         CAPTURE(piece.name);
         CAPTURE(piece.version);
-        const json r = check_piece_json(
+        const json r = check_piece_json(caliper_ui::luau_checks(),
             load_piece_json(mnist_ws / "pieces" / piece.name / std::to_string(piece.version)), false, nullptr);
         CHECK_MESSAGE(r["ok"] == true, r["messages"].dump());
         CHECK_MESSAGE(r["messages"].empty(), r["messages"].dump());
@@ -1195,7 +1196,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
 
     // 2. Old M9 dashboard pieces pass ok == true in piece.check while emitting expected UI lint warnings.
     {
-        const json r = check_piece_json(load_piece_json(dash_ws / "pieces" / "mnist_training_control" / "1"), false, nullptr);
+        const json r = check_piece_json(caliper_ui::luau_checks(), load_piece_json(dash_ws / "pieces" / "mnist_training_control" / "1"), false, nullptr);
         CHECK(r["ok"] == true);
         std::set<std::string> codes;
         for (const json& m : r["messages"]) {
@@ -1213,7 +1214,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         CHECK(codes == expected);
     }
     {
-        const json r = check_piece_json(load_piece_json(dash_ws / "pieces" / "mnist_probe_digits" / "1"), false, nullptr);
+        const json r = check_piece_json(caliper_ui::luau_checks(), load_piece_json(dash_ws / "pieces" / "mnist_probe_digits" / "1"), false, nullptr);
         CHECK(r["ok"] == true);
         std::set<std::string> codes;
         for (const json& m : r["messages"]) {
@@ -1230,7 +1231,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
     // 3. All five exemplar blueprints pass lint and validation with zero UI lint warnings.
     const fs::path good_ws = fs::path(fresh_dir("ui_lint_good")) / "workspace";
     copy_pieces_into(mnist_ws / "pieces", good_ws);
-    auto good_session = open_session(good_ws.string());
+    auto good_session = open_session(caliper_ui::luau_checks(), good_ws.string());
 
     const fs::path kGoodBlueprints[] = {
         mnist_ws / "instruments" / "class_separation" / "class_separation.blueprint.toml",
@@ -1244,7 +1245,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         const std::string text = read_text(bp_path.string());
         const blueprint::ParseResult parsed = blueprint::parse_toml(text);
         REQUIRE_MESSAGE(parsed.ok(), bp_path.string());
-        const auto direct = lint_blueprint_ui(PieceLibrary::builtin(), mnist_ws.string(), parsed.blueprint);
+        const auto direct = lint_blueprint_ui(caliper_ui::luau_checks(), PieceLibrary::builtin(), mnist_ws.string(), parsed.blueprint);
         const std::string first_msg =
             direct.empty() ? std::string() : (direct[0].code + ": " + direct[0].message);
         CHECK_MESSAGE(direct.empty(), first_msg);
@@ -1263,8 +1264,8 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
 
         const fs::path bad_ws = fs::path(fresh_dir("ui_lint_dash")) / "workspace";
         copy_pieces_into(dash_ws / "pieces", bad_ws);
-        auto dash_session = open_session(bad_ws.string());
-        const auto direct = lint_blueprint_ui(PieceLibrary::builtin(), dash_ws.string(), parsed.blueprint);
+        auto dash_session = open_session(caliper_ui::luau_checks(), bad_ws.string());
+        const auto direct = lint_blueprint_ui(caliper_ui::luau_checks(), PieceLibrary::builtin(), dash_ws.string(), parsed.blueprint);
         const json validated = ok(*dash_session, "blueprint.validate", {{"text", text}});
         CHECK(validated["valid"] == true);
         const std::set<std::string> expected = {
@@ -1292,13 +1293,13 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         const std::string panels = "[[panel]]\nid = \"p1\"\nprimitive = \"heatmap\"\nbind = { values = \"sliced\" }\n";
         const blueprint::ParseResult without = blueprint::parse_toml(head + panels);
         REQUIRE(without.ok());
-        CHECK(warning_codes(lint_blueprint_ui(PieceLibrary::builtin(), "", without.blueprint)) ==
+        CHECK(warning_codes(lint_blueprint_ui(caliper_ui::luau_checks(), PieceLibrary::builtin(), "", without.blueprint)) ==
               std::set<std::string>{caliper_codes::kBlueprintLintNoContinuousLink});
         const blueprint::ParseResult with = blueprint::parse_toml(
             head + "[[control]]\nid = \"layer_slider\"\nkind = \"slider\"\nbind = \"state:layer\"\n"
                    "options = { min = 0, max = 8 }\n" + panels);
         REQUIRE(with.ok());
-        CHECK(warning_codes(lint_blueprint_ui(PieceLibrary::builtin(), "", with.blueprint)).empty());
+        CHECK(warning_codes(lint_blueprint_ui(caliper_ui::luau_checks(), PieceLibrary::builtin(), "", with.blueprint)).empty());
     }
 
     // 6. Piece embedding > 128 numeric constants triggers piece.ui_lint_baked_data in piece.check and blueprint.validate.
@@ -1325,7 +1326,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
             {"ui", {{"frame_ms", 16.0}}},
             {"files", {{"ui", luau}}},
         };
-        const json r = check_piece_json(piece_j, false, nullptr);
+        const json r = check_piece_json(caliper_ui::luau_checks(), piece_j, false, nullptr);
         CHECK(r["ok"] == true);
         std::set<std::string> codes;
         for (const json& m : r["messages"]) {

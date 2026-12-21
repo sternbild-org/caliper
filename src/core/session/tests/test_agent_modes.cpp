@@ -3,6 +3,7 @@
 // the widget agent left as it was, rules for this session and saved ones that
 // survive a restart and are revoked, the lines no mode or rule crosses, a mode
 // changed while an approval waits, and that no command sets a mode or a rule.
+#include "support/builder/format_checks.h"
 #include <core/session/blueprint_edit.h>
 #include <core/session/session.h>
 
@@ -57,7 +58,7 @@ struct Fixture {
         SessionOptions o;
         o.registry.check_results = true;
         o.permissions_file = perms;
-        auto opened = Session::open(ws, o);
+        auto opened = Session::open(caliper_test::format_checks, ws, o);
         REQUIRE(opened.error.ok());
         s = std::move(opened.session);
         s->set_chat_agent("claude");
@@ -340,7 +341,7 @@ TEST_CASE("a workspace in the settings folder, or that is the settings folder, w
         SessionOptions o;
         o.permissions_file = settings + "/agent-permissions.json";
         o.protected_files = {settings + "/side-chat.json"};
-        auto opened = Session::open(ws, o);
+        auto opened = Session::open(caliper_test::format_checks, ws, o);
         REQUIRE(opened.error.ok());
         Session& s = *opened.session;
         REQUIRE(s.set_agent_mode(AgentPrincipal::chat, AgentMode::allow_all).ok());
@@ -371,7 +372,7 @@ TEST_CASE("no command writes a protected file, by its name, a relative path, a l
     SessionOptions o;
     o.permissions_file = perms;
     o.protected_files = {chat_file};
-    auto opened = Session::open(settings, o);
+    auto opened = Session::open(caliper_test::format_checks, settings, o);
     REQUIRE(opened.error.ok());
     Session& s = *opened.session;
     REQUIRE(s.set_agent_mode(AgentPrincipal::chat, AgentMode::allow_all).ok());
@@ -480,7 +481,7 @@ TEST_CASE("a second app's save changes only what it changed, so Allow all ended 
     const std::string ws2 = fresh_dir("modes-two-apps-second") + "/workspace";
     SessionOptions o;
     o.permissions_file = a.perms;
-    auto opened = Session::open(ws2, o);
+    auto opened = Session::open(caliper_test::format_checks, ws2, o);
     REQUIRE(opened.error.ok());
     Session& b = *opened.session;
     CHECK(b.agent_mode(AgentPrincipal::chat) == AgentMode::allow_all);
@@ -514,7 +515,7 @@ TEST_CASE("a journal or a workspace database that leads to the permissions file 
         else fs::create_symlink(perms, target);
         SessionOptions o;
         o.permissions_file = perms;
-        auto opened = Session::open(ws, o);
+        auto opened = Session::open(caliper_test::format_checks, ws, o);
         // Without the check, the journal would append its lines to the file
         // and the database would take it over; either would change it.
         CHECK_FALSE(opened.error.ok());

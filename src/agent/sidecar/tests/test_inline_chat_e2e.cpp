@@ -25,6 +25,7 @@
 //
 // It needs CALIPER_BUILDER_TEST_PYTHON, an interpreter with the sidecar's
 // dependencies; without it the test says it is skipped.
+#include "runtime/interface_engine/luau_checks.h"
 #include <agent/acp/jsonrpc.h>
 #include <core/platform/subprocess.h>
 #include <core/commands/journal.h>
@@ -92,7 +93,7 @@ struct WidgetWorkspace {
         for (std::size_t i = 0; i < w.size(); ++i) w[i] = static_cast<float>(i);
         write_safetensors_f32(ws + "/data/attn.safetensors", "weights", {2, 3, 4, 4}, w);
         write_text(ws + "/dashboard.blueprint.toml", read_text(fixture_path("dashboard.blueprint.toml")));
-        auto opened = Session::open(ws);
+        auto opened = Session::open(caliper_ui::luau_checks(), ws);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         invoke("data.import", {{"paths", {"data/run42_metrics.parquet", "data/attn.safetensors"}}}, CommandOrigin::ui);

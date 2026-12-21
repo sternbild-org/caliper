@@ -7,6 +7,7 @@
 // survives a change of the open blueprint and one that conflicts; expiry and the
 // bounds; the scope of a preview of one panel; and the X-Caliper-Preview
 // header of the stand-in's server.
+#include "support/builder/format_checks.h"
 #include <core/session/command_server.h>
 #include <core/session/session.h>
 
@@ -77,7 +78,7 @@ struct Fixture {
         options.registry.history = history;
         auto c = clock;
         options.preview.now = [c] { return c->now; };
-        auto opened = Session::open(ws, options);
+        auto opened = Session::open(caliper_test::format_checks, ws, options);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         s = std::move(opened.session);
         ok(*s, "data.import", {{"paths", {"data/metrics.csv", "data/heat.safetensors"}}});
@@ -190,7 +191,7 @@ TEST_CASE("three edits that build on each other stack on a preview and commit as
     }
     CHECK(read.events[lines + 4].name == "layout.place");
     const blueprint::Blueprint after = f.s->open_blueprint()->blueprint;
-    const BlueprintReplay replay = replay_blueprint_journal(f.ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, f.ws);
     REQUIRE_MESSAGE(replay.error.ok(), replay.error.message);
     CHECK(*replay.blueprint == after);
 

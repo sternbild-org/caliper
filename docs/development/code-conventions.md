@@ -41,9 +41,9 @@ The layers of [System Architecture](system-architecture.md#layers) decide where 
 
 ### Current Build Boundaries
 
-The builder modules in `src/core/` use `caliper_programs` and `caliper_subprocess` without a window or an agent. The blueprint module declares `LuauChecks`. Native hosts link `caliper_session_checks` to register the runtime provider. The program and session libraries have no link to the Luau compiler.
+The builder modules in `src/core/` use `caliper_programs` and `caliper_subprocess` without a window or an agent. The blueprint module declares `LuauChecks`. The program and session libraries have no link to the Luau compiler.
 
-`Session::open` refuses a host without a provider before it creates the workspace. An isolated builder fixture announces format checks only at startup. The runtime suite checks Luau source and lint diagnostics.
+Each host passes `LuauChecks` to `Session::open` and to blueprint validation. The session keeps the same source and lint functions for all commands. Core tests and the development host supply format checks for fixture sources. Runtime hosts supply the Luau compiler.
 
 `src/app/builder/` holds the UI integration layer between the headless builder session and the ImGui window of the app. Its components cover `app_session.cpp`, `blueprint_page.cpp`, `app_providers.cpp`, `approval_cards.cpp`, `chat_pane.cpp`, `side_chat.cpp`, `inline_chat_surface.cpp`, `agent_settings.cpp`, `builder_pane`, and `runs_pane`. Keep pure blueprint, command, catalog, and session logic in `src/core/`, and keep ImGui rendering and frame-loop integration in `src/app/builder/` and `src/runtime/blueprint_runtime/`.
 

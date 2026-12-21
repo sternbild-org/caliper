@@ -101,7 +101,7 @@ bool contains_key(const std::vector<std::string>& keys, const std::string& targe
 
 }  // namespace
 
-std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library, const std::string& workspace,
+std::vector<blueprint::Diagnostic> lint_blueprint_ui(const LuauChecks& checks, const PieceLibrary& library, const std::string& workspace,
                                                      const blueprint::Blueprint& bp) {
     std::vector<blueprint::Diagnostic> out;
     if (bp.panels.empty()) return out;
@@ -113,8 +113,7 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
     std::vector<ResolvedUiPanel> ui_panels;
     std::map<std::string, std::size_t> ui_panel_by_id;
 
-    const auto* checks = luau_checks();
-    for (std::size_t i = 0; checks && i < bp.programs.size(); ++i) {
+    for (std::size_t i = 0; i < bp.programs.size(); ++i) {
         const blueprint::Program& prog = bp.programs[i];
         if (!prog.piece || !prog.panel || prog.panel->empty()) continue;
         const blueprint::Panel* panel = bp.find_panel(*prog.panel);
@@ -124,7 +123,7 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
         const auto it = found.piece.files.find("ui.luau");
         if (it == found.piece.files.end() || it->second.empty()) continue;
 
-        LuauAnalysis analysis = checks->analyze(it->second);
+        LuauAnalysis analysis = checks.analyze(it->second);
         for (const LuauFinding& f : analysis.lint) {
             blueprint::Diagnostic d;
             d.severity = blueprint::Severity::warning;

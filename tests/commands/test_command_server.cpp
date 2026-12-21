@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "core/session/tests/helpers.h"
+#include "runtime/interface_engine/luau_checks.h"
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -38,7 +39,7 @@ struct Served {
 
     explicit Served(const std::string& name, CommandServerOptions options = {}, bool auto_drain = true,
                     SessionOptions session_options = {}) {
-        s = open_session(fresh_dir(name) + "/workspace", std::move(session_options));
+        s = open_session(caliper_ui::luau_checks(), fresh_dir(name) + "/workspace", std::move(session_options));
         options.token = token;
         server = std::make_unique<CommandServer>(s->queue(), options);
         REQUIRE(server->start().ok());
@@ -450,7 +451,7 @@ TEST_CASE("the API file is private and removed only by its owner, and tokens are
     CHECK(!token_equal("", a));
 
     CommandServerOptions options;  // no token
-    auto s = open_session(fresh_dir("server-no-token") + "/workspace");
+    auto s = open_session(caliper_ui::luau_checks(), fresh_dir("server-no-token") + "/workspace");
     CommandServer server(s->queue(), options);
     CHECK(server.start().code == "server.no_token");
 }

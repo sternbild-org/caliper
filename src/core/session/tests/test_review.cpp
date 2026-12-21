@@ -8,6 +8,7 @@
 // host reviews the origins its --review option names and prints each pending
 // approval with its diff. The journal and the history are checked after each
 // outcome.
+#include "support/builder/format_checks.h"
 #include <core/platform/subprocess.h>
 #include <core/session/command_server.h>
 #include <core/session/session.h>
@@ -230,7 +231,7 @@ TEST_CASE("review is set per origin and review.status tells each caller") {
     // A session opened with other settings starts with them.
     SessionOptions options;
     options.review = ReviewSettings{false, false, false, false, false};
-    auto opened = Session::open(fresh_dir("review-settings-off") + "/workspace", options);
+    auto opened = Session::open(caliper_test::format_checks, fresh_dir("review-settings-off") + "/workspace", options);
     REQUIRE(opened.error.ok());
     ok(*opened.session, "blueprint.new", json::object(), kMcp);
     ok(*opened.session, "source.add", {{"id", "one"}, {"sql", "SELECT 1 AS one"}}, kMcp);

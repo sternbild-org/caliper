@@ -5,6 +5,7 @@
 // and replayed: first in process from the ui origin, then over HTTP through
 // caliper-builder-host from the mcp origin, with destructive commands that wait
 // for the person's approval.
+#include "support/builder/format_checks.h"
 #include <core/platform/subprocess.h>
 #include <core/session/session.h>
 #include <core/session/blueprint_edit.h>
@@ -172,7 +173,7 @@ TEST_CASE("acceptance in process: import, build the dashboard, undo, resolve, sa
     }
 
     // The journal replays to the same blueprint.
-    const BlueprintReplay replay = replay_blueprint_journal(ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, ws);
     REQUIRE_MESSAGE(replay.error.ok(), replay.error.code << ": " << replay.error.message);
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == dashboard);
@@ -395,7 +396,7 @@ TEST_CASE("acceptance over HTTP: the same dashboard through caliper-builder-host
         CHECK(s->open_blueprint()->blueprint == dashboard);
         check_dashboard_data([&](const std::string& id) { return s->resolve(id); });
     }
-    const BlueprintReplay replay = replay_blueprint_journal(ws);
+    const BlueprintReplay replay = replay_blueprint_journal(caliper_test::format_checks, ws);
     REQUIRE_MESSAGE(replay.error.ok(), replay.error.code << ": " << replay.error.message);
     REQUIRE(replay.blueprint);
     CHECK(*replay.blueprint == dashboard);

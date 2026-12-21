@@ -25,6 +25,7 @@
 // It prints one JSON object: the files written with their states, the target
 // panel's rectangle, the open blueprint's undo steps before and after Accept, and
 // whether the open blueprint changed before Accept.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/inline_chat_surface.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
@@ -133,7 +134,7 @@ int main(int argc, char** argv) {
     std::error_code ec;
     if (!fs::is_directory(out_dir, ec)) return fail("the folder " + out_dir + " does not exist");
 
-    auto opened = caliper_builder::Session::open(workspace);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), workspace);
     if (opened.error) return fail("cannot open the workspace " + workspace + ": " + opened.error.message);
     std::unique_ptr<caliper_builder::Session> session = std::move(opened.session);
     {

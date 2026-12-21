@@ -41,7 +41,7 @@ caliper_builder_add_tests(blueprint
         tests/test_program_blueprint.cpp
         tests/test_schema.cpp
         tests/test_validate.cpp
-    LIBS caliper_builder_blueprint ${CALIPER_HOST_CHECKS})
+    LIBS caliper_builder_blueprint)
 if(TARGET caliper_builder_blueprint_tests)
     # The tests read their fixtures from tests/fixtures and the schema from a
     # copy in the build folder.

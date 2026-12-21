@@ -11,7 +11,7 @@ function(caliper_arrows_match_targets)
     target_include_directories(caliper_arrows_match_tests PRIVATE
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/stb")
     target_link_libraries(caliper_arrows_match_tests PRIVATE caliper_draw caliper_draw_host caliper_scene caliper_net
-        caliper_tensor_bridge caliper_producer ${CALIPER_SESSION_LIBS} caliper::sdk doctest::doctest
+        caliper_tensor_bridge caliper_producer caliper_builder_session caliper_ui_vm caliper::sdk doctest::doctest
         "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
     set_source_files_properties("${_dir}/test_arrows_match.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(caliper_arrows_match_tests PROPERTIES

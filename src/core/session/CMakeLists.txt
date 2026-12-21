@@ -92,14 +92,8 @@ endif()
 
 add_executable(caliper-builder-host api_stand_in_main.cpp)
 target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
-if(CALIPER_BUILDER_STANDALONE)
-    target_link_libraries(caliper-builder-host PRIVATE ${CALIPER_SESSION_LIBS})
-endif()
-
-# The negative case needs its own process because registration lasts for
-# the life of the host.
-caliper_builder_add_tests(session_without_provider
-    SOURCES tests/test_session_without_provider.cpp LIBS caliper_builder_session)
+# The development host and core tests validate the format of fixture sources.
+target_include_directories(caliper-builder-host PRIVATE "${_caliper_repo_root}/tests")
 
 caliper_builder_add_tests(session
     SOURCES
@@ -134,7 +128,7 @@ caliper_builder_add_tests(session
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp
-    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb ${CALIPER_HOST_CHECKS})
+    LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
 if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)

@@ -11,6 +11,7 @@
 // drives the session through the command script (CALIPER_COMMAND_SCRIPT).
 // It checks the final launch state through Caliper API, stops the app with
 // SIGTERM, and reads what the app left in the workspace.
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 
 #include "protocol/caliper_versions.gen.h"
@@ -587,7 +588,7 @@ TEST_CASE("app session: critical pressure refuses queue workers and leaves the s
         return job.failed && !job.running &&
                (job.label == "piece.list" || job.label == "instrument.save unsaved");
     }) == 2);
-    CHECK(cb::Session::open(workspace).session != nullptr);
+    CHECK(cb::Session::open(caliper_ui::luau_checks(), workspace).session != nullptr);
 }
 
 TEST_CASE("app session: a refused worker settles the approval and the original save call") {
@@ -674,9 +675,9 @@ TEST_CASE("app session: shutdown answers waiting commands and closes the journal
     std::vector<std::string> names;
     for (const auto& e : read.events) names.push_back(e.name);
     CHECK(names == std::vector<std::string>{"blueprint.new", "loader.run"});
-    auto again = cb::Session::open(ws);
+    auto again = cb::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
-    const cb::BlueprintReplay replay = cb::replay_blueprint_journal(ws);
+    const cb::BlueprintReplay replay = cb::replay_blueprint_journal(caliper_ui::luau_checks(), ws);
     REQUIRE(replay.blueprint.has_value());
     CHECK(replay.blueprint->instrument.title == std::optional<std::string>("Kept"));
 }
@@ -2078,10 +2079,10 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     CHECK(names == std::vector<std::string>{"data.import", "loader.run", "blueprint.new", "source.add", "panel.create",
                                             "panel.create", "instrument.save"});
     // The workspace the app left opens here to the same blueprint.
-    const cb::BlueprintReplay replay = cb::replay_blueprint_journal(ws);
+    const cb::BlueprintReplay replay = cb::replay_blueprint_journal(caliper_ui::luau_checks(), ws);
     REQUIRE(replay.blueprint.has_value());
     CHECK(replay.blueprint->panels.size() == 2);
-    auto again = cb::Session::open(ws);
+    auto again = cb::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
     const cb::CommandResult listed = again.session->invoke(inv("instrument.list"));
     REQUIRE(listed.ok);
@@ -2478,7 +2479,7 @@ TEST_CASE("app session: semantic probe metadata survives native commands") {
     FakeLink link;
     caliper_host::AppRunControl control;
     control.set_link(&link);
-    auto opened = cb::Session::open(temp.str("workspace"));
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), temp.str("workspace"));
     REQUIRE(opened.session);
     opened.session->set_run_control(&control);
     json expected = caliper_test::probe_descriptors();
@@ -2683,7 +2684,7 @@ TEST_CASE("app session: the status bar and the settings say when the file still 
     fs::create_directories(root / "app-data");
     cb::SessionOptions o;
     o.permissions_file = (root / "app-data" / "agent-permissions.json").string();
-    cb::Session::Open opened = cb::Session::open((root / "ws").string(), o);
+    cb::Session::Open opened = cb::Session::open(caliper_ui::luau_checks(), (root / "ws").string(), o);
     REQUIRE(opened.error.ok());
     cb::Session& s = *opened.session;
     CHECK(caliper_host::allow_all_status(s).empty());
@@ -2747,7 +2748,7 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
         fs::permissions(o.permissions_file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
     };
     auto file_rules = [&] { return cb::read_agent_permissions(o.permissions_file).file.rules; };
-    cb::Session::Open opened = cb::Session::open((root / "ws").string(), o);
+    cb::Session::Open opened = cb::Session::open(caliper_ui::luau_checks(), (root / "ws").string(), o);
     REQUIRE(opened.error.ok());
     cb::Session& s = *opened.session;
     // The app's own save shows no notice.
@@ -2872,7 +2873,7 @@ TEST_CASE("app session: intervention discriminators survive the attached route")
     const auto records = caliper_test::intervention_records();
     link.ctl.interventions = caliper_test::intervention_controls(records).interventions;
     caliper_host::AppRunControl control(&link);
-    auto opened = cb::Session::open(temp.str("workspace"));
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), temp.str("workspace"));
     REQUIRE(opened.session);
     opened.session->set_run_control(&control);
     const auto interventions = caliper_test::check_intervention_records(control, *opened.session, records);

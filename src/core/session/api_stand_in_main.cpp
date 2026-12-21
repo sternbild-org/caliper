@@ -29,6 +29,7 @@
 // removed, and it exits with 0. It never prints the session token.
 #include <core/session/command_server.h>
 #include <core/session/session.h>
+#include "support/builder/format_checks.h"
 
 #include <nlohmann/json.hpp>
 
@@ -161,7 +162,8 @@ int main(int argc, char** argv) {
         }
     }
 
-    Session::Open opened = Session::open(workspace, session_options);
+    std::fputs("Development host: format checks only. No Luau compiler or lint.\n", stderr);
+    Session::Open opened = Session::open(caliper_test::format_checks, workspace, session_options);
     if (opened.error) {
         std::fprintf(stderr, "caliper-builder-host: the workspace could not be opened: %s (%s)\n",
                      opened.error.message.c_str(), opened.error.code.c_str());

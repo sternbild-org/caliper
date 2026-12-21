@@ -93,6 +93,7 @@ function(caliper_builder_add_tests module)
     endif()
     cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})
     add_executable(caliper_builder_${module}_tests ${ARG_SOURCES})
+    target_include_directories(caliper_builder_${module}_tests PRIVATE "${_caliper_repo_root}/tests")
     target_link_libraries(caliper_builder_${module}_tests PRIVATE
         caliper_builder_test_main doctest::doctest ${ARG_LIBS})
     target_compile_definitions(caliper_builder_${module}_tests PRIVATE
@@ -226,22 +227,11 @@ if(BUILD_TESTS)
     endif()
 endif()
 
-# The isolated builder has only test hosts and no runtime. Its fixture
-# supplies valid UI sources for schema and snapshot tests.
-if(CALIPER_BUILDER_STANDALONE OR NOT CALIPER_BUILD_runtime)
-    add_library(caliper_test_checks OBJECT ../../tests/support/builder/format_checks.cpp)
-    target_include_directories(caliper_test_checks PRIVATE "${CALIPER_BUILDER_INCLUDE_ROOT}")
-    target_link_libraries(caliper_test_checks PRIVATE nlohmann_json::nlohmann_json)
-    set(CALIPER_HOST_CHECKS caliper_test_checks)
-    if(NOT CALIPER_BUILDER_STANDALONE)
-        set(CALIPER_HOST_CHECKS caliper_test_checks PARENT_SCOPE)
-    endif()
-endif()
-
-# The session library has no dependency on a compiler.
-set(CALIPER_SESSION_LIBS caliper_builder_session ${CALIPER_HOST_CHECKS})
-if(NOT CALIPER_BUILDER_STANDALONE)
-    set(CALIPER_SESSION_LIBS "${CALIPER_SESSION_LIBS}" PARENT_SCOPE)
+# The standalone project includes agent fixtures. Those fixtures use the
+# same headless compiler as native hosts, while core targets need no VM.
+if(CALIPER_BUILDER_STANDALONE AND BUILD_TESTS)
+    include(../runtime/view_sources.cmake)
+    add_subdirectory(../runtime/interface_engine "${_module_build_root}/runtime/interface_engine")
 endif()
 
 include(page_sources.cmake)

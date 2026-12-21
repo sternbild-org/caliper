@@ -3,6 +3,7 @@
 // (design/builder-session.md), and the loader, told the workspace, lists it
 // as a Ready kind = "blueprint" instrument, validates it in full and reads back the same blueprint
 // (src/runtime/instrument_host/instrument_blueprint.h). Built with CALIPER_WITH_BUILDER only.
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 #include "app/shell/demo_workspace.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -77,7 +78,7 @@ TEST_CASE("a restored instrument adopts only a verified bundled replacement") {
     };
     publish();
     auto open = [&] {
-        auto opened = caliper_builder::Session::open(workspace);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), workspace);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         REQUIRE(opened.session);
         return std::move(opened.session);
@@ -203,7 +204,7 @@ TEST_CASE("a demo update preserves the local piece version and the hash pin of a
     const auto bundle = t.path / "new-bundle";
     fs::copy(ws, bundle, fs::copy_options::recursive);
     demo.source_dir = bundle.string();
-    auto local = caliper_builder::Session::open(ws);
+    auto local = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE(local.session);
     auto& s = *local.session;
     run(s, "instrument.copy", {{"from", "digit_occlusion"}, {"id", "tour_copy"}});
@@ -224,7 +225,7 @@ TEST_CASE("a demo update preserves the local piece version and the hash pin of a
     const auto new_version = update.at("version").get<int>();
     run(s, "instrument.save", {{"id", "tour_copy"}, {"overwrite", true}});
 
-    auto incoming = caliper_builder::Session::open(bundle.string());
+    auto incoming = caliper_builder::Session::open(caliper_ui::luau_checks(), bundle.string());
     REQUIRE(incoming.session);
     piece["description"] = "Bundled version";
     const auto incoming_update = run(*incoming.session, "piece.update", {{"piece", piece}});
@@ -255,7 +256,7 @@ TEST_CASE("instrument.save writes what the loader lists, validates and reads bac
     fs::create_directories(ws / "data");
     std::ofstream(ws / "data" / "metrics.csv") << "step,loss\n0,1.0\n1,0.5\n2,0.25\n";
 
-    auto opened = caliper_builder::Session::open(ws.string());
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws.string());
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.code << ": " << opened.error.message);
     caliper_builder::Session& s = *opened.session;
     run(s, "data.import", {{"paths", {"data/metrics.csv"}}});
@@ -321,7 +322,7 @@ TEST_CASE("rescan_workspace lists an instrument saved after the scan, at the wor
     const fs::path ws = t.path / "workspace";
     const fs::path user = t.path / "user";
     fs::create_directories(user);
-    auto opened = caliper_builder::Session::open(ws.string());
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws.string());
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     caliper_builder::Session& s = *opened.session;
     run(s, "blueprint.new", {{"title", "First"}});

@@ -172,6 +172,10 @@ struct Preview {
 struct PageSnapshotCache;   // session_page_snapshot.cpp
 
 struct Session::Impl {
+    explicit Impl(LuauChecks provider_checks) : checks(provider_checks) {}
+    // The function references remain valid across asynchronous command work.
+    const LuauChecks checks;
+
     // Declared first, so that it outlives the journal that feeds it.
     std::shared_ptr<EventRing> events = std::make_shared<EventRing>();
     std::atomic<RunControl*> run_control{nullptr};

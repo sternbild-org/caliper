@@ -3,6 +3,7 @@
 // drained, then the cards synced), on a hand-moved clock for the queue's time
 // limits; and the strip's layout as plain rectangles at two window sizes with
 // one, three and eight cards, at two text scales.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/approval_cards.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -65,7 +66,7 @@ struct Rig {
         caliper_builder::SessionOptions o;
         o.registry.check_results = true;
         o.queue.now = [this] { return clock; };
-        auto opened = caliper_builder::Session::open(ws, o);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, o);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         s = std::move(opened.session);
         ok(*s, "data.import", {{"paths", {root + "/data/m.parquet"}}, {"run", true}});

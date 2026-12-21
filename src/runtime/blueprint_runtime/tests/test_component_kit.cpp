@@ -1,3 +1,4 @@
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/component_kit.h"
@@ -729,7 +730,7 @@ TEST_CASE("component kit: every saved blueprint across examples, tests, and docs
                         path.filename().string() << ": " <<
                             (parsed.diagnostics.empty() ? std::string() : parsed.diagnostics[0].message));
 
-        const blueprint::ValidationReport report = blueprint::validate(parsed.blueprint);
+        const blueprint::ValidationReport report = blueprint::validate(caliper_ui::luau_checks(), parsed.blueprint);
         bool has_error = false;
         std::string first_err;
         for (const blueprint::Diagnostic& d : report.diagnostics) {

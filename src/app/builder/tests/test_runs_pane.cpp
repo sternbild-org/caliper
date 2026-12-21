@@ -7,6 +7,7 @@
 // run and its fork, with no child left. Every wait waits on the runner's
 // state, never on a fixed sleep, and every child ends by its process id, also
 // when a check fails.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/runs_pane.h"
 #include "app/builder/demo_open.h"
 #include "runtime/loading/load_progress.h"
@@ -54,7 +55,7 @@ void write_text(const fs::path& p, const std::string& text) {
 }
 
 std::unique_ptr<cb::Session> open_session(const std::string& ws) {
-    cb::Session::Open o = cb::Session::open(ws);
+    cb::Session::Open o = cb::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(!o.error, o.error.message);
     return std::move(o.session);
 }
