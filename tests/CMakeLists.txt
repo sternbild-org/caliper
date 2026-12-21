@@ -1133,6 +1133,11 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     set_tests_properties(caliper_browser_run_again_acceptance PROPERTIES LABELS "mnist;ui;web;acceptance" TIMEOUT 0
         SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
 
+    # A nested build directory has no sibling sdk folder. Point the app at
+    # the outputs of tools/build_wasm.py for the browser part of these runs.
+    set_property(TEST caliper_mnist_ui_piece_acceptance caliper_browser_run_again_acceptance
+        APPEND PROPERTY ENVIRONMENT "CALIPER_WEB_DIR=${CMAKE_SOURCE_DIR}/sdk/python/caliper/_web")
+
     add_test(NAME caliper_finished_stock_acceptance COMMAND "${_acceptance_python}"
         "${CMAKE_SOURCE_DIR}/tests/acceptance/finished_stock.py"
         "${CMAKE_CURRENT_BINARY_DIR}/finished-stock-captures"

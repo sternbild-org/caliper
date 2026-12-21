@@ -378,19 +378,21 @@ def check_probe_history(s: AgentSession, data_dir: Path, frame_log: Path, *,
     import torch
     from torchvision import datasets, transforms
 
-    from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net
+    from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net, resolve_device
 
     frame_start = frame_log.stat().st_size
-    # Reproduce the seeded initial model on CPU and apply the demo's input normalization.
+    # The demo initializes weights on the host. Run the reference convolution
+    # on the same device as the demo because its accumulation order can differ.
+    device = resolve_device("auto")
     test_set = datasets.MNIST(data_dir, train=False, download=False)
     digit = 259
     pixels = test_set.data[digit].numpy().astype(np.float32).ravel() / 255.0
     labels = test_set.targets[:512].numpy()
     raw_probe = test_set.data[:512, None].to(torch.float32) / 255.0
     probe = transforms.Normalize(MNIST_MEAN, MNIST_STD)(raw_probe)
-    with torch.random.fork_rng(devices=[]), torch.inference_mode():
-        torch.manual_seed(1)
-        untrained = Net().eval()(probe).numpy()
+    with torch.random.fork_rng(devices=[]), torch.no_grad():
+        torch.random.default_generator.manual_seed(1)  # The demo manifest fixes the seed.
+        untrained = Net().to(device).eval()(probe.to(device)).cpu().numpy()
 
     def tensor_values(data, slot, shape):
         tensor = data["tensors"].get(slot)

@@ -35,6 +35,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
         --work "${CMAKE_BINARY_DIR}/tests/browser_session-work" --session)
     set_tests_properties(caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance PROPERTIES
+        ENVIRONMENT "CALIPER_WEB_DIR=${CMAKE_SOURCE_DIR}/sdk/python/caliper/_web"
         LABELS "programmable_graphics;acceptance" TIMEOUT 0 SKIP_RETURN_CODE 77
         RESOURCE_LOCK "gpu;mnist")
 endif()
