@@ -3,6 +3,7 @@
 // holds no session pointer. The command registry checks every result schema.
 #include "core/events_json.gen.h"
 #include "core/jobs/job_system.h"
+#include "core/workspace/workspace_files.h"
 #include "core/session/tests/helpers.h"
 
 #include <future>
@@ -17,12 +18,14 @@ struct Bench {
     std::shared_ptr<EventRing> ring;
     std::unique_ptr<Session> session;
     caliper_host::JobSystem jobs;
+    bool critical = false;
 
     explicit Bench(const std::string& name, std::size_t capacity = EventRing::kCapacity)
         : ring(std::make_shared<EventRing>(capacity)) {
         jobs.set_events(ring);
         SessionOptions options;
         options.events = ring;
+        options.critical_pressure = [this] { return critical; };
         session = session_test::open_session(session_test::fresh_dir(name), std::move(options));
     }
 
@@ -46,6 +49,18 @@ struct Bench {
         call.name = name;
         call.args = std::move(args);
         call.origin = CommandOrigin::ui;
+        // A real scan holds the single worker behind the workspace lock.
+        // Thus cancellation precedes even a write with no interruptible I/O.
+        std::unique_ptr<caliper_workspace::WorkspaceLock> hold;
+        if (cancel) {
+            std::error_code ec;
+            hold = std::make_unique<caliper_workspace::WorkspaceLock>(session->workspace(), ec);
+            REQUIRE_FALSE(ec);
+            CommandInvocation scan;
+            scan.name = "instrument.list";
+            scan.origin = CommandOrigin::ui;
+            REQUIRE(session->invoke(std::move(scan)).ok);
+        }
         const auto cursor = ring->latest();
         auto response = queue.submit(std::move(call));
         REQUIRE(queue.drain(1) == 1);
@@ -53,7 +68,7 @@ struct Bench {
         REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
         REQUIRE(receipt.result.size() == 1);
         const auto id = receipt.result.at("job").get<std::uint64_t>();
-        const auto snapshot = ring->snapshot({{EventKind::job}, {}});
+        const auto snapshot = ring->snapshot({{EventKind::job}, {}, id});
         REQUIRE_FALSE(snapshot.events.empty());
         const auto& state = snapshot.events.back().fields;
         CHECK(state.at("job") == id);
@@ -62,6 +77,7 @@ struct Bench {
             // A direct headless invocation precedes the queued completion.
             const auto stop = session_test::ok(*session, "job.cancel", {{"job", id}});
             REQUIRE(stop.at("requested") == true);
+            hold.reset();
         }
         const auto result = session->follow_job(receipt);
         const json filter{{"job", id}, {"cursor", cursor}, {"kinds", {"job"}}, {"follow", true}};

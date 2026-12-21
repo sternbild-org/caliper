@@ -14,7 +14,7 @@ namespace caliper_builder {
 
 class CommandJobs {
 public:
-    CommandJobs(CommandQueue& queue, EventRing& ring);
+    CommandJobs(CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure);
     ~CommandJobs();
     using Work = std::function<CommandOutput(JobControl&)>;
     CommandOutput prepare(const CommandContext& context, Work work);
@@ -32,6 +32,7 @@ private:
 
     CommandQueue& queue_;
     EventRing& ring_;
+    std::function<bool()> critical_pressure_;
     // Jobs retain a stable address until the drain removes their tray entry.
     std::map<std::uint64_t, std::unique_ptr<Job>> jobs_;
     std::deque<std::uint64_t> finished_;

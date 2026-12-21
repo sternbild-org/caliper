@@ -203,8 +203,7 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
                      raw->id, raw->label.c_str(), status);
         return Submission{raw->id, reason};
     };
-    if (critical_pressure_.load(std::memory_order_acquire) ||
-        current_memory_pressure_level() == MemoryPressureLevel::kCritical) {
+    if (critical_pressure()) {
         return refuse("refused: critical system memory pressure",
                       "The job was refused due to critical system memory pressure.");
     }
@@ -502,6 +501,11 @@ bool JobSystem::cancel_all_and_join(std::chrono::milliseconds deadline, bool kee
         jobs_.swap(taken);
     }
     return n == 0;
+}
+
+bool JobSystem::critical_pressure() const {
+    return critical_pressure_.load(std::memory_order_acquire) ||
+           current_memory_pressure_level() == MemoryPressureLevel::kCritical;
 }
 
 void JobSystem::on_memory_pressure(MemoryPressureLevel level) {

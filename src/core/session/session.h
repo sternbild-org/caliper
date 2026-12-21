@@ -273,6 +273,8 @@ struct PreviewLimits {
 };
 
 struct SessionOptions {
+    // The host refuses allocation of new worker resources at critical pressure.
+    std::function<bool()> critical_pressure;
     StoreOptions store;
     JournalOptions journal;
     RegistryOptions registry;

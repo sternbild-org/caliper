@@ -15,7 +15,8 @@ struct CommandJobs::Job {
     CommandOutput::Finish complete;
 };
 
-CommandJobs::CommandJobs(CommandQueue& queue, EventRing& ring) : queue_(queue), ring_(ring) {
+CommandJobs::CommandJobs(CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure)
+    : queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)) {
     queue_.on_shutdown([this] { stop(); });
 }
 
@@ -57,7 +58,15 @@ CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
         job.work = std::move(work);
         job.complete = std::move(complete);
         publish(job, JobState::Accepted);
-        try {
+        auto refuse = [this, &job, &label](const std::string& message) {
+            // Defer even a refusal until the caller can subscribe to the end.
+            queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, message, label)] {
+                finish(job, CommandOutput::fail(error));
+            });
+        };
+        if (critical_pressure_ && critical_pressure_()) {
+            refuse("The job was refused due to critical system memory pressure.");
+        } else try {
             if (!worker_.joinable()) worker_ = std::thread([this] { run(); });
             {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -65,10 +74,7 @@ CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
             }
             changed_.notify_one();
         } catch (const std::system_error& e) {
-            // Register the caller before a thread creation failure can end the job.
-            queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, e.what(), label)] {
-                finish(job, CommandOutput::fail(error));
-            });
+            refuse(e.what());
         }
         return CommandResult::success(id, {{"job", number}});
     };

@@ -149,6 +149,7 @@ public:
     //     refuses new submissions immediately until pressure subsides.
     //   - kNormal / kWarning: clears the critical refusal latch.
     void on_memory_pressure(MemoryPressureLevel level);
+    bool critical_pressure() const;
 
 private:
     struct Job;

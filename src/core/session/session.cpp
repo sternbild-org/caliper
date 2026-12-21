@@ -712,7 +712,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.registry->set_history_observer([raw](bool changed) { raw->state_writer->schedule(changed); });
         if (repaired) im.state_changed();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
-        im.jobs = std::make_unique<CommandJobs>(*im.queue, *im.events);
+        im.jobs = std::make_unique<CommandJobs>(*im.queue, *im.events, im.options.critical_pressure);
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
             return CommandOutput::ok({{"requested", raw->jobs->cancel(ctx.invocation.args.at("job").get<std::uint64_t>())}});
         });

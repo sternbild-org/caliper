@@ -194,6 +194,7 @@ struct FrameLoop {
             std::lock_guard<std::mutex> lock(m);
             activity.push_back({e, ob, d});
         };
+        h.critical_pressure = [this] { return jobs.critical_pressure(); };
         h.run_job = [this](const std::string& label, std::function<void()> fn) {
             return jobs.submit(label, std::move(fn)).refusal;
         };
