@@ -207,25 +207,26 @@ void Session::Impl::refuse_unresolved_pins(const blueprint::Blueprint& s) {
     }
 }
 
-bool Session::Impl::instrument_saved(const std::string& id) const {
+bool Session::Impl::instrument_saved(const fs::path& root, const std::string& id) {
     if (!valid_id(id)) return false;
     std::error_code ec;
-    const fs::path folder = ws() / "instruments" / fs::u8path(id);
-    if (check_instrument_folder(ws(), id)) return false;
+    const fs::path folder = root / "instruments" / fs::u8path(id);
+    if (check_instrument_folder(root, id)) return false;
     return fs::exists(fs::symlink_status(folder / fs::u8path(id + ".caliper.toml"), ec)) ||
            fs::exists(fs::symlink_status(folder / fs::u8path(id + ".blueprint.toml"), ec));
 }
 
-std::string Session::Impl::default_save_id(const Document& d) const {
+std::string Session::Impl::default_save_id(const fs::path& root, const Document& d) {
     if (d.instrument_id) return *d.instrument_id;
     const std::string id = session_detail::title_save_id(d.blueprint.instrument.title.value_or(""));
-    if (!instrument_saved(id)) return id;
+    if (!instrument_saved(root, id)) return id;
+    // The base occupies the first name. The instrument ID grammar allows 64 bytes.
     for (int n = 2;; ++n) {
         const std::string suffix = "-" + std::to_string(n);
         std::string base = id;
         if (base.size() + suffix.size() > 64) base.resize(64 - suffix.size());
         const std::string candidate = base + suffix;
-        if (!instrument_saved(candidate)) return candidate;
+        if (!instrument_saved(root, candidate)) return candidate;
     }
 }
 
@@ -392,14 +393,6 @@ void Session::Impl::reset_instruments() {
     values.reset(now, doc_id);
     deps.rebuild(now);
     history.configure(now, instrument_id, &values);
-}
-
-void Session::Impl::retain_saved_depths() {
-    std::map<std::string, std::int64_t> depths;
-    // An instrument that cannot be read keeps the depth of the others; its own
-    // commands report the problem.
-    (void)saved_history_depths(workspace, depths, options.scope_instrument_evaluations);
-    history.retain_depths(std::move(depths));
 }
 
 // The intervention commands (design/gpu-programs.md).
@@ -721,12 +714,8 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
             return CommandOutput::ok({{"requested", raw->jobs->cancel(ctx.invocation.args.at("job").get<std::uint64_t>())}});
         });
-        // Each change of the saved instruments also sets the depths of the raw rings (rule G3).
-        im.options.on_instruments_changed = [raw, app = std::move(im.options.on_instruments_changed)] {
-            raw->retain_saved_depths();
-            if (app) app();
-        };
-        im.retain_saved_depths();
+        // Later file jobs supply the saved depths with their replies (rule G3).
+        im.history.retain_depths(saved_history_depths(workspace, im.options.scope_instrument_evaluations));
         out.session = std::move(s);
     } catch (const std::exception& e) {
         out.error = Error(caliper_codes::kSessionOpenFailed,

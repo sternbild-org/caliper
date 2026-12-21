@@ -317,8 +317,8 @@ struct Session::Impl {
     UndoRecord change_blueprint(blueprint::Blueprint after, bool merging, std::size_t bytes = 0,
                                 std::optional<bool> set_staged = std::nullopt,
                                 CommandOrigin stage_origin = CommandOrigin::ui);
-    bool instrument_saved(const std::string& id) const;
-    std::string default_save_id(const Document& d) const;
+    static bool instrument_saved(const std::filesystem::path& root, const std::string& id);
+    static std::string default_save_id(const std::filesystem::path& root, const Document& d);
     CommandOutput panel_render(const CommandContext& ctx);
     // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the app's
     // panel notices (Session::set_page_notices).
@@ -341,7 +341,6 @@ struct Session::Impl {
     void reset_instruments();
     // Rule G3: the raw rings keep the largest depth that a saved instrument of
     // the workspace requests. At open and after each change of the saved instruments.
-    void retain_saved_depths();
     blueprint::Blueprint evaluation_blueprint(blueprint::Blueprint bp, const std::optional<std::string>& instrument,
                                               std::uint64_t document_id) const;
     CommandOutput interpretation_cmd(const CommandContext& ctx);

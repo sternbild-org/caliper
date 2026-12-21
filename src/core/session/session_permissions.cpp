@@ -72,7 +72,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
     std::vector<blueprint::Diagnostic> diagnostics;
     if (inv.name == "instrument.save") {
         // The saved file against the open blueprint it would be overwritten with.
-        const std::string id = str_arg(inv.args, "id", default_save_id(*doc));
+        const std::string id = inv.args.contains("id") ? str_arg(inv.args, "id") : default_save_id(ws(), *doc);
         if (!valid_id(id)) return out;
         after = blueprint::to_toml(doc->blueprint);
         SaveTarget target;
@@ -468,9 +468,9 @@ ApprovalDecision Session::Impl::base_policy(const CommandDescriptor& d, const Co
         std::string id = str_arg(inv.args, "id");
         if (id.empty()) {
             std::lock_guard<std::mutex> lock(doc_mutex);
-            if (doc) id = default_save_id(*doc);
+            if (doc) id = default_save_id(ws(), *doc);
         }
-        if (!instrument_saved(id)) return ApprovalDecision::allow;
+        if (!instrument_saved(ws(), id)) return ApprovalDecision::allow;
         bind_content(inv);  // the card shows the file as it would be written
         return ApprovalDecision::ask;
     }

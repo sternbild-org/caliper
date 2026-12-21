@@ -1,4 +1,5 @@
 #include "core/session/session_internal.h"
+#include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
 
 #include <cstdio>
@@ -94,7 +95,6 @@ void apply_change(std::shared_ptr<Document>& doc, InstrumentChange& change, bool
         update_home(doc->instrument_id, doc->path, doc->id, change.detached_doc, old_files, new_files);
         update_home(doc->displayed_instrument_id, doc->displayed_path, doc->id, change.detached_display, old_files, new_files);
     }
-    if (options.on_instruments_changed) options.on_instruments_changed();
 }
 
 }  // namespace
@@ -111,6 +111,8 @@ void Session::Impl::bind_instrument_undo() {
         Error error = write_change(ws(), change, undo, true, published);
         if (error && !published) return error;
         apply_change(doc, change, undo, error, options);
+        history.retain_depths(saved_history_depths(workspace, options.scope_instrument_evaluations));
+        if (options.on_instruments_changed) options.on_instruments_changed();
         if (error) return error;
         fields["detached_doc"] = change.detached_doc;
         fields["detached_display"] = change.detached_display;
@@ -126,7 +128,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
     const auto target = str_arg(inv.args, copy ? "id" : "to");
     auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
     auto work = [this, root = ws(), copy, remove, source, target, digest, origin = inv.origin,
-                 title = str_arg(inv.args, "title")](JobControl& control) {
+                 scope = options.scope_instrument_evaluations, title = str_arg(inv.args, "title")](JobControl& control) {
         std::error_code ec;
         caliper_workspace::WorkspaceLock workspace_lock(root, ec);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
@@ -148,10 +150,13 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
         Error error = write_change(root, change, false, false, published);
         if (error && !published) return CommandOutput::fail(error);
         auto out = error ? CommandOutput::fail(error) : CommandOutput::ok({{"id", remove ? source : target}});
-        out.apply = [this, change = std::move(change)](CommandOutput& result) mutable {
+        out.apply = [this, change = std::move(change),
+                     depths = saved_history_depths(root.u8string(), scope)](CommandOutput& result) mutable {
             std::lock_guard<std::mutex> lock(doc_mutex);
             // A partially published rename also needs a warning and a rescan.
             apply_change(doc, change, false, result.error, options);
+            history.retain_depths(std::move(depths));
+            if (options.on_instruments_changed) options.on_instruments_changed();
             if (!result.error)
                 result.undo = {kInstrumentFiles, {{"before", saved_fields(change.before)}, {"after", saved_fields(change.after)},
                                                    {"detached_doc", change.detached_doc}, {"detached_display", change.detached_display}}};

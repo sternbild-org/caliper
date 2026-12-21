@@ -3,6 +3,7 @@
 #include "protocol/base/load_log.h"
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
+#include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
 #include "runtime/interface_engine/ui_frame_diagnostics.h"
 #include "runtime/interface_engine/ui_limits.h"
@@ -837,9 +838,10 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         return fail(caliper_codes::kCommandInvalidArgs, "The save dialog can name only a new instrument with an id.");
     if (a.contains("document_id") && a.at("document_id").get<std::uint64_t>() != doc->id)
         return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
-    const std::string id = str_arg(a, "id", default_save_id(*doc));
+    const std::string requested = str_arg(a, "id");
+    // Only an explicit overwrite can replace an existing instrument.
     const bool overwrite = bool_arg(a, "overwrite", false);
-    if (!valid_id(id))
+    if (a.contains("id") && !valid_id(requested))
         return fail(caliper_codes::kBlueprintInvalidId, "An instrument id matches [a-z][a-z0-9_-]{0,63}.", "args.id");
 
     auto saved_blueprint = doc->blueprint;
@@ -848,11 +850,13 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     // result and a stable document. A later edit takes a copy of the document.
     auto diagnostic = first_blueprint_error(blueprint::validate(saved_blueprint, resolver()).diagnostics);
     auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
-    return jobs->prepare(ctx, [this, draft = doc, root = ws(), a, origin = ctx.invocation.origin, id,
-                               overwrite, digest, diagnostic, saved_blueprint = std::move(saved_blueprint)](JobControl& control) {
+    return jobs->prepare(ctx, [this, draft = doc, root = ws(), a, origin = ctx.invocation.origin, requested,
+                               scope = options.scope_instrument_evaluations, overwrite, digest, diagnostic, saved_blueprint = std::move(saved_blueprint)](JobControl& control) {
         std::error_code lock_error;
         caliper_workspace::WorkspaceLock workspace_lock(root, lock_error);
         if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
+        // Choose a free name after earlier saves and under the same lock as publication.
+        const auto id = requested.empty() ? default_save_id(root, *draft) : requested;
         if (Error e = check_instrument_folder(root, id)) return CommandOutput::fail(e);
         if (Error e = writable_instrument(root, id)) return CommandOutput::fail(e);
         if (diagnostic) return CommandOutput::fail(diagnostic);
@@ -905,7 +909,9 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         const auto path = blueprint_file.lexically_relative(root).generic_u8string();
         auto out = CommandOutput::ok({{"id", id}, {"manifest", manifest.lexically_relative(root).generic_u8string()},
                                       {"blueprint", path}});
-        out.apply = [this, draft, id, path, text, title = saved_blueprint.instrument.title](CommandOutput&) {
+        // Read the saved blueprints on the worker. Only the drain owns the live rings.
+        out.apply = [this, draft, id, path, text, title = saved_blueprint.instrument.title,
+                     depths = saved_history_depths(root.u8string(), scope)](CommandOutput&) mutable {
             std::lock_guard<std::mutex> lock(doc_mutex);
             // A Save As of an existing instrument writes a copy. An intervening
             // edit keeps its working text but compares against the saved bytes.
@@ -921,6 +927,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
                 state_changed();
                 if (!doc->staged) doc->display_working();
             }
+            history.retain_depths(std::move(depths));
             if (options.on_instruments_changed) options.on_instruments_changed();
         };
         return out;
@@ -928,13 +935,12 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
-    std::optional<std::string> dirty;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (doc && doc->dirty()) dirty = doc->instrument_id;
-    }
+    std::lock_guard<std::mutex> lock(doc_mutex);
+    // Occupied IDs serve the save dialog. Other callers need only the list.
     const bool include_occupied = bool_arg(ctx.invocation.args, "include_occupied", false);
-    return jobs->prepare(ctx, [root = ws(), dirty, include_occupied](JobControl& control) {
+    return jobs->prepare(ctx, [root = ws(), draft = doc, include_occupied](JobControl& control) {
+        std::optional<std::string> dirty;
+        if (draft && draft->instrument_id && draft->dirty()) dirty = draft->instrument_id;
         std::error_code ec;
         caliper_workspace::WorkspaceLock workspace_lock(root, ec);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + ec.message());
