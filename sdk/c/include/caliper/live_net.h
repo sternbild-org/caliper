@@ -375,10 +375,10 @@ typedef enum CaliperNetEncoding {
 #define CALIPER_NET_AUDIO_MAX_RATE_HZ 192000u
 #define CALIPER_NET_AUDIO_MAX_CHANNELS 2u
 #define CALIPER_NET_AUDIO_MAX_FRAMES 16760832u
+#define CALIPER_NET_RELEASE_GRACE_MS 10000u
+#define CALIPER_NET_ORDER_WAIT_MS 2000u
 // END generated limits
 /* 3.1 */
-#define CALIPER_NET_RELEASE_GRACE_MS    10000u       /* legacy value; pause release has no deadline */
-#define CALIPER_NET_ORDER_WAIT_MS       2000u        /* legacy value; pause order has no deadline */
 
 /* Item size in bytes of a CaliperNetDType, 0 for an unknown one. */
 static inline uint32_t caliper_net_dtype_size(int32_t dtype) {

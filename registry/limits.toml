@@ -320,7 +320,7 @@ bindings = [
 
 [limit.progress_watchdog_default]
 summary = "Default silence window shared by progress watchdogs across C++ and Caliper Py."
-source = "Caliper progress watchdogs retain a 30 s default silence window."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -331,7 +331,7 @@ copies = [
 
 [limit.acp_silence_watchdog]
 summary = "Silence watchdog for ACP initialization, session setup, and active agent turns."
-source = "The default silence window is 30 s. Progress frames and stderr reset the timer."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -344,7 +344,7 @@ copies = [
 
 [limit.mcp_silence_watchdog]
 summary = "Silence watchdog for Caliper MCP loopback HTTP exchanges while bytes flow."
-source = "The default silence window is 30 s. Socket reads and writes reset the timer."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -357,7 +357,7 @@ copies = [
 
 [limit.query_silence_watchdog]
 summary = "Silence watchdog for workspace DuckDB queries while progress or chunks advance."
-source = "The default silence window is 30 s. DuckDB progress and fetched rows reset the timer."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -370,7 +370,7 @@ copies = [
 
 [limit.probe_silence_watchdog]
 summary = "Silence watchdog for model capability probe subprocesses launched by Caliper App."
-source = "The default silence window is 30 s. Child stdout and stderr heartbeats reset the timer."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -521,7 +521,7 @@ copies = [
 
 [limit.acp_cancel_timeout_ms]
 summary = "Wait in milliseconds after session/cancel before AcpClient synthesizes turn end."
-source = "Bounded cancellation teardown wait, from session/cancel to the end of the turn, in `src/agent/acp/acp_client.h`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10000
@@ -532,7 +532,7 @@ bindings = [
 
 [limit.acp_kill_grace_ms]
 summary = "Grace wait in milliseconds between SIGTERM and SIGKILL when Caliper App stops an ACP agent process."
-source = "Bounded process shutdown wait in AcpClientOptions."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 3000
@@ -542,7 +542,7 @@ bindings = [
 
 [limit.login_shell_timeout_ms]
 summary = "Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group."
-source = "Startup hang guard for Finder and Dock launches in `src/app/platform/login_shell_env.h`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 2000
@@ -552,13 +552,15 @@ bindings = [
 
 [limit.subprocess_kill_grace_ms]
 summary = "Grace wait in milliseconds between SIGTERM and SIGKILL for builder child processes."
-source = "Bounded shutdown grace period shared by acp::Process, Python loader, and Caliper MCP."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
 bindings = [
     "src/core/platform/subprocess.h",
     "src/core/loaders/python_loader.h",
+    "src/core/platform/subprocess.cpp",
+    "src/app/builder/agent_settings.cpp",
 ]
 copies = [
     { file = "src/agent/mcp/server.h", pattern = 'int shutdown_grace_ms = (?P<value>\d+);' },
@@ -566,7 +568,7 @@ copies = [
 
 [limit.subprocess_run_timeout_ms]
 summary = "Default hang guard in milliseconds for helper commands launched through run_process."
-source = "Bounded run limit in RunLimits for one-shot helper subprocesses."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 60000
@@ -576,7 +578,7 @@ bindings = [
 
 [limit.mcp_command_approval_timeout_ms]
 summary = "Maximum wait in milliseconds for a Caliper MCP command call that waits on approval."
-source = "Sum of the 120 s approval hold in Caliper API plus 10 s transport margin."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 130000
@@ -587,7 +589,7 @@ copies = [
 
 [limit.mcp_connect_timeout_ms]
 summary = "TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP."
-source = "Bounded loopback socket connect limit in HttpLimits."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
@@ -597,7 +599,7 @@ copies = [
 
 [limit.api_approval_wait_ms]
 summary = "Maximum hold in milliseconds while Caliper API waits for user approval of a command."
-source = "Two-minute user approval hold defined by Caliper API and CommandServer."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 120000
@@ -608,7 +610,7 @@ copies = [
 
 [limit.api_command_timeout_ms]
 summary = "Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504."
-source = "Matches the 600 s CALIPER_NET_ACTION_WAIT_MS upper wait across Caliper API and CommandServer."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 600000
@@ -619,7 +621,7 @@ copies = [
 
 [limit.api_frame_timeout_ms]
 summary = "Maximum wait in milliseconds for the frame thread to answer a Caliper API call."
-source = "Returns HTTP 504 if the frame thread stalls past 5 s in caliper_api::Options."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 5000
@@ -629,7 +631,7 @@ copies = [
 
 [limit.api_launch_code_life_ms]
 summary = "Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session."
-source = "Engineering choice of 60 s for a cold browser start, inside the 10-minute maximum that RFC 6749 section 4.1.2 recommends for a single-use authorization code."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
@@ -642,7 +644,7 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#client_header_timeout
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum wait in milliseconds for CommandServer to read an HTTP request head."
-source = "Rejects stalled local HTTP request headers with HTTP 408 in CommandServerOptions."
+source = "nginx 1.28.0 default for client_header_timeout in ngx_http_core_module."
 status = "active"
 class = "wait"
 value = 60000
@@ -655,7 +657,7 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#client_body_timeout
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum interval in milliseconds between HTTP body reads that transfer bytes in CommandServer."
-source = "Rejects stalled local HTTP request bodies with HTTP 408 in CommandServerOptions."
+source = "nginx 1.28.0 default for client_body_timeout in ngx_http_core_module."
 status = "active"
 class = "wait"
 value = 60000
@@ -668,7 +670,7 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#send_timeout
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum interval in milliseconds between HTTP response writes that transfer bytes in CommandServer."
-source = "Stops a stalled local client from a long hold on a CommandServer worker slot."
+source = "nginx 1.28.0 default for send_timeout in ngx_http_core_module."
 status = "active"
 class = "wait"
 value = 60000
@@ -681,7 +683,7 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#lingering_time
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum wait in milliseconds to drain unread request bytes before CommandServer closes."
-source = "Bounds error-response socket drain in src/core/session/command_server.cpp."
+source = "nginx 1.28.0 default for lingering_time in ngx_http_core_module."
 status = "active"
 class = "wait"
 value = 30000
@@ -694,7 +696,7 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#lingering_timeout
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum interval in milliseconds between reads of unread request bytes before CommandServer closes."
-source = "Bounds each wait for unread input during the final CommandServer socket drain."
+source = "nginx 1.28.0 default for lingering_timeout in ngx_http_core_module."
 status = "active"
 class = "wait"
 value = 5000
@@ -704,7 +706,7 @@ copies = [
 
 [limit.events_wait_default_s]
 summary = "Default long-poll wait in seconds for the events.wait command."
-source = "Default timeout when a caller omits timeout_s in src/core/session/event_ring.cpp."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10
@@ -714,7 +716,7 @@ copies = [
 
 [limit.events_wait_max_s]
 summary = "Maximum long-poll wait in seconds for the events.wait command."
-source = "Bounds how long one events.wait request holds a command slot in Caliper API."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 60
@@ -815,7 +817,7 @@ bindings = [
 
 [limit.hub_ended_session_ttl_ms]
 summary = "Retention period in milliseconds for an ended session inside the hub."
-source = "24-hour ended-session TTL documented in docs/python/stream-links.md."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 86400000
@@ -825,7 +827,7 @@ bindings = [
 
 [limit.job_shutdown_deadline_ms]
 summary = "Maximum wait in milliseconds for background jobs to stop before JobSystem detaches workers."
-source = "Trust-model 5 s shutdown rule documented in docs/instruments/trust-model.md."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5000
@@ -927,7 +929,7 @@ bindings = [
 
 [limit.vulkan_timeline_wait_ns]
 summary = "Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame."
-source = "2 s hang guard in vulkan_renderer.cpp so a stuck GPU never deadlocks the UI thread."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 2000000000
@@ -937,7 +939,7 @@ bindings = [
 
 [limit.runner_start_limit_s]
 summary = "Maximum wait in seconds for a managed run to publish its link file or fork checkpoint."
-source = "Two-minute startup wait in ModelRunner::Options."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 120
@@ -947,7 +949,7 @@ bindings = [
 
 [limit.runner_kill_grace_s]
 summary = "Grace wait in seconds between a managed run stop request and forced termination."
-source = "Two-second stop grace period in ModelRunner::Options."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2
@@ -957,7 +959,7 @@ bindings = [
 
 [limit.runner_drain_ms]
 summary = "Drain window in milliseconds after a managed run exits to read final stream replies."
-source = "Final socket drain interval in src/core/runner/model_runner.cpp."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 250
@@ -967,7 +969,7 @@ bindings = [
 
 [limit.python_loader_default_timeout_s]
 summary = "Default execution time limit in seconds for a Python loader script."
-source = "Default two-minute run limit in src/core/loaders/python_loader.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 120
@@ -977,7 +979,7 @@ bindings = [
 
 [limit.python_loader_max_timeout_s]
 summary = "Maximum configurable execution time limit in seconds for a Python loader script."
-source = "One-hour maximum run limit in src/core/loaders/python_loader.h."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 3600
@@ -987,7 +989,7 @@ bindings = [
 
 [limit.preview_idle_timeout_ms]
 summary = "Idle lifetime in milliseconds before an unused stacked blueprint preview expires."
-source = "30-minute idle expiration in PreviewLimits inside src/core/session/session.h."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1800000
@@ -997,7 +999,7 @@ bindings = [
 
 [limit.app_capture_timeout_s]
 summary = "Maximum wait in seconds for a frame readback before capture.frame fails."
-source = "Five-second capture hang guard in AppSession::Options."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 5
@@ -1007,7 +1009,7 @@ copies = [
 
 [limit.live_net_attach_wait_ms]
 summary = "Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server."
-source = "Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
@@ -1017,7 +1019,7 @@ bindings = [
 
 [limit.live_net_stop_flush_ms]
 summary = "Flush wait in milliseconds when the native network viewer source stops."
-source = "Short teardown flush wait in src/runtime/live/live_net_source.mm."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 300
@@ -1027,7 +1029,7 @@ bindings = [
 
 [limit.live_net_backoff_first_ms]
 summary = "Initial reconnect delay in milliseconds for the native network viewer source."
-source = "Exponential reconnect base delay in src/runtime/live/live_net_source.mm."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 250
@@ -1037,7 +1039,7 @@ bindings = [
 
 [limit.live_net_backoff_max_ms]
 summary = "Maximum reconnect delay in milliseconds for the native network viewer source."
-source = "Exponential reconnect cap for loopback viewer links in src/runtime/live/live_net_source.mm."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
@@ -1057,7 +1059,7 @@ bindings = [
 
 [limit.undo_merge_window_ms]
 summary = "Time window in milliseconds within which adjacent same-key edits merge into one undo step."
-source = "One-second edit merge window in HistoryLimits."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 1000
@@ -4736,11 +4738,12 @@ bindings = [
 
 [limit.app_command_frame_budget_ms]
 summary = "Wall-clock millisecond budget spent per UI frame on queued session commands."
-source = "4.0 ms frame slice leaves 12 ms for GPU render work at 60 Hz in src/app/builder/app_session.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 4.0
 copies = [
+    { file = "src/app/builder/app_session.cpp", pattern = 'im\.opt\.budget_ms = (?P<value>4\.0);' },
     { file = "src/app/builder/app_session.h", pattern = 'double budget_ms = (?P<value>\d+\.\d+);' },
 ]
 
@@ -4911,7 +4914,7 @@ bindings = [
 
 [limit.telemetry_feed_period_ms]
 summary = "Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds."
-source = "10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 100
@@ -5103,7 +5106,7 @@ bindings = [
 
 [limit.live_net_poll_ms]
 summary = "Socket poll timeout in milliseconds for native live network I/O loops."
-source = "50 ms poll cadence balances wakeup latency and idle CPU across live_net_source.mm and _netio.cpp."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 50
@@ -5144,7 +5147,7 @@ bindings = [
 
 [limit.live_pending_retry_ms]
 summary = "Retry interval in milliseconds while Caliper App opens a newly started live session."
-source = "50 ms startup attach retry interval in src/runtime/live/live_core.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 50
@@ -5154,7 +5157,7 @@ bindings = [
 
 [limit.live_picker_refresh_ms]
 summary = "Refresh interval in milliseconds for the live stream picker list in Caliper App."
-source = "1,000 ms discovery refresh cadence in src/runtime/live/live_core.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 1000
@@ -5184,7 +5187,7 @@ bindings = [
 
 [limit.acp_jsonrpc_poll_ms]
 summary = "Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks."
-source = "25 ms stop-flag check cadence in src/agent/acp/jsonrpc.h."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 25
@@ -5194,7 +5197,7 @@ bindings = [
 
 [limit.metrics_catalog_refresh_ms]
 summary = "Minimum interval in milliseconds between live metrics catalog summary refreshes."
-source = "250 ms refresh throttle in src/runtime/catalog_providers/metrics_catalog.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 250
@@ -5204,7 +5207,7 @@ bindings = [
 
 [limit.approval_cards_read_interval_s]
 summary = "Minimum interval in seconds between reads of the pending approval queue."
-source = "0.1-second UI poll interval in src/app/builder/approval_cards.h."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 0.1
@@ -5324,7 +5327,7 @@ bindings = [
 
 [limit.live_controls_result_show_s]
 summary = "Display duration in seconds for a completed live control action result banner."
-source = "15-second UI banner duration in src/runtime/live/live_controls.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 15
@@ -5334,7 +5337,7 @@ bindings = [
 
 [limit.live_controls_notice_show_s]
 summary = "Display duration in seconds for a live control refusal notice banner."
-source = "10-second UI refusal banner duration in src/runtime/live/live_controls.cpp."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 10
@@ -5568,7 +5571,7 @@ copies = [
 
 [limit.py_watchdog_default_silence]
 summary = "Default silence window for shared progress watchdogs in Caliper Py."
-source = "The default silence window is 30 s. Progress resets the timer."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default = "30 s", heartbeat = "10 s", missed_heartbeats = 3 }
@@ -5579,7 +5582,7 @@ copies = [
 
 [limit.py_flush_timeout_s]
 summary = "Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots."
-source = "Public docstring default in `sdk/python/caliper/__init__.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
@@ -5591,7 +5594,7 @@ bindings = [
 
 [limit.py_close_flush_timeout_s]
 summary = "Maximum flush wait in seconds during route shutdown in Caliper Py."
-source = "Bounds pending snapshot drain on close across live, window, and network routes."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1.0
@@ -5612,7 +5615,7 @@ copies = []
 
 [limit.py_net_close_final_s]
 summary = "Maximum drain wait in seconds for final control frames during server shutdown."
-source = "Chosen teardown grace in `sdk/python/caliper/_net.py` so final replies leave before close."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.5
@@ -5622,7 +5625,7 @@ bindings = [
 
 [limit.py_net_shutdown_wait_s]
 summary = "Maximum shutdown join wait in seconds for network sender threads in Caliper Py."
-source = "Hang guard in `sdk/python/caliper/_net_native.py` and `sdk/python/caliper/_net.py` so a stuck peer cannot block process exit."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2.0
@@ -5642,7 +5645,7 @@ copies = []
 
 [limit.py_net_wait_connected_s]
 summary = "Default wait timeout in seconds for viewer attachment and hub connection helpers."
-source = "Default caller hang guard on `wait_connected` in `sdk/python/caliper/_net_native.py` and `wait_attached` in `sdk/python/caliper/live.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10.0
@@ -5654,7 +5657,7 @@ bindings = [
 
 [limit.py_managed_flush_s]
 summary = "Maximum flush wait in seconds when a managed run stops."
-source = "Teardown hang guard in `sdk/python/caliper/_managed.py` before a stopped run exits."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2.0
@@ -5674,7 +5677,7 @@ bindings = [
 
 [limit.py_programs_idle_poll_s]
 summary = "Idle queue wait in seconds for the GPU program worker thread in Caliper Py."
-source = "Bounded idle poll in `sdk/python/caliper/_net_programs.py` while no program is installed."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
@@ -5684,7 +5687,7 @@ bindings = [
 
 [limit.agent_probe_silence_watchdog]
 summary = "Silence watchdog window for model capability probe streams in Caliper AI."
-source = "Inherits the 30 s default from `sdk/python/caliper/_watchdog.py` and resets on every streamed token or chunk."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default = "30 s", heartbeat = "10 s", missed_heartbeats = 3 }
@@ -5696,7 +5699,7 @@ copies = [
 
 [limit.agent_acp_shutdown_grace_s]
 summary = "Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI."
-source = "Bounds graceful sidecar shutdown in `sdk/python/caliper/agent/acp.py` when stdin closes."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2.0
@@ -5706,7 +5709,7 @@ bindings = [
 
 [limit.agent_close_wait_s]
 summary = "Maximum wait in seconds for a cancelled turn to end during `session/close`."
-source = "Teardown wait in `sdk/python/caliper/agent/agent.py`, equal to the 10-second `acp_cancel_timeout_ms`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10.0
@@ -5716,7 +5719,7 @@ bindings = [
 
 [limit.agent_api_call_timeout_s]
 summary = "HTTP read timeout in seconds for Caliper AI calls to Caliper API."
-source = "Equals the 120 s user approval wait in Caliper App plus 10 s execution headroom."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 130.0
@@ -5726,7 +5729,7 @@ copies = [
 
 [limit.agent_api_connect_timeout_s]
 summary = "Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API."
-source = "Bounds local connection setup in `sdk/python/caliper/agent/caliper_api.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
@@ -5736,7 +5739,7 @@ copies = [
 
 [limit.agent_probe_list_timeout_s]
 summary = "HTTP timeout in seconds when Caliper AI lists models from a provider endpoint."
-source = "Bounds metadata listing calls in `sdk/python/caliper/agent/probe.py`."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10.0
@@ -5746,7 +5749,7 @@ bindings = [
 
 [limit.agent_probe_connect_timeout_s]
 summary = "TCP connect timeout in seconds for model capability probes in Caliper AI."
-source = "Bounds initial socket connection in `sdk/python/caliper/agent/probe.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10.0
@@ -5756,7 +5759,7 @@ bindings = [
 
 [limit.agent_retry_backoff_cap_s]
 summary = "Retry attempt count and backoff caps for transient model provider errors in Caliper AI."
-source = "Matches `docs/agents/inline-chat.md` retry policy of 5 attempts, 30 s backoff cap, and 60 s retry-after cap."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 derive = { rule = "exponential_backoff", cap = "30 s", retry_after_cap = "60 s", max_attempts = 5 }
@@ -5768,7 +5771,7 @@ copies = [
 
 [limit.agent_provider_http_timeout_s]
 summary = "HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients."
-source = "Transport timeout in `sdk/python/caliper/agent/claude.py` and `sdk/python/caliper/agent/openai_compat.py` with 10 s connect timeout."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 600.0
@@ -5799,7 +5802,7 @@ bindings = [
 
 [limit.web_shared_socket_release_ms]
 summary = "Grace period in milliseconds before a shared browser socket closes after the last element detaches."
-source = "Reuses the stream socket across rapid page remounts in `web/src/client/socket.ts`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
@@ -5809,7 +5812,7 @@ bindings = [
 
 [limit.web_docs_embed_ready_deadline_ms]
 summary = "Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot."
-source = "Hang guard in `web/src/docs-embed.ts` set to 75 times the measured 0.4 s SwiftShader mount time."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 30000
@@ -5819,7 +5822,7 @@ bindings = [
 
 [limit.web_error_notice_clear_ms]
 summary = "Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS."
-source = "Overlay clear timer in `web/src/element.ts`."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 5000
@@ -6724,7 +6727,7 @@ copies = [
 
 [limit.py_cadence_floor_s]
 summary = "Minimum view refresh interval in seconds when view work fits inside the budget."
-source = "Documented 0.5 s view floor in `docs/agents/gpu-programs.md` so live views stay responsive."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 0.5
@@ -6754,7 +6757,7 @@ bindings = [
 
 [limit.py_managed_parent_poll_s]
 summary = "Polling interval in seconds for the parent-process watchdog in a managed run."
-source = "Checks every 0.5 s in `sdk/python/caliper/_managed.py` whether Caliper App is still running."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 0.5
@@ -6764,7 +6767,7 @@ bindings = [
 
 [limit.py_net_pump_poll_ms]
 summary = "Pump thread poll interval in milliseconds while device snapshot copies are in flight."
-source = "Limits GIL contention with the training thread in `sdk/python/caliper/_net_native.py` and `sdk/python/caliper/_net.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 4
@@ -6775,7 +6778,7 @@ bindings = [
 
 [limit.py_net_pump_idle_ms]
 summary = "Pump thread idle poll interval in milliseconds for draining unwatched series."
-source = "Paces background series draining in `sdk/python/caliper/_net_native.py` and `sdk/python/caliper/_net.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 250
@@ -6827,7 +6830,7 @@ bindings = [
 
 [limit.py_net_ring_idle_intervals_s]
 summary = "One-second idle timers for offer refreshes, unwatched series flushes, ticks, and step checks."
-source = "Pacing constants in `sdk/python/caliper/_net_ring.py`."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 1.0
@@ -7003,7 +7006,7 @@ bindings = [
 
 [limit.py_interp_memory_check_interval_s]
 summary = "Default polling interval in seconds for non-forced `MemoryGuard` checks."
-source = "Periodic memory and pressure sample cadence in `sdk/python/caliper/interp/_memory.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 15
@@ -7162,7 +7165,7 @@ bindings = [
 
 [limit.agent_probe_heartbeat_interval_s]
 summary = "Minimum interval in seconds between stderr token heartbeats during capability probes."
-source = "Rate-limits `[probe] token` liveness lines in `sdk/python/caliper/agent/probe.py`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 0.25
@@ -7192,7 +7195,7 @@ copies = [
 
 [limit.web_socket_watchdog_poll_ms]
 summary = "Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS."
-source = "One-second interval timer in `web/src/client/socket.ts`."
+source = "no reason, goes with Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 1000
@@ -7212,7 +7215,7 @@ bindings = [
 
 [limit.web_docs_embed_health_poll_ms]
 summary = "Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views."
-source = "Measured mount probe interval in `web/src/docs-embed.ts`."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 200
@@ -7222,7 +7225,7 @@ bindings = [
 
 [limit.demo_git_probe_timeout_ms]
 summary = "Maximum wait in milliseconds for local git revision probes in Demo Manager."
-source = "Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (`kProbeTimeoutMs`)."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10000
@@ -7399,7 +7402,7 @@ bindings = [
 
 [limit.instrument_service_call_timeout_ms]
 summary = "Maximum milliseconds to wait for one instrument service call."
-source = "Estimate for a worker that waits for the app store or the service socket."
+source = "no reason, goes with Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10000
@@ -7409,7 +7412,7 @@ bindings = [
 
 [limit.instrument_service_refresh_ms]
 summary = "Interval in milliseconds between telemetry and job updates."
-source = "The Mac telemetry provider samples at 10 Hz."
+source = "no reason, goes with Whole Publication"
 status = "active"
 class = "tuning"
 value = 100
@@ -8925,4 +8928,166 @@ bindings = [
     { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "FINE_TWO_COUNT" },
     { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "FINE_TWO_COUNT" },
     { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "FINE_TWO_COUNT" },
+]
+
+[limit.py_scene_ready_poll_s]
+summary = "Check for a complete scene copy."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 0.004
+bindings = [
+    "sdk/python/caliper/_net_scene.py",
+]
+
+[limit.legacy_release_grace_ms]
+summary = "Compatibility constant for pause release. No wait uses this value."
+source = "Caliper Net 3.1 header compatibility. Older clients import the published constant by name."
+status = "active"
+class = "tuning"
+value = 10000
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RELEASE_GRACE_MS" },
+    "sdk/python/caliper/_wire_controls.py",
+]
+
+[limit.legacy_order_wait_ms]
+summary = "Compatibility constant for pause order. No wait uses this value."
+source = "Caliper Net 3.1 header compatibility. Older clients import the published constant by name."
+status = "active"
+class = "tuning"
+value = 2000
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ORDER_WAIT_MS" },
+    "sdk/python/caliper/_wire_controls.py",
+]
+
+[limit.http_poll_ms]
+summary = "Check for cancellation during HTTP transfer."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 100
+copies = [
+    { file = "src/agent/mcp/loopback_http.cpp", pattern = 'int wait_ms = (?P<value>\d+);' },
+]
+
+[limit.command_parse_s]
+summary = "Stop decimal accumulation before an overflow."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 100000
+copies = [
+    { file = "src/agent/mcp/main.cpp", pattern = 'seconds > (?P<value>100000)\) return usage_error' },
+]
+
+[limit.command_min_s]
+summary = "Minimum command wait in seconds."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 1
+copies = [
+    { file = "src/agent/mcp/main.cpp", pattern = 'seconds < (?P<value>1) \|\|' },
+]
+
+[limit.command_max_s]
+summary = "Maximum command wait in seconds."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 3600
+copies = [
+    { file = "src/agent/mcp/main.cpp", pattern = 'seconds > (?P<value>3600)\)' },
+]
+
+[limit.mcp_stop_poll_ms]
+summary = "Check for calls to finish after shutdown."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+copies = [
+    { file = "src/agent/mcp/server.cpp", pattern = 'sleep_for\(std::chrono::milliseconds\((?P<value>10)\)\)' },
+]
+
+[limit.mcp_command_min_ms]
+summary = "Reject a shorter command wait."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 1000
+copies = [
+    { file = "src/agent/mcp/server.cpp", pattern = 'command_timeout_ms < (?P<value>1000)\)' },
+]
+
+[limit.api_tick_ms]
+summary = "Check for an API request."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 50
+copies = [
+    { file = "src/app/api/api_server.cpp", pattern = 'h\.tick_ms = (?P<value>50);' },
+]
+
+[limit.session_wait_warning_ms]
+summary = "Show a warning before the session joins its last worker."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 500
+copies = [
+    { file = "src/app/builder/app_session.cpp", pattern = 'cv\.wait_for\(lock, std::chrono::milliseconds\((?P<value>500)\)' },
+]
+
+[limit.app_probe_s]
+summary = "Probe the interpreter for available modules."
+source = "no reason, goes with Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 8
+copies = [
+    { file = "src/app/main.cpp", pattern = 'deadline = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>8)\)' },
+]
+
+[limit.app_probe_exit_s]
+summary = "Wait for the interpreter to exit."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2
+copies = [
+    { file = "src/app/main.cpp", pattern = 'wait_end = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>2)\)' },
+]
+
+[limit.app_probe_poll_ms]
+summary = "Check for a canceled interpreter probe."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 25
+copies = [
+    { file = "src/app/main.cpp", pattern = 'proc->wait_for\((?P<value>25),' },
+]
+
+[limit.app_probe_terminate_ms]
+summary = "Terminate the interpreter after a probe."
+source = "no reason, goes with Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 1000
+copies = [
+    { file = "src/app/main.cpp", pattern = 'proc->terminate\((?P<value>1000)\)' },
+]
+
+[limit.producer_copy_poll_us]
+summary = "Probe the producer for a complete copy."
+source = "no reason, goes with Whole Publication"
+status = "active"
+class = "wait"
+value = 20
+copies = [
+    { file = "src/compute/producer/producer_runtime.inc", pattern = 'sleep_for\(std::chrono::microseconds\((?P<value>20)\)\)' },
 ]

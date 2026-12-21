@@ -49,11 +49,11 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 
 | Limit | Rule or Value | Override | Summary | Source |
 |---|---|---|---|---|
-| `progress_watchdog_default` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window shared by progress watchdogs across C++ and Caliper Py. | Caliper progress watchdogs retain a 30 s default silence window. |
-| `acp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_ACP_SILENCE_MS` | Silence watchdog for ACP initialization, session setup, and active agent turns. | The default silence window is 30 s. Progress frames and stderr reset the timer. |
-| `mcp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_MCP_SILENCE_MS` | Silence watchdog for Caliper MCP loopback HTTP exchanges while bytes flow. | The default silence window is 30 s. Socket reads and writes reset the timer. |
-| `query_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_QUERY_SILENCE_MS` | Silence watchdog for workspace DuckDB queries while progress or chunks advance. | The default silence window is 30 s. DuckDB progress and fetched rows reset the timer. |
-| `probe_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_PROBE_SILENCE_MS` | Silence watchdog for model capability probe subprocesses launched by Caliper App. | The default silence window is 30 s. Child stdout and stderr heartbeats reset the timer. |
+| `progress_watchdog_default` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window shared by progress watchdogs across C++ and Caliper Py. | no reason, goes with Slow Commands as Jobs |
+| `acp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_ACP_SILENCE_MS` | Silence watchdog for ACP initialization, session setup, and active agent turns. | no reason, goes with Slow Commands as Jobs |
+| `mcp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_MCP_SILENCE_MS` | Silence watchdog for Caliper MCP loopback HTTP exchanges while bytes flow. | no reason, goes with Slow Commands as Jobs |
+| `query_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_QUERY_SILENCE_MS` | Silence watchdog for workspace DuckDB queries while progress or chunks advance. | no reason, goes with Slow Commands as Jobs |
+| `probe_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_PROBE_SILENCE_MS` | Silence watchdog for model capability probe subprocesses launched by Caliper App. | no reason, goes with Slow Commands as Jobs |
 | `wire_handshake_timeout_ms` | `10000` | None | Maximum wait in milliseconds for HELLO or WELCOME. | Caliper Net uses the websockets 15.0.1 opening default of 10 s for HELLO or WELCOME. |
 | `wire_ping_interval_ms` | `20000` | None | Interval in milliseconds between PING messages on an open Caliper Net link. | websockets 15.0.1 ping_interval defaults to 20 s. |
 | `wire_pong_timeout_ms` | `20000` | None | Maximum wait in milliseconds for the matching PONG after PING leaves the output queue. | websockets 15.0.1 ping_timeout defaults to 20 s. Caliper Net requires the matching nonce. |
@@ -63,24 +63,24 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `wire_reply_wait_ms` | `60000` | None | Maximum wait in milliseconds before a hub answers an unanswered CONTROL request with timeout. | Caliper Net wire protocol 3.1 controls specification in docs/reference/wire-protocol.md. |
 | `wire_recording_linger_ms` | `600000` | None | Duration in milliseconds that an opened recording remains listed after its last viewer leaves. | Caliper Net wire protocol 3.2 recordings specification in docs/reference/wire-protocol-3-2.md. |
 | `live_attach_window_ns` | `1000000000` | None | Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment. | Shared-memory live protocol v2 definition in sdk/c/include/caliper/live.h. |
-| `acp_cancel_timeout_ms` | `10000` | None | Wait in milliseconds after session/cancel before AcpClient synthesizes turn end. | Bounded cancellation teardown wait, from session/cancel to the end of the turn, in `src/agent/acp/acp_client.h`. |
-| `acp_kill_grace_ms` | `3000` | None | Grace wait in milliseconds between SIGTERM and SIGKILL when Caliper App stops an ACP agent process. | Bounded process shutdown wait in AcpClientOptions. |
-| `login_shell_timeout_ms` | `2000` | None | Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group. | Startup hang guard for Finder and Dock launches in `src/app/platform/login_shell_env.h`. |
-| `subprocess_kill_grace_ms` | `2000` | None | Grace wait in milliseconds between SIGTERM and SIGKILL for builder child processes. | Bounded shutdown grace period shared by acp::Process, Python loader, and Caliper MCP. |
-| `subprocess_run_timeout_ms` | `60000` | None | Default hang guard in milliseconds for helper commands launched through run_process. | Bounded run limit in RunLimits for one-shot helper subprocesses. |
-| `mcp_command_approval_timeout_ms` | `130000` | None | Maximum wait in milliseconds for a Caliper MCP command call that waits on approval. | Sum of the 120 s approval hold in Caliper API plus 10 s transport margin. |
-| `mcp_connect_timeout_ms` | `2000` | None | TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP. | Bounded loopback socket connect limit in HttpLimits. |
-| `api_approval_wait_ms` | `120000` | None | Maximum hold in milliseconds while Caliper API waits for user approval of a command. | Two-minute user approval hold defined by Caliper API and CommandServer. |
-| `api_command_timeout_ms` | `600000` | None | Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504. | Matches the 600 s CALIPER_NET_ACTION_WAIT_MS upper wait across Caliper API and CommandServer. |
-| `api_frame_timeout_ms` | `5000` | None | Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | Returns HTTP 504 if the frame thread stalls past 5 s in caliper_api::Options. |
-| `api_launch_code_life_ms` | `60000` | None | Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session. | Engineering choice of 60 s for a cold browser start, inside the 10-minute maximum that RFC 6749 section 4.1.2 recommends for a single-use authorization code. |
-| `command_server_head_timeout_ms` | `60000` | None | Maximum wait in milliseconds for CommandServer to read an HTTP request head. | Rejects stalled local HTTP request headers with HTTP 408 in CommandServerOptions. |
-| `command_server_body_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP body reads that transfer bytes in CommandServer. | Rejects stalled local HTTP request bodies with HTTP 408 in CommandServerOptions. |
-| `command_server_write_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP response writes that transfer bytes in CommandServer. | Stops a stalled local client from a long hold on a CommandServer worker slot. |
-| `command_server_drain_timeout_ms` | `30000` | None | Maximum wait in milliseconds to drain unread request bytes before CommandServer closes. | Bounds error-response socket drain in src/core/session/command_server.cpp. |
-| `command_server_drain_idle_timeout_ms` | `5000` | None | Maximum interval in milliseconds between reads of unread request bytes before CommandServer closes. | Bounds each wait for unread input during the final CommandServer socket drain. |
-| `events_wait_default_s` | `10` | None | Default long-poll wait in seconds for the events.wait command. | Default timeout when a caller omits timeout_s in src/core/session/event_ring.cpp. |
-| `events_wait_max_s` | `60` | None | Maximum long-poll wait in seconds for the events.wait command. | Bounds how long one events.wait request holds a command slot in Caliper API. |
+| `acp_cancel_timeout_ms` | `10000` | None | Wait in milliseconds after session/cancel before AcpClient synthesizes turn end. | no reason, goes with Teardown and Stated Ends |
+| `acp_kill_grace_ms` | `3000` | None | Grace wait in milliseconds between SIGTERM and SIGKILL when Caliper App stops an ACP agent process. | no reason, goes with Teardown and Stated Ends |
+| `login_shell_timeout_ms` | `2000` | None | Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group. | no reason, goes with Slow Commands as Jobs |
+| `subprocess_kill_grace_ms` | `2000` | None | Grace wait in milliseconds between SIGTERM and SIGKILL for builder child processes. | no reason, goes with Teardown and Stated Ends |
+| `subprocess_run_timeout_ms` | `60000` | None | Default hang guard in milliseconds for helper commands launched through run_process. | no reason, goes with Slow Commands as Jobs |
+| `mcp_command_approval_timeout_ms` | `130000` | None | Maximum wait in milliseconds for a Caliper MCP command call that waits on approval. | no reason, goes with Slow Commands as Jobs |
+| `mcp_connect_timeout_ms` | `2000` | None | TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP. | no reason, goes with Teardown and Stated Ends |
+| `api_approval_wait_ms` | `120000` | None | Maximum hold in milliseconds while Caliper API waits for user approval of a command. | no reason, goes with Slow Commands as Jobs |
+| `api_command_timeout_ms` | `600000` | None | Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504. | no reason, goes with Slow Commands as Jobs |
+| `api_frame_timeout_ms` | `5000` | None | Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | no reason, goes with Slow Commands as Jobs |
+| `api_launch_code_life_ms` | `60000` | None | Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session. | no reason, goes with Teardown and Stated Ends |
+| `command_server_head_timeout_ms` | `60000` | None | Maximum wait in milliseconds for CommandServer to read an HTTP request head. | nginx 1.28.0 default for client_header_timeout in ngx_http_core_module. |
+| `command_server_body_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP body reads that transfer bytes in CommandServer. | nginx 1.28.0 default for client_body_timeout in ngx_http_core_module. |
+| `command_server_write_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP response writes that transfer bytes in CommandServer. | nginx 1.28.0 default for send_timeout in ngx_http_core_module. |
+| `command_server_drain_timeout_ms` | `30000` | None | Maximum wait in milliseconds to drain unread request bytes before CommandServer closes. | nginx 1.28.0 default for lingering_time in ngx_http_core_module. |
+| `command_server_drain_idle_timeout_ms` | `5000` | None | Maximum interval in milliseconds between reads of unread request bytes before CommandServer closes. | nginx 1.28.0 default for lingering_timeout in ngx_http_core_module. |
+| `events_wait_default_s` | `10` | None | Default long-poll wait in seconds for the events.wait command. | no reason, goes with Slow Commands as Jobs |
+| `events_wait_max_s` | `60` | None | Maximum long-poll wait in seconds for the events.wait command. | no reason, goes with Slow Commands as Jobs |
 | `ws_header_timeout_ms` | `60000` | None | Maximum wait in milliseconds for a complete HTTP head on the shared HTTP and WebSocket listener. | nginx 1.28.0 client_header_timeout defaults to 60 s for the complete request head. |
 | `ws_body_timeout_ms` | `60000` | None | Idle interval in milliseconds between HTTP body reads on the shared listener. | nginx 1.28.0 client_body_timeout defaults to 60 s between reads, with HTTP 408 on expiry. |
 | `ws_write_timeout_ms` | `60000` | None | Idle interval in milliseconds for HTTP response writes and blocked WebSocket writes. | nginx 1.28.0 send_timeout defaults to 60 s between writes. Only socket backpressure starts the WebSocket interval. |
@@ -88,8 +88,8 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `ws_shutdown_timeout_ms` | `10000` | None | Default peer close wait in milliseconds during WebSocket server shutdown. | websockets 15.0.1 close_timeout defaults to 10 s. Shutdown drains local output before the peer interval starts. |
 | `ws_connect_timeout_ms` | `10000` | None | Default WebSocket opening timeout in milliseconds for the native and direct WebAssembly clients, including TCP connect and HTTP upgrade. | websockets 15.0.1 open_timeout defaults to 10 s for the complete opening exchange. |
 | `hub_shutdown_timeout_ms` | `10000` | None | Maximum wait in milliseconds for peers to answer close frames during hub shutdown. | websockets 15.0.1 close_timeout defaults to 10 s. Hub shutdown drains local output before the peer interval starts. |
-| `hub_ended_session_ttl_ms` | `86400000` | None | Retention period in milliseconds for an ended session inside the hub. | 24-hour ended-session TTL documented in docs/python/stream-links.md. |
-| `job_shutdown_deadline_ms` | `5000` | None | Maximum wait in milliseconds for background jobs to stop before JobSystem detaches workers. | Trust-model 5 s shutdown rule documented in docs/instruments/trust-model.md. |
+| `hub_ended_session_ttl_ms` | `86400000` | None | Retention period in milliseconds for an ended session inside the hub. | no reason, goes with Teardown and Stated Ends |
+| `job_shutdown_deadline_ms` | `5000` | None | Maximum wait in milliseconds for background jobs to stop before JobSystem detaches workers. | no reason, goes with Teardown and Stated Ends |
 | `frame_watchdog_budget_ms` | `250` | None | Frame time threshold in milliseconds above which FrameWatchdog counts a slow instrument frame. | Trust-model 250 ms budget (15 times a 16.7 ms frame) documented in docs/instruments/trust-model.md. |
 | `frame_watchdog_threshold_frames` | `3` | None | Consecutive slow frames required before FrameWatchdog flags an instrument. | Three-frame threshold documented in docs/instruments/trust-model.md. |
 | `program_draw_timeout_ms` | `30000` | None | Wall-clock hang guard in milliseconds before a pending workspace or inline draw pass stops. | Matches Chromium GPU watchdog maximum base timeout of 30 s on Windows. |
@@ -99,46 +99,46 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `program_draw_late_frames` | `3` | None | Consecutive late frames without GPU timestamps before DrawRuntime records program.draw_over_time. | Three-frame late threshold in src/runtime/draw/draw_runtime.cpp. |
 | `piece_ui_frame_ms_default` | `4` | None | Default per-panel quality frame budget in milliseconds when a UI piece omits frame_ms. | One quarter of the 16.0 ms 60 Hz display frame interval so four UI panels fit inside one 60 Hz frame in src/runtime/interface_engine/ui_limits.h. |
 | `piece_ui_frame_ms_max` | `16` | None | Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check. | Matches one 60 Hz display frame interval (16 ms) and piece_limits::kFrameMsMax in src/runtime/interface_engine/ui_limits.h. |
-| `vulkan_timeline_wait_ns` | `2000000000` | None | Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame. | 2 s hang guard in vulkan_renderer.cpp so a stuck GPU never deadlocks the UI thread. |
-| `runner_start_limit_s` | `120` | None | Maximum wait in seconds for a managed run to publish its link file or fork checkpoint. | Two-minute startup wait in ModelRunner::Options. |
-| `runner_kill_grace_s` | `2` | None | Grace wait in seconds between a managed run stop request and forced termination. | Two-second stop grace period in ModelRunner::Options. |
-| `runner_drain_ms` | `250` | None | Drain window in milliseconds after a managed run exits to read final stream replies. | Final socket drain interval in src/core/runner/model_runner.cpp. |
-| `python_loader_default_timeout_s` | `120` | None | Default execution time limit in seconds for a Python loader script. | Default two-minute run limit in src/core/loaders/python_loader.h. |
-| `python_loader_max_timeout_s` | `3600` | None | Maximum configurable execution time limit in seconds for a Python loader script. | One-hour maximum run limit in src/core/loaders/python_loader.h. |
-| `preview_idle_timeout_ms` | `1800000` | None | Idle lifetime in milliseconds before an unused stacked blueprint preview expires. | 30-minute idle expiration in PreviewLimits inside src/core/session/session.h. |
-| `app_capture_timeout_s` | `5` | None | Maximum wait in seconds for a frame readback before capture.frame fails. | Five-second capture hang guard in AppSession::Options. |
-| `live_net_attach_wait_ms` | `2000` | None | Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server. | Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp. |
-| `live_net_stop_flush_ms` | `300` | None | Flush wait in milliseconds when the native network viewer source stops. | Short teardown flush wait in src/runtime/live/live_net_source.mm. |
-| `live_net_backoff_first_ms` | `250` | None | Initial reconnect delay in milliseconds for the native network viewer source. | Exponential reconnect base delay in src/runtime/live/live_net_source.mm. |
-| `live_net_backoff_max_ms` | `2000` | None | Maximum reconnect delay in milliseconds for the native network viewer source. | Exponential reconnect cap for loopback viewer links in src/runtime/live/live_net_source.mm. |
+| `vulkan_timeline_wait_ns` | `2000000000` | None | Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame. | no reason, goes with Whole Publication |
+| `runner_start_limit_s` | `120` | None | Maximum wait in seconds for a managed run to publish its link file or fork checkpoint. | no reason, goes with Slow Commands as Jobs |
+| `runner_kill_grace_s` | `2` | None | Grace wait in seconds between a managed run stop request and forced termination. | no reason, goes with Teardown and Stated Ends |
+| `runner_drain_ms` | `250` | None | Drain window in milliseconds after a managed run exits to read final stream replies. | no reason, goes with Teardown and Stated Ends |
+| `python_loader_default_timeout_s` | `120` | None | Default execution time limit in seconds for a Python loader script. | no reason, goes with Slow Commands as Jobs |
+| `python_loader_max_timeout_s` | `3600` | None | Maximum configurable execution time limit in seconds for a Python loader script. | no reason, goes with Slow Commands as Jobs |
+| `preview_idle_timeout_ms` | `1800000` | None | Idle lifetime in milliseconds before an unused stacked blueprint preview expires. | no reason, goes with Teardown and Stated Ends |
+| `app_capture_timeout_s` | `5` | None | Maximum wait in seconds for a frame readback before capture.frame fails. | no reason, goes with Whole Publication |
+| `live_net_attach_wait_ms` | `2000` | None | Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server. | no reason, goes with Teardown and Stated Ends |
+| `live_net_stop_flush_ms` | `300` | None | Flush wait in milliseconds when the native network viewer source stops. | no reason, goes with Teardown and Stated Ends |
+| `live_net_backoff_first_ms` | `250` | None | Initial reconnect delay in milliseconds for the native network viewer source. | no reason, goes with Teardown and Stated Ends |
+| `live_net_backoff_max_ms` | `2000` | None | Maximum reconnect delay in milliseconds for the native network viewer source. | no reason, goes with Teardown and Stated Ends |
 | `agent_probe_cache_ttl_s` | `2592000` | None | Cache lifetime in seconds for cached model capability probe results in Caliper App. | 30-day probe cache TTL that matches the Caliper AI sidecar cache. |
-| `undo_merge_window_ms` | `1000` | None | Time window in milliseconds within which adjacent same-key edits merge into one undo step. | One-second edit merge window in HistoryLimits. |
-| `py_watchdog_default_silence` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window for shared progress watchdogs in Caliper Py. | The default silence window is 30 s. Progress resets the timer. |
-| `py_flush_timeout_s` | `5.0` | None | Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots. | Public docstring default in `sdk/python/caliper/__init__.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls. |
-| `py_close_flush_timeout_s` | `1.0` | None | Maximum flush wait in seconds during route shutdown in Caliper Py. | Bounds pending snapshot drain on close across live, window, and network routes. |
-| `py_net_close_final_s` | `0.5` | None | Maximum drain wait in seconds for final control frames during server shutdown. | Chosen teardown grace in `sdk/python/caliper/_net.py` so final replies leave before close. |
-| `py_net_shutdown_wait_s` | `2.0` | None | Maximum shutdown join wait in seconds for network sender threads in Caliper Py. | Hang guard in `sdk/python/caliper/_net_native.py` and `sdk/python/caliper/_net.py` so a stuck peer cannot block process exit. |
-| `py_net_wait_connected_s` | `10.0` | None | Default wait timeout in seconds for viewer attachment and hub connection helpers. | Default caller hang guard on `wait_connected` in `sdk/python/caliper/_net_native.py` and `wait_attached` in `sdk/python/caliper/live.py`. |
-| `py_managed_flush_s` | `2.0` | None | Maximum flush wait in seconds when a managed run stops. | Teardown hang guard in `sdk/python/caliper/_managed.py` before a stopped run exits. |
+| `undo_merge_window_ms` | `1000` | None | Time window in milliseconds within which adjacent same-key edits merge into one undo step. | no reason, goes with Whole Publication |
+| `py_watchdog_default_silence` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window for shared progress watchdogs in Caliper Py. | no reason, goes with Slow Commands as Jobs |
+| `py_flush_timeout_s` | `5.0` | None | Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots. | no reason, goes with Teardown and Stated Ends |
+| `py_close_flush_timeout_s` | `1.0` | None | Maximum flush wait in seconds during route shutdown in Caliper Py. | no reason, goes with Teardown and Stated Ends |
+| `py_net_close_final_s` | `0.5` | None | Maximum drain wait in seconds for final control frames during server shutdown. | no reason, goes with Teardown and Stated Ends |
+| `py_net_shutdown_wait_s` | `2.0` | None | Maximum shutdown join wait in seconds for network sender threads in Caliper Py. | no reason, goes with Teardown and Stated Ends |
+| `py_net_wait_connected_s` | `10.0` | None | Default wait timeout in seconds for viewer attachment and hub connection helpers. | no reason, goes with Teardown and Stated Ends |
+| `py_managed_flush_s` | `2.0` | None | Maximum flush wait in seconds when a managed run stops. | no reason, goes with Teardown and Stated Ends |
 | `py_programs_linger_s` | `5.0` | None | Seconds that installed GPU programs stay active after the last viewer disconnects. | Matches `docs/reference/wire-protocol-3-2.md` and `docs/agents/gpu-programs.md` so a viewer reload keeps active programs. |
-| `py_programs_idle_poll_s` | `5.0` | None | Idle queue wait in seconds for the GPU program worker thread in Caliper Py. | Bounded idle poll in `sdk/python/caliper/_net_programs.py` while no program is installed. |
-| `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | Inherits the 30 s default from `sdk/python/caliper/_watchdog.py` and resets on every streamed token or chunk. |
-| `agent_acp_shutdown_grace_s` | `2.0` | None | Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI. | Bounds graceful sidecar shutdown in `sdk/python/caliper/agent/acp.py` when stdin closes. |
-| `agent_close_wait_s` | `10.0` | None | Maximum wait in seconds for a cancelled turn to end during `session/close`. | Teardown wait in `sdk/python/caliper/agent/agent.py`, equal to the 10-second `acp_cancel_timeout_ms`. |
-| `agent_api_call_timeout_s` | `130.0` | None | HTTP read timeout in seconds for Caliper AI calls to Caliper API. | Equals the 120 s user approval wait in Caliper App plus 10 s execution headroom. |
-| `agent_api_connect_timeout_s` | `5.0` | None | Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API. | Bounds local connection setup in `sdk/python/caliper/agent/caliper_api.py`. |
-| `agent_probe_list_timeout_s` | `10.0` | None | HTTP timeout in seconds when Caliper AI lists models from a provider endpoint. | Bounds metadata listing calls in `sdk/python/caliper/agent/probe.py`. |
-| `agent_probe_connect_timeout_s` | `10.0` | None | TCP connect timeout in seconds for model capability probes in Caliper AI. | Bounds initial socket connection in `sdk/python/caliper/agent/probe.py`. |
-| `agent_retry_backoff_cap_s` | exponential_backoff (cap=30 s, max_attempts=5, retry_after_cap=60 s) | None | Retry attempt count and backoff caps for transient model provider errors in Caliper AI. | Matches `docs/agents/inline-chat.md` retry policy of 5 attempts, 30 s backoff cap, and 60 s retry-after cap. |
-| `agent_provider_http_timeout_s` | `600.0` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | Transport timeout in `sdk/python/caliper/agent/claude.py` and `sdk/python/caliper/agent/openai_compat.py` with 10 s connect timeout. |
+| `py_programs_idle_poll_s` | `5.0` | None | Idle queue wait in seconds for the GPU program worker thread in Caliper Py. | no reason, goes with Teardown and Stated Ends |
+| `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | no reason, goes with Slow Commands as Jobs |
+| `agent_acp_shutdown_grace_s` | `2.0` | None | Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI. | no reason, goes with Teardown and Stated Ends |
+| `agent_close_wait_s` | `10.0` | None | Maximum wait in seconds for a cancelled turn to end during `session/close`. | no reason, goes with Teardown and Stated Ends |
+| `agent_api_call_timeout_s` | `130.0` | None | HTTP read timeout in seconds for Caliper AI calls to Caliper API. | no reason, goes with Slow Commands as Jobs |
+| `agent_api_connect_timeout_s` | `5.0` | None | Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API. | no reason, goes with Teardown and Stated Ends |
+| `agent_probe_list_timeout_s` | `10.0` | None | HTTP timeout in seconds when Caliper AI lists models from a provider endpoint. | no reason, goes with Slow Commands as Jobs |
+| `agent_probe_connect_timeout_s` | `10.0` | None | TCP connect timeout in seconds for model capability probes in Caliper AI. | no reason, goes with Teardown and Stated Ends |
+| `agent_retry_backoff_cap_s` | exponential_backoff (cap=30 s, max_attempts=5, retry_after_cap=60 s) | None | Retry attempt count and backoff caps for transient model provider errors in Caliper AI. | no reason, goes with Slow Commands as Jobs |
+| `agent_provider_http_timeout_s` | `600.0` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | no reason, goes with Slow Commands as Jobs |
 | `agent_capability_cache_ttl_s` | `2592000` | None | Expiry age for cached model capability probe results in Caliper AI. | Matches the 30-day probe expiry documented in `docs/agents/inline-chat-startup.md`. |
 | `agent_ollama_keep_alive` | `60s` | None | Default Ollama model keep-alive duration sent by Caliper AI. | Default unload delay in `sdk/python/caliper/agent/ollama_native.py`. |
-| `web_shared_socket_release_ms` | `2000` | None | Grace period in milliseconds before a shared browser socket closes after the last element detaches. | Reuses the stream socket across rapid page remounts in `web/src/client/socket.ts`. |
-| `web_docs_embed_ready_deadline_ms` | `30000` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | Hang guard in `web/src/docs-embed.ts` set to 75 times the measured 0.4 s SwiftShader mount time. |
-| `web_error_notice_clear_ms` | `5000` | None | Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS. | Overlay clear timer in `web/src/element.ts`. |
-| `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (`kProbeTimeoutMs`). |
+| `web_shared_socket_release_ms` | `2000` | None | Grace period in milliseconds before a shared browser socket closes after the last element detaches. | no reason, goes with Teardown and Stated Ends |
+| `web_docs_embed_ready_deadline_ms` | `30000` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | no reason, goes with Whole Publication |
+| `web_error_notice_clear_ms` | `5000` | None | Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS. | no reason, goes with Whole Publication |
+| `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | no reason, goes with Slow Commands as Jobs |
 | `piece_pick_snapshot_wait_ms` | `10000` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | Estimate. The ten-second hang guard stops an incomplete readback. Replay has no frame-count or frame-time requirement. |
-| `instrument_service_call_timeout_ms` | `10000` | None | Maximum milliseconds to wait for one instrument service call. | Estimate for a worker that waits for the app store or the service socket. |
+| `instrument_service_call_timeout_ms` | `10000` | None | Maximum milliseconds to wait for one instrument service call. | no reason, goes with Slow Commands as Jobs |
 | `control_order_ms` | `5` | None | Check for earlier control messages. | no reason, goes with Teardown and Stated Ends |
 | `control_pause_ms` | `25` | None | Check for a change to the pause state. | no reason, goes with Teardown and Stated Ends |
 | `control_step_report_ms` | `100` | None | Publish a step count to control clients. | no reason, goes with Teardown and Stated Ends |
@@ -254,6 +254,20 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `mnist_coarse_count` | `15` | None | Rows in the coarse sweep. | no reason, goes with Whole Publication |
 | `mnist_fine_one_count` | `12` | None | Rows in the first refinement. | no reason, goes with Whole Publication |
 | `mnist_fine_two_count` | `11` | None | Rows in the last refinement before the final row. | no reason, goes with Whole Publication |
+| `py_scene_ready_poll_s` | `0.004` | None | Check for a complete scene copy. | no reason, goes with Whole Publication |
+| `http_poll_ms` | `100` | None | Check for cancellation during HTTP transfer. | no reason, goes with Teardown and Stated Ends |
+| `command_parse_s` | `100000` | None | Stop decimal accumulation before an overflow. | no reason, goes with Slow Commands as Jobs |
+| `command_min_s` | `1` | None | Minimum command wait in seconds. | no reason, goes with Slow Commands as Jobs |
+| `command_max_s` | `3600` | None | Maximum command wait in seconds. | no reason, goes with Slow Commands as Jobs |
+| `mcp_stop_poll_ms` | `10` | None | Check for calls to finish after shutdown. | no reason, goes with Teardown and Stated Ends |
+| `mcp_command_min_ms` | `1000` | None | Reject a shorter command wait. | no reason, goes with Slow Commands as Jobs |
+| `api_tick_ms` | `50` | None | Check for an API request. | no reason, goes with Slow Commands as Jobs |
+| `session_wait_warning_ms` | `500` | None | Show a warning before the session joins its last worker. | no reason, goes with Teardown and Stated Ends |
+| `app_probe_s` | `8` | None | Probe the interpreter for available modules. | no reason, goes with Slow Commands as Jobs |
+| `app_probe_exit_s` | `2` | None | Wait for the interpreter to exit. | no reason, goes with Teardown and Stated Ends |
+| `app_probe_poll_ms` | `25` | None | Check for a canceled interpreter probe. | no reason, goes with Teardown and Stated Ends |
+| `app_probe_terminate_ms` | `1000` | None | Terminate the interpreter after a probe. | no reason, goes with Teardown and Stated Ends |
+| `producer_copy_poll_us` | `20` | None | Probe the producer for a complete copy. | no reason, goes with Whole Publication |
 
 ## Input Safety Limits
 
@@ -697,7 +711,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `duckdb_artifacts_threads` | `2` | `CALIPER_DUCKDB_ARTIFACTS_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper App artifacts DuckDB store. | Scales at physical cores divided by 16 up to 2 threads in src/core/stores/duckdb_sizing.h. |
 | `duckdb_data_threads` | `16` | `CALIPER_DUCKDB_DATA_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper CLI data DuckDB store. | Scales at physical cores divided by 2 up to 16 threads in src/core/stores/duckdb_sizing.h. |
 | `duckdb_workspace_threads` | `2` | None | Default DuckDB worker thread count for the workspace SQL query database. | 2-thread default in LoaderStore::StoreOptions and Db::Options to avoid UI frame stalls. |
-| `app_command_frame_budget_ms` | `4.0` | None | Wall-clock millisecond budget spent per UI frame on queued session commands. | 4.0 ms frame slice leaves 12 ms for GPU render work at 60 Hz in src/app/builder/app_session.h. |
+| `app_command_frame_budget_ms` | `4.0` | None | Wall-clock millisecond budget spent per UI frame on queued session commands. | no reason, goes with Whole Publication |
 | `app_command_max_per_frame` | `256` | None | Maximum queued session commands drained in one Caliper App UI frame. | 256-command per-frame batch cap in AppSession::Options inside src/app/builder/app_session.h. |
 | `program_runtime_share` | `0.04` | None | Target fraction of training step wall time budgeted for GPU derive programs. | 4 percent training-overhead target in src/compute/programs/program.h. |
 | `program_default_memory_mb` | `64` | None | Default GPU memory limit in megabytes for one derive program or draw half. | 64 MB default budget in blueprint/program.h and blueprint/piece.h. |
@@ -714,7 +728,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `gfx_uniform_align_bytes` | `256` | None | Byte alignment required for GPU uniform offsets, storage offsets, and texture copy rows. | Matches the WebGPU 256-byte uniform, storage, and copy-row alignment requirement. |
 | `metal_precompiled_cache_max` | `8` | None | Maximum precompiled Metal shader libraries cached in memory. | 8-entry LRU cache bound in src/compute/gfx/metal_backend.mm. |
 | `vulkan_swapchain_min_images` | `3` | None | Minimum Vulkan swapchain image count requested for triple-buffered presentation. | Triple-buffering count of 3 images in src/runtime/renderer/vulkan_renderer.cpp. |
-| `telemetry_feed_period_ms` | `100` | None | Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds. | 10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp. |
+| `telemetry_feed_period_ms` | `100` | None | Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds. | no reason, goes with Whole Publication |
 | `operator_surface_default_cells` | `32768` | None | Default output cell count for the built-in surface operator kernel. | 32,768-cell default in src/compute/programs/operator_kernels.h. |
 | `operator_path_default_points` | `65536` | None | Default output point count for the built-in path operator kernel. | 65,536-point default in src/compute/programs/operator_kernels.h. |
 | `operator_workgroup_size` | `64` | None | Compute shader workgroup size used by built-in operator kernels. | 64-thread workgroup matches SIMD wavefront multiples across Apple and desktop GPUs. |
@@ -732,17 +746,17 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `live_view_hover_budget` | `262144` | None | Maximum points tested directly per frame during live view hover hit-testing. | 262,144-point scan budget in src/runtime/live/live_views_draw.cpp before strided sampling. |
 | `live_view_click_slop_px` | `3.0` | None | Maximum pointer movement in pixels allowed during a live view selection click. | 3.0-pixel drag threshold in src/runtime/live/live_views_draw.cpp. |
 | `live_program_max_sends` | `3` | None | Maximum wire delivery attempts per installed GPU program before backoff stops. | 3-attempt retry cap in src/runtime/live/live_programs.h. |
-| `live_net_poll_ms` | `50` | None | Socket poll timeout in milliseconds for native live network I/O loops. | 50 ms poll cadence balances wakeup latency and idle CPU across live_net_source.mm and _netio.cpp. |
+| `live_net_poll_ms` | `50` | None | Socket poll timeout in milliseconds for native live network I/O loops. | no reason, goes with Teardown and Stated Ends |
 | `live_net_max_outgoing` | `1024` | None | Maximum outbound control messages queued from the UI thread to the network thread. | 1,024-message outbox bound in src/runtime/live/live_net_source.mm. |
 | `live_net_max_replies` | `256` | None | Maximum unread CONTROL_REPLY messages retained between UI frames. | 256-reply queue bound in src/runtime/live/live_net_source.mm. |
 | `live_net_max_program_answers` | `64` | None | Maximum unread GPU program reply messages retained between UI frames. | 64-reply queue bound in src/runtime/live/live_net_source.mm. |
-| `live_pending_retry_ms` | `50` | None | Retry interval in milliseconds while Caliper App opens a newly started live session. | 50 ms startup attach retry interval in src/runtime/live/live_core.cpp. |
-| `live_picker_refresh_ms` | `1000` | None | Refresh interval in milliseconds for the live stream picker list in Caliper App. | 1,000 ms discovery refresh cadence in src/runtime/live/live_core.cpp. |
+| `live_pending_retry_ms` | `50` | None | Retry interval in milliseconds while Caliper App opens a newly started live session. | no reason, goes with Whole Publication |
+| `live_picker_refresh_ms` | `1000` | None | Refresh interval in milliseconds for the live stream picker list in Caliper App. | no reason, goes with Whole Publication |
 | `live_scene_max_notes` | `8` | None | Maximum diagnostic status notes retained on one live scene overlay. | 8-note display cap in src/runtime/live/live_scene.cpp. |
 | `ws_read_budget_bytes` | `4194304` | None | Maximum inbound bytes read per socket poll iteration on one WebSocket connection. | 4 MiB per-poll read slice keeps Hub event-loop latency fair in src/protocol/net/ws.h. |
-| `acp_jsonrpc_poll_ms` | `25` | None | Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks. | 25 ms stop-flag check cadence in src/agent/acp/jsonrpc.h. |
-| `metrics_catalog_refresh_ms` | `250` | None | Minimum interval in milliseconds between live metrics catalog summary refreshes. | 250 ms refresh throttle in src/runtime/catalog_providers/metrics_catalog.h. |
-| `approval_cards_read_interval_s` | `0.1` | None | Minimum interval in seconds between reads of the pending approval queue. | 0.1-second UI poll interval in src/app/builder/approval_cards.h. |
+| `acp_jsonrpc_poll_ms` | `25` | None | Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks. | no reason, goes with Teardown and Stated Ends |
+| `metrics_catalog_refresh_ms` | `250` | None | Minimum interval in milliseconds between live metrics catalog summary refreshes. | no reason, goes with Whole Publication |
+| `approval_cards_read_interval_s` | `0.1` | None | Minimum interval in seconds between reads of the pending approval queue. | no reason, goes with Whole Publication |
 | `frame_log_max_lines` | `20000` | None | Maximum frame-timing CSV lines written by the diagnostic frame logger before stop. | 20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h. |
 | `frame_log_flush_lines` | `60` | None | Number of frame-timing CSV lines buffered before one fflush call. | 60-line flush cadence (~1 second at 60 Hz) in src/app/shell/frame_log.h. |
 | `undo_history_max_steps` | `200` | None | Maximum blueprint undo history steps kept in one session. | 200-step undo stack limit in src/core/commands/history.h. |
@@ -754,8 +768,8 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `agent_settings_max_rules_shown` | `8` | None | Maximum saved permission rules displayed directly in the Caliper AI settings pane. | 8-row display cap before collapse in src/app/builder/agent_settings.h. |
 | `agent_settings_large_cache_bytes` | `4000000000` | None | Disk cache size threshold in bytes that triggers the large-cache notice in settings. | 4 GB disk usage warning threshold in src/app/builder/agent_settings.h. |
 | `blueprint_axes_fit_frames` | `2` | None | Initial render frames used to fit blueprint plot axes to incoming data. | 2-frame initial autorange window in src/runtime/blueprint_runtime/blueprint_runtime.h. |
-| `live_controls_result_show_s` | `15` | None | Display duration in seconds for a completed live control action result banner. | 15-second UI banner duration in src/runtime/live/live_controls.cpp. |
-| `live_controls_notice_show_s` | `10` | None | Display duration in seconds for a live control refusal notice banner. | 10-second UI refusal banner duration in src/runtime/live/live_controls.cpp. |
+| `live_controls_result_show_s` | `15` | None | Display duration in seconds for a completed live control action result banner. | no reason, goes with Whole Publication |
+| `live_controls_notice_show_s` | `10` | None | Display duration in seconds for a live control refusal notice banner. | no reason, goes with Whole Publication |
 | `live_controls_max_log` | `256` | None | Maximum live control log entries kept in the Caliper App controls panel. | 256-entry UI log history bound in src/runtime/live/live_controls.cpp. |
 | `piece_ui_lint_text_size_min_px` | `9.0` | None | Minimum logical pixel font size allowed in explicit ui.luau text calls before UI lint reports an unreadable-text error. | ISO 9241-303:2011 minimum 16 arcmin character height at 500-600 mm viewing distance (~9 logical px at 96-110 PPI) and docs/agents/instrument-design.md#layout-and-readability. |
 | `piece_ui_lint_unconditional_plots_max` | `2` | None | Maximum simultaneous stock ImPlot charts in a ui.luau piece without custom geometry before UI lint warns. | Estimate of 2 simultaneous stock ImPlot charts in a piece without custom canvas, scene, or plot.drag_* geometry in src/runtime/interface_engine/ui_limits.h (Tufte, The Visual Display of Quantitative Information, 2001; docs/agents/instrument-design.md#dashboard-patterns-to-avoid). |
@@ -776,17 +790,17 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_cadence_sparse_steps` | `8` | None | Step stride between GPU queue marks when a training loop drains its own queue. | Measured in `docs/agents/gpu-programs.md` to reduce mark overhead from 4.2 percent to 1.2 percent. |
 | `py_cadence_drained_steps` | `16` | None | Consecutive empty-queue steps required before cadence switches to sparse GPU marks. | Documented in `docs/agents/gpu-programs.md` for self-draining training loops. |
 | `py_cadence_empty_wait` | derived (short_waits=2, wait_empty_s=0.0002) | None | Short-wait threshold that detects an already drained GPU queue during a pass. | Documented in `docs/agents/gpu-programs.md` (`2` passes below `0.2 ms` first sync wait). |
-| `py_cadence_floor_s` | `0.5` | None | Minimum view refresh interval in seconds when view work fits inside the budget. | Documented 0.5 s view floor in `docs/agents/gpu-programs.md` so live views stay responsive. |
+| `py_cadence_floor_s` | `0.5` | None | Minimum view refresh interval in seconds when view work fits inside the budget. | no reason, goes with Whole Publication |
 | `py_managed_keep_share` | `0.01` | None | Maximum wall-clock share spent saving automatic checkpoints in a managed run. | Bounds automatic checkpoint overhead to 1 percent of run wall time in `sdk/python/caliper/_managed.py`. |
 | `py_managed_keep_max` | `32` | None | Maximum automatic checkpoints retained before stride-doubling thinning runs. | Retains up to 32 evenly spaced checkpoints across a managed run in `sdk/python/caliper/_managed.py`. |
-| `py_managed_parent_poll_s` | `0.5` | None | Polling interval in seconds for the parent-process watchdog in a managed run. | Checks every 0.5 s in `sdk/python/caliper/_managed.py` whether Caliper App is still running. |
-| `py_net_pump_poll_ms` | `4` | None | Pump thread poll interval in milliseconds while device snapshot copies are in flight. | Limits GIL contention with the training thread in `sdk/python/caliper/_net_native.py` and `sdk/python/caliper/_net.py`. |
-| `py_net_pump_idle_ms` | `250` | None | Pump thread idle poll interval in milliseconds for draining unwatched series. | Paces background series draining in `sdk/python/caliper/_net_native.py` and `sdk/python/caliper/_net.py`. |
+| `py_managed_parent_poll_s` | `0.5` | None | Polling interval in seconds for the parent-process watchdog in a managed run. | no reason, goes with Teardown and Stated Ends |
+| `py_net_pump_poll_ms` | `4` | None | Pump thread poll interval in milliseconds while device snapshot copies are in flight. | no reason, goes with Teardown and Stated Ends |
+| `py_net_pump_idle_ms` | `250` | None | Pump thread idle poll interval in milliseconds for draining unwatched series. | no reason, goes with Teardown and Stated Ends |
 | `py_net_ring_stage_sets` | `3` | None | Pinned staging buffer slots allocated per snapshot ring view or group. | Structural minimum of three slots (in flight, pending, and free) in `sdk/python/caliper/_net_ring.py` and `sdk/python/caliper/_ring.py`. |
 | `py_net_ring_series_chunk` | `64` | None | Scalar tensor samples gathered before moving one chunk to pinned host memory. | Amortizes device-to-host copies in `sdk/python/caliper/_net_ring.py`. |
 | `py_net_ring_pass_slack` | `0.9` | None | Share of a view interval at which the network ring requests the next pass. | Requests passes slightly early in `sdk/python/caliper/_net_ring.py` because view calls occur on the following step. |
 | `py_net_ring_pass_rate_samples` | `8` | None | Recent passes averaged to report view snapshot rate in status metadata. | Smoothing window in `sdk/python/caliper/_net_ring.py`. |
-| `py_net_ring_idle_intervals_s` | `1.0` | None | One-second idle timers for offer refreshes, unwatched series flushes, ticks, and step checks. | Pacing constants in `sdk/python/caliper/_net_ring.py`. |
+| `py_net_ring_idle_intervals_s` | `1.0` | None | One-second idle timers for offer refreshes, unwatched series flushes, ticks, and step checks. | no reason, goes with Whole Publication |
 | `py_dataview_compiled_cache` | `256` | None | Maximum compiled data view programs cached by `DataViewEngine`. | LRU cache size in `sdk/python/caliper/_net_dataview.py`. |
 | `py_dataview_index_cache` | `64` | None | Maximum device pooling and stride index tensors cached by `caliper._dataview`. | LRU cache size in `sdk/python/caliper/_dataview.py`, cleared automatically under OS memory-pressure warnings. |
 | `py_watch_scene_rate_hz` | `10.0` | None | Default color refresh rate in hertz for the watched model scene in `caliper.watch()`. | Default pacing rate in `sdk/python/caliper/_watch_run.py`. |
@@ -803,7 +817,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_interp_index_cache_features` | `256` | None | Maximum feature example records kept in the in-memory LRU index cache. | Cache size in `sdk/python/caliper/interp/_index.py`, shrunk automatically on OS memory-pressure warnings. |
 | `py_interp_label_batch` | `512` | None | Maximum distinct features labeled per batch in an attribution graph or index. | Batch cap in `sdk/python/caliper/interp/_index.py` and `sdk/python/caliper/interp/_feature_labels.py`. |
 | `py_interp_label_vocab_chunk` | `4096` | None | Vocabulary chunk size used when scoring promoted tokens for feature labels. | Bounds temporary logit matrix memory during labeling in `sdk/python/caliper/interp/_index.py`. |
-| `py_interp_memory_check_interval_s` | `15` | None | Default polling interval in seconds for non-forced `MemoryGuard` checks. | Periodic memory and pressure sample cadence in `sdk/python/caliper/interp/_memory.py`. |
+| `py_interp_memory_check_interval_s` | `15` | None | Default polling interval in seconds for non-forced `MemoryGuard` checks. | no reason, goes with Teardown and Stated Ends |
 | `py_interp_admission_overhead_bytes` | `512000000` | None | Reserve added to safetensors weight size during interpretability model admission. | Covers loader metadata, tokenizer buffers, and allocator headroom in `sdk/python/caliper/interp/_admission.py`. |
 | `py_interp_trace_validation_thresholds` | derived (features=10, min_sign_matches=8, min_spearman=0.6) | None | Ablation count, rank correlation, and sign-match thresholds for attribution validation. | Validates top 10 features against Spearman correlation 0.6 and 8 matching signs in `sdk/python/caliper/interp/_validate.py`. |
 | `agent_claude_max_tokens` | `64000` | None | Maximum output tokens requested per Anthropic Claude turn in Caliper AI. | Matches the streamed agentic turn budget in `docs/agents/inline-chat.md`. |
@@ -818,16 +832,16 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `agent_widget_turn_requests` | `6` | None | Default maximum model requests per inline widget prompt in Caliper AI. | Sized in `sdk/python/caliper/agent/inline_chat.py` for three edits, a check, and a final reply. |
 | `agent_widget_turn_tool_calls` | `8` | None | Default maximum tool calls per inline widget prompt in Caliper AI. | Matches the widget turn budget in `sdk/python/caliper/agent/inline_chat.py`. |
 | `agent_widget_turn_tokens` | `8000` | None | Default maximum output tokens per inline widget prompt in Caliper AI. | Matches the widget turn budget in `sdk/python/caliper/agent/inline_chat.py`. |
-| `agent_probe_heartbeat_interval_s` | `0.25` | None | Minimum interval in seconds between stderr token heartbeats during capability probes. | Rate-limits `[probe] token` liveness lines in `sdk/python/caliper/agent/probe.py`. |
+| `agent_probe_heartbeat_interval_s` | `0.25` | None | Minimum interval in seconds between stderr token heartbeats during capability probes. | no reason, goes with Teardown and Stated Ends |
 | `web_control_rate_hz` | display_refresh (formula=1000 / LIMITS_31.controlRateHz, rate_hz=30) | None | Maximum parameter-set messages per second sent per parameter by Caliper JS. | Matches `CALIPER_NET_CONTROL_RATE_HZ` (`30 Hz`, half of 60 Hz display refresh) in `docs/reference/wire-protocol.md`. |
 | `web_hover_rate_hz` | display_refresh (formula=1000 / 30 ms, rate_hz=30) | None | Maximum pointer hover events per second sent to the producer by Caliper JS. | Matches the 30 Hz control rate in `web/src/element.ts` to halve 60 Hz display refresh traffic. |
-| `web_socket_watchdog_poll_ms` | `1000` | None | Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS. | One-second interval timer in `web/src/client/socket.ts`. |
+| `web_socket_watchdog_poll_ms` | `1000` | None | Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS. | no reason, goes with Teardown and Stated Ends |
 | `web_controls_slider_steps` | `10000` | None | Maximum discrete integer range rendered as a range slider in `caliper-controls`. | Switches wider integer parameters to numeric text input in `web/src/controls.ts`. |
-| `web_docs_embed_health_poll_ms` | `200` | None | Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views. | Measured mount probe interval in `web/src/docs-embed.ts`. |
+| `web_docs_embed_health_poll_ms` | `200` | None | Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views. | no reason, goes with Whole Publication |
 | `piece_ui_lint_heap_sample_frames` | `20` | None | Frames between post-GC heap samples in the offscreen check. | Estimate for a bounded check, with a 20-frame warmup from src/runtime/interface_engine/tests/test_ui_soak.cpp. |
 | `piece_ui_lint_heap_samples` | `4` | None | Number of post-GC heap samples in the offscreen check. | Estimate of four checkpoints to distinguish initial caches from sustained growth. |
 | `piece_ui_lint_heap_drift_bytes` | `2048` | None | Post-GC heap drift allowance in bytes. | Measured exemplar stack variation of 1360 bytes with a 2 KiB allowance in src/runtime/interface_engine/tests/test_ui_soak.cpp. |
-| `instrument_service_refresh_ms` | `100` | None | Interval in milliseconds between telemetry and job updates. | The Mac telemetry provider samples at 10 Hz. |
+| `instrument_service_refresh_ms` | `100` | None | Interval in milliseconds between telemetry and job updates. | no reason, goes with Whole Publication |
 | `web_audio_clips` | `16` | None | Maximum number of audio clips in the browser cache. | no reason, goes with Whole Publication |
 | `web_audio_bytes` | `67108864` | None | Byte capacity of the browser audio cache. | no reason, goes with Whole Publication |
 | `web_audio_actions` | `16` | None | Maximum number of audio actions per frame. | no reason, goes with Whole Publication |
@@ -845,6 +859,8 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `viewport_target_px` | `8192` | None | Maximum viewport dimension in pixels. | no reason, goes with Whole Publication |
 | `immediate_pick_count` | `65536` | None | Maximum number of immediate selections. | no reason, goes with Whole Publication |
 | `frame_error_reports` | `8` | None | Maximum number of frame error reports. | no reason, goes with Whole Publication |
+| `legacy_release_grace_ms` | `10000` | None | Compatibility constant for pause release. No wait uses this value. | Caliper Net 3.1 header compatibility. Older clients import the published constant by name. |
+| `legacy_order_wait_ms` | `2000` | None | Compatibility constant for pause order. No wait uses this value. | Caliper Net 3.1 header compatibility. Older clients import the published constant by name. |
 
 ## Retired Limits
 

@@ -74,8 +74,8 @@ MAX_DETAIL_FIELDS = _limits.WIRE_MAX_DETAIL_FIELDS
 DETAIL_TEXT_MAX = _limits.WIRE_DETAIL_TEXT_MAX
 DETAILS_TIMEOUT_MS = _limits.WIRE_DETAILS_TIMEOUT_MS
 REPLY_WAIT_MS = _limits.WIRE_REPLY_WAIT_MS
-RELEASE_GRACE_MS = 10_000  # Legacy constant. A route holds a pause without a deadline.
-ORDER_WAIT_MS = 2000      # Legacy constant. Earlier data precedes pause without a deadline.
+RELEASE_GRACE_MS = _limits.LEGACY_RELEASE_GRACE_MS  # Legacy constant. A route holds a pause without a deadline.
+ORDER_WAIT_MS = _limits.LEGACY_ORDER_WAIT_MS      # Legacy constant. Earlier data precedes pause without a deadline.
 
 
 def _fits_type(p: dict, v) -> bool:

@@ -1419,9 +1419,213 @@ def sizes():
             )
 
 
+def pending():
+    global registry
+    for key, directive in (
+        ("head", "client_header_timeout"),
+        ("body", "client_body_timeout"),
+        ("write", "send_timeout"),
+        ("drain", "lingering_time"),
+        ("drain_idle", "lingering_timeout"),
+    ):
+        index = registry.index(
+            "source = ", registry.index(f"[limit.command_server_{key}_timeout_ms]")
+        )
+        registry = (
+            registry[:index]
+            + f'source = "nginx 1.28.0 default for {directive} in ngx_http_core_module."'
+            + registry[registry.index("\n", index) :]
+        )
+    # Entries with no measured or published basis retain the dependency that
+    # will replace them. Do not turn their old descriptions into justifications.
+    for reason, names in (
+        (
+            JOB,
+            """progress_watchdog_default acp_silence_watchdog mcp_silence_watchdog query_silence_watchdog probe_silence_watchdog login_shell_timeout_ms subprocess_run_timeout_ms mcp_command_approval_timeout_ms api_approval_wait_ms api_command_timeout_ms api_frame_timeout_ms events_wait_default_s events_wait_max_s runner_start_limit_s python_loader_default_timeout_s python_loader_max_timeout_s agent_probe_silence_watchdog py_watchdog_default_silence agent_api_call_timeout_s agent_probe_list_timeout_s agent_retry_backoff_cap_s agent_provider_http_timeout_s demo_git_probe_timeout_ms instrument_service_call_timeout_ms""",
+        ),
+        (
+            END,
+            """acp_cancel_timeout_ms acp_kill_grace_ms subprocess_kill_grace_ms mcp_connect_timeout_ms api_launch_code_life_ms hub_ended_session_ttl_ms job_shutdown_deadline_ms runner_kill_grace_s runner_drain_ms preview_idle_timeout_ms live_net_attach_wait_ms live_net_stop_flush_ms live_net_backoff_first_ms live_net_backoff_max_ms live_net_poll_ms acp_jsonrpc_poll_ms py_flush_timeout_s py_close_flush_timeout_s py_net_close_final_s py_net_shutdown_wait_s py_net_wait_connected_s py_managed_flush_s py_programs_idle_poll_s agent_acp_shutdown_grace_s agent_close_wait_s agent_api_connect_timeout_s agent_probe_connect_timeout_s web_shared_socket_release_ms py_managed_parent_poll_s py_net_pump_poll_ms py_net_pump_idle_ms py_interp_memory_check_interval_s agent_probe_heartbeat_interval_s web_socket_watchdog_poll_ms""",
+        ),
+        (
+            FRAME,
+            """vulkan_timeline_wait_ns app_capture_timeout_s undo_merge_window_ms app_command_frame_budget_ms telemetry_feed_period_ms live_pending_retry_ms live_picker_refresh_ms metrics_catalog_refresh_ms approval_cards_read_interval_s live_controls_result_show_s live_controls_notice_show_s web_docs_embed_ready_deadline_ms web_error_notice_clear_ms py_cadence_floor_s py_net_ring_idle_intervals_s web_docs_embed_health_poll_ms instrument_service_refresh_ms""",
+        ),
+    ):
+        for name in names.split():
+            registry, count = re.subn(
+                rf"(\[limit\.{name}\]\nsummary = [^\n]*\nsource = )[^\n]+",
+                rf'\g<1>"{reason}"',
+                registry,
+            )
+            if count != 1:
+                raise ValueError(name)
+    for f in ("src/core/platform/subprocess.cpp", "src/app/builder/agent_settings.cpp"):
+        bind(f, "subprocess_kill_grace_ms", 2000, "", "terminate([2000])")
+    bind(
+        "sdk/python/caliper/_net_scene.py",
+        "py_scene_ready_poll_s",
+        0.004,
+        "Check for a complete scene copy.",
+        "wait = [0.004] if wait",
+        "min(wait, [0.004])",
+        reason=FRAME,
+    )
+    for suffix, value, description in (
+        ("RELEASE_GRACE_MS", 10000, "pause release"),
+        ("ORDER_WAIT_MS", 2000, "pause order"),
+    ):
+        # Retain the public constants for older clients, with no active deadline.
+        f = "sdk/c/include/caliper/live_net.h"
+        macro = "CALIPER_NET_" + suffix
+        key = "legacy_" + suffix.lower()
+        register(
+            key,
+            value,
+            "Compatibility constant for " + description + ". No wait uses this value.",
+            "Caliper Net 3.1 header compatibility. Older clients import the published constant by name.",
+            [(f, macro)],
+            "tuning",
+        )
+        change(
+            f,
+            next(
+                l
+                for l in sources.get(f, Path(f).read_text()).splitlines(True)
+                if l.startswith("#define " + macro + " ")
+            ),
+            "",
+        )
+        bind(
+            "sdk/python/caliper/_wire_controls.py",
+            key,
+            value,
+            "",
+            suffix + " = [" + ("10_000" if value == 10000 else "2000") + "]",
+        )
+    # The owners of these sites change them with their event or shutdown path.
+    for key, file, pattern, value, summary, reason in (
+        (
+            "http_poll_ms",
+            "src/agent/mcp/loopback_http.cpp",
+            r"int wait_ms = (?P<value>\d+);",
+            100,
+            "Check for cancellation during HTTP transfer.",
+            END,
+        ),
+        (
+            "command_parse_s",
+            "src/agent/mcp/main.cpp",
+            r"seconds > (?P<value>100000)\) return usage_error",
+            100000,
+            "Stop decimal accumulation before an overflow.",
+            JOB,
+        ),
+        (
+            "command_min_s",
+            "src/agent/mcp/main.cpp",
+            r"seconds < (?P<value>1) \|\|",
+            1,
+            "Minimum command wait in seconds.",
+            JOB,
+        ),
+        (
+            "command_max_s",
+            "src/agent/mcp/main.cpp",
+            r"seconds > (?P<value>3600)\)",
+            3600,
+            "Maximum command wait in seconds.",
+            JOB,
+        ),
+        (
+            "mcp_stop_poll_ms",
+            "src/agent/mcp/server.cpp",
+            r"sleep_for\(std::chrono::milliseconds\((?P<value>10)\)\)",
+            10,
+            "Check for calls to finish after shutdown.",
+            END,
+        ),
+        (
+            "mcp_command_min_ms",
+            "src/agent/mcp/server.cpp",
+            r"command_timeout_ms < (?P<value>1000)\)",
+            1000,
+            "Reject a shorter command wait.",
+            JOB,
+        ),
+        (
+            "api_tick_ms",
+            "src/app/api/api_server.cpp",
+            r"h\.tick_ms = (?P<value>50);",
+            50,
+            "Check for an API request.",
+            JOB,
+        ),
+        (
+            "session_wait_warning_ms",
+            "src/app/builder/app_session.cpp",
+            r"cv\.wait_for\(lock, std::chrono::milliseconds\((?P<value>500)\)",
+            500,
+            "Show a warning before the session joins its last worker.",
+            END,
+        ),
+        (
+            "app_probe_s",
+            "src/app/main.cpp",
+            r"deadline = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>8)\)",
+            8,
+            "Probe the interpreter for available modules.",
+            JOB,
+        ),
+        (
+            "app_probe_exit_s",
+            "src/app/main.cpp",
+            r"wait_end = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>2)\)",
+            2,
+            "Wait for the interpreter to exit.",
+            END,
+        ),
+        (
+            "app_probe_poll_ms",
+            "src/app/main.cpp",
+            r"proc->wait_for\((?P<value>25),",
+            25,
+            "Check for a canceled interpreter probe.",
+            END,
+        ),
+        (
+            "app_probe_terminate_ms",
+            "src/app/main.cpp",
+            r"proc->terminate\((?P<value>1000)\)",
+            1000,
+            "Terminate the interpreter after a probe.",
+            END,
+        ),
+        (
+            "producer_copy_poll_us",
+            "src/compute/producer/producer_runtime.inc",
+            r"sleep_for\(std::chrono::microseconds\((?P<value>20)\)\)",
+            20,
+            "Probe the producer for a complete copy.",
+            FRAME,
+        ),
+    ):
+        registry += f'\n[limit.{key}]\nsummary = "{summary}"\nsource = "{reason}"\nstatus = "active"\nclass = "wait"\nvalue = {value}\ncopies = [\n    {{ file = "{file}", pattern = \'{pattern}\' }},\n]\n'
+    tag = "[limit.app_command_frame_budget_ms]"
+    idx = registry.index("copies = [\n", registry.index(tag)) + len("copies = [\n")
+    registry = (
+        registry[:idx]
+        + """    { file = "src/app/builder/app_session.cpp", pattern = 'im\\.opt\\.budget_ms = (?P<value>4\\.0);' },
+"""
+        + registry[idx:]
+    )
+
+
 def main():
     for group in sys.argv[1:]:
-        {"sdk": sdk, "sizes": sizes, "views": views, "host": host}[group]()
+        {"sdk": sdk, "pending": pending, "sizes": sizes, "views": views, "host": host}[
+            group
+        ]()
     tomllib.loads(registry)
     for file, text in sources.items():
         Path(file).write_text(text)

@@ -1139,7 +1139,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
             cancelled = cancelled || shared->cancel;
         }
         if (cancelled || r.timed_out) {
-            r.status = p->terminate(2000);
+            r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
         } else {
             // Both streams closed: the child is ending. Wait for it within a
             // bounded reaping window, and end it if the settings go meanwhile.
@@ -1153,7 +1153,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
                 }
                 if (c || watchdog.expired()) {
                     r.timed_out = !c;
-                    r.status = p->terminate(2000);
+                    r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
                     break;
                 }
             }
@@ -1410,7 +1410,7 @@ struct AgentSettings::FeatureInstallShared {
                 if (cancelled) {
                     r.status = p->terminate(0);
                 } else if (r.timed_out) {
-                    r.status = p->terminate(2000);
+                    r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
                 } else {
                     const auto reap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_limits::kFeatureReapS);
                     while (!p->wait_for(caliper_limits::kFeatureChildPollMs, &r.status)) {
@@ -1421,7 +1421,7 @@ struct AgentSettings::FeatureInstallShared {
                         }
                         if (std::chrono::steady_clock::now() >= reap_deadline) {
                             r.timed_out = true;
-                            r.status = p->terminate(2000);
+                            r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
                             break;
                         }
                     }

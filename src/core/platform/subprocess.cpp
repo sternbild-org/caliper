@@ -220,7 +220,7 @@ struct ProcessAccess {
 Process::Process() : impl_(std::make_unique<Impl>()) {}
 
 Process::~Process() {
-    if (impl_ && impl_->pid > 0) terminate(2000);
+    if (impl_ && impl_->pid > 0) terminate(caliper_limits::kSubprocessKillGraceMs);
     if (impl_) {
         close_fd(impl_->in);
         close_fd(impl_->out);

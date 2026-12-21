@@ -530,5 +530,5 @@ class SceneRoute:
                 link.stats["scenes_sent"] += 1
                 room -= 1
             else:
-                wait = 0.004 if wait is None else min(wait, 0.004)
+                wait = _limits.PY_SCENE_READY_POLL_S if wait is None else min(wait, _limits.PY_SCENE_READY_POLL_S)
         return wait
