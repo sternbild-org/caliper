@@ -71,6 +71,33 @@ def cpp_accessors(data):
     return "\n".join(lines) + "\n"
 
 
+def cpp_buffer_factories(data):
+    # Public factories name the device. Only object-backed storage takes
+    # a separate buffer and byte offset, as specified by DLPack.
+    factories = []
+    for row in data["devices"].values():
+        if not row["object_buffer"]:
+            continue
+        name = row["cpp"].lower()
+        factories.append(f"""    static TensorView from_{name}(void* buffer, uint64_t byte_offset, DType dt,
+                                 std::vector<int64_t> shape, std::vector<int64_t> strides = {{}},
+                                 std::shared_ptr<const void> owner = {{}},
+                                 std::function<TensorView()> to_cpu = {{}}) {{
+        TensorView tv;
+        tv.native_handle = buffer;
+        tv.byte_offset = byte_offset;
+        tv.dtype = dt;
+        tv.shape = std::move(shape);
+        tv.strides = std::move(strides);
+        tv.device = Device::{name}();
+        tv.owner = std::move(owner);
+        tv.to_cpu = std::move(to_cpu);
+        return tv;
+    }}
+""")
+    return "\n".join(factories)
+
+
 def warmup_device(data):
     # The default label belongs to the original buffer warmup hook.
     return f'_WARMUP_DEVICE = "{data["devices"]["METAL"]["torch"]}"\n'

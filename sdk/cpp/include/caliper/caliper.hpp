@@ -163,12 +163,13 @@ struct TensorView {
         return tv;
     }
 
-    static TensorView from_metal(void* mtl_buffer, uint64_t byte_offset, DType dt,
+    // BEGIN generated buffer factories
+    static TensorView from_metal(void* buffer, uint64_t byte_offset, DType dt,
                                  std::vector<int64_t> shape, std::vector<int64_t> strides = {},
                                  std::shared_ptr<const void> owner = {},
                                  std::function<TensorView()> to_cpu = {}) {
         TensorView tv;
-        tv.native_handle = mtl_buffer;
+        tv.native_handle = buffer;
         tv.byte_offset = byte_offset;
         tv.dtype = dt;
         tv.shape = std::move(shape);
@@ -178,6 +179,7 @@ struct TensorView {
         tv.to_cpu = std::move(to_cpu);
         return tv;
     }
+    // END generated buffer factories
 
     static TensorView from_vector(const std::vector<float>& v, std::vector<int64_t> shape = {}) {
         if (shape.empty()) shape = {static_cast<int64_t>(v.size())};

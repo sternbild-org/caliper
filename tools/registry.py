@@ -2784,6 +2784,12 @@ HANDLERS: dict[str, RegistryHandler] = {
                 registry_devices.cpp_accessors,
             ),
             BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "    // BEGIN generated buffer factories",
+                "    // END generated buffer factories",
+                registry_devices.cpp_buffer_factories,
+            ),
+            BlockTarget(
                 "sdk/cpp/include/caliper/embed.hpp",
                 "        // BEGIN generated device cases",
                 "        // END generated device cases",
