@@ -1,9 +1,10 @@
-"""Check public text before and after the Pages generators run.
+"""Collect public text for Identity after the isolated Pages build exits.
 
-Read NUL-separated commit IDs and messages from Git. Report locations
-without the input line or the generator output.
+Only this process writes the numbered inputs. It receives no deny list.
+Fail on incomplete data and keep input text out of diagnostics.
 """
 
+from contextlib import chdir
 import html
 import json
 import os
@@ -97,21 +98,29 @@ def file_name(path: Path) -> str:
     return name.replace("%", r"\u0025").replace(":", r"\u003a").replace("#", r"\u0023")
 
 
-def check_text(data: bytes, source: str, path: Path | None = None) -> None:
+def public_text(data: bytes) -> str:
     # Git treats a NUL as a binary marker. Decode marked Unicode text first.
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        text = data.decode("utf-16")
+        return data.decode("utf-16")
     elif b"\0" in data:
-        return
-    else:
-        text = data.decode("utf-8", errors="replace")
+        return ""
+    return data.decode("utf-8", errors="replace")
+
+
+def home_line(lines: list[str], path: Path | None) -> int | None:
     # Editors count from one.
-    for number, line in enumerate(text.splitlines(), 1):
-        if has_home_path(line, path):
-            sys.exit(f"::error::A home path occurs in {source}, line {number}.")
+    return next((i for i, line in enumerate(lines, 1) if has_home_path(line, path)), None)
 
 
-def check_inputs(messages: bytes) -> None:
+def check_text(data: bytes, source: str, path: Path | None = None, *, name: Path | None = None) -> None:
+    number = home_line(public_text(data).splitlines(), path)
+    if number:
+        if name is not None:
+            source += " " + file_name(name)
+        sys.exit(f"::error::A home path occurs in {source}, line {number}.")
+
+
+def check_inputs(messages: bytes, check=check_text) -> None:
     if not messages or not messages.endswith(b"\0"):
         raise ValueError
     # Git supplies a full SHA-1 and a raw body per record. Reject incomplete
@@ -120,9 +129,9 @@ def check_inputs(messages: bytes) -> None:
     for commit, message in zip(fields, fields, strict=True):
         if not re.fullmatch(rb"[0-9a-f]{40}", commit):
             raise ValueError
-        check_text(message, f"commit {commit.decode('ascii')}")
+        check(message, f"commit {commit.decode('ascii')}")
 
-    # The index excludes local caches. Only regular files have public file contents.
+    # The index excludes local caches and untracked generator output.
     records = subprocess.check_output(["git", "ls-files", "--stage", "-z"], stderr=subprocess.DEVNULL)
     if not records.endswith(b"\0"):
         raise ValueError
@@ -131,16 +140,20 @@ def check_inputs(messages: bytes) -> None:
         mode, _, stage = metadata.split()
         if stage != b"0":
             raise ValueError
-        if mode in (b"120000", b"160000"):  # Git symlink and submodule.
+        if mode == b"160000":  # A submodule stores only a Git object ID.
             continue
         path = Path(os.fsdecode(name))
-        if not stat.S_ISREG(path.lstat().st_mode):
+        if mode == b"120000":  # Scan the link text without following it.
+            data = os.fsencode(os.readlink(path))
+        elif stat.S_ISREG(path.lstat().st_mode):
+            data = path.read_bytes()
+        else:
             raise ValueError
         # Only a generated output can use the loader exception.
-        check_text(path.read_bytes(), f"tracked file {file_name(path)}")
+        check(data, "tracked file", name=path)
 
 
-def check_output(root: Path, pages: tuple[str, ...], source: str) -> None:
+def check_output(root: Path, pages: tuple[str, ...], source: str, check=check_text) -> None:
     # A missing generator or a link to an existing page must not satisfy the build.
     if root.parent.is_symlink() or not stat.S_ISDIR(root.lstat().st_mode):
         raise ValueError
@@ -155,14 +168,13 @@ def check_output(root: Path, pages: tuple[str, ...], source: str) -> None:
         for name in sorted(files):
             path = folder / name
             mode = path.lstat().st_mode
-            if stat.S_ISLNK(mode):
-                continue
+            # A link can escape the build tree or hide a page from the scan.
             if not stat.S_ISREG(mode):
                 raise ValueError
             data = path.read_bytes()
             if data and b"\0" not in data:
                 required.discard(path)
-            check_text(data, f"{source}, file {file_name(path.relative_to(root))}", path)
+            check(data, f"{source}, file", path, name=path.relative_to(root))
     if required:
         raise ValueError
 
@@ -171,26 +183,134 @@ def raise_error(error: OSError) -> None:
     raise error
 
 
-def build(*args: str) -> None:
-    # Generator output can quote the input. Only the exit status crosses this boundary.
-    subprocess.run(
-        [sys.executable, "-I", "-B", *args], check=True,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+def associated_pulls(commit: str) -> list[dict]:
+    # The event has no list of pull requests for a merge group or a push.
+    # GitHub can return more than one page of associations for a commit.
+    pages = json.loads(subprocess.check_output(
+        ["gh", "api", "--paginate", "--slurp",
+         f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{commit}/pulls"],
+        stderr=subprocess.DEVNULL,
+    ))
+    if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
+        raise ValueError
+    return [pull for page in pages for pull in page]
+
+
+def pull_requests(event: str, payload: dict, commits: dict[str, list[str]]):
+    if event == "pull_request":
+        yield payload["pull_request"]
+        return
+
+    # A synthetic queue commit can have no association of its own. Each merge
+    # on the first-parent path must resolve through its incoming head or the
+    # merge itself. Also check associations of intermediate commits.
+    linked = set()
+    for commit in commits:
+        for pull in associated_pulls(commit):
+            if commit in (pull["head"]["sha"], pull["merge_commit_sha"]):
+                linked.add(commit)
+            yield pull
+    head = os.environ["HEAD_SHA"]
+    while head in commits:
+        parents = commits[head]
+        # A direct push can have no pull request. For each project merge
+        # the second parent identifies the incoming head.
+        if event == "merge_group" and len(parents) != 2:
+            raise ValueError
+        if len(parents) > 1 and head not in linked and not linked.issuperset(parents[1:]):
+            raise ValueError
+        head = parents[0]
+    if head != os.environ["BASE_SHA"]:
+        raise ValueError
+
+
+def fragments(text: bytes):
+    # Gitleaks v8.24.3 detect/directory.go splits long lines after a 100,000-byte
+    # read and a lookahead. Keep each file within one read. Half a read covers
+    # the GitHub Actions secret limit (48 KiB), including both word borders.
+    # A space avoids binary magic at byte zero. An underscore at a cut prevents
+    # the cut itself from introducing a word border. Keep complete UTF-8 characters.
+    width = 100_000 - len(b"__")
+    offset = 0
+    for start in range(0, len(text), width // 2):
+        end = start + width
+        part = text[start:end].decode("utf-8", errors="ignore")
+        yield offset, ("_" if start else " ") + part + ("_" if end < len(text) else "\n")
+        if end >= len(text):
+            break
+        offset += text.count(b"\n", start, start + width // 2)
+
+
+def collect(directory: Path, outputs: Path, payload: dict) -> None:
+    # Only opaque names reach the scanner. Scan each display name too before
+    # a diagnostic can use it, even when the first failure is a home path.
+    directory.mkdir()
+    sources = []
+
+    def add(data: bytes, source: str, path: Path | None = None, *, name: Path | None = None) -> None:
+        text = public_text(data)
+        if not text:
+            return
+        lines = text.splitlines()
+        home = home_line(lines, path)
+        # Check the displayed spelling and the name before JSON escapes.
+        # Otherwise a non-ASCII letter or command marker can hide a match.
+        label = source
+        if name is not None:
+            source += " " + file_name(name)
+            label = source + "\n" + name.as_posix()
+        for offset, part in fragments("\n".join(lines).encode()):
+            number = len(sources)
+            sources.append((source, home, offset))
+            (directory / f"{number}.txt").write_text(part, encoding="utf-8")
+            (directory / f"{number}.name").write_text(label + "\n", encoding="utf-8", errors="replace")
+
+    event = os.environ["GITHUB_EVENT_NAME"]
+    history = os.environ["BASE_SHA"] + ".." + os.environ["HEAD_SHA"]
+    records = subprocess.check_output(
+        ["git", "--no-replace-objects", "log", "-z", "--format=%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%B",
+         history, "--"], stderr=subprocess.DEVNULL,
     )
-
-
-def main() -> None:
-    check_inputs(sys.stdin.buffer.read())
-    build("-m", "mkdocs", "build", "--strict")
-    build("site/build_lists.py", "--check-index")
-    build("site/build_examples.py")
-    # Each generator must supply its published entry pages, even when other files exist.
-    check_output(Path("site"), ("", "interfaces", "offerings", "contact", "examples"), "the built site")
-    check_output(Path("build/wiki-site"), ("",), "the built docs")
+    if not records.endswith(b"\0"):
+        raise ValueError
+    fields = iter(records[:-1].split(b"\0"))
+    commits = {}
+    messages = bytearray()
+    # Each record has the seven fields in the Git format above.
+    for sha, parents, author, address, committer, email, message in zip(*[fields] * 7, strict=True):
+        if not re.fullmatch(rb"[0-9a-f]{40}", sha):
+            raise ValueError
+        commits[sha.decode("ascii")] = parents.decode("ascii").split()
+        messages.extend(sha + b"\0" + message + b"\0")
+        for field, value in (("author", author), ("author address", address),
+                             ("committer", committer), ("committer address", email)):
+            add(value, f"commit {sha.decode('ascii')} {field}")
+    if os.environ["HEAD_SHA"] not in commits:
+        raise ValueError
+    check_inputs(bytes(messages), add)
+    for pull in pull_requests(event, payload, commits):
+        number = pull["number"]
+        # GitHub numbers are positive integers. Never use arbitrary text in a location.
+        if type(number) is not int or number <= 0 or not pull["title"].strip():
+            raise ValueError
+        for field in ("title", "body"):
+            value = pull[field]
+            # GitHub uses null for an empty body. These fields are text, thus
+            # a NUL cannot exempt them as binary files.
+            if field == "body" and value is None:
+                continue
+            if not isinstance(value, str) or "\0" in value:
+                raise ValueError
+            add(value.encode(), f"pull request {number} {field}")
+    with chdir(outputs):
+        check_output(Path("site"), ("", "interfaces", "offerings", "contact", "examples"), "the built site", add)
+        check_output(Path("build/wiki-site"), ("",), "the built docs", add)
+    (directory.parent / "locations.json").write_text(json.dumps(sources), encoding="utf-8")
 
 
 if __name__ == "__main__":
     try:
-        main()
-    except (OSError, ValueError, subprocess.CalledProcessError):
+        root = Path(os.environ["RUNNER_TEMP"])
+        collect(root / "inputs", root / "pages", json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()))
+    except (OSError, ValueError, KeyError, IndexError, AttributeError, TypeError, subprocess.CalledProcessError):
         sys.exit("::error::Cannot build or read all public outputs.")

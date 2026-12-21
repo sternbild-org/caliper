@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import chdir
 import importlib.util
+import os
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,9 @@ if str(HERE) not in sys.path:
 
 import registry_demos
 import registry_examples
-from check_public_output import check_inputs, check_output, file_name, has_home_path, site_text_error
+from check_public_output import (
+    check_inputs, check_output, file_name, fragments, has_home_path, pull_requests, site_text_error,
+)
 
 COMMIT_A = "1111111111111111111111111111111111111111"
 COMMIT_B = "2222222222222222222222222222222222222222"
@@ -179,6 +182,27 @@ class PublicOutputTest(unittest.TestCase):
     def test_relative_paths_and_variables(self) -> None:
         for text in ("$HOME/file", "sample/home/file", "https://example.org/home/file"):
             self.assertFalse(has_home_path(text))
+
+    def test_merge_group_requires_metadata_for_each_incoming_head(self) -> None:
+        # Two queue entries each contribute one merge and one incoming head.
+        first, last = "4" * 40, "5" * 40
+        commits = {last: [first, COMMIT_C], first: [COMMIT_A, COMMIT_B],
+                   COMMIT_B: [COMMIT_A], COMMIT_C: [COMMIT_A]}
+        pulls = {sha: [{"head": {"sha": sha}, "merge_commit_sha": None}] for sha in (COMMIT_B, COMMIT_C)}
+        with patch.dict(os.environ, BASE_SHA=COMMIT_A, HEAD_SHA=last), \
+                patch("check_public_output.associated_pulls", side_effect=lambda sha: pulls.get(sha, [])):
+            self.assertEqual(list(pull_requests("merge_group", {}, commits)), pulls[COMMIT_B] + pulls[COMMIT_C])
+            del pulls[COMMIT_B]
+            with self.assertRaises(ValueError):
+                list(pull_requests("merge_group", {}, commits))
+
+    def test_phrase_across_a_scanner_read_keeps_its_line_number(self) -> None:
+        # Cross the 100,000-byte read in Gitleaks detect/directory.go.
+        phrase = "qxvplorf zqbdryk"
+        text = b"\n" + b"x" * (100_000 - len(phrase) // 2) + b" " + phrase.encode()
+        lines = [offset + part[:part.index(phrase)].count("\n") + 1
+                 for offset, part in fragments(text) if phrase in part]
+        self.assertEqual(set(lines), {2})
 
 
 class SiteExamplesGeneratorTest(unittest.TestCase):

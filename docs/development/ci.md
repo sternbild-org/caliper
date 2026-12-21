@@ -34,11 +34,17 @@ The read-only `identity` job uses full history to check each commit between the 
 
 The job rejects absolute contributor home paths in commit messages, tracked text, the built site and the built docs. It checks each path on the line. The job fails if it cannot read the range, build the pages or check the output.
 
+The job also checks these outputs, author and committer details, and pull request titles and bodies against a private deny list. A pull request supplies its own text. For merge groups and pushes, the job reads the pull requests for each commit and requires an association for each merge.
+
+Only the project owner sets the organization secret `PERSONAL_DATA_DENY_LIST`, with one word or phrase per line. The job fails if the list is absent or empty. GitHub withholds secrets from forks, thus the summary states that the deny list check did not run on a fork pull request. The public checks still run. The merge queue requires the full check.
+
+The site and docs build in a separate container without access to the secret. The workflow pins the collector by its Git object ID because a pull request can change the checkout. Only the scan step receives the list. It writes temporary rules for Gitleaks 8.24.3, which matches complete words and phrases without regard to case.
+
 The check accepts an exact placeholder anywhere in a sentence. A longer word can identify a different account. In macOS and Linux examples, whitespace ends the account word. A slash in a later word can belong to a relative path.
 
 Windows profile names can contain spaces, and Windows accepts both slashes and backslashes. A profile path can thus look like a placeholder followed by a relative path. The check accepts this ambiguous case if the first word matches the placeholder exactly. It rejects other profile names even if they contain spaces.
 
-A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
+An error gives the relative path, commit ID or pull request field and the line number. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It hides a location if it contains private text or the job cannot check it. It escapes special characters in file names because the runner can read them as commands.
 
 Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `windows`, `linux` and `identity`. Each of these jobs reports on every pull request that is not a draft. When a scope job finds no native work, the job still reports a result, thus a docs-only pull request is not blocked. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
 
