@@ -137,9 +137,12 @@ struct EventRing::State {
     std::uint64_t start(std::uint64_t cursor) const { return cursor >= next ? 0 : cursor; }
     std::uint64_t gap(const EventFilter& filter) const {
         std::uint64_t last = 0;
-        for (const auto& [kind, seq] : evicted)
+        for (const auto& [kind, seq] : evicted) {
+            // No other kind can match a job ID, even without a kinds filter.
+            if (filter.job && kind != EventKind::job) continue;
             if (filter.kinds.empty() || std::find(filter.kinds.begin(), filter.kinds.end(), kind) != filter.kinds.end())
                 last = std::max(last, seq);
+        }
         return last;
     }
 };

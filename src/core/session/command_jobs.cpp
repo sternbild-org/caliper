@@ -59,6 +59,7 @@ CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
         job.complete = std::move(complete);
         publish(job, JobState::Accepted);
         auto refuse = [this, &job, &label](const std::string& message) {
+            job.work = {};  // A refused job must release its workspace snapshot.
             // Defer even a refusal until the caller can subscribe to the end.
             queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, message, label)] {
                 finish(job, CommandOutput::fail(error));
@@ -161,7 +162,10 @@ CommandResult CommandJobs::follow(CommandResult receipt) {
         if (it == jobs_.end())
             return CommandResult::failure(receipt.id, Error(caliper_codes::kCommandFailed, "The job left the tray."));
         // Only the drain releases the continuation and publishes the end.
-        if (!it->second->complete) return *it->second->record.end;
+        if (!it->second->complete) {
+            if (it->second->record.end) return *it->second->record.end;
+            return CommandResult::failure(receipt.id, Error(caliper_codes::kCommandShutdown, "The event stream closed."));
+        }
         queue_.wait_for_work();
         queue_.drain();
     }

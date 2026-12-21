@@ -98,6 +98,7 @@ std::future<CommandResult> CommandQueue::deny(std::string approval_id) {
 }
 
 std::size_t CommandQueue::drain(std::size_t max) {
+    std::lock_guard<std::mutex> drain_lock(consumer_);
     std::size_t ran = 0;
     while (ran < max) {
         Item item;
@@ -136,6 +137,7 @@ void CommandQueue::shutdown() {
         shut_ = true;
         changed_.notify_all();
     }
+    std::lock_guard<std::mutex> drain_lock(consumer_);
     // Stop the registry under its own lock so an in-flight invocation
     // cannot park a new card after shutdown collects the open ones.
     registry_.stop_commands();
@@ -151,10 +153,12 @@ void CommandQueue::shutdown() {
 }
 
 void CommandQueue::reject_next(Error error) {
+    std::lock_guard<std::mutex> drain_lock(consumer_);
     Item item;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (shut_ || items_.empty()) return;
+        // A reply already has a job. Only its end can resolve it.
+        if (shut_ || items_.empty() || items_.front().kind == Kind::reply) return;
         item = std::move(items_.front());
         items_.pop_front();
     }

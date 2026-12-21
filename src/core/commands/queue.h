@@ -88,6 +88,9 @@ private:
 
     CommandRegistry& registry_;
     Options options_;
+    // The last drain can run on the thread that shuts down the queue.
+    // It must not take over the job records during an earlier reply.
+    std::mutex consumer_;
     mutable std::mutex mutex_;
     std::deque<Item> items_;
     std::condition_variable changed_;

@@ -52,7 +52,7 @@ struct Bench {
         // A real scan holds the single worker behind the workspace lock.
         // Thus cancellation precedes even a write with no interruptible I/O.
         std::unique_ptr<caliper_workspace::WorkspaceLock> hold;
-        if (cancel) {
+        if (cancel && name != "data.query") {
             std::error_code ec;
             hold = std::make_unique<caliper_workspace::WorkspaceLock>(session->workspace(), ec);
             REQUIRE_FALSE(ec);
@@ -74,6 +74,10 @@ struct Bench {
         CHECK(state.at("job") == id);
         CHECK_FALSE(state.contains("result"));
         if (cancel) {
+            // For a query, cancel only after the worker starts. No drain
+            // can publish the result between this event and the request.
+            if (!hold && state.at("state") == "accepted")
+                REQUIRE(ring->wait(snapshot.cursor, {{EventKind::job}, {}, id}));
             // A direct headless invocation precedes the queued completion.
             const auto stop = session_test::ok(*session, "job.cancel", {{"job", id}});
             REQUIRE(stop.at("requested") == true);
@@ -147,6 +151,26 @@ TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job
         CHECK(bench.job("data.query", {{"sql", "SELECT * FROM missing"}}).error.code == "data.sql_error");
     }
     SUBCASE("cancel") { CHECK(bench.job("data.query", page, true).error.code == "command.cancelled"); }
+}
+
+TEST_CASE("shutdown resolves a local follower and publishes the same query cancellation") {
+    Bench bench("query-shutdown");
+    auto& queue = bench.session->queue();
+    CommandInvocation query;
+    query.name = "data.query";
+    query.origin = CommandOrigin::ui;
+    query.args = {{"sql", "SELECT 42"}};
+    auto end = queue.submit_following(std::move(query));
+    REQUIRE(queue.drain(1) == 1);
+    queue.wait_for_work();  // The worker posted its reply. Only the final drain can commit it.
+    queue.shutdown();
+    const auto result = end.get();
+    REQUIRE(result.error.code == "command.cancelled");
+    const auto snapshot = bench.ring->snapshot({{EventKind::job}, {}});
+    REQUIRE(snapshot.events.size() == 1);
+    CHECK(snapshot.events.front().fields.at("state") == "cancelled");
+    REQUIRE(snapshot.events.front().end);
+    CHECK(snapshot.events.front().end->error.message == result.error.message);
 }
 
 TEST_CASE("instrument.list publishes its scan, workspace failure or cancellation") {
