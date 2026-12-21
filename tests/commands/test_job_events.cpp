@@ -2,6 +2,7 @@
 // thread drains its queue. Each worker signals completion through the ring and
 // holds no session pointer. The command registry checks every result schema.
 #include "core/events_json.gen.h"
+#include "core/commands/command_table.h"
 #include "core/jobs/job_system.h"
 #include "core/workspace/workspace_files.h"
 #include "core/session/tests/helpers.h"
@@ -78,9 +79,14 @@ struct Bench {
             // can publish the result between this event and the request.
             if (!hold && state.at("state") == "accepted")
                 REQUIRE(ring->wait(snapshot.cursor, {{EventKind::job}, {}, id}));
-            // A direct headless invocation precedes the queued completion.
             const auto stop = session_test::ok(*session, "job.cancel", {{"job", id}});
             REQUIRE(stop.at("requested") == true);
+            if (hold) {
+                // The first job still holds the worker. Cancellation cannot depend on its return.
+                const auto stopped = ring->snapshot({{EventKind::job}, {}, id});
+                REQUIRE_FALSE(stopped.events.empty());
+                CHECK(stopped.events.back().fields.at("state") == "cancelled");
+            }
             hold.reset();
         }
         const auto result = session->follow_job(receipt);
@@ -151,6 +157,70 @@ TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job
         CHECK(bench.job("data.query", {{"sql", "SELECT * FROM missing"}}).error.code == "data.sql_error");
     }
     SUBCASE("cancel") { CHECK(bench.job("data.query", page, true).error.code == "command.cancelled"); }
+}
+
+TEST_CASE("each job descriptor starts a job for its example") {
+    Bench bench("declared-jobs");
+    session_test::ok(*bench.session, "blueprint.new");
+    // Refuse work after admission to exercise every handler without writing example files.
+    bench.critical = true;
+    for (const auto& row : command_table()) {
+        if (row.job == CommandJob::none) continue;
+        CAPTURE(row.name);
+        CommandInvocation inv;
+        inv.name = row.name;
+        inv.args = row.examples.front();
+        auto receipt = bench.session->invoke(std::move(inv));
+        REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
+        REQUIRE(receipt.result.contains("job"));
+        CHECK(bench.session->follow_job(receipt).error.code == "command.failed");
+    }
+}
+
+TEST_CASE("frame writes report the job that reserves the resource without losing history") {
+    Bench bench("job-reservations");
+    Session& session = *bench.session;
+    auto submit = [&](std::string name, json args = json::object()) {
+        CommandInvocation inv;
+        inv.name = std::move(name);
+        inv.args = std::move(args);
+        return session.invoke(std::move(inv));
+    };
+    const json file{{"id", "draft"}};
+    const json import{{"paths", {"points.csv"}}};
+    session_test::write_text(session.workspace() + "/points.csv", "x\n1\n");
+    session_test::ok(session, "blueprint.new");
+    session_test::ok(session, "instrument.save", file);
+    session_test::ok(session, "instrument.copy", {{"from", "draft"}, {"id", "copy"}});
+    const auto loader = session_test::ok(session, "data.import", import).at("loaders").front().at("id");
+    session_test::ok(session, "history.undo"); // The file copy and the loader import now flank the cursor.
+
+    // Keep the scan in the worker and the import behind it until both checks finish.
+    std::error_code error;
+    auto lock = std::make_unique<caliper_workspace::WorkspaceLock>(session.workspace(), error);
+    REQUIRE_FALSE(error);
+    const auto scan = submit("instrument.list");
+    REQUIRE(scan.ok);
+    const auto id = scan.result.at("job").get<std::uint64_t>();
+    const auto snapshot = bench.ring->snapshot({{EventKind::job}, {}, id});
+    REQUIRE_FALSE(snapshot.events.empty());
+    if (snapshot.events.front().fields.at("state") == "accepted")
+        REQUIRE(bench.ring->wait(snapshot.cursor, {{EventKind::job}, {}, id}));
+    const auto writer = submit("data.import", import);
+    REQUIRE(writer.ok);
+    auto refused = [](const CommandResult& result, const CommandResult& holder) {
+        CHECK(result.error.code == "command.failed");
+        CHECK(result.error.where == "job." + holder.result.at("job").dump());
+    };
+    refused(submit("piece.copy", {{"as", "glow_points"}, {"name", "points"}}), scan);
+    refused(submit("history.undo"), scan);
+    refused(submit("loader.delete", {{"id", loader}}), writer);
+    refused(submit("history.redo"), writer);
+    REQUIRE(submit("job.cancel", writer.result).ok);
+    lock.reset();
+    REQUIRE(session.follow_job(scan).ok);
+    CHECK(session.registry().history_state().can_undo);
+    CHECK(session.registry().history_state().can_redo);
 }
 
 TEST_CASE("shutdown resolves a local follower and publishes the same query cancellation") {

@@ -2,11 +2,14 @@
 // The worker only takes prepared work and posts a reply, including on error.
 #include "core/session/command_jobs.h"
 #include "core/events_json.gen.h"
+#include "protocol/caliper_codes.gen.h"
+#include <algorithm>
 
 namespace caliper_builder {
 
 struct CommandJobs::Job {
     JobEvent event;
+    CommandJob resource;
     std::string name;
     std::string origin;
     Event record;
@@ -48,11 +51,12 @@ CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
     std::string label = inv.name;
     if (inv.args.contains("id") && inv.args["id"].is_string()) label += " " + inv.args["id"].get<std::string>();
     CommandOutput out;
-    out.start = [this, id = inv.id, name = inv.name, origin = inv.origin, label = std::move(label),
+    out.start = [this, resource = ctx.descriptor.job, id = inv.id, name = inv.name, origin = inv.origin, label = std::move(label),
                  work = std::move(work)](CommandOutput::Finish complete) mutable {
         const auto number = next_job_id();
         auto& job = *jobs_.emplace(number, std::make_unique<Job>()).first->second;
         job.event = {number, label, JobState::Accepted, 0, {}, {}};
+        job.resource = resource;
         job.name = name;
         job.origin = command_origin_name(origin);
         job.work = std::move(work);
@@ -139,9 +143,35 @@ void CommandJobs::clear_finished() {
     finished_.clear();
 }
 
+Error CommandJobs::conflict(CommandJob resource) const {
+    // The first unfinished owner has the earliest turn on the single worker.
+    for (const auto& [id, job] : jobs_)
+        if (job->resource == resource && job->complete)
+            return Error(caliper_codes::kCommandFailed,
+                         "Job " + std::to_string(id) + " reserves this resource until its end.",
+                         "job." + std::to_string(id));
+    return {};
+}
+
 bool CommandJobs::cancel(std::uint64_t id) {
     auto it = jobs_.find(id);
-    return it != jobs_.end() && it->second->control.cancel();
+    if (it == jobs_.end() || !it->second->complete) return false; // A finished job has no work to cancel.
+    Job& job = *it->second;
+    {
+        // Taking the job and withdrawing it are mutually exclusive. After
+        // the worker takes it, only the worker reply can end it.
+        std::unique_lock<std::mutex> lock(mutex_);
+        const auto pending = std::find(waiting_.begin(), waiting_.end(), &job);
+        if (pending == waiting_.end()) {
+            lock.unlock(); // An interrupt can call a library outside the worker queue.
+            return job.control.cancel();
+        }
+        waiting_.erase(pending);
+    }
+    job.control.cancel();
+    job.work = {};
+    finish(job, {});
+    return true;
 }
 
 void CommandJobs::stop() {

@@ -203,6 +203,7 @@ public:
     void restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo);
     // A successful mutation without a history change can retry a failed checkpoint.
     void set_history_observer(std::function<void(bool changed)> observer);
+    void set_history_guard(std::function<Error(const CommandDescriptor&)> guard);
     void stop_commands();
 
 private:
@@ -267,6 +268,7 @@ private:
     std::deque<Answer> answers_;
     CommandHistory history_;
     std::function<void(bool)> history_observer_;
+    std::function<Error(const CommandDescriptor&)> history_guard_;
     bool stopped_ = false;
     CommandJournal* journal_ = nullptr;
     ApprovalPolicy policy_;

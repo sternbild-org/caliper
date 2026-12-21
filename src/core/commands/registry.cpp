@@ -354,6 +354,11 @@ void CommandRegistry::restore_history(std::vector<HistoryStep> undo, std::vector
     history_.restore(std::move(undo), std::move(redo));
 }
 
+void CommandRegistry::set_history_guard(std::function<Error(const CommandDescriptor&)> guard) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    history_guard_ = std::move(guard);
+}
+
 void CommandRegistry::set_history_observer(std::function<void(bool)> observer) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     history_observer_ = std::move(observer);
@@ -1006,6 +1011,18 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bo
                               "The history changed while the request waited for approval; list it and ask again.", ""));
 
     const std::size_t want = steps_arg(inv.args, 1);
+    // Check the complete move before the first write. Resource contention
+    // cannot invalidate a step or leave half a group on the other stack.
+    if (history_guard_) {
+        for (std::size_t i = 0; i < std::min(want, stack.size()); ++i) {
+            for (const auto& record : stack[stack.size() - 1 - i].records) {
+                const auto found = commands_.find(record.invocation.name);
+                if (found == commands_.end()) continue; // The undo decoder reports unknown records.
+                if (Error e = history_guard_(found->second.descriptor))
+                    return CommandResult::failure(inv.id, std::move(e));
+            }
+        }
+    }
     json summaries = json::array();
     std::size_t done = 0;
     for (; done < want; ++done) {

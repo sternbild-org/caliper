@@ -2205,7 +2205,7 @@ const Row kRows[] = {
      "Request a stop before the job commits its changes. Read the final state with events.wait. "
      "The request returns false if the job is unknown or past its last cancellation point.",
      R"json({"type":"object","additionalProperties":false,"required":["job"],"properties":{
-        "job":{"type":"integer","minimum":1,"description":"The command job ID. Zero means no job."}}})json",
+        "job":{"type":"integer","minimum":1,"description":"Positive ID from the command receipt. Only accepted jobs can be cancelled."}}})json",
      R"json({"type":"object","additionalProperties":false,"required":["requested"],"properties":{
         "requested":{"type":"boolean","description":"The job accepted the request."}}})json",
      R"json({"job":1})json"},
@@ -2223,7 +2223,7 @@ const Row kRows[] = {
      R"json({"type": "object", "additionalProperties": false, "required": [],
       "properties": {
         "cursor": {"type": "integer", "minimum": 0, "default": 0, "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps."},
-        "job": {"type":"integer","minimum":1,"description":"Only events of this job. Omit for all jobs. Zero means no job."},
+        "job": {"type":"integer","minimum":1,"description":"Positive ID from the command receipt. Omit for all jobs."},
         "snapshot": {"type": "boolean", "description": "Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor."},
         "follow": {"type": "boolean", "description": "Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately."},
         "kinds": {"$use": "event_filter", "description": "Only these kinds. Omit for all kinds."},
@@ -2673,6 +2673,7 @@ struct Effect {
     // Destructive actions, edits and run commands can need consent by
     // effect. Only the rows with a different review rule override it.
     std::optional<bool> review = std::nullopt;
+    CommandJob job = CommandJob::none;  // Only worker calls need a receipt and an end event.
 };
 const Effect kEffects[] = {
     {"app.info", E::read},
@@ -2682,13 +2683,13 @@ const Effect kEffects[] = {
     {"catalog.list", E::read},
     {"catalog.describe", E::read},
     {"catalog.sample", E::read},
-    {"data.query", E::read},
-    {"data.import", E::change},
+    {"data.query", E::read, {}, CommandJob::query},
+    {"data.import", E::change, {}, CommandJob::loaders},
     {"loader.list", E::read},
     {"loader.describe", E::read},
-    {"loader.create", E::change, true},  // The recipe can run Python.
-    {"loader.update", E::change},
-    {"loader.run", E::change},
+    {"loader.create", E::change, true, CommandJob::loaders},  // The recipe can run Python.
+    {"loader.update", E::change, {}, CommandJob::loaders},
+    {"loader.run", E::change, {}, CommandJob::loaders},
     {"loader.delete", E::change},
     {"blueprint.new", E::change, true},  // A new document can replace unsaved work.
     {"blueprint.open", E::change, true},  // An open can replace unsaved work.
@@ -2711,12 +2712,12 @@ const Effect kEffects[] = {
     {"preview.diff", E::read},
     {"preview.commit", E::edit, false},  // The person already chose to apply the preview.
     {"preview.discard", E::read},
-    {"instrument.save", E::change},
-    {"instrument.copy", E::change},
-    {"instrument.rename", E::change},
-    {"instrument.remove", E::change},
+    {"instrument.save", E::change, {}, CommandJob::files},
+    {"instrument.copy", E::change, {}, CommandJob::files},
+    {"instrument.rename", E::change, {}, CommandJob::files},
+    {"instrument.remove", E::change, {}, CommandJob::files},
     {"instrument.open", E::change, true},  // An open can replace unsaved work.
-    {"instrument.list", E::read},
+    {"instrument.list", E::read, {}, CommandJob::files},
     {"review.status", E::read},
     {"approval.cancel", E::change},
     {"approval.result", E::read},
@@ -2759,12 +2760,12 @@ const Effect kEffects[] = {
     {"program.remove", E::edit},
     {"program.status", E::read},
     {"piece.check", E::read},
-    {"piece.list", E::read},
+    {"piece.list", E::read, {}, CommandJob::files},
     {"piece.show", E::read},
     {"piece.save", E::change},
     {"piece.copy", E::change},
     {"piece.update", E::change},
-    {"piece.remove", E::change},
+    {"piece.remove", E::change, {}, CommandJob::files},
     {"program.read", E::read},
     {"intervene.points", E::read},
     {"feature.dictionary", E::read},
@@ -2915,17 +2916,15 @@ Table build() {
                                             "something else (kEffects).");
             else {
                 d.effect = e->kind;
+                d.job = e->job;
                 d.needs_approval = e->review.value_or(d.destructive || d.effect == E::run || d.effect == E::edit);
             }
             // A job returns its ID before the worker has a value. Keep the
             // original schema only on the command that produces that value.
-            if (d.name == "data.query" || d.name == "instrument.list" || d.name == "piece.list" ||
-                d.name == "piece.remove" || d.name == "data.import" || d.name == "loader.run" ||
-                d.name == "loader.create" || d.name == "loader.update" || d.name == "instrument.save" ||
-                d.name == "instrument.copy" || d.name == "instrument.rename" || d.name == "instrument.remove") {
+            if (d.job != CommandJob::none) {
                 d.job_result = std::move(d.result);
                 d.result = json::parse(R"json({"type":"object","additionalProperties":false,"required":["job"],
-                    "properties":{"job":{"type":"integer","minimum":1,"description":"Job ID. Zero means no job."}}})json");
+                    "properties":{"job":{"type":"integer","minimum":1,"description":"Positive ID of the accepted job. Use this ID to follow its events."}}})json");
                 d.summary = "Returns a job ID. Follow job events with events.wait for the result or failure. " + d.summary;
             }
             if (d.agents && d.needs_approval) {

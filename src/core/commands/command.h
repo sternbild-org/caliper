@@ -62,6 +62,10 @@ std::optional<CommandEffect> command_effect_from_name(std::string_view name);
 
 inline constexpr std::size_t kMaxCommandBriefChars = 90;
 
+// File jobs share the workspace lock. Loader writes share the database.
+// A read-only query uses its own connection and does not reserve a writer.
+enum class CommandJob { none, query, files, loaders };
+
 struct CommandDescriptor {
     std::string name;     // group.verb
     std::string brief;    // one sentence of at most kMaxCommandBriefChars characters, for tool selection
@@ -81,6 +85,7 @@ struct CommandDescriptor {
     bool needs_approval = false;
     CommandEffect effect = CommandEffect::unset;  // what it does (above)
     nlohmann::json job_result;  // The end event carries this value. Null for an immediate result.
+    CommandJob job = CommandJob::none;  // Immediate commands return their result on the drain.
 };
 
 Error check_command_name(std::string_view name);

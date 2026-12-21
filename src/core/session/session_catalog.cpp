@@ -450,6 +450,8 @@ CommandOutput Session::Impl::loader_delete(const CommandContext& ctx) {
                     "Keeping the outputs of a deleted loader is not available yet; delete it without keep_outputs, "
                     "or keep the loader.",
                     "args.keep_outputs");
+    // Deletion changes the same tables as a loader transaction on its private connection.
+    if (Error e = jobs->conflict(CommandJob::loaders)) return CommandOutput::fail(std::move(e));
     LoaderStore::LoaderGet got = store->get(id);
     if (got.error.code == caliper_codes::kLoaderNotFound)
         return fail(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + "; loader.list shows them.",
