@@ -305,7 +305,10 @@ Error write_workspace_piece(const std::string& workspace, const blueprint::Piece
         if (!cp::check_piece_name(entry.first, 1).ok())
             return fail(cp::kPieceBadPath, "A sample names no input " + quote(entry.first) + ".");
     std::error_code ec;
-    caliper_workspace::WorkspaceLock lock(fs::u8path(workspace), ec);
+    // Copy, update and save run on the frame. Only a worker can wait for another process.
+    caliper_workspace::WorkspaceLock lock(fs::u8path(workspace), ec, {}, false);
+    if (ec == std::errc::resource_unavailable_try_again)
+        return fail(caliper_codes::kCommandBusy, "Another process holds the workspace.");
     if (ec) return fail(cp::kPieceBadPath, "Cannot lock the workspace: " + ec.message());
     fs::path root;
     if (Error e = pieces_root(workspace, true, &root)) return e;

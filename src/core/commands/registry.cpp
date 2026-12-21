@@ -981,6 +981,7 @@ Error CommandRegistry::undo_step(HistoryStep& step) {
             return Error(caliper_codes::kHistoryUndoFailed,
                          "The undo of " + step.records[k].invocation.name + " failed: " + err.message,
                          step.records[k].invocation.name);
+            if (err.code == caliper_codes::kCommandBusy) return err;
         }
     }
     return {};
@@ -1000,6 +1001,7 @@ Error CommandRegistry::redo_step(HistoryStep& step) {
             return Error(caliper_codes::kHistoryRedoFailed,
                          "The redo of " + step.records[k].invocation.name + " failed: " + err.message,
                          step.records[k].invocation.name);
+            if (err.code == caliper_codes::kCommandBusy) return err;
         }
     }
     return {};
@@ -1046,6 +1048,8 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bo
             if (err.code == caliper_codes::kHistoryInconsistent) {
                 history_.clear();
             } else if (undo) {
+            // A busy file did not invalidate the record. The caller can repeat this step.
+            if (err.code == caliper_codes::kCommandBusy) return CommandResult::failure(inv.id, err);
                 history_.clear_undo();
                 err.message += " The step and every older step were dropped from the history.";
             } else {

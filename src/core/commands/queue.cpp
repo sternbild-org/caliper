@@ -1,6 +1,7 @@
 // The queue owns pending submissions under its mutex. The drain releases
 // the mutex before the registry runs a command or publishes a decision.
 #include <core/commands/queue.h>
+#include <core/workspace/workspace_files.h>
 #include <core/commands/command_table.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -110,8 +111,11 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
                 "A handler cannot drain its own queue.")));
         // Only a headless owner may pump earlier work. A frame may take one
         // immediately available turn, never a backlog or its own readback.
-        if (frame_ready_ && (item.barrier || !items_.empty()))
+        if (frame_ready_ && item.barrier)
             return ready(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
+                "Submit the capture asynchronously because the frame must draw.")));
+        if (frame_ready_ && !items_.empty())
+            return ready(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
                 "Submit the command asynchronously while the frame has pending work.")));
     }
     if (items_.size() >= options_.max_waiting)
@@ -215,6 +219,7 @@ std::size_t CommandQueue::drain(std::size_t max) {
             queue.changed_.notify_all();  // Shutdown can now release the job records.
         }
     } end{*this};
+    caliper_workspace::WorkspaceLock::NoWait no_wait;
     std::size_t ran = 0;
     while (ran < max) {
         Item item;

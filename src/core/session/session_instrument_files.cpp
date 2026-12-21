@@ -103,7 +103,10 @@ void Session::Impl::bind_instrument_undo() {
     registry->bind_undo(kInstrumentFiles, valid_instrument_files, [this](json& fields, bool undo) -> Error {
         std::lock_guard<std::mutex> lock(doc_mutex);
         std::error_code ec;
-        caliper_workspace::WorkspaceLock workspace_lock(ws(), ec);
+        // A replay must return to the renderer even if another process holds the workspace.
+        caliper_workspace::WorkspaceLock workspace_lock(ws(), ec, {}, false);
+        if (ec == std::errc::resource_unavailable_try_again)
+            return Error(caliper_codes::kCommandBusy, "Another process holds the workspace.");
         if (ec) return Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
         InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
                                 fields.at("detached_doc").get<std::uint64_t>(), fields.at("detached_display").get<std::uint64_t>()};

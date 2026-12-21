@@ -1634,6 +1634,15 @@ status = "retired"
 replaced_by = "command.cancelled"
 copies = []
 
+[entries."command.busy"]
+summary = "An immediate command needs a resource that another job or process holds."
+source = "src/core/session/command_jobs.cpp"
+status = "active"
+copies = [
+    { file = "src/core/session/command_jobs.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
+    { file = "src/core/commands/permissions.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
+]
+
 [entries."command.cancelled"]
 summary = "The caller cancels a command before the person answers its approval."
 source = "src/core/commands/registry.cpp"

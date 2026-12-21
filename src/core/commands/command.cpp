@@ -283,6 +283,7 @@ json command_result_to_json(const CommandResult& r) {
         json error = {{"code", safe_string(r.error.code)},
                       {"message", safe_string(r.error.message)},
                       {"where", safe_string(r.error.where)}};
+        if (r.error.job) error["job"] = *r.error.job;
         if (!r.approval.empty()) error["approval"] = safe_string(r.approval);
         out["error"] = std::move(error);
     }
@@ -313,6 +314,11 @@ CommandResultParse command_result_from_json(const json& v) {
     const json& e = v["error"];
     for (const auto& item : e.items()) {
         const std::string& k = item.key();
+        if (k == "job") {
+            if (!item.value().is_number_unsigned()) return fail("A job ID is an unsigned integer.", "error.job");
+            r.error.job = item.value().get<std::uint64_t>();
+            continue;
+        }
         if (k != "code" && k != "message" && k != "where" && k != "approval")
             return fail("An error has no field of this name.", "error." + k);
         if (!item.value().is_string()) return fail("The fields of an error are strings.", "error." + k);

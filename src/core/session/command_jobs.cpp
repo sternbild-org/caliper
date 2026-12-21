@@ -146,10 +146,11 @@ void CommandJobs::clear_finished() {
 Error CommandJobs::conflict(CommandJob resource) const {
     // The first unfinished owner has the earliest turn on the single worker.
     for (const auto& [id, job] : jobs_)
-        if (job->resource == resource && job->complete)
-            return Error(caliper_codes::kCommandFailed,
-                         "Job " + std::to_string(id) + " reserves this resource until its end.",
-                         "job." + std::to_string(id));
+        if (job->resource == resource && job->complete) {
+            Error busy(caliper_codes::kCommandBusy, "Job " + std::to_string(id) + " reserves this resource until its end.");
+            busy.job = id;
+            return busy;
+        }
     return {};
 }
 

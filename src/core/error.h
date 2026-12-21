@@ -8,6 +8,8 @@
 // is one plain sentence for a person. `where` locates the fault when that helps:
 // a path inside a document ("panel[2].bind.y"), a line and column ("12:7") or a
 // file name.
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -17,6 +19,8 @@ struct Error {
     std::string code;
     std::string message;
     std::string where;
+    // A busy command can name its holder. An external process has no session job.
+    std::optional<std::uint64_t> job;
 
     Error() = default;
     Error(std::string c, std::string m, std::string w = {})

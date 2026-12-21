@@ -194,6 +194,12 @@ TEST_CASE("frame writes report the job that reserves the resource without losing
     std::error_code error;
     auto lock = std::make_unique<caliper_workspace::WorkspaceLock>(session.workspace(), error);
     REQUIRE_FALSE(error);
+    // A second process has no job ID. A refusal must leave the move available.
+    const auto external = submit("history.undo");
+    CHECK(external.error.code == "command.busy");
+    CHECK_FALSE(external.error.job);
+    CHECK(session.registry().history_state().can_undo);
+    CHECK(submit("piece.copy", {{"as", "glow_points"}, {"name", "points"}}).error.code == "command.busy");
     const auto scan = submit("instrument.list");
     REQUIRE(scan.ok);
     const auto id = scan.result.at("job").get<std::uint64_t>();
@@ -204,8 +210,10 @@ TEST_CASE("frame writes report the job that reserves the resource without losing
     const auto writer = submit("data.import", import);
     REQUIRE(writer.ok);
     auto refused = [](const CommandResult& result, const CommandResult& holder) {
-        CHECK(result.error.code == "command.failed");
-        CHECK(result.error.where == "job." + holder.result.at("job").dump());
+        CHECK(result.error.code == "command.busy");
+        const auto parsed = command_result_from_json(command_result_to_json(result));
+        REQUIRE_FALSE(parsed.error);
+        CHECK(parsed.result.error.job == holder.result.at("job").get<std::uint64_t>());
     };
     refused(submit("piece.copy", {{"as", "glow_points"}, {"name", "points"}}), scan);
     refused(submit("history.undo"), scan);
