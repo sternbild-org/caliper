@@ -64,6 +64,12 @@ MACOS_ONLY = {
     "tests/commands/test_service_proxies.cpp",
     "src/runtime/live/live_core.cpp",
     "src/runtime/live/live_attach.cpp",
+    # Windows maps named sections and excludes the POSIX session targets.
+    "src/compute/device/host/segment_posix.cpp",
+    "src/compute/live/live_client.cpp",
+    "src/compute/live/live_run.cpp",
+    "src/compute/live/tests/test_live_posix.cpp",
+    "sdk/python/src/_live.cpp",
     "src/protocol/net/tests/test_net_ws.cpp",
     "tests/commands/test_net_hub.cpp",
     "src/app/api/tests/test_api.cpp",
@@ -122,10 +128,12 @@ def off_on_windows(rel: str) -> bool:
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
-    "src/core/platform/device_query_cuda.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
-    "src/compute/device/cuda/cuda_driver.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
+    "src/compute/device/host/segment_win.cpp": "src/compute/device/host/host.cpp",
+    "src/compute/device/cuda/cuda.cpp": "src/compute/device/host/host.cpp",
+    "src/compute/device/cuda/cuda_driver.cpp": "src/compute/device/host/host.cpp",
+    "src/compute/device/cuda/cuda_storage.cpp": "src/compute/device/host/host.cpp",
+    "src/compute/device/cuda/interop_win.cpp": "src/compute/device/host/host.cpp",
     "src/compute/gfx/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
-    "src/compute/device/cuda/cuda_storage.cpp": "src/compute/gfx/core.cpp",
     "src/compute/producer/tests/test_cuda_storage.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/runtime/live/live_unsupported.cpp": "src/runtime/live/live_controls.cpp",
     "src/runtime/renderer/vulkan_renderer.cpp": "src/runtime/embed/core_lifecycle.cpp",
