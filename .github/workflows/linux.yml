@@ -47,18 +47,7 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      # The packages of the Linux build guide (docs/development/setup-and-build.md).
-      - name: Install the build packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build git pkg-config \
-            python3-dev zlib1g-dev libcurl4-openssl-dev libssl-dev libgl-dev \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsecret-1-dev gnome-keyring
-      # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
-      - name: Fetch the crates of the WGSL compiler
-        run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
+      - uses: ./.github/actions/linux-dependencies
       - id: sccache
         uses: ./.github/actions/compiler-cache
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.

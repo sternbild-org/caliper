@@ -75,30 +75,7 @@ jobs:
       - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
-      # The sidecar and parity drivers must work without Torch or the interpretation stack.
-      - name: Make the agent and parity Python
-        run: |
-          uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/agent-py"
-          # Select only the sidecar and parity tools from the test extra.
-          python3 - <<'PY' > "$RUNNER_TEMP/agent-tools.txt"
-          import re, tomllib
-          with open("pyproject.toml", "rb") as source:
-              tools = tomllib.load(source)["project"]["optional-dependencies"]["test"]
-          for requirement in tools:
-              if re.match(r"^(agent-client-protocol|pyarrow|pytest|pytest-xdist)(?![\w.-])", requirement):
-                  print(requirement)
-          PY
-          uv pip install --python "$RUNNER_TEMP/agent-py/bin/python" \
-            -r pyproject.toml --extra agent -r "$RUNNER_TEMP/agent-tools.txt"
-          "$RUNNER_TEMP/agent-py/bin/python" - <<'PY'
-          import os, pathlib, sysconfig
-          purelib = pathlib.Path(sysconfig.get_path("purelib"))
-          (purelib / "caliper_repo.pth").write_text(
-              f"{os.getcwd()}/sdk/python\n",
-              encoding="utf-8",
-          )
-          PY
-          PYTHONPATH=sdk/python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"
+      - uses: ./.github/actions/agent-python
       # The source WGSL build uses the Cargo graph in the release build folder.
       - uses: ./.github/actions/main-cache
         with:
