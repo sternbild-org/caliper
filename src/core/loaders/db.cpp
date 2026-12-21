@@ -233,6 +233,8 @@ Error Db::check_create(const std::string& sql) {
     return check_one(*impl_->con, sql, duckdb::StatementType::CREATE_STATEMENT, "CREATE");
 }
 
+void Db::interrupt() { impl_->con->Interrupt(); }
+
 std::unique_ptr<Db> Db::reader() const {
     auto reader = std::make_unique<Db>();
     reader->impl_ = std::make_unique<Impl>();

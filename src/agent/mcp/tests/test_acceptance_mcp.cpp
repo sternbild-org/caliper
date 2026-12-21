@@ -214,7 +214,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
         const json ran = call_with_approval(child, host, "run-" + std::to_string(n++), "loader.run", {{"id", l["id"]}},
                                             "allow");
         REQUIRE(ran["ok"] == true);
-        CHECK(ran["result"]["outputs"].size() == 1);
+        CHECK(job_result(child, ran.at("result")).at("outputs").size() == 1);
     }
 
     // Read the catalog and query the table.

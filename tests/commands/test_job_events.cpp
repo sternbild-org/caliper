@@ -222,6 +222,27 @@ TEST_CASE("data.import reports recipes, rejected paths, refusal or cancellation"
     }
 }
 
+TEST_CASE("loader.run reports the committed sources, missing loader or cancellation") {
+    Bench bench("loader-run-end");
+    const json args{{"id", "points"}};
+    session_test::write_text(bench.session->workspace() + "/points.csv", "x\n1\n");
+    session_test::ok(*bench.session, "data.import", {{"paths", {"points.csv"}}, {"run", false}});
+    SUBCASE("run") {
+        const auto reply = bench.job("loader.run", args);
+        REQUIRE(reply.ok);
+        CHECK(reply.result.at("outputs").front().at("id") == "table:points");
+        CHECK(reply.result.at("id") == "points");
+        CHECK(reply.result.contains("elapsed_ms"));
+    }
+    SUBCASE("missing loader") {
+        CHECK(bench.job("loader.run", {{"id", "missing"}}).error.code == "loader.not_found");
+    }
+    SUBCASE("cancel") {
+        CHECK_FALSE(bench.job("loader.run", args, true).ok);
+        CHECK(bench.session->store().sources().empty());
+    }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

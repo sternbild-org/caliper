@@ -345,7 +345,7 @@ TEST_CASE("the server returns an approval ID for each caller origin") {
 
     const auto asked = sv.post("loader.run", {{"id", "a"}}).json_body();
     REQUIRE(asked["error"]["code"] == "command.needs_approval");
-    const auto result = sv.s->queue().approve(asked["error"]["approval"]).get();
+    const auto result = sv.s->queue().approve(asked["error"]["approval"], true).get();
     REQUIRE(result.ok);
     CHECK(result.result["outputs"][0]["id"] == "table:a");
     const auto denied = post_to(agent, "loader.delete", {{"id", "a"}});

@@ -62,6 +62,7 @@ struct Session::Impl::LoaderWork {
     std::map<std::string, double> elapsed;
 
     RunResult run_loader(const std::string& id, bool allow, double* elapsed_ms = nullptr);
+    CommandOutput loader_run(const CommandInvocation& inv);
     CommandOutput data_import(const CommandInvocation& inv);
 };
 
@@ -412,9 +413,13 @@ CommandOutput Session::Impl::loader_update(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::loader_run(const CommandContext& ctx) {
-    const std::string id = str_arg(ctx.invocation.args, "id");
+    return loader_job(ctx, &LoaderWork::loader_run, python_approved(ctx.invocation));
+}
+
+CommandOutput Session::Impl::LoaderWork::loader_run(const CommandInvocation& inv) {
+    const std::string id = str_arg(inv.args, "id");
     double ms = 0;
-    RunResult r = run_loader(id, python_approved(ctx.invocation), &ms);
+    RunResult r = run_loader(id, allow_python, &ms);
     if (r.error) {
         Error e = r.error;
         if (e.code == caliper_codes::kLoaderNotFound) e.where = "args.id";

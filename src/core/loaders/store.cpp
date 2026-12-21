@@ -265,6 +265,7 @@ struct LoaderStore::Impl {
     std::vector<std::string> granted_files;
     std::vector<std::string> granted_folders;
     std::unique_ptr<Db> db;
+    JobControl* control = nullptr;  // Only the private run connection accepts interrupts.
 
     fs::path ws() const { return fs::u8path(workspace); }
     fs::path loader_file(const std::string& id) const { return ws() / "loaders" / fs::u8path(id + kLoaderSuffix); }
@@ -862,6 +863,12 @@ struct LoaderStore::Impl {
     // ---- runs ----
 
     RunResult failed(const std::string& id, const std::string& now, Error e) {
+        // Failed status is a durable change to the loader record.
+        if (control && !control->commit()) {
+            RunResult cancelled;
+            cancelled.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
+            return cancelled;
+        }
         set_status(id, now, e);
         RunResult res;
         res.error = std::move(e);
@@ -910,6 +917,12 @@ struct LoaderStore::Impl {
             db->rollback();
             discard();
             return failed(id, now, err);
+        }
+        if (control && !control->commit()) {
+            db->rollback();
+            discard();
+            res.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
+            return res;
         }
         if (Error e = db->commit()) {
             db->rollback();
@@ -1032,6 +1045,12 @@ struct LoaderStore::Impl {
                                          out_dir.u8string()));
         }
 
+        // The script can change external files. Until the process has a
+        // stop protocol, launch is the last reversible point of this run.
+        if (control && !control->commit()) {
+            cleanup();
+            return {};
+        }
         if (lock) lock->unlock();
         PythonScriptResult ran = run_python_script(args, options.python, options.python_limits);
         if (lock) lock->lock();
@@ -1102,6 +1121,7 @@ struct LoaderStore::Impl {
         ExpandResult expanded = expand_input(l.path, roots());
         if (expanded.error) return fail(expanded.error);
         for (const std::string& f : expanded.files) {
+            if (control && control->cancelled()) return {};
             if (Error e = check_not_pickle(f, options.limits)) return fail(e);
         }
         ReaderKind reader;
@@ -1285,7 +1305,13 @@ RunResult LoaderStore::run(const std::string& id, const RunOptions& options) {
     work.granted_files = impl_->granted_files;
     work.granted_folders = impl_->granted_folders;
     work.db = impl_->db->reader();
+    work.control = options.control;
     lock.unlock();
+    struct Interrupt {
+        JobControl* control;
+        ~Interrupt() { control->interrupt_with({}); }
+    } interrupt{work.control};
+    work.control->interrupt_with([&work] { work.db->interrupt(); });
     return work.run(id, options, nullptr, false);
 }
 

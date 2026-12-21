@@ -407,7 +407,7 @@ TEST_CASE("the destructive loader commands ask an agent for approval") {
     const auto asked = invoke(*f.s, "loader.run", {{"id", "metrics"}}, kMcp);
     CHECK(asked.error.code == "command.needs_approval");
     REQUIRE(!asked.approval.empty());
-    const auto approved = f.s->registry().approve(asked.approval);
+    const auto approved = f.s->follow_job(f.s->registry().approve(asked.approval));
     CHECK(approved.ok);
     const auto denied = invoke(*f.s, "loader.delete", {{"id", "metrics"}}, kAgent);
     CHECK(denied.error.code == "command.needs_approval");
@@ -1090,7 +1090,7 @@ TEST_CASE("running a Python loader asks every origin but the person's own, per i
     // Approved, the script runs once.
     const auto again = invoke(*f.s, "loader.run", {{"id", "py"}}, kMcp);
     REQUIRE(again.error.code == "command.needs_approval");
-    const auto approved = f.s->registry().approve(again.approval);
+    const auto approved = f.s->follow_job(f.s->registry().approve(again.approval));
     INFO(approved.error.code << ": " << approved.error.message);
     REQUIRE(approved.ok);
     CHECK(approved.result["outputs"][0]["id"] == "tensor:py_w");
