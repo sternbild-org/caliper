@@ -202,6 +202,26 @@ TEST_CASE("piece.remove reports the detached version, missing version or cancell
     }
 }
 
+TEST_CASE("data.import reports recipes, rejected paths, refusal or cancellation") {
+    Bench bench("import-end");
+    session_test::write_text(bench.session->workspace() + "/points.csv", "x\n1\n");
+    const json args{{"paths", {"points.csv", "missing.csv"}}};
+    SUBCASE("one readable path") {
+        const auto reply = bench.job("data.import", args);
+        REQUIRE(reply.ok);
+        CHECK(reply.result.at("loaders").front().at("ran") == true);
+        CHECK(reply.result.at("refused").front().at("path") == "missing.csv");
+    }
+    SUBCASE("refusal") {
+        bench.critical = true;
+        CHECK(bench.job("data.import", args).error.code == "command.failed");
+    }
+    SUBCASE("cancel") {
+        CHECK_FALSE(bench.job("data.import", args, true).ok);
+        CHECK(bench.session->store().list().empty());
+    }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

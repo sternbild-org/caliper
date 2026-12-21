@@ -203,10 +203,10 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
 
     // Import the two files of the workspace, then run their loaders, which
     // the stand-in holds until the person allows them.
-    const json imported = structured(
+    const json imported = job_result(child, structured(
         child.call("import", "data_import",
                    {{"paths", {"data/run42_metrics.parquet", "data/attn.safetensors"}}, {"run", false}}),
-        "data.import");
+        "data.import"));
     REQUIRE(imported["refused"].empty());
     REQUIRE(imported["loaders"].size() == 2);
     int n = 0;

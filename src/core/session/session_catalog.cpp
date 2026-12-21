@@ -52,6 +52,33 @@ bool valid_loader_delete(const json& fields) {
 
 }  // namespace
 
+// Save and run recipes on the store. Only the reply may touch the catalog
+// revision and the session's map of elapsed times.
+struct Session::Impl::LoaderWork {
+    LoaderStore* store;
+    std::string workspace;
+    bool allow_python;
+    JobControl* control;
+    std::map<std::string, double> elapsed;
+
+    RunResult run_loader(const std::string& id, bool allow, double* elapsed_ms = nullptr);
+    CommandOutput data_import(const CommandInvocation& inv);
+};
+
+CommandOutput Session::Impl::loader_job(const CommandContext& ctx,
+        CommandOutput (LoaderWork::*operation)(const CommandInvocation&), bool allow_python) {
+    return jobs->prepare(ctx, [this, source = store.get(), root = workspace, inv = ctx.invocation,
+                               operation, allow_python](JobControl& control) {
+        LoaderWork work{source, root, allow_python, &control, {}};
+        auto out = (work.*operation)(inv);
+        out.apply = [this, elapsed = std::move(work.elapsed)](CommandOutput&) {
+            for (const auto& [id, ms] : elapsed) last_elapsed[id] = ms;
+            provider->touch();
+        };
+        return out;
+    });
+}
+
 // Checks the input path of a loader for its origin, and grants a path
 // outside the workspace that the person named.
 Error Session::Impl::check_loader_input(const Loader& l, CommandOrigin origin) {
@@ -80,7 +107,7 @@ Error Session::Impl::loader_save_error(Error e) {
     return e;
 }
 
-json Session::Impl::run_outputs(const RunResult& r) const {
+json Session::Impl::run_outputs(const RunResult& r) {
     json outputs = json::array();
     for (const LoadedSource& s : r.sources) outputs.push_back(s.id);
     return outputs;
@@ -95,14 +122,23 @@ std::map<std::string, std::vector<std::string>> Session::Impl::outputs_by_loader
 // Runs a loader, records how long it took and tells the catalog.
 // A Python loader's script runs only with `allow_python`.
 RunResult Session::Impl::run_loader(const std::string& id, bool allow_python, double* elapsed_ms) {
+    // Undo and redo already own the drain.
+    LoaderWork work{store.get(), workspace, allow_python, nullptr, {}};
+    auto result = work.run_loader(id, allow_python, elapsed_ms);
+    last_elapsed[id] = work.elapsed.at(id);
+    provider->touch();
+    return result;
+}
+
+RunResult Session::Impl::LoaderWork::run_loader(const std::string& id, bool allow, double* elapsed_ms) {
     const auto t0 = std::chrono::steady_clock::now();
     RunOptions options;
-    options.allow_python = allow_python;
+    options.allow_python = allow;
+    options.control = control;
     RunResult r = store->run(id, options);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    last_elapsed[id] = ms;
+    elapsed[id] = ms;
     if (elapsed_ms) *elapsed_ms = ms;
-    provider->touch();
     return r;
 }
 
@@ -197,16 +233,21 @@ UndoRecord Session::Impl::made_loaders_undo(std::vector<MadeLoader> made) {
 }
 
 CommandOutput Session::Impl::data_import(const CommandContext& ctx) {
-    const json& a = ctx.invocation.args;
+    return loader_job(ctx, &LoaderWork::data_import, false);
+}
+
+CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& inv) {
+    const json& a = inv.args;
     const bool run = bool_arg(a, "run", true);
-    const bool user = user_origin(ctx.invocation.origin);
+    const bool user = user_origin(inv.origin);
     json refused = json::array();
     std::vector<std::string> accepted;
     std::vector<std::string> given;
     for (const auto& item : a["paths"]) {
+        if (control->cancelled()) return {};
         const std::string p = item.get<std::string>();
         fs::path path = fs::u8path(p);
-        if (!path.is_absolute()) path = ws() / path;
+        if (!path.is_absolute()) path = fs::u8path(workspace) / path;
         std::error_code ec;
         const fs::path canonical = fs::canonical(path, ec);
         if (ec || !fs::is_regular_file(canonical, ec)) {
@@ -225,6 +266,8 @@ CommandOutput Session::Impl::data_import(const CommandContext& ctx) {
         accepted.push_back(path.u8string());
         given.push_back(p);
     }
+    // Permission grants and recipe files form the first external change.
+    if (!control->commit()) return {};
     const auto items = store->import_files(accepted, user);
     json loaders = json::array();
     std::vector<MadeLoader> made;
@@ -251,7 +294,6 @@ CommandOutput Session::Impl::data_import(const CommandContext& ctx) {
                            {"ran", m.ran}});
         made.push_back(std::move(m));
     }
-    provider->touch();
     json result{{"loaders", std::move(loaders)}, {"refused", std::move(refused)}};
     if (made.empty()) return CommandOutput::ok(std::move(result));
     return CommandOutput::ok(std::move(result), made_loaders_undo(std::move(made)));

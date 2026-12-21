@@ -540,7 +540,7 @@ struct Workspace {
         inv.args = std::move(args);
         inv.origin = CommandOrigin::ui;
         inv.preview = preview;
-        return session->invoke(std::move(inv));
+        return session->follow_job(session->invoke(std::move(inv)));
     }
 };
 

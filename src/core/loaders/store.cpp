@@ -8,6 +8,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "core/loaders/db.h"
+#include "core/jobs/job_control.h"
 #include "core/loaders/file_io.h"
 #include "core/loaders/tabular.h"
 
@@ -1275,7 +1276,17 @@ Error LoaderStore::remove(const std::string& id) {
 
 RunResult LoaderStore::run(const std::string& id, const RunOptions& options) {
     std::unique_lock<std::mutex> lock(impl_->mutex);
-    return impl_->run(id, options, &lock, false);
+    if (!options.control) return impl_->run(id, options, &lock, false);
+    // A catalog read uses the main connection. It sees the last committed
+    // sources while this run builds their replacements in its transaction.
+    Impl work;
+    work.workspace = impl_->workspace;
+    work.options = impl_->options;
+    work.granted_files = impl_->granted_files;
+    work.granted_folders = impl_->granted_folders;
+    work.db = impl_->db->reader();
+    lock.unlock();
+    return work.run(id, options, nullptr, false);
 }
 
 std::vector<LoaderStore::ImportItem> LoaderStore::import_files(const std::vector<std::string>& paths,

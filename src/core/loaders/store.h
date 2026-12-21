@@ -62,6 +62,8 @@ struct RunOptions {
     // The user approved running this Python loader's script now. Without it,
     // run() fails a Python loader with loader.python_needs_approval.
     bool allow_python = false;
+    // A command run owns a connection and can roll back until commit.
+    JobControl* control = nullptr;
 };
 
 // A row of caliper.loaders. Times are UTC ISO 8601 text; last_run_at and the

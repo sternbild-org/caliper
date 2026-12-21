@@ -2920,7 +2920,7 @@ Table build() {
             // A job returns its ID before the worker has a value. Keep the
             // original schema only on the command that produces that value.
             if (d.name == "data.query" || d.name == "instrument.list" || d.name == "piece.list" ||
-                d.name == "piece.remove") {
+                d.name == "piece.remove" || d.name == "data.import") {
                 d.job_result = std::move(d.result);
                 d.result = json::parse(R"json({"type":"object","additionalProperties":false,"required":["job"],
                     "properties":{"job":{"type":"integer","minimum":1,"description":"Job ID. Zero means no job."}}})json");

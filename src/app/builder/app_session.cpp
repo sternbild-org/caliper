@@ -115,7 +115,7 @@ WorkerTask worker_task(const cb::CommandInvocation& inv) {
     const std::string& n = inv.name;
     if (n == "instrument.save" || n == "instrument.copy" || n == "instrument.rename" || n == "instrument.remove")
         return WorkerTask::other_command;
-    if (n == "data.import" || n == "loader.run")
+    if (n == "loader.run")
         return WorkerTask::other_command;
     if (n == "loader.create" || n == "loader.update") {
         const auto it = inv.args.find("run");

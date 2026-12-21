@@ -326,7 +326,17 @@ TEST_CASE("the server returns an approval ID for each caller origin") {
         return http(to.first->port(), "POST", "/v0/commands/" + name, to.second, args.dump()).json_body();
     };
     write_text(sv.s->workspace() + "/data/a.csv", "x\n1\n");
-    REQUIRE(sv.post("data.import", {{"paths", {"data/a.csv"}}, {"run", false}}).json_body()["ok"] == true);
+    const auto imported = sv.post("data.import", {{"paths", {"data/a.csv"}}, {"run", false}}).json_body();
+    REQUIRE(imported.at("ok") == true);
+    const auto job = imported.at("result").at("job");
+    json query{{"job", job}, {"snapshot", true}};
+    for (;;) {
+        const auto page = sv.post("events.wait", query).json_body().at("result");
+        const auto& last = page.at("events").back();
+        REQUIRE_FALSE(last.contains("reason"));
+        if (last.at("state") == "done") break;
+        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}};
+    }
 
     // api: command.needs_approval with the id, at once.
     const json now = post_to(api, "loader.run", {{"id", "a"}});
