@@ -46,6 +46,7 @@
 // acp.prompt_failed, acp.declined_method, acp.bad_update, acp.stalled,
 // acp.unsupported, and
 // the process.* and rpc.* codes of the layers below.
+#include "protocol/limits.gen.h"
 #include <agent/acp/jsonrpc.h>
 #include <core/platform/subprocess.h>
 #include <core/error.h>
@@ -67,9 +68,9 @@ constexpr int kAcpProtocolVersion = 1;
 
 // The bounds of the `_meta` object that new_session() passes through: its
 // compact JSON text, its nesting and its number of values.
-constexpr std::size_t kMaxSessionMetaBytes = 64u << 10;
-constexpr int kMaxSessionMetaDepth = 32;
-constexpr std::size_t kMaxSessionMetaValues = 16384;
+constexpr std::size_t kMaxSessionMetaBytes = caliper_limits::kAcpMaxSessionMetaBytes;
+constexpr int kMaxSessionMetaDepth = caliper_limits::kAcpMaxSessionMetaDepth;
+constexpr std::size_t kMaxSessionMetaValues = caliper_limits::kAcpMaxSessionMetaValues;
 
 // A stdio MCP server handed to the agent in `session/new`. A command without a
 // slash is resolved on PATH before it is sent, since ACP asks for an absolute
@@ -95,12 +96,12 @@ struct AcpClientOptions {
     std::string client_title = "Caliper";
     std::string client_version = "0.0.0";
     int request_timeout_ms = default_acp_silence_ms();  // initialize, session/new silence limit
-    int cancel_timeout_ms = 10000;    // from session/cancel to the end of the turn
+    int cancel_timeout_ms = caliper_limits::kAcpCancelTimeoutMs;    // from session/cancel to the end of the turn
     int stall_timeout_ms = default_acp_silence_ms();    // silence in a turn before a stalled event; <= 0: never
-    int kill_grace_ms = 3000;         // from SIGTERM to SIGKILL in shutdown()
-    std::size_t max_message_bytes = 8u << 20;
-    std::size_t max_events = 20000;   // queued events; past it the oldest chunks are dropped
-    std::size_t stderr_log_bytes = 64u << 10;
+    int kill_grace_ms = caliper_limits::kAcpKillGraceMs;         // from SIGTERM to SIGKILL in shutdown()
+    std::size_t max_message_bytes = caliper_limits::kAcpMaxMessageBytes;
+    std::size_t max_events = caliper_limits::kAcpMaxEvents;   // queued events; past it the oldest chunks are dropped
+    std::size_t stderr_log_bytes = caliper_limits::kAcpStderrLogBytes;
 };
 
 // What the agent said about itself in `initialize`.

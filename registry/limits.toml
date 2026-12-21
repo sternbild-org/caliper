@@ -530,8 +530,10 @@ source = "Bounded cancellation teardown wait, from session/cancel to the end of 
 status = "active"
 class = "wait"
 value = 10000
+bindings = [
+    "src/agent/acp/acp_client.h",
+]
 copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'int cancel_timeout_ms = (?P<value>\d+);' },
     { file = "src/app/builder/inline_chat_acp.h", pattern = 'int cancel_timeout_ms = (?P<value>\d+);' },
 ]
 
@@ -541,8 +543,8 @@ source = "Bounded process shutdown wait in AcpClientOptions."
 status = "active"
 class = "wait"
 value = 3000
-copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'int kill_grace_ms = (?P<value>\d+);' },
+bindings = [
+    "src/agent/acp/acp_client.h",
 ]
 
 [limit.login_shell_timeout_ms]
@@ -4136,8 +4138,8 @@ source = "4 MiB resource file cap in ResourceOptions inside mcp/resources.h."
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/agent/mcp/resources.h", pattern = 'std::size_t max_file_bytes = 4u << 20;' },
+bindings = [
+    "src/agent/mcp/resources.h",
 ]
 
 [limit.mcp_max_resource_files]
@@ -4146,8 +4148,8 @@ source = "Directory scan bound of 5,000 files in ResourceOptions inside mcp/reso
 status = "active"
 class = "input_safety"
 value = 5000
-copies = [
-    { file = "src/agent/mcp/resources.h", pattern = 'std::size_t max_files = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/resources.h",
 ]
 
 [limit.mcp_max_resource_depth]
@@ -4156,8 +4158,8 @@ source = "16-level directory recursion bound in ResourceOptions inside mcp/resou
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/agent/mcp/resources.h", pattern = 'int max_depth = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/resources.h",
 ]
 
 [limit.command_brief_chars]
@@ -4176,8 +4178,8 @@ source = "Decision: half of the 55,432-byte measured Antigravity CLI eager tool 
 status = "active"
 class = "tuning"
 value = 27000
-copies = [
-    { file = "src/agent/mcp/tools.h", pattern = 'static constexpr std::size_t max_declarations_bytes = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/tools.h",
 ]
 
 [limit.mcp_server_instructions_chars]
@@ -4186,9 +4188,11 @@ source = "Published Claude Code 4,096-character cut for MCP server instructions 
 status = "active"
 class = "tuning"
 value = 4096
+bindings = [
+    "src/agent/mcp/tools.h",
+]
 copies = [
     { file = "src/agent/mcp/server.h", pattern = 'static constexpr std::size_t max_instructions_chars = (?P<value>\d+);' },
-    { file = "src/agent/mcp/tools.h", pattern = 'static constexpr std::size_t max_description_chars = (?P<value>\d+);' },
 ]
 
 [limit.acp_max_message_bytes]
@@ -4197,9 +4201,9 @@ source = "8 MiB line cap shared by acp/acp_client.h and acp/jsonrpc.h."
 status = "active"
 class = "input_safety"
 value = 8388608
-copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'std::size_t max_message_bytes = 8u << 20;' },
-    { file = "src/agent/acp/jsonrpc.h", pattern = 'std::size_t max_message_bytes = 8u << 20;' },
+bindings = [
+    "src/agent/acp/acp_client.h",
+    "src/agent/acp/jsonrpc.h",
 ]
 
 [limit.acp_max_json_depth]
@@ -4208,8 +4212,8 @@ source = "128-level parser guard in JsonRpcOptions inside acp/jsonrpc.h."
 status = "active"
 class = "input_safety"
 value = 128
-copies = [
-    { file = "src/agent/acp/jsonrpc.h", pattern = 'int max_depth = (?P<value>\d+);' },
+bindings = [
+    "src/agent/acp/jsonrpc.h",
 ]
 
 [limit.acp_max_pending_calls]
@@ -4218,8 +4222,8 @@ source = "1,024-call map bound in JsonRpcOptions inside acp/jsonrpc.h."
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/agent/acp/jsonrpc.h", pattern = 'std::size_t max_pending_calls = (?P<value>\d+);' },
+bindings = [
+    "src/agent/acp/jsonrpc.h",
 ]
 
 [limit.acp_max_session_meta_bytes]
@@ -4228,8 +4232,8 @@ source = "64 KiB metadata bound in src/agent/acp/acp_client.h."
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'kMaxSessionMetaBytes = 64u << 10;' },
+bindings = [
+    "src/agent/acp/acp_client.h",
 ]
 
 [limit.acp_max_session_meta_depth]
@@ -4238,8 +4242,8 @@ source = "32-level nesting bound in src/agent/acp/acp_client.h."
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'kMaxSessionMetaDepth = (?P<value>\d+);' },
+bindings = [
+    "src/agent/acp/acp_client.h",
 ]
 
 [limit.acp_max_session_meta_values]
@@ -4248,8 +4252,8 @@ source = "16,384-value cap in src/agent/acp/acp_client.h."
 status = "active"
 class = "input_safety"
 value = 16384
-copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'kMaxSessionMetaValues = (?P<value>\d+);' },
+bindings = [
+    "src/agent/acp/acp_client.h",
 ]
 
 [limit.acp_max_events]
@@ -4258,8 +4262,8 @@ source = "20,000-event queue bound in AcpClientOptions inside acp/acp_client.h."
 status = "active"
 class = "input_safety"
 value = 20000
-copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'std::size_t max_events = (?P<value>\d+);' },
+bindings = [
+    "src/agent/acp/acp_client.h",
 ]
 
 [limit.acp_stderr_log_bytes]
@@ -4268,8 +4272,8 @@ source = "64 KiB diagnostic tail bound in AcpClientOptions inside acp/acp_client
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/agent/acp/acp_client.h", pattern = 'std::size_t stderr_log_bytes = 64u << 10;' },
+bindings = [
+    "src/agent/acp/acp_client.h",
 ]
 
 [limit.subprocess_max_output_bytes]
@@ -4298,8 +4302,8 @@ source = "1,024-byte printable ASCII credential limit in agent/key_store.h that 
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/agent/sidecar/key_store.h", pattern = 'kMaxKeyBytes = (?P<value>\d+);' },
+bindings = [
+    "src/agent/sidecar/key_store.h",
 ]
 
 [limit.chat_markdown_max_text]
@@ -5181,8 +5185,8 @@ source = "25 ms stop-flag check cadence in src/agent/acp/jsonrpc.h."
 status = "active"
 class = "tuning"
 value = 25
-copies = [
-    { file = "src/agent/acp/jsonrpc.h", pattern = 'int poll_ms = (?P<value>\d+);' },
+bindings = [
+    "src/agent/acp/jsonrpc.h",
 ]
 
 [limit.metrics_catalog_refresh_ms]

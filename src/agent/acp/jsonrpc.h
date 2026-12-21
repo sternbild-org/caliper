@@ -26,6 +26,7 @@
 // rpc.invalid_message, rpc.unknown_response. Call errors: rpc.closed,
 // rpc.timeout, rpc.remote_error (the remote code is in RpcResult::rpc_code),
 // rpc.queue_full, rpc.bad_argument.
+#include "protocol/limits.gen.h"
 #include <core/platform/subprocess.h>
 #include <core/error.h>
 
@@ -97,11 +98,11 @@ constexpr int resource_not_found = -32002;
 std::size_t default_acp_queue_bytes();
 
 struct JsonRpcOptions {
-    std::size_t max_message_bytes = 8u << 20;               // one line, without its newline
-    int max_depth = 128;                                    // nesting of arrays and objects
+    std::size_t max_message_bytes = caliper_limits::kAcpMaxMessageBytes;               // one line, without its newline
+    int max_depth = caliper_limits::kAcpMaxJsonDepth;                                    // nesting of arrays and objects
     std::size_t max_queued_bytes = default_acp_queue_bytes();  // outgoing bytes not yet written
-    std::size_t max_pending_calls = 1024;
-    int poll_ms = 25;                                       // how often the threads check for a stop
+    std::size_t max_pending_calls = caliper_limits::kAcpMaxPendingCalls;
+    int poll_ms = caliper_limits::kAcpJsonrpcPollMs;                                       // how often the threads check for a stop
 };
 
 class JsonRpcPeer {

@@ -2,6 +2,17 @@
 #pragma once
 
 namespace caliper_limits {
+inline constexpr auto kAcpCancelTimeoutMs = 10000;
+inline constexpr auto kAcpJsonrpcPollMs = 25;
+inline constexpr auto kAcpKillGraceMs = 3000;
+inline constexpr auto kAcpMaxEvents = 20000;
+inline constexpr auto kAcpMaxJsonDepth = 128;
+inline constexpr auto kAcpMaxMessageBytes = 8388608;
+inline constexpr auto kAcpMaxPendingCalls = 1024;
+inline constexpr auto kAcpMaxSessionMetaBytes = 65536;
+inline constexpr auto kAcpMaxSessionMetaDepth = 32;
+inline constexpr auto kAcpMaxSessionMetaValues = 16384;
+inline constexpr auto kAcpStderrLogBytes = 65536;
 inline constexpr auto kBlueprintAxesFitFrames = 2;
 inline constexpr auto kBlueprintBoundTextMaxChars = 1024;
 inline constexpr auto kBlueprintBoundTextMaxFields = 16;
@@ -103,6 +114,7 @@ inline constexpr auto kInstrumentServiceRefreshMs = 100;
 inline constexpr auto kInstrumentServiceStringBytes = 65536;
 inline constexpr auto kInstrumentSubfoldersMax = 4096;
 inline constexpr auto kJobShutdownDeadlineMs = 5000;
+inline constexpr auto kKeystoreMaxKeyBytes = 1024;
 inline constexpr auto kLineDiffMaxCells = 4194304;
 inline constexpr auto kLiveControlsMaxLog = 256;
 inline constexpr auto kLiveControlsNoticeShowS = 10;
@@ -132,6 +144,11 @@ inline constexpr auto kLoaderMaxSqlBytes = 65536;
 inline constexpr auto kLoaderMaxTextBytes = 1048576;
 inline constexpr auto kLoaderMaxTomlDepth = 16;
 inline constexpr auto kLoaderMaxTransforms = 64;
+inline constexpr auto kMcpMaxResourceDepth = 16;
+inline constexpr auto kMcpMaxResourceFileBytes = 4194304;
+inline constexpr auto kMcpMaxResourceFiles = 5000;
+inline constexpr auto kMcpServerInstructionsChars = 4096;
+inline constexpr auto kMcpToolDeclarationsBytes = 27000;
 inline constexpr auto kMetalPrecompiledCacheMax = 8;
 inline constexpr auto kMetalStatsRunRing = 1048576;
 inline constexpr auto kMetricsCatalogRefreshMs = 250;

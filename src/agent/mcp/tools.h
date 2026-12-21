@@ -19,6 +19,7 @@
 // parse_app_command_table() also checks the envelope and its bounds. The
 // result conversions turn a command's result or error into the content of an
 // MCP CallToolResult. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <core/error.h>
 
@@ -76,8 +77,8 @@ struct ToolTableBuild {
 
 struct ToolTableLimits {
     static constexpr std::size_t max_commands = 1024;
-    static constexpr std::size_t max_declarations_bytes = 27000;
-    static constexpr std::size_t max_description_chars = 4096;
+    static constexpr std::size_t max_declarations_bytes = caliper_limits::kMcpToolDeclarationsBytes;
+    static constexpr std::size_t max_description_chars = caliper_limits::kMcpServerInstructionsChars;
 };
 
 // Measured prompt-budget size of one MCP Tool object (description code points

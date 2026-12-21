@@ -31,6 +31,7 @@
 //
 // Error codes: mcp.bad_resource_dir, mcp.resource_not_found,
 // mcp.resource_unreadable. No function here throws.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <nlohmann/json.hpp>
@@ -72,9 +73,9 @@ struct ResourceOptions {
     std::string sdk_dir;            // empty: no SDK resources
     std::string blueprint_schema_text;   // empty: no schema resource
     bool library = false;           // serve the built-in library of pieces; caliper-mcp's server does
-    std::size_t max_files = 5000;   // per folder
-    int max_depth = 16;
-    std::size_t max_file_bytes = 4u << 20;
+    std::size_t max_files = caliper_limits::kMcpMaxResourceFiles;   // per folder
+    int max_depth = caliper_limits::kMcpMaxResourceDepth;
+    std::size_t max_file_bytes = caliper_limits::kMcpMaxResourceFileBytes;
 };
 
 // The decoded relative path of a URI's path part, checked as above; empty

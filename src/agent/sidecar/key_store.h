@@ -57,6 +57,7 @@
 //
 // Error codes: keystore.bad_provider, keystore.bad_key, keystore.not_found,
 // keystore.no_key_needed, keystore.unsupported, keystore.failed.
+#include "protocol/limits.gen.h"
 #include <core/platform/subprocess.h>
 #include <core/error.h>
 
@@ -73,7 +74,7 @@ namespace caliper_builder::agent {
 
 constexpr const char* kAnthropicProvider = "anthropic";
 constexpr const char* kKeychainService = "caliper.agent-keys";
-constexpr std::size_t kMaxKeyBytes = 1024;
+constexpr std::size_t kMaxKeyBytes = caliper_limits::kKeystoreMaxKeyBytes;
 constexpr const char* kOfflineVariable = caliper_env::kAgentOffline;
 
 // Whether a provider takes a key.
