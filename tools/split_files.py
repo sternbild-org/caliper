@@ -255,6 +255,7 @@ from ._dataview_request import (
     test = Path("sdk/python/tests/test_dataview.py")
     before, checks, after = sections(test.read_text(), '    tree = ast.parse((PKG / "_dataview.py")',
                                      '    init = ast.parse((PKG / "__init__.py")')
+    before = before.replace("(sdk/python/caliper/_dataview.py:583)", "(in _dataview._apply)")
     checks = checks.replace('PKG / "_dataview.py"', 'PKG / module')
     test.write_text(before + '    for module in ("_dataview.py", "_dataview_request.py"):\n'
                     + "".join("    " + line for line in checks.splitlines(keepends=True)) + after)

@@ -476,7 +476,7 @@ def test_image_pools_by_mean_and_keeps_uint8(layout_, device):
     out = dv.apply(x.to(device), dv.compile_view(off, rv))
     assert out.dtype == torch.uint8 and tuple(out.shape) == (16, 16, 3)
     ref = np_pool(np_pool(npy(hwc[1]).astype(np.float64), 0, 16, "mean"), 1, 16, "mean")
-    # Nearest-integer uint8 rounding (sdk/python/caliper/_dataview.py:583) adds at most 0.5, and 1e-4
+    # Nearest-integer uint8 rounding (in _dataview._apply) adds at most 0.5, and 1e-4
     # covers float32 mean-pooling round-off against float64.
     assert np.abs(npy(out).astype(np.float64) - ref).max() <= 0.5 + 1e-4
 
