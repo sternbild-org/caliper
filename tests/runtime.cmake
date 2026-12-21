@@ -28,10 +28,11 @@ caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
 # The piece command fixture checks the diagnostics of the real Luau
 # compiler through the session. The core suite needs no compiler.
 if(TARGET caliper_builder_session)
-    add_executable(caliper_piece_commands_tests src/core/session/tests/test_piece_commands.cpp)
+    add_executable(caliper_piece_commands_tests src/core/session/tests/test_piece_commands.cpp
+        tests/commands/test_luau_checks.cpp)
     target_link_libraries(caliper_piece_commands_tests PRIVATE caliper_builder_test_main
         ${CALIPER_SESSION_LIBS})
-    target_compile_definitions(caliper_piece_commands_tests PRIVATE CALIPER_HAVE_UI_VM=1
+    target_compile_definitions(caliper_piece_commands_tests PRIVATE
         CALIPER_TEST_SOURCE_ROOT="${PROJECT_SOURCE_DIR}"
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-piece-commands")
     add_test(NAME caliper_piece_commands_tests COMMAND caliper_piece_commands_tests)

@@ -87,7 +87,6 @@ foreach(_luau_target Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM Lu
 endforeach()
 target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json PRIVATE ${CALIPER_VM_LIBS})
 target_sources(caliper_view_layer PRIVATE
-    ${CALIPER_ROOT}/src/runtime/interface_engine/piece_source_check.cpp
     ${CALIPER_VM_SOURCES}
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vector.cpp
     ${CALIPER_PANEL_SOURCES})
@@ -121,7 +120,7 @@ target_sources(caliper_view_layer PRIVATE ${CALIPER_ROOT}/src/runtime/draw/scene
 set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_scene.cpp ${CALIPER_ROOT}/src/runtime/live/scene_legacy.cpp ${CALIPER_ROOT}/src/runtime/draw/scene_pieces.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS CALIPER_HAVE_SCENE_PIECES=1)
 target_link_libraries(caliper_view_layer PUBLIC caliper_blueprint_reader)
-target_compile_definitions(caliper_view_layer PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN CALIPER_HAVE_UI_VM=1)
+target_compile_definitions(caliper_view_layer PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
 # The scene core's arithmetic without contraction, as natively (the root CMakeLists.txt's caliper_scene),
 # so that both compute the same uniform bytes; WebAssembly has no fused multiply-add, so this only
 # states it.

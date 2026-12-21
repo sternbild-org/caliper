@@ -306,28 +306,15 @@ install(FILES
 caliper_fetch_tomlplusplus()
 
 include(src/core/services.cmake)
-# Session tools select a compiler at the final link. A core-only build
-# uses the headless provider, without any runtime headers.
 if(CALIPER_BUILD_runtime)
     include(src/runtime/view_sources.cmake)
     include(src/runtime/ui/style.cmake)
     caliper_fetch_luau()
     add_subdirectory(src/runtime/interface_engine)
-    # The loader, session and draw code request different callbacks.
-    # The ELF linker can encounter the provider before a transitive caller.
-    # Retain just the two callback tables, never the compiler archive.
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
-            set(CALIPER_HOST_CHECKS "$<LINK_LIBRARY:WHOLE_ARCHIVE,caliper_luau_checks>")
-        else()
-            # Manual builds before CMake 3.24 lack the LINK_LIBRARY expression.
-            set(CALIPER_HOST_CHECKS "-Wl,--whole-archive" caliper_luau_checks "-Wl,--no-whole-archive")
-        endif()
-    else()
-        set(CALIPER_HOST_CHECKS caliper_luau_checks)
+    # The native hosts supply one compiler for session commands and blueprint validation.
+    if(CALIPER_WITH_BUILDER)
+        set(CALIPER_HOST_CHECKS caliper_session_checks)
     endif()
-else()
-    set(CALIPER_HOST_CHECKS caliper_headless_checks)
 endif()
 if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
@@ -629,7 +616,7 @@ if(CALIPER_WITH_BUILDER)
     # module compiles the same source (web/wasm/CMakeLists.txt).
     add_library(caliper_draw STATIC ${CALIPER_DRAW_SOURCES})
     target_include_directories(caliper_draw PUBLIC ${CMAKE_SOURCE_DIR}/src)
-    target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_programs PRIVATE ${CALIPER_HOST_CHECKS})
+    target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_programs PRIVATE caliper_ui_vm)
     # On Metal the runtime translates each composed pass with caliper-wgsl and its bounds
     # checks (CALIPER_HAS_WGSL); without the library a program is refused with
     # program.compiler_unavailable, and the browser module takes the WGSL as it is.
@@ -666,7 +653,7 @@ if(CALIPER_WITH_BUILDER)
     # blueprint-based instrument as refused, and instrument_loader.cpp has no
     # builder dependency.
     target_sources(caliper_host_lib PRIVATE src/runtime/instrument_host/instrument_blueprint.cpp)
-    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint PRIVATE ${CALIPER_HOST_CHECKS})
+    target_link_libraries(caliper_host_lib PUBLIC caliper_builder_blueprint)
     target_compile_definitions(caliper_host_lib PRIVATE CALIPER_HOST_BLUEPRINT_RUNTIME=1)
     # The blueprint runtime, which draws a blueprint's panels from the session's data,
     # with its harness caliper-blueprint-shot and its tests.
@@ -1041,7 +1028,7 @@ if(CALIPER_WITH_BUILDER)
     # (src/app/api/session_gateway.h), which serves the session's command
     # layer at /v0/commands. caliper_api itself builds without the builder.
     add_library(caliper_api_session STATIC src/app/api/session_gateway.cpp src/app/api/snapshot_encoder.cpp)
-    target_link_libraries(caliper_api_session PUBLIC caliper_api caliper_builder_session PRIVATE ${CALIPER_HOST_CHECKS})
+    target_link_libraries(caliper_api_session PUBLIC caliper_api caliper_builder_session)
     set_target_properties(caliper_api_session PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     # The widget agent's inline surface, its agents and caliper-widget-shot.
@@ -1067,12 +1054,12 @@ include(cmake/CaliperPackage.cmake)
 # (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
 # other process tests are, and is skipped without a Metal device.
 if(TARGET caliper_builder_session)
-    target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
+    target_link_libraries(caliper PRIVATE ${CALIPER_SESSION_LIBS} caliper_blueprint_runtime caliper_api_session
         caliper_catalog_providers)
     if(BUILD_TESTS)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
-            caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
+            ${CALIPER_SESSION_LIBS} caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
         target_include_directories(caliper_app_session_tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/third_party/stb)
         set_target_properties(caliper_app_session_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

@@ -32,6 +32,7 @@ set(CALIPER_STYLE_SOURCES
 
 set(_engine "${_runtime_dir}/interface_engine")
 set(CALIPER_VM_SOURCES
+    ${_engine}/luau_checks.cpp
     ${_engine}/ui_anim.cpp
     ${_engine}/ui_audio_vm.cpp
     ${_engine}/ui_gestures.cpp

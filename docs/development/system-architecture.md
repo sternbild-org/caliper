@@ -130,11 +130,11 @@ The `cli` build compiles the subcommands and template once. The app and the comm
 
 The `agent` build adds ACP, MCP and the sidecar to the headless tools. The MCP tests use the subprocess library for child processes.
 
-The `core` build has separate targets for jobs, stores, platform services and subprocesses. The Python loader and agent clients use `caliper_subprocess`. The final host supplies the two callback tables for session and manifest checks. The runtime uses `caliper_luau_checks` and the standalone tools use `caliper_headless_checks`.
+The `core` build has separate targets for jobs, stores, platform services and subprocesses. The Python loader and agent clients use `caliper_subprocess`.
 
 The `compute` build includes the live client, producer, graphics backends, programs and sender libraries. The Linux sender job omits the upper layers from its checkout.
 
-The piece validator in `compute` requests a Luau verdict through `LuauSourceCheck`. The native host and Caliper Web link the same compiler in `runtime`.
+The native hosts register one `LuauChecks` provider from `runtime` for blueprint validation and session commands. The draw runtime uses the same provider on native hosts and in Caliper Web. Each caller passes the source check to the manifest validator in `compute`. The validator receives a verdict with the source location. Only the session requests lint findings and gesture data.
 
 The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The memory pressure suite covers jobs and the hub. The wire suite checks live programs.
 
@@ -152,7 +152,7 @@ Most properties do not hold. The table states the state of each property.
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
 | Ordered layers | The native targets follow the layer order. `CALIPER_TOP_LAYER` selects the last layer in the build. |
-| Enforced boundaries | Partly holds. The Linux sender job builds with only `protocol`, `compute` and the SDK. The headless builder needs no window, and `caliper_sdk_install` keeps instruments away from `caliper/embed.h`. No tool checks include direction. The session uses `LuauChecks` for piece analysis and frame warnings. No file in `core` includes a header from `runtime`. |
+| Enforced boundaries | Partly holds. The Linux sender job builds with only `protocol`, `compute` and the SDK. The headless builder needs no window, and `caliper_sdk_install` keeps instruments away from `caliper/embed.h`. No tool checks include direction. The session uses `LuauChecks` for piece analysis. The `blueprint.check` command applies the frame budget and shares its warning format with offscreen draws. No file in `core` includes a header from `runtime`. |
 | One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. Deferred actions in `src/app/main.cpp`, the Luau run controls and the live run bar still change state outside the queue. Slow commands drain on a job thread while the frame skips the session, and approval cards close after a wait. |
 | One name per concept | Partly holds. `tools/registry.py --check` checks product names and retired terms in listed copies. Older names, such as `ui_piece`, widget and project, remain in files and types. |
 | Generated surfaces | Partly holds. `registry/` generates names, codes, limits, versions and environment tables, and the command table generates [Caliper MCP Commands](../reference/mcp-commands.md). The [Caliper API](../agents/http-api.md) page is written by hand, and Caliper Py and Caliper JS have no generated command bindings. |

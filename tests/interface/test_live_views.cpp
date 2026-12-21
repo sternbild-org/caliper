@@ -1708,18 +1708,16 @@ TEST_CASE("live_views/frame stats: CALIPER_METAL_STATS records frame and GPU tim
         CaliperLiveSnapshot sp = snap("pts", CALIPER_LIVE_KIND_POINTS, &tp);
         caliper_host::HostRenderer::FrameStats fs;
         REQUIRE(caliper_stats::frame_stats(c.core, &fs, true));   // a fresh window
-        for (int i = 0; i < 5; ++i) {
-            REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sh) == 1, c.err());
-            REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sp) == 1, c.err());
-            c.frames(1);
-        }
-        CHECK(wait_read_done(c, "hm"));
-        // GPU times arrive on Metal completion threads. This 10 s hang guard stops a stuck test, and only a failure reaches it.
-        for (int i = 0; i < 2000; ++i) {
-            REQUIRE(caliper_stats::frame_stats(c.core, &fs, false));
-            if (fs.update_gpu_n >= 5 && fs.draw_gpu_n >= 1 && fs.frame_gpu_n >= 4) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
+        REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sh) == 1, c.err());
+        REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sp) == 1, c.err());
+        // The offscreen canvas waits for Metal completion. The points view
+        // uses a separate draw submission, which its readback waits for.
+        caliper_core_frame(c.core);
+        const auto points = info(c.core, "pts");
+        REQUIRE_MESSAGE(!readback(c.core, "pts", points.width, points.height).empty(), c.err());
+        // The next frame collects the completed draw and measures the interval.
+        caliper_core_frame(c.core);
+        CHECK(caliper_core_live_view_read_done(c.core, "hm"));
         CaliperFrameStats snapshot{};
         // A short output buffer must not reset the window before the caller can read it.
         CHECK_FALSE(caliper_core_frame_stats(c.core, &snapshot, true, nullptr, nullptr));
@@ -1731,14 +1729,11 @@ TEST_CASE("live_views/frame stats: CALIPER_METAL_STATS records frame and GPU tim
         }, &paths));
         REQUIRE(snapshot.recorded);
         REQUIRE(caliper_stats::frame_stats(c.core, &fs, true));
-        // The loop drew five frames, and wait_read_done draws one more for each
-        // check that found the read not done.
-        CHECK(fs.frames >= 5);
+        CHECK(fs.frames == 2);  // The draw and the frame that collects it.
         CHECK(fs.frame_ms_p50 > 0.0);
         CHECK(fs.frame_ms_p99 >= fs.frame_ms_p50);
         CHECK(fs.frame_ms_max >= fs.frame_ms_p99);
-        // The loop above waits for several samples, but a slow machine can end it with fewer, and the
-        // renderer drops a sample that is not above 0 ms. One sample of each kind proves the path.
+        // The renderer discards zero durations. One sample proves each path.
         CHECK(fs.update_gpu_n >= 1);
         CHECK(fs.update_gpu_ms_p50 > 0.0);
         CHECK(fs.draw_gpu_n >= 1);
@@ -1746,9 +1741,8 @@ TEST_CASE("live_views/frame stats: CALIPER_METAL_STATS records frame and GPU tim
         std::map<std::string, uint64_t> upd(fs.updates.begin(), fs.updates.end());
         CHECK(paths == upd);
         CHECK(snapshot.frame_ms_p50 == fs.frame_ms_p50);
-        // Each of the five applies of the METAL heatmap encodes its one update
-        // at once (MetalRenderer::stats_update), thus the count is exact.
-        CHECK(upd["compute-imported"] == 5);
+        // The heatmap apply encodes one update.
+        CHECK(upd["compute-imported"] == 1);
         // The points draw through the graphics layer, not as a renderer update: their GPU time
         // reaches the view-draw series above (HostRenderer::note_draw_gpu_ms), and no update by path.
         CHECK(upd.count("primitives-imported") == 0);

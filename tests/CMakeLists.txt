@@ -181,7 +181,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/ui/tests/test_sternbild_fonts.cpp)
 # The host diagnostic crosses the boundary from the manifest to the compiler.
 if(TARGET caliper_programs)
-    target_link_libraries(caliper_ui_tests PRIVATE caliper_programs ${CALIPER_HOST_CHECKS})
+    target_link_libraries(caliper_ui_tests PRIVATE caliper_programs)
     target_sources(caliper_ui_tests PRIVATE ../src/runtime/interface_engine/tests/test_manifest_diagnostic.cpp)
 endif()
 target_compile_definitions(caliper_ui_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")

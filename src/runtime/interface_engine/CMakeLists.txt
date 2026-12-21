@@ -47,13 +47,12 @@ set_target_properties(caliper_ui_vm PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-# These two callback tables implement the manifest and session interfaces.
-# The compiler itself has no dependency on either consumer.
-add_library(caliper_luau_checks STATIC piece_source_check.cpp session_checks.cpp)
-target_include_directories(caliper_luau_checks PRIVATE ${_CALIPER_UI_PIECE_ROOT}/sdk/instrument/include)
-target_link_libraries(caliper_luau_checks PUBLIC caliper_ui_vm)
-# The shared embed library also binds the checks.
-set_target_properties(caliper_luau_checks PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(CALIPER_WITH_BUILDER)
+    # A static archive can discard a constructor with no other references.
+    # Link the registration object directly into each session host.
+    add_library(caliper_session_checks OBJECT session_checks.cpp)
+    target_link_libraries(caliper_session_checks PUBLIC caliper_ui_vm caliper_builder_blueprint)
+endif()
 
 # The browser supplies the graphics context through its view layer.
 if(TARGET caliper::ui_stack)

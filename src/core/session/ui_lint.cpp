@@ -9,7 +9,7 @@
 #include <core/blueprint/state.h>
 #include <core/session/piece_commands.h>
 
-#include "core/session/luau_checks.h"
+#include "core/blueprint/luau_checks.h"
 
 #include <algorithm>
 #include <map>
@@ -113,7 +113,8 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
     std::vector<ResolvedUiPanel> ui_panels;
     std::map<std::string, std::size_t> ui_panel_by_id;
 
-    for (std::size_t i = 0; luau_checks.analyze && i < bp.programs.size(); ++i) {
+    const auto* checks = luau_checks();
+    for (std::size_t i = 0; checks && i < bp.programs.size(); ++i) {
         const blueprint::Program& prog = bp.programs[i];
         if (!prog.piece || !prog.panel || prog.panel->empty()) continue;
         const blueprint::Panel* panel = bp.find_panel(*prog.panel);
@@ -123,7 +124,7 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
         const auto it = found.piece.files.find("ui.luau");
         if (it == found.piece.files.end() || it->second.empty()) continue;
 
-        LuauAnalysis analysis = luau_checks.analyze(it->second);
+        LuauAnalysis analysis = checks->analyze(it->second);
         for (const LuauFinding& f : analysis.lint) {
             blueprint::Diagnostic d;
             d.severity = blueprint::Severity::warning;
@@ -168,7 +169,7 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
         } else if (panel.primitive == blueprint::Primitive::ui) {
             collect_panel_refs(panel, view_refs);
             // Without the compiler we cannot rule out a gesture inside a UI panel.
-            if (!luau_checks.analyze) has_continuous_link = true;
+            if (!checks) has_continuous_link = true;
             if (auto it = ui_panel_by_id.find(panel.id); it != ui_panel_by_id.end()) {
                 if (ui_panels[it->second].analysis.has_geometric_view) any_geometric_view = true;
             }

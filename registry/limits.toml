@@ -919,11 +919,12 @@ copies = [
 
 [limit.piece_ui_frame_ms_max]
 summary = "Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check."
-source = "Matches one 60 Hz display frame interval (16 ms) and piece_limits::kFrameMsMax in src/runtime/interface_engine/ui_limits.h."
+source = "One 60 Hz display interval permits 16 whole milliseconds. The manifest and blueprint.check use the same ceiling."
 status = "active"
 class = "wait"
 value = 16
 copies = [
+    { file = "src/compute/programs/piece.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kQualityFrameMs = (?P<value>\d+)\.0;' },
 ]

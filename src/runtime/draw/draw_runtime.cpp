@@ -6,6 +6,7 @@
 // the frame-budget warning and the removal of a hung program.
 #include "runtime/draw/draw_runtime.h"
 #include "runtime/draw/draw_runtime_impl.h"
+#include "runtime/interface_engine/luau_checks.h"
 #if defined(__linux__)
 #include "gpu/shaders/generated/programs_vulkan.h"
 #endif
@@ -458,7 +459,9 @@ enum class Object { view, selection, key_mask, linear, nearest, colormaps, param
 
 DrawChecks DrawChecks::pieces() {
     DrawChecks c;
-    c.manifest = [](const auto& piece) { return cp::check_piece_manifest(piece, cp::check_luau_source); };
+    c.manifest = [](const cs::Piece& piece) {
+        return cp::check_piece_manifest(piece, &caliper_ui::luau_checks().check_source);
+    };
     c.source = cp::check_piece_source;
     c.resolve = cp::resolve_imports;
     c.layout = cp::element_layout;

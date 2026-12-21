@@ -1,10 +1,12 @@
+// Blueprint checks and offscreen draws share the same warning text.
+// Each call returns its own string and reads no shared mutable state.
 #pragma once
 
 #include <nlohmann/json.hpp>
 
 #include <string>
 
-namespace caliper_ui {
+namespace caliper_builder::blueprint {
 
 inline std::string format_frame_ms(double ms) {
     // Use the same round-trip decimal text as the numeric check result.
@@ -18,4 +20,4 @@ inline std::string slow_frame_warning(const char* kind, const std::string& id, c
            " ms quality frame budget. To reduce frame time, draw less in a frame or move the work into a program.";
 }
 
-}  // namespace caliper_ui
+}  // namespace caliper_builder::blueprint

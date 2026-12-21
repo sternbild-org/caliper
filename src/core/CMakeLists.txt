@@ -226,22 +226,11 @@ if(BUILD_TESTS)
     endif()
 endif()
 
-# A final host supplies one immutable set of callbacks. Static libraries
-# cannot choose the compiler for their callers.
-add_library(caliper_headless_checks STATIC blueprint/manifest_headless.cpp session/headless_checks.cpp)
-target_link_libraries(caliper_headless_checks PRIVATE nlohmann_json::nlohmann_json)
-# A standalone command host has no runtime compiler.
-if(CALIPER_BUILDER_STANDALONE)
-    set(CALIPER_HOST_CHECKS caliper_headless_checks)
-endif()
-
-# Unix linkers search each archive when they reach it. The session must
-# precede the provider even when a command server also links the session.
-set(CALIPER_HEADLESS_SESSION_LIBS caliper_builder_session caliper_builder_blueprint caliper_headless_checks)
+# The parent supplies the provider object to executable hosts. The session
+# library has no dependency on a compiler.
 set(CALIPER_SESSION_LIBS caliper_builder_session ${CALIPER_HOST_CHECKS})
 if(NOT CALIPER_BUILDER_STANDALONE)
     set(CALIPER_SESSION_LIBS "${CALIPER_SESSION_LIBS}" PARENT_SCOPE)
-    set(CALIPER_HEADLESS_SESSION_LIBS "${CALIPER_HEADLESS_SESSION_LIBS}" PARENT_SCOPE)
 endif()
 
 include(page_sources.cmake)
