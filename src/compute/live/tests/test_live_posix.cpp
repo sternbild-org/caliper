@@ -542,11 +542,19 @@ TEST_CASE("live/posix: discovery, snapshots and claims across processes") {
     child.expect_reply();
     CHECK_FALSE(shm_exists(seg_name(test.token, points_key)));
     CHECK(*region(next.host_base, next.byte_offset) == 22);
+    REQUIRE(next.memory.handle);
+    CHECK(next.memory.size == header->segment_bytes);
+    CHECK(next.memory.read_only);
+    CHECK(next.tensor().data == next.memory.handle);
+    CHECK(next.auxiliary().data == next.memory.handle);
 #ifdef __APPLE__
-    REQUIRE(next.mtl_buffer);
-    std::unique_ptr<const void, decltype(&CFRelease)> keep(CFRetain(next.mtl_buffer), CFRelease);
+    CHECK(next.device == CALIPER_DEV_METAL);
+    CHECK(next.memory.kind == caliper::device::ExternalKind::MetalBuffer);
+    std::unique_ptr<const void, decltype(&CFRelease)> keep(CFRetain(next.memory.handle), CFRelease);
 #else
-    CHECK(next.mtl_buffer == nullptr);
+    CHECK(next.device == CALIPER_DEV_CPU);
+    CHECK(next.memory.kind == caliper::device::ExternalKind::HostMemory);
+    CHECK(next.memory.handle == next.host_base);
 #endif
     REQUIRE(reader->sync(&views));
 #ifdef __APPLE__

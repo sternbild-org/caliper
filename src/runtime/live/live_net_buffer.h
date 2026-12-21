@@ -2,6 +2,8 @@
 // publishes the bytes only after a write and keeps each claimed buffer alive.
 #pragma once
 
+#include "compute/live/live_source.h"
+
 #include <cstddef>
 #include <cstdint>
 #ifdef __APPLE__
@@ -28,7 +30,13 @@ public:
     }
     explicit operator bool() const { return buffer_ != nil; }
     void* data() const { return [buffer_ contents]; }
-    void* metal() const { return (__bridge void*)buffer_; }
+    void describe(Snapshot& out, uint64_t bytes) const {
+        out.borrow_host(data(), bytes);
+        // Metal and the CPU see the same bytes at different addresses.
+        out.device = CALIPER_DEV_METAL;
+        out.memory.kind = caliper::device::ExternalKind::MetalBuffer;
+        out.memory.handle = (__bridge void*)buffer_;
+    }
 
 private:
     id<MTLBuffer> buffer_ = nil;
@@ -47,7 +55,7 @@ public:
     }
     explicit operator bool() const { return bool(buffer_); }
     void* data() const { return buffer_.get(); }
-    void* metal() const { return nullptr; }
+    void describe(Snapshot& out, uint64_t bytes) const { out.borrow_host(data(), bytes); }
 
 private:
     std::unique_ptr<uint8_t[]> buffer_;

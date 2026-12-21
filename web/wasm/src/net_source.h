@@ -16,9 +16,8 @@
 //
 // Everything runs on the browser's main thread: the socket callbacks run
 // between frames, and the frame loop polls the Source exactly as live_core.cpp
-// polls the shared-memory session. A snapshot lands in host memory, so
-// Snapshot::mtl_buffer is null and host_base points at the bytes; the live
-// views copy CPU payloads when they apply them, so a claim ends at the apply.
+// polls the shared-memory session. A snapshot describes the received host
+// memory. The view copies the bytes before it releases its claim.
 //
 // Memory is bounded: per view one buffer that receives snapshots and one that
 // the last take() handed out (swapped, never reallocated once large enough),

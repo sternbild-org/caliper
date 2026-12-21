@@ -22,32 +22,10 @@ uint32_t apply_flags(uint32_t snap) {
     return f;
 }
 
-// The snapshot as a CPU tensor at host_base (+ byte_offset as the data offset).
+// The snapshot as a CPU tensor at the allocation base (+ byte_offset as the data offset).
 bool apply(CaliperCore* core, PolledView& v, const caliper_live::Snapshot& s, bool relative) {
-    CaliperTensor data{};
-    data.struct_size = sizeof data;
-    data.data = s.host_base;
-    data.dtype = (CaliperDType)s.dtype;
-    data.ndim = s.ndim;
-    int64_t st = 1;
-    for (int i = s.ndim - 1; i >= 0; --i) {
-        data.shape[i] = s.shape[i];
-        data.strides[i] = st;
-        st *= s.shape[i];
-    }
-    data.device = CALIPER_DEV_CPU;
-
-    CaliperTensor aux{};
-    if (s.aux_count > 0) {
-        aux.struct_size = sizeof aux;
-        aux.data = s.host_base;
-        aux.dtype = CALIPER_DT_F32;
-        aux.ndim = 1;
-        aux.shape[0] = s.aux_count;
-        aux.strides[0] = 1;
-        aux.device = CALIPER_DEV_CPU;
-    }
-
+    const auto data = s.tensor();
+    const auto aux = s.auxiliary();
     CaliperLiveSnapshot ls{};
     ls.struct_size = sizeof ls;
     ls.name = v.name.c_str();

@@ -2,17 +2,18 @@
 //
 // ../../runtime/live/live_core.cpp turns snapshots into typed live views (caliper/live_views.h);
 // it does not know where a snapshot came from. A Source delivers, per view,
-// "the newest completed snapshot": an MTLBuffer + byte offsets (payload, aux),
+// "the newest completed snapshot": external memory and byte offsets (payload, aux),
 // the dtype/shape, a CPU pointer to the producer's stats, the mapping
 // (colormap, fixed or GPU-computed vmin/vmax) and its seq/stamp plus the kind
 // metadata (series_total, points_dims, label_count). Two Sources exist: the
-// shared-memory session of another process (live_session.mm) and a wire
+// shared-memory session of another process (live_run.cpp) and a wire
 // protocol v3 stream over a loopback WebSocket (../../runtime/live/live_net_source.h); an
 // in-process ring over torch-owned buffers can implement the same interface and
 // reuse every line of live_core.cpp.
 #pragma once
 
 #include "caliper/live.h"   // CALIPER_LIVE_PROTOCOL_VERSION
+#include "compute/device/external_memory.h"
 #include "protocol/net/json.h"       // the JSON values of wire protocol 3.1 controls
 #include "protocol/net/wire.h"       // the scene messages of wire protocol 3.2
 
@@ -45,9 +46,11 @@ struct PayloadMap {
 };
 
 struct Snapshot {
-    void*    mtl_buffer = nullptr;  // id<MTLBuffer>, borrowed: valid while the view exists
-    void*    host_base = nullptr;   // CPU address of the same buffer (shared storage)
-    uint64_t byte_offset = 0;       // payload start inside mtl_buffer
+    caliper::device::ExternalMemory memory;
+    CaliperDeviceKind device = CALIPER_DEV_CPU;  // host bytes need no device import
+    int32_t device_index = 0;        // device.v1 CPU index
+    void*    host_base = nullptr;   // CPU address for statistics, audio and retention
+    uint64_t byte_offset = 0;       // payload start inside memory
     uint64_t aux_offset = 0;        // aux start (POINTS), valid when aux_count > 0
     int64_t  aux_count = 0;         // aux f32 elements, 0 = none
     uint32_t kind = 0;              // CaliperLiveKind
@@ -75,6 +78,49 @@ struct Snapshot {
     // the producer wrote the slot in place (the shared-memory session). The
     // viewer counts it as one copy (embed/render_stats.h).
     uint64_t copied_bytes = 0;
+
+    // The source owns these bytes through the claim. No view can write them.
+    void borrow_host(void* base, uint64_t bytes) {
+        memory = {};
+        memory.handle = host_base = base;
+        memory.size = bytes;
+        memory.read_only = true;
+        device = CALIPER_DEV_CPU;
+        device_index = 0;
+    }
+
+    // The view contract takes the two offsets separately. Both tensors start
+    // at the allocation base and the live protocol packs rows contiguously.
+    CaliperTensor tensor() const {
+        CaliperTensor result{};
+        result.struct_size = sizeof result;
+        result.data = memory.handle;
+        result.device = device;
+        result.device_index = device_index;
+        result.dtype = static_cast<CaliperDType>(dtype);
+        result.ndim = ndim;
+        int64_t stride = 1;
+        for (int i = ndim - 1; i >= 0; --i) {
+            result.shape[i] = shape[i];
+            result.strides[i] = stride;
+            stride *= shape[i];
+        }
+        return result;
+    }
+
+    CaliperTensor auxiliary() const {
+        CaliperTensor result{};
+        result.struct_size = sizeof result;
+        result.data = memory.handle;
+        result.device = device;
+        result.device_index = device_index;
+        // POINTS carries one contiguous vector of f32 labels.
+        result.dtype = CALIPER_DT_F32;
+        result.ndim = 1;
+        result.shape[0] = aux_count;
+        result.strides[0] = 1;
+        return result;
+    }
 };
 
 struct SourceView {
@@ -278,7 +324,7 @@ public:
     // (after_seq 0 = anything). Routinely called with nothing new: it must then
     // return false quickly and leave the claims unchanged. On true, the
     // previous current claim became the "previous" claim and *out is valid
-    // (mtl_buffer borrowed for as long as the view exists in the source).
+    // while the source holds the claim on that allocation.
     virtual bool take(uint64_t key, uint64_t after_seq, Snapshot* out) = 0;
     // The most recent snapshot that the receiver could not allocate for this view.
     virtual std::optional<SnapshotLoss> last_snapshot_loss(uint64_t key) {
@@ -421,14 +467,14 @@ enum class OpenFail {
     Refused     // wrong magic/version/layout, another viewer attached, no device
 };
 
-// Shared-memory session of another process (live_session.mm). `mtl_device` is
+// Shared-memory session of another process (live_run.cpp). `mtl_device` is
 // the renderer's id<MTLDevice>: each segment's MTLBuffer is created on it, so
 // the embed core's import accepts it (registryID match). NULL + *err + *why on
 // failure.
 std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_device,
                                         std::string* err, OpenFail* why);
 
-// Session files (live_session.mm): the live sessions under <root>/live after
+// Session files (live_run.cpp): the live sessions under <root>/live after
 // reclaiming stale ones. Also used by the picker and attach-by-pid.
 struct SessionEntry {
     std::string path;

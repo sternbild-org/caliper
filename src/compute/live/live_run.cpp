@@ -494,7 +494,8 @@ private:
         Layout      layout;
         std::shared_ptr<void> mapping;
         CaliperLiveSegmentHeader* hdr = nullptr;
-        std::shared_ptr<void> buffer;
+        caliper::device::ExternalMemory memory;
+        CaliperDeviceKind device = CALIPER_DEV_CPU;  // POSIX mapping without a device wrapper
     };
 
     // Back to the claim before the last take(): the old current claim is what the view still shows.
@@ -508,7 +509,9 @@ private:
     }
 
     void fill(const Mapped& m, uint32_t s, const CaliperLiveSlotMeta& meta, Snapshot* out) {
-        out->mtl_buffer = m.buffer.get();
+        out->memory = m.memory;
+        out->device = m.device;
+        out->device_index = 0;  // device.v1 assigns index zero to CPU and Metal
         out->host_base = m.mapping.get();
         out->byte_offset = m.layout.slot_offset[s];
         out->aux_offset = m.aux_count ? m.layout.aux_offset[s] : 0;
@@ -611,10 +614,16 @@ private:
             layout.segment_bytes != e.segment_bytes || layout.stats_bytes != e.stats_bytes ||
             layout.aux_bytes != e.aux_bytes || !header_ok(&layout, e.segment_bytes, nullptr))
             return false;
+        m->memory.size = e.segment_bytes;
+        m->memory.read_only = true;  // a viewer must never modify a published slot
+        m->memory.owner = m->mapping;
 #ifdef __APPLE__
-        m->buffer = wrap_metal_mapping(device_.get(), m->mapping, (size_t)e.segment_bytes);
-        if (!m->buffer) return false;
+        m->memory.owner = wrap_metal_mapping(device_.get(), m->mapping, (size_t)e.segment_bytes);
+        if (!m->memory.owner) return false;  // a device view needs the shared buffer
+        m->memory.kind = caliper::device::ExternalKind::MetalBuffer;
+        m->device = CALIPER_DEV_METAL;
 #endif
+        m->memory.handle = m->memory.owner.get();
         // A fresh mapping: claims a previous (dead or detached) viewer left are
         // ours to clear; nothing of ours reads this segment yet.
         store_seqcst(&h->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);

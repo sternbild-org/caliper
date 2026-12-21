@@ -645,7 +645,7 @@ bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* o
         s.dtype = CALIPER_NET_DTYPE_F32;
         s.ndim = 1;
         s.shape[0] = (int64_t)kSeriesCapacity;
-        s.host_base = v->ring.data();
+        s.borrow_host(v->ring.data(), v->ring.size() * sizeof(float));
         s.series_total = v->series_end;
         s.seq = v->series_seq;
         s.stamp_ns = clock_.to_viewer(v->series_stamp);
@@ -656,7 +656,7 @@ bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* o
     std::swap(v->incoming, v->shown);   // the buffers trade places; no copy, no allocation
     v->fresh = false;
     caliper_live::Snapshot& s = v->shown.meta;
-    s.host_base = v->shown.bytes.data();
+    s.borrow_host(v->shown.bytes.data(), v->shown.bytes.size());
     s.byte_offset = 0;
     s.stats = v->shown.stats.empty() ? nullptr : v->shown.stats.data();
     s.map = &v->shown.map;

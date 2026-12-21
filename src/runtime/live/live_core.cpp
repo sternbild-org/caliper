@@ -255,15 +255,7 @@ void resolve_range(View& v, const Snapshot& s, float* lo, float* hi) {
 }
 
 bool apply_v12(CaliperCore* core, View& v, const Snapshot& s) {
-    CaliperTensor t{};
-    t.struct_size = sizeof t;
-    t.data = s.mtl_buffer ? s.mtl_buffer : s.host_base;
-    t.dtype = (CaliperDType)s.dtype;
-    t.ndim = s.ndim;
-    int64_t st = 1;
-    for (int i = s.ndim - 1; i >= 0; --i) { t.shape[i] = s.shape[i]; t.strides[i] = st; st *= s.shape[i]; }
-    t.device = s.mtl_buffer ? CALIPER_DEV_METAL : CALIPER_DEV_CPU;
-    t.stream = nullptr;
+    const auto t = s.tensor();
 
     CaliperViewDesc d{};
     d.struct_size = sizeof d;
@@ -297,27 +289,8 @@ uint32_t apply_flags(uint32_t snap) {
 }
 
 bool apply_typed(CaliperCore* core, View& v, const Snapshot& s) {
-    CaliperTensor data{};
-    data.struct_size = sizeof data;
-    data.data = s.mtl_buffer ? s.mtl_buffer : s.host_base;
-    data.dtype = (CaliperDType)s.dtype;
-    data.ndim = s.ndim;
-    int64_t st = 1;
-    for (int i = s.ndim - 1; i >= 0; --i) { data.shape[i] = s.shape[i]; data.strides[i] = st; st *= s.shape[i]; }
-    data.device = s.mtl_buffer ? CALIPER_DEV_METAL : CALIPER_DEV_CPU;
-    data.stream = nullptr;
-
-    CaliperTensor aux{};
-    if (s.aux_count > 0) {
-        aux.struct_size = sizeof aux;
-        aux.data = s.mtl_buffer ? s.mtl_buffer : s.host_base;
-        aux.dtype = CALIPER_DT_F32;
-        aux.ndim = 1;
-        aux.shape[0] = s.aux_count;
-        aux.strides[0] = 1;
-        aux.device = s.mtl_buffer ? CALIPER_DEV_METAL : CALIPER_DEV_CPU;
-    }
-
+    const auto data = s.tensor();
+    const auto aux = s.auxiliary();
     CaliperLiveSnapshot ls{};
     ls.struct_size = sizeof ls;
     ls.name = v.name.c_str();

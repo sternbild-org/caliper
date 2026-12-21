@@ -75,6 +75,8 @@ Snapshots, series chunks, scene updates, and piece resources leave Python over o
 
 On the viewer side, frames travel either directly from the producer or through `Hub` in `src/protocol/net/` (`hub.cpp`, `hub_flow.cpp`, `hub_scene.cpp`). The hub shares snapshot payloads across viewers without per-viewer copies and enforces latest-wins flow control per subscription. It keeps scene resource bundles intact before it drains other frames. Inside the app, `NetSource` (`src/runtime/live/live_net_source.h`) copies wire payloads into a four-slot ring of shared-storage Metal buffers, while `ShmSource` (`src/compute/live/live_run.cpp`) reads shared-memory slots directly.
 
+Each source supplies a `Snapshot` with an `ExternalMemory` description and the tensor device. The viewer passes the payload and label offsets separately because both regions share the same allocation. The CPU address gives the catalog and audio views access to the same bytes. The source keeps the slot until the viewer releases its claim.
+
 On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `SceneTree`, and `ScenePieces` (`src/runtime/draw/scene_pieces.h`) maps scene batches and overrides to library pieces. `DrawRuntime` (`src/runtime/draw/draw_runtime.h`) then composes and submits WGSL passes, and `caliper_gfx::Backend` (`src/compute/gfx/gfx.h`) renders Metal pixels. Caliper JS decodes the same wire protocol (version 3.2) stream in `web/wasm/` (`caliper_wire`, `caliper_view_layer`) for WebGPU or in `web/src/protocol/` for Canvas 2D views.
 
 ## Command and Blueprint Pipeline
