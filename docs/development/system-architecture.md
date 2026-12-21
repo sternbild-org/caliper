@@ -75,6 +75,7 @@ The module that owns a concept sits below its users. A mutual include makes each
 
 | Layer | User | Owner | Reason |
 |---|---|---|---|
+| `protocol` | `net` | `base` | The hub uses the memory budget and pressure signals to limit the data it keeps. |
 | `runtime` | `blueprint_runtime` | `loading` | A blueprint draw uses the progress and covers of the page. |
 | `runtime` | `instrument_process` | `instrument_host` | The loader owns the session and its lifetime. |
 | `runtime` | `live` | `interface_engine` | A live scene host implements the viewport of a UI piece. |
@@ -147,11 +148,11 @@ Most properties do not hold. The table states the state of each property.
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
-| Ordered layers | Partly holds. No two modules in `runtime` or `app` include each other. Tests in `protocol/base` and `compute/gfx` still include headers of modules that use them. |
+| Ordered layers | Partly holds. No two modules in `protocol`, `runtime` or `app` include each other. Vulkan tests in `compute/gfx` still use CUDA storage from `compute/producer`, which uses `compute/gfx`. |
 | Enforced boundaries | Partly holds. [CI](ci.md#source-boundaries) checks includes and imports. Caliper Py and Caliper JS pass without exceptions. The include list contains 13 paths with 20 violations. CMake checks some links. |
 | One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. Deferred actions in `src/app/main.cpp`, the Luau run controls and the live run bar still change state outside the queue. Slow commands drain on a job thread while the frame skips the session, and approval cards close after a wait. |
 | One name per concept | Partly holds. `tools/registry.py --check` checks product names and retired terms in listed copies. Older names, such as `ui_piece`, widget and project, remain in files and types. |
 | Generated surfaces | Partly holds. `registry/` generates names, codes, limits, versions and environment tables, and the command table generates [Caliper MCP Commands](../reference/mcp-commands.md). The [Caliper API](../agents/http-api.md) page is written by hand, and Caliper Py and Caliper JS have no generated command bindings. |
 | Tests as product code | Does not hold. The builder modules keep their tests beside them, and the builder suites drive the session headless. Tests across modules use the folders under `tests/`. The shared `caliper_tests` executable holds the tests of many modules. App lifecycle changes, such as Home, Detach and a workspace open, need the hidden app and the scripted interface drivers. A first count on `main` found 189 sleep calls in 98 test files and 79 lines with a numeric wait or time limit in 43 files. |
-| Platform code in platform folders | Partly holds. [CI](ci.md#source-boundaries) checks platform conditions. The list contains 214 paths with 1,102 conditions outside platform folders, device adapters and graphics backend files. Shared code still contains Metal and CUDA operations. |
+| Platform code in platform folders | Partly holds. [CI](ci.md#source-boundaries) checks platform conditions. The list contains 214 paths with 1,101 conditions outside platform folders, device adapters and graphics backend files. Shared code still contains Metal and CUDA operations. |
 | No unused or repeated code | Does not hold. 28 product files and 23 test files have more than 2,000 lines. No tool checks for unused code or for repeated code. The MNIST demo keeps numbered copies of its pieces, such as seven versions of `mnist_class_axes`. |
