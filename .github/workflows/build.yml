@@ -167,7 +167,7 @@ jobs:
             exit
           fi
           ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(nightly|manual)$' \
-            -E '^(builder_agent_py|caliper_(instrument|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
+            -E '^(builder_agent_py|caliper_(instrument|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -393,6 +393,7 @@ jobs:
             caliper_class_separation_acceptance caliper_demo_run_again_acceptance
             caliper_m17_demo_acceptance caliper_finished_stock_acceptance
             caliper_finished_stock_early_acceptance
+            caliper_node_editor_mnist_acceptance caliper_chart_history_acceptance
       # The native renderer on Metal and the browser module on WebGPU draw the same fixture of pieces (tests/interface/draw_parity/), and
       # web/test/draw_parity.spec.ts compares the color and ID targets under the color rule of
       # web/test/color.ts.
@@ -506,7 +507,7 @@ jobs:
       - uses: ./.github/actions/acceptance
         if: ${{ !cancelled() && steps.browser-assets.outcome == 'success' }}
         with:
-          suites: caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance
+          suites: caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance caliper_browser_run_again_acceptance
       # The end-to-end fixture needs the native binary and PyArrow.
       - name: Browser Instrument From Caliper App
         if: ${{ !inputs.nightly }}
@@ -672,6 +673,23 @@ jobs:
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
         run: python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+      # Only merge runs supply the joint inventory. Keep the native job
+      # name in the file so all platforms can share one artifact directory.
+      - if: ${{ !inputs.nightly }}
+        shell: bash
+        env:
+          PYTHONPATH: sdk/python
+          CALIPER_AGENT_OFFLINE: '1'
+          HF_HUB_OFFLINE: '1'
+          CALIPER_TEST_NO_WINDOW: '1'
+        run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/check_reach.py record cmake-build-release'
+      - if: ${{ !inputs.nightly }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: inventory-${{ github.job }}
+          path: ${{ runner.temp }}/${{ github.job }}.json
+          if-no-files-found: error
+          retention-days: 1  # Consumed within this run.
       - uses: ./.github/actions/native-sources
         with:
           mode: save
@@ -762,6 +780,119 @@ jobs:
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
         run: python tools/ctest_summary.py "$(cygpath -m "$RUNNER_TEMP")/ctest-junit"
+      # Only merge runs supply the joint inventory. Keep the native job
+      # name in the file so all platforms can share one artifact directory.
+      - if: ${{ !inputs.nightly }}
+        shell: bash
+        run: python tools/check_reach.py record cmake-build-release
+      - if: ${{ !inputs.nightly }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: inventory-${{ github.job }}
+          path: ${{ runner.temp }}/${{ github.job }}.json
+          if-no-files-found: error
+          retention-days: 1  # Consumed within this run.
       - uses: ./.github/actions/native-sources
         with:
           mode: save
+
+  linux:
+    needs: scope
+    # Only a positive docs-only result can skip a required build. Never report a cancelled run.
+    if: ${{ !cancelled() && !inputs.nightly && needs.scope.outputs.native != 'false' }}
+    # Match the aarch64 package ABI. Hosted runners have no CUDA or Vulkan device.
+    runs-on: ubuntu-24.04-arm
+    env:
+      BUILD_DIR: build/linux
+    steps:
+      - if: needs.scope.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: restore
+      # The packages of the Linux build guide (docs/development/setup-and-build.md).
+      - name: Install the build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build git pkg-config \
+            python3-dev zlib1g-dev libcurl4-openssl-dev libssl-dev libgl-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
+            libsecret-1-dev gnome-keyring
+      # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
+      - name: Fetch the crates of the WGSL compiler
+        run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
+      - id: sccache
+        uses: ./.github/actions/compiler-cache
+      # The CPU gate needs the builder and no GPU toolkit or Torch archive.
+      - name: Configure
+        env: &offline
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          cmake --preset release-notorch -B "$BUILD_DIR" \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
+      # The app link, the fast unit suite, and the builder and Caliper C++ test binaries of the selections below.
+      - name: Build
+        env: *offline
+        run: >-
+          cmake --build "$BUILD_DIR" --target caliper caliper_tests
+          caliper_builder_acp_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
+          caliper_builder_agent_secret_service_tests
+      # Save after compilation because later test failures leave valid objects.
+      - uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      # These parser, metrics, subprocess, wire, controls and keyring cases need no
+      # GPU or display. Isolate files and disable network access to the model service.
+      - name: CPU tests
+        run: |
+          job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
+          mkdir -p "$RUNNER_TEMP/ctest-junit" "$job/tmp" "$job/data"
+          export TMPDIR="$job/tmp" CALIPER_DATA_DIR="$job/data"
+          export CALIPER_AGENT_OFFLINE=1 CALIPER_HIDDEN=1 CALIPER_TEST_NO_WINDOW=1
+          # doctest returns success for a filter that selects no cases.
+          set -o pipefail
+          check_cases() {
+            "$@" | tee "$job/doctest.log"
+            grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
+          }
+          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=cli: --api-token-file*,cli: --api and --api-port*,cli: wrong --api*,cli: the usage names --url*'
+          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=metrics*'
+          check_cases "$BUILD_DIR/src/agent/acp/caliper_builder_acp_tests" '--source-file=*test_subprocess.cpp'
+          check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/cli.xml" -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml" -R '^builder_agent_secret_service$'
+          python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: save
+      # Only merge runs supply the joint inventory. Keep the native job
+      # name in the file so all platforms can share one artifact directory.
+      - if: ${{ !inputs.nightly }}
+        shell: bash
+        run: python3 tools/check_reach.py record build/linux
+      - if: ${{ !inputs.nightly }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: inventory-${{ github.job }}
+          path: ${{ runner.temp }}/${{ github.job }}.json
+          if-no-files-found: error
+          retention-days: 1  # Consumed within this run.
+
+  reach:
+    # A shared run ties all three CTest inventories to the same revision.
+    needs: [macos, windows, linux]
+    if: ${{ !inputs.nightly && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: inventory-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/inventories
+      - name: Reach of Checks
+        run: python3 tools/check_reach.py report "$RUNNER_TEMP/inventories" >> "$GITHUB_STEP_SUMMARY"

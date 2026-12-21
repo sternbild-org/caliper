@@ -68,7 +68,7 @@ for dir in "$@"; do
         -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
     cmake --build "$work/build/$name" --parallel
     if { "$require_starter" && [ "$dir" = "$work/demo-starter" ]; } || [ -f "$work/build/$name/CTestTestfile.cmake" ]; then
-        ctest --test-dir "$work/build/$name" -C "${CMAKE_BUILD_TYPE:-Release}" --no-tests=error --output-on-failure
+        ctest --test-dir "$work/build/$name" -C "${CMAKE_BUILD_TYPE:-Release}" --no-tests=error --output-on-failure --output-junit "$work/build/$name/tests.xml"
     fi
     ls "$work/build/$name/instruments"
 done
