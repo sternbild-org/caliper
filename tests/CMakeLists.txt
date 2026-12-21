@@ -90,16 +90,10 @@ if(NOT TARGET ZLIB::ZLIB)
 endif()
 target_link_libraries(caliper_tests PRIVATE doctest::doctest caliper::sdk caliper_host_lib
     caliper_tensor_bridge caliper::sdk_testing caliper::ui_stack ZLIB::ZLIB caliper_test_run_marker)
-# Wire protocol v3 networking (src/protocol/net): the codec against the golden
-# frames in tests/support/fixtures/wire_v3, everywhere; the WebSocket layer against its
-# own server on 127.0.0.1 and the hub (src/protocol/net/hub.h) in-process with fake
-# producers and viewers, not on Windows yet (caliper_net_tests below).
-target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_wire.cpp)
 target_sources(caliper_tests PRIVATE commands/test_net_wire_32.cpp)
 target_sources(caliper_tests PRIVATE commands/test_audio_wire.cpp)
 if(NOT WIN32)
-    target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_ws.cpp commands/test_net_hub.cpp)
-    target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_hub_32.cpp)   # the scenes of the 3.2 draft
+    target_sources(caliper_tests PRIVATE commands/test_net_hub.cpp)
 endif()
 target_link_libraries(caliper_tests PRIVATE caliper_net)
 if(TARGET caliper_live_posix)
@@ -200,9 +194,9 @@ endif()
 # (windows_unavailable in src/cli/cli.h), and their socket and timer
 # behaviour has not run on Winsock yet. This entry says so in the ctest log.
 if(WIN32)
-    add_test(NAME caliper_net_tests COMMAND "${CMAKE_COMMAND}" -E echo
+    add_test(NAME caliper_socket_tests COMMAND "${CMAKE_COMMAND}" -E echo
         "skipped on Windows: the socket tests of the WebSocket layer, the hub and Caliper API do not run there yet")
-    set_tests_properties(caliper_net_tests PROPERTIES TIMEOUT 0 SKIP_REGULAR_EXPRESSION "skipped on Windows")
+    set_tests_properties(caliper_socket_tests PROPERTIES TIMEOUT 0 SKIP_REGULAR_EXPRESSION "skipped on Windows")
 endif()
 # The throwing fixture (a raw descriptor that throws across the ABI) backs the
 # crash guard's exception case; it builds into test-instruments, not instruments.

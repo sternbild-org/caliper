@@ -9,7 +9,6 @@ add_library(caliper_cpp SHARED
     src/selection_details_wait.cpp
     src/program_runtime.cpp
     src/run_impl.cpp
-    ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
 )
 add_library(Caliper::Caliper ALIAS caliper_cpp)
 
@@ -32,7 +31,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(caliper_cpp PRIVATE caliper_cpp_posix)
     target_link_options(caliper_cpp PRIVATE "LINKER:--exclude-libs,$<TARGET_FILE_NAME:caliper_cpp_posix>")
 endif()
-target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths)
+target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths caliper_sha256)
 if(UNIX)
     target_link_libraries(caliper_cpp PRIVATE ${CMAKE_DL_LIBS})
 endif()

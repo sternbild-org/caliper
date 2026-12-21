@@ -127,6 +127,12 @@ endif()
 set(CALIPER_UI_STACK_DEFINITIONS "IMGUI_USER_CONFIG=<caliper_imgui_config.h>")
 
 # This file handles all third-party dependencies
+# A protocol build needs only the public headers and the test framework.
+# Leave desktop dependencies out of its configure step.
+set(CALIPER_TOP_LAYER app CACHE STRING "Highest layer to build")
+if(CALIPER_TOP_LAYER STREQUAL "protocol")
+    set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
+endif()
 include(cmake/Dependencies.cmake)
 # The factor for tests/support/test_wait.h. It comes after the dependencies, thus no third-party target gets it.
 if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
@@ -134,6 +140,15 @@ if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
 endif()
 
 # The runtime WGSL compiler, the imported target caliper::wgsl when its library is present.
+if(BUILD_TESTS)
+    enable_testing()
+    include(cmake/CaliperModuleTests.cmake)
+endif()
+add_subdirectory(src/protocol)
+if(CALIPER_TOP_LAYER STREQUAL "protocol")
+    return()
+endif()
+
 include(cmake/CaliperWgsl.cmake)
 
 # ============================================================================
@@ -182,13 +197,6 @@ target_include_directories(caliper_ui_stack INTERFACE
 target_link_libraries(caliper_ui_stack INTERFACE
     imgui implot implot3d ImGuiFileDialog
 )
-
-# Host-owned app-paths utility. Instruments that still need the shared data dir
-# link this TARGET instead of compiling src/protocol/base/app_paths.cpp by path.
-# Dies when instruments move to CaliperHost.instrument_data_dir (Phase 1+).
-add_library(caliper_app_paths STATIC src/protocol/base/app_paths.cpp)
-target_include_directories(caliper_app_paths PUBLIC ${CMAKE_SOURCE_DIR}/src)
-set_target_properties(caliper_app_paths PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # doctest backs the tests here and ships in the package for an instrument's own
 # tests (declared and fetched in cmake/Dependencies.cmake).
@@ -257,19 +265,6 @@ caliper_fetch_tomlplusplus()
 add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
 target_include_directories(caliper_workspace_files PUBLIC ${CMAKE_SOURCE_DIR}/src)
 
-if(NOT APPLE)
-    # Runtime CUDA driver API loader (nvcuda.dll / libcuda.so.1) with zero
-    # GLFW, ImGui, or desktop dependencies so headless producer and renderer
-    # targets share one cached driver module handle.
-    add_library(caliper_cuda_driver STATIC src/protocol/base/cuda_driver.cpp)
-    target_include_directories(caliper_cuda_driver PUBLIC ${CMAKE_SOURCE_DIR}/src)
-    set_target_properties(caliper_cuda_driver PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(UNIX)
-        target_link_libraries(caliper_cuda_driver PRIVATE ${CMAKE_DL_LIBS})
-    endif()
-endif()
-
 add_library(caliper_host_lib STATIC
     src/runtime/instrument_host/instrument_manifest.cpp
     src/runtime/instrument_host/negotiation.cpp
@@ -282,14 +277,13 @@ add_library(caliper_host_lib STATIC
     src/core/stores/feed_store.cpp
     src/core/stores/artifact_store.cpp
     src/core/stores/data_store.cpp
-    src/protocol/base/sha256.cpp
 )
 target_include_directories(caliper_host_lib PUBLIC ${CMAKE_SOURCE_DIR}/src)
 # DuckDB is a host implementation detail: it backs
 # MetricsStore but no DuckDB type crosses metrics_store.h (pimpl). Link PRIVATE
 # so the ABI seam stays clean; <duckdb.hpp> flows via duckdb_static's INTERFACE.
 target_link_libraries(caliper_host_lib
-    PRIVATE caliper_workspace_files
+    PRIVATE caliper_workspace_files caliper_sha256
     PUBLIC caliper::sdk
            sternbild::tokens   # src/runtime/ui/sternbild_theme.h reads the design tokens
     PRIVATE tomlplusplus::tomlplusplus
@@ -339,39 +333,6 @@ if(CALIPER_WITH_TORCH)
     target_compile_definitions(caliper_host_lib PUBLIC
         CALIPER_HOST_TORCH_VERSION="${CALIPER_TORCH_VERSION}")
 endif()
-
-# Wire protocol v3 networking (src/protocol/net, caliper/live_net.h): the WebSocket
-# layer (client and server), the strict JSON reader and canonical writer, the
-# frame and message codec, the HTTP front door (upgrade checks, static files)
-# and the hub that `caliper serve` runs. Portable C++17 with no graphics, Metal or torch
-# dependency, so libcaliper's NetSource, the `caliper serve` hub and the
-# headless tests share it. Windows links Winsock.
-add_library(caliper_net STATIC
-    src/protocol/net/sha1.cpp
-    src/protocol/net/ws.cpp
-    src/protocol/net/json.cpp
-    src/protocol/net/wire.cpp
-    src/protocol/net/wire_controls.cpp
-    src/protocol/net/wire_scene.cpp
-    src/protocol/net/wire_timelines.cpp
-    src/protocol/net/wire_programs.cpp
-    src/protocol/net/upgrade.cpp
-    src/protocol/net/http_door.cpp
-    src/protocol/net/hub.cpp
-    src/protocol/net/hub_producer.cpp
-    src/protocol/net/hub_viewer.cpp
-    src/protocol/net/hub_flow.cpp
-    src/protocol/net/hub_scene.cpp
-    src/protocol/net/net_sender.cpp
-)
-target_include_directories(caliper_net PUBLIC
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/sdk/c/include)
-if(WIN32)
-    target_link_libraries(caliper_net PUBLIC ws2_32)
-endif()
-set_target_properties(caliper_net PROPERTIES
-    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
 # Managed Python runtime discovery, optional feature catalog, and Demo Manager
 # (src/cli/cli_setup.h, src/cli/cli_demo.h), shared by `caliper setup`,

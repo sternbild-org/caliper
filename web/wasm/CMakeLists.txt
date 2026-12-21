@@ -182,14 +182,7 @@ set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_points.cpp APPEND PROP
     CALIPER_HAVE_DRAW=1 CALIPER_HAVE_LIBRARY_PIECES=1)
 
 # ---- the wire protocol v3 codec (shared with the native NetSource) ---------------
-add_library(caliper_wire STATIC
-    ${CALIPER_ROOT}/src/protocol/net/wire.cpp
-    ${CALIPER_ROOT}/src/protocol/net/wire_controls.cpp
-    ${CALIPER_ROOT}/src/protocol/net/wire_scene.cpp
-    ${CALIPER_ROOT}/src/protocol/net/wire_timelines.cpp
-    ${CALIPER_ROOT}/src/protocol/net/wire_programs.cpp
-    ${CALIPER_ROOT}/src/protocol/net/json.cpp)
-target_include_directories(caliper_wire PUBLIC ${CALIPER_ROOT}/src ${CALIPER_ROOT}/sdk/c/include)
+include(${CALIPER_ROOT}/src/protocol/net/wire.cmake)
 
 # ---- the app's instrument page ---------------------------------------------------
 # The blueprint runtime of the app (src/runtime/blueprint_runtime), which draws an instrument page in

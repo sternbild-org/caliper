@@ -120,6 +120,8 @@ A new command adds one row to the command table and one handler in the `core` mo
 
 ## Migration State
 
+The `protocol` targets build with `-DCALIPER_TOP_LAYER=protocol`. The browser uses `caliper_wire`, the Python sender uses `caliper_sender`, and the hub uses both. The `caliper_net_tests` target checks all three.
+
 The source files now use the layer folders above. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The four interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/cpp/` and `sdk/c/`.
 
 Caliper Py reads [copy counters and frame statistics](../cpp/embedding-api.md#copy-counters-and-frame-statistics) through the embed C interface. It needs no renderer header.

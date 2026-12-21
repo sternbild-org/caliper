@@ -34,23 +34,10 @@ execute_process(
     OUTPUT_VARIABLE nanobind_ROOT)
 find_package(nanobind CONFIG REQUIRED)
 
-# caliper_net's sources (as the root CMakeLists.txt lists them; upgrade.cpp holds
-# the upgrade checks in later trees).
-set(NET_SOURCES sha1.cpp ws.cpp json.cpp wire.cpp wire_controls.cpp wire_scene.cpp wire_timelines.cpp wire_programs.cpp upgrade.cpp net_sender.cpp)
-list(TRANSFORM NET_SOURCES PREPEND ${REPO}/src/protocol/net/)
-foreach(f ${NET_SOURCES})
-    if(NOT EXISTS ${f})
-        list(REMOVE_ITEM NET_SOURCES ${f})
-    endif()
-endforeach()
-add_library(netio_net STATIC ${NET_SOURCES})
-target_include_directories(netio_net PUBLIC ${REPO}/src ${REPO}/sdk/c/include)
-if(WIN32)
-    target_link_libraries(netio_net PUBLIC ws2_32)
-endif()
+add_subdirectory("${REPO}/src/protocol/net" net EXCLUDE_FROM_ALL)
 
 nanobind_add_module(_netio NB_STATIC ${REPO}/sdk/python/src/_netio.cpp)
-target_link_libraries(_netio PRIVATE netio_net)
+target_link_libraries(_netio PRIVATE caliper_sender)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_DL_LIBS)
     target_link_libraries(_netio PRIVATE ${CMAKE_DL_LIBS})
 endif()
@@ -68,8 +55,9 @@ if(NETIO_ASAN AND EXISTS ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
         unset(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY)
     endif()
     caliper_fetch_doctest()
-    add_executable(netio_net_tests ${REPO}/tests/support/test_main.cpp ${REPO}/src/protocol/net/tests/test_net_wire.cpp
-                   ${REPO}/src/protocol/net/tests/test_net_ws.cpp ${REPO}/tests/commands/test_net_wire_32.cpp)
+    add_executable(netio_net_tests ${REPO}/tests/support/builder/test_main.cpp
+        ${REPO}/src/protocol/net/tests/test_net_wire.cpp ${REPO}/src/protocol/net/tests/test_net_ws.cpp
+        ${REPO}/tests/commands/test_net_wire_32.cpp)
     target_compile_definitions(netio_net_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${REPO}")
-    target_link_libraries(netio_net_tests PRIVATE netio_net doctest::doctest)
+    target_link_libraries(netio_net_tests PRIVATE caliper_sender doctest::doctest)
 endif()
