@@ -40,6 +40,7 @@
 // The parts are without ImGui, so that they are tested headless: the blocks,
 // the plain text and a layout in a width from text widths the caller measures.
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -65,14 +66,14 @@ struct MdBlock {
 };
 
 struct MdLimits {
-    static constexpr std::size_t max_text = 64 * 1024;      // read as Markdown; the rest is plain text
-    static constexpr std::size_t max_line = 2000;           // a longer line is a plain block of its own
-    static constexpr std::size_t max_inline = 8000;         // a paragraph that grows past it shows as plain text
-    static constexpr std::size_t max_blocks = 400;          // the text after them is plain text
+    static constexpr std::size_t max_text = caliper_limits::kChatMarkdownMaxText;      // read as Markdown; the rest is plain text
+    static constexpr std::size_t max_line = caliper_limits::kChatMarkdownMaxLine;           // a longer line is a plain block of its own
+    static constexpr std::size_t max_inline = caliper_limits::kChatMarkdownMaxInline;         // a paragraph that grows past it shows as plain text
+    static constexpr std::size_t max_blocks = caliper_limits::kChatMarkdownMaxBlocks;          // the text after them is plain text
     static constexpr std::size_t max_plain_block = 4096;    // a plain block past the limits, at most
-    static constexpr std::size_t max_search = 64;           // openers looked at for one closing mark
+    static constexpr std::size_t max_search = caliper_limits::kChatMarkdownMaxSearch;           // openers looked at for one closing mark
     static constexpr std::size_t max_link_text = 512;       // a link's text, at most
-    static constexpr std::size_t max_link_target = 2048;    // a link's target, at most
+    static constexpr std::size_t max_link_target = caliper_limits::kChatMarkdownMaxLinkTarget;    // a link's target, at most
     static constexpr std::size_t max_tag = 256;             // an HTML tag or autolink, at most
 };
 

@@ -62,6 +62,7 @@
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include "protocol/env_gen.h"
 #include "app/builder/inline_chat_surface.h"   // WidgetRect, WidgetMeasure, WidgetFont
 #include "cli/cli_demo.h"
@@ -146,7 +147,7 @@ AgentCapabilities read_cached_capabilities(const std::string& cache_dir, const s
 // "Context cache about <N> GB" when the provider is a server on this machine
 // and the model's context length times the cache a token takes reaches
 // kLargeCacheBytes; "" otherwise, and when either is unknown.
-constexpr long long kLargeCacheBytes = 4000000000LL;
+constexpr long long kLargeCacheBytes = caliper_limits::kAgentSettingsLargeCacheBytes;
 std::string agent_cache_note(const AgentChoice& choice, const AgentCapabilities& caps);
 
 // ---- the sidecar's start ----------------------------------------------------------------
@@ -322,7 +323,7 @@ struct AgentSettingsLayout {
 };
 
 // The most saved rules the section lists; the rest fold into "+N".
-constexpr int kMaxRulesShown = 8;
+constexpr int kMaxRulesShown = caliper_limits::kAgentSettingsMaxRulesShown;
 
 AgentSettingsLayout layout_agent_settings(const AgentSettingsLayoutInput& in, const AgentSettingsMetrics& m,
                                           const WidgetMeasure& measure);

@@ -25,6 +25,7 @@
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include "app/builder/inline_chat_agent.h"
 
 #include <agent/acp/acp_client.h>
@@ -62,7 +63,7 @@ struct AcpWidgetAgentOptions {
     std::string provider = "anthropic";
     bool key_required = true;
     int request_timeout_ms = caliper_builder::acp::default_acp_silence_ms();
-    int cancel_timeout_ms = 10000;
+    int cancel_timeout_ms = caliper_limits::kAcpCancelTimeoutMs;
     // Shown in the prompt row instead of the session's model and effort:
     // "Scripted" when the sidecar plays a test script, so that no capture
     // credits a model that did not run.

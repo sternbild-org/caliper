@@ -274,8 +274,8 @@ source = "Drops the oldest chat items past 4,000 entries to keep ImGui list trav
 status = "active"
 class = "tuning"
 value = 4000
-copies = [
-    { file = "src/app/builder/side_chat.cpp", pattern = 'constexpr size_t kMaxItems = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/side_chat.cpp",
 ]
 
 [limit.landing_activity_log_ring]
@@ -284,8 +284,8 @@ source = "Keeps the newest 500 events for the status bar and the Event Log windo
 status = "active"
 class = "tuning"
 value = 500
-copies = [
-    { file = "src/app/pages/landing_screen.cpp", pattern = 'constexpr size_t kLogCap = (?P<value>\d+);' },
+bindings = [
+    "src/app/pages/landing_screen.cpp",
 ]
 
 [limit.metal_stats_run_ring]
@@ -532,9 +532,7 @@ class = "wait"
 value = 10000
 bindings = [
     "src/agent/acp/acp_client.h",
-]
-copies = [
-    { file = "src/app/builder/inline_chat_acp.h", pattern = 'int cancel_timeout_ms = (?P<value>\d+);' },
+    "src/app/builder/inline_chat_acp.h",
 ]
 
 [limit.acp_kill_grace_ms]
@@ -553,8 +551,8 @@ source = "Startup hang guard for Finder and Dock launches in `src/app/platform/l
 status = "active"
 class = "wait"
 value = 2000
-copies = [
-    { file = "src/app/platform/login_shell_env.h", pattern = 'inline constexpr int kLoginShellTimeoutMs = (?P<value>\d+);' },
+bindings = [
+    "src/app/platform/login_shell_env.h",
 ]
 
 [limit.subprocess_kill_grace_ms]
@@ -1057,8 +1055,8 @@ source = "30-day probe cache TTL that matches the Caliper AI sidecar cache."
 status = "active"
 class = "wait"
 value = 2592000
-copies = [
-    { file = "src/app/builder/agent_settings.cpp", pattern = 'constexpr double kProbeTtlSeconds = 30\.0 \* 24 \* 3600;' },
+bindings = [
+    "src/app/builder/agent_settings.cpp",
 ]
 
 [limit.undo_merge_window_ms]
@@ -4292,8 +4290,8 @@ source = "4 MiB probe output cap in src/app/builder/agent_settings.cpp."
 status = "active"
 class = "input_safety"
 value = 4194304
-copies = [
-    { file = "src/app/builder/agent_settings.cpp", pattern = 'constexpr std::size_t kMaxOutput = 4u << 20;' },
+bindings = [
+    "src/app/builder/agent_settings.cpp",
 ]
 
 [limit.keystore_max_key_bytes]
@@ -4312,8 +4310,8 @@ source = "64 KiB anti-quadratic parser bound in MdLimits (src/app/builder/chat_m
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/app/builder/chat_markdown.h", pattern = 'static constexpr std::size_t max_text = 64 \* 1024;' },
+bindings = [
+    "src/app/builder/chat_markdown.h",
 ]
 
 [limit.chat_markdown_max_line]
@@ -4322,8 +4320,8 @@ source = "2,000-byte line guard in MdLimits (src/app/builder/chat_markdown.h)."
 status = "active"
 class = "input_safety"
 value = 2000
-copies = [
-    { file = "src/app/builder/chat_markdown.h", pattern = 'static constexpr std::size_t max_line = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/chat_markdown.h",
 ]
 
 [limit.chat_markdown_max_inline]
@@ -4332,8 +4330,8 @@ source = "8,000-byte inline parse guard in MdLimits (src/app/builder/chat_markdo
 status = "active"
 class = "input_safety"
 value = 8000
-copies = [
-    { file = "src/app/builder/chat_markdown.h", pattern = 'static constexpr std::size_t max_inline = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/chat_markdown.h",
 ]
 
 [limit.chat_markdown_max_blocks]
@@ -4342,8 +4340,8 @@ source = "400-block layout bound in MdLimits (src/app/builder/chat_markdown.h)."
 status = "active"
 class = "input_safety"
 value = 400
-copies = [
-    { file = "src/app/builder/chat_markdown.h", pattern = 'static constexpr std::size_t max_blocks = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/chat_markdown.h",
 ]
 
 [limit.chat_markdown_max_search]
@@ -4352,8 +4350,8 @@ source = "Linear-time emphasis pair bound in MdLimits (src/app/builder/chat_mark
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/app/builder/chat_markdown.h", pattern = 'static constexpr std::size_t max_search = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/chat_markdown.h",
 ]
 
 [limit.chat_markdown_max_link_target]
@@ -4362,8 +4360,8 @@ source = "2,048-byte URL bound in MdLimits (src/app/builder/chat_markdown.h)."
 status = "active"
 class = "input_safety"
 value = 2048
-copies = [
-    { file = "src/app/builder/chat_markdown.h", pattern = 'static constexpr std::size_t max_link_target = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/chat_markdown.h",
 ]
 
 [limit.side_chat_max_item_text_bytes]
@@ -4372,8 +4370,8 @@ source = "256 KiB per-item text bound in src/app/builder/side_chat.cpp."
 status = "active"
 class = "input_safety"
 value = 262144
-copies = [
-    { file = "src/app/builder/side_chat.cpp", pattern = 'constexpr size_t kMaxItemText = 256u << 10;' },
+bindings = [
+    "src/app/builder/side_chat.cpp",
 ]
 
 [limit.side_chat_max_faults]
@@ -4382,8 +4380,8 @@ source = "200-fault memory guard in src/app/builder/side_chat.cpp."
 status = "active"
 class = "input_safety"
 value = 200
-copies = [
-    { file = "src/app/builder/side_chat.cpp", pattern = 'constexpr size_t kMaxFaults = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/side_chat.cpp",
 ]
 
 [limit.widget_surface_max_reply_chars]
@@ -4392,9 +4390,8 @@ source = "4,000-character inline display bound in src/app/builder/inline_chat_su
 status = "active"
 class = "input_safety"
 value = 4000
-copies = [
-    { file = "src/app/builder/inline_chat_surface.cpp", pattern = 'constexpr size_t kMaxReply = (?P<value>\d+);' },
-    { file = "src/app/builder/inline_chat_surface.cpp", pattern = 'constexpr size_t kMaxThought = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/inline_chat_surface.cpp",
 ]
 
 [limit.context_bundle_max_text_bytes]
@@ -5215,8 +5212,8 @@ source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shel
 status = "active"
 class = "tuning"
 value = 20000
-copies = [
-    { file = "src/app/shell/frame_log.h", pattern = 'static constexpr int kMaxLines = (?P<value>\d+);' },
+bindings = [
+    "src/app/shell/frame_log.h",
 ]
 
 [limit.frame_log_flush_lines]
@@ -5225,8 +5222,8 @@ source = "60-line flush cadence (~1 second at 60 Hz) in src/app/shell/frame_log.
 status = "active"
 class = "tuning"
 value = 60
-copies = [
-    { file = "src/app/shell/frame_log.h", pattern = 'static constexpr int kFlushLines = (?P<value>\d+);' },
+bindings = [
+    "src/app/shell/frame_log.h",
 ]
 
 [limit.undo_history_max_steps]
@@ -5295,8 +5292,8 @@ source = "8-row display cap before collapse in src/app/builder/agent_settings.h.
 status = "active"
 class = "tuning"
 value = 8
-copies = [
-    { file = "src/app/builder/agent_settings.h", pattern = 'constexpr int kMaxRulesShown = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/agent_settings.h",
 ]
 
 [limit.agent_settings_large_cache_bytes]
@@ -5305,8 +5302,8 @@ source = "4 GB disk usage warning threshold in src/app/builder/agent_settings.h.
 status = "active"
 class = "tuning"
 value = 4000000000
-copies = [
-    { file = "src/app/builder/agent_settings.h", pattern = 'constexpr long long kLargeCacheBytes = (?P<value>\d+)LL;' },
+bindings = [
+    "src/app/builder/agent_settings.h",
 ]
 
 [limit.blueprint_axes_fit_frames]

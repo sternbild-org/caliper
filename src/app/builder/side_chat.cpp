@@ -1,6 +1,7 @@
 // side_chat.cpp: the side chat (side_chat.h): the handoff draft, the state
 // machine over AcpClient, worker-thread lifecycle, event handling, approvals,
 // permissions, stalls, and conversation row grouping.
+#include "protocol/limits.gen.h"
 #include "app/builder/side_chat.h"
 #include "protocol/caliper_codes.gen.h"
 #include "app/builder/side_chat_internal.h"
@@ -41,9 +42,9 @@ using side_chat_detail::trimmed;
 
 namespace {
 
-constexpr size_t kMaxItemText = 256u << 10;   // one message, thought or prompt text kept
-constexpr size_t kMaxItems = 4000;            // the conversation's items; the oldest go first
-constexpr size_t kMaxFaults = 200;
+constexpr size_t kMaxItemText = caliper_limits::kSideChatMaxItemTextBytes;   // one message, thought or prompt text kept
+constexpr size_t kMaxItems = caliper_limits::kSideChatItemsRing;            // the conversation's items; the oldest go first
+constexpr size_t kMaxFaults = caliper_limits::kSideChatMaxFaults;
 constexpr int kStderrTail = 1;                // stderr lines shown when the agent exited, one elided
 
 void append_bounded(std::string* s, const std::string& more) {

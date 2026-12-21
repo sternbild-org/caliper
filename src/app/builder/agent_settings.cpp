@@ -1,4 +1,5 @@
 // agent_settings.cpp: the widget agent's settings in the app (agent_settings.h).
+#include "protocol/limits.gen.h"
 #include "app/builder/agent_settings.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -41,7 +42,7 @@ namespace acp = caliper_builder::acp;
 
 namespace {
 
-constexpr double kProbeTtlSeconds = 30.0 * 24 * 3600;   // as the sidecar's cache (capabilities.py)
+constexpr double kProbeTtlSeconds = caliper_limits::kAgentProbeCacheTtlS;   // as the sidecar's cache (capabilities.py)
 constexpr const char* kClaudeWidgetModel = "claude-haiku-5-5";   // the sidecar's widget default
 constexpr const char* kCacheFile = "model-capabilities.json";
 constexpr const char* kZoomLabel = "Interface Size";
@@ -1090,7 +1091,7 @@ void end_child(std::int64_t pid) {
 // before this thread reaps it.
 void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::SpawnOptions& spawn,
                      int timeout_ms) {
-    constexpr std::size_t kMaxOutput = 4u << 20;
+    constexpr std::size_t kMaxOutput = caliper_limits::kProbeMaxOutputBytes;
     acp::RunResult r;
     std::unique_ptr<acp::Process> p = acp::Process::spawn(spawn, &r.error);
     if (p) {

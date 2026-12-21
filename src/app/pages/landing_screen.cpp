@@ -26,6 +26,7 @@
 //   error prevention and honesty               disabled actions say why
 // ============================================================================
 
+#include "protocol/limits.gen.h"
 #include "app/pages/landing_screen.h"
 
 #include "app/pages/app_icon.h"
@@ -381,7 +382,7 @@ int running_jobs() {
     return n;
 }
 
-constexpr size_t kLogCap = 500;   // the log keeps the latest lines only
+constexpr size_t kLogCap = caliper_limits::kLandingActivityLogRing;   // the log keeps the latest lines only
 
 constexpr const char* kSectionNames[4] = {"Projects", "Demos", "Instruments", "Sessions"};
 constexpr const char* kSectionIds[4] = {"projects", "demos", "instruments", "sessions"};

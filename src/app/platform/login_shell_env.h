@@ -5,11 +5,12 @@
 // Dock, or launchd).
 // ============================================================================
 
+#include "protocol/limits.gen.h"
 #include <string>
 
 namespace caliper_host {
 
-inline constexpr int kLoginShellTimeoutMs = 2000;
+inline constexpr int kLoginShellTimeoutMs = caliper_limits::kLoginShellTimeoutMs;
 
 struct LoginShellResult {
     bool ran = false;

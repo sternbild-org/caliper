@@ -5,6 +5,7 @@
 // nothing for it. Frame thread only.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -18,8 +19,8 @@ namespace caliper_host {
 
 class FrameLog {
 public:
-    static constexpr int kMaxLines = 20000;
-    static constexpr int kFlushLines = 60;
+    static constexpr int kMaxLines = caliper_limits::kFrameLogMaxLines;
+    static constexpr int kFlushLines = caliper_limits::kFrameLogFlushLines;
 
     FrameLog() = default;
     FrameLog(const FrameLog&) = delete;

@@ -1,6 +1,7 @@
 // inline_chat_surface.cpp: the widget agent's inline surface (inline_chat_surface.h):
 // the compact diff, the state machine, the layout as plain rectangles, and
 // the ImGui side in the house style.
+#include "protocol/limits.gen.h"
 #include "app/builder/inline_chat_surface.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -149,8 +150,8 @@ const char* handoff_tag(const std::string& kind) {
     return "OUTSIDE SCOPE";
 }
 
-constexpr size_t kMaxReply = 4000;
-constexpr size_t kMaxThought = 4000;
+constexpr size_t kMaxReply = caliper_limits::kWidgetSurfaceMaxReplyChars;
+constexpr size_t kMaxThought = caliper_limits::kWidgetSurfaceMaxReplyChars;
 
 void append_bounded(std::string* s, const std::string& more, size_t limit) {
     if (s->size() >= limit) return;
