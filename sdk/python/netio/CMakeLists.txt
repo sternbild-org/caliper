@@ -46,8 +46,8 @@ if(APPLE)
 endif()
 set_target_properties(_netio PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 
-# The caliper_net tests (doctest, declared in cmake/Dependencies.cmake) for an
-# AddressSanitizer run.
+# The sender tests use only the wire codec and transport. The live wire
+# suite needs the hub and the runtime, which this build omits.
 if(NETIO_ASAN AND EXISTS ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
     if(NOT COMMAND caliper_fetch_doctest)
         set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
@@ -56,8 +56,7 @@ if(NETIO_ASAN AND EXISTS ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
     endif()
     caliper_fetch_doctest()
     add_executable(netio_net_tests ${REPO}/tests/support/builder/test_main.cpp
-        ${REPO}/src/protocol/net/tests/test_net_wire.cpp ${REPO}/src/protocol/net/tests/test_net_ws.cpp
-        ${REPO}/tests/commands/test_net_wire_32.cpp)
+        ${REPO}/src/protocol/net/tests/test_net_wire.cpp ${REPO}/src/protocol/net/tests/test_net_ws.cpp)
     target_compile_definitions(netio_net_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${REPO}")
     target_link_libraries(netio_net_tests PRIVATE caliper_sender doctest::doctest)
 endif()
