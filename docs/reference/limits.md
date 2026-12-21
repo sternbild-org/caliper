@@ -494,7 +494,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `py_interp_safetensors_max_entries` | `4096` | None | Maximum tensor header entries accepted inside one safetensors shard. | Header entry check in `sdk/python/caliper/interp/_admission.py`. |
 | `py_interp_checkpoint_bytes` | `4 MiB` | None | Maximum JSON metadata size for a hosted inference checkpoint in Caliper Py. | Bounds checkpoint metadata reads in `sdk/python/caliper/interp/_hosted_resources.py`. |
 | `py_interp_checkpoint_values` | `262144` | None | Maximum JSON values visited in hosted inference checkpoint metadata. | Bounds metadata tree traversal in `sdk/python/caliper/interp/_hosted_resources.py`. |
-| `py_interp_index_max_tokens` | `2000000` | None | Maximum corpus tokens accepted when building an interpretability feature index. | Index build bound in `sdk/python/caliper/interp/_index.py`. |
+| `py_interp_index_max_tokens` | `2000000` | None | Maximum corpus tokens accepted when building an interpretability feature index. | Index build bound in `sdk/python/caliper/interp/_index_build.py`. |
 | `py_loader_host_max_outputs` | `10000` | None | Maximum tensor and table outputs a Python loader script can emit. | Matches `docs/builder/workspace.md` output cap in `sdk/python/caliper/loader_host.py`. |
 | `py_loader_host_max_columns` | `10000` | None | Maximum columns allowed in one table emitted by a Python loader script. | Matches `docs/builder/workspace.md` column cap in `sdk/python/caliper/loader_host.py`. |
 | `py_loader_host_max_depth` | `32` | None | Maximum nesting depth when walking Python loader checkpoint structures. | Recursion guard in `sdk/python/caliper/loader_host.py`. |

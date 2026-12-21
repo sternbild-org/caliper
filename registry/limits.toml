@@ -6079,12 +6079,12 @@ copies = [
 
 [limit.py_interp_index_max_tokens]
 summary = "Maximum corpus tokens accepted when building an interpretability feature index."
-source = "Index build bound in `sdk/python/caliper/interp/_index.py`."
+source = "Index build bound in `sdk/python/caliper/interp/_index_build.py`."
 status = "active"
 class = "input_safety"
 value = 2000000
 copies = [
-    { file = "sdk/python/caliper/interp/_index.py", pattern = '^MAX_TOKENS = 2_000_000$' },
+    { file = "sdk/python/caliper/interp/_index_build.py", pattern = '^MAX_TOKENS = 2_000_000$' },
 ]
 
 [limit.py_loader_host_max_outputs]
@@ -6981,7 +6981,7 @@ status = "active"
 class = "tuning"
 value = 16
 copies = [
-    { file = "sdk/python/caliper/interp/_index.py", pattern = '^TOP_EXAMPLES = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/interp/_index_build.py", pattern = '^TOP_EXAMPLES = (?P<value>\d+)$' },
 ]
 
 [limit.py_interp_window_tokens]

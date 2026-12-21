@@ -290,9 +290,45 @@ if TYPE_CHECKING:
                                      "from ._graph import (") + model)
 
 
+def feature_index():
+    module = Path("sdk/python/caliper/interp/_index.py")
+    build = module.with_name("_index_build.py")
+    imports, format_values, query_limits, schema, output, writer, queries = sections(
+        module.read_text(), "INDEX_VERSION =", "WINDOW_TOKENS =", "MAX_TOKENS =",
+        "def _output_embedding_weight(", "def _stable_topk(", "class _PromotedLabelsMixin:",
+    )
+    create(build, '''"""Create a feature index on disk and define its record format.
+
+The caller owns the model thread. A failed build removes its staging directory.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+import numpy as np
+import torch
+
+from ._memory import autorelease_scope as _device_scope
+
+''' + format_values + schema + writer.rstrip() + "\n")
+    imports = imports.replace("import shutil\n", "")
+    module.write_text(imports + """from ._index_build import (
+    INDEX_VERSION, MAX_TOKENS, TOP_EXAMPLES, _DOCUMENT, _TopTable, _encode_batch_layers,
+    _positive_integer, _stable_topk, _tokenizer_hash, build_index,
+)
+
+""" + query_limits + "\n\n" + output + queries)
+    move_limits(str(module), str(build), "py_interp_index_max_tokens", "py_interp_top_examples")
+
+
 if __name__ == "__main__":
     interface_engine()
     cli()
     torch()
     dataview()
     features()
+    feature_index()
