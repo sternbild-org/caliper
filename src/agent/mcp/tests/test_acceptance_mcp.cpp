@@ -237,7 +237,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
         structured(child.call("build-" + std::to_string(step++), command_tool_name(command.first), command.second),
                    command.first);
     }
-    const json saved = structured(child.call("save", "instrument_save", json::object()), "instrument.save");
+    const json saved = job_result(child, structured(child.call("save", "instrument_save", json::object()), "instrument.save"));
     CHECK(saved["id"] == "run-42");
     const json got = structured(child.call("get", "blueprint_get", json::object()), "blueprint.get");
     CHECK(got["text"] == blueprint::to_toml(dashboard));

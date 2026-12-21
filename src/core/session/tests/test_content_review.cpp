@@ -72,7 +72,7 @@ TEST_CASE("an agent's overwrite of a saved instrument shows the content it would
     CHECK(diff.rfind("--- a/instruments/dash/dash.blueprint.toml\n", 0) == 0);
     CHECK(diff.find("+title = \"Changed\"") != std::string::npos);
     CHECK(f.saved_file() == before);
-    REQUIRE(f.s->registry().approve(r.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(r.approval)).ok);
     CHECK(f.saved_file() == f.open_text());
 }
 
@@ -103,7 +103,7 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     REQUIRE(r.error.code == "command.needs_approval");
     ok(*f.s, "instrument.save", {{"overwrite", true}});  // the person saves, so the open blueprint is clean
     ok(*f.s, "blueprint.new", {{"title", "Not shown"}}, kAgent);
-    const CommandResult approved = f.s->registry().approve(r.approval);
+    const CommandResult approved = f.s->follow_job(f.s->registry().approve(r.approval));
     CHECK(approved.error.code == "history.conflict");
     CHECK(f.saved_file().find("Not shown") == std::string::npos);
     const JournalRead read = read_journal(f.ws + "/journal/commands.jsonl");
@@ -135,7 +135,7 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     REQUIRE(f.s->queue().approval_outcome(first.approval));
     CHECK(f.s->queue().approval_outcome(first.approval)->approval == second.approval);
     REQUIRE(f.s->queue().approval_outcome(second.approval));
-    CHECK(f.s->queue().approval_outcome(second.approval)->ok);
+    CHECK(f.s->follow_job(*f.s->queue().approval_outcome(second.approval)).ok);
     const auto events = ok(*f.s, "events.wait", {{"kinds", {"approval"}}, {"cursor", cursor}}).at("events");
     REQUIRE(events.size() == 4);
     const auto cancelled = std::find_if(events.begin(), events.end(), [&](const json& event) {
@@ -198,7 +198,7 @@ TEST_CASE("each pending approval keeps the content of its own card") {
     REQUIRE(first.error.code == "command.needs_approval");
     REQUIRE(second.error.code == "command.needs_approval");
     CHECK(f.s->invoke(save).error.code == "command.too_many_pending");
-    REQUIRE(f.s->registry().approve(second.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(second.approval)).ok);
     CHECK(f.s->registry().approve(first.approval).error.code == "history.conflict");
     CHECK(f.saved_file() == f.open_text());
 }

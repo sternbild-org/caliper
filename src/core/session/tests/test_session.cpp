@@ -602,7 +602,7 @@ TEST_CASE("instruments are saved atomically, listed, opened, and overwritten onl
     CHECK(f.s->open_blueprint()->dirty == true);
     const auto asked = invoke(*f.s, "instrument.save", {{"overwrite", true}}, kMcp);
     CHECK(asked.error.code == "command.needs_approval");
-    CHECK(f.s->registry().approve(asked.approval).ok);
+    CHECK(f.s->follow_job(f.s->registry().approve(asked.approval)).ok);
     CHECK(f.s->open_blueprint()->dirty == false);
     ok(*f.s, "instrument.save", {{"overwrite", true}}, kUi);
 
@@ -663,11 +663,11 @@ TEST_CASE("a named first save changes the draft only after its files are written
     save.args = {{"id", "named"}, {"document_id", f.s->open_blueprint()->document_id}};
     save.origin = kUi;
     save.instrument_save_title = "Named";
-    CHECK(f.s->invoke(save).error.code == "instrument.write_failed");
+    CHECK(f.s->follow_job(f.s->invoke(save)).error.code == "instrument.write_failed");
     CHECK(f.s->open_blueprint()->text == before);
     CHECK_FALSE(fs::exists(fs::path(f.ws) / "instruments/named"));
     fs::remove(staging);
-    REQUIRE(f.s->invoke(save).ok);
+    REQUIRE(f.s->follow_job(f.s->invoke(save)).ok);
     CHECK(f.s->open_blueprint()->blueprint.instrument.title == "Named");
     CHECK(read_text(f.ws + "/instruments/named/named.blueprint.toml") == f.s->open_blueprint()->text);
 }

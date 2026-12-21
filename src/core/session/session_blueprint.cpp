@@ -829,9 +829,6 @@ std::future<CommandResult> Session::submit_approve_foreign_piece(const std::stri
 // ---- instruments and panel data --------------------------------------------
 
 CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
-    std::error_code lock_error;
-    caliper_workspace::WorkspaceLock workspace_lock(ws(), lock_error);
-    if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
     std::lock_guard<std::mutex> lock(doc_mutex);
     if (!doc) return no_open_blueprint();
     const json& a = ctx.invocation.args;
@@ -845,74 +842,89 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     if (!valid_id(id))
         return fail(caliper_codes::kBlueprintInvalidId, "An instrument id matches [a-z][a-z0-9_-]{0,63}.", "args.id");
 
-    if (Error e = check_instrument_folder(ws(), id)) return CommandOutput::fail(e);
-    if (Error e = writable_instrument(ws(), id)) return CommandOutput::fail(e);
     auto saved_blueprint = doc->blueprint;
     if (!title.empty()) saved_blueprint.instrument.title = title;
-    if (Error e = first_blueprint_error(blueprint::validate(saved_blueprint, resolver()).diagnostics)) return CommandOutput::fail(e);
-    const fs::path folder = ws() / "instruments" / fs::u8path(id);
-    const fs::path manifest = folder / fs::u8path(id + ".caliper.toml");
-    const fs::path blueprint_file = folder / fs::u8path(id + ".blueprint.toml");
-    SaveTarget target;
-    if (Error e = read_save_target(ws(), id, target)) return CommandOutput::fail(e);
-    const bool exists = target.manifest || target.blueprint;
-    if (exists && !overwrite)
-        return fail(caliper_codes::kInstrumentExists,
-                    "An instrument " + id + " is saved already; set overwrite to replace it.", "args.id");
-    const std::string text = blueprint::to_toml(saved_blueprint);
-    if (!user_origin(ctx.invocation.origin) && (exists || ctx.approved_digest) &&
-        (!ctx.approved_digest || *ctx.approved_digest != target.digest(id, doc->id, text)))
-        return fail(caliper_codes::kHistoryConflict, "The save target or draft differs from the approved files.");
-    // The manifest id is the one the caller names (the schema holds it to the
-    // manifest's grammar). Without one, an overwrite keeps the saved manifest's
-    // id and version, and a new instrument is local.<id>.
-    const bool named = a.contains("manifest_id");
-    std::string manifest_id = str_arg(a, "manifest_id");
-    std::string version = "0.1.0";
-    if (target.manifest) {
-        ManifestInfo old = manifest_info(*target.manifest, manifest.u8string());
-        if (!old.error && !old.version.empty()) version = old.version;
-        if (!named && !old.error) manifest_id = old.id;
-    }
-    if (manifest_id.empty()) manifest_id = manifest_id_for(id);
-    if (Error e = check_manifest_id(ws() / "instruments", manifest_id, id, named ? "args.manifest_id" : "args.id"))
-        return CommandOutput::fail(e);
-    std::optional<std::string> summary;
-    if (saved_blueprint.instrument.description &&
-        saved_blueprint.instrument.description->find_first_of("\r\n") == std::string::npos &&
-        command_code_points(*saved_blueprint.instrument.description) <= 200)
-        summary = *saved_blueprint.instrument.description;
-    const std::string name = saved_blueprint.instrument.title.value_or(id);
-    if (touches_protected_file(blueprint_file.u8string()) || touches_protected_file(manifest.u8string()))
-        return fail(caliper_codes::kInstrumentWriteFailed, "A saved instrument file is protected.", id);
-    const auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml");
-    if (!exists) {
-        const SavedInstrument files{id, manifest_id, manifest_data, id + ".blueprint.toml", text};
-        if (Error e = publish_instrument(ws(), files, false)) return CommandOutput::fail(e);
-    } else if (auto ec = caliper_workspace::write_regular(ws(), blueprint_file.lexically_relative(ws()), text))
-        return fail(caliper_codes::kInstrumentWriteFailed, "The blueprint file could not be written: " + ec.message(), rel(blueprint_file));
-    else if (auto ec = caliper_workspace::write_regular(ws(), manifest.lexically_relative(ws()), manifest_data))
-        return fail(caliper_codes::kInstrumentWriteFailed, "The manifest could not be written: " + ec.message(), rel(manifest));
-    // Saving an unsaved blueprint, or saving under the open instrument's own id,
-    // makes these files the open blueprint's home; saving an already-saved
-    // instrument under another id writes a copy and leaves the open home intact.
-    if (!doc->instrument_id || id == *doc->instrument_id) {
-        edit_document();
-        doc->blueprint = saved_blueprint;
-        doc->instrument_id = id;
-        doc->path = rel(blueprint_file);
-        doc->saved_text = text;
-        doc->saved_file_changed = false;
-        state_changed();
-        if (!doc->staged) {
-            doc->displayed_blueprint = doc->blueprint;
-            doc->displayed_instrument_id = doc->instrument_id;
-            doc->displayed_path = doc->path;
-            doc->displayed_saved_text = doc->saved_text;
+    // Only the drain can resolve live sources. The worker gets the validation
+    // result and a stable document. A later edit takes a copy of the document.
+    auto diagnostic = first_blueprint_error(blueprint::validate(saved_blueprint, resolver()).diagnostics);
+    auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
+    return jobs->prepare(ctx, [this, draft = doc, root = ws(), a, origin = ctx.invocation.origin, id,
+                               overwrite, digest, diagnostic, saved_blueprint = std::move(saved_blueprint)](JobControl& control) {
+        std::error_code lock_error;
+        caliper_workspace::WorkspaceLock workspace_lock(root, lock_error);
+        if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
+        if (Error e = check_instrument_folder(root, id)) return CommandOutput::fail(e);
+        if (Error e = writable_instrument(root, id)) return CommandOutput::fail(e);
+        if (diagnostic) return CommandOutput::fail(diagnostic);
+        const fs::path folder = root / "instruments" / fs::u8path(id);
+        const fs::path manifest = folder / fs::u8path(id + ".caliper.toml");
+        const fs::path blueprint_file = folder / fs::u8path(id + ".blueprint.toml");
+        SaveTarget target;
+        if (Error e = read_save_target(root, id, target)) return CommandOutput::fail(e);
+        const bool exists = target.manifest || target.blueprint;
+        if (exists && !overwrite)
+            return fail(caliper_codes::kInstrumentExists,
+                        "An instrument " + id + " is saved already; set overwrite to replace it.", "args.id");
+        const std::string text = blueprint::to_toml(saved_blueprint);
+        if (!user_origin(origin) && (exists || digest) &&
+            (!digest || *digest != target.digest(id, draft->id, text)))
+            return fail(caliper_codes::kHistoryConflict, "The save target or draft differs from the approved files.");
+        // The manifest id is the one the caller names (the schema holds it to the
+        // manifest's grammar). Without one, an overwrite keeps the saved manifest's
+        // id and version, and a new instrument is local.<id>.
+        const bool named = a.contains("manifest_id");
+        std::string manifest_id = str_arg(a, "manifest_id");
+        // A new local manifest starts at its initial version. Preserve an existing version.
+        std::string version = "0.1.0";
+        if (target.manifest) {
+            ManifestInfo old = manifest_info(*target.manifest, manifest.u8string());
+            if (!old.error && !old.version.empty()) version = old.version;
+            if (!named && !old.error) manifest_id = old.id;
         }
-    }
-    if (options.on_instruments_changed) options.on_instruments_changed();
-    return CommandOutput::ok({{"id", id}, {"manifest", rel(manifest)}, {"blueprint", rel(blueprint_file)}});
+        if (manifest_id.empty()) manifest_id = manifest_id_for(id);
+        if (Error e = check_manifest_id(root / "instruments", manifest_id, id, named ? "args.manifest_id" : "args.id"))
+            return CommandOutput::fail(e);
+        std::optional<std::string> summary;
+        // The manifest summary accepts one line of at most 200 code points.
+        if (saved_blueprint.instrument.description &&
+            saved_blueprint.instrument.description->find_first_of("\r\n") == std::string::npos &&
+            command_code_points(*saved_blueprint.instrument.description) <= 200)
+            summary = *saved_blueprint.instrument.description;
+        const std::string name = saved_blueprint.instrument.title.value_or(id);
+        if (touches_protected_file(blueprint_file.u8string()) || touches_protected_file(manifest.u8string()))
+            return fail(caliper_codes::kInstrumentWriteFailed, "A saved instrument file is protected.", id);
+        const auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml");
+        if (!control.commit()) return CommandOutput{};  // Publication can create or replace files.
+        if (!exists) {
+            const SavedInstrument files{id, manifest_id, manifest_data, id + ".blueprint.toml", text};
+            if (Error e = publish_instrument(root, files, false)) return CommandOutput::fail(e);
+        } else if (auto ec = caliper_workspace::write_regular(root, blueprint_file.lexically_relative(root), text))
+            return fail(caliper_codes::kInstrumentWriteFailed, "The blueprint file could not be written: " + ec.message(), blueprint_file.lexically_relative(root).generic_u8string());
+        else if (auto ec = caliper_workspace::write_regular(root, manifest.lexically_relative(root), manifest_data))
+            return fail(caliper_codes::kInstrumentWriteFailed, "The manifest could not be written: " + ec.message(), manifest.lexically_relative(root).generic_u8string());
+        const auto path = blueprint_file.lexically_relative(root).generic_u8string();
+        auto out = CommandOutput::ok({{"id", id}, {"manifest", manifest.lexically_relative(root).generic_u8string()},
+                                      {"blueprint", path}});
+        out.apply = [this, draft, id, path, text, title = saved_blueprint.instrument.title](CommandOutput&) {
+            std::lock_guard<std::mutex> lock(doc_mutex);
+            // A Save As of an existing instrument writes a copy. An intervening
+            // edit keeps its working text but compares against the saved bytes.
+            if (doc && doc->id == draft->id && doc->instrument_id == draft->instrument_id &&
+                (!doc->instrument_id || id == *doc->instrument_id)) {
+                edit_document();
+                if (doc->blueprint.instrument.title == draft->blueprint.instrument.title)
+                    doc->blueprint.instrument.title = title;
+                doc->instrument_id = id;
+                doc->path = path;
+                doc->saved_text = text;
+                doc->saved_file_changed = false;
+                state_changed();
+                if (!doc->staged) doc->display_working();
+            }
+            if (options.on_instruments_changed) options.on_instruments_changed();
+        };
+        return out;
+    });
 }
 
 CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {

@@ -283,6 +283,26 @@ TEST_CASE("loader.update reports the saved recipe, missing loader or cancellatio
     SUBCASE("cancel") { CHECK_FALSE(bench.job("loader.update", args, true).ok); }
 }
 
+TEST_CASE("instrument.save reports published paths, conflict or cancellation") {
+    Bench bench("instrument-save");
+    session_test::ok(*bench.session, "blueprint.new", {{"title", "Draft"}});
+    const json args{{"id", "draft"}};
+    SUBCASE("save") {
+        const auto saved = bench.job("instrument.save", args);
+        REQUIRE(saved.ok);
+        CHECK(saved.result == json{{"id", "draft"}, {"manifest", "instruments/draft/draft.caliper.toml"},
+                                   {"blueprint", "instruments/draft/draft.blueprint.toml"}});
+    }
+    SUBCASE("already saved") {
+        session_test::ok(*bench.session, "instrument.save", args);
+        CHECK(bench.job("instrument.save", args).error.code == "instrument.exists");
+    }
+    SUBCASE("cancel") {
+        CHECK_FALSE(bench.job("instrument.save", args, true).ok);
+        CHECK(bench.session->open_blueprint()->dirty);
+    }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

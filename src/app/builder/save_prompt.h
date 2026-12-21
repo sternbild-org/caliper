@@ -354,7 +354,7 @@ private:
         // A named draft and a bundled instrument each use their own dialog.
         inv.args = {{"document_id", document_id_}, {"overwrite", true}};
         inv.origin = caliper_builder::CommandOrigin::ui;
-        request_ = s->queue().submit(std::move(inv));
+        request_ = s->queue().submit_following(std::move(inv));
         state_ = State::saving;
         return true;
 #else

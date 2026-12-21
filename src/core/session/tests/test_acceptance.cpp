@@ -230,11 +230,29 @@ struct Host {
         CHECK((st.st_mode & 0777) == 0600);
     }
 
+    json follow(json env) {
+        if (!env.value("ok", false) || !env.at("result").contains("job")) return env;
+        const auto id = env.at("result").at("job");
+        json args{{"job", id}, {"snapshot", true}};
+        for (;;) {
+            const auto page = ok_call("events.wait", args);
+            REQUIRE_FALSE(page.at("events").empty());
+            const auto& end = page.at("events").back();
+            if (end.at("state") == "done") {
+                env["result"] = end.at("result");
+                return env;
+            }
+            if (end.contains("code"))
+                return {{"ok", false}, {"error", {{"code", end.at("code")}, {"message", end.at("reason")}}}};
+            args = {{"job", id}, {"cursor", page.at("cursor")}, {"follow", true}};
+        }
+    }
+
     json call(const std::string& name, const json& args) {
         const HttpReply r = http(port, "POST", "/v0/commands/" + name, token, args.dump(), {"X-Caliper-Origin: mcp"}, 150000);
         INFO(name << " answered HTTP " << r.status << ": " << r.body);
         REQUIRE(r.status == 200);
-        return r.json_body();
+        return follow(r.json_body());
     }
 
     json ok_call(const std::string& name, const json& args) {
@@ -257,7 +275,7 @@ struct Host {
         const auto page = ok_call("events.wait", {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}}, {"follow", true}});
         REQUIRE(page["events"].size() == 1);
         CHECK(page["events"][0]["approval"] == announced["approval"]);
-        return ok_call("approval.result", {{"approval", announced["approval"]}}).at("response");
+        return follow(ok_call("approval.result", {{"approval", announced["approval"]}}).at("response"));
     }
 };
 
