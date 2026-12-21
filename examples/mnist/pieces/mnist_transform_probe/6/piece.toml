@@ -1,7 +1,7 @@
 name = "mnist_transform_probe"
 version = 6
 description = "Live adjustable occlusion probe with presets, rectangular cover resize, and atomic map swap"
-hash = "sha256:2b847056289c090621891997456b78e0f25ede1f84fc4920e8c277075c139e63"
+hash = "sha256:7452e90b463264f30b42a5688a1b35541cf5f9c300666da642c813da41c5b9c8"
 
 [ui]
 frame_ms = 16

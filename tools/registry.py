@@ -2957,6 +2957,9 @@ def check_registries(
             if actual != expected:
                 issues.append(f"{target.rel}: generated block drifted from {source_rel}")
 
+        if handler.name == "limits":
+            for rel in registry_limits.piece_pins(root, data, {}):
+                issues.append(f"{rel}: piece hash differs from the generated UI source")
         if handler.check_copies is not None:
             issues.extend(handler.check_copies(root, data))
 
@@ -3001,6 +3004,8 @@ def write_registries(
             outputs[target.rel] = _replace_marked_block(
                 existing, target.begin, target.end, target.render(data), target.rel
             )
+        if handler.name == "limits":
+            outputs.update(registry_limits.piece_pins(root, data, outputs))
 
     if include_index is None:
         include_index = selected is None

@@ -162,3 +162,60 @@ def blocks(data):
         groups[file, binding.get("section", "")].append(line)
     for (file, section), lines in groups.items():
         yield file, *markers(file, section), "\n".join(lines) + "\n"
+
+
+def piece_pins(root, data, outputs):
+    """Refresh pins for the standalone MNIST UI pieces that embed limit tables.
+
+    Follow piece_hash in pieces.cpp. These pieces have only the UI manifest
+    and ui.luau. A piece with other files or manifest defaults must use the
+    full canonicalizer.
+    """
+    import hashlib
+    import tomllib
+
+    demo = root / "examples/mnist"
+    changes = {}
+    for file, *_ in blocks(data):
+        if not file.startswith("examples/mnist/pieces/") or not file.endswith(
+            "/ui.luau"
+        ):
+            continue
+        path = root / file
+        manifest = path.with_name("piece.toml")
+        doc = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        old = doc.pop("hash")
+        if doc.keys() != {"name", "version", "description", "ui"} or doc[
+            "ui"
+        ].keys() != {"frame_ms"}:
+            raise ValueError(f"{file}: expected a standalone UI piece")
+        source = outputs[file] if file in outputs else path.read_text(encoding="utf-8")
+        body = source.encode("utf-8")
+        header = json.dumps(
+            doc, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        )
+        payload = (
+            f"caliper-piece/1\n{header}\n--- ui.luau {len(body)}\n".encode("utf-8")
+            + body
+        )
+        new = "sha256:" + hashlib.sha256(payload).hexdigest()
+        if old != new:
+            changes[old] = new
+    if not changes:
+        return {}
+    result = {}
+    paths = [
+        *demo.glob("pieces/*/*/piece.toml"),
+        *demo.glob("instruments/*/*.blueprint.toml"),
+        root / "src/runtime/blueprint_runtime/tests/test_stroke_evidence.cpp",
+    ]
+    for path in paths:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        updated = re.sub(
+            r"sha256:[0-9a-f]{64}", lambda m: changes.get(m[0], m[0]), text
+        )
+        if text != updated:
+            result[path.relative_to(root).as_posix()] = updated
+    return result
