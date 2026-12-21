@@ -339,6 +339,24 @@ TEST_CASE("instrument.rename reports the affected instrument, missing files or c
     }
 }
 
+TEST_CASE("instrument.remove reports the affected instrument, missing files or cancellation") {
+    Bench bench("instrument-remove");
+    session_test::ok(*bench.session, "blueprint.new", {{"title", "Draft"}});
+    session_test::ok(*bench.session, "instrument.save", {{"id", "draft"}});
+    const json args{{"id", "draft"}};
+    SUBCASE("remove") {
+        const auto changed = bench.job("instrument.remove", args);
+        REQUIRE(changed.ok);
+        CHECK(changed.result == json{{"id", "draft"}});
+    }
+    SUBCASE("missing source") { CHECK_FALSE(bench.job("instrument.remove", {{"id", "missing"}}).ok); }
+    SUBCASE("cancel") {
+        CHECK_FALSE(bench.job("instrument.remove", args, true).ok);
+        CHECK(std::filesystem::exists(bench.session->workspace() + "/instruments/draft"));
+        CHECK_FALSE(std::filesystem::exists(bench.session->workspace() + "/instruments/another"));
+    }
+}
+
 TEST_CASE("events.wait reports an ordered job with one result even after the worker exits") {
     Bench bench("job-result");
     std::promise<void> exited;

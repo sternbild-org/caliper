@@ -158,10 +158,6 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
         };
         return out;
     };
-    if (ctx.descriptor.job_result.is_null()) {
-        JobControl inline_work;
-        return work(inline_work);
-    }
     return jobs->prepare(ctx, std::move(work));
 }
 

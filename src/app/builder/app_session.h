@@ -22,15 +22,8 @@
 // of Caliper API. It drains the queue within a time budget (4 ms by default,
 // at least one command per frame), so a long queue cannot stall drawing. It
 // looks at the next command before running it (CommandQueue::peek()):
-// - data.import, data.query, instrument.list, piece.list, piece.remove, loader.run,
-//   and loader.create or loader.update with `run`, and their approvals, run on a worker (the host's
-//   job system in the app), whose result reaches its caller through the
-//   queue's future. While that worker runs, the frame thread does not call
-//   the queue, the registry, the store or the catalog at all: the registry
-//   runs every command under one lock and the store under another, so this is
-//   what keeps a frame from waiting on a loader. Later commands wait in the
-//   queue, in order, until the worker is done. worker_busy() says so to other
-//   code of the frame thread, such as the blueprint runtime.
+// - A worker command returns a job ID. Only the drain applies its reply.
+//   The frame can draw the session and accept more calls during the work.
 // - capture.frame arms a read-back of the frame drawn next and waits, without
 //   draining further, until the app hands the pixels over (capture_ready()) or
 //   says it could not (capture_failed()); then it runs and answers with the

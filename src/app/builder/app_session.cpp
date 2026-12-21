@@ -106,26 +106,6 @@ cb::CommandOutput failed(const std::string& code, const std::string& message, co
     return cb::CommandOutput::fail(cb::Error(code, message, where));
 }
 
-enum class WorkerTask { none, workspace_scan, other_command };
-
-// The commands that may take long enough to hold a frame: they read files or
-// run queries. history.redo of an import runs its loaders again, but the
-// history commands must run on the frame thread (design/command-layer.md).
-WorkerTask worker_task(const cb::CommandInvocation& inv) {
-    const std::string& n = inv.name;
-    if (n == "instrument.remove")
-        return WorkerTask::other_command;
-    return WorkerTask::none;
-}
-
-// The jobs tray's label of a command on the worker: its name and, when it
-// names one, the loader.
-std::string job_label(const cb::CommandInvocation& inv) {
-    const auto it = inv.args.find("id");
-    if (it != inv.args.end() && it->is_string()) return inv.name + " " + it->get<std::string>();
-    return inv.name;
-}
-
 json parse_object(const std::string& text) {
     json j = json::parse(text, nullptr, false);
     return j.is_object() ? j : json();
@@ -619,7 +599,6 @@ struct AppSession::Impl {
     double open_ms = 0.0;
     bool failure_reported = false;
     int in_flight = 0;   // worker jobs that make or use the session
-    std::atomic<WorkerTask> worker{WorkerTask::none};
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
     std::mutex runner_m;     // coordinates set_model_runner() with critical-pressure stops
@@ -683,13 +662,11 @@ struct AppSession::Impl {
 
     struct InFlightGuard {
         Impl* im;
-        bool owns_worker = false;
-        explicit InFlightGuard(Impl* im, bool owns_worker = false) : im(im), owns_worker(owns_worker) {}
+        explicit InFlightGuard(Impl* im) : im(im) {}
         InFlightGuard(const InFlightGuard&) = delete;
         InFlightGuard& operator=(const InFlightGuard&) = delete;
         ~InFlightGuard() {
             std::lock_guard<std::mutex> lock(im->m);
-            if (owns_worker) im->worker.store(WorkerTask::none, std::memory_order_release);
             --im->in_flight;
             im->cv.notify_all();
         }
@@ -961,33 +938,6 @@ struct AppSession::Impl {
         }
     }
 
-    WorkerTask queued_worker_task(cb::Session& s, const cb::QueuedItem& item) {
-        if (item.kind == cb::QueuedItem::Kind::invoke) return worker_task(item.invocation);
-        if (item.kind != cb::QueuedItem::Kind::approve) return WorkerTask::none;
-        for (const cb::PendingApproval& p : s.registry().pending_approvals())
-            if (p.approval == item.approval) return worker_task(p.invocation);
-        return WorkerTask::none;
-    }
-
-    bool worker_busy() const { return worker.load(std::memory_order_acquire) != WorkerTask::none; }
-
-    void start_worker(cb::CommandQueue& q, const std::string& label, WorkerTask task) {
-        {
-            std::lock_guard<std::mutex> lock(m);
-            if (state != State::ready) return;
-            ++in_flight;
-            worker.store(task, std::memory_order_release);
-        }
-        std::string refusal = run(label, [this, &q] {
-            InFlightGuard guard{this, true};
-            q.drain(1);
-        });
-        if (!refusal.empty()) {
-            InFlightGuard guard{this, true};
-            q.reject_next(cb::Error(caliper_codes::kCommandFailed, std::move(refusal), label));
-        }
-    }
-
     void pump(cb::Session& s) {
         cb::CommandQueue& q = s.queue();
         if (cap == Capture::armed) {
@@ -1002,13 +952,6 @@ struct AppSession::Impl {
         while (ran < opt.max_per_frame) {
             const std::optional<cb::QueuedItem> next = q.peek();
             if (!next) break;
-            const WorkerTask task = queued_worker_task(s, *next);
-            if (task != WorkerTask::none) {
-                const auto label = next->kind == cb::QueuedItem::Kind::invoke
-                                     ? job_label(next->invocation) : "approved command";
-                start_worker(q, label, task);
-                break;
-            }
             if (next->kind == cb::QueuedItem::Kind::invoke && next->invocation.name == "capture.frame" &&
                 cap == Capture::none && hooks.capture_unavailable.empty() && hooks.request_capture) {
                 cap = Capture::armed;
@@ -1044,13 +987,11 @@ struct AppSession::Impl {
             std::lock_guard<std::mutex> lock(m);
             if (state == State::ready) s = session.get();
         }
-        // The run events of what the attached script changed; the ring is
-        // safe while a worker holds the registry.
         if (s) run_ctl.feed(s->events());
         // A change of agent-permissions.json on disk shows in Settings, the
         // chat header, the banner and the status bar from this frame on.
         if (s && s->refresh_permissions()) say_permissions_reloaded(*s);
-        if (!s || worker_busy()) return;
+        if (!s) return;
         s->reconcile_hosts();
         for (const auto& id : requested_stops) {
             cb::CommandInvocation invocation;
@@ -1068,7 +1009,7 @@ struct AppSession::Impl {
             std::lock_guard<std::mutex> lock(m);
             current_gateway = gateway;
         }
-        if (current_gateway && !worker_busy()) {
+        if (current_gateway) {
             std::vector<cb::PendingApproval> p = s->registry().pending_approvals();
             std::lock_guard<std::mutex> lock(pending_m);
             pending = std::move(p);
@@ -1272,8 +1213,8 @@ struct AppSession::Impl {
             s = session.get();
             cv.notify_all();
         }
-        // Waiting calls and approvals get command.shutdown; a command running
-        // on the worker finishes first, since it holds the registry.
+        // Shutdown cancels queued work and drains job replies before the
+        // workspace releases its store or the script leaves its wait.
         if (s) s->queue().shutdown();
         if (script.joinable()) script.join();
         script_on.store(false);
@@ -1520,11 +1461,8 @@ std::string AppSession::open_error() const {
 
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
 
-bool AppSession::worker_busy() const { return impl_->worker_busy(); }
-
-bool AppSession::worker_blocks_open_review() const {
-    return impl_->worker.load(std::memory_order_acquire) == WorkerTask::other_command;
-}
+bool AppSession::worker_busy() const { return false; }
+bool AppSession::worker_blocks_open_review() const { return false; }
 
 bool AppSession::script_running() const { return impl_->script_on.load(); }
 

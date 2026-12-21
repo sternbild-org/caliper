@@ -10,10 +10,7 @@
 // Decisions enter the same queue and the registry publishes the outcome.
 // Shutdown cancels open cards and resolves queued calls with command.shutdown.
 //
-// peek() tells what drain() runs next without running it, so that an app can
-// choose where to run it: the app runs a long command, such as loader.run, on
-// a worker with drain(1) while its frame thread leaves the queue alone, and
-// waits for a frame to be read back before it drains capture.frame
+// peek() lets the app arm a readback before it drains capture.frame
 // (src/app/builder/app_session.h). Only the draining side may rely on the
 // answer, since only drain(), reject_next() and shutdown() remove an item.
 #include <core/commands/command.h>

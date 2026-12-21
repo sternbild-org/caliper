@@ -783,7 +783,7 @@ TEST_CASE("rename and remove restore both saved files and preserve the open draf
     CHECK(err(*f.s, "instrument.rename", {{"id", "second"}, {"to", "second"}}) == "instrument.exists");
     const auto remove = invoke(*f.s, "instrument.remove", {{"id", "second"}}, kMcp);
     REQUIRE(remove.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(remove.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(remove.approval)).ok);
     CHECK_FALSE(fs::exists(root + "second"));
     CHECK_FALSE(f.s->open_blueprint()->id);
     CHECK(f.s->open_blueprint()->text == draft);
