@@ -2,6 +2,8 @@ name: Identity
 
 on:
   pull_request:
+    # A title or body edit changes the text even when the head commit stays the same.
+    types: [opened, synchronize, reopened, edited]
   merge_group:
   # Check the final commit range that reaches the public branch.
   push:
@@ -9,6 +11,8 @@ on:
 
 permissions:
   contents: read
+  # Resolve request metadata for the commits in a queue or push.
+  pull-requests: read
 
 jobs:
   identity:
@@ -18,8 +22,15 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event_name == 'push' && github.event.before) }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || (github.event_name == 'push' && github.event.after) }}
     steps:
+      # Pin the scanner and its module graph. Install outside the checkout before any private input.
+      - name: Install Gitleaks
+        run: |
+          cd "$RUNNER_TEMP"
+          GOBIN="$RUNNER_TEMP" go install github.com/zricethezav/gitleaks/v8@v8.24.3
       - uses: actions/checkout@v7
         with:
+          # Use the same tree for the index, the generators and the event history.
+          ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify commit identities
@@ -60,10 +71,12 @@ jobs:
                   if git("rev-parse", "--verify", commit + "^{commit}").strip() != commit.encode():
                       raise ValueError
               git("merge-base", base, head)
+              if git("rev-parse", "HEAD").strip() != head.encode():
+                  raise ValueError
               # Lowercase placeholders read the original addresses, without mailmap.
               records = git("log", "--format=%ae%x00%ce", "-z", f"{base}..{head}")
               emails = records.split(b"\0")
-              if emails.pop() != b"" or len(emails) % 2:
+              if not records or emails.pop() != b"" or len(emails) % 2:
                   raise ValueError
           except (KeyError, OSError, ValueError, subprocess.CalledProcessError):
               sys.exit("::error::Cannot read the event commit range.")
@@ -75,11 +88,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Install documentation dependencies
-        # Only the verified base can select packages for the build.
+      - name: Build public pages in isolation
+        # Only the verified base can select packages. The build container has
+        # no network, runner environment, credentials or writable host tools.
         run: |
           python -I -B - <<'PY'
           import os
+          from pathlib import Path
           import subprocess
           import sys
           import tomllib
@@ -92,15 +107,113 @@ jobs:
               deps = tomllib.loads(manifest.decode())["project"]["optional-dependencies"]["docs"]
               if not deps:
                   raise ValueError
-              subprocess.run([sys.executable, "-I", "-m", "pip", "install", *deps], check=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              (Path(os.environ["RUNNER_TEMP"]) / "docs.txt").write_text("\n".join(deps))
           except (KeyError, OSError, ValueError, TypeError, subprocess.CalledProcessError):
               sys.exit("::error::Cannot install the documentation dependencies.")
           PY
-      - name: Check public output
-        # Bash pipefail covers a failed history read. Pair each full ID with its raw message and
-        # keep the runner environment and workflow commands out of the build.
+          mkdir "$RUNNER_TEMP/docs-env" "$RUNNER_TEMP/pages"
+          cp -a . "$RUNNER_TEMP/pages/" 2>/dev/null
+          # Both containers use the docs interpreter. Only the first can fetch dependencies.
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$RUNNER_TEMP/docs.txt:/docs.txt:ro" -v "$RUNNER_TEMP/docs-env:/env" \
+            python:3.12-bookworm sh -ec 'python -m venv /env && /env/bin/python -I -m pip install -r /docs.txt' \
+            >/dev/null 2>&1
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$RUNNER_TEMP/docs-env:/env:ro" \
+            -v "$RUNNER_TEMP/pages:/pages" -w /pages python:3.12-bookworm sh -ec '
+              /env/bin/python -I -B -m mkdocs build --strict
+              /env/bin/python -I -B site/build_lists.py --check-index
+              /env/bin/python -I -B site/build_examples.py
+            ' >/dev/null 2>&1
+      - name: Collect public text
+        # Pin the reviewed collector by Git object, independent of the checkout
+        # and the generator output. It receives only read access for associations.
+        env:
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         shell: bash
         run: |
-          git --no-replace-objects log -z --format=%H%x00%B "$BASE_SHA..$HEAD_SHA" -- 2>/dev/null |
-            env -i PATH="$PATH" HOME="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP" python -I -B scripts/check_public_output.py
+          umask 077
+          git --no-replace-objects cat-file blob 956fb5561f3bbcc1859b5f6b6c8f077417de9cdb | python -I -B -
+      - name: Check public output
+        # Only this isolated step receives the list. Never run a checkout module
+        # or a generator here. A fork still gets all public checks.
+        env:
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
+          PERSONAL_DATA_DENY_LIST: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork) && secrets.PERSONAL_DATA_DENY_LIST || '' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          python -I -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
+          root = Path(os.environ["RUNNER_TEMP"])
+
+          def findings(words):
+              # Quote RE2 operators and TOML separately. A phrase cannot cross a line.
+              literals = "|".join(re.sub(r"([\\.^$|?*+(){}\[\]])", r"\\\1", w) for w in words)
+              border = r"[^\p{L}\p{M}\p{N}_\n]"
+              pattern = rf"(?im)(?:^|{border})(?:{literals})(?:$|{border})"
+              # Suppress a location even if it embeds a private substring inside a name.
+              rules = (
+                  '[[rules]]\nid = "text"\npath = "\\\\.txt$"\nregex = ' + json.dumps(pattern, ensure_ascii=False)
+                  + '\n[[rules]]\nid = "location"\npath = "\\\\.name$"\nregex = '
+                  + json.dumps("(?i)" + literals, ensure_ascii=False)
+              )
+              with tempfile.TemporaryDirectory(dir=root) as tmp:
+                  Path(tmp, "rules.toml").write_text(rules, encoding="utf-8")
+                  # Never construct a report with a match, snippet, or original file name.
+                  Path(tmp, "format").write_text(r'{{range .}}{{base .File}} {{.StartLine}}{{"\n"}}{{end}}')
+                  result = subprocess.run(
+                      [root / "gitleaks", "dir", "--config", "rules.toml", "--redact",
+                       "--ignore-gitleaks-allow", "--report-format", "template",
+                       "--report-template", "format", "--report-path", "-", "--exit-code", "2",
+                       root / "inputs"], cwd=tmp, env={}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                  )
+              # Gitleaks returns 1 on a partial scan. Only the distinct findings code
+              # and a complete location stream can identify a matching file.
+              if result.returncode != (2 if result.stdout else 0):
+                  raise ValueError
+              for record in result.stdout.decode("ascii").splitlines():
+                  index, kind, line = re.fullmatch(r"(\d+)\.(txt|name) ([1-9]\d*)", record).groups()
+                  yield int(index), kind, int(line)
+
+          def scan():
+              sources = json.loads((root / "locations.json").read_bytes())
+              # Each text fragment needs its corresponding location scan.
+              if not sources or any(not (root / "inputs" / f"{i}.{suffix}").is_file()
+                                    for i in range(len(sources)) for suffix in ("txt", "name")):
+                  raise ValueError
+              hits = [(i, line) for i, (_, line, _) in enumerate(sources) if line]
+              hidden = set()
+              if os.environ["FORK"] == "true":
+                  # The service withholds secrets. An unchecked file name is not safe to print.
+                  with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                      print("Contributor deny list not run on a fork pull request.", file=summary)
+                  hidden.update(range(len(sources)))
+              else:
+                  words = [w.strip() for w in os.environ.pop("PERSONAL_DATA_DENY_LIST", "").splitlines() if w.strip()]
+                  if not words:
+                      sys.exit("::error::The contributor deny list is unavailable or empty.")
+                  for index, kind, line in findings(words):
+                      if kind == "name":
+                          hidden.add(index)
+                      else:
+                          hits.append((index, sources[index][2] + line))
+              if hits:
+                  index, line = min(hits)
+                  source = f"redacted input {index}" if index in hidden else sources[index][0]
+                  sys.exit(f"Contributor data in {source}, line {line}.")
+
+          try:
+              scan()
+          except Exception:
+              sys.exit("::error::Cannot check all public outputs.")
+          PY
+      - name: Remove private inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/{pages,inputs,locations.json}
