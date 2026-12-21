@@ -607,7 +607,7 @@ void LocalShmClient::remove_view(const std::string& name) {
 #elif defined(__linux__)
 
 #include "compute/live/live_shm.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/device_adapter.h"
 
 #include <algorithm>
 #include <chrono>
@@ -786,8 +786,9 @@ struct LocalShmClient::Impl {
     }
 
     bool cuda_ready(int ordinal) const {
-        return client && *caliper_live_client_session_file(client) &&
-               caliper_host::cudadrv::query_device(ordinal).ats_access;
+        auto* adapter = caliper::device::stream_adapter();
+        return client && *caliper_live_client_session_file(client) && adapter &&
+               adapter->capabilities(ordinal).shared_segments;
     }
 
     View* view(const std::string& name, const PreparedSnapshot& snap, int ordinal = -1) {

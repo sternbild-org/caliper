@@ -2,7 +2,7 @@
 #pragma once
 
 #include "compute/producer/caliper_producer.h"
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/cuda/cuda_storage.h"
 
 #include <memory>
 #include <vector>

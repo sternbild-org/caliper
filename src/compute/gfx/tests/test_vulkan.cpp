@@ -1,7 +1,7 @@
 // Headless Vulkan compute on CUDA-owned pages. Run on the GB10 with validation enabled.
 #include "compute/gfx/vulkan_backend.h"
 #include "compute/gfx/vulkan_device.h"
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/cuda/cuda_storage.h"
 
 #include <caliper/wgsl.h>
 

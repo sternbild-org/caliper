@@ -37,7 +37,8 @@ TEST_CASE("A tensor view respects its offset and the advertised copy policy") {
     // Select only the second element. Mutating the source then distinguishes
     // an alias from a staged copy without comparing addresses across devices.
     TensorMemory tensor{dlpack_type(adapter->kind()), spec.index, storage->data,
-                        sizeof(request.front()), sizeof(request.back()), storage->memory.owner};
+                        sizeof(request.front()), sizeof(request.back()), storage->memory.owner, 0,
+                        storage->host_pointer, storage->bytes};
     auto view = adapter->wrap_tensor(tensor, error);
     REQUIRE_MESSAGE(view, error);
     REQUIRE(view->bytes == sizeof(request.back()));
@@ -92,6 +93,32 @@ TEST_CASE("A synchronous adapter refuses an outstanding writer before submission
     ReadSpec read{{}, slot.get(), [&](const Segment&, void*) { return submitted = true; }};
     CHECK_FALSE(adapter->read(*slot, read, error));
     CHECK_FALSE(submitted);
+}
+
+TEST_CASE("A stream read retains the claimed pages until the completion event") {
+    if (!adapter->capabilities(spec.index).stream_ordered) {
+        CHECK_FALSE(adapter->create_stream(error));
+        return;
+    }
+    auto context = adapter->activate(spec.index, error);
+    REQUIRE_MESSAGE(context, error);
+    auto stream = adapter->create_stream(error);
+    REQUIRE_MESSAGE(stream, error);
+    auto slot = adapter->create_segment(spec, error);
+    REQUIRE_MESSAGE(slot, error);
+    std::weak_ptr<void> claim = slot->memory.owner;
+    bool submitted = false;
+    ReadSpec spec_read{{}, stream.get(), [&](const Segment& view, void* queue) {
+        return submitted = queue == stream.get() && view.index == context->index;
+    }};
+    auto completion = adapter->read(*slot, spec_read, error);
+    REQUIRE_MESSAGE(completion, error);
+    slot.reset();
+    REQUIRE(submitted);
+    REQUIRE(completion->wait());
+    CHECK_FALSE(claim.expired());
+    completion.reset();
+    CHECK(claim.expired());
 }
 
 TEST_CASE("A completed read includes all work on the claimed segment") {

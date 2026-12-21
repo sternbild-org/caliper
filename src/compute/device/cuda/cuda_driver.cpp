@@ -1,6 +1,6 @@
 // Runtime loader for the CUDA driver API (see cuda_driver.h for why the host
 // loads nvcuda.dll / libcuda.so.1 instead of linking the CUDA toolkit).
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -181,6 +181,18 @@ HostApi load_host() {
         !resolve(lib, h.cuGetErrorName,                  "cuGetErrorName")) {
         return {};
     }
+    // Optional reader symbols do not determine graphics interop availability.
+    resolve(lib, h.cuCtxGetDevice, "cuCtxGetDevice");
+    resolve(lib, h.cuDeviceTotalMem, "cuDeviceTotalMem_v2");
+    resolve(lib, h.cuDeviceGetName, "cuDeviceGetName");
+    resolve(lib, h.cuStreamGetCtx, "cuStreamGetCtx");
+    resolve(lib, h.cuStreamIsCapturing, "cuStreamIsCapturing");
+    resolve(lib, h.cuStreamSynchronize, "cuStreamSynchronize");
+    resolve(lib, h.cuEventCreate, "cuEventCreate");
+    resolve(lib, h.cuEventRecord, "cuEventRecord");
+    resolve(lib, h.cuEventQuery, "cuEventQuery");
+    resolve(lib, h.cuEventSynchronize, "cuEventSynchronize");
+    resolve(lib, h.cuEventDestroy, "cuEventDestroy_v2");
     resolve(lib, h.cuDeviceGetLuid, "cuDeviceGetLuid");
     resolve(lib, h.cuStreamCreate, "cuStreamCreate");
     resolve(lib, h.cuStreamDestroy, "cuStreamDestroy_v2");
@@ -209,6 +221,16 @@ const DirectApi* direct_api() {
 const HostApi& host_api() {
     static const HostApi h = load_host();
     return h;
+}
+
+DeviceProbe query_device(int ordinal) {
+    const auto& driver = host_api();
+    if (!driver.ok) return {};
+    const DeviceQueryApi api{driver.cuDeviceGet, driver.cuDeviceGetAttribute,
+                             driver.cuDeviceTotalMem, driver.cuDeviceGetName};
+    // The process default is immutable. Session lookups need no repeated driver calls.
+    static const auto first = query_device(0, api);
+    return ordinal == 0 ? first : query_device(ordinal, api);
 }
 
 }  // namespace cudadrv

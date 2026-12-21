@@ -104,7 +104,7 @@ endif()
 # never takes the GIL. It links only caliper_net (src/protocol/net), no libcaliper;
 # sdk/python/netio/CMakeLists.txt builds the same module on its own.
 nanobind_add_module(_netio NB_STATIC src/_netio.cpp)
-target_link_libraries(_netio PRIVATE caliper_net)
+target_link_libraries(_netio PRIVATE caliper_net caliper_device)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_DL_LIBS)
     target_link_libraries(_netio PRIVATE ${CMAKE_DL_LIBS})
 endif()

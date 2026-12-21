@@ -1,7 +1,7 @@
-#include "compute/producer/cuda_pool.h"
+#include "compute/device/cuda/cuda_pool.h"
 
 // These declarations mirror the stable CUDA driver ABI and add no renderer dependency.
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 
 #include <atomic>
 #include <cstdio>

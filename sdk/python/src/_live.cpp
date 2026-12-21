@@ -35,9 +35,7 @@
 #include <caliper/tensor.h>
 
 #include "dlpack.h"
-#ifdef __linux__
-#include "protocol/base/cuda_driver.h"
-#endif
+
 
 #include <algorithm>
 #include <cstdint>
@@ -70,12 +68,8 @@ int64_t slot_or_minus(uint32_t s) { return s == CALIPER_LIVE_SLOT_NONE ? -1 : (i
 // Whether the device at this CUDA ordinal can write the shared slots in place:
 // both pageable-memory attributes are 1 (Linux only).
 bool cuda_slots_supported(int ordinal) {
-#ifdef __linux__
-    return caliper_host::cudadrv::query_device(ordinal).ats_access;
-#else
-    (void)ordinal;
-    return false;
-#endif
+    auto* adapter = caliper::device::stream_adapter();
+    return adapter && adapter->capabilities(ordinal).shared_segments;
 }
 
 // --- DLPack producer ---------------------------------------------------------

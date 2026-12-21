@@ -2,7 +2,7 @@
 // The caller serializes each segment and retains its owner through the last read.
 #pragma once
 
-#include "compute/device/external_memory.h"
+#include "compute/device/interop.h"
 #include "compute/devices_gen.h"
 
 #include <caliper/tensor.h>
@@ -60,6 +60,10 @@ struct TensorMemory {
     uint64_t bytes;
     std::shared_ptr<void> owner;
     uint64_t generation = 0;  // no prior pool registration
+    // A process mapping supplies an independently known host extent. A raw
+    // accelerator address alone is never proof that the CPU can access it.
+    void* host_base = nullptr;
+    uint64_t host_bytes = 0;
 };
 
 struct Segment {
@@ -68,6 +72,8 @@ struct Segment {
     void* host_pointer;  // CPU address of the view, null for device-only storage
     uint64_t offset;     // view within the external allocation
     uint64_t bytes;
+    int index = 0;  // single-domain host, overridden for a stream submission
+    void* context = nullptr;
 };
 
 enum class ReadStatus { Pending, Complete, Failed };
@@ -85,14 +91,7 @@ struct ReadSpec {
     void* stream;        // consumer queue, null for synchronous reads
     // Submit after the producer fence. The returned Read covers all submitted work.
     std::function<bool(const Segment&, void* stream)> submit;
-};
-
-class Kernels {
-public:
-    virtual ~Kernels() = default;
-    // A mapped f32 tensor needs a lookup table. A direct RGBA tensor needs none.
-    virtual bool write_image(const CaliperTensor& source, const ExternalMemory& image,
-                             const uint32_t* lut, float vmin, float vmax, std::string& error) = 0;
+    std::function<bool()> admitted;  // process readers must still hold their reader lock
 };
 
 class DeviceAdapter {
@@ -119,11 +118,35 @@ public:
     // must cover the segment's byte span, as in the producer storage calls.
     virtual bool copy_to_host(const Segment&, void* destination, std::string& error) = 0;
     virtual bool copy_from_host(const void* source, Segment&, std::string& error) = 0;
-    virtual Kernels* kernels() { return nullptr; }  // graphics or CPU conversion supplies the fallback
+    // Pointer-free or synchronous devices have no queue or external timeline.
+    virtual std::unique_ptr<Context> activate(int, std::string& error) {
+        error = "This device has no stream context.";
+        return {};
+    }
+    virtual std::shared_ptr<void> create_stream(std::string& error) {
+        error = "This device has no stream.";
+        return {};
+    }
+    virtual std::unique_ptr<Interop> pair(const uint8_t*) { return {}; }
 };
 
 // An ABI kind can exist on a platform without its adapter.
 DeviceAdapter* find(CaliperDeviceKind kind);
+
+inline std::unique_ptr<Interop> pair(const uint8_t* uuid) {
+    for (const auto& row : device_kinds)
+        if (auto* adapter = find(row.kind))
+            if (auto match = adapter->pair(uuid)) return match;
+    return {};
+}
+
+inline DeviceAdapter* stream_adapter() {
+    // Only a device with ordered reads can consume an asynchronous slot.
+    for (const auto& row : device_kinds)
+        if (auto* adapter = find(row.kind); adapter && adapter->capabilities(0).stream_ordered)
+            return adapter;
+    return nullptr;
+}
 
 // Local session buffers must expose CPU bytes to the publisher and the viewer.
 // A pointer-based device can read those pages directly through its stream.

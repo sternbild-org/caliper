@@ -458,7 +458,7 @@ bool try_open(CaliperCore* core, CaliperLiveState* L, std::string* err,
     SessionEntry entry;
     std::unique_ptr<Source> src;
     if (find_session(L->pending_root, L->session, &entry)) {
-        src = caliper_live::open_cuda_source(L->session, entry.path, err, &fail);
+        src = caliper_live::open_stream_source(L->session, entry.path, err, &fail);
         if (src && !L->vulkan.init(*core->renderer, *err)) return false;
     } else {
         fail = caliper_live::OpenFail::Missing;

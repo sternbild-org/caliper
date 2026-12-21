@@ -4,17 +4,11 @@
 // toolkit — the driver library ships with the GPU driver itself, so this adds
 // zero build- or run-time dependencies on machines without NVIDIA hardware).
 //
-// Consumers: device_query_cuda.cpp (detection) and ../../runtime/renderer/vulkan_renderer.cpp
-// (external-memory import + the one in-VRAM copy of the zero-copy path).
-//
 // The typedefs below mirror cuda.h's stable driver ABI (v1 structs, _v2 entry
 // points where those are the current exported symbols). Only what we use.
 
 #include <cstddef>
 #include <cstdint>
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-#include <dlfcn.h>
-#endif
 
 namespace caliper_host {
 namespace cudadrv {
@@ -73,33 +67,7 @@ inline DeviceProbe query_device(int ordinal, const DeviceQueryApi& cu) {
     return probe;
 }
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-inline DeviceProbe query_device(int ordinal) {
-    static const DeviceQueryApi cu = [] {
-        void* driver = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
-        if (!driver) return DeviceQueryApi{};
-        using InitFn = CUresult (*)(unsigned int);
-        const auto init = reinterpret_cast<InitFn>(dlsym(driver, "cuInit"));
-        const auto get = reinterpret_cast<decltype(DeviceQueryApi::get)>(dlsym(driver, "cuDeviceGet"));
-        if (!init || !get || init(0) != CUDA_SUCCESS) {
-            dlclose(driver);
-            return DeviceQueryApi{};
-        }
-        return DeviceQueryApi{
-            get,
-            reinterpret_cast<decltype(DeviceQueryApi::attribute)>(dlsym(driver, "cuDeviceGetAttribute")),
-            reinterpret_cast<decltype(DeviceQueryApi::total)>(dlsym(driver, "cuDeviceTotalMem_v2")),
-            reinterpret_cast<decltype(DeviceQueryApi::name)>(dlsym(driver, "cuDeviceGetName")),
-        };
-    }();
-    return query_device(ordinal, cu);
-}
-
-inline const DeviceProbe& default_device_probe() {
-    static const DeviceProbe probe = query_device(0);
-    return probe;
-}
-#endif
+DeviceProbe query_device(int ordinal);
 
 struct CUuuid {
     char bytes[16];
@@ -382,6 +350,18 @@ const DirectApi* direct_api();
 // ---------------------------------------------------------------------------
 
 struct HostApi {
+    // Live reads need the stream's own context and an event outside graph capture.
+    CUresult (*cuCtxGetDevice)(CUdevice*) = nullptr;
+    CUresult (*cuDeviceTotalMem)(size_t*, CUdevice) = nullptr;
+    CUresult (*cuDeviceGetName)(char*, int, CUdevice) = nullptr;
+    CUresult (*cuStreamGetCtx)(CUstream, CUcontext*) = nullptr;
+    CUresult (*cuStreamIsCapturing)(CUstream, int*) = nullptr;
+    CUresult (*cuStreamSynchronize)(CUstream) = nullptr;
+    CUresult (*cuEventCreate)(void**, unsigned) = nullptr;
+    CUresult (*cuEventRecord)(void*, CUstream) = nullptr;
+    CUresult (*cuEventQuery)(void*) = nullptr;
+    CUresult (*cuEventSynchronize)(void*) = nullptr;
+    CUresult (*cuEventDestroy)(void*) = nullptr;
     CUresult (*cuStreamCreate)(CUstream* stream, unsigned int flags) = nullptr;
     CUresult (*cuStreamDestroy)(CUstream stream) = nullptr;
     bool ok = false;

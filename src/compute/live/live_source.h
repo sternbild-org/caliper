@@ -13,7 +13,7 @@
 #pragma once
 
 #include "caliper/live.h"   // CALIPER_LIVE_PROTOCOL_VERSION
-#include "compute/device/external_memory.h"
+#include "compute/device/device_adapter.h"
 #include "protocol/net/json.h"       // the JSON values of wire protocol 3.1 controls
 #include "protocol/net/wire.h"       // the scene messages of wire protocol 3.2
 
@@ -305,6 +305,11 @@ struct Retention {
 // snapshot's first frame completed). SERIES snapshots are never claimed (an
 // append-only ring the viewer copies). The producer never writes a claimed
 // slot nor the slot it last published; every other slot is free for it.
+struct StreamSlot;
+using StreamSubmit = std::function<bool(const StreamSlot&, void*)>;
+using caliper::device::Read;
+using caliper::device::ReadStatus;
+
 class Source {
 public:
     virtual ~Source() = default;
@@ -326,6 +331,11 @@ public:
     // previous current claim became the "previous" claim and *out is valid
     // while the source holds the claim on that allocation.
     virtual bool take(uint64_t key, uint64_t after_seq, Snapshot* out) = 0;
+    // Only local process mappings can carry a stream claim across a draw.
+    virtual std::unique_ptr<Read> read_slot(uint64_t, uint64_t, void*, const StreamSubmit&, std::string* error) {
+        if (error) *error = "This source has no shared slots.";
+        return {};
+    }
     // The most recent snapshot that the receiver could not allocate for this view.
     virtual std::optional<SnapshotLoss> last_snapshot_loss(uint64_t key) {
         (void)key;

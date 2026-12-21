@@ -123,9 +123,9 @@ def off_on_windows(rel: str) -> bool:
 WINDOWS_ONLY = {
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
     "src/core/platform/device_query_cuda.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
-    "src/protocol/base/cuda_driver.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
+    "src/compute/device/cuda/cuda_driver.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
     "src/compute/gfx/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
-    "src/compute/producer/cuda_storage.cpp": "src/compute/gfx/core.cpp",
+    "src/compute/device/cuda/cuda_storage.cpp": "src/compute/gfx/core.cpp",
     "src/compute/producer/tests/test_cuda_storage.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/runtime/live/live_unsupported.cpp": "src/runtime/live/live_controls.cpp",
     "src/runtime/renderer/vulkan_renderer.cpp": "src/runtime/embed/core_lifecycle.cpp",

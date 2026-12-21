@@ -1,5 +1,5 @@
-#include "compute/producer/cuda_storage.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_storage.h"
+#include "compute/device/cuda/cuda_driver.h"
 
 #include <algorithm>
 #include <cstdlib>

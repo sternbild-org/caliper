@@ -2,7 +2,7 @@
 // use owned bytes and the ordinary host tensor path.
 #pragma once
 
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/device_adapter.h"
 #include "runtime/renderer/linux_vulkan.h"
 
 struct CaliperCore;
@@ -21,21 +21,19 @@ struct VulkanSource {
         }
         renderer = vk->slots(error);
         if (!renderer) return false;
-        const auto& driver = caliper_host::cudadrv::host_api();
-        void* handle = nullptr;
-        // CU_STREAM_NON_BLOCKING keeps viewer events independent of the default stream.
-        if (!driver.cuStreamCreate || !driver.cuStreamDestroy || driver.cuStreamCreate(&handle, 1)) {
-            error = "CUDA could not create the live viewer stream.";
+        auto* adapter = caliper::device::stream_adapter();
+        if (!adapter) {
+            error = "No device adapter can read shared slots.";
             return false;
         }
-        stream = std::shared_ptr<void>(handle, driver.cuStreamDestroy);
-        return true;
+        stream = adapter->create_stream(error);
+        return bool(stream);
     }
 };
 
 struct VulkanView {
     std::shared_ptr<caliper_host::VulkanSlotFrame> current, next;
-    std::unique_ptr<CudaRead> read;
+    std::unique_ptr<Read> read;
     Snapshot snapshot;
 
     // The slot owner outlives both the upload and the pointer used for hover.
@@ -46,7 +44,7 @@ struct VulkanView {
                 next = vk.renderer->read(source, key, vk.stream.get(), current.get(), false, error);
                 if (!next) {
                     // A pending UI fence can hold the old image after replacement.
-                    if (error == caliper_live::kCudaClaimsBusy) error.clear();
+                    if (error == caliper_live::kClaimsBusy) error.clear();
                     return error.empty() ? ReadStatus::Pending : ReadStatus::Failed;
                 }
             }
@@ -58,7 +56,7 @@ struct VulkanView {
         // Histograms and point buffers use the typed view's host-visible input.
         // A5 keeps both the data range and any auxiliary range valid through apply.
         if (!read) {
-            read = read_cuda(*source, key, seq, vk.stream.get(), [this](const CudaSlot& slot, void*) {
+            read = read_slot(*source, key, seq, vk.stream.get(), [this](const StreamSlot& slot, void*) {
                 snapshot = slot.snapshot;
                 snapshot.map = nullptr;
                 return true;

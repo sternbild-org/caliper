@@ -6,11 +6,11 @@
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
 #ifdef __linux__
-#include "compute/live/live_cuda.h"
+#include "compute/live/stream_slot.h"
 #endif
 
 #ifdef CALIPER_TEST_LIVE_CUDA
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 
 #include <cuda_runtime_api.h>
 #include <chrono>
@@ -292,14 +292,14 @@ uint64_t fnv1a(const void* data, size_t bytes) {
 // on release(), on destruction, or at the hang guard, so no failure blocks the
 // stream. Each kernel returns the address it read and the digest of its span.
 struct HeldRead {
-    CudaSlot slot;
+    StreamSlot slot;
     uint64_t results[3][2] = {};
     uint64_t cpu[3] = {};
     std::promise<void> gate;
     std::shared_future<void> opened = gate.get_future().share();
     std::atomic<bool> expired{false};
     bool released = false;
-    std::unique_ptr<CudaRead> work;   // the last member: it drains before the gate goes
+    std::unique_ptr<Read> work;   // the last member: it drains before the gate goes
 
     ~HeldRead() { release(); }
 
@@ -307,7 +307,7 @@ struct HeldRead {
         if (!std::exchange(released, true)) gate.set_value();
     }
 
-    bool submit(const CudaSlot& input, void* stream) {
+    bool submit(const StreamSlot& input, void* stream) {
         slot = input;
         auto queue = static_cast<cudaStream_t>(stream);
         // The host function only waits for the gate. No CUDA call or timed
@@ -352,7 +352,7 @@ int cuda_session(const char* token, const char* file, int ordinal) {
         device != ordinal || cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess ||
         !prepare_digest()) return 1;
     std::string error;
-    auto reader = open_cuda_source(token, file, &error);
+    auto reader = open_stream_source(token, file, &error);
     if (!reader) return 1;
     std::vector<SourceView> views;
     std::map<uint64_t, uint64_t> last;
@@ -374,7 +374,7 @@ int cuda_session(const char* token, const char* file, int ordinal) {
             last.clear();
             std::cout << "detached" << std::endl;
         } else if (name == "attach") {
-            reader = open_cuda_source(token, file, &error);
+            reader = open_stream_source(token, file, &error);
             std::cout << (reader ? "attached" : "refused") << std::endl;
         } else if (name == "alive") {
             reader->heartbeat();
@@ -395,8 +395,8 @@ int cuda_session(const char* token, const char* file, int ordinal) {
                 continue;
             }
             auto& next = held.emplace_back();
-            next.work = read_cuda(*reader, view->key, after.value_or(last[view->key]), stream,
-                [&](const CudaSlot& slot, void* queue) {
+            next.work = read_slot(*reader, view->key, after.value_or(last[view->key]), stream,
+                [&](const StreamSlot& slot, void* queue) {
                     return slot.device == device && queue == stream && next.submit(slot, queue);
                 });
             if (!next.work) {
@@ -1243,16 +1243,16 @@ TEST_CASE("live/posix: CUDA admission requires the producer record and preserves
     SessionFile record;
     REQUIRE(read_session_file(path, &record));
     const auto wrong = test.root + "/wrong.json";
-    CHECK_FALSE(open_cuda_source(test.token, wrong, &error));
+    CHECK_FALSE(open_stream_source(test.token, wrong, &error));
     CHECK(error.find("session file") != std::string::npos);
     ++record.start_unix_ms;
     REQUIRE(write_session_file(wrong, record, &error));
-    CHECK_FALSE(open_cuda_source(test.token, wrong, &error));
+    CHECK_FALSE(open_stream_source(test.token, wrong, &error));
     CHECK(error.find("does not identify") != std::string::npos);
     --record.start_unix_ms;
     ++record.shm_dir_ino;
     REQUIRE(write_session_file(wrong, record, &error));
-    CHECK_FALSE(open_cuda_source(test.token, wrong, &error));
+    CHECK_FALSE(open_stream_source(test.token, wrong, &error));
     CHECK(error.find("does not identify") != std::string::npos);
     --record.shm_dir_ino;
     {
@@ -1263,18 +1263,18 @@ TEST_CASE("live/posix: CUDA admission requires the producer record and preserves
         control.ctl->client_pid = hidden;
         record.pid = hidden;
         REQUIRE(write_session_file(wrong, record, &error));
-        CHECK(open_cuda_source(test.token, wrong, &error));
+        CHECK(open_stream_source(test.token, wrong, &error));
         control.ctl->client_pid = child.pid;
     }
 
-    auto reader = open_cuda_source(test.token, path, &error);
+    auto reader = open_stream_source(test.token, path, &error);
     REQUIRE_MESSAGE(reader, error);
     std::vector<SourceView> views;
     REQUIRE(reader->sync(&views));
     REQUIRE(views.size() == 2);
     Snapshot snap;
     CHECK_FALSE(reader->take(views[0].key, 0, &snap));
-    CHECK_FALSE(read_cuda(*reader, views[0].key, 0, nullptr, {}));
+    CHECK_FALSE(read_slot(*reader, views[0].key, 0, nullptr, {}));
     REQUIRE(reader->take(views[1].key, 0, &snap));
     CHECK(snap.series_total == 4);
     const auto* header = static_cast<const CaliperLiveSegmentHeader*>(snap.host_base);
@@ -1305,7 +1305,7 @@ TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock a
     child.expect_reply();
     const auto path = published_record(test);
     std::string error;
-    auto reader = open_cuda_source(test.token, path, &error);
+    auto reader = open_stream_source(test.token, path, &error);
     REQUIRE_MESSAGE(reader, error);
     std::vector<SourceView> views;
     REQUIRE(reader->sync(&views));
@@ -1324,7 +1324,7 @@ TEST_CASE("live/posix: a pending CUDA read keeps its claim and the reader lock a
     };
 
     auto held = std::make_unique<HeldRead>();
-    held->work = read_cuda(*reader, key, 0, stream, [&](const CudaSlot& slot, void* queue) {
+    held->work = read_slot(*reader, key, 0, stream, [&](const StreamSlot& slot, void* queue) {
         return slot.device == ordinal && held->submit(slot, queue);
     });
     REQUIRE(held->work);

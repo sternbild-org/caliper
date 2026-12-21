@@ -1,10 +1,10 @@
 #include <doctest/doctest.h>
 
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/cuda/cuda_storage.h"
 
 #ifdef _WIN32
 #include "compute/gfx/vulkan_win32.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 #endif
 
 #include <cstdint>

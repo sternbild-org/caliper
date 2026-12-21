@@ -16,8 +16,7 @@
 #include "compute/live/live_source.h"
 #include "protocol/net/json.h"
 #ifdef __linux__
-#include "compute/live/live_cuda.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/live/stream_slot.h"
 #endif
 
 #include <caliper/tensor.h>
@@ -117,76 +116,6 @@ struct Claim {
     }
 };
 
-// The POSIX objects also ship in the SDK-free Python wheel.
-struct Events {
-    void* driver = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
-    template<class T> T symbol(const char* name) {
-        return driver ? reinterpret_cast<T>(dlsym(driver, name)) : nullptr;
-    }
-    using Unary = int (*)(void*);
-    int (*current)(void**) = symbol<decltype(current)>("cuCtxGetCurrent");
-    int (*device)(int*) = symbol<decltype(device)>("cuCtxGetDevice");
-    int (*context)(void*, void**) = symbol<decltype(context)>("cuStreamGetCtx");
-    int (*capturing)(void*, int*) = symbol<decltype(capturing)>("cuStreamIsCapturing");
-    int (*create)(void**, unsigned) = symbol<decltype(create)>("cuEventCreate");
-    int (*record)(void*, void*) = symbol<decltype(record)>("cuEventRecord");
-    Unary query = symbol<Unary>("cuEventQuery");
-    Unary wait = symbol<Unary>("cuEventSynchronize");
-    Unary destroy = symbol<Unary>("cuEventDestroy_v2");
-    Unary drain = symbol<Unary>("cuStreamSynchronize");
-
-    bool supports(void* stream, void** ctx, int* ordinal) const {
-        void* active = nullptr;
-        int capture = 0;
-        return stream && current && device && context && capturing && create && record &&
-               query && wait && destroy && drain && !current(&active) && active &&
-               !context(stream, ctx) && *ctx == active && !capturing(stream, &capture) && !capture &&
-               !device(ordinal) && caliper_host::cudadrv::query_device(*ordinal).ats_access;
-    }
-};
-
-struct PendingRead final : CudaRead {
-    explicit PendingRead(const Events& api) : cu(api) {}
-    const Events& cu;
-    void* context = nullptr;
-    void* stream = nullptr;
-    void* event = nullptr;
-    std::unique_ptr<Claim> claim;
-    bool recorded = false;
-    ReadStatus status = ReadStatus::Pending;
-
-    bool current() const {
-        void* active = nullptr;
-        return claim->admission->held() && !cu.current(&active) && active == context;
-    }
-
-    ReadStatus poll() override {
-        if (status != ReadStatus::Pending) return status;
-        if (!current()) return ReadStatus::Failed;
-        constexpr int not_ready = 600;  // CUDA_ERROR_NOT_READY in cuda.h
-        const int result = cu.query(event);
-        if (result != not_ready) status = result ? ReadStatus::Failed : ReadStatus::Complete;
-        return status;
-    }
-
-    bool wait() override {
-        if (status == ReadStatus::Pending && recorded && current())
-            status = cu.wait(event) ? ReadStatus::Failed : ReadStatus::Complete;
-        return status == ReadStatus::Complete;
-    }
-
-    ~PendingRead() override {
-        if (!event) return;
-        // A failed submission can already have queued reads. An event error
-        // gives no completion proof either. Keep the claim, and with it the
-        // mappings and the reader lock, if the drain fails.
-        if (!wait() && (!current() || cu.drain(stream))) {
-            claim.release();
-            return;
-        }
-        cu.destroy(event);
-    }
-};
 #endif
 
 class ShmSource final : public Source {
@@ -215,8 +144,8 @@ public:
         // A fork child has no reader lock. The claims belong to its parent.
         // The lock goes with the last reference to admission_, after the claims.
         if (!admitted()) return;
-        // The claims of a CUDA source belong to its pending reads (claim_cuda).
-        const bool own_claims = !cuda_;
+        // The claims of a CUDA source belong to its pending reads (claim_slot).
+        const bool own_claims = !stream_reads_;
 #else
         const bool own_claims = true;
 #endif
@@ -262,28 +191,55 @@ public:
     // The session file must name the producer of this control. The test
     // compares stored values, as the session list does, and makes no process
     // lookup. Call it before the first sync, while the source has no claim.
-    bool enable_cuda(const SessionFile& file) {
-        cuda_ = file.session == session_ && file.pid == pid_ &&
+    bool enable_stream(const SessionFile& file) {
+        stream_reads_ = file.session == session_ && file.pid == pid_ &&
                 file.protocol == (int32_t)CALIPER_LIVE_PROTOCOL_VERSION && file.start_unix_ms &&
                 file.start_unix_ms == start_ms_ && !file.boot.empty() && file.boot == boot_id() &&
                 producer_alive();
-        if (cuda_ && file.control_ino) {
+        if (stream_reads_ && file.control_ino) {
             struct stat dir{}, ctl{};
-            cuda_ = stat("/dev/shm", &dir) == 0 && file.shm_dev == (uint64_t)dir.st_dev &&
+            stream_reads_ = stat("/dev/shm", &dir) == 0 && file.shm_dev == (uint64_t)dir.st_dev &&
                     file.shm_dir_ino == (uint64_t)dir.st_ino &&
                     fstat(admission_->lock.get(), &ctl) == 0 && file.control_ino == (uint64_t)ctl.st_ino &&
                     ctl.st_dev == dir.st_dev;
         }
-        return cuda_;
+        return stream_reads_;
     }
 
-    std::unique_ptr<Claim> claim_cuda(uint64_t key, uint64_t after_seq, CudaSlot* out, std::string* error) {
+    std::unique_ptr<Read> read_slot(uint64_t key, uint64_t after, void* stream,
+                                    const StreamSubmit& submit, std::string* error) override {
+        std::string reason;
+        auto& message = error ? *error : reason;
+        message.clear();
+        auto* adapter = caliper::device::stream_adapter();
+        if (!adapter || !stream || !submit) {
+            message = "A shared read requires an ordered stream and a callback.";
+            return {};
+        }
+        StreamSlot slot;
+        auto claim = claim_slot(key, after, &slot, &message);
+        if (!claim) return {};
+        // Publication already proves the write. The completion event protects
+        // both the slot and the reader lock, even after the source closes.
+        caliper::device::Segment segment{};
+        segment.memory = slot.snapshot.memory;
+        segment.memory.owner = std::move(claim);
+        segment.data = segment.host_pointer = segment.memory.handle;
+        segment.bytes = slot.segment_bytes;
+        return adapter->read(segment, {{}, stream, [&](const auto& input, void* queue) {
+            slot.device = input.index;
+            slot.context = input.context;
+            return submit(slot, queue);
+        }, [admission = admission_] { return admission->held(); }}, message);
+    }
+
+    std::unique_ptr<Claim> claim_slot(uint64_t key, uint64_t after_seq, StreamSlot* out, std::string* error) {
         auto fail = [&](const char* reason) -> std::unique_ptr<Claim> {
             if (error) *error = reason;
             return {};
         };
         Mapped* m = find(key);
-        if (!cuda_ || !m || m->layout.slot_count == 1) return fail("This view cannot supply a CUDA slot.");
+        if (!stream_reads_ || !m || m->layout.slot_count == 1) return fail("This view cannot supply a CUDA slot.");
         if (!admitted()) return fail("The CUDA source lost its reader lock.");
         auto* h = m->hdr;
         const uint32_t s = load_seqcst(&h->published_slot);
@@ -296,7 +252,7 @@ public:
         const bool held = s == old || s == prev;
         if (held && h->slot[s].seq <= after_seq) return {};
         if (old != CALIPER_LIVE_SLOT_NONE && prev != CALIPER_LIVE_SLOT_NONE)
-            return fail(caliper_live::kCudaClaimsBusy);
+            return fail(caliper_live::kClaimsBusy);
         if (held) return fail("The published CUDA slot already has a reader claim.");
 
         std::unique_ptr<Claim> claim(new Claim{admission_, m->mapping, s});
@@ -366,8 +322,8 @@ public:
         Mapped* m = find(key);
         if (!m || !admitted()) return false;
 #ifdef __linux__
-        // A CUDA source claims a snapshot slot only for a read (read_cuda).
-        if (cuda_ && m->layout.slot_count != 1) return false;
+        // A CUDA source claims a snapshot slot only for a read (read_slot).
+        if (stream_reads_ && m->layout.slot_count != 1) return false;
 #endif
         CaliperLiveSegmentHeader* h = m->hdr;
         uint64_t seq = load_acquire(&h->seq);
@@ -432,7 +388,7 @@ public:
 
     void unclaim(uint64_t key) override {
 #ifdef __linux__
-        if (cuda_) return;   // each pending read releases its own claim
+        if (stream_reads_) return;   // each pending read releases its own claim
 #endif
         Mapped* m = find(key);
         if (!m || m->layout.slot_count == 1 || !admitted()) return;
@@ -649,7 +605,7 @@ private:
     int32_t             pid_ = 0;
 #ifdef __linux__
     std::shared_ptr<Admission> admission_;   // the reader lock, shared with pending CUDA reads
-    bool                cuda_ = false;
+    bool                stream_reads_ = false;
 #endif
     uint64_t            gen_seen_ = UINT64_MAX;
     std::vector<Mapped> maps_;
@@ -1007,7 +963,7 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
 }
 #endif
 
-std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_device,
+static std::unique_ptr<ShmSource> open_mapping(const std::string& session, void* mtl_device,
                                         std::string* err, OpenFail* fail) {
     OpenFail dummy;
     OpenFail& f = fail ? *fail : dummy;
@@ -1111,8 +1067,13 @@ std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_de
     return source;
 }
 
+std::unique_ptr<Source> open_shm_source(const std::string& session, void* device,
+                                        std::string* error, OpenFail* why) {
+    return open_mapping(session, device, error, why);
+}
+
 #ifdef __linux__
-std::unique_ptr<Source> open_cuda_source(const std::string& session, const std::string& file,
+std::unique_ptr<Source> open_stream_source(const std::string& session, const std::string& file,
                                          std::string* error, OpenFail* why) {
     if (why) *why = OpenFail::Refused;
     SessionFile owner;
@@ -1120,41 +1081,14 @@ std::unique_ptr<Source> open_cuda_source(const std::string& session, const std::
         *error = "CUDA reads require the live session file";
         return {};
     }
-    auto source = open_shm_source(session, nullptr, error, why);
+    auto source = open_mapping(session, nullptr, error, why);
     if (!source) return {};
-    if (!static_cast<ShmSource&>(*source).enable_cuda(owner)) {
+    if (!source->enable_stream(owner)) {
         if (why) *why = OpenFail::Refused;
         *error = "session file does not identify the live producer";
         return {};
     }
     return source;
-}
-
-std::unique_ptr<CudaRead> read_cuda(Source& source, uint64_t key, uint64_t after_seq,
-                                    void* stream, const CudaSubmit& submit, std::string* error) {
-    if (error) error->clear();
-    auto fail = [&](const char* reason) -> std::unique_ptr<CudaRead> {
-        if (error) *error = reason;
-        return {};
-    };
-    if (!stream || !submit) return fail("A CUDA read needs a stream and a callback.");
-    auto* shm = dynamic_cast<ShmSource*>(&source);
-    static const Events cu;
-    auto read = std::make_unique<PendingRead>(cu);
-    CudaSlot slot;
-    if (!shm) return fail("A CUDA read needs a shared memory source.");
-    if (!cu.supports(stream, &read->context, &slot.device))
-        return fail("The CUDA stream, context or device cannot read shared slots.");
-    slot.context = read->context;
-    read->claim = shm->claim_cuda(key, after_seq, &slot, error);
-    if (!read->claim) return {};
-    if (cu.create(&read->event, 0)) return fail("CUDA could not create a completion event.");
-    read->stream = stream;
-    if (!submit(slot, stream)) return fail("The CUDA read callback failed.");
-    if (!read->current() || cu.record(read->event, stream))
-        return fail("CUDA could not record completion for the claimed live slot.");
-    read->recorded = true;
-    return read;
 }
 #endif
 

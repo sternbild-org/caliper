@@ -24,7 +24,7 @@
 
 #if defined(CALIPER_PRODUCER_VULKAN)
 #include "compute/producer/producer_linux.h"
-#include "compute/producer/cuda_pool.h"
+#include "compute/device/cuda/cuda_pool.h"
 #include "compute/gfx/vulkan_device.h"
 #else
 #include "compute/device/device_adapter.h"

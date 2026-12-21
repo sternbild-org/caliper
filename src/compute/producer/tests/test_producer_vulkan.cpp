@@ -5,10 +5,10 @@
 #include "compute/gfx/vulkan_device.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
-#include "compute/producer/cuda_pool.h"
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/cuda/cuda_pool.h"
+#include "compute/device/cuda/cuda_storage.h"
 #include "compute/producer/producer_linux.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 
 #include <algorithm>
 #include <array>

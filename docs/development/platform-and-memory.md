@@ -19,7 +19,7 @@ frame p50 0.116 p99 0.472 max 0.924 (364); copies 224 (344024 bytes)
 [](){#vulkan-and-cuda}
 ## Windows Vulkan and CUDA Interoperability
 
-On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/vulkan_renderer.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/protocol/base/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
+On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/vulkan_renderer.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/compute/device/cuda/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ Interop separates shared memory from cross-queue work order. See [Rendering](../
 
 The first rung gives CUDA direct write access to the Vulkan image. Each texture allocates an exportable dedicated `VkImage`, imports it into CUDA once, maps it with `cuExternalMemoryGetMappedMipmappedArray`, and binds a surface object. Each update launches one CUDA kernel on the producer stream to read the tensor in place and write the image. No copy occurs, and no Vulkan compute pass runs.
 
-- **Checked-in PTX kernels:** `src/runtime/renderer/kernels/cmap_direct.ptx` (built from `src/runtime/renderer/kernels/cmap_direct.cu`) embeds at build time and loads with `cuModuleLoadData`, so builds need no CUDA Toolkit. The kernels compile without fused multiply-add and without fast math to stay byte-exact to `map_f32_to_rgba8`.
+- **Checked-in PTX kernels:** `src/compute/device/cuda/kernels/cmap_direct.ptx` (built from `src/compute/device/cuda/kernels/cmap_direct.cu`) embeds at build time and loads with `cuModuleLoadData`, so builds need no CUDA Toolkit. The kernels compile without fused multiply-add and without fast math to stay byte-exact to `map_f32_to_rgba8`.
 - **Accepted tensors:** The direct path accepts a 4-byte-aligned f32 tensor of shape `(H, W)` with a colormap, or a u8 tensor of shape `(H, W, 4)`. The tensor shape must match the texture, and the image format must support CUDA arrays such as RGBA8. The caller checks tensor bounds against the CUDA allocation first so a bad read cannot poison PyTorch's context.
 - **Double-buffered image swap:** After a frame samples a texture, the next update writes a second image and swaps them while `ImTextureID` stays stable. One image alone forces the producer stream to wait on the swapchain frame. A texture that no frame sampled yet stays single-buffered.
 - **Offscreen canvas exclusion:** The offscreen canvas stays on the buffer path because it composites without frame timeline waits.

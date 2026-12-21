@@ -7,7 +7,7 @@ namespace caliper::device {
 
 // The handle describes the allocation that a backend can import. Its kind can
 // differ from the tensor device, e.g. a device tensor on mapped host pages.
-enum class ExternalKind : uint32_t { MetalBuffer, HostMemory, Win32Memory, MetalTexture, VulkanBuffer };
+enum class ExternalKind : uint32_t { MetalBuffer, HostMemory, Win32Memory, MetalTexture, VulkanBuffer, DevicePointer };
 
 struct ExternalSync {
     // A synchronous publisher has no outstanding work for the reader.
@@ -28,6 +28,7 @@ struct ExternalMemory {
     const char* label = nullptr;
     // An import can outlive its caller. Keep the allocation until the last use.
     std::shared_ptr<void> owner;
+    uint64_t surface = 0;  // only an imported image supplies a writable surface
 };
 
 }  // namespace caliper::device

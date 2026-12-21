@@ -257,20 +257,8 @@ caliper_fetch_tomlplusplus()
 add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
 target_include_directories(caliper_workspace_files PUBLIC ${CMAKE_SOURCE_DIR}/src)
 
-if(NOT APPLE)
-    # Runtime CUDA driver API loader (nvcuda.dll / libcuda.so.1) with zero
-    # GLFW, ImGui, or desktop dependencies so headless producer and renderer
-    # targets share one cached driver module handle.
-    add_library(caliper_cuda_driver STATIC src/protocol/base/cuda_driver.cpp)
-    target_include_directories(caliper_cuda_driver PUBLIC ${CMAKE_SOURCE_DIR}/src)
-    set_target_properties(caliper_cuda_driver PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(UNIX)
-        target_link_libraries(caliper_cuda_driver PRIVATE ${CMAKE_DL_LIBS})
-    endif()
-endif()
-
 add_library(caliper_host_lib STATIC
+    src/core/platform/device_query.cpp
     src/runtime/instrument_host/instrument_manifest.cpp
     src/runtime/instrument_host/negotiation.cpp
     src/core/platform/crash_guard.cpp
@@ -295,12 +283,8 @@ target_link_libraries(caliper_host_lib
     PRIVATE tomlplusplus::tomlplusplus
             ${CALIPER_DUCKDB_LIBS})
 
-# Device query (caliper.device.v1): Metal-API-only on Apple, no ML framework
-# linked. The Metal/Foundation frameworks flow PUBLIC so consumers of
-# caliper_host_lib (the caliper executable, the test binary) link them too.
 if(APPLE)
     target_sources(caliper_host_lib PRIVATE
-        src/core/platform/device_query.cpp
         src/core/platform/feed_provider_mac.mm)   # caliper.feed.v1 macOS sensor provider (T2)
     # IOKit backs the feed provider's GPU/SMC/power reads; Foundation carries
     # NSProcessInfo (thermal state). Both flow PUBLIC so consumers (the exe, the
@@ -308,15 +292,6 @@ if(APPLE)
     target_link_libraries(caliper_host_lib PUBLIC
         "-framework Metal" "-framework Foundation" "-framework IOKit")
 else()
-    # Real CUDA detection (Phase 4) via the runtime-loaded driver API — still
-    # no ML framework and no CUDA toolkit linked. Machines without an
-    # NVIDIA driver fall through to the same CPU defaults as the old stub.
-    target_sources(caliper_host_lib PRIVATE
-        src/core/platform/device_query_cuda.cpp)
-    target_link_libraries(caliper_host_lib PUBLIC caliper_cuda_driver)
-    if(UNIX)
-        target_link_libraries(caliper_host_lib PRIVATE ${CMAKE_DL_LIBS})
-    endif()
     if(WIN32)
         target_sources(caliper_host_lib PRIVATE
             src/core/platform/feed_provider_win.cpp)   # caliper.feed.v1 Windows sensor provider (§6.2)
@@ -566,15 +541,6 @@ if(WIN32)
     add_custom_target(caliper_shaders DEPENDS
         "${CALIPER_SPV_DIR}/colormap_spv.h")
 
-    # The direct-image kernels ship as checked-in PTX, embedded here so
-    # no build needs the CUDA toolkit. See kernels/cmap_direct.cu.
-    set(CALIPER_DIRECT_PTX "${CMAKE_SOURCE_DIR}/src/runtime/renderer/kernels/cmap_direct.ptx")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CALIPER_DIRECT_PTX}")
-    file(READ "${CALIPER_DIRECT_PTX}" CALIPER_DIRECT_PTX_HEX HEX)
-    string(REGEX REPLACE "(..)" "0x\\1," CALIPER_DIRECT_PTX_BYTES "${CALIPER_DIRECT_PTX_HEX}")
-    file(GENERATE OUTPUT "${CALIPER_SPV_DIR}/cmap_direct_ptx.h" CONTENT
-        "static const unsigned char kCmapDirectPtx[] = {${CALIPER_DIRECT_PTX_BYTES}0x00};\n")
-
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/vulkan_renderer.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp
@@ -590,7 +556,7 @@ if(WIN32)
                 VK_USE_PLATFORM_WIN32_KHR)
     target_link_libraries(caliper_vulkan_backend
         PUBLIC caliper::sdk caliper_tensor_bridge
-        PRIVATE caliper_cuda_driver caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
+        PRIVATE caliper_device caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
     set_target_properties(caliper_vulkan_backend PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         POSITION_INDEPENDENT_CODE ON)
