@@ -25,6 +25,7 @@ Exit status: 0 on success, 1 when cargo is missing or the build fails.
 import argparse
 import gzip
 import hashlib
+import io
 import os
 import pathlib
 import platform
@@ -58,7 +59,7 @@ def library_name():
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
+        for chunk in iter(lambda: f.read(io.DEFAULT_BUFFER_SIZE), b""):
             h.update(chunk)
     return h.hexdigest()
 
@@ -67,7 +68,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True, type=pathlib.Path, help="folder that receives lib/ and the archive")
     ap.add_argument("--target-dir", type=pathlib.Path, help="cargo's target folder (default: OUT/cargo-target)")
-    ap.add_argument("--jobs", type=int, default=0, help="cargo build jobs (default: cargo's choice)")
+    ap.add_argument("--jobs", type=int, help="cargo build jobs (default: cargo's choice)")
     ap.add_argument("--offline", action="store_true", help="build from the crates already in CARGO_HOME")
     ap.add_argument("--archive", action="store_true", help="also write the release archive and its hash")
     ap.add_argument("--test-hooks", action="store_true", help="build with the cargo feature test-hooks (developer and test builds only)")
