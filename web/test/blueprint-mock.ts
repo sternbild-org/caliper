@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { decodePng, REPO, WEB } from './util.js';
+import { decodePng, REPO, WEB } from '../../tests/support/browser/util.js';
 
 export const ORIGIN = 'http://127.0.0.1:7399';
 export const TOKEN = 'viewer_token-0123456789abcdefghij';

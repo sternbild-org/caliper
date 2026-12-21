@@ -14,11 +14,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { CALIPER_COLORMAP_CASES } from '../../sdk/js/env.gen.js';
-import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
-import { colormapInto } from '../../sdk/js/views/heatmap-2d.js';
-import { readColormapCases } from './colormap_cases.js';
-import { expect, test, WEB } from './util.js';
+import { CALIPER_COLORMAP_CASES } from '../env.gen.js';
+import { colormapLut, lutIndex } from '../colors/colormap.js';
+import { colormapInto } from '../views/heatmap-2d.js';
+import { readColormapCases } from '../../../tests/support/browser/colormap_cases.js';
+import { expect, test, WEB } from '../../../tests/support/browser/util.js';
 
 const table = JSON.parse(fs.readFileSync(path.join(WEB, 'test', 'fixtures', 'lut_index.json'), 'utf8')) as {
   cases: [string, string, string, number][];

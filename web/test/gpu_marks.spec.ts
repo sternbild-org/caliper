@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { f32, mockApp, openBlueprint, panelData, PAGE_CANVAS, snapshot, tensorSlot, VIEWS_FILES, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece, bindUiFixtureSlots, stateDeclarations } from './ui-snapshot.js';
-import { REPO } from './util.js';
+import { REPO } from '../../tests/support/browser/util.js';
 
 const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 test('GPU lasso updates both views and its versioned browser copy converges @nightly', async ({ page }, info) => {

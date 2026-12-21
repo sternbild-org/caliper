@@ -37,4 +37,4 @@ After any Track 2 wire edit, rebuild the native Python sender extension and brow
 2. Run `python3 tools/build_web.py` to refresh `sdk/python/caliper/_web/`.
 3. Run `python3 tests/support/fixtures/wire_v3/generate.py` to regenerate all golden `.bin` and `.json` frames.
 4. Run `sdk/python/tests/test_wire.py`, the C++ `caliper_net` tests, and `src/runtime/blueprint_runtime/tests/test_blueprint_controls.cpp`.
-5. Run `web/test/codec.spec.ts`, `web/test/codec32.spec.ts`, `web/test/controls.spec.ts`, and `web/test/controls-text.spec.ts`.
+5. Run `sdk/js/tests/codec.spec.ts`, `sdk/js/tests/codec32.spec.ts`, `sdk/js/tests/controls.spec.ts`, and `sdk/js/tests/controls-text.spec.ts`.

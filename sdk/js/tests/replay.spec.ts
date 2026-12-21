@@ -10,12 +10,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { decode, encode } from '../../sdk/js/protocol/codec.js';
+import { decode, encode } from '../protocol/codec.js';
 import {
   KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
   type Message, type ViewEntry,
-} from '../../sdk/js/protocol/messages.js';
-import { decodePng, REPO, shotPath, WEB } from './util.js';
+} from '../protocol/messages.js';
+import { decodePng, REPO, shotPath, WEB } from '../../../tests/support/browser/util.js';
 
 const WASM_DIR = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 const WASM_FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];

@@ -1,6 +1,6 @@
-import { CaliperControls, defineControls } from '../../sdk/js/controls.js';
-import { emit, type ControlRequest, type StreamClient, type StreamListener } from '../../sdk/js/client/stream.js';
-import type { ControlReplyMsg, ControlsMsg } from '../../sdk/js/protocol/messages.js';
+import { CaliperControls, defineControls } from '../controls.js';
+import { emit, type ControlRequest, type StreamClient, type StreamListener } from '../client/stream.js';
+import type { ControlReplyMsg, ControlsMsg } from '../protocol/messages.js';
 
 export class TextControlsSource implements StreamClient {
   state = 'open' as const;

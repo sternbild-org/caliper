@@ -8,7 +8,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { open, second, state } from './pages.js';
 import { HAVE_PYTHON, startProducer, type Producer } from './producer.js';
-import { drawn, roundTrip, shotPath } from './util.js';
+import { drawn, roundTrip, shotPath } from '../../../tests/support/browser/util.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 

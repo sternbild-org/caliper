@@ -35,7 +35,7 @@ const SCREENSHOT_TEXT = 'The image below is a static screenshot of the replay.';
 // which a plate that is still not ready falls back. The module is fetched before live mode, so this
 // covers the mount on the device and the first frame. A plate gets ready in a requestAnimationFrame
 // frame, which a hidden tab does not run, so only the polls of a visible page count. Measured in
-// headless Chromium on Apple silicon, five runs each (web/test/replay.spec.ts prints it): ready at the
+// headless Chromium on Apple silicon, five runs each (sdk/js/tests/replay.spec.ts prints it): ready at the
 // first 200 ms poll on Metal WebGPU and at the second, 0.4 s, on SwiftShader. 30 s is 75 times the
 // slowest run, generous for slower machines.
 const HEALTH_POLL_MS = 200;

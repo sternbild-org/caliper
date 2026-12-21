@@ -174,7 +174,7 @@ test('Text Drafts End with the Session or Source', () => {
 
 
 test('pause Stop waits for its reply and clears its result on the next state', async () => {
-  const { RunBar, runText } = await import('../../sdk/js/controls/run.js');
+  const { RunBar, runText } = await import('../controls/run.js');
   const { TextControlsSource } = await import('./controls-text.fixture.js');
   const source = new TextControlsSource();
   source.controls!.run = { state: 'pausing', step: 2 };

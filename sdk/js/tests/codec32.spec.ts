@@ -13,7 +13,7 @@ import {
   canonicalJson, decode, decodeFrame, encode, encodeFrame, entityPathOk, MessageError, resolveSceneDataView, sceneViewInfo, SplitResources, SplitUpdates,
   stampTextOk, textFromLines, textLines, WireError,
   type Section,
-} from '../../sdk/js/protocol/codec.js';
+} from '../protocol/codec.js';
 import {
   CAP, CAMERA_REQUIRED, CAP_SCENES, CLEAR_PARTS, COLOR_PER_EDGE, COLOR_PER_STRIP, COLOR_PER_VERTEX, CONVENTION_RDF, CONVENTION_RUB,
   DTYPE, DTYPE_SIZE, FORM_COLOR, FORM_DEPTH, FORM_ENCODED, FORM_SEGMENTATION, FORMAT_JPEG, FORMAT_PNG, KIND_SCENE, LIMITS_32,
@@ -33,8 +33,8 @@ import {
   type ControlMsg, type ControlsMsg, type Message, type ProgramMsg, type ProgramStateMsg, type ResourceMsg,
   type CursorMsg, type SceneClassesMsg, type SceneTransformsMsg, type SceneUpdateMsg, type SnapshotMsg, type TextMsg, type TimeStateMsg,
   type ViewEntry, type ViewsMsg,
-} from '../../sdk/js/protocol/messages.js';
-import { expect, goldenFrames, REPO, test } from './util.js';
+} from '../protocol/messages.js';
+import { expect, goldenFrames, REPO, test } from '../../../tests/support/browser/util.js';
 
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'canvas2d', 'the codec runs in Node once'));
 

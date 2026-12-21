@@ -2,12 +2,12 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isStreamUrl, parseRecording, ReplaySource } from '../../sdk/js/client/replay.js';
-import { decode, encode } from '../../sdk/js/protocol/codec.js';
+import { isStreamUrl, parseRecording, ReplaySource } from '../client/replay.js';
+import { decode, encode } from '../protocol/codec.js';
 import {
   KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
   type Message, type SeriesMsg, type SnapshotMsg, type ViewEntry,
-} from '../../sdk/js/protocol/messages.js';
+} from '../protocol/messages.js';
 
 function concatFrames(msgs: Message[]): Uint8Array {
   const parts = msgs.map((m) => encode(m, PROTOCOL_MINOR_3_2));

@@ -1,5 +1,5 @@
 // caliper_colormap_cases <file>: writes the boundary cases of tests/support/shaders/colormap_cases.h for
-// the browser rows (web/test/shaders.spec.ts and web/test/colormap.spec.ts), so that the browser
+// the browser rows (web/test/shaders.spec.ts and sdk/js/tests/colormap.spec.ts), so that the browser
 // compares the generated WGSL and the TypeScript fallback with vectors from the C++ itself: for
 // each range, the Cmap block from the shared derivation (src/gpu/colormaps/colormap_keys.h), the
 // inputs, and the RGBA that the reference map_f32_to_rgba8 gives each, with the test table.

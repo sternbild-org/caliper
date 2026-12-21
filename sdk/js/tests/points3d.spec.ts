@@ -11,9 +11,9 @@ import { test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CAMERA } from '../../sdk/js/views/camera.js';
-import { PALETTE } from '../../sdk/js/colors/colormap.js';
-import { bodyPixels, drawn, expect, serve, shotPath, WEB } from './util.js';
+import { CAMERA } from '../views/camera.js';
+import { PALETTE } from '../colors/colormap.js';
+import { bodyPixels, drawn, expect, serve, shotPath, WEB } from '../../../tests/support/browser/util.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from './producer.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');

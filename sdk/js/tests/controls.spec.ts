@@ -7,10 +7,10 @@
 // selection, which the views draw, is in linked.spec.ts.
 
 import { expect, test } from '@playwright/test';
-import { MSG } from '../../sdk/js/protocol/messages.js';
+import { MSG } from '../protocol/messages.js';
 import { open, panel, panelState, param, second, state } from './pages.js';
 import { HAVE_PYTHON, startProducer, type Producer } from './producer.js';
-import { drawn, roundTrip, shotPath, snapshotsPass } from './util.js';
+import { drawn, roundTrip, shotPath, snapshotsPass } from '../../../tests/support/browser/util.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 

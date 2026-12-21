@@ -4,14 +4,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { COLORMAPS } from '../../sdk/js/protocol/messages.js';
-import { colormapLut } from '../../sdk/js/colors/colormap.js';
-import { FLAT_POINT, BLUEPRINT_COLORMAP_NAMES, isBlueprintColormapName, blueprintColormapLut } from '../../sdk/js/colors/colormaps.gen.js';
-import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
-import { C } from '../../sdk/js/views/theme.js';
+import { COLORMAPS } from '../protocol/messages.js';
+import { colormapLut } from '../colors/colormap.js';
+import { FLAT_POINT, BLUEPRINT_COLORMAP_NAMES, isBlueprintColormapName, blueprintColormapLut } from '../colors/colormaps.gen.js';
+import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../colors/palette.gen.js';
+import { C } from '../views/theme.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(here, '..', '..');
+const repoRoot = path.resolve(here, '..', '..', '..');
 const shared = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools', 'shared_colors.json'), 'utf8')) as {
   colormaps: { entries: { id: number; name: string; kind: string; rgba8?: string[] }[] };
   theme: {
