@@ -126,7 +126,6 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
     // What the last chat event said: the chat's state and its event stamp.
     std::string event_state = "none";
     std::uint64_t event_stamp = 0;
-    bool busy = false;        // a long command holds the session's registry this frame
     std::string agent_file;   // the API file of the agent's session, with its own agent token
     std::string ollama_url, ollama_model;   // last local Ollama offer passed to SideChat
 
@@ -162,7 +161,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
     }
 
     caliper_builder::HistoryStepSummary top_step() const {
-        if (!session || busy) return {};
+        if (!session) return {};
         const auto state = session->registry().history_state(1);
         return state.undo.empty() ? caliper_builder::HistoryStepSummary{} : state.undo.front();
     }
@@ -369,10 +368,9 @@ void ChatPane::frame(AppSession& app) {
         im.make(app);
     }
     im.session = app.session();
-    im.busy = app.worker_busy();
     if (!im.chat) return;
     // The pending approvals, read only while no long command holds the registry.
-    if (caliper_builder::Session* s = app.session(); s && !app.worker_busy()) im.pending = s->registry().pending_approvals();
+    if (caliper_builder::Session* s = app.session(); s) im.pending = s->registry().pending_approvals();
     // The agent's commands that a mode or a rule let run without a card.
     for (const AppSession::Applied& a : app.take_applied())
         if (a.origin == "agent" && !im.agent_file.empty()) im.chat->applied(a.seq, a.name, a.allowed_by);

@@ -19,6 +19,7 @@ public:
     using Work = std::function<CommandOutput(JobControl&)>;
     CommandOutput prepare(const CommandContext& context, Work work);
     bool cancel(std::uint64_t id);
+    bool active() const { return jobs_.size() != finished_.size(); }
     void clear_finished();
     CommandResult follow(CommandResult receipt);
 

@@ -139,9 +139,7 @@ private:
 };
 
 // A BuilderPort over a builder Session: run() is Session::invoke(), submit()
-// the session's queue; `busy` says when ready() is false
-// (AppSession::worker_busy()) and `version` what version() is
-// (AppSession::journaled()).
+// the session's queue. The caller can supply a readiness check and a version.
 class SessionBuilderPort : public BuilderPort {
 public:
     SessionBuilderPort(caliper_builder::Session& session, std::function<bool()> busy = {},

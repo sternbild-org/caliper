@@ -136,7 +136,7 @@ struct WidgetWorkspace {
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = origin;
-        CommandResult r = session->invoke(std::move(inv));
+        CommandResult r = session->follow_job(session->invoke(std::move(inv)));
         INFO(name << ": " << r.error.code << " " << r.error.message);
         REQUIRE(r.ok);
         return r.result;

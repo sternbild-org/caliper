@@ -37,7 +37,7 @@ using nlohmann::json;
 
 namespace {
 
-// A port that can be marked busy, as AppSession::worker_busy() does.
+// A port that can defer work until it is ready.
 struct BusyPort : SessionBuilderPort {
     using SessionBuilderPort::SessionBuilderPort;
     bool busy = false;
@@ -57,6 +57,13 @@ struct Rig {
     BusyPort* port = nullptr;
     std::unique_ptr<BuilderPane> pane;
 
+    void drain() {
+        s->queue().drain();
+        while (s->has_command_jobs()) {
+            s->queue().wait_for_work();
+            s->queue().drain();
+        }
+    }
     size_t steps() const { return s->registry().history_state(200).undo.size(); }
     std::vector<json> journal() const {
         std::vector<json> out;
@@ -102,7 +109,7 @@ Rig rig(const std::string& name) {
     r.pane->set_build_mode(true);
     REQUIRE(r.pane->drop_files({r.data + "/run42_metrics.parquet", r.data + "/attn.safetensors"}));
     CHECK(r.pane->importing());
-    r.s->queue().drain();   // the app's frame loop, at once
+    r.drain();   // the app's frame loop, at once
     r.pane->update();
     REQUIRE_FALSE(r.pane->importing());
     return r;
@@ -289,7 +296,7 @@ TEST_CASE("builder pane: dropped files are imported from the builder origin and 
     { std::ofstream(r.data + "/model.pkl") << "not a model"; }
     REQUIRE(r.pane->drop_files({r.data + "/missing.parquet", r.data + "/model.pkl"}));
     CHECK_FALSE(r.pane->drop_files({r.data + "/run42_metrics.parquet"}));   // one import at a time
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     CHECK(r.pane->error().code.rfind("loader.", 0) == 0);
     CHECK(p.fresh().empty());
@@ -403,7 +410,7 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     // A metric selected inside its run is added as a panel like any row.
     p.select("metric:" + std::to_string(runs[1098]) + "/loss");
     REQUIRE(p.add_selected());
-    r.s->queue().drain();
+    r.drain();
     p.update();
     bool bound = false;
     for (const auto& src : p.open_blueprint()->blueprint.sources)
@@ -516,7 +523,7 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
 
     // Saved as an instrument, whose file is the fixture.
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     REQUIRE(r.pane->open_blueprint()->path);
     auto saved = blueprint::parse_toml(read_text(r.ws + "/" + *r.pane->open_blueprint()->path));
@@ -525,14 +532,14 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
     CHECK_FALSE(r.pane->open_blueprint()->dirty);
     // A second save overwrites its own instrument.
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
 }
 
 TEST_CASE("builder pane: a queued overwrite reports a failure and preserves the saved instrument") {
     Rig r = rig("save-error");
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     const auto open = r.pane->open_blueprint();
     REQUIRE(open);
@@ -543,7 +550,7 @@ TEST_CASE("builder pane: a queued overwrite reports a failure and preserves the 
     REQUIRE(r.pane->set_blueprint_title("Unsaved title"));
     cb::protect_file(path);
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     CHECK(r.pane->error().code == "instrument.write_failed");
     CHECK(r.pane->open_blueprint()->dirty);
@@ -553,7 +560,7 @@ TEST_CASE("builder pane: a queued overwrite reports a failure and preserves the 
 TEST_CASE("builder pane: a deferred save does not follow a reopened instrument") {
     Rig r = rig("save-reopened");
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     const auto open = r.pane->open_blueprint();
     REQUIRE(open);
@@ -1078,11 +1085,11 @@ TEST_CASE("builder pane: an approved agent edit, a ⌘K Accept and a hand edit s
     agent.args = {{"id", "series"}, {"patch", {{"title", "Agent"}}}};
     agent.origin = cb::CommandOrigin::agent;
     auto held = r.s->queue().submit(agent);
-    r.s->queue().drain();
+    r.drain();
     const auto pending = r.s->registry().pending_approvals();
     REQUIRE(pending.size() == 1);
     auto decided = r.s->queue().approve(pending[0].approval);
-    r.s->queue().drain();
+    r.drain();
     CHECK(held.get().approval == pending[0].approval);
     REQUIRE(decided.get().ok);
     p.update();
@@ -1324,7 +1331,7 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = cb::CommandOrigin::builder;
-        const auto result = r.s->invoke(std::move(inv));
+        const auto result = r.s->follow_job(r.s->invoke(std::move(inv)));
         REQUIRE_MESSAGE(result.ok, result.error.message);
     };
     command("panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
@@ -1365,7 +1372,7 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
     CHECK(pane.open_blueprint()->blueprint == before);
     REQUIRE(pane.redo());
     REQUIRE(pane.save());
-    r.s->queue().drain();
+    r.drain();
     pane.update();
     CHECK_FALSE(pane.remove_piece(pin));
     CHECK(pane.error().code == "piece.in_use");

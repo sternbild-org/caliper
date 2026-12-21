@@ -86,69 +86,26 @@ bool any_popup_open() {
 constexpr const char* kRunAgainLabel = "Run Again";
 constexpr const char* kBrowserNote = "the browser shows the open instrument";
 
-// The data of the open blueprint's panels through the session, kept off the
-// session while its worker runs a long command (AppSession::worker_busy()):
-// the worker holds the registry's and the store's locks, and only the frame
-// thread starts a worker, so within a frame "busy" can only turn into "done".
+// The drain changes the catalog revision after a job commits its sources.
 class PageSource final : public BlueprintPanelSource {
 public:
-    PageSource(cb::Session& session, const AppSession& app) : session_(session), inner_(session), app_(app) {}
+    explicit PageSource(cb::Session& session) : session_(session), inner_(session) {}
 
     cb::PanelData resolve(const cb::blueprint::Blueprint& blueprint, std::string_view panel_id) override {
-        if (app_.worker_busy()) {
-            missed_ = true;
-            cb::PanelData d;
-            d.panel = std::string(panel_id);
-            d.error = cb::Error(caliper_codes::kResolveBusy, "A loader is running; the panel is resolved when it is done.",
-                                "worker");
-            return d;
-        }
         const auto displayed = session_.displayed_open_blueprint();
         if (displayed && displayed->blueprint == blueprint) return session_.resolve_displayed(panel_id);
         return inner_.resolve(blueprint, panel_id);
     }
 
-    cb::DataSources* frame_sources() override {
-        return frame_held() ? nullptr : inner_.frame_sources();
-    }
-
-    bool frame_held() const override { return app_.worker_busy(); }
-
-    // A panel's served generation (live views, feed channels, metrics), the
-    // last one read while a worker runs, so that a frame never waits on it.
+    cb::DataSources* frame_sources() override { return inner_.frame_sources(); }
     uint64_t generation(const cb::blueprint::Blueprint& blueprint, std::string_view panel_id) override {
-        std::string id(panel_id);
-        if (app_.worker_busy()) {
-            const auto it = generations_.find(id);
-            return it == generations_.end() ? 0 : it->second;
-        }
-        const uint64_t g = inner_.generation(blueprint, panel_id);
-        generations_[std::move(id)] = g;
-        return g;
+        return inner_.generation(blueprint, panel_id);
     }
-
-    // The catalog's revision, read only while no worker runs, plus one for
-    // each stretch in which a panel could not be resolved because one did, so
-    // that those panels are resolved once it is done. Both only grow.
-    uint64_t revision() const override {
-        if (!app_.worker_busy()) {
-            catalog_ = session_.catalog().revision();
-            if (missed_) {
-                missed_ = false;
-                ++retries_;
-            }
-        }
-        return catalog_ + retries_;
-    }
+    uint64_t revision() const override { return session_.catalog().revision(); }
 
 private:
     cb::Session& session_;
     SessionPanelSource inner_;
-    const AppSession& app_;
-    mutable uint64_t catalog_ = 0;
-    mutable uint64_t retries_ = 0;
-    mutable bool missed_ = false;
-    std::map<std::string, uint64_t> generations_;
 };
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
@@ -457,7 +414,6 @@ struct BlueprintPage::Impl {
         if (!widget) {
             InlineWidget::Options o;
             o.session = bound;
-            o.busy = [&app] { return app.worker_busy(); };
             widget_api_file = api_files.issue ? api_files.issue() : std::string();
             std::string none;
             AppWidgetEnv env = app_widget_env(hidden, app.workspace(), widget_api_file);
@@ -780,7 +736,7 @@ struct BlueprintPage::Impl {
         piece_commands.erase(std::remove_if(piece_commands.begin(), piece_commands.end(),
             [](const auto& command) { return command.combined; }), piece_commands.end());
         bound = s;
-        source = s ? std::make_unique<PageSource>(*s, app) : nullptr;
+        source = s ? std::make_unique<PageSource>(*s) : nullptr;
         runtime->set_source(source.get());
         journal_read.reset();
         opens_read.reset();
@@ -788,7 +744,7 @@ struct BlueprintPage::Impl {
         if (s) {
             AppSession* a = &app;
             auto port = std::make_unique<SessionBuilderPort>(
-                *s, [a] { return a->worker_busy(); }, [a] { return a->journaled(); });
+                *s, std::function<bool()>{}, [a] { return a->journaled(); });
             port->set_dim_names([this](const std::string& id) {
                 return dim_names ? dim_names(id) : std::vector<std::string>();
             });
@@ -827,7 +783,7 @@ struct BlueprintPage::Impl {
 
     // The open blueprint, read again when the journal recorded a command or a staged blueprint was revealed since.
     void refresh(AppSession& app) {
-        if (from_file || !bound || app.worker_busy()) return;
+        if (from_file || !bound) return;
         const uint64_t j = app.journaled();
         const uint64_t o = app.blueprints_opened();
         if (journal_read && *journal_read == j && opens_read && *opens_read == o) return;
@@ -1145,16 +1101,6 @@ struct BlueprintPage::Impl {
             ImGui::End();
             return;
         }
-        // Entered while a long command or another process holds the session:
-        // the page cannot read the open document yet, so it shows the loading
-        // cover until it can, and then the instrument in one step, never a
-        // page without its instrument.
-        if (open && !from_file && app && !has_blueprint && !journal_read && app->worker_busy()) {
-            items["load:cover"] = area;
-            cover_project();
-            ImGui::End();
-            return;
-        }
         // A project with no instrument: one sentence and one action, New
         // Instrument (VS Code opens an empty folder with its start actions,
         // JetBrains an empty project with no editor). Until the page has read
@@ -1194,7 +1140,7 @@ struct BlueprintPage::Impl {
             // The page routes ⌘K and Escape (blueprint_key_action); the surface
             // takes Enter on its card and polls its agent.
             const bool recovering = restore_loading && !building();
-            cb::Session* session = ses && !app->worker_busy() ? ses : nullptr;
+            cb::Session* session = ses;
             const auto* readout = live_sources && !building() && ses ? LoadingRun::readout() : nullptr;
             const auto* guide = !from_file && LoadingRun::mnist_project() ? mnist_instrument_guide(instrument_id) : nullptr;
             if (!from_file && load.replacing_run(readout)) {
@@ -1240,8 +1186,6 @@ struct BlueprintPage::Impl {
                 focus_and_frame();
             }
             ImGui::EndDisabled();
-            if (recovering && app->worker_busy())
-                ViewLoading::observe(caliper::LoadStage{caliper::LoadStageId::open, "Opening the project"});
             if (caliper_load::file) load_frame().gate(loading.gate() != nullptr, loading.has_status(), ImGui::GetFrameCount());
             if (recovering && !loading.gate()) restore_loading = false;
             if (ses) {
@@ -1353,15 +1297,12 @@ struct BlueprintPage::Impl {
                 }
             }
             // The draw may open the page (no visible data panel is Loading) or start a new scope.
-            const bool opening_project = recovering && app->worker_busy();
-            if (!building() && (runtime->page_covered() || opening_project)) {
+            if (!building() && runtime->page_covered()) {
                 const auto& blueprint = runtime->blueprint();
                 const auto stage = loading.stage().value_or(
                     caliper::LoadStage{caliper::LoadStageId::frame, "Waiting for the first frame"});
                 auto surface = load.report(stage, session, blueprint ? &*blueprint : nullptr, status);
-                if (opening_project) surface.title = project_name.empty() ? "Project" : project_name;
-                load.cover(surface.stopped && !readout && !guide ? full_area : area, surface,
-                           opening_project ? nullptr : guide);
+                load.cover(surface.stopped && !readout && !guide ? full_area : area, surface, guide);
                 ImGui::End();
                 return;
             }
@@ -1500,7 +1441,6 @@ void BlueprintPage::draw_opening(bool project, bool instrument, std::string_view
 }
 
 bool BlueprintPage::take_open(const AppSession& session) {
-    if (session.worker_busy()) return false;
     if (impl_->tab_navigation.valid()) {
         if (impl_->tab_navigation.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
         // A successful tab open has exactly one journal entry. Home consumes just that entry.
@@ -1540,7 +1480,6 @@ BlueprintPage::OpenReview BlueprintPage::open_review(AppSession& session, const 
     if (!s) return OpenReview::opens;
     const auto inv = instrument_open({}, source);
     if (!s->review().on(inv.origin)) return OpenReview::opens;
-    if (session.worker_blocks_open_review()) return OpenReview::unknown;
     const std::optional<cb::OpenBlueprint> open = s->open_blueprint();
     return open && open->dirty ? OpenReview::waits : OpenReview::opens;
 }
@@ -1575,12 +1514,12 @@ bool BlueprintPage::take_new() {
 
 bool BlueprintPage::has_open_blueprint(AppSession& session) {
     cb::Session* s = session.session();
-    return s && !session.worker_busy() && s->displayed_open_blueprint().has_value();
+    return s && s->displayed_open_blueprint().has_value();
 }
 
 std::string BlueprintPage::open_title(AppSession& session) {
     cb::Session* s = session.session();
-    if (!s || session.worker_busy()) return {};
+    if (!s) return {};
     const std::optional<cb::OpenBlueprint> open = s->displayed_open_blueprint();
     if (!open) return {};
     const auto& a = open->blueprint.instrument;
@@ -1589,7 +1528,7 @@ std::string BlueprintPage::open_title(AppSession& session) {
 
 bool BlueprintPage::has_unsaved_blueprint(AppSession& session) {
     cb::Session* s = session.session();
-    if (!s || session.worker_busy()) return false;
+    if (!s) return false;
     const std::optional<cb::OpenBlueprint> open = s->displayed_open_blueprint();
     return open && open->dirty;
 }
@@ -1604,7 +1543,6 @@ bool BlueprintPage::request_answered(std::string* error, bool* was_new) {
         auto r = f.get();
         if (!r.approval.empty() && im.app && im.app->session()) {
             // Consume the end after the drain stores its response.
-            if (im.app->worker_busy()) continue;
             auto& review = is_new ? im.new_review : im.open_review;
             if (review.id.empty()) review.id = r.approval;
             auto answer = im.app->session()->follow_approval(review.id, review.cursor);

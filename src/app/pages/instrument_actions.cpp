@@ -269,7 +269,7 @@ void InstrumentActions::draw(AppSession& app) {
     }
     if (writable_save_) {
         const auto state = original(app, source_);
-        if (!state || app.worker_busy()) return;
+        if (!state) return;
         auto save = std::move(writable_save_);
         if (app.documents_opened() == save_documents_) {
             if (*state) save_original(app, source_);
@@ -343,7 +343,7 @@ void InstrumentActions::draw(AppSession& app) {
     const auto why = !scanned ? std::string{} : !scan_error_.empty() ? scan_error_ : validation();
     if (!error_.empty()) ImGui::TextWrapped("%s", error_.c_str());
     else if (!why.empty()) ImGui::TextWrapped("%s", why.c_str());
-    const bool ready = scanned && why.empty() && !app.worker_busy();
+    const bool ready = scanned && why.empty();
     ImGui::BeginDisabled(!ready);
     // The default button, filled as the macOS save sheet fills it; Return presses it.
     const char* submit_label = published_ ? "Open" : *action_ == Action::save ? "Save" : title;

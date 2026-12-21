@@ -84,9 +84,7 @@ public:
 
     void start(Hooks hooks);
     // Once per frame, after the session's queue has drained and before the
-    // pages draw: the session (null when none is open), whether a long
-    // command holds its registry (AppSession::worker_busy()), and a monotonic
-    // time in seconds.
+    // pages draw. A caller can defer a refresh while its source is busy.
     void frame(caliper_builder::Session* session, bool busy, double now);
     // The strip, from the jobs tray's draw (JobsTray::set_next_strip()), so
     // that it lands above the tray on every page.

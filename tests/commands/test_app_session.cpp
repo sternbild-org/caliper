@@ -23,6 +23,7 @@
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_programs.h"
 #include "core/jobs/job_system.h"
+#include "core/workspace/workspace_files.h"
 #include "../support/test_temp.h"
 #include "../support/probe_metadata.h"
 #include "../support/intervention_metadata.h"
@@ -262,7 +263,7 @@ AppSession::Options options(const std::string& workspace, bool chosen = true) {
 }
 
 cb::CommandResult call(cb::Session& s, cb::CommandInvocation i) {
-    auto f = s.queue().submit(std::move(i));
+    auto f = s.queue().submit_following(std::move(i));
     f.wait();
     return f.get();
 }
@@ -472,66 +473,33 @@ TEST_CASE("app session: deferred managed streams preserve blueprint navigation")
     CHECK(demo.keeps_page(true, false));
 }
 
-TEST_CASE("app session: a long loader runs on the job system and never holds a frame") {
-    TempDir t("worker");
+TEST_CASE("app session: a file job leaves the frame free for edits and preserves the newer draft") {
+    TempDir t("save-during-edit");
     FrameLoop loop;
     loop.run(options(t.str("ws")));
-    cb::Session& s = loop.open();
-
-    std::atomic<bool> loader_running{false};
-    std::thread::id loader_thread, mark_thread;
-    std::atomic<bool> mark_ran_during_loader{false};
-    std::atomic<bool> release{false};   // the test thread has read the worker state
-    std::atomic<uint64_t> frames_at_start{0};
-    REQUIRE(s.registry().bind("loader.run", [&](const cb::CommandContext& ctx) {
-                             loader_running = true;
-                             loader_thread = std::this_thread::get_id();
-                             // On the frame thread this would never end, so it fails at once.
-                             if (loader_thread == loop.frame_id) {
-                                 loader_running = false;
-                                 return cb::CommandOutput::fail(cb::Error("test.loader_on_frame_thread", "the loader ran on the frame thread"));
-                             }
-                             // The loader holds until two frames passed while it runs and the
-                             // test read the worker state. A frame thread that waited for the
-                             // loader would stop the test here.
-                             frames_at_start = loop.frames.load();
-                             while (loop.frames < frames_at_start + 2 || !release) std::this_thread::sleep_for(1ms);
-                             loader_running = false;
-                             return cb::CommandOutput::ok({{"id", ctx.invocation.args.at("id")}, {"outputs", json::array()},
-                                                           {"elapsed_ms", 600}});
-                         }).ok());
-    REQUIRE(s.registry().add(toy("toy.mark", true), [&](const cb::CommandContext&) {
-                             mark_thread = std::this_thread::get_id();
-                             if (loader_running) mark_ran_during_loader = true;
-                             return cb::CommandOutput::ok({});
-                         }).ok());
-
-    auto ran = s.queue().submit(inv("loader.run", {{"id", "slow"}}));
-    auto mark = s.queue().submit(inv("toy.mark"));
-    // The worker starts at the next frame; while it runs, frames keep coming.
-    while (!loader_running) {
-        REQUIRE_MESSAGE(ran.wait_for(0s) != std::future_status::ready, "the loader command ended without a start");
-        std::this_thread::sleep_for(1ms);
+    auto& session = loop.open();
+    REQUIRE(call(session, inv("blueprint.new", {{"title", "Draft"}})).ok);
+    std::future<cb::CommandResult> saved;
+    {
+        std::error_code ec;
+        caliper_workspace::WorkspaceLock held(session.workspace(), ec);
+        REQUIRE_FALSE(ec);
+        saved = session.queue().submit_following(inv("instrument.save", {{"id", "draft"}}));
+        REQUIRE(call(session, inv("panel.create", {{"id", "note"}, {"primitive", "text"},
+                                                   {"options", {{"text", "A later edit"}}}})).ok);
+        const auto scan = call(session, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
+        REQUIRE(scan.ok);
+        const auto& entries = scan.result.at("events");
+        REQUIRE_FALSE(entries.empty());
+        CHECK(entries.back().at("command") == "instrument.save");
+        CHECK_FALSE(entries.back().contains("result"));
     }
-    CHECK(loop.session.worker_busy());
-    bool labelled = false;
-    for (const auto& v : loop.jobs.views()) labelled = labelled || (v.running && v.label == "loader.run slow");
-    CHECK(labelled);
-    release = true;
-    ran.wait();
-    const cb::CommandResult r = ran.get();
-    CHECK(r.ok);
-    const uint64_t frames_during = loop.frames.load() - frames_at_start;
-    mark.wait();
-    CHECK(mark.get().ok);
+    REQUIRE(saved.get().ok);
+    const auto current = session.open_blueprint();
+    REQUIRE(current);
+    CHECK(current->dirty);
+    CHECK(current->blueprint.find_panel("note") != nullptr);
     loop.finish();
-
-    CHECK(loader_thread != loop.frame_id);
-    CHECK(mark_thread == loop.frame_id);
-    CHECK_FALSE(mark_ran_during_loader);   // the later command waited, in order
-    // The loader ends only after two frames. A frame thread that waited for the
-    // loader would thus stop this test before it gets here.
-    CHECK(frames_during >= 2);
 }
 
 TEST_CASE("app session: critical pressure refuses a workspace open and lets the session close") {
@@ -564,8 +532,8 @@ TEST_CASE("app session: critical pressure refuses queue workers and leaves the s
 
     auto save_call = inv("instrument.save", {{"id", "unsaved"}});
     save_call.id = "save-under-pressure";
-    auto save = s.queue().submit(std::move(save_call));
-    auto list = s.queue().submit(inv("piece.list"));
+    auto save = s.queue().submit_following(std::move(save_call));
+    auto list = s.queue().submit_following(inv("piece.list"));
     auto read = s.queue().submit(inv("blueprint.get"));
     save.wait();
     const auto refused_save = save.get();
@@ -576,22 +544,21 @@ TEST_CASE("app session: critical pressure refuses queue workers and leaves the s
     CHECK(list.get().error.code == "command.failed");
     read.wait();
     CHECK(read.get().ok);
-    CHECK_FALSE(loop.session.worker_busy());
     CHECK_FALSE(fs::exists(fs::path(workspace) / "instruments" / "unsaved"));
 
+    const auto failures = call(s, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
+    REQUIRE(failures.ok);
+    const auto& jobs = failures.result.at("events");
+    CHECK(std::count_if(jobs.begin(), jobs.end(), [](const auto& job) {
+        return job.at("state") == "failed" && (job.at("command") == "piece.list" || job.at("command") == "instrument.save");
+    }) == 2);
     loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kNormal);
     CHECK(call(s, inv("piece.list")).ok);
     loop.finish();
-
-    const auto jobs = loop.jobs.views();
-    CHECK(std::count_if(jobs.begin(), jobs.end(), [](const auto& job) {
-        return job.failed && !job.running &&
-               (job.label == "piece.list" || job.label == "instrument.save unsaved");
-    }) == 2);
     CHECK(cb::Session::open(workspace).session != nullptr);
 }
 
-TEST_CASE("app session: a refused worker cancels the approval with the save failure") {
+TEST_CASE("app session: an approved save reports a worker refusal through the job") {
     TempDir t("refused-approval");
     FrameLoop loop;
     loop.run(options(t.str("ws")));
@@ -607,59 +574,35 @@ TEST_CASE("app session: a refused worker cancels the approval with the save fail
     const auto& approval = request.approval;
     REQUIRE_FALSE(approval.empty());
     loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
-    auto decide = s.queue().approve(approval);
+    auto decide = s.queue().approve(approval, true);
     const auto decision = decide.get();
     CHECK(decision.id == "approved-save-under-pressure");
     CHECK(decision.error.code == "command.failed");
     CHECK(s.registry().pending_approvals().empty());
     const auto saved = s.queue().approval_outcome(approval);
     REQUIRE(saved);
-    CHECK(saved->error.code == decision.error.code);
+    REQUIRE(saved->ok);
+    CHECK(saved->result.contains("job"));
     CHECK(call(s, inv("blueprint.get")).ok);
-    CHECK_FALSE(loop.session.worker_busy());
     loop.finish();
 }
 
 TEST_CASE("app session: shutdown answers waiting commands and closes the journal and the database") {
     TempDir t("shutdown");
     const std::string ws = t.str("ws");
-    std::future<cb::CommandResult> slow, b, c;
-    std::shared_future<cb::CommandResult> a;
-    std::string err;
-    {
-        FrameLoop loop;
-        loop.run(options(ws));
-        cb::Session& s = loop.open();
-        CHECK(call(s, inv("blueprint.new", {{"title", "Kept"}})).ok);
-        std::atomic<bool> running{false};
-        std::atomic<bool> a_queued{false};
-        REQUIRE(s.registry().bind("loader.run", [&](const cb::CommandContext&) {
-                                 running = true;
-                                 // The shutdown answers a before it waits for this loader.
-                                 while (!a_queued) std::this_thread::sleep_for(1ms);
-                                 a.wait();
-                                 return cb::CommandOutput::ok({{"id", "x"}, {"outputs", json::array()}, {"elapsed_ms", 400}});
-                             }).ok());
-        slow = s.queue().submit(inv("loader.run", {{"id", "x"}}));
-        a = s.queue().submit(inv("blueprint.get")).share();
-        a_queued = true;
-        b = s.queue().submit(inv("panel.create", {{"id", "late"}, {"primitive", "text"}, {"options", {{"text", "t"}}}}));
-        c = s.queue().submit(inv("history.undo"));
-        while (!running) {
-            REQUIRE_MESSAGE(slow.wait_for(0s) != std::future_status::ready, "the loader ended without a start");
-            std::this_thread::sleep_for(1ms);
-        }
-        loop.finish();   // closes the session on the frame thread while the loader runs
-        err = loop.err.str();
-    }
-    // The running command finished; the waiting ones were answered.
-    REQUIRE(slow.wait_for(0s) == std::future_status::ready);
-    CHECK(slow.get().ok);
-    CHECK(a.get().error.code == "command.shutdown");
-    CHECK(b.get().error.code == "command.shutdown");
-    CHECK(c.get().error.code == "command.shutdown");
-    CHECK(err.find("[session] workspace " + ws) != std::string::npos);
-    CHECK(err.find("closed") != std::string::npos);
+    auto opened = cb::Session::open(ws);
+    REQUIRE(opened.session);
+    auto& session = *opened.session;
+    REQUIRE(session.invoke(inv("blueprint.new", {{"title", "Kept"}})).ok);
+    auto read_back = session.queue().submit(inv("blueprint.get"));
+    auto edit = session.queue().submit(inv("panel.create", {{"id", "late"}, {"primitive", "text"},
+                                                           {"options", {{"text", "t"}}}}));
+    auto undo = session.queue().submit(inv("history.undo"));
+    session.close();
+    CHECK(read_back.get().error.code == "command.shutdown");
+    CHECK(edit.get().error.code == "command.shutdown");
+    CHECK(undo.get().error.code == "command.shutdown");
+    opened.session.reset();
 
     // The journal holds what ran, and the database is closed: the workspace
     // opens again in this process.
@@ -667,7 +610,7 @@ TEST_CASE("app session: shutdown answers waiting commands and closes the journal
     REQUIRE(read.error.ok());
     std::vector<std::string> names;
     for (const auto& e : read.events) names.push_back(e.name);
-    CHECK(names == std::vector<std::string>{"blueprint.new", "loader.run"});
+    CHECK(names == std::vector<std::string>{"blueprint.new"});
     auto again = cb::Session::open(ws);
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
     const cb::BlueprintReplay replay = cb::replay_blueprint_journal(ws);
@@ -2065,7 +2008,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     CHECK(replay.blueprint->panels.size() == 2);
     auto again = cb::Session::open(ws);
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
-    const cb::CommandResult listed = again.session->invoke(inv("instrument.list"));
+    const cb::CommandResult listed = again.session->follow_job(again.session->invoke(inv("instrument.list")));
     REQUIRE(listed.ok);
     CHECK(listed.result["instruments"][0]["id"] == "temps-board");
 }

@@ -91,7 +91,7 @@ struct Rig {
             REQUIRE(answer);
             result = *answer;
         }
-        return result;
+        return s->follow_job(std::move(result));
     }
 
     std::future<CommandResult> submit(const std::string& name, json args, CommandOrigin origin = CommandOrigin::mcp,

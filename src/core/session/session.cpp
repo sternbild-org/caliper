@@ -753,6 +753,7 @@ CommandResult Session::invoke(CommandInvocation invocation) {
 }
 
 CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->follow(std::move(receipt)); }
+bool Session::has_command_jobs() const { return impl_->jobs->active(); }
 void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
 
 void Session::set_run_control(RunControl* control) { impl_->run_control.store(control); }

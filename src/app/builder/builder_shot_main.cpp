@@ -423,6 +423,10 @@ int main(int argc, char** argv) {
     // which the app's frame loop drains; here, at once.
     if (!pane.drop_files(files)) return fail("drop: " + pane.error().code + ": " + pane.error().message);
     session->queue().drain();
+    while (session->has_command_jobs()) {
+        session->queue().wait_for_work();
+        session->queue().drain();
+    }
     pane.update();
     if (pane.importing() || pane.fresh().size() < 2)
         return fail("the import made " + std::to_string(pane.fresh().size()) + " sources: " + pane.error().code + " " +

@@ -753,7 +753,7 @@ public:
             session_->frame();
 #if CALIPER_WITH_BUILDER
             if (pending_stream_ && !pending_stream_->link.empty() &&
-                !session_->opening() && !session_->worker_busy()) {
+                !session_->opening() && !session_->has_command_jobs()) {
                 auto request = std::move(*pending_stream_);
                 pending_stream_.reset();
                 attach_stream(std::move(request));
@@ -812,7 +812,7 @@ public:
             if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
             poll_recent_updates();
             save_prompt_.frame(*session_);   // "Save changes to <name>?" and what waits on it
-            approvals_->frame(session_->session(), session_->worker_busy(), glfwGetTime());
+            approvals_->frame(session_->session(), false, glfwGetTime());
 #if CALIPER_WITH_BUILDER
             // The same note in the instrument's status bar while the demo is open and no run is attached.
             blueprint_page_->set_status_note(
@@ -1209,7 +1209,7 @@ public:
                 agent_settings_.draw_first_launch(vp->WorkPos.x, vp->WorkPos.y, vp->WorkSize.x, vp->WorkSize.y,
                                                   caliper_host::house_blueprint_look());
             }
-            if (active_demo_ && runner_ && session_->session() && !session_->worker_busy()) {
+            if (active_demo_ && runner_ && session_->session()) {
                 session_->session()->history().retain_programs(demo_capture_.programs);
                 // Reopening a project or using an external stream never starts a local trainer.
                 if ((demo_without_run_ || stream_demo_) && !pending_demo_run_.empty()) {
@@ -2239,14 +2239,11 @@ private:
 
     // The open project's workspace again, from the start screen: the open
     // instrument's page, else as show_project_workspace(). It never asks to
-    // save (JetBrains brings an open project's window forward). While a long
-    // command or another process holds the workspace, the session cannot say
-    // what is open, and the page keeps its last complete frame, so the page
-    // shows.
+    // save. A command job leaves the open document available to the page.
     void show_open_workspace() {
         session_->ensure_open();
         if (session_->session() &&
-            (session_->worker_busy() || caliper_host::BlueprintPage::has_open_blueprint(*session_)))
+            caliper_host::BlueprintPage::has_open_blueprint(*session_))
             open_blueprint_page();
         else show_project_workspace();
     }
@@ -3046,7 +3043,7 @@ private:
     // page keeps its windows and says so in Activity.
     void note_drops() {
         if (new_requested_ && !new_pending_) {
-            if (session_->session() && !session_->worker_busy()) {
+            if (session_->session()) {
                 if (blueprint_page_->request_new(*session_, pending_new_title_)) new_pending_ = true;
                 new_requested_ = false;
             } else if (!session_->open_error().empty()) {
@@ -3059,7 +3056,7 @@ private:
         const std::string what = paths.size() == 1 ? std::filesystem::path(paths[0]).filename().string()
                                                     : std::to_string(paths.size()) + " files";
         if (page_ == AppPage::Blueprint) {
-            if (!session_->session() || session_->worker_busy() || blueprint_page_->importing()) return;   // wait
+            if (!session_->session() || blueprint_page_->importing()) return;   // wait
             std::string why;
             if (blueprint_page_->drop_files(*session_, paths, &why)) landing_.log("drop", what, "import");
             else landing_.log("drop refused", what, why);
@@ -3074,7 +3071,7 @@ private:
                 pending_drops_.clear();
                 return;
             }
-            if (!session_->session() || session_->worker_busy() || new_requested_ || new_pending_) return;   // wait
+            if (!session_->session() || new_requested_ || new_pending_) return;   // wait
             // One new blueprint per drop: when its blueprint.new failed (said in
             // Activity), the drop goes instead of asking again every frame.
             if (drop_new_asked_) {
@@ -3440,7 +3437,7 @@ private:
         if (!runner_) return;
         if (!runner_session_) {
             caliper_builder::Session* s = session_->session();
-            if (s && !session_->worker_busy()) {
+            if (s) {
                 const caliper_builder::Error e = s->catalog().add_provider("runs", runner_->catalog_provider());
                 if (!e.ok()) caliper_host::StderrLine() << "[session] run sources: " << e.message;
                 s->data_sources().set(caliper_builder::CatalogKind::run, runner_->data_source());
@@ -3482,7 +3479,9 @@ private:
     void attach_stream(caliper_host::StreamAttachRequest request) {
 #if CALIPER_WITH_BUILDER
         // Set Retention before the network source subscribes to its views.
-        if (session_->opening() || session_->worker_busy() ||
+        // A pending stream can replace the workspace. Preserve the
+        // current attachment until outstanding commands have an end.
+        if (session_->opening() || session_->has_command_jobs() ||
             (!session_->session() && session_->open_error().empty())) {
             pending_stream_ = std::move(request);
             caliper_host::StderrLine() << "[live] stream request deferred";
@@ -3829,7 +3828,7 @@ private:
         in.live_url = live_url_;
         if (live_.attached() && !live_url_.empty())
             in.read_network_attachment(live_.core());
-        in.session = (session_ && !session_->worker_busy()) ? session_->session() : nullptr;
+        in.session = (session_) ? session_->session() : nullptr;
         if (loader_) {
             in.tabs.reserve(static_cast<std::size_t>(loader_->count()));
             for (int i = 0; i < loader_->count(); ++i) {

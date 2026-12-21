@@ -618,7 +618,7 @@ struct AppSession::Impl {
     std::atomic<uint64_t> instruments_saved{0};  // saved file changes, including history
 
     // Caliper API's gateway (command_gateway()), and the pending approvals as
-    // the last frame without a worker read them, for its approval lookups.
+    // the last frame read them for its approval lookups.
     std::shared_ptr<GatewayCore> gateway;
     std::mutex pending_m;
     std::vector<cb::PendingApproval> pending;
@@ -1003,7 +1003,7 @@ struct AppSession::Impl {
         requested_stops.clear();
         pump(*s);
         flush_lines();
-        // The approvals Caliper API's lookups read, while the registry is free.
+        // The API reads the cards of this frame.
         std::shared_ptr<GatewayCore> current_gateway;
         {
             std::lock_guard<std::mutex> lock(m);
@@ -1323,7 +1323,7 @@ public:
     }
 
     // On the frame thread: the queue's outcomes and the pending approvals of
-    // the last frame without a worker, never the registry itself.
+    // the last frame.
     std::string approval_json(const std::string& approval_id, const std::string& browser_session) override {
         bool decided = false;  // A closed workspace has no retained answers.
         std::vector<cb::PendingApproval> pending;
@@ -1461,8 +1461,10 @@ std::string AppSession::open_error() const {
 
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
 
-bool AppSession::worker_busy() const { return false; }
-bool AppSession::worker_blocks_open_review() const { return false; }
+bool AppSession::has_command_jobs() const {
+    auto* s = impl_->ready_session();
+    return s && s->has_command_jobs();
+}
 
 bool AppSession::script_running() const { return impl_->script_on.load(); }
 
@@ -1713,8 +1715,7 @@ bool AppSession::opening() const { return false; }
 bool AppSession::restored_document() const { return false; }
 std::string AppSession::open_error() const { return "the builder is not in this build"; }
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
-bool AppSession::worker_busy() const { return false; }
-bool AppSession::worker_blocks_open_review() const { return false; }
+bool AppSession::has_command_jobs() const { return false; }
 bool AppSession::script_running() const { return false; }
 void AppSession::set_panel_renderer(std::shared_ptr<PanelRenderSeam>) {}
 void AppSession::set_run_link(caliper_live::RunLink*) {}

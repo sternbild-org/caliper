@@ -320,12 +320,8 @@ public:
 #endif
     const std::string& workspace() const;
 
-    // A long command runs on the worker: the frame thread must leave the
-    // session's queue, registry, store and catalog alone this frame.
-    bool worker_busy() const;
-    // instrument.list and piece.list release the document lock before they
-    // scan files. Launch review can read the blueprint during either scan.
-    bool worker_blocks_open_review() const;
+    // Frame thread only. A script can observe jobs without preventing a draw.
+    bool has_command_jobs() const;
     bool script_running() const;
 
     // The blueprint runtime's seam for panel.render; null unbinds it.

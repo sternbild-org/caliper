@@ -130,7 +130,17 @@ json command(uint16_t port, const std::string& token, const std::string& name, c
 json ok(uint16_t port, const std::string& token, const std::string& name, const json& args = json::object()) {
     const json env = command(port, token, name, args);
     REQUIRE_MESSAGE(env["ok"] == true, name << ": " << env.dump());
-    return env["result"];
+    if (!env.at("result").contains("job")) return env.at("result");
+    const auto id = env.at("result").at("job");
+    json query{{"job", id}, {"snapshot", true}};
+    for (;;) {
+        const auto page = ok(port, token, "events.wait", query);
+        REQUIRE_FALSE(page.at("events").empty());
+        const auto& last = page.at("events").back();
+        REQUIRE_MESSAGE(!last.contains("reason"), last.dump());
+        if (last.at("state") == "done") return last.at("result");
+        query = {{"job", id}, {"cursor", page.at("cursor")}, {"follow", true}};
+    }
 }
 
 std::string unb64(const std::string& in) {
@@ -1243,38 +1253,32 @@ bool lists(SaveApp& a, const std::string& id) {
 
 }  // namespace
 
-TEST_CASE("app save: closing the window while a command runs on the session's worker still asks Save changes once "
-          "it ends") {
+TEST_CASE("app save: the window asks about the draft while a workspace scan runs") {
     const Env env = test_env();
     if (!env.ok) return;
     TempDir t("save-busy");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string script = "wait-file " + t.str("c0") + ";worker busy;close;wait 20;touch " + t.str("c1") +
-                               ";worker idle;save until;touch " + t.str("c2") + ";save cancel;wait 10;touch " +
-                               t.str("c3");
+    const std::string script = "wait-file " + t.str("c0") + ";worker busy;close;save until;touch " + t.str("c1") +
+                               ";worker idle;save cancel;touch " + t.str("c3");
     SaveApp a;
     if (!a.start(env, t, script, t.str(""))) return;
     ok(a.port, a.token, "blueprint.new", {{"title", "Draft"}});
-    // A query that keeps the worker busy until its own time limit, as an
-    // agent's data.query, data.import or loader.run does.
-    auto query = std::async(std::launch::async, [&] {
-        return http(a.port, "POST", "/v0/commands/data.query", a.token,
-                    json{{"sql", "SELECT count(*) FROM range(100000000000) t(i) WHERE i % 7 = 3"},
-                         {"timeout_ms", 6000}}.dump());
-    });
-    go_on(t, "c0");
-    // Closed while the worker runs: the app does not quit; it waits for the
-    // command, then asks about the unsaved blueprint.
-    a.reach(t, "c1");
-    CHECK_FALSE(a.app.exited());
-    CHECK(app_says(a.app, "[save] Save changes to Draft? waiting"));
-    a.reach(t, "c2");
+    {
+        std::error_code ec;
+        caliper_workspace::WorkspaceLock hold(t.str("ws"), ec);
+        REQUIRE_FALSE(ec);
+        const auto scan = command(a.port, a.token, "instrument.list");
+        REQUIRE(scan.at("result").contains("job"));
+        go_on(t, "c0");
+        a.reach(t, "c1");
+        CHECK_FALSE(a.app.exited());
+        CHECK(app_says(a.app, "[save] Save changes to Draft? waiting"));
+    }
     a.reach(t, "c3");
     CHECK_FALSE(a.app.exited());   // Cancel: it runs on
     CHECK(a.blueprint()["id"].is_null());
     CHECK(a.blueprint()["json"]["instrument"]["title"] == "Draft");
-    CHECK(query.get().status == 200);
     a.app.stop();
     CHECK_MESSAGE(a.app.wait() == 0, a.app.text);
 }

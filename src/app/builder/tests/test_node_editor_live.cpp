@@ -367,7 +367,7 @@ cb::CommandResult invoke_ok(cb::Session& session, const std::string& name, json 
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = origin;
-    cb::CommandResult r = session.invoke(std::move(inv));
+    cb::CommandResult r = session.follow_job(session.invoke(std::move(inv)));
     INFO("command: " << name << " error: " << r.error.code << " " << r.error.message);
     REQUIRE(r.ok);
     return r;
