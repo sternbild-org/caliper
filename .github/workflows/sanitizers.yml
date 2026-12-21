@@ -127,9 +127,8 @@ jobs:
             --require-gpu "$GPU_PART" \
             --ctest-exit-code "$rc"
       # The nightly stress job repeats the suites of the threaded modules (tools/sanitize.sh, STRESS_LABELS).
-      # The budget limits new passes. A failed pass or a sanitizer report ends the passes and fails the job. The tsan
-      # rule for a plain assertion failure does not apply here: its reason is that macos and asan run the same
-      # assertion once, and an assertion that fails only under repetition needs a classification.
+      # Stop on a failed pass or report. Even a plain assertion needs review here
+      # because a single ASan or macOS pass can miss failures under repetition.
       - name: Stress suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD == 'stress' }}
         run: |

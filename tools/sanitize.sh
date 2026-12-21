@@ -34,7 +34,7 @@ case $STEP in
 esac
 # Keep frame pointers and line tables for report attribution.
 case $KIND in
-  asan) SAN="-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer -gline-tables-only" ;;
+  asan) SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -gline-tables-only" ;;
   tsan) SAN="-fsanitize=thread -fno-omit-frame-pointer -gline-tables-only" ;;
   *) echo "kind must be asan or tsan" >&2; exit 2 ;;
 esac
