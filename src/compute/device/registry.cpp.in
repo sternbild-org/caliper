@@ -1,0 +1,12 @@
+#include "compute/device/device_adapter.h"
+
+namespace caliper::device {
+
+@declarations@
+DeviceAdapter* @lookup@(CaliperDeviceKind kind) {
+    switch (kind) {
+@registrations@        default: return nullptr;  // the build lacks this adapter
+    }
+}
+
+}  // namespace caliper::device

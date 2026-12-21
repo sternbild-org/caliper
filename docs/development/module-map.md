@@ -20,6 +20,7 @@ Large host translation units split along clear functional seams so builds stay m
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live view, OS feed, and `MetricsCatalog` adapters |
 | `src/runtime/draw/` | `caliper_draw`, `caliper_draw_host` | `DrawRuntime`, `DrawHost`, `ScenePieces`, `library_pieces.cpp` |
 | `src/runtime/embed/` | `libcaliper`, `caliper_embed` | The Caliper C++ view part C interface (`embed_core.cpp`, `embed_views.cpp`) |
+| `src/compute/device/` | `caliper_device` | Device registry, host adapter and external memory description |
 | `src/compute/gfx/` | `caliper_gfx` | GPU core, `metal_backend.mm`, colormaps and shaders in `src/gpu/` |
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services` | macOS out-of-process library instrument host (`child.mm`, `surface.mm`, `shared_surface.mm`, service proxies) |
 | `src/runtime/live/` | `caliper_live_posix`, `libcaliper`, `caliper-viewer` | Portable POSIX core in `src/compute/live/` (`live_run.cpp`, `live_client.cpp`), `ShmSource`, `NetSource`, `SceneView`, `live_views_*.cpp` (Caliper Viewer) |

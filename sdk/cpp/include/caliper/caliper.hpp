@@ -61,9 +61,11 @@ CALIPER_CPP_API size_t dtype_size(DType dt) noexcept;
 CALIPER_CPP_API const char* dtype_name(DType dt) noexcept;
 
 enum class DeviceType : uint8_t {
+    // BEGIN generated device types
     CPU = 0,
     Metal = 1,
     CUDA = 2,
+    // END generated device types
 };
 
 struct Device {

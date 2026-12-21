@@ -1,4 +1,5 @@
 #include "runtime/tensor_bridge/tensor_bridge.h"
+#include "compute/device/device_adapter.h"
 #include "gpu/colormaps/colormap_coeffs.h"
 #include "gpu/colormaps/colormap_tables.h"
 #include "runtime/renderer/host_renderer.h"
@@ -522,6 +523,20 @@ bool TensorBridge::upload_into(Entry& e, const CaliperTensor* t) {
         const uint32_t* lut = e.mapped ? colormap_lut(e.colormap) : nullptr;
         return renderer_.tex_update_from_device(e.tex, *t, lut, e.vmin, e.vmax);
     }
+    // The bridge borrows the input through this synchronous upload. The
+    // device service defines a single CPU domain regardless of the backend.
+    auto* adapter = caliper::device::find(t->device);
+    if (!adapter) return false;
+    const uint64_t pixels = uint64_t(e.w) * uint64_t(e.h);
+    const uint64_t bytes = pixels * (e.mapped ? sizeof(float) : e.channels);
+    std::string error;
+    auto input = adapter->wrap_tensor(
+        {caliper::device::dlpack_type(t->device), 0, t->data, 0, bytes, {}}, error);
+    if (!input) {
+        bridge_log(error.c_str());
+        return false;
+    }
+    const auto* data = input->host_pointer;
     // A backend that colormaps host memory on its GPU (the browser's WebGPU
     // renderer, web/wasm) takes the f32 bytes as they are; every other backend
     // returns false and keeps the CPU staging below.
@@ -529,19 +544,19 @@ bool TensorBridge::upload_into(Entry& e, const CaliperTensor* t) {
     // renderer's copy counters count (HostRenderer::note_copy): the f32 values
     // here, the converted RGBA8 texels below. The device path above makes none.
     if (e.mapped &&
-        renderer_.tex_update_mapped_from_host(e.tex, (const float*)t->data, e.w, e.h,
+        renderer_.tex_update_mapped_from_host(e.tex, static_cast<const float*>(data), e.w, e.h,
                                               colormap_lut(e.colormap), e.vmin, e.vmax)) {
         last_upload_path_ = renderer_.last_device_path();
-        renderer_.note_copy((uint64_t)e.w * (uint64_t)e.h * sizeof(float));
+        renderer_.note_copy(bytes);
         return true;
     }
     last_upload_path_ = "cpu-staged";
     std::vector<uint8_t> staging((size_t)e.w * (size_t)e.h * 4);
     if (e.mapped)
-        map_f32_to_rgba8((const float*)t->data, e.w, e.h,
+        map_f32_to_rgba8(static_cast<const float*>(data), e.w, e.h,
                          colormap_lut(e.colormap), e.vmin, e.vmax, staging.data());
     else
-        expand_u8_to_rgba8((const uint8_t*)t->data, e.w, e.h, e.channels, staging.data());
+        expand_u8_to_rgba8(static_cast<const uint8_t*>(data), e.w, e.h, e.channels, staging.data());
     if (!renderer_.tex_upload_rgba8(e.tex, staging.data(), e.w, e.h)) return false;
     renderer_.note_copy(staging.size());
     return true;

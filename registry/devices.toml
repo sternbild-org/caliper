@@ -1,0 +1,27 @@
+# Schema 1 is the registry loader's table format. The public C and C++
+# contracts assign different ordinals. DLPack DLDeviceType defines dlpack.
+schema_version = 1
+
+[devices.CPU]
+value = 0
+dlpack = 1
+adapter = "host"
+cpp = "CPU"
+cpp_value = 0
+description = "The CPU, which is the fallback when the host finds no other device."
+
+[devices.CUDA]
+value = 1
+dlpack = 2
+adapter = "cuda"
+cpp = "CUDA"
+cpp_value = 2
+description = "An NVIDIA GPU that the CUDA driver reports."
+
+[devices.METAL]
+value = 2
+dlpack = 8
+adapter = "metal"
+cpp = "Metal"
+cpp_value = 1
+description = "The Metal memory and API domain of Apple GPUs."

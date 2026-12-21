@@ -31,6 +31,7 @@ These pages use each term below with one meaning.
 | `CaliperTextureId` | An opaque 64-bit texture handle that the tensor bridge returns. It converts to an `ImTextureID` and is never a raw graphics handle. |
 | Core | The runtime code of Caliper App, separate from instruments. It holds the loader, service implementations, renderer, crash guard, and frame watchdog. It builds as `libcaliper` and the `caliper` executable. |
 | Descriptor | The `CaliperInstrumentDescriptor` that an instrument library exports as `caliper_instrument_descriptor`. It holds the instrument identity, required services, and five lifecycle functions. The C++ sugar generates it. |
+| Device adapter | A module that gives the host access to tensor memory on one device kind. See [Device Adapters](../development/system-architecture.md#device-adapters). |
 | Fixture host | A headless fake `CaliperHost`. It lets you test the logic of a library instrument and the C++ sugar without the UI. See [Testing](../development/testing.md). |
 | Frame watchdog | The timer in Caliper App on the frame call of each library instrument. If three consecutive frames take more than about 250 ms, the app raises a flag on the instrument page. The flag points long work to background jobs. The watchdog does not stop the instrument. |
 | Host | The runtime inside Caliper App or an embedder that opens instruments. It owns the window, renderer, and frame loop, and it implements the services. See [Architecture](../introduction/architecture.md). |

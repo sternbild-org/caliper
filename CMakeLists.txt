@@ -483,9 +483,10 @@ set_target_properties(caliper_new_template PROPERTIES CXX_STANDARD 17 CXX_STANDA
 # map_f32_to_rgba8, expand_u8_to_rgba8). One static library that libcaliper,
 # the renderer backends, and the tests link, so tensor_bridge.cpp compiles
 # once instead of in every test executable.
+add_subdirectory(src/compute/device)
 add_library(caliper_tensor_bridge STATIC src/runtime/tensor_bridge/tensor_bridge.cpp)
 target_include_directories(caliper_tensor_bridge PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_tensor_bridge PUBLIC caliper::sdk)
+target_link_libraries(caliper_tensor_bridge PUBLIC caliper::sdk PRIVATE caliper_device)
 set_target_properties(caliper_tensor_bridge PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
