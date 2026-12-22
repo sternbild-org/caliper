@@ -1,3 +1,4 @@
+#include "core/session/command_server.h"
 #include "core/session/tests/acceptance_fixture.h"
 #include "core/session/tests/platform/http_fixture_posix.h"
 #include <csignal>
@@ -87,6 +88,20 @@ struct Host {
 };
 
 }  // namespace
+
+TEST_CASE("the stand-in replaces a private API file before the next client reads it") {
+    const auto folder = fresh_dir("api-publication");
+    const auto token = generate_session_token();
+    std::string path;
+    REQUIRE(write_api_file(folder, 1, token, &path).ok());
+    REQUIRE(write_api_file(folder, 2, token, &path).ok());
+    const auto record = json::parse(read_text(path));
+    CHECK(record.at("port") == 2);
+    CHECK(record.at("token") == token);
+    struct stat info{};
+    REQUIRE(::stat(path.c_str(), &info) == 0);
+    CHECK((info.st_mode & 0777) == 0600);
+}
 
 TEST_CASE("a host killed during a checkpoint restores the last complete document and step") {
     const std::string root = fresh_dir("checkpoint-kill");

@@ -15,7 +15,6 @@
 #include <atomic>
 #include <cctype>
 #include <exception>
-#include <fstream>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -682,14 +681,37 @@ void CommandServer::stop() {
     im.wake[0] = im.wake[1] = -1;
 }
 
-Error write_api_file(const std::string&, std::uint16_t, const std::string&, std::string*, bool) {
-    return Error(caliper_codes::kServerUnsupported, "The stand-in command server runs on macOS and Linux only for now.");
+Error write_api_file(const std::string& dir, std::uint16_t port, const std::string& token, std::string* path, bool mcp_connection) {
+    if (dir.empty()) return Error(caliper_codes::kServerIo, "The API folder is not given.");
+    std::string folder = dir;
+    while (folder.size() > 1 && folder.back() == '/') folder.pop_back();
+    struct stat st;
+    if (::stat(folder.c_str(), &st) != 0) {
+        if (::mkdir(folder.c_str(), 0700) != 0)
+            return Error(caliper_codes::kServerIo, "The API folder could not be created.", folder);
+    } else if (!S_ISDIR(st.st_mode)) {
+        return Error(caliper_codes::kServerIo, "The API folder is not a folder.", folder);
+    }
+    const std::string target = folder + "/api.json";
+    const std::string text = json{{"version", 1}, {"mcp_connection", mcp_connection},
+                                  {"pid", static_cast<std::int64_t>(::getpid())},
+                                  {"port", port},
+                                  {"token", token},
+                                  {"url", "http://127.0.0.1:" + std::to_string(port) + "/" CALIPER_VERSION_HTTP_API_PREFIX}}
+                                 .dump() +
+                             "\n";
+    // The file names the port and the token of this process, as the API file of
+    // the app does (protocol/net/hub.cpp, write_hub_file): process durability
+    // and mode 0600.
+    if (caliper::write_whole_file(target, text, caliper::FileDurability::process, caliper::FileAccess::owner))
+        return Error(caliper_codes::kServerIo, "The API file could not be written.", target);
+    if (path) *path = target;
+    return {};
 }
+
 void remove_api_file(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return;
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (text.size() > 4096) return;
+    std::string text;
+    if (caliper::read_whole_file(path, 4096, text)) return;
     const json value = json::parse(text, nullptr, false);
     if (!value.is_object() || !value.contains("pid") || !value["pid"].is_number_integer()) return;
     if (value["pid"].get<std::int64_t>() != static_cast<std::int64_t>(::getpid())) return;

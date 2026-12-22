@@ -154,6 +154,7 @@ if(TARGET caliper_builder_session_tests)
         target_sources(caliper_builder_session_tests PRIVATE tests/platform/rename_portable.cpp)
     endif()
     if(UNIX)
+        target_link_libraries(caliper_builder_session_tests PRIVATE caliper_builder_session_host)
         # These cases require loopback sockets, POSIX file modes or symbolic links.
         target_sources(caliper_builder_session_tests PRIVATE
             tests/platform/test_acceptance_posix.cpp tests/platform/test_agent_modes_posix.cpp
