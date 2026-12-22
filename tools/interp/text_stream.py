@@ -16,7 +16,7 @@ import re
 
 import torch
 
-from caliper.interp._memory import CleanStop
+from caliper._machine_budget import CleanStop
 
 
 # The checkpoint identifies the exact corpus revision and split below.

@@ -14,29 +14,28 @@ import time
 from .._codes_gen import INTERPRET_MISSING_TRACE
 from .._controls_types import RUN_PAUSING, RUN_STEPPING, intervention_key
 from .._env_gen import CALIPER_FIXTURE_DISPLAY_MPS
+from .._inference_checkpoint import CHECKPOINT_FORMAT, checkpoint_metadata
+from .._interpret_protocol import Refused
 from .._intervention_protocol import internal_forward, specification
+from .._machine_budget import CleanStop
 from ._graph import LARGE_NODE_CAP
 from ._hosted_controls import _HostedControlsMixin
 from ._hosted_presets import _HostedPresetsMixin
 from ._hosted_progress import _HostedProgressMixin
 from ._hosted_resources import (
     ALL_PANELS,
-    CHECKPOINT_BYTES,
-    CHECKPOINT_FORMAT,
-    CHECKPOINT_VALUES,
     DEFAULT_PROMPT,
     READ_ONLY_PARAMS,
     _FixtureDisplay,
     _accepts_kwarg,
-    checkpoint_metadata,
     fixture_resources,
     load_resources,
 )
 from ._hosted_service import HostedService
-from ._memory import CleanStop, MemoryGuard
+from ._memory import MemoryGuard
 from ._output import Output, bounded_text
 from ._prompt import prompt_inputs
-from ._service import Refused, register_service, unregister_service
+from ._service import register_service, unregister_service
 
 
 class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresetsMixin):

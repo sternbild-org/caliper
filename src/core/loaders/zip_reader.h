@@ -39,8 +39,5 @@ Error read_zip_member(InputFile& file, const ZipEntry& entry, uint64_t max_bytes
 // Reads the first `n` uncompressed bytes of a member (fewer if it is shorter).
 Error read_zip_member_prefix(InputFile& file, const ZipEntry& entry, uint64_t n, std::vector<uint8_t>* out);
 
-// Whether this build can inflate deflated members (it has zlib).
-bool zip_has_deflate();
-
 }  // namespace detail
 }  // namespace caliper_builder

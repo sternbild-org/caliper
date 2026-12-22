@@ -13,13 +13,17 @@ using JobView = caliper_host::JobSystem::JobView;
 using Clock = std::chrono::steady_clock;
 constexpr uint32_t kRunning = 1u << 0;
 constexpr uint32_t kFailed = 1u << 1;
+// A request can cross a successful return. Only the child's terminal
+// flag confirms cancellation. Use the next free bit in the job view.
+constexpr uint32_t kCancelled = 1u << 2;
 constexpr uint32_t kCancel = 1u << 0;
 
 bool send_job(JobView& view) {
     Message request{};
     request.op = Op::job;
     request.id = view.id;
-    request.flags = (view.running ? kRunning : 0u) | (view.failed ? kFailed : 0u);
+    request.flags = (view.running ? kRunning : 0u) | (view.failed ? kFailed : 0u) |
+                    (view.cancelled ? kCancelled : 0u);
     request.value = view.progress;
     request.name = std::move(view.label);
     request.text = std::move(view.message);
@@ -39,7 +43,7 @@ RemoteJobs::~RemoteJobs() {
 
 Message RemoteJobs::job_update(const Message& request) {
     if (request.op != Op::job || request.id == 0 || !request.bytes.empty() ||
-        (request.flags & ~(kRunning | kFailed)) || !fits(request))
+        (request.flags & ~(kRunning | kFailed | kCancelled)) || !fits(request))
         return failure("Invalid job update.");
 
     Message reply{};
@@ -57,6 +61,7 @@ Message RemoteJobs::job_update(const Message& request) {
         view.progress = static_cast<float>(std::clamp(request.value, 0.0, 1.0));
     view.running = (request.flags & kRunning) != 0;
     view.failed = (request.flags & kFailed) != 0;
+    view.cancelled = (request.flags & kCancelled) != 0;
     if (active == active_.end()) {
         const uint64_t app_id = jobs_.add_remote_view(std::move(view));
         if (request.flags & kRunning) {

@@ -13,11 +13,11 @@
 # agent-client-protocol; the loaders module's tests of the same variable also
 # need numpy and pyarrow), for example a local venv installed with the agent
 # and test packages from the root pyproject.toml:
-#   uv venv --python 3.12 src/builder/agent/.venv
-#   uv pip install --python src/builder/agent/.venv/bin/python \
+#   uv venv --python 3.12 src/agent/sidecar/.venv
+#   uv pip install --python src/agent/sidecar/.venv/bin/python \
 #     "pydantic-ai-slim[anthropic]>=2.68,<3" "anthropic>=2.8,<3" "openai>=3.51,<4" \
 #     "pytest>=8" "agent-client-protocol>=1.0,<2" numpy pyarrow
-#   cmake ... -DCALIPER_BUILDER_TEST_PYTHON=src/builder/agent/.venv/bin/python
+#   cmake ... -DCALIPER_BUILDER_TEST_PYTHON=src/agent/sidecar/.venv/bin/python
 # Without it the test reports that it was skipped.
 
 # The Linux Secret Service store needs the libsecret headers to build, and it

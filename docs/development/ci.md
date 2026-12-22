@@ -10,9 +10,11 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 | Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS ([Sanitizer Workflow](#sanitizer-workflow)). |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
-| `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `web/`, WebAssembly sources, or packaging scripts, plus merge groups, manual runs and Nightly Tests | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
+| `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, plus merge groups, manual runs and Nightly Tests | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
 | Nightly Tests | `.github/workflows/nightly.yml` | Daily at 00:30 UTC and manual runs | Runs native tests with the `nightly` label on macOS and Windows, browser bounds, pixel parity, and packaged install on macOS, plus the TSan stress job. |
 | Shaders | `.github/workflows/shaders.yml` | Pull requests and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
+| Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) on the merge tree. |
+| Layout | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
 | WGSL Library | `.github/workflows/wgsl.yml` | Pull requests and pushes to `main` that change `tools/shaders/caliper-wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
 | Interpretability | `.github/workflows/interp.yml` | Pull requests and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
 | Release | `.github/workflows/release.yml` | Tag pushes matching `v*` and manual runs | Builds `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the Caliper Py wheel, WebAssembly views, `install.sh`, and `SHA256SUMS` on `macos-15`, runs `tests/install/acceptance_packaged_install.py`, and creates or updates a draft release. |
@@ -24,11 +26,11 @@ A new revision cancels earlier checks of the same pull request. Independent manu
 
 ## Workflow Selection and Merging
 
-GitHub checks identity, unused code and native scope on every pull request. The path filters select the other workflows. For example, a change to a site page selects Site and Docs. A change to a documentation page selects Docs. Both changes skip native builds.
+GitHub checks identity, layout, boundaries, unused code and native scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and Docs because links cross both sites.
 
 Build and Sanitizers check each draft revision. A change of review state does not require a second build. A merge group checks the combined revision.
 
-Build, Sanitizers and the Caliper JS workflow use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed Git comparison selects the native jobs. A failed action or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change. Push events use the separate path filters in the workflow files.
+Build, Sanitizers and the Caliper JS workflow use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A missing base or script stops the check. A failed Git comparison selects the native jobs. A failed action or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change. Push events use the separate path filters in the workflow files.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -43,6 +45,18 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
 Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `windows`, `linux` and `identity`. Each required job has a fixed name. GitHub counts a job that skips a documentation change as successful. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+
+## Layout Checks
+
+The Layout workflow checks all tracked paths because a test can occur in any folder. A documentation change can also change the [Layers](system-architecture.md#layers) table. The workflow uses the merge checkout for pull requests and merge groups. Run the same commands from the repository root.
+
+```sh
+python3 -m unittest tests/commands/tools/test_check_layout.py -v
+python3 tools/check_layout.py layers
+python3 tools/check_layout.py tests
+```
+
+The first layout check reports each missing or extra layer folder under `src/`. It needs the tracked table in System Architecture. The second check applies [Test Structure](testing.md#test-structure) to the test files. An empty test inventory fails the comparison.
 
 ## Lane Workflows
 
@@ -196,10 +210,11 @@ Vulture assigns those categories a confidence of 90 or 100.
 Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
 Use the full report with coverage data before you remove a function.
 
-Knip starts at the bundle and test entry points of Caliper JS, including the Playwright reporter that the workflows load by name.
+Knip starts at the Caliper JS bundle entry points in `sdk/js/` and the page and test entry points in `web/`.
+The workflows also load the Playwright reporter by name.
 The registry generates a complete set of constants for each language.
 Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
-The device table in `web/src/devices.gen.ts` has no web reader.
+The device table in `sdk/js/devices.gen.ts` has no web reader.
 [Device Adapter Follow-Ups](https://github.com/sternbild-org/caliper/pull/100) changes its generator and reference tables.
 Remove the file exception when the device work removes the TypeScript output or adds a web reader.
 
@@ -212,6 +227,47 @@ The `site-build` action prepares the generated pages. Deploy Pages uses the same
 - The `site-build` action checks the index and generates the interfaces, offerings and examples before the browser check.
 - The `site` extra in `pyproject.toml` pins the Python driver for Chrome.
 - `python tools/smoke_site.py`: Serves `site/`, opens the landing page in the Chrome of the runner image, scrolls through every section, and fails on an uncaught page error.
+
+## Source Boundaries
+
+The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request and merge group.
+It checks the proposed tree because two changes can introduce a violation together.
+Run the commands from the repository root in a Python environment.
+
+| Check | Setup | Command |
+|---|---|---|
+| C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
+| Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
+| Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
+| Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
+
+Chromium `checkdeps` checks each include against the `DEPS` rules.
+The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the path map of the move.
+Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
+Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
+The path map identifies the public headers that left an `include/` folder.
+
+Import Linter checks [Caliper Py imports](code-conventions.md#file-placement-and-includes).
+Each violation fails the check because the base package must work without the optional dependencies.
+
+The ESLint rule `import/no-restricted-paths` checks [TypeScript imports](code-conventions.md#file-placement-and-includes) across the entire Caliper JS package.
+The linter has a separate lock file because the parser needs TypeScript 5 and the web build uses TypeScript 7.
+The import plugin supports ESLint through version 9.
+
+The [platform check](system-architecture.md#architecture-properties) examines preprocessor conditions in native sources and tests.
+It counts each directive once, even when a condition spans lines or names more than one platform.
+An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
+
+Every include and import must pass. Only the platform check reads `baseline.txt` beside its code.
+The file lists each path with a violation once, in sort order.
+Before the first list, Git identifies moved tests because their conditions can change paths with the tests.
+The check counts a move only when the original file retains no platform conditions.
+
+Remove a path when its last violation goes.
+The check fails on a stale path, an addition to the list or a new violation in a listed file.
+It compares the proposed tree with the event base in CI and with `HEAD` locally.
+Add `--base origin/main` to the platform command to check the full change.
+Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolated cases.
 
 ## Documentation Checks
 

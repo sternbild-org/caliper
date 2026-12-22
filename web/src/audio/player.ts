@@ -4,9 +4,8 @@
 // AND the host session advertises audio === true (or standalone WebSocket stream
 // mode negotiated audio). Creates no AudioContext and issues no /v0/audio
 // requests until enabled playback or clip readiness.
-//
-// Self-contained module with zero relative imports so it compiles cleanly under
-// web/tsconfig.json and bundles directly with web/build.mjs.
+
+import { hasAudioQueryFlag } from '../../../sdk/js/client/audio.js';
 
 // Caliper Net audio limits match the native wire decoder.
 const AUDIO_MIN_SAMPLE_RATE = 8000;
@@ -114,26 +113,6 @@ function clamp(value: number, lo: number, hi: number): number {
   if (value <= lo) return lo;
   if (value >= hi) return hi;
   return value;
-}
-
-/** Returns true only when the URL search parameters carry audio=1 (?audio=1 or &audio=1). */
-export function hasAudioQueryFlag(search?: string | URL | URLSearchParams): boolean {
-  let params: URLSearchParams;
-  if (search instanceof URLSearchParams) {
-    params = search;
-  } else if (search instanceof URL) {
-    params = search.searchParams;
-  } else if (typeof search === 'string') {
-    const hash = search.indexOf('#');
-    const clean = hash >= 0 ? search.slice(0, hash) : search;
-    const q = clean.indexOf('?');
-    params = new URLSearchParams(q >= 0 ? clean.slice(q + 1) : clean);
-  } else if (typeof location !== 'undefined' && typeof location.search === 'string') {
-    params = new URLSearchParams(location.search);
-  } else {
-    return false;
-  }
-  return params.get('audio') === '1';
 }
 
 /**
