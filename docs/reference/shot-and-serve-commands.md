@@ -49,7 +49,7 @@ CALIPER_COMMAND_SCRIPT=build.jsonl caliper shot --workspace ws --launch run42-da
 wrote /home/me/board.png: Run 42 at 2560x1440 after 60 frames
 ```
 
-A library instrument runs `on_init`, frames and jobs in the `shot` process. The app can run it in a child process. Its own environment variables apply as usual. Leave them unset for an image of the instrument's first state.
+For a library instrument, the `shot` process calls `initialize` and `frame` and runs the jobs that the instrument starts. The app can run it in a child process. Its own environment variables apply as usual. Leave them unset for an image of the instrument's first state.
 
 `shot` exits with 0 when it has written the image, and with 2 for a wrong command line. It exits with 1 in these cases:
 
