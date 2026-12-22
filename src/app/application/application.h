@@ -123,6 +123,10 @@ private:
     void set_close_requested(bool close);
     void set_window_title(const std::string& title);
     void framebuffer_size(int* width, int* height) const;
+    // A capture reads the window back where the renderer can. Without a
+    // window it reads the offscreen canvas, whose read-back canvas_render()
+    // fills (a renderer without one answers each capture with its failure).
+    bool frame_capture_supported() const { return !window_ || renderer_->window_capture_supported(); }
 
     void sync_alive_host();
     void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);

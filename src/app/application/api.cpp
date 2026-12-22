@@ -35,12 +35,10 @@ void CaliperApp::start_api(const caliper_host::CommandLine& cl) {
     // command opens the default workspace on first use. Set before the
     // server listens, so that no request finds it without one.
     api_.set_command_gateway(session_->command_gateway());
-    // A capture reads the window's frame back where the renderer can
-    // (Metal); elsewhere it is answered 501 with the reason.
+    // A capture reads the window's frame back where the renderer can, or
+    // the offscreen canvas; elsewhere it is answered 501 with the reason.
     const std::string capture_unavailable =
-        renderer_->window_capture_supported()
-            ? std::string()
-            : caliper_host::WindowCaptures::unsupported(renderer_->name());
+        frame_capture_supported() ? std::string() : caliper_host::WindowCaptures::unsupported(renderer_->name());
     if (!api_.start(cl, capture_unavailable, caliper::app_data_location(), std::cout, &why)) {
         caliper_host::StderrLine() << "[api] not started: " << why;
         landing_.log("api not started", why);

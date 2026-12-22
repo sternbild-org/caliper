@@ -233,7 +233,7 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     h.stop_instrument = [this](const std::string& id) { return loader_->stop_process(id); };
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };
-    if (!renderer_->window_capture_supported())
+    if (!frame_capture_supported())
         h.capture_unavailable = caliper_host::WindowCaptures::unsupported(renderer_->name());
     h.request_capture = [this] { captures_.add(caliper_host::AppSession::kCaptureTicket); };
     h.log = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log(e, o, d); };
