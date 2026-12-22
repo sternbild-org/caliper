@@ -44,8 +44,9 @@
 
 #ifndef _WIN32
 #include <csignal>
-#include <pthread.h>
-#include <sys/select.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #endif
 
@@ -70,9 +71,16 @@ int main() {
 
 namespace {
 
-volatile std::sig_atomic_t g_stop = 0;
+// A signal can reach any thread, including a runtime thread that predates main.
+// A byte stays readable even if the signal arrives before the input wait.
+volatile std::sig_atomic_t stop_writer;
 
-void on_signal(int) { g_stop = 1; }
+void on_signal(int) {
+    const int saved = errno;
+    const char stop = 1;
+    while (::write(stop_writer, &stop, sizeof stop) < 0 && errno == EINTR) {}
+    errno = saved;
+}
 
 }  // namespace
 
@@ -122,6 +130,12 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    int wake[2];
+    // A full pipe already contains a stop. A signal handler must never wait for space.
+    if (::pipe(wake) != 0 || ::fcntl(wake[1], F_SETFL, O_NONBLOCK) < 0 ||
+        ::fcntl(wake[0], F_SETFD, FD_CLOEXEC) < 0 || ::fcntl(wake[1], F_SETFD, FD_CLOEXEC) < 0)
+        return 1;
+    stop_writer = wake[1];
     std::signal(SIGPIPE, SIG_IGN);
     struct sigaction sa;
     std::memset(&sa, 0, sizeof sa);
@@ -129,13 +143,6 @@ int main(int argc, char** argv) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGTERM, &sa, nullptr);
     sigaction(SIGINT, &sa, nullptr);
-    // Workers inherit the blocked signals. Only the input wait can receive
-    // a stop, including one that arrives between the loop test and pselect.
-    sigset_t stopped, previous;
-    sigemptyset(&stopped);
-    sigaddset(&stopped, SIGTERM);
-    sigaddset(&stopped, SIGINT);
-    if (pthread_sigmask(SIG_BLOCK, &stopped, &previous) != 0) return 1;
 
     SessionOptions session_options;
 #ifdef CALIPER_TEST_CHECKPOINT
@@ -220,16 +227,19 @@ int main(int argc, char** argv) {
         }
     });
     std::string input;
-    bool stdin_open = approve == "ask";
-    while (!g_stop) {
-        fd_set input_ready;
-        FD_ZERO(&input_ready);
-        if (stdin_open) FD_SET(STDIN_FILENO, &input_ready);
-        if (::pselect(STDIN_FILENO + 1, &input_ready, nullptr, nullptr, nullptr, &previous) > 0) {
+    // Only interactive approval reads stdin. A negative descriptor disables that poll entry.
+    pollfd inputs[] = {{wake[0], POLLIN, 0}, {approve == "ask" ? STDIN_FILENO : -1, POLLIN, 0}};
+    for (;;) {
+        if (::poll(inputs, 2, -1) < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (inputs[0].revents) break;
+        if (inputs[1].revents) {
             char buf[1024];
-            const ssize_t n = ::read(0, buf, sizeof buf);
+            const ssize_t n = ::read(STDIN_FILENO, buf, sizeof buf);
             if (n <= 0) {
-                stdin_open = false;
+                if (n == 0 || errno != EINTR) inputs[1].fd = -1;
             } else {
                 input.append(buf, static_cast<std::size_t>(n));
                 std::size_t eol;
@@ -244,6 +254,10 @@ int main(int argc, char** argv) {
         }
     }
 
+    std::signal(SIGTERM, SIG_IGN);
+    std::signal(SIGINT, SIG_IGN);
+    ::close(wake[0]);
+    ::close(wake[1]);
     remove_api_file(api_file);
     session.queue().shutdown();
     server.stop();
