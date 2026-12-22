@@ -219,6 +219,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'  # Minimum supported by the sidecar and loader.
+      # The offline CLI fixture creates its own virtual environment with
+      # the same version of uv as the installer. The test must find it on PATH.
+      - run: |
+          version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
+          python3 -m pip install "uv==${version:?}"
       - uses: ./.github/actions/agent-python
       - id: sccache
         uses: ./.github/actions/compiler-cache
