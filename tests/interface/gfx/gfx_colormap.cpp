@@ -156,8 +156,8 @@ id<MTLBuffer> producer_buffer(const std::vector<uint32_t>& values, uint64_t offs
 
 // Imports a producer's buffer in place, or fails the row.
 Buffer import_in_place(Backend& gfx, id<MTLBuffer> producer, uint32_t usage) {
-    ExternalBuffer ext;
-    ext.kind = ExternalKind::MetalBuffer;
+    ExternalMemory ext;
+    ext.kind = ExternalKind::NativeBuffer;
     ext.handle = (__bridge void*)producer;
     ext.size = producer.length;
     ext.usage = usage;

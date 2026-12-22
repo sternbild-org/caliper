@@ -9,7 +9,7 @@
 
 #include "protocol/net/net_sender.h"
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/device_adapter.h"
 #endif
 
 namespace nb = nanobind;
@@ -55,8 +55,12 @@ nb::dict stats_to_dict(const NetSender::Stats& st) {
 NB_MODULE(_netio, m) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
     m.def("_cuda_device_capabilities", [](int ordinal) {
-        const auto probe = caliper_host::cudadrv::query_device(ordinal);
-        return nb::make_tuple(probe.ats_access, probe.shared_physical_memory);
+        auto* adapter = &caliper::device::require_adapter(caliper::device::Export::Stream);
+        if (adapter)
+            for (const auto& device : adapter->probe())
+                if (device.index == ordinal)
+                    return nb::make_tuple(adapter->capabilities(ordinal).shared_segments, device.unified_memory);
+        return nb::make_tuple(false, false);  // no device can own these pages
     }, nb::arg("ordinal"));
 #endif
     m.doc() = "The native sender of caliper.serve() (Caliper Net wire protocol v3); internal.";

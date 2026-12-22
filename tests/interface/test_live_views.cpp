@@ -19,7 +19,7 @@
 #include <caliper/embed.h>
 #include <caliper/live_views.h>
 
-#include "runtime/live/live_clock.h"         // StampClock (network stamps into the viewer's clock)
+#include "compute/live/live_clock.h"         // StampClock (network stamps into the viewer's clock)
 #include "runtime/live/live_points.h"        // the points view's scene and its orbit camera (white-box)
 #include "runtime/live/live_views_state.h"   // kPalette (white-box: the exact categorical colours)
 #include "runtime/live/live_scene.h"         // the scene view (up-axis switch, scale bar)
@@ -60,7 +60,15 @@
 
 namespace {
 
-uint64_t now_ns() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+TEST_CASE("A view stamp falls between producer stamps on the same uptime clock") {
+    const auto before = caliper_live::now_ns();
+    const auto view = caliper_live_views::now_ns();
+    const auto after = caliper_live::now_ns();
+    CHECK(before <= view);
+    CHECK(view <= after);
+}
+
+using caliper_live::now_ns;
 
 // One offscreen core per case (one core per process); shutdown in the dtor.
 struct Core {

@@ -19,13 +19,6 @@
 #include "core/blueprint/frame_diagnostics.h"
 #include "runtime/interface_engine/ui_vm.h"
 
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#elif defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-#include "gpu/shaders/generated/programs_vulkan.h"
-#endif
-
 #include <core/blueprint/control.h>
 #include <core/source_gate.h>
 #include <core/session/blueprint_edit.h>
@@ -185,35 +178,15 @@ void* BlueprintOffscreen::native_device() const { return renderer_ ? renderer_->
 void* BlueprintOffscreen::native_queue() const { return renderer_ ? renderer_->native_queue() : nullptr; }
 
 BlueprintRuntime::SceneLayer BlueprintOffscreen::scene_layer() const {
-#if defined(__APPLE__)
-    void* dev = native_device();
-    void* queue = native_queue();
-    if (!dev || !queue) return {};
-    return [dev, queue](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
-                        const caliper_gfx::ProgramDesc** programs, std::string* why) {
-        if (!*owned) *owned = caliper_gfx::make_metal_backend(dev, queue);
-        if (!*owned) {
-            if (why) *why = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    };
-#elif defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-    return [backend = renderer_->gfx()](std::unique_ptr<caliper_gfx::Backend>*, caliper_gfx::Backend** gfx,
+    if (!renderer_ || !renderer_->scene_programs()) return {};
+    return [renderer = renderer_.get()](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
                                        const caliper_gfx::ProgramDesc** programs, std::string* why) {
-        if (!backend || std::strcmp(backend->caps().backend, "vulkan") != 0) {
-            if (why) *why = "no Vulkan backend";
-            return false;
-        }
-        *gfx = backend;
-        *programs = caliper_gfx::shaders::kVulkanPrograms;
-        return true;
+        *programs = renderer->scene_programs();
+        *gfx = renderer->scene_backend(owned);
+        if (*gfx && *programs) return true;
+        if (why) *why = "no graphics backend for the scene";
+        return false;
     };
-#else
-    return {};
-#endif
 }
 
 bool BlueprintOffscreen::resize(int width, int height) {

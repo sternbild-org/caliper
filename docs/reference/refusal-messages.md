@@ -156,7 +156,7 @@ A space separates each prefix from the message. Caliper App (`caliper` and `cali
 
 ### Renderer Startup
 
-`renderer_start_refusal()` in `src/runtime/embed/core_lifecycle.cpp` supplies the message after the prefix. On Linux with Vulkan, the message ends after the cause. On macOS and Windows, the message includes the notice about Dawn. Caliper has no Dawn fallback renderer.
+`renderer_start_refusal()` in `src/runtime/renderer/renderer_factory.cpp` supplies the message after the prefix. On Linux with Vulkan, the message ends after the cause. On macOS and Windows, the message includes the notice about Dawn. Caliper has no Dawn fallback renderer.
 
 | Entry Point | Message Template |
 |---|---|

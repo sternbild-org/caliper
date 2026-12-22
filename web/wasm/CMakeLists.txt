@@ -24,6 +24,7 @@ get_filename_component(CALIPER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE
 set(TP "${CALIPER_ROOT}/third_party")
 include("${CALIPER_ROOT}/src/runtime/view_sources.cmake")
 include("${CALIPER_ROOT}/src/core/page_sources.cmake")
+add_subdirectory("${CALIPER_ROOT}/src/compute/device" device)
 
 option(CALIPER_WEB_CLOSURE "Run the Closure compiler over the JavaScript glue (Release)" ON)
 
@@ -86,7 +87,7 @@ foreach(_luau_target Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM Lu
         target_compile_options(${_luau_target} PRIVATE -fwasm-exceptions)
     endif()
 endforeach()
-target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json PRIVATE ${CALIPER_VM_LIBS})
+target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json PRIVATE caliper_device ${CALIPER_VM_LIBS})
 target_sources(caliper_view_layer PRIVATE
     ${CALIPER_VM_SOURCES}
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vector.cpp

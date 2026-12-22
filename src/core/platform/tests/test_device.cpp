@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
 #include "core/platform/device_query.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 using namespace caliper_host;
 
 TEST_CASE("device: detection is stable and sane on this machine") {

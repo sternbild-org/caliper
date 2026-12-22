@@ -33,7 +33,13 @@
 #include <cstdio>
 #include <cstring>
 
+#include "gpu/shaders/generated/programs_webgpu.h"
+
 namespace caliper_host {
+
+const caliper_gfx::ProgramDesc* WebGpuRenderer::scene_programs() const {
+    return caliper_gfx::shaders::kWebgpuPrograms;
+}
 
 namespace gfx = caliper_gfx;
 namespace prog = webgpu_programs;

@@ -238,8 +238,8 @@ bool VulkanDevice::allocate(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsage
     return make_buffer(out, bytes, usage, nullptr, error);
 }
 
-bool VulkanDevice::retain_buffer(VulkanBuffer& out, const ExternalBuffer& ext, std::string* error) {
-    if (ext.kind != ExternalKind::VulkanBuffer || !ext.handle || !ext.owner || ext.transient ||
+bool VulkanDevice::retain_buffer(VulkanBuffer& out, const ExternalMemory& ext, std::string* error) {
+    if (ext.kind != ExternalKind::BackendBuffer || !ext.handle || !ext.owner || ext.transient ||
         !ext.read_only || ext.usage != kStorage)
         return fail(error, "Vulkan needs a retained read-only storage buffer.");
     const auto& view = *static_cast<const VulkanBufferView*>(ext.handle);
@@ -253,7 +253,7 @@ bool VulkanDevice::retain_buffer(VulkanBuffer& out, const ExternalBuffer& ext, s
     return true;
 }
 
-bool VulkanDevice::import_host(VulkanBuffer& out, const ExternalBuffer& ext, std::string* error) {
+bool VulkanDevice::import_host(VulkanBuffer& out, const ExternalMemory& ext, std::string* error) {
     if (ext.kind != ExternalKind::HostMemory || !ext.owner || !ext.handle || ext.transient)
         return fail(error, "Vulkan needs a retained host allocation.");
     if (!ext.size || reinterpret_cast<uintptr_t>(ext.handle) % host_alignment || ext.size % host_alignment)
@@ -263,7 +263,7 @@ bool VulkanDevice::import_host(VulkanBuffer& out, const ExternalBuffer& ext, std
 }
 
 bool VulkanDevice::make_buffer(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsageFlags usage,
-                               const ExternalBuffer* ext, std::string* error) {
+                               const ExternalMemory* ext, std::string* error) {
     VkExternalMemoryBufferCreateInfo external{};
     external.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
     external.handleTypes = kHost;

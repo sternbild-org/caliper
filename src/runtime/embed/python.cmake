@@ -15,7 +15,7 @@ if(APPLE)
     set_target_properties(_native PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sdk/python")
 
-    target_link_libraries(_native PRIVATE
+    target_link_libraries(_native PRIVATE caliper_device
         libcaliper
         caliper::sdk
         glfw

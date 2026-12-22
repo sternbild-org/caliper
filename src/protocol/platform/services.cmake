@@ -40,9 +40,4 @@ else()
         # Both child launchers need a copy of the native environment.
         target_sources(caliper_system PRIVATE ${_platform}/environment_${CALIPER_OS}.cpp)
     endif()
-    if(NOT APPLE)
-        # Device queries also serve the standalone sender without the renderer.
-        target_sources(caliper_system PRIVATE ${_platform}/driver_${CALIPER_OS}.cpp)
-        target_link_libraries(caliper_system PRIVATE ${CMAKE_DL_LIBS})
-    endif()
 endif()

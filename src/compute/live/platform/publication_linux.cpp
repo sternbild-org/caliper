@@ -29,10 +29,9 @@ const char* program_name() {
     return program_invocation_short_name ? program_invocation_short_name : "caliper";
 }
 
-int allocate_shm(const std::string&, uint64_t len, int& fd) {
-    // Reserve the full extent before publication. A sparse mapping can fault at capacity.
-    fd = open("/dev/shm", O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
-    return fd < 0 ? errno : posix_fallocate(fd, 0, static_cast<off_t>(len));
+int create_shm(const std::string&) {
+    // Only link the name after the adapter reserves the full extent.
+    return open("/dev/shm", O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
 }
 
 void discard_shm(const std::string&) {}  // Closing the unnamed file discards it.
@@ -56,7 +55,7 @@ std::string Publication::create_control(NewShm& shm, const std::string& session,
     return {};
 }
 
-std::string Publication::publish_control(NewShm& shm, const std::string& session, const std::string& name, void*) {
+std::string Publication::publish_control(NewShm& shm, const std::string& session, const std::string& name) {
     // Hold the lock on a separate description before any other process sees the name.
     state->control.open([&] { return open(proc_path(shm.fd).c_str(), O_WRONLY | O_CLOEXEC); });
     if (state->control.get() < 0 || flock(state->control.get(), LOCK_EX | LOCK_NB) != 0)
@@ -93,10 +92,6 @@ void Publication::remove_record(const std::string& file, const SessionFile& meta
 bool Publication::unlink_control(const std::string& name) {
     struct stat identity{};
     return fstat(state->control.get(), &identity) == 0 && unlink_owned_shm(name, identity);
-}
-
-bool Publication::attach_buffer(const std::shared_ptr<void>&, uint64_t, std::shared_ptr<void>&) {
-    return true;  // The Linux producer writes directly into the shared mapping.
 }
 
 std::string create_view(NewShm& shm, ViewName& name, uint64_t len, std::shared_ptr<void>& mapping, struct stat& identity) {

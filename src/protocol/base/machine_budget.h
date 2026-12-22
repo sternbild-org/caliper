@@ -35,10 +35,9 @@ namespace caliper_host {
 // GPU fields use zero for an unknown device capacity.
 struct MachineMemory {
     std::optional<uint64_t> ram_bytes;
-    uint64_t metal_working_set_bytes = 0;
-    uint64_t metal_max_buffer_bytes = 0;
-    uint64_t cuda_total_bytes = 0;
-    bool cuda_shared_physical_memory = false;
+    uint64_t device_bytes = 0;
+    uint64_t max_buffer_bytes = 0;
+    bool shared_physical_memory = false;  // only a device probe can establish a shared pool
 };
 
 // Parses a positive byte size string: a plain unsigned decimal integer (bytes)
@@ -208,8 +207,6 @@ inline std::optional<uint64_t> linux_available_memory_bytes(const Read& read) {
 }
 
 std::optional<uint64_t> system_ram();
-// parse_byte_size rejects zero. It denotes the absence of an override.
-void device_memory(MachineMemory& memory, int ordinal, uint64_t override_bytes);
 
 // Total usable physical RAM in bytes (capped by cgroup v2 memory.max on
 // Linux). Overridable via CALIPER_MACHINE_RAM_BYTES for testing and expert
@@ -232,22 +229,22 @@ inline uint64_t physical_ram_bytes() {
     return machine_budget_detail::ram_capacity_bytes().value_or(0);
 }
 
-// The default GPU capacity is cached. Linux callers with a CUDA ordinal
-// can select that device. The GPU bytes override changes the reported
-// capacity and leaves the Linux device attributes intact.
-inline MachineMemory machine_memory(int cuda_ordinal = 0) {
-    MachineMemory m;
+// A protocol-only client has no device probe. A caller with an adapter
+// supplies the capacity and shared-pool flag. Overrides retain the pool topology.
+inline MachineMemory machine_memory(MachineMemory m = {}) {
     m.ram_bytes = machine_budget_detail::ram_capacity_bytes();
-    uint64_t override_bytes = 0;
     if (const char* v = std::getenv(caliper_env::kGpuMemoryBytes); v && *v) {
-        if (!parse_byte_size(v, &override_bytes)) {
-            std::fprintf(stderr,
-                         "[budget] ignoring %s=\"%s\" "
-                         "(want positive byte size, e.g. \"16GiB\"); using detected GPU memory\n",
-                         caliper_env::kGpuMemoryBytes, v);
+        uint64_t parsed = 0;
+        if (parse_byte_size(v, &parsed)) {
+            m.device_bytes = parsed;
+            if (m.max_buffer_bytes) m.max_buffer_bytes = parsed;
+            return m;
         }
+        std::fprintf(stderr,
+                     "[budget] ignoring %s=\"%s\" "
+                     "(want positive byte size, e.g. \"16GiB\"); using detected GPU memory\n",
+                     caliper_env::kGpuMemoryBytes, v);
     }
-    machine_budget_detail::device_memory(m, cuda_ordinal, override_bytes);
     return m;
 }
 
@@ -393,7 +390,7 @@ struct MachineBudget {
         b.hub_retained_bytes = hub_retained_budget_bytes(ram);
         b.acp_queue_bytes = acp_queue_budget_bytes(ram);
         b.control_queue_bytes = control_queue_budget_bytes(ram);
-        if (mem.cuda_shared_physical_memory) {
+        if (mem.shared_physical_memory) {
             // The same rule as interp_host_budget_bytes in Caliper Py. The
             // floor applies only when the capacity is unknown, so a known
             // capacity of zero gives a limit of zero.
@@ -408,16 +405,16 @@ struct MachineBudget {
     // and cgroup readings already reflect current usage, so subtract it only
     // from the process limit. Separate devices have no shared limit.
     template <class Read = decltype(&machine_budget_detail::read_small_file)>
-    std::optional<uint64_t> shared_headroom_bytes(uint64_t rss, uint64_t cuda_reserved,
+    std::optional<uint64_t> shared_headroom_bytes(uint64_t rss, uint64_t device_reserved,
                                                   Read read = machine_budget_detail::read_small_file) const {
         if (!shared_limit_bytes) return std::nullopt;
-        if (rss >= *shared_limit_bytes || cuda_reserved >= *shared_limit_bytes - rss) return 0;
-        const uint64_t room = *shared_limit_bytes - rss - cuda_reserved;
+        if (rss >= *shared_limit_bytes || device_reserved >= *shared_limit_bytes - rss) return 0;
+        const uint64_t room = *shared_limit_bytes - rss - device_reserved;
         const auto available = machine_budget_detail::linux_available_memory_bytes(read);
         return available ? std::min(room, *available) : room;
     }
 
-    static MachineBudget current() { return for_memory(machine_memory()); }
+    static MachineBudget current(MachineMemory device = {}) { return for_memory(machine_memory(device)); }
 };
 
 }  // namespace caliper_host

@@ -3,6 +3,7 @@
 #include <string>
 
 #include "runtime/renderer/host_renderer.h"
+#include <caliper/embed.h>
 
 // Core lifecycle (libcaliper / Compass R4, L1). The ordered init/teardown that
 // used to sit inline in CaliperApp::initialize()/cleanup() (src/app/main.cpp) —
@@ -26,7 +27,8 @@ namespace caliper_host {
 // leaves the platform's renderer. The caller starts it (init() after creating
 // the window, or canvas_init()) and refuses with renderer_start_refusal() if
 // that fails.
-std::unique_ptr<HostRenderer> core_select_renderer(std::string* why);
+std::unique_ptr<HostRenderer> core_select_renderer(std::string* why,
+                                                    CaliperRenderer requested = CALIPER_RENDERER_DEFAULT);
 
 // The refusal when the renderer `name` could not start for the reason `why`
 // (HostRenderer::start_error()): it names the renderer and the reason, and

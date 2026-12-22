@@ -13,12 +13,6 @@ uint64_t proc_start_us(int32_t pid) {
 }
 
 
-uint64_t now_ns() {
-    timespec ts{};
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
-    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
-}
-
 bool supports_record_lock() { return true; }
 
 struct SessionDirectoryLock::Guard {

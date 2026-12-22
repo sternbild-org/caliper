@@ -1,7 +1,4 @@
-// Apply cgroup limits to host RAM. The caller owns the result. A missing
-// cap leaves host RAM intact. The default device probe is thread-safe.
 #include "protocol/base/machine_budget.h"
-#include "protocol/base/cuda_driver.h"
 #include <unistd.h>
 
 namespace caliper_host::machine_budget_detail {
@@ -17,10 +14,4 @@ std::optional<uint64_t> system_ram() {
     return linux_ram_capacity(host_ram, read_small_file);
 }
 
-void device_memory(MachineMemory& memory, int ordinal, uint64_t override_bytes) {
-    // An override replaces the capacity but cannot change memory ownership.
-    const auto cuda = ordinal == 0 ? cudadrv::default_device_probe() : cudadrv::query_device(ordinal);
-    memory.cuda_shared_physical_memory = cuda.shared_physical_memory;
-    memory.cuda_total_bytes = override_bytes ? override_bytes : cuda.total_bytes;
-}
 }  // namespace caliper_host::machine_budget_detail

@@ -1,6 +1,6 @@
 #include "compute/live/tests/live_fixture.h"
 #include "compute/live/platform/ownership_linux.h"
-#include "compute/live/live_cuda.h"
+#include "compute/live/stream_slot.h"
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 static bool fail_reservation = false;
@@ -61,7 +61,9 @@ void check_reader(const Session& test, Producer& child) {
 }
 
 void sync_removed(Source& reader, std::vector<SourceView>* views, const Snapshot& next) {
-    CHECK(next.mtl_buffer == nullptr);
+    CHECK(next.device == CALIPER_DEV_CPU);
+    CHECK(next.memory.kind == caliper::device::ExternalKind::HostMemory);
+    CHECK(next.memory.handle == next.host_base);
     REQUIRE(reader.sync(views));
 }
 
@@ -536,16 +538,16 @@ TEST_CASE("live/posix: CUDA admission requires the producer record and preserves
     SessionFile record;
     REQUIRE(read_session_file(path, &record));
     const auto wrong = test.root + "/wrong.json";
-    CHECK_FALSE(open_cuda_source(test.token, wrong, &error));
+    CHECK_FALSE(open_stream_source(test.token, wrong, &error));
     CHECK(error.find("session file") != std::string::npos);
     ++record.start_unix_ms;
     REQUIRE(write_session_file(wrong, record, &error));
-    CHECK_FALSE(open_cuda_source(test.token, wrong, &error));
+    CHECK_FALSE(open_stream_source(test.token, wrong, &error));
     CHECK(error.find("does not identify") != std::string::npos);
     --record.start_unix_ms;
     ++record.shm_dir_ino;
     REQUIRE(write_session_file(wrong, record, &error));
-    CHECK_FALSE(open_cuda_source(test.token, wrong, &error));
+    CHECK_FALSE(open_stream_source(test.token, wrong, &error));
     CHECK(error.find("does not identify") != std::string::npos);
     --record.shm_dir_ino;
     {
@@ -556,18 +558,18 @@ TEST_CASE("live/posix: CUDA admission requires the producer record and preserves
         control.ctl->client_pid = hidden;
         record.pid = hidden;
         REQUIRE(write_session_file(wrong, record, &error));
-        CHECK(open_cuda_source(test.token, wrong, &error));
+        CHECK(open_stream_source(test.token, wrong, &error));
         control.ctl->client_pid = child.pid;
     }
 
-    auto reader = open_cuda_source(test.token, path, &error);
+    auto reader = open_stream_source(test.token, path, &error);
     REQUIRE_MESSAGE(reader, error);
     std::vector<SourceView> views;
     REQUIRE(reader->sync(&views));
     REQUIRE(views.size() == 2);
     Snapshot snap;
     CHECK_FALSE(reader->take(views[0].key, 0, &snap));
-    CHECK_FALSE(read_cuda(*reader, views[0].key, 0, nullptr, {}));
+    CHECK_FALSE(reader->read_slot(views[0].key, 0, nullptr, {}));
     REQUIRE(reader->take(views[1].key, 0, &snap));
     CHECK(snap.series_total == 4);
     const auto* header = static_cast<const CaliperLiveSegmentHeader*>(snap.host_base);

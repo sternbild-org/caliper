@@ -49,29 +49,25 @@ else()
 endif()
 
 # The sensor provider writes to FeedStore. Linux only queries the device.
+add_library(caliper_platform STATIC src/core/platform/device_query.cpp)
+target_link_libraries(caliper_platform PRIVATE caliper_device)
 if(APPLE)
     # The event tap measures input on the Mac and retains Cocoa objects with ARC.
     add_library(caliper_mouse_latency STATIC src/core/platform/mouse_latency_mac.mm)
     target_include_directories(caliper_mouse_latency PUBLIC ${PROJECT_SOURCE_DIR}/src)
     target_compile_options(caliper_mouse_latency PRIVATE -fobjc-arc)
     target_link_libraries(caliper_mouse_latency PRIVATE glfw imgui "-framework Cocoa")
-    add_library(caliper_platform STATIC src/core/platform/device_query_apple.mm
-        src/core/platform/feed_provider_mac.mm)
+    target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_mac.mm)
     target_link_libraries(caliper_platform PRIVATE caliper_stores
         "-framework Metal" "-framework Foundation" "-framework IOKit")
 else()
-    add_library(caliper_platform STATIC src/core/platform/device_query_cuda.cpp)
     # Only the Cocoa event tap can identify the native time of an input.
     target_sources(caliper_platform PRIVATE src/core/platform/mouse_latency_unsupported.cpp)
-    target_link_libraries(caliper_platform PUBLIC caliper_cuda_driver)
     if(WIN32)
         # CallNtPowerInformation supplies the battery level.
-        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp
-            src/core/platform/device_probe_win.cpp)
+        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp)
         target_compile_definitions(caliper_platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
         target_link_libraries(caliper_platform PRIVATE caliper_stores powrprof)
-    else()
-        target_sources(caliper_platform PRIVATE src/core/platform/device_probe_linux.cpp)
     endif()
 endif()
 target_include_directories(caliper_platform PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -114,12 +110,6 @@ if(BUILD_TESTS)
         LIBS caliper_jobs caliper_net)
 
     target_include_directories(caliper_machine_budget_tests PRIVATE tests)
-    # The device override applies to both Metal limits or to the CUDA total.
-    if(APPLE)
-        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/budget_mac.cpp)
-    else()
-        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/budget_cuda.cpp)
-    endif()
     # The relay fixture uses POSIX sockets. Only Linux can poll PSI descriptors.
     if(UNIX)
         target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_pressure_posix.cpp)

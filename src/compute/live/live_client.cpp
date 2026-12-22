@@ -1,23 +1,15 @@
 // live_client.cpp: the CLIENT half of the live protocol (caliper/live.h), used
-// by the training process through sdk/python/src/_live.mm.
+// by the training process through Caliper Py.
 //
 // A client owns one session: the control segment "/<session>-ctl", one segment
 // per view and a JSON record in <data_root>/live/ that lets a viewer
-// find it. It creates and unlinks every name; a viewer only maps. Each segment
-// mapping is also wrapped as an MTLBuffer on the producer's device
-// (newBufferWithBytesNoCopy, shared storage), which the Python glue hands to
-// torch as kDLMetal DLPack tensors (one per slot payload / aux / stats region),
-// so torch's own copy_/aminmax kernels write the shared pages directly.
-//
-// Lifetime: a segment is reference counted. The client's table row holds one
-// reference; every DLPack capsule (and so every torch tensor aliasing a slot)
-// holds another. remove_view/close unlink the NAME at once (a viewer that
-// already mapped it keeps its own mapping), and the pages go away when the last
-// reference drops. The MTLBuffer's deallocator does the munmap, so pages that a
-// still-running GPU command buffer references outlive the segment object.
+// find it. The client creates each name and removes it at close. The table,
+// framework capsules and device buffers retain the pages through the last read.
+// Session calls run on the producer thread. Errors go to the client error slot.
 #include "caliper/live.h"
 #include "caliper/live_net.h"
 #include "compute/live/platform/publication.h"
+#include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
 
 static_assert(sizeof(CaliperLiveSlotMeta) == 72, "CaliperLiveSlotMeta size must match protocol v2");
@@ -68,7 +60,7 @@ struct CaliperLiveSegment {
     std::string      view_name;
     std::shared_ptr<void> mapping;       // this process's mapping
     CaliperLiveSegmentHeader* hdr = nullptr;
-    std::shared_ptr<void> buffer;        // the Apple buffer also retains the mapping
+    void* buffer = nullptr;  // the mapping retains this native view
     Layout           layout;
     uint32_t         kind = 0;
     int              table_index = -1;   // control-table row, -1 once removed
@@ -85,6 +77,8 @@ struct CaliperLiveClient {
     CaliperLiveControl*  ctl = nullptr;
     std::shared_ptr<void> control;
     Publication          publication;
+    caliper::device::DeviceAdapter* adapter = nullptr;
+    std::shared_ptr<void> device;
     CaliperLiveSegment*  rows[CALIPER_LIVE_MAX_VIEWS] = {};
     uint64_t             next_view_id = 1;
 
@@ -139,6 +133,14 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
     const std::string ctl_shm = ctl_name(session);
     const uint64_t len = ctl_bytes();
     auto owner = std::make_unique<CaliperLiveClient>();
+    std::string reason;
+    owner->adapter = caliper::device::local_storage(reason);
+    if (!owner->adapter) return fail<CaliperLiveClient*>(nullptr, reason);
+    owner->device = owner->adapter->native_device(desc->mtl_device, nullptr).handle;
+    if (desc->mtl_device && !owner->device)
+        return fail<CaliperLiveClient*>(nullptr, "live_client_open: invalid native device");
+    // A CPU publisher can start on a machine with no default graphics device.
+    if (!owner->device) owner->adapter = caliper::device::find(CALIPER_DEV_CPU);
     owner->session = session;
     owner->ctl_shm = ctl_shm;
     NewShm control;
@@ -160,7 +162,7 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
     store_release(&ctl->state, (uint32_t)CALIPER_LIVE_SESSION_OPEN);
     store_release(&ctl->magic, (uint64_t)CALIPER_LIVE_CTL_MAGIC);   // last: "initialised"
 
-    error = c->publication.publish_control(control, session, ctl_shm, desc->mtl_device);
+    error = c->publication.publish_control(control, session, ctl_shm);
     if (!error.empty()) return fail<CaliperLiveClient*>(nullptr, "live_client_open: " + error);
     owner.release();
 
@@ -298,7 +300,7 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
 
     auto s = std::make_unique<CaliperLiveSegment>();
     s->view_name = name;
-    NewShm view;
+    NewShm view(*c->adapter, c->device.get(), s->buffer);
     std::string error = create_view(view, view_name, L.segment_bytes, s->mapping, s->identity);
     if (!error.empty()) return vfail(error);
 
@@ -326,11 +328,6 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     h->published_slot = CALIPER_LIVE_SLOT_NONE;
     h->viewer_prev_slot = CALIPER_LIVE_SLOT_NONE;
     store_release(&h->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
-
-    if (!c->publication.attach_buffer(s->mapping, L.segment_bytes, s->buffer)) {
-        unlink_view_mapping(view_name.name, s->identity);
-        return vfail("newBufferWithBytesNoCopy over the shm mapping failed");
-    }
 
     c->table_begin();
     CaliperLiveViewEntry& e = c->ctl->views[row];
@@ -428,7 +425,7 @@ int caliper_live_segment_info(CaliperLiveSegment* s, CaliperLiveSegmentInfo* o) 
     if (!s || !o || o->struct_size < sizeof(I))
         return fail(0, "live_segment_info: null segment or null/short CaliperLiveSegmentInfo");
     const CaliperLiveSegmentHeader* h = s->hdr;
-    o->mtl_buffer = s->buffer.get();
+    o->mtl_buffer = s->buffer;
     o->host_ptr = s->mapping.get();
     o->segment_bytes = s->layout.segment_bytes;
     o->payload_bytes = s->layout.payload_bytes;
