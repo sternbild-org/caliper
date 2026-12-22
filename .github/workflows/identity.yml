@@ -75,6 +75,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      # A retired word must not gain uses against the event base. This required job runs on each
+      # pull request and merge group with the full history, thus the base commit is present. The
+      # step runs before the builds below, thus it reads the checkout alone.
+      - name: Check retired words
+        run: python -B tools/registry.py --check-retired --base "$BASE_SHA"
       - name: Install documentation dependencies
         # Only the verified base can select packages for the build.
         run: |
