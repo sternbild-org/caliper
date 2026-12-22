@@ -125,6 +125,9 @@ target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_dock_layout.cp
 # The work area a page's bars leave, and when the jobs tray takes its strip
 # (src/runtime/ui/work_area.h, header-only), on a headless ImGui context.
 target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_work_area.cpp)
+# The stop request that a signal handler makes for the frame loops (src/app/shell/stop_request.h).
+target_sources(caliper_tests PRIVATE ../src/app/shell/tests/test_stop_request.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/shell/stop_request.cpp)
 # The instrument search order, copies of one id, and the command line
 # (src/cli/cli.h); the acceptance check for instruments built outside the
 # core runs only when CALIPER_TEST_INSTRUMENT_DIR is set.

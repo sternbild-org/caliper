@@ -21,6 +21,7 @@
 #include "app/platform/folder_picker.h"
 #include "app/shell/desktop_settings.h"
 #include "app/shell/frame_log.h"
+#include "app/shell/stop_request.h"
 #include "app/shell/stream_attach.h"
 #include "cli/cli.h"
 #include "core/jobs/job_system.h"
@@ -32,7 +33,6 @@
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
-#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -78,7 +78,7 @@ public:
     void start_session(const caliper_host::CommandLine& cl);
     void start_api(const caliper_host::CommandLine& cl);
     void attach_at_start(const std::string& link);
-    void run(const std::atomic<int>& stop_requested);
+    void run(const caliper_host::StopRequest& stop);
     void cleanup();
 
 private:

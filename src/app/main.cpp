@@ -4,12 +4,12 @@
 #include "app/api/app_api.h"
 #include "app/platform/login_shell_env.h"
 #include "app/shell/shot.h"
+#include "app/shell/stop_request.h"
 #include "cli/cli.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/negotiation.h"
-#include <atomic>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +18,7 @@
 #include <iostream>
 #include <string>
 #include <system_error>
+#include <vector>
 #ifdef _WIN32
 #include <io.h>
 #else
@@ -163,22 +164,13 @@ int main(int argc, char** argv) {
     // initialize() prints its own refusal, such as the renderer's.
     if (!app.initialize()) return 1;
     // The frame thread must close the window and flush checkpoints. Only the
-    // hidden app takes Ctrl+C. The C runtime of Windows runs the handler on
-    // another thread, thus the flag is atomic. A signal handler can use an
-    // atomic object only when it is lock-free.
-    static std::atomic<int> stop_requested{0};
-    static_assert(std::atomic<int>::is_always_lock_free, "a signal handler sets the stop request");
-    const auto request_stop = [](int) { stop_requested = 1; };
-    void (*old_int)(int) = SIG_DFL;
-    if (hidden) old_int = std::signal(SIGINT, request_stop);
-    const auto old_term = std::signal(SIGTERM, request_stop);
+    // hidden app takes Ctrl+C.
+    const caliper_host::SignalStop stop(hidden ? std::vector<int>{SIGTERM, SIGINT} : std::vector<int>{SIGTERM});
     app.start_session(cl);
     if (caliper_host::api_wanted(cl)) app.start_api(cl);
     if (!cl.url.empty()) app.attach_at_start(cl.url);
 
-    app.run(stop_requested);
+    app.run(stop.request());
     app.cleanup();
-    std::signal(SIGTERM, old_term);
-    if (hidden) std::signal(SIGINT, old_int);
     return 0;
 }

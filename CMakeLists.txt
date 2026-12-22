@@ -774,6 +774,7 @@ add_executable(caliper
     # `caliper shot`, which renders it into an offscreen canvas and writes a PNG.
     src/app/pages/instrument_page.cpp
     src/app/shell/shot.cpp
+    src/app/shell/stop_request.cpp
     # Caliper API v0 for the app and for `caliper shot` (--api), and the
     # blueprint page's Open in browser, which hands the viewer's link to the
     # default browser.
