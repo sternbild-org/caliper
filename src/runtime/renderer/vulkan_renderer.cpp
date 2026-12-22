@@ -235,15 +235,7 @@ public:
         for (auto& kv : textures_) destroy_tex(kv.second);
         textures_.clear();
         // Any imported allocations the bridge did not release (device is idle).
-        for (auto& kv : imported_) {
-            ImportedAlloc& a = kv.second;
-            if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
-            if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
-#ifdef _WIN32
-            if (a.handle_dup) caliper_gfx::close_win32_handle(a.handle_dup);
-#endif
-        }
-        imported_.clear();
+        while (!imported_.empty()) release_allocation(imported_.begin()->first);
         destroy_compute();
         destroy_buffer(staging_);
         destroy_buffer(lut_buf_);
@@ -579,7 +571,7 @@ public:
     // ImGui does not retain descriptors on Vulkan. The last submission
     // on this queue covers every earlier read of the texture.
     void retire_texture(uint64_t tex) override {
-        if (last_frame_fence_) frame_releases_[last_frame_fence_].push_back(tex);
+        if (last_frame_fence_) frame_releases_[last_frame_fence_].push_back({Resource::texture, tex});
         else release_texture(tex);
     }
 
@@ -596,8 +588,9 @@ public:
     void release_idle_frames() {
         last_frame_fence_ = VK_NULL_HANDLE;
         end_texture_frame();
-        for (const auto& batch : frame_releases_)
-            for (auto tex : batch.second) release_texture(tex);
+        for (const auto& batch : frame_releases_) release_completed(batch.second);
+        release_completed(unfenced_imports_);
+        unfenced_imports_.clear();
         frame_releases_.clear();
     }
 
@@ -776,14 +769,22 @@ public:
 #endif
     }
 
-    // Synchronous release: drain the queue, then
-    // destroy buffer -> free memory -> close the dup handle -> erase. A texture
-    // still referencing a released alloc simply fails its next update -> the
-    // bridge CPU-stages.
-    void release_external_allocation(uint64_t id) override {
+    // An imported update can follow the last draw. The next submission on
+    // this queue fences that update, even if the current draw was skipped.
+    void retire_allocation(uint64_t id) override {
+        unfenced_imports_.push_back({Resource::allocation, id});
+    }
+
+    void release_completed(const std::vector<Release>& batch) {
+        for (const auto& r : batch) {
+            if (r.resource == Resource::texture) release_texture(r.id);
+            else release_allocation(r.id);
+        }
+    }
+
+    void release_allocation(uint64_t id) {
         auto it = imported_.find(id);
         if (it == imported_.end()) return;   // invalid id / double release: no-op
-        vkQueueWaitIdle(queue_);
         ImportedAlloc& a = it->second;
         if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
         if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
@@ -1102,15 +1103,7 @@ private:
             // shutdown because destroy_tex releases ImGui descriptor sets.
             for (auto& kv : textures_) destroy_tex(kv.second);
             textures_.clear();
-            for (auto& kv : imported_) {
-                ImportedAlloc& a = kv.second;
-                if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
-                if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
-#ifdef _WIN32
-                if (a.handle_dup) caliper_gfx::close_win32_handle(a.handle_dup);
-#endif
-            }
-            imported_.clear();
+            while (!imported_.empty()) release_allocation(imported_.begin()->first);
             destroy_compute();
             destroy_buffer(staging_);
             destroy_buffer(lut_buf_);
@@ -1325,7 +1318,7 @@ private:
         if (fd->Fence == last_frame_fence_) last_frame_fence_ = VK_NULL_HANDLE;
         const auto batch = frame_releases_.find(fd->Fence);
         if (batch != frame_releases_.end()) {
-            for (auto tex : batch->second) release_texture(tex);
+            release_completed(batch->second);
             frame_releases_.erase(batch);
         }
         vkResetFences(device_, 1, &fd->Fence);
@@ -1378,6 +1371,8 @@ private:
         si.pSignalSemaphores = sig_sems;
         if (vkQueueSubmit(queue_, 1, &si, fd->Fence) == VK_SUCCESS) {
             last_frame_fence_ = fd->Fence;
+            if (!unfenced_imports_.empty())
+                frame_releases_[fd->Fence].swap(unfenced_imports_);
             if (caliper_load::file) caliper_host::load_frame().submitted(ImGui::GetFrameCount());
             pending_frame_waits_.clear();
             if (frame_timeline_) ++frame_value_;
@@ -1456,7 +1451,11 @@ private:
         si.pCommandBuffers = &cb;
         bool ok = vkQueueSubmit(queue_, 1, &si, oneshot_fence_) == VK_SUCCESS;
         if (ok) {
-            vkWaitForFences(device_, 1, &oneshot_fence_, VK_TRUE, UINT64_MAX);
+            ok = vkWaitForFences(device_, 1, &oneshot_fence_, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+            if (ok) {
+                release_completed(unfenced_imports_);
+                unfenced_imports_.clear();
+            }
             vkResetFences(device_, 1, &oneshot_fence_);
         }
         vkFreeCommandBuffers(device_, oneshot_pool_, 1, &cb);
@@ -2453,7 +2452,8 @@ private:
 
     std::unordered_map<uint64_t, Tex> textures_;
     VkFence last_frame_fence_ = VK_NULL_HANDLE;
-    std::unordered_map<VkFence, std::vector<uint64_t>> frame_releases_;
+    std::unordered_map<VkFence, std::vector<Release>> frame_releases_;
+    std::vector<Release> unfenced_imports_;
     uint64_t next_id_ = 1;   // 0 is the invalid id
 
     // Bridge v1.2 imported allocations. Ids are renderer-internal (the bridge

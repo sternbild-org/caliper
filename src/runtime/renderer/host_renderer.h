@@ -61,7 +61,7 @@ public:
     // ImGui keeps a raw handle until the renderer consumes the draw list.
     // The frame thread hands releases to the backend only after that point.
     void tex_release(uint64_t tex) {
-        if (drawing_) releases_.push_back(tex);
+        if (drawing_) releases_.push_back({Resource::texture, tex});
         else retire_texture(tex);
     }
     virtual uint64_t tex_imtexture_id(uint64_t tex) = 0;            // for ImGui::Image
@@ -156,7 +156,10 @@ public:
     virtual uint64_t import_external_allocation(void* /*os_handle*/,
                                                 uint64_t /*size_bytes*/,
                                                 uint32_t /*handle_type*/) { return 0; }
-    virtual void release_external_allocation(uint64_t /*id*/) {}
+    void release_external_allocation(uint64_t id) {
+        if (drawing_) releases_.push_back({Resource::allocation, id});
+        else retire_allocation(id);
+    }
     virtual bool tex_update_from_imported(uint64_t /*tex*/, uint64_t /*alloc*/,
                                           uint64_t /*offset_bytes*/,
                                           const CaliperTensor& /*desc*/,
@@ -291,11 +294,17 @@ public:
 
 protected:
     // Backends retain submitted resources or retire them by completion.
+    enum class Resource { texture, allocation };
+    struct Release { Resource resource; uint64_t id; };
     virtual void retire_texture(uint64_t tex) = 0;
+    virtual void retire_allocation(uint64_t /*id*/) {}
     void begin_texture_frame() { drawing_ = true; }
     void end_texture_frame() {
         drawing_ = false;
-        for (auto tex : releases_) retire_texture(tex);
+        for (const auto& r : releases_) {
+            if (r.resource == Resource::texture) retire_texture(r.id);
+            else retire_allocation(r.id);
+        }
         releases_.clear();
     }
     // A skipped frame also consumes the draw list.
@@ -321,7 +330,7 @@ protected:
 
 private:
     bool drawing_ = false;
-    std::vector<uint64_t> releases_;
+    std::vector<Release> releases_;
     CopyCount copy_count_;
     std::string start_error_;
 };

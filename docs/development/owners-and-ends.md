@@ -142,6 +142,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | Object | Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
 | Window renderer on Metal: device, command queue, layer, textures, shared events, capture buffers (`src/runtime/renderer/metal_renderer.mm`) | The frame thread | The renderer releases textures after the draw. Metal retains them until the command buffer completes. Shutdown waits for the last submission. | Yes | Each object and each command buffer in flight goes to the driver. |
+| Imported tensor allocation | The tensor bridge and the window renderer | The renderer takes the release after the draw. Metal retains the buffer through completion. Vulkan waits for a later fence or an idle device. | Yes | The script owns its original allocation. |
 | Scene backend on Metal (`src/compute/gfx/metal_backend.mm`) | The frame thread | A release list by completed serial. The destructor waits for the last command buffer. | Yes | The same |
 | Instrument surface textures in the app | `MetalSession` or `VulkanSession` | The destructor, with no wait on Metal | Yes | The same |
 | Producer runtime in a script: device, queue, backend, and a retained Metal buffer of each imported tensor (`src/compute/producer/`) | The script process | `caliper_producer_destroy`. Its objects go to a completed handler and not to a wait. | Yes | The same. A script is the process that tests kill most often. |

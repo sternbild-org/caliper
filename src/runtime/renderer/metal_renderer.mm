@@ -738,7 +738,7 @@ public:
         return iid;
     }
 
-    void release_external_allocation(uint64_t iid) override { imported_.erase(iid); }
+    void retire_allocation(uint64_t iid) override { imported_.erase(iid); }
 
     // Embed v1.2 views (CALIPER_VIEW_FLAG_WAIT_GPU): CPU-wait the last device
     // update's command buffer, then drop the reference (it was retaining the
