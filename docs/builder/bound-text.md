@@ -7,8 +7,9 @@ A bound text formats live values and state into a short text. Its language has n
 ```text
 text   = { literal | "{{" | "}}" | field }
 field  = "{" name [ ":" format ] "}"
-name   = a key of the fields table
-format = [ "," ] [ "." digits ] ( "d" | "f" | "e" | "g" | "%" | "s" ) | "si" [ "." digits ]
+name   = a key of the fields table or the implicit value of a bound value slot
+format = [ "," ] "d" | [ "," ] [ "." digits ] ( "f" | "e" | "g" | "%" ) | "s" | "si" [ "." digits ]
+digits = one to three decimal digits with a value from 0 to 20, or 1 to 20 for "si"
 ```
 
 ```toml
@@ -31,7 +32,7 @@ options = { format = "Step {step:,d}  Token {token:d}  Value {value:.3f}", field
 
 The doubled braces `{{` and `}}` write a literal brace. A field binds a source, a column in the form `<source>.<column>`, or a [reference](state-and-references.md#reference-forms). A source gives its value at the cursor: a tensor of one element, or the last point of a series. A larger tensor shows its shape, such as `[16]`. A field without a value shows a dash. A format that does not fit the type of its value shows `?`.
 
-An unknown field name, an open brace and a nested brace are `blueprint.bad_format`. So is a format that does not fit a type that the validator knows. A format has at most 1,024 characters and at most 16 fields. The output has at most 1,024 characters, and a longer output ends with an ellipsis. A bound text updates when one of its values changes, at most 10 times a second.
+An unknown field name, an open brace and a nested brace are `blueprint.bad_format`. So is a format that does not fit a type that the validator knows. A format has at most 1,024 characters and at most 16 fields. The output has at most 1,024 characters, and a longer output ends with an ellipsis. The draw path formats bound text again when a value changes.
 
 ## Text Places
 

@@ -21,7 +21,7 @@ caliper.show(
 caliper.show(conv1_act, "conv1.act")
 ```
 
-In this snippet, `model.conv1.weight.squeeze(1)` has shape `(32, 3, 3)`, and `conv1_act` holds the `(32, 26, 26)` feature maps for one test digit. Both calls return immediately without waiting for the GPU or the viewer.
+In this snippet, `model.conv1.weight.squeeze(1)` has shape `(32, 3, 3)`, and `conv1_act` holds the `(32, 26, 26)` feature maps for one test digit. A synchronous offscreen route flushes the update and requests a frame only when one is due. A network route can also wait for a CUDA copy.
 
 ## Scalar Series Without GPU Sync
 
@@ -35,7 +35,7 @@ caliper.series(loss, "loss")
 caliper.series(accuracy, "accuracy")
 ```
 
-Caliper detaches each 0-D tensor on its compute device and records every value in order. Each series retains up to `1,048,576` recent points so a viewer that attaches late draws the full curve.
+Caliper detaches scalar tensors that require gradients and buffers the values that fit on each route. A local series holds up to `4,096` values. The network server retains up to `1,048,576` recent points per series for late viewers.
 
 ## Embedding Point Clouds
 
@@ -51,14 +51,14 @@ caliper.points(coords, probe_y, "embedding", classes=10)
 
 ## Weight Histograms
 
-Call `caliper.histogram()` to bin weights, activations, or gradients directly on the tensor's compute device:
+Call `caliper.histogram()` to bin weights, activations, or gradients.
 
 ```python
 caliper.histogram(model.fc1.weight, "fc1.weight.hist", bins=64)
 ```
 
-Caliper computes bin counts on the GPU without triggering a synchronous host readback. Viewers display the distribution bars with min-max bounds and sample counts.
+MPS can compute bin counts on the GPU. The network route copies CUDA inputs to the CPU before it computes the counts. Viewers display the distribution bars with min-max bounds and sample counts.
 
 ## Rate Control and Cleanup
 
-Every view call obeys a 60 Hz rate limit by default and performs no GPU work while no viewer attaches. Pass `rate=` (snapshots per second, or `0` for every call) to change the cadence of one view. Call `caliper.close()` at program exit to flush pending snapshots cleanly. Full signatures and layout rules are in [View Calls](view-calls.md).
+Local sessions and asynchronous windows default to 60 Hz. Synchronous offscreen capture defaults to no rate limit on updates. The network server can store series values without a viewer. Pass `rate=` (snapshots per second, or `0` for every call) to change the cadence of one view. Call `caliper.close()` at program exit to flush pending snapshots cleanly. Full signatures and layout rules are in [View Calls](view-calls.md).

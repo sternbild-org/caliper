@@ -10,7 +10,7 @@ Caliper App, `caliper dev`, and `caliper shot` hold one builder session for a wo
 
 ## Session Lifecycle
 
-The session costs nothing at start-up. The app opens a workspace that `--workspace` or `CALIPER_WORKSPACE` names on a worker thread, once it has drawn its first frame. It creates the folder and its layout when they are missing. The default workspace opens only when something first needs it, such as a command through Caliper API. An app started without either option thus creates nothing there. When the workspace is open, standard error says so with the time it took, and the Activity pane shows a `workspace` line:
+The session costs nothing at start-up. The app opens a workspace that `--workspace` or `CALIPER_WORKSPACE` names on a worker thread, once it has drawn its first frame. It creates the folder and its layout when they are missing. The default workspace opens only when something first needs it, such as a command through Caliper API. Without either option the app can still reopen a recent project or demo. When the workspace is open, standard error says so with the time it took, and the Activity pane shows a `workspace` line:
 
 ```text
 [session] workspace /home/me/work/ws (--workspace) opened in 6 ms

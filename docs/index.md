@@ -1,10 +1,10 @@
 # Overview
 
-Caliper produces live visualizations of machine learning models and draws tensors directly from GPU memory while a model runs. People who train, debug, and interpret models use Caliper to watch live training runs and inspect model internals. They can also pause a run, intervene in the model, and build their own instruments, with an agent if they want. Caliper Py adds live tensor views, run control, and model interpretability to scripts and notebooks while training keeps full speed. Caliper App opens instruments and draws live runs on the desktop, while Caliper Web shows live streams and replays in a browser. Agents inspect runs and edit instruments through the side chat, Caliper AI, or Caliper MCP, and Caliper App checks every change.
+Caliper produces live visualizations of machine learning models and draws tensors directly from GPU memory while a model runs. People who train, debug, and interpret models use Caliper to watch live training runs and inspect model internals. They can also pause a run, intervene in the model, and build their own instruments, with an agent if they want. Caliper Py adds live tensor views, run control, and model interpretability to scripts and notebooks. Caliper App opens instruments and draws live runs on the desktop, while Caliper Web shows live streams and replays in a browser. Agents inspect runs and edit instruments through the side chat, Caliper AI, or Caliper MCP, and Caliper App checks every change.
 
 Caliper works through several interfaces: the desktop app and the browser, libraries for Python, C++ and JavaScript, and interfaces for agents and tools. The [Interfaces](https://sternbild-org.github.io/caliper/interfaces/) page lists every one with its documentation.
 
-A training script calls `caliper.show()`, `caliper.points()`, `caliper.series()`, `caliper.histogram()`, and `caliper.watch()` directly on model tensors. Each call captures a snapshot at a bounded rate while the script keeps full speed.
+A script can pass tensors to `caliper.show()`, `caliper.points()`, `caliper.series()`, and `caliper.histogram()`. It passes a model to `caliper.watch()`. View calls can skip snapshots when a route is busy. A copy from CUDA to host memory can delay the call.
 
 This repository builds Caliper `0.1.0`. The build also has these technical versions:
 
@@ -32,19 +32,19 @@ Both forms open in the same workspace and attach to a live model run or inspect 
 
 ## Backends
 
-Caliper draws GPU tensors on native desktop backends and streams live views from headless Linux hosts. On macOS, Metal reads PyTorch MPS buffers directly in place without a CPU round trip. On Windows, Vulkan receives CUDA tensor updates straight into device images. On Linux `aarch64`, headless CUDA streaming sends snapshots over `caliper._netio` and `libcaliper_cpp.so` to Caliper App or Caliper Web. In a web browser, Caliper JS draws snapshots with WebGPU when available and Canvas 2D otherwise.
+Caliper draws GPU tensors on native desktop backends and streams live views from headless Linux hosts. On macOS, Metal reads PyTorch MPS buffers directly in place without a CPU round trip. On Windows, Vulkan receives CUDA tensor updates straight into device images. On Linux `aarch64`, Caliper Py can send CUDA snapshots to Caliper App or Caliper Web through `caliper._netio`. In a web browser, Caliper JS draws snapshots with WebGPU when available and Canvas 2D otherwise.
 
 Caliper App provides no native fallback renderer. When neither Metal nor Vulkan starts, the app refuses with the backend name and cause ([No Fallback Renderer](instruments/rendering.md#no-fallback-renderer)). The app reports the active transfer path on every image and claims zero-copy only when that path ran ([Rendering](instruments/rendering.md)).
 
 ## Entry Points
 
-Developers who arrive from GitHub can start at [Getting Started](introduction/getting-started.md) for installation, a first live run, a first instrument, and the documentation map. Other readers pick a path from the table below based on their goal. [Installation](introduction/installation.md) covers the macOS install script, disk image, `caliper setup`, `caliper demo`, the Linux CUDA wheel, and source builds.
+Developers who arrive from GitHub can start at [Getting Started](introduction/getting-started.md) for installation, a first live run, a first instrument, and the documentation map. Other readers pick a path from the table below based on their goal. [Installation](introduction/installation.md) covers the local macOS package, `caliper setup`, `caliper demo`, the Linux CUDA wheel, and source builds.
 
 | Goal | Page | Scope |
 |---|---|---|
 | Install and run a first example | [Getting Started](introduction/getting-started.md) | macOS install, first Python live run, first instrument, and doc map |
 | Watch a recorded run in the browser | [First Look](introduction/first-look.md) | Live replay of the first MNIST training epoch with step controls |
-| Install or build Caliper | [Installation](introduction/installation.md) | macOS script and disk image, `caliper setup`, `caliper demo`, Linux CUDA wheel, and source builds |
+| Install or build Caliper | [Installation](introduction/installation.md) | Local macOS package, `caliper setup`, `caliper demo`, Linux CUDA wheel, and source builds |
 | Understand the layers and rules | [Architecture](introduction/architecture.md) | Downward dependency rule, frame loop, and the Caliper C++ view part |
 | Stream tensors from PyTorch | [Caliper Py](python/index.md) | View calls, live sessions, notebooks, and Caliper Web |
 | Display live runs or replays in a browser | [Caliper JS](web/index.md) | Custom elements, static replays, `caliper serve`, and WebGPU |

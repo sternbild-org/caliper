@@ -25,7 +25,7 @@ caliper.watch(backend.model, activations=False, groups=False)
 print(backend.dictionary.metadata)
 ```
 
-`backend.dictionary` returns a `DictionaryView` with uniform `metadata`, `encode(layer, x)`, and lazy `decoder_vectors(layer, ids)`. By default, `caliper.interp` selects `cuda` on Linux and other machines when CUDA is available. On Apple Silicon, it sets `TRANSFORMERLENS_ALLOW_MPS=1` and selects `mps`, and falls back to `cpu` when neither GPU exists.
+`backend.dictionary` returns a `DictionaryView` with uniform `metadata`, `encode(layer, x)`, and lazy `decoder_vectors(layer, ids)`. By default, `caliper.interp` selects `cuda` on Linux and other machines when CUDA is available. The backend defaults `TRANSFORMERLENS_ALLOW_MPS` to `1` and preserves an explicit value. For pretrained models it selects MPS if CUDA is unavailable and MPS is available. Otherwise it falls back to CPU if neither GPU is available. The offline fixture defaults to CPU.
 
 `MemoryGuard` enforces machine-derived memory budgets during indexing, tracing, and sweeps ([Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets)). On integrated CUDA GPUs such as NVIDIA GB10, Linux probes `libcuda.so.1` and applies one shared budget. That budget caps combined process RSS and CUDA allocations at 80 percent of physical RAM after cgroup `memory.max`.
 
@@ -56,11 +56,11 @@ if index_dir is not None:
     )
 ```
 
-Build a new disk index inside `<dictionary>/index` from a JSONL corpus with `python -m tools.interp.build_index --model <model> --dictionary <dir> --text-jsonl <corpus.jsonl>`. Both index classes publish top windows to `live:examples.*` for `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
+Build a new disk index inside `<dictionary>/index` from a JSONL corpus with `python -m tools.interp.build_index --model <model> --dictionary <dir> --text-jsonl <corpus.jsonl>`. For either index, `feature.examples` publishes valid tokens from positions 4 through 28 of each ranked window, with indices from 0. The `token_strip@1` piece reads the `live:examples.*` tensors ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
 
 ## Attribution Tracing
 
-Create a `Tracer` over the loaded model, tokenizer, and dictionary, then call `.trace(prompt)` to prune and publish the circuit tensors under `live:trace.*`:
+Circuit attribution requires a `ReplacementModel` with transcoders. Load a compatible backend and index before this example. The sparse autoencoder example above cannot supply that backend. Create a `Tracer` and call `.trace(prompt)` to prune and publish the circuit tensors under `live:trace.*`.
 
 ```python
 from caliper.interp import Tracer
