@@ -7,6 +7,7 @@
 #include <core/loaders/tensor_ops.h>
 
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/platform/whole_file.h"
 #include "core/loaders/db.h"
 #include "core/loaders/file_io.h"
 #include "core/loaders/tabular.h"
@@ -76,24 +77,12 @@ void remove_unprotected(const fs::path& p) {
 }
 
 Error write_text_atomic(const fs::path& p, const std::string& text) {
-    const fs::path tmp = fs::u8path(p.u8string() + ".tmp");
-    std::error_code rec;
-    fs::remove(tmp, rec);   // a name already there, such as a link, is removed, not written through
-    if (touches_protected_file(p.u8string()) || touches_protected_file(tmp.u8string())) return protected_error(p);
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return Error(caliper_codes::kLoaderIo, "The file could not be created.", p.u8string());
-        out << text;
-        out.close();
-        if (!out) return Error(caliper_codes::kLoaderIo, "The file could not be written.", p.u8string());
-    }
-    std::error_code ec;
-    fs::rename(tmp, p, ec);
-    if (ec) {
-        fs::remove(p, ec);
-        fs::rename(tmp, p, ec);
-        if (ec) return Error(caliper_codes::kLoaderIo, "The file could not be replaced.", p.u8string());
-    }
+    if (touches_protected_file(p.u8string())) return protected_error(p);
+    // A loader file, the input grants and a run manifest are the work of the
+    // person, and the host script is the copy that the next run starts, thus disk
+    // durability. The helper creates its new file exclusively and follows no link.
+    if (std::error_code ec = caliper::write_whole_file(p, text, caliper::FileDurability::disk))
+        return Error(caliper_codes::kLoaderIo, "The file could not be written: " + ec.message(), p.u8string());
     return {};
 }
 

@@ -49,7 +49,7 @@ target_include_directories(caliper_builder_loaders SYSTEM PRIVATE "${CMAKE_CURRE
 # The Python loader starts its process with the acp module's subprocess helper.
 target_link_libraries(caliper_builder_loaders
     PUBLIC nlohmann_json::nlohmann_json
-    PRIVATE caliper_builder_duckdb tomlplusplus::tomlplusplus caliper_builder_acp)
+    PRIVATE caliper_builder_duckdb tomlplusplus::tomlplusplus caliper_builder_acp caliper_whole_file)
 target_compile_features(caliper_builder_loaders PUBLIC cxx_std_17)
 
 # zlib inflates deflated npz members. Without it, stored members still load and
