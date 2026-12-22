@@ -23,7 +23,7 @@ A **channel** is one named f32 time series. It has an `id` such as `"sys.cpu.uti
 
 ### Honest-Loss Contract
 
-Each channel keeps a fixed-capacity ring of 4096 samples, and an overflow drops the oldest sample. If a reader falls behind, its `seq` values jump. When `*cursor` points below the oldest buffered sample, the copy resumes at the oldest available sample, so the returned `seq` values skip past `*cursor + 1`. The size of the jump is exactly the number of lost samples, so a loss is visible and never silent. A chart can show the jump as a gap counter. A stale channel with no new samples shows in its timestamps, and the service never interpolates.
+Each channel keeps a fixed-capacity ring of 4096 samples, and an overflow drops the oldest sample. If a reader falls behind, its `seq` values jump. If the ring overwrites the sample after a nonzero cursor, the copy starts at the oldest available sample. Subtract `*cursor + 1` before the call from the first returned sequence number to count lost samples. A chart can show the jump as a gap counter. A stale channel with no new samples shows in its timestamps, and the service never interpolates.
 
 ### Thread Callability
 
@@ -55,12 +55,12 @@ Windows channels:
 | `sys.mem.used` | Memory Used | `%` | `GlobalMemoryStatusEx` `dwMemoryLoad` |
 | `sys.gpu.util` | GPU Utilization | `%` | NVML, loaded at runtime from the driver `nvml.dll`. Caliper App skips failed ticks, and the loss is visible. |
 | `sys.gpu.temp` | GPU Temperature | `degC` | NVML |
-| `sys.gpu.power` | GPU Power | `W` | NVML, gated against the device-reported enforced power limit |
+| `sys.gpu.power` | GPU Power | `W` | NVML, with a check against the enforced power limit when the device reports one |
 | `sys.power.battery` | Battery Power | `W` | `CallNtPowerInformation`. Negative means discharging, as on macOS. Absent on desktops. |
 
 Windows has no unprivileged path to CPU temperature or fan speed, so those channels do not exist there. The NVML channels exist only when an NVIDIA driver is present. The probe fails closed at start, and the app links no NVML library.
 
-An unavailable signal is not a channel and never has a faked value. A consumer displays whatever enumerates. On a host with no channels, it says so in one line and draws nothing.
+The provider omits channels that fail the initial probe. It skips failed samples on registered channels. A consumer displays whatever enumerates. On a host with no channels, it says so in one line and draws nothing.
 
 ## Instrument Process
 

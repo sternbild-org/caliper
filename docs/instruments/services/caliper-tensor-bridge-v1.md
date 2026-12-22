@@ -18,7 +18,7 @@ backends. Version v1_1 adds stream-ordered handoff, and v1_2 adds imported devic
 
 ## Semantics
 
-On the native backends, the device memory of the tensor becomes the texture with no CPU round trip. Instrument ABI never names a graphics backend, so the renderer stays swappable (see [Rendering](../rendering.md)). The cost of each path is in [Zero-Copy Tensors](../../python/zero-copy-tensors.md).
+A compatible device path can update the texture without a CPU round trip. A device adapter can also copy data to the CPU. Instrument ABI exposes handle kinds such as `CALIPER_ALLOC_HANDLE_MTLBUFFER`. The renderer implements the import (see [Rendering](../rendering.md)). The cost of each path is in [Zero-Copy Tensors](../../python/zero-copy-tensors.md).
 
 ### Acceptance Rules
 
@@ -48,15 +48,13 @@ the renderer reports says which path ran.
 | Backend | Path | Staging |
 |---|---|---|
 | Metal (macOS default) | A device compute pass (f32 with a colormap) or a blit (u8) reads the MPS `MTLBuffer` in place | None |
-| Vulkan with CUDA (Windows default) | Tried in order: a CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`), then a copy into a shared buffer and a Vulkan pass (`compute`, `blit`), then CPU staging | None on the first two rungs, and no in-VRAM copy on the direct rung |
-| Any CPU tensor | The bridge converts on the CPU and uploads | The bridge stages, and the instrument never touches a pixel |
+| Vulkan with CUDA (Windows default) | Tried in order: a CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`), then a copy into a shared buffer and a Vulkan pass (`compute`, `blit`). A failed device update returns to the caller | None on the first two rungs, and no in-VRAM copy on the direct rung |
+| Any CPU tensor | The bridge uploads converted RGBA pixels or passes mapped floats to a renderer that accepts them | The instrument supplies tensor data |
 
 The Windows ladder is described in [Platform and Memory](../../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
 
 !!! note "One tensor cannot be both"
-    A single tensor is either zero-copy on the device path or staged from the CPU, not both. A bridge whose renderer
-    has no device path for the tensor, such as Vulkan without paired CUDA interop, has CPU as its active device, so it
-    rejects a device tensor as a foreign device. An ML instrument can hand over the training-device tensor first. If the
+    A device update can read the input directly or copy it into a shared buffer. For a device without a direct path, a registered adapter can copy a tensor to the host synchronously if the tensor has no stream. An ML instrument can hand over the training-device tensor first. If the
     create returns `0`, it relocates the tensor to CPU and the bridge stages it. The instrument does no pixel work on
     either path, because the bridge's accept or reject drives the choice.
 
@@ -73,14 +71,12 @@ frame, because creating a texture costs far more than updating one.
 
 ### `alloc_shared`
 
-`alloc_shared` allocates tensor memory that is the texture's backing store. The instrument wraps `out_tensor->data` (for
-example with `torch::from_blob`) and writes into it. The texture sees the result after at most a layout transition.
+`alloc_shared` allocates a tensor buffer for texture updates. The instrument wraps `out_tensor->data` (for
+example with `torch::from_blob`) and writes into it. Call `update_texture` to transfer or convert the buffer contents into pixels.
 Free the memory with `free_shared`. The result depends on the backend:
 
-- **Vulkan with CUDA** returns a device-backed tensor on `CALIPER_DEV_CUDA`. The instrument's kernels write the texture's
-  memory in place, and the update runs the buffer-to-image pass with no copy.
-- **Metal** returns a CPU vector in unified memory. That is zero-copy for CPU writers, but a device writer still goes
-  through `update_texture`.
+- **Vulkan with CUDA** returns a tensor on `CALIPER_DEV_CUDA` if shared allocation succeeds. Otherwise it returns a CPU buffer. For device storage, kernels write the shared buffer in place. The update then writes the image.
+- **Metal** returns a CPU vector in unified memory. CPU writers can fill that vector directly. The bridge still stages its contents for the texture update.
 - **Vulkan without paired interop** returns a CPU vector.
 
 ### `CaliperTextureId` Lifetime
@@ -94,9 +90,7 @@ the device once at the handoff. The instrument calls `torch::mps::synchronize()`
 adapter's `synced_to_tensor`, and then calls `update_texture`. That drain is a full-device barrier, and v1_1 replaces it
 with stream ordering where Caliper App honors it.
 
-When the app vends `caliper.tensor_bridge.v1_1`, the `caps()` query reports what it honors. Metal honors
-stream-ordered handoff, and Vulkan honors it when the device exports timeline semaphores. Where the app honors it, the
-adapter skips the drain and puts the producer's stream in `CaliperTensor.stream`. Otherwise the v1 drain applies. The
+When the app vends `caliper.tensor_bridge.v1_1`, the `caps()` query reports what it honors. Metal supports stream order. Vulkan requires device pairing, timeline support and event support in the device adapter. When the adapter can obtain the stream or queue, it sets `CaliperTensor.stream` and skips the drain. Otherwise the v1 drain applies. The
 adapter side and the reasons are in [Adapters](../adapters.md) and
 [Zero-Copy Tensors](../../python/zero-copy-tensors.md#sync-ladder).
 
