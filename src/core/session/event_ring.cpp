@@ -288,6 +288,9 @@ std::uint64_t EventRing::publish(Event event, Event* record, bool remove) {
             state_->events.erase(oldest);
             retained.erase(retained.begin());
         }
+        // The frame and the workers share the ring. Seal it in the same
+        // turn as the session end, before a later publication can enter.
+        if (event.kind == EventKind::session) state_->closed = true;
         state_->events.emplace(seq, std::move(event));
     }
     state_->changed.notify_all();

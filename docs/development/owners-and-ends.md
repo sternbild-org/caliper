@@ -20,12 +20,12 @@ The session sequence is the thread that drains the command queue: the frame thre
 
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
-| Session | `AppSession` in Caliper App (`src/app/builder/app_session.cpp`), or the main function of a headless session | The `session` event with the end reason, as the last event of the session. The command `session.close` starts the close as a queue item, and the event follows the end of the last job. | Caliper App does not submit `session.close` yet. Its paths call `detach` and `Session::close` directly, in an order that each call site chose. |
-| Command queue | `Session` (`src/core/commands/queue.cpp`) | The close steps of the queue: admission closes, each job gets its end request, the drain applies the replies, and each item that waited gets `command.shutdown`. No step waits on the session sequence. | The form `shutdown` runs the same steps and waits between replies. It is for an owner with no frame to draw. Caliper App still calls it on the frame thread. |
+| Session | `AppSession` in Caliper App (`src/app/builder/app_session.cpp`), or the main function of a headless session | The `session` event with the end reason, as the last event of the session. The command `session.close` starts the close as a queue item, and the event follows the end of the last job. | Caliper App submits the command for a workspace change and for quit. Home retains the open document and the attachment. |
+| Command queue | `Session` (`src/core/commands/queue.cpp`) | The close steps of the queue: admission closes, each job gets its end request, the drain applies the replies, and each item that waited gets `command.shutdown`. No step waits on the session sequence. | The form `shutdown` runs the same steps and waits between replies. It is for an owner with no frame to draw. |
 | Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled` and the field `end`: `normal`, `error`, `cancelled` for a request of a client, or `shutdown` for the close of the session | None |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
 | Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function, with the field `end` | `cancel_all_and_join` ends a worker that did not return in 5,000 ms. It polls each 1 ms, detaches the thread, keeps its record for the life of the process and publishes the end as failed. Thirteen call sites use it, and eleven of them ignore its result. |
-| Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | `detach` writes a line after 500 ms and then waits with no bound on the frame thread. A cancel of each host job does not reach this job, because its function does not read the cancel flag. |
+| Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | A close during an open waits for adoption or failure. The worker does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
 
 ## Workers
@@ -50,8 +50,8 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Side chat start threads | `SideChat` (`src/app/builder/side_chat.cpp`) | An abandoned flag, then joins in the destructor | The destructor waits for each agent stop, on the frame thread. |
 | Inline chat worker | `AcpWidgetAgent` (`src/app/builder/inline_chat_acp.cpp`) | A stop flag, then a join in the destructor | The join waits for the task that runs. |
 | Settings probe threads | None. Eight start sites detach their thread (`src/app/builder/agent_settings.cpp`). | A cancel flag, and SIGKILL for the process group of the child | The frame polls a done flag. No party joins the thread. A probe ends after 30 s of silence, and an install after 30 minutes. |
-| Demo probe threads | `DemoFeatureProbe` in `src/app/main.cpp` | A cancel flag, then a join on the frame thread | A probe ends after 8 s. |
-| Recent workspaces worker | `RecentUpdates` in `src/app/main.cpp` | A stop flag, then a join in the destructor | None |
+| Demo probe threads | `DemoFeatureProbe` in `src/app/application/demos.cpp` | A cancel flag, then a join on the frame thread | A probe ends after 8 s. |
+| Recent workspaces worker | `RecentUpdates` in `src/app/application/workspace.cpp` | A stop flag, then a join in the destructor | None |
 | UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | A cancel of its service channel | A thread that ended is collected only when the next panel retires. The others are joined in a static destructor at process exit. |
 | Instrument service lanes | `Server` (`src/runtime/instrument_process/service_server.cpp`) | A cancel and a disconnect of each lane, then a join in the destructor | A failed read ends a lane. A store call ends after 10,000 ms. |
 | Query watchdog | The caller of the query (`src/core/loaders/db.cpp`) | A done flag, then a join | The watchdog interrupts a query after a time with no progress. |
@@ -83,7 +83,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Stream of a run on Caliper Net | The run | VIEWS without the stream, or the end of the run | The end of the run, as the table Runs gives it |
 | Stream in shared memory | The script | The removal of its row from the control table and of its segment name | A killed script removes nothing. The next session list removes the names when the owner is proved dead. |
 | Stream discovery record | The script (`StreamFile` in `sdk/python/caliper/_net.py`) | The removal of the file | A reader lists a record only while its owner lives: by the owner lock on Linux, by the process ID and the start time on macOS. |
-| Viewer attachment to a run | The app window, through `live_.detach()` in `src/app/main.cpp` | BYE `normal` with 1000 from the network source | A direct call on the frame thread, outside the command path. The destructor of the source joins its thread. |
+| Viewer attachment to a run | The app window, through `live_.detach()` in `src/app/application/live.cpp` | BYE `normal` with 1000 from the network source | A direct call on the frame thread, outside the command path. The destructor of the source joins its thread. |
 | Event stream of a session | The session | The `session` event. A reader that waited before the close reads each job end and this event. A read after it answers `command.shutdown`. | None |
 
 ## Connections
@@ -99,21 +99,21 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
-| Web client connection | `SocketClient` (`web/src/client/socket.ts`) | BYE sets the ended state for each reason | Each other close starts a new connection. |
+| Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE sets the ended state for each reason | Each other close starts a new connection. |
 
 ## Teardown Paths
 
-Each path below runs as direct calls on the frame thread. The order differs between the paths.
+At a workspace change and at quit, the frame thread submits `session.close`. It draws frames and drains replies until the session ends. The table gives the subsequent calls.
 
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
-| Quit (`cleanup` in `src/app/main.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, services, renderer, blueprint page, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, the join of the command worker, the workspace open job, 5,000 ms for each host job that does not return, the join of each network source |
+| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, services, renderer, blueprint page, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, 5,000 ms for each host job that does not return, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
 | Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | 5,000 ms for each host job that does not return. The cleanup of a library instrument runs with no bound. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
 | Shot mode | Caliper API, session, host jobs, instruments, services, renderer | The same joins as the quit |
 
-A quit waits for the instrument processes in the frame loop with no deadline, and it draws frames while it waits. No other step of a teardown has this form today.
+At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
 
 ## GPU Objects and Shared Objects
 
@@ -146,7 +146,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | Shared Metal buffer of Caliper Py (`sdk/python/src/_native.mm`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
 | Window renderer on Vulkan for Linux (`src/runtime/renderer/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial | Yes | The same. On a failed wait the code keeps the objects until process exit. |
 | Window renderer on Vulkan for Windows (`src/runtime/renderer/vulkan_renderer.cpp`) | The frame thread | `tex_release` waits for the queue on the caller for each texture | Yes | The same |
-| CUDA host storage and CUDA and Vulkan pool segments of a script (`src/compute/producer/cuda_storage.cpp`, `src/compute/producer/cuda_pool.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the segment. | Yes | The driver frees the registered memory of the dead process. |
+| CUDA host storage and CUDA and Vulkan pool segments of a script (`src/compute/device/cuda/cuda_storage.cpp`, `src/compute/gfx/vulkan_pool.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the segment. | Yes | The driver frees the registered memory of the dead process. |
 | Instrument child renderer | The instrument child | `canvas_shutdown`. A fault calls `_exit` and runs no destructor. | Yes | Each object goes to the driver. |
 
 Three facts of these tables bear on memory that no living process owns. A process with a window that ends by SIGKILL leaves its drawable surfaces to WindowServer and the driver, and no code of Caliper can release them after that. A killed script leaves named segments, and their pages are not GPU memory, but they stay until a lister finds the session record. The objects of one process alone, such as Metal buffers, textures and command buffers, go back to the kernel at the end of the process, also after a kill.
@@ -162,11 +162,11 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Instrument process, page close | A half close of the frame socket (`src/runtime/instrument_process/surface.mm`) | The child leaves its loop and runs its cleanup. |
 | Instrument process, `app.stop_instrument` | SIGKILL | None. The child has no window and no layer. |
 | Viewer process that Caliper Py starts | None. `sdk/python/caliper/live.py` starts the viewer in its own session and never ends it. | The viewer turns SIGTERM and SIGINT into a close of its window. |
-| Caliper App | SIGTERM sets a stop flag, and the frame loop then runs the quit path (`src/app/main.cpp`). | A SIGTERM before the handler is installed gets the default action. |
+| Caliper App | SIGTERM sets a stop flag, and the frame loop then runs the quit path (`src/app/main.cpp`, `src/app/application/frame_loop.cpp`). | A SIGTERM before the handler is installed gets the default action. |
 | Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |
 | Settings probe at quit, login shell probe | SIGKILL to the process group | None. These processes hold no shared object. |
 | Processes that a test or a tool starts | About half of the stop helpers send SIGTERM first. The cleanup sweeps of the acceptance drivers and several crash tests send SIGKILL first, to Caliper App, to a viewer and to scripts. | As the rows above. Twelve C++ test files and 22 Python drivers start Caliper App with a hidden window, which has a layer. |
 
 ### Autorelease Pools
 
-The Metal renderer opens a pool in `new_frame_with_input`, in `render` and in the canvas calls. The scene backend opens one in each submit. The frame loop of `src/app/main.cpp` opens no pool around the frame body. The update calls of a live stream (`colormap_compute_from`, `blit_u8_from`, `order_after_producer`), the texture and buffer calls of the scene backend, and the texture of an instrument surface make autoreleased Metal objects outside these pools. The read did not determine if an outer pool exists above the frame loop.
+The Metal renderer opens a pool in `new_frame_with_input`, in `render` and in the canvas calls. The scene backend opens one in each submit. The frame loop of `src/app/application/frame_loop.cpp` opens no pool around the frame body. The update calls of a live stream (`colormap_compute_from`, `blit_u8_from`, `order_after_producer`), the texture and buffer calls of the scene backend, and the texture of an instrument surface make autoreleased Metal objects outside these pools. The read did not determine if an outer pool exists above the frame loop.

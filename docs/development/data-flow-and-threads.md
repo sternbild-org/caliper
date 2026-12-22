@@ -98,11 +98,15 @@ After each change, the drain gives the state writer one snapshot of the document
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
 The writer returns completed snapshots to the drain. Only the drain can release one and reuse its data for an edit.
 The close of a session is a queue item, the command `session.close`, thus it has one position in the queue order.
-The drain then closes admission and requests the end of each open job.
+Caliper App requests a normal end for a workspace change and a shutdown for quit.
+If the workspace still opens, the frame thread submits the command when it adopts the session.
+The drain then closes admission and requests the end of each open command job.
 A job that no worker took ends in that turn, and a job on a worker ends with its reply in a later turn.
 A job past its commit point keeps its worker legs, because the drain does no file access.
 The drain that finds no open job joins the idle worker, answers `command.shutdown` to each item that waited and adds the `session` event.
-No step waits on the session sequence. A thread that is not the owner submits the close and waits for the owner.
+The event seals the ring. The app draws frames until that event, then it releases the workspace.
+The next workspace opens its files only after the previous session releases its lock.
+A thread outside the session sequence submits the close and waits for the owner.
 [Owners and Ends](owners-and-ends.md) lists each owner and its end statement.
 
 The command table marks `capture.frame` as a barrier.

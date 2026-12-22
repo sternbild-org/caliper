@@ -480,27 +480,36 @@ void CaliperApp::launch_builtin_demo_now(const std::string& demo_id, const std::
             preparation_failed();
             return;
         }
-        active_demo_ = std::move(demo);
-        demo_capture_ = std::move(capture);
-        demo_forks_attempted_.clear();
-        demo_runs_cache_.clear();
-        switch_workspace(workspace, "demo");
-        program_host_.set_capture_blueprint(demo_capture_);
-        if (!stream.empty()) {
-            // switch_workspace detached the old core. The new workspace must own
-            // retention before the first subscription, including for late joins.
-            pending_stream_ = caliper_host::StreamAttachRequest{stream, caliper_host::StreamAttachIntent::Demo};
-        }
-    } else {
-        session_->ensure_open();
+        after_workspace_close([this, demo = std::move(demo), capture = std::move(capture),
+                               workspace, instrument, stream, mnist_script]() mutable {
+            active_demo_ = std::move(demo);
+            demo_capture_ = std::move(capture);
+            demo_forks_attempted_.clear();
+            demo_runs_cache_.clear();
+            switch_workspace(workspace, "demo");
+            program_host_.set_capture_blueprint(demo_capture_);
+            if (!stream.empty()) {
+                // The new workspace owns retention before the first subscription.
+                pending_stream_ = caliper_host::StreamAttachRequest{stream, caliper_host::StreamAttachIntent::Demo};
+            }
+            open_demo_tab(instrument, stream, mnist_script);
+        });
+        return;
     }
+    session_->ensure_open();
+    open_demo_tab(instrument, stream, mnist_script);
+}
+
+void CaliperApp::open_demo_tab(const std::string& instrument, const std::string& stream, bool mnist_script) {
     if (!stream.empty()) {
         stream_demo_ = true;
         demo_launch_by_person_ = false;
     }
     caliper_host::remember_demo_workspace(active_demo_->id);
     // An instrument that this update deleted is gone from the workspace: the demo opens its default instrument.
-    const bool requested_present = instrument.empty() || std::filesystem::is_directory(target / "instruments" / instrument, ec);
+    std::error_code ec;
+    const bool requested_present = instrument.empty() ||
+        std::filesystem::is_directory(std::filesystem::path(workspace_dir_) / "instruments" / instrument, ec);
     caliper_host::open_demo_document(save_prompt_, *active_demo_, requested_present ? instrument : std::string(),
         {pending_blueprint_open_, pending_blueprint_source_, pending_mnist_script_open_, demo_open_inflight_,
          pending_demo_run_, pending_mnist_script_run_, mnist_script},

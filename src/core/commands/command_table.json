@@ -23429,6 +23429,10 @@
               "shutdown"
             ],
             "type": "string"
+          },
+          "reason": {
+            "description": "The owner's explanation for the session end event.",
+            "type": "string"
           }
         },
         "required": [],

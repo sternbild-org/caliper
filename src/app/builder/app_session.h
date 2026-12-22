@@ -56,8 +56,8 @@
 // pending, unless its line has "approve": true, in which case the script
 // approves it as the person would and writes the result with "approved".
 //
-// Shutdown. close() shuts the queue down (waiting calls get command.shutdown),
-// waits for the worker and the script, and closes the journal and the
+// The app calls begin_close() and drains frames until closed(). The final
+// close() joins the script and closes the journal and the
 // workspace's database before it returns. The app calls it before the host's
 // stores close, because DuckDB aborts when it is left to static destructors.
 //
@@ -67,6 +67,7 @@
 // drive it with a fake frame loop.
 // ============================================================================
 #include "protocol/base/memory_pressure.h"
+#include "core/end.h"
 
 #include <chrono>
 #include <cstdint>
@@ -292,6 +293,10 @@ public:
     void capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba);
     void capture_failed(const std::string& why);
     void request_instrument_stop(const std::string& id);
+    // The frame thread requests the close once, then draws and drains until
+    // the session states its end. A lazy workspace can have no session.
+    void begin_close(caliper_builder::End end);
+    bool closed() const;
     // Before the host's stores close; the destructor calls it too.
     void close();
 

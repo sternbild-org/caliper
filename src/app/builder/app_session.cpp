@@ -594,6 +594,7 @@ struct AppSession::Impl {
     std::condition_variable cv;
     bool started = false;
     State state = State::idle;
+    std::optional<cb::End> close_request;
     std::unique_ptr<cb::Session> opened;    // made on the worker, not adopted yet
     std::unique_ptr<cb::Session> session;   // adopted by the frame thread
     std::string error;
@@ -756,7 +757,7 @@ struct AppSession::Impl {
     void ensure_open() {
         {
             std::lock_guard<std::mutex> lock(m);
-            if (!started || state != State::idle) return;
+            if (!started || close_request || state != State::idle) return;
             state = State::opening;
             ++in_flight;
         }
@@ -863,6 +864,7 @@ struct AppSession::Impl {
             for (auto level : opening_pressure) post_pressure(*session, level);
             opening_pressure.clear();
             state = State::ready;
+            if (close_request) submit_close();
             cv.notify_all();
         }
         char took[32];
@@ -874,7 +876,7 @@ struct AppSession::Impl {
             say(allow_all + ", as saved in agent-permissions.json");
             log("allow all", allow_all, "");
         }
-        if (!opt.script.empty()) script = std::thread([this, raw] { run_script(*raw); });
+        if (!opt.script.empty() && !close_request) script = std::thread([this, raw] { run_script(*raw); });
     }
 
     // ---- the frame loop ----------------------------------------------------
@@ -1025,6 +1027,14 @@ struct AppSession::Impl {
         {
             std::lock_guard<std::mutex> lock(m);
             if (state == State::ready) s = session.get();
+        }
+        if (s && close_request) {
+            // The barrier of an earlier capture still needs its readback.
+            // Each worker posts its reply through this same drain.
+            pump(*s);
+            note_run_controls();
+            flush_lines();
+            return;
         }
         if (s) run_ctl.feed(s->events());
         // A change of agent-permissions.json on disk shows in Settings, the
@@ -1237,6 +1247,15 @@ struct AppSession::Impl {
 
     // ---- shutdown ----------------------------------------------------------
 
+    // Called with m held at the request or at adoption, whichever comes last.
+    void submit_close() {
+        cb::CommandInvocation command;
+        command.name = "session.close";
+        command.origin = cb::CommandOrigin::ui;
+        command.args = {{"end", cb::end_reason_name(close_request->reason)}, {"reason", close_request->message}};
+        session->queue().submit(std::move(command));
+    }
+
     // `end` is the reason that the session event gives to each reader.
     void detach(cb::End end) {
         stop_pressure_monitor();
@@ -1269,11 +1288,6 @@ struct AppSession::Impl {
         script_on.store(false);
         {
             std::unique_lock<std::mutex> lock(m);
-            if (in_flight > 0 && !cv.wait_for(lock, std::chrono::milliseconds(500), [&] { return in_flight == 0; })) {
-                lock.unlock();
-                say("waiting for the workspace's worker to finish");
-                lock.lock();
-            }
             cv.wait(lock, [&] { return in_flight == 0; });
             if (!session && opened) session = std::move(opened);
         }
@@ -1451,6 +1465,22 @@ void AppSession::capture_failed(const std::string& why) {
     if (im.cap != Impl::Capture::armed) return;
     im.cap = Impl::Capture::failed;
     im.cap_why = why;
+}
+
+void AppSession::begin_close(cb::End end) {
+    auto& im = *impl_;
+    std::lock_guard<std::mutex> lock(im.m);
+    if (im.close_request || im.state == Impl::State::closed) return;
+    im.close_request = std::move(end);
+    if (im.state == Impl::State::ready) im.submit_close();
+}
+
+bool AppSession::closed() const {
+    auto& im = *impl_;
+    std::lock_guard<std::mutex> lock(im.m);
+    if (im.state == Impl::State::closed) return true;
+    if (!im.close_request || im.in_flight || im.state == Impl::State::opened) return false;
+    return !im.session || im.session->queue().is_shut_down();
 }
 
 void AppSession::close() {
@@ -1779,6 +1809,8 @@ void AppSession::request_instrument_stop(const std::string& id) {
 }
 void AppSession::capture_ready(uint32_t, uint32_t, std::vector<uint8_t>) {}
 void AppSession::capture_failed(const std::string&) {}
+void AppSession::begin_close(caliper_builder::End) {}
+bool AppSession::closed() const { return true; }
 void AppSession::close() {
     if (impl_->pressure_monitor && impl_->pressure_sub_id != 0) {
         impl_->pressure_monitor->unsubscribe(impl_->pressure_sub_id);

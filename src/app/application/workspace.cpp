@@ -409,11 +409,12 @@ void CaliperApp::open_project_now(const std::string& folder, const std::string& 
         landing_.log("project not opened", home_relative(folder), "the folder is not there");
         return;
     }
-    switch_workspace(folder, from);
-    // The recent-list update can arrive after Home draws its first frame.
-    landing_.select_project(workspace_dir_);
-    remember_project(workspace_dir_);
-    show_project_workspace();
+    after_workspace_close([this, folder, from] {
+        switch_workspace(folder, from);
+        landing_.select_project(workspace_dir_);
+        remember_project(workspace_dir_);
+        show_project_workspace();
+    });
 }
 
 // The open project's name: its demo's title for a demo's own workspace,
@@ -475,6 +476,14 @@ void CaliperApp::open_first_instrument() {
     pending_blueprint_open_ = first;
     pending_blueprint_source_ = {"ui"};
     pending_mnist_script_open_ = false;
+}
+
+// Keep the current workspace and its providers alive through the last
+// worker reply. Only the frame that observes the end can replace them.
+void CaliperApp::after_workspace_close(std::function<void()> open) {
+    if (next_workspace_ || glfwWindowShouldClose(window_)) return;
+    next_workspace_ = std::move(open);
+    session_->begin_close({caliper_builder::EndReason::normal, "The person changed the workspace."});
 }
 
 // Switches the active workspace cleanly between frames (never while an

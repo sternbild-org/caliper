@@ -120,10 +120,17 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         exit_after = std::atof(ea);
     const double t0 = glfwGetTime();
 
-    while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
+    for (;;) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (glfwWindowShouldClose(window_)) {
+            session_->begin_close({caliper_builder::EndReason::shutdown, "Caliper App closed."});
+            if (session_->closed() && !loader_->close_processes_for_quit() && !recent_updates_pending()) break;
+        } else if (next_workspace_ && session_->closed()) {
+            auto open = std::exchange(next_workspace_, {});
+            open();
+        }
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.

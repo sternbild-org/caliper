@@ -2910,7 +2910,8 @@ CommandDescriptor session_close_descriptor() {
     d.args = json::parse(R"json({"type": "object", "additionalProperties": false, "required": [],
       "properties": {
         "end": {"type": "string", "enum": ["normal", "shutdown"], "default": "normal",
-                "description": "normal when the person closes the workspace. shutdown when the app or the owner of the session ends."}}})json");
+                "description": "normal when the person closes the workspace. shutdown when the app or the owner of the session ends."},
+        "reason": {"type": "string", "description": "The owner's explanation for the session end event."}}})json");
     d.result = json::parse(R"json({"type": "object", "additionalProperties": false, "required": ["closing"],
       "properties": {
         "closing": {"type": "boolean", "description": "True when this command started the close. False when a close was already in progress."}}})json");

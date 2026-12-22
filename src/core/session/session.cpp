@@ -757,13 +757,14 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             raw->events->push(session_end_event(end));
         };
         im.registry->bind("session.close", [raw](const CommandContext& ctx) {
-            if (ctx.invocation.origin != CommandOrigin::ui)
+            if (!ctx.invocation.local_window())
                 return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
                                                  "Only the app window or the owner of the session closes it.", "origin"));
             const bool quit = ctx.invocation.args.value("end", "normal") == "shutdown";
-            return CommandOutput::ok({{"closing", raw->queue->close(*ctx.drain, quit
-                ? End(EndReason::shutdown, "The owner of the session ended.")
-                : End(EndReason::normal, "The person closed the workspace."))}});
+            End end(quit ? EndReason::shutdown : EndReason::normal,
+                    ctx.invocation.args.value("reason", quit ? "The owner of the session ended."
+                                                            : "The person closed the workspace."));
+            return CommandOutput::ok({{"closing", raw->queue->close(*ctx.drain, std::move(end))}});
         });
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
             const auto job = ctx.invocation.args.at("job").get<std::uint64_t>();

@@ -595,6 +595,68 @@ TEST_CASE("app session: an approved save reports a worker refusal through the jo
     loop.finish();
 }
 
+TEST_CASE("app session: a workspace change waits for the earlier capture and seals the event stream") {
+    TempDir temp("capture-close");
+    AppSession app;
+    AppSession::Hooks hooks;
+    bool armed = false;
+    hooks.request_capture = [&] { armed = true; };
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    auto opt = options(temp.str("ws"));
+    opt.max_per_frame = 1;  // Separate the capture and the close into distinct turns.
+    app.start(std::move(opt), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& session = *app.session();
+    auto capture = session.queue().submit(inv("capture.frame"));
+    app.begin_close({cb::EndReason::normal, "The person changed the workspace."});
+    app.frame();
+    REQUIRE(armed);
+    CHECK_FALSE(app.closed());
+    app.capture_failed("The renderer stopped.");
+    app.frame();
+    CHECK_FALSE(capture.get().ok);
+    app.frame();
+    REQUIRE(app.closed());
+    const auto end = session.events().read(0, {{cb::EventKind::session}}, 1);
+    REQUIRE(end.events.size() == 1);
+    CHECK(end.events.front().fields.at("end") == "normal");
+    CHECK(end.events.front().fields.at("reason") == "The person changed the workspace.");
+    session.events().publish_frame(cb::AppEvent{});
+    CHECK(session.events().latest() == end.events.front().seq);
+}
+
+TEST_CASE("app session: quit during a workspace open closes the session on adoption") {
+    TempDir temp("quit-open");
+    AppSession app;
+    AppSession::Hooks hooks;
+    std::function<void()> open;
+    hooks.run_job = [&](const auto&, auto work) { open = std::move(work); return std::string(); };
+    app.start(options(temp.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    CHECK_FALSE(app.closed());
+    open();
+    CHECK_FALSE(app.closed());
+    app.frame();
+    REQUIRE(app.closed());
+    REQUIRE(app.session());
+    const auto end = app.session()->queue().end();
+    REQUIRE(end);
+    CHECK(end->reason == cb::EndReason::shutdown);
+}
+
+TEST_CASE("app session: a browser cannot end the workspace through the UI origin") {
+    TempDir temp("browser-close");
+    auto opened = cb::Session::open(temp.str("ws"));
+    REQUIRE(opened.session);
+    auto close = inv("session.close");
+    close.connection = "browser";
+    CHECK(opened.session->invoke(std::move(close)).error.code == "command.not_allowed");
+    CHECK_FALSE(opened.session->queue().end());
+}
+
 TEST_CASE("app session: shutdown answers waiting commands and closes the journal and the database") {
     TempDir t("shutdown");
     const std::string ws = t.str("ws");

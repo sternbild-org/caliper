@@ -129,7 +129,13 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
                 "Submit the command asynchronously while the frame has pending work.")));
     }
-    if (items_.size() >= options_.max_waiting)
+    // Reserve a place for the owner's close. A full queue must still let
+    // the frame request shutdown behind a capture that needs another draw.
+    const auto owner_close = [](const Item& i) {
+        return i.kind == Kind::invoke && i.invocation.name == "session.close" && i.invocation.local_window();
+    };
+    if (items_.size() >= options_.max_waiting &&
+        (!owner_close(item) || std::any_of(items_.begin(), items_.end(), owner_close)))
         return refuse(CommandResult::failure(
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));
     std::future<CommandResult> f = item.promise.get_future();
