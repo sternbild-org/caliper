@@ -11,7 +11,7 @@ schema_version = 1
 [limit.history_budget]
 summary = "Total memory that step history keeps across live sources and published resources."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "768 MiB"
@@ -59,7 +59,7 @@ bindings = [
 [limit.ws_send_queue_budget]
 summary = "Outbound byte budget for one WebSocket connection send queue."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "512 MiB"
@@ -78,7 +78,7 @@ bindings = [
 [limit.hub_retained_budget]
 summary = "Memory budget for retained snapshots, series, scenes, and resources in the hub."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "1 GiB"
@@ -97,7 +97,7 @@ bindings = [
 [limit.hub_client_queue_budget]
 summary = "Outbound send queue byte budget for one peer connection on the hub."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "160 MiB"
@@ -116,7 +116,7 @@ bindings = [
 [limit.acp_queue_budget]
 summary = "Outbound JSON-RPC queue byte budget for an ACP agent connection."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "64 MiB"
@@ -133,7 +133,7 @@ bindings = [
 [limit.control_queue_budget]
 summary = "Per-connection control frame queue byte budget in the native network sender."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "16 MiB"
@@ -233,7 +233,7 @@ copies = [
 [limit.webgpu_spare_pool_bytes]
 summary = "Byte budget of released WebGPU buffers held in the spare reuse pool."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "64 MiB"
@@ -289,7 +289,7 @@ copies = [
 [limit.hub_series_retained_ring]
 summary = "Per-series circular history target inside the hub before retained memory eviction."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1048576
@@ -300,7 +300,7 @@ bindings = [
 [limit.session_event_ring]
 summary = "Event ring slot count for recent session notifications read by events.wait."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1024
@@ -311,7 +311,7 @@ bindings = [
 [limit.telemetry_feed_ring]
 summary = "Circular telemetry sample count per channel in the macOS and Windows providers."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4096
@@ -323,7 +323,7 @@ bindings = [
 [limit.side_chat_items_ring]
 summary = "Conversation item ring count kept in UI state by the side chat pane."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4000
@@ -334,7 +334,7 @@ bindings = [
 [limit.landing_activity_log_ring]
 summary = "Event count that the Event Log of the Caliper App start screen keeps in memory."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 500
@@ -345,7 +345,7 @@ bindings = [
 [limit.metal_stats_run_ring]
 summary = "Diagnostic GPU timing sample count per metric series when CALIPER_METAL_STATS is active."
 reason = "none"
-removed_by = "Frame Snapshot"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1048576
@@ -356,7 +356,7 @@ bindings = [
 [limit.runner_series_retained_ring]
 summary = "Default series sample ring count retained per live series by ModelRunner."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 262144
@@ -368,7 +368,7 @@ bindings = [
 [limit.live_scene_queue_coalesce]
 summary = "Unconsumed scene message threshold before a paused live display triggers a clean resync."
 reason = "none"
-removed_by = "Frame Snapshot"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 8192
@@ -926,7 +926,7 @@ bindings = [
 [limit.frame_watchdog_budget_ms]
 summary = "Frame time threshold in milliseconds above which FrameWatchdog counts a slow instrument frame."
 reason = "none"
-removed_by = "Frame Snapshot"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 250
@@ -938,7 +938,7 @@ bindings = [
 [limit.frame_watchdog_threshold_frames]
 summary = "Consecutive slow frames required before FrameWatchdog flags an instrument."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 3
@@ -961,7 +961,7 @@ bindings = [
 [limit.program_draw_late_ms]
 summary = "Wall-clock latency in milliseconds that marks a draw submission late and skips new submits."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1000
@@ -973,7 +973,7 @@ bindings = [
 [limit.program_draw_heavy_ms]
 summary = "GPU time threshold in milliseconds above which a draw pass counts as heavy."
 reason = "none"
-removed_by = "Frame Snapshot"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 250
@@ -985,7 +985,7 @@ bindings = [
 [limit.program_draw_over_time_window]
 summary = "Consecutive frames over draw.frame_ms before DrawRuntime emits a frame-budget warning."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 30
@@ -996,7 +996,7 @@ bindings = [
 [limit.program_draw_late_frames]
 summary = "Consecutive late frames without GPU timestamps before DrawRuntime records program.draw_over_time."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 3
@@ -1035,7 +1035,7 @@ bindings = [
 [limit.vulkan_timeline_wait_ns]
 summary = "Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 2000000000
@@ -1119,7 +1119,7 @@ bindings = [
 [limit.app_capture_timeout_s]
 summary = "Maximum wait in seconds for a frame readback before capture.frame fails."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5
@@ -1191,7 +1191,7 @@ bindings = [
 [limit.undo_merge_window_ms]
 summary = "Time window in milliseconds within which adjacent same-key edits merge into one undo step."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1000
@@ -3938,7 +3938,7 @@ bindings = [
 [limit.piece_ui_pick_mask_bytes_max]
 summary = "Maximum cumulative bytes in script mask exports, GPU readbacks, and CPU mask construction during one UI piece panel frame."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8388608
@@ -5154,7 +5154,7 @@ bindings = [
 [limit.app_command_frame_budget_ms]
 summary = "Wall-clock millisecond budget spent per UI frame on queued session commands."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4.0
@@ -5349,7 +5349,7 @@ bindings = [
 [limit.telemetry_feed_period_ms]
 summary = "Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 100
@@ -5480,7 +5480,7 @@ bindings = [
 [limit.history_default_live_depth]
 summary = "Default number of historical steps kept for a live tensor source."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 64
@@ -5491,7 +5491,7 @@ bindings = [
 [limit.history_resource_keep_default]
 summary = "Default number of published versions retained per GPU piece resource in step history."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 256
@@ -5605,7 +5605,7 @@ bindings = [
 [limit.live_pending_retry_ms]
 summary = "Retry interval in milliseconds while Caliper App opens a newly started live session."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 50
@@ -5617,7 +5617,7 @@ bindings = [
 [limit.live_picker_refresh_ms]
 summary = "Refresh interval in milliseconds for the live stream picker list in Caliper App."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1000
@@ -5663,7 +5663,7 @@ bindings = [
 [limit.metrics_catalog_refresh_ms]
 summary = "Minimum interval in milliseconds between live metrics catalog summary refreshes."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 250
@@ -5675,7 +5675,7 @@ bindings = [
 [limit.approval_cards_read_interval_s]
 summary = "Minimum interval in seconds between reads of the pending approval queue."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 0.1
@@ -5687,7 +5687,7 @@ bindings = [
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 20000
@@ -5698,7 +5698,7 @@ bindings = [
 [limit.frame_log_flush_lines]
 summary = "Number of frame-timing CSV lines buffered before one fflush call."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 60
@@ -5709,7 +5709,7 @@ bindings = [
 [limit.undo_history_max_steps]
 summary = "Maximum blueprint undo history steps kept in one session."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 200
@@ -5720,7 +5720,7 @@ bindings = [
 [limit.session_state_max_nodes]
 summary = "Maximum JSON values, containers, and keys in a session manifest."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1048576
@@ -5731,7 +5731,7 @@ bindings = [
 [limit.session_state_max_bytes]
 summary = "Maximum size of the session manifest and all expanded blob references."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 268435456
@@ -5742,7 +5742,7 @@ bindings = [
 [limit.undo_history_max_bytes]
 summary = "Maximum estimated bytes for undo and redo records, including snapshots, invocation arguments, and metadata. The history always keeps the newest step."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 67108864
@@ -5775,7 +5775,7 @@ bindings = [
 [limit.agent_settings_max_rules_shown]
 summary = "Maximum saved permission rules displayed directly in the Caliper AI settings pane."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 8
@@ -5786,7 +5786,7 @@ bindings = [
 [limit.agent_settings_large_cache_bytes]
 summary = "Disk cache size threshold in bytes that triggers the large-cache notice in settings."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4000000000
@@ -5808,7 +5808,7 @@ bindings = [
 [limit.live_controls_result_show_s]
 summary = "Display duration in seconds for a completed live control action result banner."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 15
@@ -5820,7 +5820,7 @@ bindings = [
 [limit.live_controls_notice_show_s]
 summary = "Display duration in seconds for a live control refusal notice banner."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 10
@@ -5854,7 +5854,7 @@ bindings = [
 [limit.piece_ui_lint_unconditional_plots_max]
 summary = "Maximum simultaneous stock ImPlot charts in a ui.luau piece without custom geometry before UI lint warns."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2
@@ -5865,7 +5865,7 @@ bindings = [
 [limit.piece_ui_lint_run_mutation_cmds_max]
 summary = "Maximum discrete run-mutating cmd.run calls in a ui.luau piece before UI lint flags a button panel."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2
@@ -5876,7 +5876,7 @@ bindings = [
 [limit.piece_ui_lint_faders_without_view_max]
 summary = "Maximum slider or range controls in a ui.luau piece without any geometric view before UI lint flags a fader bank."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2
@@ -5887,7 +5887,7 @@ bindings = [
 [limit.piece_ui_lint_baked_numeric_literals_max]
 summary = "Maximum numeric constant literals in a ui.luau table literal before UI lint flags baked static data."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 128
@@ -5898,7 +5898,7 @@ bindings = [
 [limit.piece_ui_lint_text_clip_tolerance_px]
 summary = "Logical pixel tolerance allowed past an active clip rectangle before rendered UI text is flagged as clipped."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2.0
@@ -5909,7 +5909,7 @@ bindings = [
 [limit.piece_ui_lint_text_overlap_ratio_min]
 summary = "Minimum intersection-over-smaller-box area ratio after glyph inset before rendered UI text pairs are flagged as overlapping."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 0.25
@@ -5928,7 +5928,7 @@ bindings = [
 [limit.py_interp_memory_budget]
 summary = "Memory budget for interpretability jobs in Caliper Py."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "1 GiB"
@@ -5948,7 +5948,7 @@ bindings = [
 [limit.py_program_output_budget]
 summary = "Byte budget for deferred GPU program output buffers in Caliper Py."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "64 MiB"
@@ -5965,7 +5965,7 @@ bindings = [
 [limit.py_managed_keep_bytes]
 summary = "Total byte budget for retained checkpoints during a managed run in Caliper Py."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "1 GiB"
@@ -6034,7 +6034,7 @@ copies = [
 [limit.py_series_retained_ring]
 summary = "Circular backfill sample count per scalar series in Caliper Py."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 floor = "4096 samples"
@@ -7317,7 +7317,7 @@ bindings = [
 [limit.py_cadence_floor_s]
 summary = "Minimum view refresh interval in seconds when view work fits inside the budget."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 0.5
@@ -7340,7 +7340,7 @@ bindings = [
 [limit.py_managed_keep_max]
 summary = "Maximum automatic checkpoints retained before stride-doubling thinning runs."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 32
@@ -7433,7 +7433,7 @@ bindings = [
 [limit.py_net_ring_idle_intervals_s]
 summary = "One-second idle timers for offer refreshes, unwatched series flushes, ticks, and step checks."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1.0
@@ -7943,7 +7943,7 @@ copies = []
 [limit.piece_ui_lint_heap_sample_frames]
 summary = "Frames between post-GC heap samples in the offscreen check."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 20
@@ -7954,7 +7954,7 @@ bindings = [
 [limit.piece_ui_lint_heap_samples]
 summary = "Number of post-GC heap samples in the offscreen check."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4
@@ -7986,7 +7986,7 @@ bindings = [
 [limit.piece_pick_snapshot_wait_ms]
 summary = "Hang guard in milliseconds for a GPU selection snapshot during replay."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10000
@@ -7998,7 +7998,7 @@ bindings = [
 [limit.instrument_process_frame_input]
 summary = "Maximum input events collected or sent per instrument frame."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -8043,7 +8043,7 @@ bindings = [
 [limit.instrument_service_refresh_ms]
 summary = "Interval in milliseconds between telemetry and job updates."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 100
@@ -8055,7 +8055,7 @@ bindings = [
 [limit.instrument_service_log_entries]
 summary = "Maximum log lines in the instrument host queue."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -8173,7 +8173,7 @@ bindings = [
 [limit.py_control_wait_poll_s]
 summary = "Check the pending control queue."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.1
@@ -8185,7 +8185,7 @@ bindings = [
 [limit.py_control_steps_report_s]
 summary = "Publish the step count."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.1
@@ -8197,7 +8197,7 @@ bindings = [
 [limit.py_control_run_report_s]
 summary = "Publish the current run state."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1.0
@@ -8209,7 +8209,7 @@ bindings = [
 [limit.py_control_linger_check_s]
 summary = "Check for controls after the run ends."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.25
@@ -8378,7 +8378,7 @@ bindings = [
 [limit.py_tick_min_s]
 summary = "Schedule the next network tick after a late copy."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.0001
@@ -8390,7 +8390,7 @@ bindings = [
 [limit.py_cadence_ceiling_s]
 summary = "Cap the step interval of a paced program."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10.0
@@ -8402,7 +8402,7 @@ bindings = [
 [limit.py_cadence_empty_wait_s]
 summary = "Classify a short synchronization as an empty queue."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.0002
@@ -8498,7 +8498,7 @@ bindings = [
 [limit.py_shrink_min_interval_s]
 summary = "Space out requests to release cached data."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1.0
@@ -8629,7 +8629,7 @@ bindings = [
 [limit.store_poll_ns]
 summary = "Check for new store samples."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1000000000
@@ -8641,7 +8641,7 @@ bindings = [
 [limit.step_pulse_hold_ns]
 summary = "Keep the step indicator visible after a step."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 250000000
@@ -8653,7 +8653,7 @@ bindings = [
 [limit.step_pulse_break_ns]
 summary = "Separate consecutive step pulses."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 50000000
@@ -8665,7 +8665,7 @@ bindings = [
 [limit.load_elapsed_display_s]
 summary = "Upper bound of the elapsed time display."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1000000000000.0
@@ -8749,7 +8749,7 @@ bindings = [
 [limit.recent_label_s]
 summary = "Show the most recent time as just now."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5.0
@@ -8970,7 +8970,7 @@ bindings = [
 [limit.hub_publish_ms]
 summary = "Publish a new session list."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 20
@@ -8993,7 +8993,7 @@ bindings = [
 [limit.control_hold_s]
 summary = "Release a local control after a missing acknowledgement."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5
@@ -9005,7 +9005,7 @@ bindings = [
 [limit.catalog_wanted_ns]
 summary = "Treat a recently read view as current."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 2000000000
@@ -9017,7 +9017,7 @@ bindings = [
 [limit.catalog_idle_copy_ns]
 summary = "Copy an idle view to the catalog."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1000000000
@@ -9029,7 +9029,7 @@ bindings = [
 [limit.catalog_rate_window_ns]
 summary = "Compute the rate of new samples."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5000000000
@@ -9041,7 +9041,7 @@ bindings = [
 [limit.surface_stop_delay_ms]
 summary = "Reveal the Stop button during a frame wait."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 500
@@ -9054,7 +9054,7 @@ bindings = [
 [limit.ui_animation_s]
 summary = "Default time for a UI transition."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.22
@@ -9078,7 +9078,7 @@ bindings = [
 [limit.live_relist_ns]
 summary = "Refresh the list of local sessions."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1000000000
@@ -9101,7 +9101,7 @@ bindings = [
 [limit.live_pick_wait_ns]
 summary = "Wait for the requested selection details."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 2000000000
@@ -9161,7 +9161,7 @@ bindings = [
 [limit.work_area_open_s]
 summary = "Show a panel after a hover."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.5
@@ -9173,7 +9173,7 @@ bindings = [
 [limit.work_area_close_s]
 summary = "Hide a panel after a hover ends."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 2.0
@@ -9185,7 +9185,7 @@ bindings = [
 [limit.web_facts_ms]
 summary = "Publish new view facts on a later frame."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 100.0
@@ -9332,7 +9332,7 @@ copies = [
 [limit.evaluation_retry_s]
 summary = "First wait for a missing evaluation result."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1.0
@@ -9349,7 +9349,7 @@ bindings = [
 [limit.evaluation_retry_cap_s]
 summary = "Longest wait before another request for a missing result."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 30.0
@@ -9424,7 +9424,7 @@ bindings = [
 [limit.web_audio_clips]
 summary = "Maximum number of audio clips in the browser cache."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 16
@@ -9435,7 +9435,7 @@ bindings = [
 [limit.web_audio_bytes]
 summary = "Byte capacity of the browser audio cache."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 67108864
@@ -9446,7 +9446,7 @@ bindings = [
 [limit.web_audio_actions]
 summary = "Maximum number of audio actions per frame."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 16
@@ -9457,7 +9457,7 @@ bindings = [
 [limit.web_series_capacity]
 summary = "Retained browser samples per series."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 65536
@@ -9468,7 +9468,7 @@ bindings = [
 [limit.runner_snapshot_count]
 summary = "Retained snapshots per run view."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 64
@@ -9479,7 +9479,7 @@ bindings = [
 [limit.runner_snapshot_bytes]
 summary = "Bytes retained for run snapshots."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 67108864
@@ -9490,7 +9490,7 @@ bindings = [
 [limit.picker_index_options]
 summary = "Show a numeric input above this many indices."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 256
@@ -9502,7 +9502,7 @@ bindings = [
 [limit.stamp_bytes]
 summary = "Maximum size of the instrument stamp in bytes."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 65536
@@ -9513,7 +9513,7 @@ bindings = [
 [limit.demo_manifest_bytes]
 summary = "Maximum manifest or receipt size in bytes."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 65536
@@ -9524,7 +9524,7 @@ bindings = [
 [limit.demo_subdirs]
 summary = "Maximum demo directory count in a search."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 512
@@ -9535,7 +9535,7 @@ bindings = [
 [limit.demo_walk_entries]
 summary = "Maximum file count in a demo workspace scan."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4096
@@ -9547,7 +9547,7 @@ bindings = [
 [limit.load_line_bytes]
 summary = "Maximum byte count per load log line."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1048576
@@ -9558,7 +9558,7 @@ bindings = [
 [limit.source_preview_bytes]
 summary = "Maximum byte count in an external source preview."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 16384
@@ -9569,7 +9569,7 @@ bindings = [
 [limit.canvas_max_dimension]
 summary = "Maximum canvas dimension in pixels."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 16384.0
@@ -9580,7 +9580,7 @@ bindings = [
 [limit.viewport_target_px]
 summary = "Maximum viewport dimension in pixels."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 8192
@@ -9591,7 +9591,7 @@ bindings = [
 [limit.immediate_pick_count]
 summary = "Maximum number of immediate selections."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 65536
@@ -9602,7 +9602,7 @@ bindings = [
 [limit.frame_error_reports]
 summary = "Maximum number of frame error reports."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 8
@@ -9613,7 +9613,7 @@ bindings = [
 [limit.wasm_piecejson_bytes]
 summary = "Maximum byte count in a browser PieceJson input."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4194304
@@ -9624,7 +9624,7 @@ bindings = [
 [limit.wasm_datajson_bytes]
 summary = "Maximum byte count in a browser DataJson input."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 67108864
@@ -9635,7 +9635,7 @@ bindings = [
 [limit.wasm_statejson_bytes]
 summary = "Maximum byte count in a browser StateJson input."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4194304
@@ -9646,7 +9646,7 @@ bindings = [
 [limit.wasm_audiojson_bytes]
 summary = "Maximum byte count in a browser AudioJson input."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -9657,7 +9657,7 @@ bindings = [
 [limit.wasm_base64_bytes]
 summary = "Maximum byte count in a browser Base64 input."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 33554432
@@ -9679,7 +9679,7 @@ copies = [
 [limit.mnist_rows_per_frame]
 summary = "Maximum number of new rows in a stage."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 15
@@ -9690,7 +9690,7 @@ copies = [
 [limit.mnist_coarse_count]
 summary = "Rows in the coarse sweep."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 15
@@ -9701,7 +9701,7 @@ copies = [
 [limit.mnist_fine_one_count]
 summary = "Rows in the first refinement."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 12
@@ -9712,7 +9712,7 @@ copies = [
 [limit.mnist_fine_two_count]
 summary = "Rows in the last refinement before the final row."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 11
@@ -9723,7 +9723,7 @@ copies = [
 [limit.py_scene_ready_poll_s]
 summary = "Check for a complete scene copy."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.004
@@ -10043,7 +10043,7 @@ bindings = [
 [limit.alive_progress_s]
 summary = "Duration of a progress sweep."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1.6
@@ -10091,7 +10091,7 @@ bindings = [
 [limit.subscription_min_hz]
 summary = "Lower bound of a subscription rate."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 0.001
@@ -10114,7 +10114,7 @@ bindings = [
 [limit.gesture_step_min_s]
 summary = "Minimum gesture replay time step."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.001
@@ -10126,7 +10126,7 @@ bindings = [
 [limit.gesture_step_max_s]
 summary = "Maximum gesture replay time step."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1.0
@@ -10150,7 +10150,7 @@ bindings = [
 [limit.py_tick_slack_s]
 summary = "Slack for an offer to join a network tick."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.001
@@ -10162,7 +10162,7 @@ bindings = [
 [limit.py_retire_probes]
 summary = "Probes before the native bridge abandons a previous payload."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2000
@@ -10173,7 +10173,7 @@ bindings = [
 [limit.mnist_linger_s]
 summary = "Keep the last training frame on screen."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 3.0
@@ -10210,7 +10210,7 @@ bindings = [
 [limit.resource_backlog_overhead]
 summary = "Bytes for other messages beside a queued resource part."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 65536
@@ -10221,7 +10221,7 @@ bindings = [
 [limit.pressure_sample_age_s]
 summary = "Age in seconds before the next memory pressure sample."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.25
@@ -10362,7 +10362,7 @@ bindings = [
 [limit.gfx_bindings_per_group]
 summary = "Binding slots in a group."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8
@@ -10373,7 +10373,7 @@ bindings = [
 [limit.gfx_dynamic_offsets]
 summary = "Dynamic offsets on a draw or dispatch."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4
@@ -10384,7 +10384,7 @@ bindings = [
 [limit.gfx_attributes_per_buffer]
 summary = "Vertex attributes in one graphics buffer."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4
@@ -10395,7 +10395,7 @@ bindings = [
 [limit.gfx_max_constants]
 summary = "Constants in one pipeline descriptor."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8
@@ -10406,7 +10406,7 @@ bindings = [
 [limit.audio_device_period_ms]
 summary = "Requested device period and fallback until the first audio snapshot."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10
@@ -10419,7 +10419,7 @@ bindings = [
 [limit.viewer_stats_period_s]
 summary = "Reporting interval for the optional viewer statistics."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 2.0
@@ -10442,7 +10442,7 @@ bindings = [
 [limit.catalog_columns]
 summary = "Columns in one catalog entry."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4096
@@ -10453,7 +10453,7 @@ bindings = [
 [limit.catalog_column_name]
 summary = "Bytes in one column name."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -10464,7 +10464,7 @@ bindings = [
 [limit.catalog_column_type]
 summary = "Bytes in one column type."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1024
@@ -10475,7 +10475,7 @@ bindings = [
 [limit.catalog_rank]
 summary = "Dimensions in one catalog entry."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8
@@ -10486,7 +10486,7 @@ bindings = [
 [limit.catalog_warnings]
 summary = "Warnings on one catalog entry."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 16
@@ -10497,7 +10497,7 @@ bindings = [
 [limit.catalog_warning_bytes]
 summary = "Bytes in one catalog warning."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1024
@@ -10508,7 +10508,7 @@ bindings = [
 [limit.catalog_default_rows]
 summary = "Rows per catalog preview."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 20
@@ -10519,7 +10519,7 @@ bindings = [
 [limit.catalog_slice_axis]
 summary = "Elements along a preview axis."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 64
@@ -10530,7 +10530,7 @@ bindings = [
 [limit.catalog_warning_count]
 summary = "Warnings on the complete catalog."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 32
@@ -10574,7 +10574,7 @@ bindings = [
 [limit.desktop_settings_bytes]
 summary = "Bytes in the desktop settings file."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 65536
@@ -10585,7 +10585,7 @@ bindings = [
 [limit.ui_json_nesting]
 summary = "Depth of a JSON value in the UI VM."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 32
@@ -10596,7 +10596,7 @@ bindings = [
 [limit.ui_command_depth]
 summary = "Depth of UI command arguments."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8
@@ -10607,7 +10607,7 @@ bindings = [
 [limit.ui_command_entries]
 summary = "Entries in one UI command argument container."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -10618,7 +10618,7 @@ bindings = [
 [limit.ui_command_name_bytes]
 summary = "Bytes in the name of a UI command."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 64
@@ -10629,7 +10629,7 @@ bindings = [
 [limit.ui_annotation_bytes]
 summary = "Bytes in a pick annotation."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -10640,7 +10640,7 @@ bindings = [
 [limit.ui_pick_fields]
 summary = "Keys in a pick record."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 32
@@ -10651,7 +10651,7 @@ bindings = [
 [limit.ui_pick_key_bytes]
 summary = "Bytes in a pick key."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 64
@@ -10662,7 +10662,7 @@ bindings = [
 [limit.ui_format_bytes]
 summary = "Bytes in a format string."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 32
@@ -10684,7 +10684,7 @@ bindings = [
 [limit.ui_layout_depth]
 summary = "Levels in a widget layout."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 32
@@ -10695,7 +10695,7 @@ bindings = [
 [limit.ui_table_depth]
 summary = "Levels of nested widget tables."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4
@@ -10706,7 +10706,7 @@ bindings = [
 [limit.ui_tab_depth]
 summary = "Levels of nested tab bars."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4
@@ -10717,7 +10717,7 @@ bindings = [
 [limit.ui_hint_bytes]
 summary = "Bytes in a widget hint."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -10834,7 +10834,7 @@ bindings = [
 [limit.catalog_default_list]
 summary = "Default entries per catalog list page."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 100
@@ -10845,7 +10845,7 @@ bindings = [
 [limit.catalog_stats_elements]
 summary = "Elements per tensor statistics sample."
 reason = "none"
-removed_by = "Whole Publication"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 67108864
