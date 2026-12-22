@@ -759,12 +759,12 @@ void Hub::Impl::viewer_control(Peer& p, const wire::Control& ctl) {
     }
     // The app owns the five run controls. Interpretation and interventions
     // have separate capabilities and reply protocols.
-    if (opt.on_control && ctl.op != CALIPER_NET_OP_INTERPRET && ctl.op != CALIPER_NET_OP_INTERVENE)
-        route.decision = opt.on_control(ctl, s->run_state);
     auto packet = std::make_shared<const Bytes>(std::move(b));
-    if (route.decision) {
-        // Disconnect and producer replacement already retire their routes.
-        route.packet = std::move(packet);
+    if (opt.on_control && ctl.op != CALIPER_NET_OP_INTERPRET && ctl.op != CALIPER_NET_OP_INTERVENE)
+        if (auto gate = std::make_shared<ControlGate>(s->run_state, [this] { server.wake(); });
+            opt.on_control(ctl, gate))
+            route.held = std::make_shared<HeldControl>(std::move(gate), packet);
+    if (route.held) {
         s->routes[up] = std::move(route);
         ++p.controls_waiting;
         return;

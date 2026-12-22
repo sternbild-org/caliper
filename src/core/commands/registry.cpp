@@ -436,7 +436,8 @@ ApprovalNote CommandRegistry::ask_notes(const CommandDescriptor& d, const Comman
 bool CommandRegistry::record_request(const CommandInvocation& inv, bool changed) const {
     // A producer change belongs in the journal but cannot undo a document edit or clear redo.
     // Slider motion previews the edit. Only the final value is a completed request.
-    if (is_run_control(inv.name)) return !inv.parameter_drag;
+    if (inv.parameter_drag) return false;
+    if (is_run_control(inv.name)) return true;
     return changed || (journal_ && journal_->options().include_read_only);
 }
 
@@ -564,7 +565,7 @@ CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
     }
     // The blueprint viewer only reads. The stream hub can authorize one control
     // for its own producer. That grant never covers the app's attachment.
-    if (inv.origin == CommandOrigin::viewer && !(inv.stream_run_state && is_run_control(inv.name)) &&
+    if (inv.origin == CommandOrigin::viewer && !(inv.stream_control && is_run_control(inv.name)) &&
         (entry.descriptor.mutates || entry.descriptor.effect != CommandEffect::read)) {
         const char* what = entry.descriptor.mutates                        ? " changes the workspace"
                            : entry.descriptor.effect == CommandEffect::run ? " acts on the running script"

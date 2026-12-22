@@ -5,6 +5,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "compute/live/audio_gate.h"
 #include "core/names_gen.h"
+#include "protocol/net/control_gate.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 
@@ -701,6 +702,19 @@ std::string error_json(const std::string& message) {
 
 // ---- the server ---------------------------------------------------------------------------
 
+// Why a result envelope refuses its command, or "" for a success.
+std::string envelope_refusal(const std::string& reply) {
+    caliper_net::Json envelope;
+    std::string why;
+    if (!caliper_net::Json::parse(reply.data(), reply.size(), &envelope, &why)) return "The command gave no result.";
+    const auto* ok = envelope.find("ok");
+    if (ok && ok->is_bool() && ok->as_bool()) return {};
+    const auto* error = envelope.find("error");
+    const auto* message = error && error->is_object() ? error->find("message") : nullptr;
+    return message && message->is_string() && !message->as_string().empty() ? message->as_string()
+                                                                            : std::string("The command failed.");
+}
+
 struct Server::Impl {
     struct Pending {
         ConnId conn = 0;
@@ -712,11 +726,6 @@ struct Server::Impl {
         bool held = false;               // a command the frame thread handed to the command layer
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
-    // The frame hands off one result. Only the hub reads it after submission.
-    struct StreamCall {
-        std::unique_ptr<PendingCommand> result;
-        std::atomic<bool> submitted{false};
-    };
     // A request for the command layer that waits for the frame thread.
     struct LayerCall {
         uint64_t ticket = 0;
@@ -724,7 +733,6 @@ struct Server::Impl {
         CommandRequest request;          // the command, or the browser session of a lookup
         std::string approval;            // the lookup's approval id
         uint64_t session_generation = 0; // origin ui: the browser session it came in
-        std::shared_ptr<StreamCall> stream;
     };
     struct Encode {
         uint64_t ticket = 0;
@@ -740,6 +748,14 @@ struct Server::Impl {
     std::map<uint64_t, Pending> pending;
     std::vector<Call> queue;             // not yet taken by the frame thread
     std::vector<LayerCall> layer_queue;  // not yet taken by the frame thread
+    // The viewer controls that the frame thread handed to the command layer. The end of the command
+    // tells the hub through the gate. The entry keeps a command alive while its workspace opens, and
+    // passes on a refusal of the gateway itself. Frame thread only.
+    struct StreamCommand {
+        std::shared_ptr<caliper_net::ControlGate> control;
+        std::unique_ptr<PendingCommand> result;
+    };
+    std::vector<StreamCommand> stream_commands;
     std::shared_ptr<CommandGateway> gateway;
     AudioLookup audio_lookup;
     std::uint64_t gateway_generation = 0;
@@ -791,35 +807,40 @@ struct Server::Impl {
         held_count.store(held);
     }
 
-    caliper_net::HubOptions::ControlDecision control(const caliper_net::wire::Control& op,
-                                                     const std::string& state) {
+    // On the hub's thread. False relays the control, because no session owns the runs of this server.
+    bool control(const caliper_net::wire::Control& op, const std::shared_ptr<caliper_net::ControlGate>& gate) {
         std::lock_guard<std::mutex> lock(mu);
         // A stand-alone server can relay directly. A workspace switch cannot
         // silently turn a session server into a relay.
-        if (!gateway && !gateway_generation) return {};
-        if (!gateway) return [] { return false; };
+        if (!gateway && !gateway_generation) return false;
         // The hub limits outstanding routes. Also respect the shared frame admission limit.
-        if (layer_queue.size() >= opt.max_commands) return [] { return false; };
-        auto stream = std::make_shared<StreamCall>();
+        if (!gateway || layer_queue.size() >= opt.max_commands) {
+            gate->finish(gateway ? "Too many commands already wait to run. Try again later."
+                                 : "The app has no open workspace.");
+            return true;
+        }
         LayerCall call;
-        call.stream = stream;
         call.request = run_control_request(op.op, op.name.value_or(""), op.value, op.count.value_or(0));
         call.request.origin = "viewer";
-        call.request.stream_run_state = state;
+        call.request.stream_control = gate;
         call.request.id = "viewer-" + std::to_string(next_ticket++) + "-" + std::to_string(op.request_id);
         layer_queue.push_back(std::move(call));
         publish_counts();
-        return [stream]() -> std::optional<bool> {
-            if (!stream->submitted.load()) return std::nullopt;
-            if (!stream->result) return false;
-            if (!stream->result->ready()) return std::nullopt;
-            const auto reply = stream->result->envelope();
-            caliper_net::Json envelope;
-            std::string why;
-            if (!caliper_net::Json::parse(reply.data(), reply.size(), &envelope, &why)) return false;
-            const auto* ok = envelope.find("ok");
-            return ok && ok->is_bool() && ok->as_bool();
-        };
+        return true;
+    }
+
+    // On the frame thread, each frame.
+    void poll_stream_commands() {
+        for (auto it = stream_commands.begin(); it != stream_commands.end();) {
+            if (it->result && !it->result->ready()) {
+                ++it;
+                continue;
+            }
+            // Only a refusal before the command queue still finds the gate open here.
+            it->control->finish(it->result ? envelope_refusal(it->result->envelope())
+                                           : std::string("The command layer did not take the control."));
+            it = stream_commands.erase(it);
+        }
     }
 
     // Every answer of a plain request goes through here. The WebSocket layer
@@ -1488,7 +1509,7 @@ bool Server::start(std::string* err) {
         p->connections.erase(it);
     };
     h.on_tick = [p] { p->on_tick(); };
-    h.on_control = [p](const auto& op, const auto& state) { return p->control(op, state); };
+    h.on_control = [p](const auto& op, const auto& gate) { return p->control(op, gate); };
     h.tick_ms = 50;
     h.body_limit = [p](HttpRequest& r) { return p->body_limit(r); };
     // The stream: the person's token may control a run (with allow_control);
@@ -1552,7 +1573,8 @@ std::vector<Call> Server::take() {
     std::vector<Call> out;
     if (!impl_) return out;
     Impl& m = *impl_;
-    if (m.queued.load() == 0 && m.layer_waiting.load() == 0 && m.held_count.load() == 0) return out;
+    if (m.queued.load() == 0 && m.layer_waiting.load() == 0 && m.held_count.load() == 0 &&
+        m.stream_commands.empty()) return out;
     m.poll_commands();
     std::vector<Impl::LayerCall> layer;
     std::shared_ptr<CommandGateway> gw;
@@ -1574,9 +1596,8 @@ std::vector<Call> Server::take() {
         m.publish_counts();
     }
     for (Impl::LayerCall& l : layer) {
-        if (l.stream) {
-            if (gw && l.stream.use_count() > 1) l.stream->result = gw->submit(std::move(l.request));
-            l.stream->submitted.store(true); // A dropped viewer has no route to release.
+        if (const auto control = l.request.stream_control) {
+            m.stream_commands.push_back({control, gw ? gw->submit(std::move(l.request)) : nullptr});
             continue;
         }
         // Only a live browser session can run its command or read its interpreter review.
@@ -1593,6 +1614,7 @@ std::vector<Call> Server::take() {
         m.serve_layer(gw, std::move(l));
     }
     m.poll_commands();
+    m.poll_stream_commands();
     return out;
 }
 
@@ -1647,8 +1669,9 @@ void Server::set_command_gateway(std::shared_ptr<CommandGateway> gateway) {
             // for the previous gateway; refuse them now so they are never routed
             // to a replacement workspace's command layer.
             for (const Impl::LayerCall& l : impl_->layer_queue) {
-                if (l.stream) {
-                    l.stream->submitted.store(true); // The new workspace cannot answer for the old one.
+                if (l.request.stream_control) {
+                    // The new workspace cannot answer for the old one.
+                    l.request.stream_control->finish("The workspace changed before the control ran.");
                     continue;
                 }
                 auto it = impl_->pending.find(l.ticket);

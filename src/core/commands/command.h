@@ -34,6 +34,8 @@
 #include <string_view>
 #include <vector>
 
+namespace caliper_net { class ControlGate; }   // protocol/net/control_gate.h
+
 namespace caliper_builder {
 
 // Who sent an invocation: the app's UI, the WYSIWYG builder, the agent pane,
@@ -217,7 +219,7 @@ struct CommandInvocation {
     std::optional<std::weak_ptr<const std::string>> instrument_open_choice;
     // Only the hub sets this after it checks the viewer and the selected producer.
     // No JSON field or HTTP header can grant a caller that route.
-    std::optional<std::string> stream_run_state;
+    std::shared_ptr<caliper_net::ControlGate> stream_control;
     // A queued click belongs to the attachment that drew it, even across a reconnect.
     std::optional<std::string> control_attachment;
 
