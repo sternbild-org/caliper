@@ -1202,6 +1202,21 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     endif()
 endif()
 
+# Session containers (docs/development/session-containers.md): sessions side by side in containers of one image,
+# with a real MNIST run in each. The entry builds no image: the cache names one that tools/container/Dockerfile
+# built, and the memory limit of each container.
+set(CALIPER_SESSION_IMAGE "" CACHE STRING "A built session container image, for its acceptance test")
+set(CALIPER_SESSION_MEMORY "" CACHE STRING "The memory limit of each container in the session container acceptance test")
+if(CALIPER_SESSION_IMAGE)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME caliper_session_containers_acceptance COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/acceptance/session_containers.py"
+        --image "${CALIPER_SESSION_IMAGE}" --memory "${CALIPER_SESSION_MEMORY}"
+        --work "${CMAKE_CURRENT_BINARY_DIR}/session-containers-work")
+    set_tests_properties(caliper_session_containers_acceptance PROPERTIES LABELS "mnist;acceptance" TIMEOUT 0
+        RESOURCE_LOCK "gpu;mnist")
+endif()
+
 if(TARGET mnist_train)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)

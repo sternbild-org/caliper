@@ -564,6 +564,20 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
   -R '^caliper_browser_session_acceptance$' --no-tests=error --output-on-failure -V
 ```
 
+### Session Container Acceptance
+
+`caliper_session_containers_acceptance` (`tests/acceptance/session_containers.py`) starts containers with the start command of [Session Containers](session-containers.md). A real MNIST run trains on CUDA in the sessions. The entry needs a Linux machine with an NVIDIA GPU, Docker and the NVIDIA Container Toolkit. It builds no image. The CMake option `CALIPER_SESSION_IMAGE` names a built image and adds the entry, and `CALIPER_SESSION_MEMORY` gives the memory limit of each container:
+
+```sh
+docker build -f tools/container/Dockerfile -t caliper-session .
+cmake --preset release-notorch -DCALIPER_SESSION_IMAGE=caliper-session -DCALIPER_SESSION_MEMORY=<limit>
+ctest --test-dir cmake-build-notorch -R '^caliper_session_containers_acceptance$' --no-tests=error --output-on-failure -V
+```
+
+The tests of one session prove that the app finds its fonts, that the canvas answers a capture and that every port is on the loopback interface. They also prove that the access token is in no process argument, no environment and no container description. The container log holds no token, and other users can open no file that the session makes. A test with two sessions stops one with `docker stop`, and the run of the other then applies a new learning rate at a later training step. The last test starts a script that passes the memory limit. The kernel ends that run, and the session then starts an MNIST run.
+
+The tests wait for output lines, events and the end of a container. They remove each container that they start.
+
 ## Instrument Building Acceptance
 
 The ctest entry `caliper_instrument_building_acceptance` (`tests/acceptance/instrument_building/driver.py`) is the acceptance test of instrument building. It starts the hidden app with no script and `caliper-mcp` as a child, and it runs `sdk/python/caliper/examples/mnist.py` with `--watch-activations` as a managed run started by `run_start`. The driver builds an instrument on that run with Caliper MCP tools only. It approves the cards through `CALIPER_TEST_APPROVALS` and moves the learning rate slider through `CALIPER_TEST_BLUEPRINT_UI`, which waits for files that the driver writes.

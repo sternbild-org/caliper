@@ -58,7 +58,9 @@ ARG JOBS=
 
 # Caliper App with the Vulkan renderer and the CUDA adapter, as the DGX Spark
 # builds it. The source cache keeps the pinned source archives between builds
-# (cmake/Dependencies.cmake, CALIPER_SOURCE_CACHE_DIR).
+# (cmake/Dependencies.cmake, CALIPER_SOURCE_CACHE_DIR). The app finds two things
+# beside its executable: the process that holds a library instrument, and the
+# fonts and icons in assets.
 RUN --mount=type=cache,id=caliper-ccache,target=/root/.cache/ccache \
     --mount=type=cache,id=caliper-sources,target=/root/.cache/caliper-sources \
     --mount=type=cache,id=caliper-cargo,target=/root/.cargo/registry \
@@ -67,7 +69,8 @@ RUN --mount=type=cache,id=caliper-ccache,target=/root/.cache/ccache \
       -DCALIPER_WITH_SECRET_SERVICE=OFF \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
  && cmake --build /build/app --target caliper ${JOBS:+--parallel ${JOBS}} \
- && mkdir -p /out/bin && cp /build/app/caliper /out/bin/caliper
+ && mkdir -p /out/bin \
+ && cp -r /build/app/caliper /build/app/caliper-instrument-host /build/app/assets /out/bin/
 
 # Caliper Py, built from source as the Linux installer builds it
 # (tools/install.sh --linux-producer), with the build backends that the DGX
@@ -108,7 +111,7 @@ RUN --mount=type=bind,from=build,source=/out/wheel,target=/wheel \
  && uv pip install --python /opt/caliper/venv/bin/python --compile-bytecode \
       'numpy==2.5.5' 'websockets==17.4' 'pillow==13.0.0' /wheel/caliper-*.whl
 
-COPY --from=build /out/bin/caliper /opt/caliper/bin/caliper
+COPY --from=build /out/bin/ /opt/caliper/bin/
 COPY tools/container/session-entry.sh /opt/caliper/bin/session-entry.sh
 
 # compute and utility give CUDA and nvidia-smi. graphics gives the Vulkan driver

@@ -50,6 +50,8 @@ Then call [Caliper API](../agents/http-api.md) on `127.0.0.1:<port>` with your a
 
 A managed run starts with `run.start`, and it waits for a card in the approval tray ([Managed Runs](../agents/managed-runs.md#review-cards)). A headless session has no tray. Thus only the mode Allow all of `agent-permissions.json` in the data folder lets an agent start a run in a headless session ([Permissions File](../agents/side-chat.md#permissions-file)). The runs use the Python environment of the image, which `CALIPER_RUN_PYTHON` names.
 
+The home folder of the container is `/tmp`, thus the files that a run downloads there end with the container. To keep such files, mount a folder of the Linux machine for them. For the MNIST example, add `-v <MNIST folder>:/mnist -e CALIPER_MNIST_DATA_DIR=/mnist` to the start command.
+
 ## Session End
 
 These events end a session container:
