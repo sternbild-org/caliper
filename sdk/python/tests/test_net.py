@@ -9,6 +9,7 @@ import gc
 import json
 import os
 import select
+import signal
 import socket
 import subprocess
 import sys
@@ -1254,6 +1255,42 @@ def test_event_queue_is_bounded(server, viewer_closed):
 # ---------------------------------------------------------------------------
 # shutdown
 # ---------------------------------------------------------------------------
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+def test_sigterm_closes_the_stream_with_shutdown(mode, tmp_path):
+    code = """
+import caliper, contextlib, sys
+with contextlib.redirect_stdout(sys.stderr):
+    server = caliper.serve()
+print(server.port, server.token, flush=True)
+sys.stdin.read()
+"""
+    env = {**os.environ, "CALIPER_DATA_DIR": str(tmp_path), "PYTHONPATH": str(PKG.parent)}
+    with subprocess.Popen([sys.executable, "-c", code], env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as child:
+        port, token = child.stdout.readline().split()
+        with RawViewer(types.SimpleNamespace(port=int(port), token=token)) as viewer:
+            viewer.send(w.Hello("viewer"))
+            viewer.expect(lambda m: isinstance(m, w.Views), "attachment")
+            child.terminate()
+            bye = viewer.expect(lambda m: isinstance(m, w.Bye), "SIGTERM acknowledgment")
+            assert bye.reason == w.BYE_SHUTDOWN
+            assert viewer.next() is None
+            assert viewer.close_code == w.CLOSE_GOING_AWAY
+        assert child.wait() == 128 + signal.SIGTERM
+    assert not list((tmp_path / "streams").glob("*.json"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+def test_a_script_keeps_its_own_sigterm_handler(mode):
+    previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        with caliper.serve():
+            assert signal.getsignal(signal.SIGTERM) == signal.SIG_IGN
+        assert signal.getsignal(signal.SIGTERM) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def test_close_with_a_viewer_connected(mode):
     server = caliper.serve()
     port = server.port

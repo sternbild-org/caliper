@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import signal
 import sys
 import threading
 import time
@@ -164,6 +165,15 @@ _extra_routes: list = []     # _attach_transport() (tests, custom transports)
 _auto_tried = False
 
 
+def _terminate(signum, frame) -> None:
+    # Unwind the interrupted operation before the exit handler takes its locks.
+    # The shell convention for an exit due to a signal is 128 + its number.
+    server = _server
+    if server is not None:
+        server._finished = False
+    raise SystemExit(128 + signum)
+
+
 def _set_routes() -> None:
     global _routes
     rs = []
@@ -174,6 +184,14 @@ def _set_routes() -> None:
     rs.extend(r for r in _extra_routes if not r.closed)
     _publisher.rings = [r.ring for r in rs if not r.sync]
     _routes = tuple(rs)
+    # Only the main thread can install a Python signal handler. A script
+    # with its own handler (including SIG_IGN) owns the shutdown decision.
+    if os.name == "posix" and threading.current_thread() is threading.main_thread():
+        handler = signal.getsignal(signal.SIGTERM)
+        if rs and handler == signal.SIG_DFL:
+            signal.signal(signal.SIGTERM, _terminate)
+        elif not rs and handler is _terminate:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
 def _auto_routes() -> tuple:
@@ -1309,6 +1327,8 @@ def close() -> None:
     """Close every route: the window, the offscreen canvas and the session.
 
     The next view call opens a new session. The call also runs at interpreter exit.
+    On POSIX, a route on the main thread installs a SIGTERM handler if the script uses
+    the default action. SIGTERM requests shutdown and exits through this cleanup.
     """
     global _window, _session_route, _auto_tried
     with LOCK:
