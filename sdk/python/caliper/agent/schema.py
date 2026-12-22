@@ -1,9 +1,9 @@
 """A validator for the JSON Schema subset of Caliper's command descriptors.
 
 The command layer checks every argument object against its full schema, with
-the keywords listed in design/command-layer.md (`type`, `properties`,
-`required`, `additionalProperties`, `anyOf`, `oneOf`, `items`, `minItems`, `maxItems`, `enum`,
-`minimum`, `maximum`, `minLength`, `maxLength`, `pattern`). The sidecar runs the
+the keywords of its schemas (`type`, `properties`,
+`required`, `additionalProperties`, `items`, `minItems`, `maxItems`, `enum`,
+`minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `anyOf`, `oneOf`). The sidecar runs the
 same checks on each tool input the model produced before it runs the tool,
 because eager input streaming leaves validation to the client and the SDK's
 tolerant parser can return a truncated object. The command layer stays the

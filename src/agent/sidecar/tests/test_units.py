@@ -611,3 +611,16 @@ def test_approved_command_follows_the_job_before_the_next_tool():
     receipt = output_from_envelope({"ok": True, "result": {"response": response}})
     out = asyncio.run(follow_job(Reader(), receipt))
     assert out.result["response"] == {**response, "result": {"id": "points", "outputs": []}}
+
+
+def test_generated_requests_keep_receipts_and_nullable_fields():
+    from typing import get_type_hints
+
+    from caliper.agent import _commands_gen as commands
+
+    assert get_type_hints(commands.instrument_list)["return"] == commands.Request[commands.Job[commands.InstrumentListResult]]
+    assert get_type_hints(commands.review_status)["return"] == commands.Request[commands.ReviewStatusResult]
+    assert commands.review_status().args == {}
+    assert commands.events_wait(job=1, snapshot=True).args == {"job": 1, "snapshot": True}
+    assert commands.page_snapshot(cursor_step=None).args == {"cursor_step": None}
+    assert commands.page_snapshot().args == {}

@@ -54,13 +54,13 @@ def _collect(data: dict[str, Any]) -> tuple[list[tuple[Any, types.Type, types.Ty
 
 def render_python(data: dict[str, Any]) -> str:
     commands, names = _collect(data)
+    receipt = types.read(registry_commands.fragment_schemas(data)["job_receipt"])
     lines = [
         f'"""{registry_commands.BANNER}',
         "",
         "One function per command builds a typed request. A client sends the",
-        "request with its own transport. `Request[T]` names the type `T` of the value",
-        "that the command produces: in the response, or in the `done` event of its",
-        "job when `job` is `always`.",
+        "request with its own transport. `Request[T]` gives the type of the reply.",
+        "A `Job[T]` receipt identifies a job whose final event carries a value of type T.",
         '"""',
         "from __future__ import annotations",
         "",
@@ -68,6 +68,10 @@ def render_python(data: dict[str, Any]) -> str:
         "from typing import Any, Final, Generic, Literal, NotRequired, TypedDict, TypeVar",
         "",
         'T = TypeVar("T")',
+        "",
+        "",
+        "class Job(TypedDict, Generic[T]):",
+        *(f"    {field.name}: {types.python_type(field.type, names)}" for field in receipt.fields),
         "",
         "",
         "class Unset:",
@@ -128,9 +132,12 @@ def render_python(data: dict[str, Any]) -> str:
                 optional.append(pair)
                 params.append(f"{param}: {text} | None = None")
         signature = ("*, " + ", ".join(params)) if params else ""
+        value_text = types.python_type(value, names)
+        result = {"never": value_text, "always": f"Job[{value_text}]",
+                  "by_step": f"{value_text} | Job[{value_text}]"}[command.job]
         lines += [
             "",
-            f"def {command.tool_name}({signature}) -> Request[{types.python_type(value, names)}]:",
+            f"def {command.tool_name}({signature}) -> Request[{result}]:",
             f'    """{command.brief}"""',
             f"    return Request({json.dumps(command.name)}, "
             f"_args({{{', '.join(required)}}}, {{{', '.join(optional)}}}, {{{', '.join(nullable)}}}), "

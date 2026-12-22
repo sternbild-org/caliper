@@ -326,7 +326,7 @@ async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
         return output
     response = output.result.get("response")
     receipt = response.get("result") if isinstance(response, dict) else output.result
-    if not isinstance(receipt, dict) or set(receipt) != {"job"}:
+    if not isinstance(receipt, dict) or receipt.keys() != commands.Job.__annotations__.keys():
         return output
     job = receipt["job"]
     query = commands.events_wait(job=job, snapshot=True)
