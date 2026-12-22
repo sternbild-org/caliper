@@ -20,7 +20,7 @@ The agent applies this rule to the command table, not to a fixed list. A read mu
 
 A command whose descriptor in the command table sets `"agents": false` belongs to the user, and [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists these commands. The agent offers none of these commands as a tool in any session, general or widget. If the model calls one anyway, the agent answers as for an unknown tool.
 
-The agent client for Caliper API also refuses the call with `command.not_allowed` before it sends anything. That code matches the refusal code of the command layer. A table without the `agents` field opens every command to agents. To revert a change, the agent makes an ordinary edit for you to review.
+The agent client for Caliper API also refuses the call with `command.not_allowed` before it sends anything. That code matches the refusal code of the command layer. A table without the `agents` field opens every command to agents. To revert a change, the agent makes an ordinary edit, which gets the same review as its other edits.
 
 Every call of a widget session carries `X-Caliper-Preview` with the session preview id. The agent sends every edit without `dry_run`, thus it applies to the preview and never to the open blueprint. The agent sends no permission request in a widget session, and it never begins, commits, or discards a preview. Only you commit it, with Accept.
 

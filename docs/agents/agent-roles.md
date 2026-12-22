@@ -17,7 +17,7 @@ Both roles act on Caliper App through the command layer, and Caliper AI hands la
 
 Both roles speak the Agent Client Protocol (ACP) to the app. Thus the app shows their messages, thoughts, and tool calls in the same way, and a Stop control cancels either role.
 
-Both roles act on the app through its command layer. Every blueprint edit is a command. The app validates blueprint edits and records undoable edits in the workspace journal. Approval depends on the command, the permission mode and any applicable rule. An overwrite of a saved instrument still requires approval in Allow all. In Ask mode, an ordinary edit to the open blueprint waits for review unless a session rule or a saved rule permits it. The inline prompt shows a preview for acceptance. Side chat and outside clients use their respective permission modes.
+Both roles act on the app through its command layer. Every blueprint edit is a command. The app validates blueprint edits and records undoable edits in the workspace journal. Approval depends on the command, the permission mode and any applicable rule. In Allow all, a copy, a rename, a removal or an overwrite of a saved instrument still requires approval. In Ask mode, an ordinary edit to the open blueprint waits for review unless a session rule or a saved rule permits it. The inline prompt shows a preview for acceptance. Side chat and outside clients use their respective permission modes.
 
 The app identifies each command sender from the request token, not from request headers. Commands with the token in `api.json` use the MCP permission mode. Chat and inline sessions receive separate tokens. The chat uses its permission mode and the inline prompt uses preview acceptance. Reads and permitted edits can run without a card. The app prints your session token when the HTTP interface starts, or reads it from your token file (`--api-token-file`). The app writes this token to no file ([Caliper API](http-api.md#command-origin)).
 
@@ -100,7 +100,7 @@ Caliper App controls which agent commands wait on approval cards through four mo
 | `ask` | `Ask` | Default mode. Open-blueprint edits, saved-data changes, and code execution wait on a card. |
 | `accept_edits` | `Accept edits` | Open-blueprint edits apply at once. Other governed commands still wait on a card. |
 | `read_only` | `Read only` | Permits reads, dry runs, and preview edits. Refuses every other change. |
-| `allow_all` | `Allow all` | Runs governed commands without a card, except saved-instrument overwrites and unsaved-blueprint replacements. |
+| `allow_all` | `Allow all` | Runs governed commands without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. |
 
 The app stores modes and saved allow rules in `agent-permissions.json` inside the app-data folder. That JSON file holds `version` (`1`), `modes.chat`, `modes.mcp`, and `rules` entries that pair an `agent` identifier with a `command`. Caliper App checks this file once per frame and before each governed command, then reloads changes from disk without a restart.
 

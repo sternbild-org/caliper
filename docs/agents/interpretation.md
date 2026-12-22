@@ -96,7 +96,7 @@ Standalone traces without `Output` also publish baseline-only `live:trace.probs`
 ## Inference Runs
 
 The inference form of `run.start` launches a managed `HostedInference` process (`caliper.interp._hosted`) for a model, a dictionary and a prompt.
-Hosted inference registers parameters `prompt`, `show_more`, `selected_node`, `clamp`, `retrace`, and read-only parameters `clamp.status`, `output.baseline`, `output.steered`, and `output.status`.
+Hosted inference registers parameters `prompt`, `show_more`, `selected_node`, `clamp`, `retrace`, and read-only parameters `clamp.status`, `output.baseline`, `output.steered`, `output.progress`, and `output.status`.
 It also registers actions `run`, `apply_clamp`, `reset`, and `generate`.
 
 `run.fork` refuses with `run.fork_unavailable` for inference runs too.
