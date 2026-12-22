@@ -72,10 +72,12 @@ test.describe('Browser Display Transitions', () => {
     expect((await pageState(page)).workspaceGeneration).toBe('b');
     expect((await pageState(page)).layoutLocked).toBe(false);
     expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
-    const commands = mock.requests.filter((r) => !r.name.startsWith('GET '));
-    expect(commands.every((r) => r.args.instrument === undefined && r.headers['x-caliper-origin'] === 'ui')).toBe(true);
-    // The snapshot draws each display. The session also follows the attachment in the app events.
-    expect([...new Set(commands.map((r) => r.name))].sort()).toEqual(['events.wait', 'page.snapshot']);
+    const calls = mock.requests.filter((r) => !r.name.startsWith('GET '));
+    expect(calls.every((r) => r.headers['x-caliper-origin'] === 'ui')).toBe(true);
+    // Detach needs the attachment of the script, thus the page follows it.
+    expect(calls.filter((r) => r.name === 'events.wait').map((r) => r.args)).toEqual([{ kinds: ['app'], snapshot: true }]);
+    expect(calls.filter((r) => r.name !== 'events.wait').every((r) =>
+      r.name === 'page.snapshot' && r.args.instrument === undefined)).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn'), timeout: 0 });
   });
 

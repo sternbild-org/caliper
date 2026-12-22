@@ -2621,6 +2621,7 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
     assert caliper.show(W, name="w") is False         # still returns at once, nothing attached
 
 
+@pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")
 @pytest.mark.parametrize("mode", ["native"], indirect=True)
 def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatch):
     """The second accepted frame must wait for room before BYE."""
@@ -2661,6 +2662,7 @@ def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatc
         server.close()
 
 
+@pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")
 @pytest.mark.parametrize("mode", ["native"], indirect=True)
 def test_native_close_reports_the_cause_behind_blocked_output(server, monkeypatch):
     """A last socket error must preserve the server's first close reason."""
