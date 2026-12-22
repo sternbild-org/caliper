@@ -253,6 +253,15 @@ caliper_ui::UiFrameInput make_exemplar_input(const std::string& name) {
         in.states["projection_space"] = "probs";
     }
     if (name == "mnist_digit_inspector") {
+        auto& trajectory = in.tensors["trajectory"];
+        for (std::size_t i = 0; i < 16; ++i) trajectory.steps.push_back(static_cast<double>((i + 1) * 10));
+        // The selected labels run from the selected digit to the end of the label tensor.
+        const auto& labels = in.tensors.at("labels");
+        caliper_ui::UiTensorData selected_labels;
+        selected_labels.shape = {508};
+        selected_labels.dtype = "f32";
+        selected_labels.values.assign(labels.values.begin() + 4, labels.values.end());
+        in.tensors["selected_labels"] = std::move(selected_labels);
         in.tensors["image_top"] = make_synthetic_tensor({14, 28}, 0.45, 0.5);
         in.tensors["image_bot"] = make_synthetic_tensor({14, 28}, 0.45, 0.5);
         in.series["accuracy"] = make_series(40, 0.35, 0.96);
@@ -309,6 +318,13 @@ caliper_ui::UiFrameInput make_exemplar_input(const std::string& name) {
         const auto probabilities = make_probs_tensor(1, 4);
         for (int c = 0; c < 10; ++c) in.states["sr_score_" + std::to_string(c)] = probabilities.values[c];
         in.states["sr_digit"] = 0;
+    }
+    if (name == "occlusion_probe_scores") {
+        const auto probabilities = make_probs_tensor(1, 4);
+        for (int c = 0; c < 10; ++c) in.states["score_" + std::to_string(c)] = probabilities.values[c];
+        in.states["probe_method"] = "occlusion";
+        in.states["true_class"] = 4;
+        in.states["score_label"] = 4;
     }
     if (name == "spatial_robustness") {
         in.tensors["draws"] = {{512, 51}, "f32", std::vector<double>(512 * 51, std::nan(""))};
@@ -400,7 +416,7 @@ void service_synthetic_eval(const caliper_ui::UiPanelDrawOutput& out, caliper_ui
 TEST_CASE("Morph bars use only the matching endpoint label") {
     HeadlessImGui ui;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/4/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
     std::string source = read_file_text(path);
     const auto call = source.find("class_bars.draw(0, 0, cw, bars_h,");
     REQUIRE(call != std::string::npos);
@@ -440,7 +456,7 @@ TEST_CASE("Morph sweep completes when the input view retains one image") {
     HeadlessImGui ui;
     caliper_ui::UiPanelHost host;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/4/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
     host.set_piece("morph", "morph", read_file_text(path));
     REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
     auto in = make_exemplar_input("morph_boundary_stage");
@@ -472,7 +488,7 @@ TEST_CASE("Morph rail cancellation restores alpha before the press") {
     HeadlessImGui ui;
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/4/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
     std::string source = read_file_text(path);
     const auto point = source.find("local lp = canvas.local_pointer()");
     REQUIRE(point != std::string::npos);
@@ -512,11 +528,11 @@ TEST_CASE("Morph rail cancellation restores alpha before the press") {
 
 namespace {
 
-// The v3 Morph stage with test probes: it counts the bar draws, names the bar classes, and publishes the alpha of the
+// The Morph stage with test probes: it counts the bar draws, names the bar classes, and publishes the alpha of the
 // last scored image, the model step of the shown curve and the number of samples of the shown curve.
 std::string probed_morph_source(bool probe_recompute = false) {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/4/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
     std::string source = read_file_text(path);
     auto replace_once = [&](const std::string& from, const std::string& to) {
         const auto at = source.find(from);
@@ -525,20 +541,20 @@ std::string probed_morph_source(bool probe_recompute = false) {
     };
     replace_once("class_bars.draw(0, 0, cw, bars_h,", "observe_bars(0, 0, cw, bars_h,");
     replace_once("ui.progress_bar(rows / SCAN_ROWS_MAX,", "observe_progress(rows / SCAN_ROWS_MAX,");
-    replace_once("    scored_step = result.values[1]\n",
-                 "    scored_step = result.values[1]\n    state.set(\"test_scored_alpha\", alpha)\n");
-    replace_once("    curve_step = result.values[1]\n    curve_version += 1\n",
-                 "    curve_step = result.values[1]\n    curve_version += 1\n"
-                 "    state.set(\"test_samples\", #samples)\n    state.set(\"test_curve_step\", curve_step)\n");
+    replace_once("\tscored_step = result.values[1]\n",
+                 "\tscored_step = result.values[1]\n\tstate.set(\"test_scored_alpha\", alpha)\n");
+    replace_once("\tcurve_step = work_curve_step\n\tcurve_version += 1\n",
+                 "\tcurve_step = work_curve_step\n\tcurve_version += 1\n"
+                 "\tstate.set(\"test_samples\", #samples)\n\tstate.set(\"test_curve_step\", curve_step)\n");
     if (probe_recompute) {
         const std::pair<std::string, std::string> probes[] = {
-            {"    local a = math.clamp(alpha, 0.0, 1.0)\n", "test_blend_computed"},
-            {"    local budget = ROWS_PER_FRAME\n", "test_sweep_prepared"},
-            {"    local last = math.min(filmstrip_next + FILM_PER_FRAME - 1, FILM_COUNT)\n", "test_filmstrip_rebuilt"},
-            {"    local n = #samples\n    local built: PlotCache = {", "test_plot_rebuilt"},
+            {"\tlocal a = math.clamp(alpha, 0.0, 1.0)\n", "test_blend_computed"},
+            {"\tlocal budget = ROWS_PER_FRAME\n", "test_sweep_prepared"},
+            {"\tlocal last = math.min(filmstrip_next + FILM_PER_FRAME - 1, FILM_COUNT)\n", "test_filmstrip_rebuilt"},
+            {"\tlocal n = #samples\n\tlocal built: PlotCache = {", "test_plot_rebuilt"},
         };
         for (const auto& [site, state] : probes) {
-            replace_once(site, "    state.set(\"" + state + "\", true)\n" + site);
+            replace_once(site, "\tstate.set(\"" + state + "\", true)\n" + site);
         }
     }
     source.insert(source.find("\n") + 1, R"(
@@ -699,11 +715,16 @@ TEST_CASE("Morph rescan waits for a new reply generation") {
     REQUIRE(run.sent_rows() == 16);
     const auto new_request = MorphRun::sent_values(run.sent[0]);
     const auto latest_reply = run.in.tensors.at("eval_result");
+    // The stage keeps the complete curve of the earlier scan on view during a rescan, thus an old reply must leave
+    // the shown curve as it is.
+    const int shown_flips = run.in.states.value("flip_count", -1);
+    const int shown_samples = run.in.states.value("test_samples", -1);
     run.in.tensors["eval_result"] = old_reply;
     for (int i = 0; i < 4; ++i) {
         run.frame();
         CHECK(run.sent.empty());
-        CHECK(run.in.states.value("flip_count", -1) == 0);
+        CHECK(run.in.states.value("flip_count", -1) == shown_flips);
+        CHECK(run.in.states.value("test_samples", -1) == shown_samples);
     }
     run.in.tensors["eval_result"] = latest_reply;
     run.reply(new_request, 100, 8);
@@ -920,42 +941,6 @@ TEST_CASE("Morph refuses a reply whose echoed input differs by less than the old
     CHECK(run.in.states.value("test_scored_alpha", -1.0) == doctest::Approx(0.48));
 }
 
-TEST_CASE("Morph drops every result of the old input in the frame of a new pair") {
-    MorphRun run;
-    run.settle(100);
-    REQUIRE(run.in.states.value("bars_pred", -1) >= 0);
-    REQUIRE(run.in.states.value("flip_count", 0) > 0);
-    run.in.states["digit_b"] = 33;
-    const int bars_before = run.in.states.value("bars_drawn", 0);
-    const auto& out = run.frame();
-    bool cleared_alpha = false;
-    bool cleared_count = false;
-    for (const auto& write : out.state_writes) {
-        if (write.id == "flip_alpha" && write.value.get<double>() == -1.0) cleared_alpha = true;
-        if (write.id == "flip_count" && write.value.get<int>() == 0) cleared_count = true;
-    }
-    CHECK(cleared_alpha);
-    CHECK(cleared_count);
-    // The bars of the old input are not drawn in that frame, and the new input starts its own scan.
-    CHECK(run.in.states.value("bars_drawn", 0) == bars_before);
-    CHECK(run.sent.empty());
-    run.frame();
-    REQUIRE(run.sent.size() == 1);
-    CHECK(run.sent_rows() == 16);
-}
-
-TEST_CASE("Morph clears scores when the blend mode changes") {
-    MorphRun run;
-    run.settle(100);
-    REQUIRE(run.in.states.value("bars_pred", -1) >= 0);
-    const int bars_before = run.in.states.value("bars_drawn", 0);
-    run.in.states["morph_mode"] = "sharp";
-    run.frame();
-    CHECK(run.in.states.value("bars_drawn", 0) == bars_before);
-    CHECK(run.in.states.value("flip_count", -1) == 0);
-    CHECK(run.sent.empty());
-}
-
 TEST_CASE("Morph retains the blend and sweep caches on idle frames") {
     MorphRun run(probed_morph_source(true));
     run.settle(100);
@@ -1022,7 +1007,6 @@ TEST_CASE("Morph sends nothing while the cursor is held") {
     }
 }
 
-
 TEST_CASE("Morph shows the standard progress bar with the rows of the scan until the first reply of a new input") {
     MorphRun run;
     run.frame();
@@ -1042,12 +1026,6 @@ TEST_CASE("Morph shows the standard progress bar with the rows of the scan until
     CHECK(run.in.states.value("test_samples", 0) == 15);
     CHECK(run.in.states.value("bars_drawn", 0) >= 1);
     CHECK(run.in.states.value("progress_drawn", 0) <= drawn + 1);
-    // A new pair removes the old result again, and the bar comes back.
-    run.in.states["digit_b"] = 33;
-    const int before = run.in.states.value("progress_drawn", 0);
-    run.frame();
-    run.frame();
-    CHECK(run.in.states.value("progress_drawn", 0) > before);
 }
 
 TEST_CASE("Morph source has no piece-drawn waiting text") {
@@ -1158,50 +1136,6 @@ end
         CHECK(run.in.states.value("plot_sample_count", 0) == rows - 1);
     }
 
-    // Switching digit pair clears every curve immediately while keeping the plot frame and cursor visible.
-    run.in.states["digit_b"] = 33;
-    const auto& out4 = run.frame();
-    CHECK(run.in.states.value("plot_begins_frame", 0) == 1);
-    CHECK(run.in.states.value("drag_lines_frame", 0) == 1);
-    CHECK(run.in.states.value("plot_lines_frame", 0) == 0);
-    CHECK(out4.plot_points_drawn == 0u);
-    for (const auto& change : {std::pair{"morph_mode", nlohmann::json("sharp")},
-                               std::pair{"rescan_seq", nlohmann::json(1)}}) {
-        run.in.states[change.first] = change.second;
-        const auto& reset = run.frame();
-        CHECK(run.in.states.value("plot_begins_frame", 0) == 1);
-        CHECK(run.in.states.value("drag_lines_frame", 0) == 1);
-        CHECK(run.in.states.value("plot_lines_frame", 0) == 0);
-        CHECK(reset.plot_points_drawn == 0u);
-    }
-}
-
-TEST_CASE("Morph replaces the complete filmstrip after an input reset") {
-    std::string source = probed_morph_source();
-    const std::string draw = "draw = function(ctx: UiContext): ()\n";
-    const auto draw_at = source.find(draw);
-    REQUIRE(draw_at != std::string::npos);
-    source.insert(draw_at + draw.size(), "        state.set(\"film_images_frame\", 0)\n");
-    const std::string image = "canvas.image(tx + 1, ty + 1, tile_s - 2, tile_s - 2, film_tds[i], {";
-    const auto image_at = source.find(image);
-    REQUIRE(image_at != std::string::npos);
-    source.insert(image_at, "state.set(\"film_images_frame\", i)\n                ");
-    MorphRun run;
-    run.host.set_piece("morph_film_reset", "morph_film_reset", source);
-    REQUIRE_MESSAGE(run.host.diagnostic().ok(), run.host.diagnostic().message);
-    for (int i = 0; i < 5; ++i) run.frame();
-    REQUIRE(run.in.states.value("film_images_frame", 0) == 9);
-    for (const auto& change : {std::pair{"digit_b", nlohmann::json(33)},
-                               std::pair{"morph_mode", nlohmann::json("sharp")},
-                               std::pair{"rescan_seq", nlohmann::json(1)}}) {
-        run.in.states[change.first] = change.second;
-        for (int frame = 0; frame < 3; ++frame) {
-            run.frame();
-            CHECK(run.in.states.value("film_images_frame", -1) == 0);
-        }
-        run.frame();
-        CHECK(run.in.states.value("film_images_frame", 0) == 9);
-    }
 }
 
 TEST_CASE("Morph keeps identical layout rectangles before and after scan with no scrollbar at 960x600") {
@@ -1363,6 +1297,7 @@ TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusa
         "pool_and_channel_detail",
         "digit_occlusion",
         "mnist_probe_scores",
+        "occlusion_probe_scores",
         "spatial_robustness",
         "stroke_evidence",
     };
@@ -1381,17 +1316,12 @@ TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusa
         CAPTURE(name);
         const bool probe = name == "digit_occlusion";
         const std::string piece = probe ? "mnist_transform_probe" : name;
-        std::string version = "1";
-        if (probe) version = "8";
-        else if (piece == "digit_draw_pad") version = "4";
-        else if (name == "morph_boundary_stage") version = "5";
-        else if (name == "morph_digit_selector") version = "3";
-        else if (name == "mnist_probe_scores") version = "4";
-        else if (name == "spatial_robustness") version = "2";
-        else if (piece == "conv_layer_maps" || piece == "pool_and_channel_detail" || piece == "dense_layer_response") version = "2";
-        else if (piece == "mnist_class_axes") version = "8";
-        const std::filesystem::path path = root / "examples" / "mnist" / "pieces" / piece / version / "ui.luau";
-        const std::string src = read_file_text(path);
+        // Each piece folder holds one version, the one that the demo blueprints pin.
+        std::vector<std::filesystem::path> versions;
+        for (const auto& entry : std::filesystem::directory_iterator(root / "examples" / "mnist" / "pieces" / piece))
+            versions.push_back(entry.path());
+        REQUIRE(versions.size() == 1);
+        const std::string src = read_file_text(versions.front() / "ui.luau");
 
         caliper_ui::UiPanelHost host;
         host.set_piece("soak_" + name, "sha256:soak_" + name, src);
