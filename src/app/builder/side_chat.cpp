@@ -664,22 +664,25 @@ std::string SideChat::permission_word() const { return hooks_.permission_mode ? 
 
 std::string SideChat::permission_note() const { return hooks_.permission_note ? hooks_.permission_note() : std::string(); }
 
-void SideChat::cycle_permission_mode() {
+void SideChat::set_permission_mode(const std::string& mode) {
     if (!hooks_.set_permission_mode) return;
+    if (const Error failed = hooks_.set_permission_mode(mode)) notice("MODE NOT SAVED", failed);
+}
+
+void SideChat::cycle_permission_mode() {
     const std::string now = permission_word();
-    hooks_.set_permission_mode(now == "Ask" ? "accept_edits" : now == "Accept edits" ? "read_only" : "ask");
+    set_permission_mode(now == "Ask" ? "accept_edits" : now == "Accept edits" ? "read_only" : "ask");
 }
 
 void SideChat::set_allow_all(bool on) {
-    if (!hooks_.set_permission_mode) return;
     const std::string word = permission_word();
     if (on) {
-        hooks_.set_permission_mode("allow_all");
+        set_permission_mode("allow_all");
     } else if (word == "Allow all") {
-        hooks_.set_permission_mode("ask");
+        set_permission_mode("ask");
     } else if (!permission_note().empty()) {
         // After a failed save: save the mode the person chose again, never a looser one.
-        hooks_.set_permission_mode(word == "Read only" ? "read_only" : word == "Accept edits" ? "accept_edits" : "ask");
+        set_permission_mode(word == "Read only" ? "read_only" : word == "Accept edits" ? "accept_edits" : "ask");
     }
 }
 
@@ -1113,9 +1116,7 @@ public:
     }
     void clear_draft() override { chat_.clear_draft(); }
     void undo_turn(int turn) override { chat_.undo_turn(turn); }
-    void set_permission_mode(const std::string& mode) override {
-        if (chat_.hooks_.set_permission_mode) chat_.hooks_.set_permission_mode(mode);
-    }
+    void set_permission_mode(const std::string& mode) override { chat_.set_permission_mode(mode); }
     void cycle_permission_mode() override { chat_.cycle_permission_mode(); }
     void set_allow_all(bool on) override { chat_.set_allow_all(on); }
     void permission_notice_act(std::size_t line, const std::string& text) override {

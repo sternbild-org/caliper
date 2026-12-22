@@ -1635,7 +1635,7 @@ replaced_by = "command.cancelled"
 copies = []
 
 [entries."command.busy"]
-summary = "An immediate command needs a resource that another job or process holds."
+summary = "An immediate command needs a resource that another job or process holds, or it must follow a change of the window that still waits."
 source = "src/core/commands/command.cpp"
 status = "active"
 copies = [
