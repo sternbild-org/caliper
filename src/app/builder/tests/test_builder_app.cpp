@@ -15,10 +15,9 @@
 
 #include "protocol/env_gen.h"
 #include "blueprint_test_workspace.h"
-#include "../../../../tests/support/gpu_skip.h"
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/test_proc.h"
 
-#include "runtime/embed/core_lifecycle.h"
 #include "core/stores/metrics_store.h"
 #include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
@@ -58,6 +57,8 @@
 #endif
 
 using namespace blueprint_test;
+using caliper_test::app_executable;
+using caliper_test::app_renderer_ready;
 using nlohmann::json;
 
 #ifndef _WIN32
@@ -243,38 +244,6 @@ caliper_builder::acp::RunResult run_app(const std::string& exe, const std::strin
     lim.timeout_ms = 200000;
     lim.max_output_bytes = 16u << 20;
     return caliper_builder::acp::run_process(o, lim);
-}
-
-// Direct runs can omit the app. A required GPU run must exercise it.
-// The device control in Testing, GPU Tests, applies before any child starts.
-const char* app_executable() {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        REQUIRE_MESSAGE(!caliper_test::require_gpu(), "missing " << std::string(caliper_env::kTestCaliperExe));
-        MESSAGE("caliper_builder_app skipped: needs " << std::string(caliper_env::kTestCaliperExe));
-        return nullptr;
-    }
-    if (caliper_test::force_no_gpu()) {
-        CALIPER_NOTE_NO_GPU("no device by request of " << std::string(caliper_env::kTestForceNoGpu));
-        return nullptr;
-    }
-    return exe;
-}
-
-// The app and test link the same core. Ask it which backend the child must
-// report. Selection alone cannot show that the child started the renderer.
-bool app_renderer_ready(const std::string& log, int code) {
-    std::string why;
-    const auto renderer = caliper_host::core_select_renderer(&why);
-    REQUIRE_MESSAGE(renderer, why);
-    const std::string backend = renderer->name();
-    const auto start = caliper_test::app_renderer_start(log, code, backend);
-    if (start == caliper_test::AppRendererStart::no_device) {
-        CALIPER_NOTE_NO_GPU("no device for " << backend);
-        return false;
-    }
-    REQUIRE_MESSAGE(start == caliper_test::AppRendererStart::started, "expected [renderer] " << backend);
-    return true;
 }
 
 std::string app_root(const std::string& name) {

@@ -93,7 +93,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)
-        # Select the GPU main for this target only. Other builder tests share test_main.cpp.
+        # Select the GPU main for a target with app cases. Other builder tests share test_main.cpp.
         target_compile_definitions(caliper_builder_pane_tests PRIVATE CALIPER_TEST_APP_GPU)
         target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         # The link of Open in browser, from the real AppApi to the opener. AppApi::start()

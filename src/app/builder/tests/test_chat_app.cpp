@@ -20,9 +20,10 @@
 //     head-mean attention. The chat leaves the API alone, since the person
 //     started it.
 //
-// They need the caliper executable (CALIPER_TEST_CALIPER_EXE) and a Metal
-// device, and the second the producer (CALIPER_TEST_PRODUCER_EXE) and the
-// test instruments (CALIPER_TEST_INSTRUMENTS); without them they say they are skipped.
+// They need the caliper executable (CALIPER_TEST_CALIPER_EXE) and a GPU
+// device, and the second the producer (CALIPER_TEST_PRODUCER_EXE), which only
+// macOS builds, and the test instruments (CALIPER_TEST_INSTRUMENTS); without
+// them they say they are skipped.
 #include <stb_image.h>
 
 #include "protocol/env_gen.h"
@@ -31,6 +32,7 @@
 #include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/test_proc.h"
 #include <nlohmann/json.hpp>
 
@@ -50,6 +52,8 @@
 namespace fs = std::filesystem;
 using nlohmann::json;
 namespace acp = caliper_builder::acp;
+using caliper_test::app_executable;
+using caliper_test::app_renderer_ready;
 
 #ifndef _WIN32
 
@@ -113,17 +117,12 @@ std::map<std::string, int> agent_commands(const fs::path& ws) {
     return out;
 }
 
-bool metal(const std::string& err) { return err.find("[renderer] metal") != std::string::npos; }
-
 }  // namespace
 
 TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the cards, Ask in chat and the API it starts" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const fs::path root = fresh("chat-app");
@@ -194,10 +193,7 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
     const auto run = acp::run_process(o, lim);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK(run.err.find("[ui] stopped") == std::string::npos);
@@ -284,14 +280,13 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
 
 TEST_CASE("chat app: plot attention entropy per layer while it trains, from the in-app chat (the agent is a script)" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
     const char* producer_exe = std::getenv(caliper_env::kTestProducerExe);
     const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer_exe || !*producer_exe || !instruments || !*instruments) {
-        std::printf("caliper_side_chat_app skipped: needs %s, %s and %s\n", caliper_env::kTestCaliperExe,
-                    caliper_env::kTestProducerExe, caliper_env::kTestInstruments);
-        return;
-    }
+    if (!producer_exe || !*producer_exe || !instruments || !*instruments)
+        CALIPER_SKIP_NOT_APPLICABLE("the live case needs " << std::string(caliper_env::kTestProducerExe) << " and "
+                                    << std::string(caliper_env::kTestInstruments) << " (macOS)");
+    const char* exe = app_executable();
+    if (!exe) return;
     const fs::path root = fresh("chat-live");
     const fs::path ws = root / "ws", data = root / "data", shots = root / "shots";
     for (const fs::path& d : {ws, data, shots, root / "apps"}) fs::create_directories(d);
@@ -356,10 +351,7 @@ TEST_CASE("chat app: plot attention entropy per layer while it trains, from the 
     caliper_test::end_process(*producer);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK(run.err.find("[ui] stopped") == std::string::npos);
@@ -385,14 +377,13 @@ TEST_CASE("chat app: plot attention entropy per layer while it trains, from the 
 
 TEST_CASE("chat app: the Shared GPU note while a live run is attached and the agent is marked as local" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
     const char* producer_exe = std::getenv(caliper_env::kTestProducerExe);
     const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer_exe || !*producer_exe || !instruments || !*instruments) {
-        std::printf("caliper_side_chat_app skipped: needs %s, %s and %s\n", caliper_env::kTestCaliperExe,
-                    caliper_env::kTestProducerExe, caliper_env::kTestInstruments);
-        return;
-    }
+    if (!producer_exe || !*producer_exe || !instruments || !*instruments)
+        CALIPER_SKIP_NOT_APPLICABLE("the live case needs " << std::string(caliper_env::kTestProducerExe) << " and "
+                                    << std::string(caliper_env::kTestInstruments) << " (macOS)");
+    const char* exe = app_executable();
+    if (!exe) return;
     const fs::path root = fresh("chat-gpu-note");
     const fs::path ws = root / "ws", data = root / "data", shots = root / "shots";
     for (const fs::path& d : {ws, data, shots, root / "apps"}) fs::create_directories(d);
@@ -447,10 +438,7 @@ TEST_CASE("chat app: the Shared GPU note while a live run is attached and the ag
     caliper_test::end_process(*producer);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK(run.err.find("[ui] stopped") == std::string::npos);
@@ -473,11 +461,8 @@ TEST_CASE("chat app: the Shared GPU note while a live run is attached and the ag
 // script's `patience <seconds>` sets how long the steps after it may wait.
 TEST_CASE("chat app: a step of the input script waits as long as patience says, then stops the script" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const fs::path root = fresh("chat-patience");
     const fs::path ws = root / "ws", data = root / "data";
     for (const fs::path& d : {ws, data, root / "apps"}) fs::create_directories(d);
@@ -499,6 +484,7 @@ TEST_CASE("chat app: a step of the input script waits as long as patience says, 
     const auto run = acp::run_process(o, lim);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.err.find("[ui] patience 1800 frames") != std::string::npos);
     CHECK(run.err.find("[ui] patience 3 s") != std::string::npos);
     CHECK(run.err.find("[ui] found gate") != std::string::npos);
@@ -529,11 +515,8 @@ TEST_CASE("chat app: a step of the input script waits as long as patience says, 
 TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answers, the settings' rules and a saved "
           "Allow all" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     // A capture run gives the window's size and a folder for its frames.
@@ -624,10 +607,7 @@ TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answ
     std::ofstream(root / "stderr.txt") << run.err;   // the whole log, beside the frames
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK(run.err.find("[ui] stopped") == std::string::npos);
@@ -669,11 +649,8 @@ TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answ
 TEST_CASE("chat app: a rule that the person writes into agent-permissions.json while the app runs applies with no "
           "restart, and a file with an error grants nothing" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const fs::path root = fresh("chat-rules-file");
@@ -745,10 +722,7 @@ TEST_CASE("chat app: a rule that the person writes into agent-permissions.json w
     std::ofstream(root / "stderr.txt") << run.err;
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK(run.err.find("[ui] stopped") == std::string::npos);

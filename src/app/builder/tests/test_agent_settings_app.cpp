@@ -9,8 +9,8 @@
 //     detached (Detach on the live page; Home keeps it attached).
 // It needs the caliper executable (CALIPER_TEST_CALIPER_EXE), and the second
 // case the producer (CALIPER_TEST_PRODUCER_EXE) and the built instruments
-// (CALIPER_TEST_INSTRUMENTS), as the side chat's live case; without Metal both
-// say they are skipped. No case reaches a model or uses a key.
+// (CALIPER_TEST_INSTRUMENTS), as the side chat's live case, which only macOS
+// builds; without a GPU device both say they are skipped. No case reaches a model or uses a key.
 #include "protocol/env_gen.h"
 #include "app/builder/agent_settings.h"
 #include "app/builder/tests/fake_model_server.h"
@@ -20,6 +20,7 @@
 #include <core/platform/subprocess.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/test_proc.h"
 #include <nlohmann/json.hpp>
 
@@ -31,21 +32,14 @@
 using namespace blueprint_test;
 using nlohmann::json;
 namespace acp = caliper_builder::acp;
+using caliper_test::app_executable;
+using caliper_test::app_renderer_ready;
 
 #ifndef _WIN32
 
-namespace {
-
-bool metal(const std::string& err) { return err.find("[renderer] metal") != std::string::npos; }
-
-}  // namespace
-
 TEST_CASE("agent settings app: Setup in ⌘K's no-provider state opens the settings" * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_agent_settings_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("agent-settings-app");
@@ -77,10 +71,7 @@ TEST_CASE("agent settings app: Setup in ⌘K's no-provider state opens the setti
     const auto run = acp::run_process(o, lim);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_agent_settings_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] the surface is unavailable") != std::string::npos);
     CHECK(run.err.find("[ui] pressed Setup") != std::string::npos);
@@ -96,11 +87,8 @@ TEST_CASE("agent settings app: Setup in ⌘K's no-provider state opens the setti
 
 TEST_CASE("agent settings app: a changed setting ends the widget agent at once, and the next ⌘K makes it anew" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_agent_settings_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
         // Not a skip of the whole entry: the other cases still count.
         std::printf("caliper_agent_settings_app: the settings-change case is not run: it needs "
@@ -145,10 +133,7 @@ TEST_CASE("agent settings app: a changed setting ends the widget agent at once, 
     const auto run = acp::run_process(o, lim);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_agent_settings_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     const size_t unavailable = run.err.find("[ui] the surface is unavailable");
     const size_t chosen = run.err.find("[ui] settings preset ollama");
@@ -171,11 +156,11 @@ TEST_CASE("agent settings app: a changed setting ends the widget agent at once, 
 
 TEST_CASE("agent settings app: List and Probe from the input driver, and a wait that ends at a settled state" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe || std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
+    const char* exe = app_executable();
+    if (!exe) return;
+    if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
         std::printf("caliper_agent_settings_app: the List and Probe case is not run: it needs "
-                    "%s and CALIPER_BUILDER_TEST_PYTHON\n",
-                    caliper_env::kTestCaliperExe);
+                    "CALIPER_BUILDER_TEST_PYTHON\n");
         return;
     }
     const char* offline = std::getenv(caliper_env::kAgentOffline);
@@ -221,10 +206,7 @@ TEST_CASE("agent settings app: List and Probe from the input driver, and a wait 
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_agent_settings_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     // The list, then the probe's answer as the settings show it.
     CHECK(run.err.find("[ui] settings list") != std::string::npos);
     CHECK(run.err.find("[ui] the settings are done: tools unknown (unknown), vision unknown (unknown), context 32768 "
@@ -243,16 +225,13 @@ TEST_CASE("agent settings app: List and Probe from the input driver, and a wait 
 }
 
 TEST_CASE("agent settings app: the Shared GPU note while a live run is attached" * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
     const char* producer_exe = std::getenv(caliper_env::kTestProducerExe);
     const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer_exe || !*producer_exe || !instruments || !*instruments) {
-        // Not a skip of the whole entry: the first case still counts.
-        std::printf("caliper_agent_settings_app: the live case is not run: it needs %s and "
-                    "%s (macOS)\n",
-                    caliper_env::kTestProducerExe, caliper_env::kTestInstruments);
-        return;
-    }
+    if (!producer_exe || !*producer_exe || !instruments || !*instruments)
+        CALIPER_SKIP_NOT_APPLICABLE("the live case needs " << std::string(caliper_env::kTestProducerExe) << " and "
+                                    << std::string(caliper_env::kTestInstruments) << " (macOS)");
+    const char* exe = app_executable();
+    if (!exe) return;
     const std::string root = fresh_dir("agent-settings-live");
     std::filesystem::create_directories(root + "/data");
     std::filesystem::create_directories(root + "/apps");
@@ -302,10 +281,7 @@ TEST_CASE("agent settings app: the Shared GPU note while a live run is attached"
     caliper_test::end_process(*producer);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_agent_settings_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     const size_t attached = run.err.find("[ui] the settings' note is Shared GPU");
     const size_t detached = run.err.find("[ui] the settings' note is none");
@@ -317,11 +293,11 @@ TEST_CASE("agent settings app: the Shared GPU note while a live run is attached"
 
 TEST_CASE("agent settings app: first-run local Ollama offers Use Ollama for ⌘K and the side chat" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe || std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
+    const char* exe = app_executable();
+    if (!exe) return;
+    if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
         std::printf("caliper_agent_settings_app: the Ollama offer case is not run: it needs "
-                    "%s and CALIPER_BUILDER_TEST_PYTHON\n",
-                    caliper_env::kTestCaliperExe);
+                    "CALIPER_BUILDER_TEST_PYTHON\n");
         return;
     }
     const char* offline = std::getenv(caliper_env::kAgentOffline);
@@ -362,10 +338,7 @@ TEST_CASE("agent settings app: first-run local Ollama offers Use Ollama for ⌘K
         const auto run = acp::run_process(o, lim);
         INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
         REQUIRE(run.error.ok());
-        if (!metal(run.err)) {
-            std::printf("caliper_agent_settings_app skipped: no Metal device\n");
-            return;
-        }
+        if (!app_renderer_ready(run.err, run.status.code)) return;
         CHECK(run.status.success());
         CHECK(run.err.find("[ui] the settings detected local Ollama") != std::string::npos);
         CHECK(run.err.find("[ui] pressed Use Ollama") != std::string::npos);

@@ -118,7 +118,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
     target_link_libraries(caliper_chat_pane_tests PRIVATE caliper_side_chat caliper_api_session caliper_host_lib
         doctest::doctest caliper_builder_duckdb)
     target_include_directories(caliper_chat_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
-    target_compile_definitions(caliper_chat_pane_tests PRIVATE
+    target_compile_definitions(caliper_chat_pane_tests PRIVATE CALIPER_TEST_APP_GPU
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/chat-pane-test-tmp"
         CALIPER_ACP_STUB_AGENT="$<TARGET_FILE:caliper_acp_stub_agent>"
         CALIPER_CHAT_STUB_AGENT="$<TARGET_FILE:caliper_chat_stub_agent>")
@@ -137,5 +137,5 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
     set_tests_properties(caliper_chat_pane PROPERTIES LABELS "builder;chat" TIMEOUT 0
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
     set_tests_properties(caliper_side_chat_app PROPERTIES LABELS "builder;chat;cli" TIMEOUT 0 COST 59
-        RESOURCE_LOCK gpu ENVIRONMENT "${_chat_app_env}" SKIP_REGULAR_EXPRESSION "caliper_side_chat_app skipped")
+        RESOURCE_LOCK gpu ENVIRONMENT "${_chat_app_env}" SKIP_RETURN_CODE 77)   # tests/support/app_renderer.h
 endif()

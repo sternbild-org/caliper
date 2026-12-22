@@ -1219,19 +1219,21 @@ if(TARGET caliper_builder_session)
         # API's command endpoints build, open, render and capture a dashboard,
         # and caliper-mcp calls a command tool (tests/interface/test_app_route.cpp).
         if(NOT WIN32 AND TARGET caliper-mcp)
-            add_executable(caliper_app_route_tests tests/interface/test_app_route.cpp)
-            target_link_libraries(caliper_app_route_tests PRIVATE caliper_builder_test_main doctest::doctest
+            add_executable(caliper_app_route_tests tests/support/app_test_main.cpp tests/interface/test_app_route.cpp)
+            target_link_libraries(caliper_app_route_tests PRIVATE doctest::doctest
                 caliper_builder_acp caliper_builder_duckdb)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
-            target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
+            # Only macOS and Windows have a feed provider (caliper_host_lib above).
+            target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"
+                CALIPER_TEST_HAS_FEED_PROVIDER=$<BOOL:${APPLE}>)
             set_target_properties(caliper_app_route_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_dependencies(caliper_app_route_tests caliper caliper-mcp)
             add_test(NAME caliper_app_route COMMAND caliper_app_route_tests)
             set_tests_properties(caliper_app_route PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                SKIP_RETURN_CODE 77)   # tests/support/app_renderer.h
         endif()
         # The acceptance case "plot attention entropy per layer while it
         # trains" (tests/interface/test_app_live.cpp): the hidden app attached to the

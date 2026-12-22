@@ -8,7 +8,7 @@
 // edit committed by the person as one step.
 //
 // It needs the caliper executable (CALIPER_TEST_CALIPER_EXE, set by its ctest
-// entry), a Metal device and CALIPER_BUILDER_TEST_PYTHON; without them it says
+// entry), a GPU device and CALIPER_BUILDER_TEST_PYTHON; without them it says
 // it is skipped.
 #include <stb_image.h>
 
@@ -18,6 +18,7 @@
 #include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/test_proc.h"
 
 #include <cstdlib>
@@ -30,6 +31,8 @@
 #include <vector>
 
 using namespace blueprint_test;
+using caliper_test::app_executable;
+using caliper_test::app_renderer_ready;
 using nlohmann::json;
 
 #ifndef _WIN32
@@ -58,11 +61,12 @@ std::string ui_until(const char* state) {
 
 TEST_CASE("widget app: ⌘K on the hidden app's blueprint page, through the sidecar, to one undo step" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
-    if (!exe || !*exe || std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
-        std::printf("caliper_widget_app skipped: needs CALIPER_TEST_CALIPER_EXE and CALIPER_BUILDER_TEST_PYTHON\n");
+    if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
+        std::printf("caliper_widget_app skipped: needs CALIPER_BUILDER_TEST_PYTHON\n");
         return;
     }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv("CALIPER_AGENT_OFFLINE");
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("widget-app");
@@ -116,10 +120,7 @@ TEST_CASE("widget app: ⌘K on the hidden app's blueprint page, through the side
     const auto run = caliper_builder::acp::run_process(o, lim);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_widget_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK(run.err.find("shot accepted") != std::string::npos);
@@ -177,11 +178,12 @@ json tool_use(const std::string& id, const std::string& name, json input) {
 
 AppRun run_target(const std::string& name, const json& steps, const std::string& ui) {
     AppRun out;
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
-    if (!exe || !*exe || std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
-        std::printf("caliper_widget_app skipped: needs CALIPER_TEST_CALIPER_EXE and CALIPER_BUILDER_TEST_PYTHON\n");
+    if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
+        std::printf("caliper_widget_app skipped: needs CALIPER_BUILDER_TEST_PYTHON\n");
         return out;
     }
+    const char* exe = app_executable();
+    if (!exe) return out;
     const char* offline = std::getenv("CALIPER_AGENT_OFFLINE");
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     out.root = fresh_dir("widget-app-" + name);
@@ -220,11 +222,7 @@ AppRun run_target(const std::string& name, const json& steps, const std::string&
     REQUIRE(run.error.ok());
     out.err = run.err;
     out.code = run.status.exited ? run.status.code : -1;
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_widget_app skipped: no Metal device\n");
-        return out;
-    }
-    out.ran = true;
+    out.ran = app_renderer_ready(run.err, run.status.code);
     return out;
 }
 
@@ -397,11 +395,12 @@ struct QuitRun {
 
 QuitRun quit_while_open(const std::string& name, const std::string& ui, const json& steps) {
     QuitRun out;
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
-    if (!exe || !*exe || std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
-        std::printf("caliper_widget_app skipped: needs CALIPER_TEST_CALIPER_EXE and CALIPER_BUILDER_TEST_PYTHON\n");
+    if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
+        std::printf("caliper_widget_app skipped: needs CALIPER_BUILDER_TEST_PYTHON\n");
         return out;
     }
+    const char* exe = app_executable();
+    if (!exe) return out;
     const char* offline = std::getenv("CALIPER_AGENT_OFFLINE");
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("widget-quit-" + name);
@@ -449,11 +448,7 @@ QuitRun quit_while_open(const std::string& name, const std::string& ui, const js
         if (p->read_stderr(buf, sizeof buf, &got, 0) != caliper_builder::acp::IoStatus::ok || got == 0) break;
         out.err.append(buf, got);
     }
-    if (out.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_widget_app skipped: no Metal device\n");
-        return out;
-    }
-    out.ran = true;
+    out.ran = app_renderer_ready(out.err, out.status.code);
     return out;
 }
 

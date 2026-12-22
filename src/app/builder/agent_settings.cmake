@@ -76,6 +76,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
     if(TARGET caliper)
         add_dependencies(caliper_agent_settings_tests caliper)
+        target_compile_definitions(caliper_agent_settings_tests PRIVATE CALIPER_TEST_APP_GPU)
         set(_settings_app_env "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>")
         if(APPLE AND TARGET caliper_net)
             # caliper-attention-producer is defined later, under the same condition.
@@ -86,6 +87,6 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         add_test(NAME caliper_agent_settings_app COMMAND caliper_agent_settings_tests --test-suite=app)
         set_tests_properties(caliper_agent_settings_app PROPERTIES LABELS "builder;widget;cli" TIMEOUT 0 COST 106
             RESOURCE_LOCK gpu ENVIRONMENT "${_settings_app_env}"
-            SKIP_REGULAR_EXPRESSION "caliper_agent_settings_app skipped")
+            SKIP_RETURN_CODE 77)   # tests/support/app_renderer.h
     endif()
 endif()
