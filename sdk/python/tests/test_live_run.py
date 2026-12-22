@@ -259,6 +259,30 @@ def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, ses
     assert not list((root / "live").glob("*.json"))
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has a producer lock")
+def test_the_names_go_when_the_last_holder_of_the_producer_lock_ends(root):
+    code = textwrap.dedent("""
+        import ctypes, os
+        from caliper import live
+        t = live.SessionTransport.open(script_name="doomed.py", session_file=False)
+        # _Fork runs no fork handler, thus the child keeps the producer lock.
+        if ctypes.PyDLL(None)._Fork() == 0:
+            os.read(0, 1)
+            os._exit(0)
+        print(t.session, flush=True)
+        os.waitpid(-1, 0)
+    """)
+    with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as p:
+        name = f"/{p.stdout.readline().strip()}-ctl"
+        p.kill()
+        p.wait()
+        assert live._ext().shm_exists(name)
+        p.stdin.close()   # the child ends, and then the owner of the names
+        assert p.stderr.read() == ""
+    assert not live._ext().shm_exists(name)
+
+
 # ---------------------------------------------------------------------------
 # with a viewer process (headless caliper-viewer)
 # ---------------------------------------------------------------------------

@@ -67,7 +67,9 @@ def main(extension: str, session: str, pid: int) -> None:
     spec = importlib.util.spec_from_file_location("_live", extension)
     live = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(live)
-    live.reclaim_ended_session(session, pid)
+    # Another process can remove the names at the same time, thus the names decide.
+    if not live.reclaim_ended_session(session, pid) and live.shm_exists(f"/{session}-ctl"):
+        sys.exit(f"caliper: the shared memory names of the ended session {session} stay")
 
 
 if __name__ == "__main__":
