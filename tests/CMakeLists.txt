@@ -195,6 +195,7 @@ if(CALIPER_WITH_BUILDER)
     target_compile_definitions(caliper_job_events_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-job-events")
     add_test(NAME caliper_job_events COMMAND caliper_job_events_tests)
+    caliper_headless_test(caliper_job_events_tests TESTS caliper_job_events)
     # A test waits for the publication itself. Its workspace and data stay private.
     set_tests_properties(caliper_job_events PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_job_events")
