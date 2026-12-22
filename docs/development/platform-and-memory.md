@@ -8,7 +8,7 @@ Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter 
 
 The Metal backend submits tensor updates and frame draws onto one `MTLCommandQueue`. Because Metal starts command buffers on one queue in commit order, draw passes always sample finished texels. Released resources stay alive until completion, and rapid re-updates serialize without per-texture sync objects. An `MTLSharedEvent` enters only when a stream-ordered producer passes a second queue in `CaliperTensor.stream`. See [Rendering](../instruments/rendering.md#metal-queue-commit-ordering) and [Zero-Copy Tensors](../python/zero-copy-tensors.md#sync-ladder) for the full handoff contract.
 
-Set `CALIPER_METAL_STATS` to any value to record frame intervals, command-buffer GPU times, and update counts per path. Metal reads `GPUStartTime` and `GPUEndTime` for texture updates, view draws, and frames. When `CALIPER_METAL_STATS` is unset, Metal records nothing and attaches no completion handlers. At shutdown, the renderer prints one summary line to stderr beside copy counters.
+Set `CALIPER_METAL_STATS` to any value to record frame intervals, command-buffer GPU times, and update counts per path. Metal reads `GPUStartTime` and `GPUEndTime` for texture updates, view draws, and frames. When `CALIPER_METAL_STATS` is unset, Metal omits statistics samples. Other completion handlers can still run. At shutdown, the renderer prints one summary line to stderr beside copy counters.
 
 ```text
 [metal] stats: 364 frames, ms p50 20.10 p99 21.21 max 348.49; updates compute 2 compute-imported 478;
@@ -53,9 +53,9 @@ The first rung gives CUDA direct write access to the Vulkan image. Each texture 
 
 #### Buffer Path and CPU Staging
 
-The second rung operates on buffers. Each texture owns a shared `VkBuffer` created with `VkExportMemoryAllocateInfo` and an opaque Win32 handle, imported into CUDA through `cuImportExternalMemory`. Each update checks byte bounds with `cuMemGetAddressRange` and copies the tensor inside VRAM with `cuMemcpyDtoDAsync`. A Vulkan pass then runs a colormap compute shader (`compute`) or `vkCmdCopyBufferToImage` (`blit`).
+The second rung operates on buffers. Each texture owns a shared `VkBuffer` created with `VkExportMemoryAllocateInfo` and an opaque Win32 handle, imported into CUDA through `cuImportExternalMemory`. The adapter checks the tensor extent and address range. A separate source needs a device copy. The adapter uses `cuMemcpyDtoDAsync` with a non-null stream and `cuMemcpyDtoD` without one. A Vulkan pass then runs a colormap compute shader (`compute`) or `vkCmdCopyBufferToImage` (`blit`).
 
-Because CUDA never touches an optimally tiled image here, the buffer path avoids image tiling and alignment limits. That safety costs one VRAM copy and one Vulkan pass. When no device path applies, or for CPU tensors, the tensor bridge converts on the CPU and uploads once.
+Because CUDA never touches an optimally tiled image here, the buffer path avoids image tiling and alignment limits. The buffer path needs one Vulkan pass. It skips the VRAM copy when the source already occupies the shared buffer. When no device path applies, or for CPU tensors, the tensor bridge converts on the CPU and uploads once.
 
 #### `alloc_shared` and Imported Allocations
 
@@ -63,15 +63,15 @@ On Vulkan, `alloc_shared` returns a device-backed tensor via `HostRenderer::allo
 
 An [imported allocation](../python/zero-copy-tensors.md#imported-allocations) is a memory block exported by the instrument with `cuMemCreate` and a shareable handle. `import_allocation` duplicates the handle, imports it via `VkImportMemoryWin32HandleInfoKHR`, and unwinds cleanly on failure. `update_texture_from_alloc` reads the block at a byte offset with no copy (`compute-imported` or `blit-imported`). The f32 offset must align to `minStorageBufferOffsetAlignment`, and the u8 offset must align to 4 bytes. PyTorch 512-byte sub-allocations satisfy both alignment rules.
 
-Vulkan imports only memory allocated as exportable with a Win32 handle, which excludes `cudaMalloc` allocations from PyTorch's caching allocator. For that reason Vulkan exports and CUDA imports on the buffer path, while the direct path reads any CUDA pointer in place. `ExportablePool` provides opt-in exportable allocations for instruments. DLPack (`CaliperTensor` plus `CaliperTensor.stream`) brings framework interoperability across JAX, CuPy, and MLX, but does not make caching-allocator memory exportable.
+Vulkan imports only memory allocated as exportable with a Win32 handle, which excludes `cudaMalloc` allocations from PyTorch's caching allocator. Vulkan exports the buffer and CUDA imports it. The direct path reads compatible f32 colormaps or u8 RGBA tensors in place after checks on shape, stride and address. `ExportablePool` provides opt-in exportable allocations for instruments. DLPack (`CaliperTensor` plus `CaliperTensor.stream`) brings framework interoperability across JAX, CuPy, and MLX, but does not make caching-allocator memory exportable.
 
 ### Synchronization and Shaders
 
-Producer CUDA work and Vulkan rendering run on separate queues, so the backend orders them on the GPU. Each texture owns a shared timeline semaphore (`VK_KHR_timeline_semaphore` exported as an opaque Win32 handle and imported via `cuImportExternalSemaphore`). On the buffer path, the CUDA copy signals `base+1`, the Vulkan pass waits on `base+1` and signals `base+2`, and the frame submission waits on `base+2`. On the direct path, CUDA signals the value that the frame waits on. A second frame-signaled timeline stops a kernel from a write to an image still sampled by a frame.
+Producer CUDA work and Vulkan rendering run on separate queues, so the backend orders them on the GPU. In pipelined mode, each participating texture owns a shared timeline semaphore (`VK_KHR_timeline_semaphore` exported as an opaque Win32 handle and imported via `cuImportExternalSemaphore`). On the buffer path, the CUDA copy signals `base+1`, the Vulkan pass waits on `base+1` and signals `base+2`, and the frame submission waits on `base+2`. On the direct path, CUDA signals the value that the frame waits on. A second frame-signaled timeline stops a kernel from a write to an image still sampled by a frame.
 
 On the buffer path, `retire()` still waits on the frame thread if one texture updates before its previous command buffer finishes. The direct path removes that wait completely. When a producer passes a non-NULL stream, the copy and signal run on that stream and the adapter skips its full-device drain. If a device lacks `timelineSemaphore` or Win32 external semaphores, the backend falls back to synchronous mode (`cuCtxSynchronize` and a fence-waited Vulkan submit). Synchronous mode disables the direct path and reports no stream-ordered handoff.
 
-An in-tree `glslang` compiles built-in Vulkan shaders to SPIR-V at build time through `caliper_compile_shader` in `CMakeLists.txt` so every generated header stays bit-identical. At run time, `tools/shaders/caliper-wgsl/` wraps pinned Naga 30.0.2 behind `tools/shaders/caliper-wgsl/include/caliper/wgsl.h`. `caliper_wgsl_module_create()` validates WGSL, `caliper_wgsl_module_binding()` and `caliper_wgsl_module_entry_point()` reflect metadata, and `caliper_wgsl_translate_msl()` or `caliper_wgsl_translate_spirv()` translate entry points with bounded errors and panic isolation. Callers free owned outputs with `caliper_wgsl_buffer_free()`, `caliper_wgsl_error_free()`, and `caliper_wgsl_module_destroy()`. CMake exposes the library as `caliper::wgsl` via `CALIPER_WGSL_LIBRARY`, `CALIPER_WGSL_DOWNLOAD`, or `CALIPER_WGSL_FROM_SOURCE` (see [Setup and Build](setup-and-build.md#cmake-presets-and-options)).
+An in-tree `glslang` compiles `colormap.comp` to SPIR-V through `caliper_compile_shader` in `CMakeLists.txt`. Other built-in shaders use the WGSL generation tools. At run time, `tools/shaders/caliper-wgsl/` wraps pinned Naga 30.0.2 behind `tools/shaders/caliper-wgsl/include/caliper/wgsl.h`. `caliper_wgsl_module_create()` validates WGSL, `caliper_wgsl_module_binding()` and `caliper_wgsl_module_entry_point()` reflect metadata, and `caliper_wgsl_translate_msl()` or `caliper_wgsl_translate_spirv()` translate entry points with bounded errors and panic isolation. Callers free owned outputs with `caliper_wgsl_buffer_free()`, `caliper_wgsl_error_free()`, and `caliper_wgsl_module_destroy()`. CMake exposes the library as `caliper::wgsl` via `CALIPER_WGSL_LIBRARY`, `CALIPER_WGSL_DOWNLOAD`, or `CALIPER_WGSL_FROM_SOURCE` (see [Setup and Build](setup-and-build.md#cmake-presets-and-options)).
 
 ### Log Lines and Environment Switches
 
@@ -90,7 +90,7 @@ The Vulkan backend prints one-time lines tagged `[vulkan] device path:` to stder
 
 Two environment variables control Vulkan runtime behavior and telemetry:
 
-- `CALIPER_VULKAN_NO_DIRECT`: Any value disables the direct image path so every update runs on the buffer path.
+- `CALIPER_VULKAN_NO_DIRECT` disables direct CUDA writes to an image. Other paths include a shared buffer, an imported allocation and CPU staging.
 - `CALIPER_VULKAN_STATS`: Any value records frame intervals and update stalls and prints `[vulkan] stats: N frames, ms p50 .. p99 .. max ..; updates direct .. buffer ..; kernel waits on a frame ..; retire blocks .. (.. ms total)` at exit.
 
 Caliper has no fallback renderer. When Metal on macOS or Vulkan on Windows cannot start, the app prints the backend failure reason and exits with status 1 (see [Rendering](../instruments/rendering.md#no-fallback-renderer)). On WebGPU in Caliper Web (`src/runtime/renderer/webgpu_renderer.cpp`), Caliper destroys released textures once their last submit completes. It also releases texture views at frame end after ImGui drops bind groups and pools released point buffers by power-of-two capacity.
@@ -134,7 +134,7 @@ ctest --preset release -L gfx --output-on-failure
 | `gfx/Vulkan` | CPU-staged matrix on Vulkan, byte-exact to CPU reference | Any Vulkan driver |
 | `gfx/Vulkan+CUDA` | Direct kernels, buffer compute, mixed paths, bounds refusal, semaphore bursts, `alloc_shared`, imports, and timing | One UUID-paired CUDA GPU |
 
-Iterate on device rows with `caliper_gfx_tests -tc="gfx/Vulkan+CUDA*"`. When a GPU case skips, the test binary prints `[caliper-tests] skipped N of M test cases ...` and exits with code 77. With `CALIPER_REQUIRE_GPU=1`, a skip such as `no Vulkan ICD` or `no CUDA interop / not single-GPU` fails the run ([Environment Variables](testing.md#environment-variables)). A byte-exact comparison against `map_f32_to_rgba8` falls under No looser checks in [Test Rules](testing.md#test-rules).
+Iterate on device rows with `caliper_gfx_tests -tc="gfx/Vulkan+CUDA*"`. The binary prints `[caliper-tests] skipped N of M test cases ...` for skips. It exits with code 77 if a GPU is unavailable and no test fails. With `CALIPER_REQUIRE_GPU=1`, a skip such as `no Vulkan ICD` or `no CUDA interop / not single-GPU` fails the run ([Environment Variables](testing.md#environment-variables)). A byte-exact comparison against `map_f32_to_rgba8` falls under No looser checks in [Test Rules](testing.md#test-rules).
 
 ### Runtime Logs, Stats, and Validation
 
@@ -147,7 +147,7 @@ Record the commit SHA, preset, tree cleanliness, GPU model, driver version, Wind
 [](){#live-session-layout}
 ## Live Shared-Memory Session Layout
 
-A local macOS live session connects a Caliper Py producer and a viewer through one JSON session file and POSIX shared-memory segments. Every process wraps each mapped segment into one shared-storage `MTLBuffer` with `newBufferWithBytesNoCopy` for zero-copy GPU reads.
+A local macOS live session connects a Caliper Py producer and a viewer through one JSON session file and POSIX shared-memory segments. Metal can wrap the mapped data pages in a shared `MTLBuffer` with `newBufferWithBytesNoCopy` for zero-copy reads. The control mapping holds metadata.
 
 ```mermaid
 flowchart TB
@@ -211,7 +211,7 @@ The control segment and view segments carry these append-only structs:
 
 ### Lock-Free Slot Synchronization
 
-The viewer updates a heartbeat in the control table on each poll. `caliper_live_client_attached` checks that heartbeat, and with no attached viewer the client skips snapshots completely. Each snapshot performs one GPU-to-GPU copy on the PyTorch stream into a free slot while the viewer samples at its own frame rate.
+The viewer updates a heartbeat in the control table on each poll. `caliper_live_client_attached` checks that heartbeat, and with no attached viewer the client skips snapshots completely. A GPU snapshot can copy tensor data or compute a result directly in a free slot. For example, a histogram accumulates counts in the slot. CPU tensors and series use separate paths. The viewer samples at its own frame rate.
 
 Publish and claim operations are lock-free through `seq_cst` atomic stores on shared memory. The viewer holds at most two claims per view: `viewer_reading_slot` (the current applied snapshot) and `viewer_prev_slot` (the previous snapshot until its GPU read retires). After a snapshot that the viewer did not adopt, `viewer_prev_slot` can hold the same slot as `viewer_reading_slot`. The client writes only a slot that is not `published_slot`, not claimed, and not in flight. If no slot is free, the client drops the new snapshot and increments `dropped_client`.
 

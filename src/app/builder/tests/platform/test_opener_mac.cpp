@@ -1,3 +1,4 @@
+#include "app/builder/tests/browser_fixture.h"
 #include "app/platform/open_url.h"
 #include <doctest/doctest.h>
 #include <algorithm>
@@ -6,6 +7,8 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 #include <vector>
+
+using namespace blueprint_test;
 
 // The command lines of every process whose arguments this user can read
 // (KERN_PROCARGS2), read without starting a process.
@@ -26,29 +29,29 @@ static std::string all_command_lines() {
     return all;
 }
 
-static std::string g_opened;   // what the test's opener was handed
-
 // The link of Open in browser carries a launch code, which a command line
 // would show to every local user (ps): it goes to the browser in this process,
 // and no process holds it on its command line. The system's opener would open
 // the person's browser, thus the test hands the link to its own.
 TEST_CASE("builder app: Open in browser's link reaches the browser with no process holding it on a command line") {
-    const std::string code = "opener_test_code_" + std::to_string((long)getpid()) + "_abcdefghijklmnop";
-    const std::string url = "http://127.0.0.1:7341/v0/blueprint?token=" + code + "&instrument=training-run";
+    caliper_host::AppApi api;
+    start_api(api, "builder-app-link-process");
+    std::string why;
+    const auto link = api.browser_link("training-run", &why);
+    REQUIRE_MESSAGE(link.has_value(), why);
+    const std::string code = query_value(link->url(), "token");
+    REQUIRE_FALSE(code.empty());
     REQUIRE(all_command_lines().find(code) == std::string::npos);
-    caliper_host::set_url_opener([](const std::string& link, std::string*) {
-        g_opened = link;
-        return true;
-    });
+    g_opened.clear();
+    caliper_host::set_url_opener(record_link);
     std::vector<pid_t> children(256);
     const int before = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
-    std::string why;
-    const bool opened = caliper_host::open_in_default_browser(url, &why);
+    const bool opened = caliper_host::open_in_default_browser(*link, &why);
     const int after = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
     const std::string lines = all_command_lines();
     caliper_host::set_url_opener(nullptr);
     CHECK(opened);
-    CHECK(g_opened == url);
+    CHECK(g_opened == std::vector<std::string>{link->url()});
     CHECK(after == before);
     CHECK(lines.find(code) == std::string::npos);
 }

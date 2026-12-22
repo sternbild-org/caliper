@@ -35,7 +35,7 @@ GitHub selects most workflows of a pull request from the changed files. Those wo
 
 Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
-Build, Linux, Sanitizers and the Caliper JS workflow read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
+Build, Linux, Sanitizers, Unused Code and the Caliper JS workflow read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -192,7 +192,11 @@ The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-c
 The workflow reads the CMake File API after configuration on macOS, Windows and Linux.
 Linux also supplies the targets for a build without Vulkan and Secret Service.
 The macOS job also reads the separate WebAssembly project.
-The `unused` job combines the four lists because each build selects different platform files.
+The `membership` job combines the four lists because each build selects different platform files.
+
+The `unused-scope` job uses the scope checker of [Workflow Selection and Merging](#workflow-selection-and-merging) for pull requests, merge groups and pushes to `main`.
+A docs-only change skips the `sources` and `membership` jobs, and thus it uses no macOS or Windows runner.
+The `unused` job runs Vulture and Knip for every change because the documentation folders also contain Python files.
 
 Each native translation unit under `src/` must belong to a target.
 Headers can belong to a target directly, through a compile definition or through includes from a target source.

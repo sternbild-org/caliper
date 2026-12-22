@@ -1,8 +1,10 @@
 #include "app/platform/browser.h"
+#include "app/api/app_api.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/CoreServices.h>
 namespace caliper_host {
-bool open_in_process(const std::string& url, std::string* why) {
+bool open_in_process(const BrowserLink& link, std::string* why) {
+    const std::string& url = link.url();
     CFURLRef ref = CFURLCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(url.data()),
                                         static_cast<CFIndex>(url.size()), kCFStringEncodingUTF8, nullptr);
     if (!ref) {

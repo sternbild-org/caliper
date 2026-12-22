@@ -103,8 +103,10 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         # Select the GPU main for this target only. Other builder tests share test_main.cpp.
         target_compile_definitions(caliper_builder_pane_tests PRIVATE CALIPER_TEST_APP_GPU)
         target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-        target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp)
-        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_browser)
+        # Exercise Open in browser with the app API. Its info endpoint uses the CLI.
+        target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
+            ${CMAKE_SOURCE_DIR}/src/app/api/app_api.cpp)
+        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_browser caliper_blueprint_page caliper_cli)
         if(APPLE)
             target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/platform/test_opener_mac.cpp
                 ${_pane_dir}/tests/platform/project_mac.cpp)

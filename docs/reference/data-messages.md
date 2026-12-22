@@ -47,7 +47,7 @@ SNAPSHOT has one section, `data`, which holds the payload by kind as the second 
 | `colormap` | integer, optional | 0 viridis, 1 magma, 2 rdbu (the values of `CaliperColormap`). Heatmaps, and points with continuous values. Default 0 |
 | `flags` | integer, optional | 1: the low end of the range is `stats[0]`. 2: the high end is `stats[1]`. 4: draw a heatmap or image one texel per pixel at the origin (tests). The values of `CALIPER_LIVE_SNAP_*`. Default 0 |
 | `vmin`, `vmax` | numbers, optional | The fixed ends of the range, for an end whose flag is not set. Default 0 and 1 |
-| `stats` | array, optional | At most 64 numbers computed on the device of the producer, by kind below. A non-finite value is `null` |
+| `stats` | array, optional | At most 64 numbers from the producer, which can compute them on the CPU or on its device, by kind below. A non-finite value is `null` |
 | `points_dims` | integer | Points only: 2 or 3, equal to the second dimension of `data` |
 | `label_count` | integer | Points only: more than 0 when `aux` holds categorical labels 0 to `label_count` − 1, and 0 when `aux` holds values to colormap |
 
@@ -89,7 +89,7 @@ EVENT has no section.
 
 ## Events
 
-An EVENT reports what a person did in a viewer: a selection, a pick or a hover. Python code in the producer reads events. Events are data and never commands, and no event makes a producer run code. A producer that does not read events lacks the capability `events` and ignores them.
+An EVENT reports what a person did in a viewer: a selection, a pick or a hover. Python code in the producer reads events. Events carry data. They can trigger registered callbacks on the producer, but they do not carry commands. Caliper Py advertises `events` and queues received events even without a callback.
 
 Coordinates in `detail` are source indices, computed from the [payload axes](data-view-messages.md#payload-axes) of the snapshot. Ranges are half-open, `[start, stop]`.
 

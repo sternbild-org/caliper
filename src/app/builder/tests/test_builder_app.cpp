@@ -22,6 +22,7 @@
 #include "core/stores/metrics_store.h"
 #include "app/shell/demo_workspace.h"
 #include "core/workspace/workspace_files.h"
+#include "browser_fixture.h"
 #include "app/platform/open_url.h"
 
 #include <core/platform/subprocess.h>
@@ -42,6 +43,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include <arpa/inet.h>
@@ -157,21 +159,6 @@ Answer http(int port, const std::string& method, const std::string& target, cons
     a.status = std::atoi(raw.substr(9, 3).c_str());
     a.body = raw.substr(end + 4);
     return a;
-}
-
-// The value of `key` in a URL's query, "" when it has none.
-std::string query_value(const std::string& url, const std::string& key) {
-    const size_t q = url.find('?');
-    if (q == std::string::npos) return {};
-    std::string rest = url.substr(q + 1);
-    while (!rest.empty()) {
-        const size_t amp = rest.find('&');
-        const std::string part = rest.substr(0, amp);
-        if (part.rfind(key + "=", 0) == 0) return part.substr(key.size() + 1);
-        if (amp == std::string::npos) break;
-        rest = rest.substr(amp + 1);
-    }
-    return {};
 }
 
 // The token after `mark` in `text`, as the API's start line prints it.
@@ -652,35 +639,68 @@ TEST_CASE("builder app: non-closable panel and Lock Layout hide close controls a
     CHECK(removed == std::vector<std::string>{"rows"});
 }
 
-
-// Open in browser hands the browser only a link of the viewer on this
-// machine's loopback API, in the characters such a link holds.
-TEST_CASE("builder app: only a link of the browser viewer on loopback goes to the browser") {
-    using caliper_host::viewer_link_openable;
-    CHECK(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc_DEF-123&instrument=training-run"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/info?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://localhost:7341/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("https://127.0.0.1:7341/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:123456/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=x;rm"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=a b"));
-    std::string why;
-    CHECK_FALSE(caliper_host::open_in_default_browser("file:///etc/hosts", &why));
-    CHECK(why == "not a link of Caliper Web");
-    // The instrument a link names is a workspace's instrument id: a lower-case letter,
-    // then lower-case letters, digits, _ or -, 64 at most; never . or ..
-    using caliper_host::viewer_instrument_id;
-    CHECK(viewer_instrument_id("training-run"));
-    CHECK(viewer_instrument_id("a_1"));
-    CHECK(viewer_instrument_id(std::string(64, 'a')));
-    const std::vector<std::string> bad_ids = {".", "..", "", "Run", "1run", "-run", "run.42", "run/42",
-                                              std::string(65, 'a')};
-    for (const std::string& bad : bad_ids) {
-        CHECK_FALSE_MESSAGE(viewer_instrument_id(bad), bad);
-        CHECK_FALSE_MESSAGE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=" + bad), bad);
+// The browser gets each link that the API issues, unchanged and one time. An
+// app that plays sound (CALIPER_AUDIO=1) says so in the link, which the page reads.
+TEST_CASE("builder app: Open in browser hands the browser the link that the API issues, with sound off and on") {
+    struct AudioEnv {
+        std::optional<std::string> before;
+        AudioEnv() {
+            if (const char* v = std::getenv(caliper_env::kAudio)) before = v;
+        }
+        ~AudioEnv() {
+            if (before) ::setenv(caliper_env::kAudio, before->c_str(), 1);
+            else ::unsetenv(caliper_env::kAudio);
+        }
+    } restore;
+    caliper_host::AppApi api;
+    start_api(api, "builder-app-link");
+    for (const bool sound : {false, true}) {
+        CAPTURE(sound);
+        ::setenv(caliper_env::kAudio, sound ? "1" : "0", 1);
+        std::string why;
+        const auto link = api.browser_link("training-run", &why);
+        REQUIRE_MESSAGE(link.has_value(), why);
+        g_opened.clear();
+        caliper_host::set_url_opener(record_link);
+        const bool opened = caliper_host::open_in_default_browser(*link, &why);
+        caliper_host::set_url_opener(nullptr);
+        CHECK_MESSAGE(opened, why);
+        REQUIRE(g_opened == std::vector<std::string>{link->url()});
+        const std::string& url = g_opened.front();
+        CHECK(query_value(url, "instrument") == "training-run");
+        CHECK(query_value(url, "audio") == (sound ? "1" : ""));
+        // The issued link opens the page of this API.
+        const std::string base = "http://127.0.0.1:";
+        REQUIRE(url.rfind(base, 0) == 0);
+        const size_t path = url.find('/', base.size());
+        REQUIRE(path != std::string::npos);
+        CHECK(http(std::atoi(url.c_str() + base.size()), "GET", url.substr(path)).status == 200);
     }
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=run&instrument=.."));
+}
+
+// Only AppApi::browser_link() makes a link that the opener takes, and it makes
+// none without a running API or for a name that is not a workspace's instrument
+// id: a lower-case letter, then lower-case letters, digits, _ or -, 64 at most;
+// never . or ..
+TEST_CASE("builder app: only the API makes a link for the browser, and only for an instrument id") {
+    using caliper_host::BrowserLink;
+    static_assert(!std::is_default_constructible_v<BrowserLink>);
+    static_assert(!std::is_constructible_v<BrowserLink, std::string>);
+    static_assert(!std::is_constructible_v<BrowserLink, uint16_t, std::string, std::string, bool>);
+    caliper_host::AppApi api;
+    std::string why;
+    CHECK_FALSE(api.browser_link("training-run", &why).has_value());
+    CHECK(why == "Caliper API is not running");
+    start_api(api, "builder-app-link-ids");
+    for (const std::string& good : {std::string("training-run"), std::string("a_1"), std::string(64, 'a')})
+        CHECK_MESSAGE(api.browser_link(good, &why).has_value(), good);
+    const std::vector<std::string> bad_ids = {".", "..", "", "Run", "1run", "-run", "run.42", "run/42", "x;rm", "a b",
+                                              "run&audio=1", std::string(65, 'a')};
+    for (const std::string& bad : bad_ids) {
+        why.clear();
+        CHECK_FALSE_MESSAGE(api.browser_link(bad, &why).has_value(), bad);
+        CHECK_MESSAGE(why == "the instrument's id cannot be a link", bad);
+    }
 }
 
 // The browser's opener is started with the standard descriptors only: a
