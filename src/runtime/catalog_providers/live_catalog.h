@@ -234,6 +234,7 @@ private:
         // source moves it past the values that the track saw.
         std::uint64_t epoch_start = 0;
         std::uint64_t history_epoch = 0;       // StepHistory::epoch() at the last look
+        std::optional<std::uint64_t> last_unstamped;   // View index, independent of gaps between valid steps.
         // Values of the epoch left the view before the track saw them, so no source has them.
         bool lost = false;
         std::optional<std::int64_t> lost_before;   // the first step that the track saw then

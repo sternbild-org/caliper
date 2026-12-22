@@ -171,6 +171,34 @@ TEST_CASE("restart: a correction to a value of the run before the restart") {
     EXPECT_STATE(r, "act: 0=99 1=1 2=2 3=30 4=40 | quiet: | latest 4");
 }
 
+TEST_CASE("series history warns only while values lack step stamps") {
+    Restart r;
+    const Restart::Series quiet{"quiet", {0, 70}};
+    r.frame({{"act", {0, 10, 20, 30}}, quiet});
+    const Restart::Series gaps{"act", {0, 10, 20, 30, INT64_MIN, INT64_MIN, 60, 70}};
+    r.frame({gaps, quiet});
+    auto check_gaps = [&] {
+        EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 60=6 70=7 | quiet: 0=0 70=1 | latest 70");
+        const auto act = r.catalog.describe("live:act");
+        REQUIRE(act.entry);
+        REQUIRE(act.entry->warnings.size() == 1);
+        CHECK(act.entry->warnings.front().find("without step stamps") != std::string::npos);
+        const auto other = r.catalog.describe("live:quiet");
+        REQUIRE(other.entry);
+        CHECK(other.entry->warnings.empty());
+    };
+    check_gaps();
+    // The same publication returns, with no new values.
+    --r.updates;
+    r.frame({gaps, quiet});
+    check_gaps();
+    r.frame({{"act", {0, 10, 20, 30, 60, 70}, {0, 1, 2, 3, 6, 7}}, quiet});
+    const auto sparse = r.catalog.describe("live:act");
+    REQUIRE(sparse.entry);
+    CHECK(sparse.entry->warnings.empty());
+    EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 60=6 70=7 | quiet: 0=0 70=1 | latest 70");
+}
+
 TEST_CASE("correction: the lowest step of the view loses its stamp") {
     Restart r;
     r.frame({{"act", {0, 1, 2, 3}, {10, 11, 12, 13}}});

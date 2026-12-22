@@ -60,11 +60,13 @@ A chart over a stamped series shows the recorded scalar values from step 0 (the 
 
 When the script corrects an earlier value, the kept step changes with it. Steps that left the view stay in the source up to its depth. `StepHistory::series_events()` keeps each appended value in order under one lock when it decides whether a run restarted on the same link. When an appended value arrives at an earlier step, it starts a new epoch, drops prior steps after that step, and keeps the new value. Steps up to the restart step stay, and Caliper trims each ring to its depth after the last appended value.
 
-The chart shows fewer steps in three cases. In each case the catalog entry of the series (`catalog.describe`) has a warning that gives the cause:
+The catalog entry of the series (`catalog.describe`) explains each loss of history. These conditions can remove earlier steps.
 
 - The first values of the run left the view before Caliper read them. This occurs when Caliper attaches after the sender dropped them, or after more than 65,536 values. The history then begins at the oldest value that the view holds.
 - The history budget gives the source fewer steps than the series has. The source keeps the newest steps.
 - The system reports memory pressure. The source keeps the values that arrive, and Caliper restores the other steps when the pressure ends.
+
+If only some values have step stamps, Caliper keeps each stamped value at its step. The catalog warns that step history omits the other values. The warning clears when all values in the view have stamps. A gap between step numbers alone does not cause a warning.
 
 An unstamped series has no recorded steps. Caliper keeps its newest value at the step of the run at each arrival, and its catalog entry says so. An instrument that the workspace does not hold, opened after the run detaches, reads the newest steps that Caliper kept for the series. That is 64 steps, or the largest `history` that an instrument of the workspace states for the series.
 

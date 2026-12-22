@@ -1220,8 +1220,11 @@ void LiveCatalog::rebuild_series(SeriesTrack& t, const ViewFrame& f) {
     const float* data = reinterpret_cast<const float*>(f.data);
     const std::int64_t* stamps = f.series_steps.data();
     std::vector<std::pair<std::int64_t, std::uint64_t>> order;
-    for (std::uint64_t i = std::max(t.first, t.epoch_start); i < t.total; ++i)
-        if (stamps[i - t.first] != INT64_MIN) order.emplace_back(stamps[i - t.first], i);
+    t.last_unstamped.reset();
+    for (std::uint64_t i = std::max(t.first, t.epoch_start); i < t.total; ++i) {
+        if (stamps[i - t.first] == INT64_MIN) t.last_unstamped = i;
+        else order.emplace_back(stamps[i - t.first], i);
+    }
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     t.steps.clear();
     t.content.clear();
@@ -1247,6 +1250,7 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
     if (t.seen && t.history_epoch != history_epoch) {
         // A new epoch of the run began: what the track saw is of the epoch before.
         t.epoch_start = t.total;
+        t.last_unstamped.reset();
         t.lost = false;
         t.steps.clear();
         t.content.clear();
@@ -1312,7 +1316,10 @@ std::size_t LiveCatalog::track_series(SeriesTrack& t, const ViewFrame& f, const 
     std::size_t added = 0;
     for (std::uint64_t i = look.appended; extends && i < total; ++i) {
         const std::int64_t stamp = stamps[i - first];
-        if (stamp == absent) continue;
+        if (stamp == absent) {
+            t.last_unstamped = i;
+            continue;
+        }
         if (!t.steps.empty() && stamp <= t.steps.back()) {
             extends = false;
             break;
@@ -1391,6 +1398,11 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
             note = "The history before step " + std::to_string(*kept.first_kept) +
                    " is unavailable, because the stream holds only the newest " + std::to_string(t.total - t.first) +
                    " values of the series.";
+        }
+        // The last omission stays in the view until the ring rolls past it or a correction rebuilds the series.
+        if (t.last_unstamped && *t.last_unstamped >= t.first) {
+            if (!note.empty()) note += ' ';
+            note += "Step history omits values without step stamps.";
         }
     };
     // The views in the order of the frame, as each decides a restart for those after it.
