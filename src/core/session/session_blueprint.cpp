@@ -844,17 +844,23 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     if (a.contains("id") && !valid_id(requested))
         return fail(caliper_codes::kBlueprintInvalidId, "An instrument id matches [a-z][a-z0-9_-]{0,63}.", "args.id");
 
-    auto saved_blueprint = doc->blueprint;
-    if (!title.empty()) saved_blueprint.instrument.title = title;
-    // Only the drain can resolve live sources. The worker gets the validation
-    // result and a stable document. A later edit takes a copy of the document.
-    auto diagnostic = first_blueprint_error(blueprint::validate(saved_blueprint, resolver()).diagnostics);
-    auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
-    auto inputs = std::make_tuple(std::shared_ptr<const Document>(doc), ws(), a, ctx.invocation.origin,
-                                  requested, options.scope_instrument_evaluations, overwrite, digest,
-                                  diagnostic, std::move(saved_blueprint));
-    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request,
+                     std::uint64_t document, bool overwrite) {
+        const auto& inv = request.invocation;
+        std::lock_guard<std::mutex> lock(owner.doc_mutex);
+        // Follow a rename of this document, but never save a replacement document.
+        auto draft = owner.doc && owner.doc->id == document ? std::make_shared<const Document>(*owner.doc) : nullptr;
+        auto saved = draft ? draft->blueprint : blueprint::Blueprint{};
+        if (!inv.instrument_save_title.empty()) saved.instrument.title = inv.instrument_save_title;
+        // Live sources belong to the drain. The worker receives their validation result.
+        auto diagnostic = draft ? first_blueprint_error(blueprint::validate(saved, owner.resolver()).diagnostics) : Error{};
+        auto digest = request.approved_digest ? std::make_optional(*request.approved_digest) : std::nullopt;
+        return std::make_tuple(std::move(draft), owner.ws(), inv.args, inv.origin, str_arg(inv.args, "id"),
+                               owner.options.scope_instrument_evaluations, overwrite, digest, diagnostic, std::move(saved));
+    };
+    return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [draft, root, a, origin, requested, scope, overwrite, digest, diagnostic, saved_blueprint] = std::move(values);
+        if (!draft) return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
         std::error_code lock_error;
         caliper_workspace::WorkspaceLock workspace_lock(root, lock_error);
         if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
@@ -935,15 +941,17 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
             if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
         };
         return out;
-    });
+    }, doc->id, overwrite);
 }
 
 CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
-    std::lock_guard<std::mutex> lock(doc_mutex);
-    // Occupied IDs serve the save dialog. Other callers need only the list.
-    const bool include_occupied = bool_arg(ctx.invocation.args, "include_occupied", false);
-    return jobs->prepare(*ctx.drain, ctx, std::make_tuple(ws(), std::shared_ptr<const Document>(doc), include_occupied),
-                         [](auto values, JobControl& control) -> CommandJobs::Reply {
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
+        std::lock_guard<std::mutex> lock(owner.doc_mutex);
+        // Occupied IDs serve the save dialog. Other callers need only the list.
+        return std::make_tuple(owner.ws(), owner.doc ? std::make_shared<const Document>(*owner.doc) : nullptr,
+                               bool_arg(request.invocation.args, "include_occupied", false));
+    };
+    return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [root, draft, include_occupied] = std::move(values);
         std::optional<std::string> dirty;
         if (draft && draft->instrument_id && draft->dirty()) dirty = draft->instrument_id;

@@ -749,16 +749,7 @@ CommandResult CommandRegistry::run(std::unique_lock<std::recursive_mutex>& lock,
             // The card and its arguments can leave the registry before the reply.
             result = out.start([this, command = inv, allowed_by](CommandOutput reply) mutable {
                 std::lock_guard<std::recursive_mutex> lock(mutex_);
-                // Applying the reply is part of the handler. A callback fault
-                // must end its job and release the waiting client.
-                try {
-                    return complete(command, commands_.at(command.name), allowed_by, std::move(reply));
-                } catch (const std::exception& e) {
-                    return CommandResult::failure(command.id, Error(caliper_codes::kCommandHandlerFailed, e.what(), command.name));
-                } catch (...) {
-                    return CommandResult::failure(command.id, Error(caliper_codes::kCommandHandlerFailed,
-                        "The command reply failed.", command.name));
-                }
+                return complete(command, commands_.at(command.name), allowed_by, std::move(reply));
             });
         } else {
             return complete(inv, entry, allowed_by, std::move(out));

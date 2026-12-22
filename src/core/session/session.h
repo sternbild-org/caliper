@@ -274,6 +274,9 @@ struct PreviewLimits {
 struct SessionOptions {
     // The host refuses allocation of new worker resources at critical pressure.
     std::function<bool()> critical_pressure;
+    // A manual executor controls the interleaving of worker legs in a test.
+    // Otherwise the session owns one worker for its shared store.
+    std::function<void(std::function<void()>)> job_worker;
     StoreOptions store;
     JournalOptions journal;
     RegistryOptions registry;

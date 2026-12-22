@@ -124,12 +124,15 @@ void Session::Impl::bind_instrument_undo() {
 }
 
 CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) {
-    const auto& inv = ctx.invocation;
-    const bool copy = inv.name == "instrument.copy";
-    const bool remove = inv.name == "instrument.remove";
-    const auto source = str_arg(inv.args, copy ? "from" : "id");
-    const auto target = str_arg(inv.args, copy ? "id" : "to");
-    auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
+        const auto& inv = request.invocation;
+        const bool copy = inv.name == "instrument.copy";
+        const bool remove = inv.name == "instrument.remove";
+        auto digest = request.approved_digest ? std::make_optional(*request.approved_digest) : std::nullopt;
+        return std::make_tuple(owner.ws(), copy, remove, str_arg(inv.args, copy ? "from" : "id"),
+                               str_arg(inv.args, copy ? "id" : "to"), digest, inv.origin,
+                               owner.options.scope_instrument_evaluations, str_arg(inv.args, "title"));
+    };
     auto work = [](auto inputs, JobControl& control) -> CommandJobs::Reply {
         auto [root, copy, remove, source, target, digest, origin, scope, title] = std::move(inputs);
         std::error_code ec;
@@ -166,9 +169,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
         };
         return out;
     };
-    auto inputs = std::make_tuple(ws(), copy, remove, source, target, digest, inv.origin,
-                                  options.scope_instrument_evaluations, str_arg(inv.args, "title"));
-    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), work);
+    return jobs->prepare(*ctx.drain, ctx, gather, work);
 }
 
 }  // namespace caliper_builder

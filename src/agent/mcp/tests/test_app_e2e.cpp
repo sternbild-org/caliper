@@ -311,7 +311,14 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     CHECK(none["isError"] == false);
     CHECK(none["structuredContent"] == json({{"open", false}}));
     CHECK(call("blueprint_new", {{"title", "One"}})["isError"] == false);
-    CHECK(call("instrument_save", json::object())["isError"] == false);
+    const auto receipt = call("instrument_save", json::object());
+    REQUIRE(receipt["isError"] == false);
+    // A second blueprint can replace the first only after the save has committed.
+    json saved{{"ok", true}, {"result", receipt.at("structuredContent")}};
+    caliper_test::follow_command_job(saved, [&](const json& args) {
+        return call("events_wait", args).at("structuredContent");
+    });
+    REQUIRE_MESSAGE(saved.at("ok") == true, saved.dump());
     CHECK(call("blueprint_new", {{"title", "Draft"}})["isError"] == false);
     auto approve = [&](Process& connection, const json& id) {
         auto events = [&](json args) {
