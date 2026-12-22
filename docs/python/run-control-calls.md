@@ -13,7 +13,7 @@ Controls let viewers reach back into the running script. They pause, resume and 
 
 Both travel on the stream as messages of the Caliper Net wire protocol version 3.1 ([Controls](../reference/run-control-messages.md#controls) and [Linked Selection](../reference/linked-selection-messages.md#linked-selection)). Thus they work while a notebook cell runs, when the kernel cannot read widget messages. The viewers of `caliper.serve()` may control unless it started with `control=False`. The viewers of a hub that `connect()` streams to may control only when the hub started with `--allow-control`. Both senders carry them.
 
-[Script Control](script-control.md) uses them in a training loop. Every call also works without a server. Parameters keep their values, `step()` returns at once, and Python code can call an action.
+[Script Control](script-control.md) uses them in a training loop. Some calls require a control route. For example, `caliper.pause()` warns and returns `False` without one. Parameters keep their values, `step()` returns at once, and Python code can call an action.
 
 [](){#caliper.step}
 ### `step`
@@ -85,13 +85,15 @@ Both travel on the stream as messages of the Caliper Net wire protocol version 3
 
 ## Watch With an Optimizer
 
-`caliper.watch(model, optimizer)` is the one line that puts a training script under run control. Its signature is `caliper.watch(model, optimizer=None, *, activations=True, gradients=False, every=1, include=None, rate=None, groups=True, scene=True, pace=0.0)`, and every argument after `optimizer` is a keyword. Without an optimizer, the call behaves as before. With one, it starts `caliper.serve()` when no server runs, and it keeps the shared memory session closed. Thus a view does not appear twice when Caliper App attaches with `--url`.
+`caliper.watch(model, optimizer)` is the one line that puts a training script under run control. Its signature is `caliper.watch(model, optimizer=None, *, activations=True, gradients=False, every=1, include=None, rate=None, groups=True, scene=True, pace=0.0)`, and every argument after `optimizer` is a keyword. A managed run can also set up a server and checkpoints without an optimizer. With an optimizer, the watch starts `caliper.serve()` if necessary and suppresses automatic creation of a shared memory session. An existing shared memory session stays open alongside the stream.
 
-The call makes `optimizer.step()` the checkpoint of the run with a step pre-hook. At each checkpoint the hook publishes the loss, calls `caliper.step()` and writes the parameter `lr` into the parameter groups. Pending parameters apply, queued actions run and a pause waits there, before the weights change. A script that passes an optimizer must not also call `caliper.step()`.
+The call makes `optimizer.step()` the checkpoint of the run with a step pre-hook. The hook publishes a new loss when available, calls `caliper.step()`, and applies the learning rate before the optimizer update. Pending parameters apply, queued actions run and a pause waits there, before the weights change. A script that passes an optimizer must not also call `caliper.step()`.
 
-`pace` slows a run for viewing. With `pace=seconds`, each checkpoint holds for that time before the weights change, in place of a `time.sleep` in the training loop. During the hold, the run serves model evaluations, actions and new parameter values as they arrive, as it does in a pause. Thus a viewer gets its reply within the hold, not at the next step. A pause ends the hold, and so does the removal of the watch. `pace` needs an optimizer, and its default `0` holds nothing.
+`pace` slows a run for viewing. With `pace=seconds`, each checkpoint holds for that time before the weights change, in place of a `time.sleep` in the training loop. During the hold, the run serves model evaluations, actions and new parameter values as they arrive, as it does in a pause. The hold lets the script handle requests before the next step. A pause ends the hold, and so does the removal of the watch. `pace` needs an optimizer, and its default `0` holds nothing.
 
-The call registers the parameter `lr` on a log scale, from the start rate divided by 1,000 to the start rate multiplied by 10. It registers no parameter when parameter group 0 has no positive rate, and it warns instead. A new value of `lr` is the rate of group 0 and moves every other group by the same factor. It applies to the same optimizer step.
+The call registers the parameter `lr` on a log scale, from the start rate divided by 1,000 to the start rate multiplied by 10. If group 0 lacks a finite positive start rate, the call warns and skips registration.
+
+When group 0 has `initial_lr`, the hook scales the scheduled rates for the optimizer step. It divides the requested rate by the current rate of group 0, or by the start rate if the current rate is invalid. Without `initial_lr`, the hook scales all groups directly if the current rate of group 0 is finite and positive. Otherwise, it sets each group to the requested rate.
 
 The call also publishes these names:
 
@@ -101,7 +103,7 @@ The call also publishes these names:
 | `lr` | Series | The learning rate of group 0 that each step used |
 | `model` | Scene | One entity, `modules`, with one box for each watched module along +y |
 
-The size of a box shows the parameter count of its module, and its color shows the mean absolute value of the last output of the module. The label is the module name. The row id of a box is the index of its module in `WatchHandle.modules`, thus a pick on a box names the module. The scene is computed only while a viewer watches it. The argument `scene=False` leaves it out.
+The size of a box shows the parameter count of its module, and its color shows the mean absolute value of the last output of the module. The label is the module name. The row id of a box is the index of its module in `WatchHandle.modules`, thus a pick on a box names the module. The hook prepares the layout at registration and updates the colors when a viewer watches the scene. The argument `scene=False` leaves it out.
 
 Without a scheduler, the new rates stay in `optimizer.param_groups`. Under a torch learning rate scheduler, a new `lr` scales the schedule from the step where it applies. The hook multiplies the scheduled rates by a factor before each step and takes it off after the step. The scheduler thus neither undoes the change nor compounds it. `param_groups` and `get_last_lr()` show the scheduled rates, and the series `lr` shows the rate that the step used. `WatchHandle.remove()` also removes `lr` and the loss tap, and it leaves the series and the scene.
 
@@ -111,24 +113,24 @@ On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter
 
 Under `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script that does not call `caliper.watch(model, optimizer)` announces neither capability.
 
-`caliper._producer` runs programs on Metal on macOS and on Vulkan on Linux. It checks each program in the sandbox and reads each input tensor in place. After the model step, `caliper.step()` runs the programs that are due. The panel shows a refusal or a stopped program, and the script can continue.
+`caliper._producer` runs programs on Metal on macOS and on Vulkan on Linux. It checks each program in the sandbox and reads each input tensor in place. At a checkpoint, `caliper.step()` skips due programs if the output queue holds earlier results or a transfer of those results is in progress. That output can still refer to the program buffers. The optimizer hook calls it before the update. The panel shows a refusal or a stopped program, and the script can continue.
 
 On Linux, the model thread processes a remote install at a model step or a paused pass. The program can stay in `waiting` until then. Check [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) before you bind a tensor. An ordinary PyTorch CUDA allocation can supply a network view but cannot supply an in-place program input.
 
 An input is `live:<name>`. The name is a parameter name of the watched model, a parameter name with `.grad` added for its gradient, or a module name with `.act` added for the last output of the module. The script gives a geometry output to the publish path of `caliper.scene`, as a batch of the target entity. It gives a pixels output to `caliper.show`, as the live view `program.<id>`. A pick, a selection and a recording then work on the output as on any other. The script answers each PROGRAM with a PROGRAM_STATE, and it sends the status of each program again after a change and at most twice a second while programs run.
 
-The script also lists each module of the model as an intervention point by its dotted name, and each head of an attention module that has a head count and an output projection as `<module>#<h>`. A CONTROL with the op `intervene` sets or clears an `ablate` of a point, and the script applies it at the next step with a forward hook. The wire messages are in [Caliper Net 3.2](../reference/wire-protocol-3-2.md#gpu-programs-and-interventions).
+The script lists named modules as intervention points. It also lists individual heads for supported attention layers. The `intervene` operation can set or clear an ablation. Step bounds can delay the start or end the intervention. The wire messages are in [Caliper Net 3.2](../reference/wire-protocol-3-2.md#gpu-programs-and-interventions).
 
 ## Watch in a Managed Run
 
 The app's model runner starts a script as a managed run and sets `CALIPER_RUN_DIR`, with the other variables of [Managed Runs](../agents/managed-runs.md). When that variable is set, `caliper.watch(model, optimizer)` and `caliper.watch(model)` also do the following, and the script needs no other line.
 
 1. It starts the server when none runs.
-2. It loads the checkpoint that `CALIPER_RUN_RESUME` names into the model and the optimizer, and the step count continues from the step of the checkpoint. A run that resumes redoes that step with its own parameter values.
+2. It loads the checkpoint that `CALIPER_RUN_RESUME` names into the model and the optimizer, and the step count continues from the step of the checkpoint. The run repeats the step with its own parameters unless the checkpoint already includes the final update.
 3. It applies the parameter values of the checkpoint, and then those of `CALIPER_RUN_PARAMS`, when each parameter is registered. A value of the wrong type causes a warning, and a number out of range is clamped.
 4. It registers the actions `caliper.checkpoint` and `caliper.stop`.
 5. It writes the link file that `CALIPER_RUN_LINK_FILE` names, with the stream link and no newline. The file comes last, thus the app that attaches finds the parameters and the actions.
 
-The action `caliper.checkpoint` writes `checkpoint-<step>.pt` in the run folder at the next checkpoint and returns its path. The file holds the model state, the optimizer state, the step and the parameter values. A finished run also writes `kept/checkpoint-<step>.pt` after its last update. The action `caliper.stop` makes the script end with `SystemExit(0)` at its next checkpoint, after it sends what is pending and before the weights change. It also ends a pause.
+The action `caliper.checkpoint` writes `checkpoint-<step>.pt` in the run folder at the next checkpoint and returns its path. The file holds the model state, the optimizer state, the step and the parameter values. After the last update, call `caliper.finish()` before you close the watch or the server. In a managed run with an optimizer, this call also tries to save `kept/checkpoint-<step>.pt`. The action `caliper.stop` makes the script end with `SystemExit(0)` at its next checkpoint, after it sends what is pending and before the weights change. It also ends a pause.
 
 Without an optimizer, each forward pass of the model is the checkpoint, thus an inference loop with `caliper.watch(model)` takes the actions too. Such a script must not also call `caliper.step()`. Outside a managed run, `caliper.watch` does none of this.

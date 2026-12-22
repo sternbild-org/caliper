@@ -26,7 +26,7 @@ Install `embed` into its own prefix when you want strict header isolation from [
 | `lib/cmake/caliper-embed/` | `caliper-embed-config.cmake`, version file, and exported `caliper::embed` target. |
 | `share/caliper-embed/` | `LICENSE` and `NOTICE`. |
 
-The shared library links `libcaliper` and every internal dependency privately (Metal or Vulkan, DuckDB, ImGui, ImPlot, ImPlot3D, ImGuiFileDialog, and GLFW). It exports only the C functions declared in `embed.h`, `live.h`, and `live_views.h`. On Windows, the export list omits `caliper_live_*` client functions, which exist on macOS only.
+The shared library links `libcaliper` and every internal dependency privately (Metal or Vulkan, DuckDB, ImGui, ImPlot, ImPlot3D, ImGuiFileDialog, and GLFW). It exports only the C functions declared in `embed.h`, `live.h`, and `live_views.h`. On Windows the export list omits the `caliper_live_*` client functions. The POSIX client builds on macOS and Linux.
 
 ## CMake Configuration
 
@@ -55,7 +55,7 @@ cmake --build build
 
 macOS and Windows handle shared library lookup and minimum OS versions differently:
 
-- **macOS deployment target.** `libcaliper_embed.dylib` requires macOS 14.0 (Sonoma) or later. `caliper-embed-config.cmake` sets `CALIPER_MACOS_MIN` to `14.0` and applies it to `CMAKE_OSX_DEPLOYMENT_TARGET` unless your project, `-DCMAKE_OSX_DEPLOYMENT_TARGET`, or `MACOSX_DEPLOYMENT_TARGET` already chose a target.
+- **macOS deployment target.** `libcaliper_embed.dylib` requires macOS 14.0 (Sonoma) or later. `caliper-embed-config.cmake` sets `CALIPER_MACOS_MIN` to the library deployment target and applies it to `CMAKE_OSX_DEPLOYMENT_TARGET` unless your project, `-DCMAKE_OSX_DEPLOYMENT_TARGET`, or `MACOSX_DEPLOYMENT_TARGET` already chose a target.
 - **macOS rpath.** CMake adds a build-tree rpath so executables run directly from their build folder. An installed executable needs an rpath entry that reaches `<prefix>/lib` (for example `-DCMAKE_INSTALL_RPATH=<prefix>/lib`), because the library install name is `@rpath/libcaliper_embed.dylib`.
 - **Windows DLL copy.** Windows has no rpath, so place `caliper_embed.dll` beside your executable or on `PATH`. `examples/embed_host/CMakeLists.txt` copies `$<TARGET_FILE:caliper::embed>` beside the executable in a `POST_BUILD` step.
 

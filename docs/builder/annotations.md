@@ -11,7 +11,7 @@ Each annotation is a table in the array `panel.annotation`. A panel holds at mos
 id = "window"
 kind = "band"
 axis = "x"
-range = { control = "window" }
+range = { state = "window" }
 text = "Window"
 
 [[panel.annotation]]

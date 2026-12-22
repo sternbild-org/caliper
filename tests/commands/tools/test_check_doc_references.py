@@ -69,9 +69,10 @@ class CheckDocReferencesTest(unittest.TestCase):
         self.assertTrue(any("broken anchor `#wrong-anchor`" in p for p in problems), problems)
 
     def test_stale_repo_path_fails(self):
-        self._write("docs/guide.md", "# Guide\n\nChanged `src/host/deleted.cpp`.\n")
-        problems = chk.check(self.root)
-        self.assertTrue(any("stale path `src/host/deleted.cpp`" in p for p in problems), problems)
+        for name in ("src/host/deleted.cpp", ".clangd"):
+            self._write("docs/guide.md", f"# Guide\n\nChanged `{name}`.\n")
+            problems = chk.check(self.root)
+            self.assertTrue(any(f"stale path `{name}`" in p for p in problems), problems)
 
     def test_unknown_command_fails(self):
         self._write("docs/guide.md", "# Guide\n\nRun `panel.nonexistent`.\n")

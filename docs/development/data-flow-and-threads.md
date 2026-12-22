@@ -99,7 +99,13 @@ The drain gives handlers and reply functions a token that identifies its turn.
 The memory pressure monitor posts a request to the queue.
 After each change, the drain gives the state writer one snapshot of the document, previews and history.
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
-The writer returns completed snapshots to the drain. Only the drain can release one and reuse its data for an edit.
+The writer can release a snapshot after it writes the data.
+The drain creates new history stacks for each edit and copies the records of each step that changes.
+An earlier reader can release the last shared reference before the edit. The reference count alone cannot order the read and the edit.
+Each document or preview edit creates a new version. The drain applies the preview edits to the new document before it releases the document lock.
+If an edit no longer applies, the preview reports a conflict. An undo can restore its base.
+The preview reader and the panel resolver take both versions under the same lock. They can then read the data on another thread.
+A read updates only the time of last use. The drain removes expired previews.
 The close of a session is a queue item, the command `session.close`, thus it has one position in the queue order.
 Caliper App requests a normal end for a workspace change and a shutdown for quit.
 If the workspace still opens, the frame thread submits the command when it adopts the session.
@@ -168,6 +174,12 @@ The owner allows the same connection and the local window of the person. An empt
 `approval.result`, `approval.cancel` and `job.cancel` use the same rule.
 Every other client follows the same job states without the answer, live and in a snapshot alike.
 [Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
+
+Only the owner of a headless queue can call `Session::follow_job` between drain turns.
+The worker publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
+The drain publishes the end before the follower reads the result.
+If cancellation withdraws the job before pickup, the drain publishes the end itself.
+After pickup, only the worker reply can end the job. Other threads can subscribe with `submit_following`.
 
 The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
 The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.
@@ -265,7 +277,9 @@ Background host threads use small mutexes or thread-safe queues. `Hub` runs one 
 
 Other host subsystems use small dedicated threads for I/O and DuckDB summaries. `AcpClient` runs dedicated JSON-RPC reader, writer, and stderr threads that push `AcpEvent` values into a bounded queue polled on the frame thread. `MetricsCatalog` refreshes DuckDB series summaries on its own thread every 250 ms by default. `NetSource` copies wire snapshots into its four-slot Metal buffer ring on a network thread and takes its slot mutex only across index swaps.
 
-Python streaming separates model execution from network transport to protect throughput and prevent lock inversion. The model run thread executes training steps, `caliper_producer` GPU compute, and `InterpretationService.step()`. The `caliper.net` pump thread waits in `_netio` with the GIL released and wakes briefly to poll `torch.mps.Event` completion and dispatch control messages. The C++ `_netio` thread handles sockets, upgrades, latest-wins frame output, and sends completely without the GIL under one C++ mutex.
+Python streaming separates model execution from network transport to protect throughput and prevent lock inversion. The model run thread executes training steps, `caliper_producer` GPU compute, and `InterpretationService.step()`. With the native sender, the `caliper.net` pump thread releases the GIL while it waits in `_netio`. It wakes to poll `torch.mps.Event` completion and dispatch control messages. The C++ `_netio` thread handles sockets, upgrades, latest-wins frame output, and sends completely without the GIL under one C++ mutex.
+
+With the Python sender, the pump shares an event loop with each connection's reader and writer. When a change arrives during a pass, the pump gives ready tasks a turn before the next pass. Thus the writer can send a snapshot even if the producer queues another snapshot on every pass. The pump stays active during this turn and processes new changes on the next pass. If the view list changes, the pump announces the new list before it enters the idle wait.
 
 Additional daemon threads handle shared-memory publication (`caliper.publish`), control heartbeats (`caliper.controls`), selection detail queries (`caliper.details`), program relays (`caliper.programs`), and POSIX parent-process watch (`sdk/python/caliper/_managed.py`). Neither model computation nor WGSL shader compilation (`caliper._producer.prepare`, which releases the GIL) ever holds `_programs._LOCK`. Python acquires `_programs._LOCK` only for brief metadata updates, watch lease checks, and atomic tensor swaps. As a result, the run thread never stalls on network handlers or shader compilation.
 
@@ -283,6 +297,6 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 | ACP I/O threads | `AcpClient` (`src/agent/acp/jsonrpc.cpp`, `acp_client.cpp`) | Agent stdio reader, writer, and stderr capture | Bounded thread-safe `AcpEvent` queue polled on frame thread |
 | Metrics summary thread | `MetricsCatalog` (`src/runtime/catalog_providers/metrics_catalog.cpp`) | Periodic DuckDB `GROUP BY` summary refresh (250 ms default) | Short summary mutex, frame thread never queries DuckDB |
 | Python run thread | User script or `HostedInference` | Training loop, `caliper.step()`, `caliper_producer` passes, `InterpretationService.step()` | Unlocked during model compute, brief `_programs._LOCK` on publish |
-| Python pump thread | `caliper.net` (`_net_native.py` or `_net.py`) | Polls MPS completion events, feeds `_netio`, dispatches inbound `CONTROL` frames | Waits in `_netio` without GIL, queues `interpret` via `RLock` |
+| Python pump thread | `caliper.net` (`_net_native.py` or `_net.py`) | Polls MPS completion events, publishes data, dispatches inbound `CONTROL` frames | Waits in `_netio` without the GIL or shares the Python event loop with readers and writers. Queues `interpret` via `RLock`. |
 | Native sender thread | `caliper._netio` (`sdk/python/src/_netio.cpp`) | Socket accept, HTTP assets, wire frames, latest-wins snapshot and series sends | GIL-free C++ thread, one mutex per poll round |
 | Python helper threads | `_ring.py`, `_controls.py`, `_controls_selection.py`, `_net_programs.py`, `_managed.py` | Shared-memory publish, control heartbeat, selection details, program relay, PID watch | Dedicated locks or queues, never run model forward passes |

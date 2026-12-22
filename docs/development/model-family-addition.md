@@ -27,7 +27,10 @@ Follow these steps to add a model family or dictionary adapter:
 
 ## Memory Admission and Guards
 
-`sdk/python/caliper/interp/_admission.py` bounds local checkpoint loads before weight tensors enter memory. `_admit_model_load()` reads headers from 1 to 64 local `.safetensors` shards (max 4 MiB per header and 4,096 tensor entries). It verifies byte offsets against file sizes, computes float32 and device copy budgets plus a 512 MB reserve, and checks `MemoryGuard`. `_admit_model_transfer()` runs a second headroom check before it moves weights off CPU.
+The tests in `tests/commands/interp/test_admission.py` call `_admit_model_load()` in `sdk/python/caliper/interp/_admission.py`.
+This helper checks local checkpoint headers and byte offsets before it estimates memory use.
+The estimate includes float32 weights, source pages, conversion work and a device copy for a non-CPU device.
+The helper checks the estimate against `MemoryGuard`. The hosted loader does not call this helper.
 
 `sdk/python/caliper/interp/_memory.py` enforces process and host memory limits through `MemoryGuard`, `BudgetMemory`, and `StopControl`. `MemoryGuard` caps total process memory at `MAX_PROCESS_GB = 40` via macOS `proc_pid_rusage` physical footprint or `rss + driver`. It also enforces `HOST_RESERVE_BYTES = 8_000_000_000` (8 GB host reserve, capped at 20 percent of RAM under default checks). On MPS, initialization calls `torch.mps.set_per_process_memory_fraction(min(1.0, 0.85 * limit / recommended))`. Checks read macOS `memory_pressure` and raise `CleanStop` when free percentage falls below 15 or stays below 20 twice in a row.
 

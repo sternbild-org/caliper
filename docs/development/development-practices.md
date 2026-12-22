@@ -19,9 +19,15 @@ Each practice states its reason, because the reason decides a new case:
 
 ## Change Scope
 
-A change does its task and nothing more, because its reviewer judges one task. A defect outside the task is not part of the change. It gets its own pull request with a fix directly after the change, and it does not wait as an issue. Only a defect that needs a decision of the project owner becomes an issue.
+A change does its task and nothing more, because its reviewer judges one task. A defect outside the task is not part of the change. It gets a GitHub issue, as [Product Faults](#product-faults) states.
 
 Before you build a capability, look for an established tool or library that provides it. Then build only what is new, because an established tool brings its tests and its users.
+
+## Product Faults
+
+A product fault that a contributor finds becomes a GitHub issue. The issue states the behavior, what is known of the cause and how to see the fault. Documentation pages, the plan and the lists of pull requests do not track faults, because a reader looks for a fault in one place. An unconfirmed risk is also an issue, with the label `question`, and the issue states what proves or refutes it.
+
+An issue records a fault and does not decide its fix. The person or agent that directs the work decides which fault gets its fix, when, and in which change. Each fix follows the practice Fix at the cause. A plain defect gets its fix in its own place. A fault whose cause is a missing part of the structure waits for the plan entry that adds that part, and the issue names the entry. A pull request that fixes a fault names the issue with `Closes`. Thus the issue closes at the merge.
 
 ## Parallel Work
 

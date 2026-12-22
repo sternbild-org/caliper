@@ -50,7 +50,7 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 
 **Finished workers.** The app joins the thread of a finished job on the next `submit` or the next frame. Thus a long session of short jobs does not accumulate threads. The job stays in the full list of the jobs tray (`+N more`) until you clear it. The strip of the tray counts the job as finished while the strip is open.
 
-**Ids.** `submit` returns a job id. The id `0` is never valid and means the submission failed, for example because a headless host does not provide the service. `is_running` and `progress_of` return `false` and `0` for an unknown or finished id.
+**Ids.** `submit` returns a job id. Zero indicates a failure before allocation. A job that the scheduler refuses after allocation can still have a nonzero id. For an unknown id, `is_running` returns `false` and `progress_of` returns `0`. A finished job can retain its last progress value.
 
 [MNIST Example](../mnist-example.md#background-training) shows how a job checks `cancelled()` and uses a mutex to publish its results.
 

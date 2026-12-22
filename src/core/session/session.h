@@ -35,9 +35,9 @@
 // checked against the shadow. blueprint.get, blueprint.validate, panel.render and
 // resolve() read the shadow when they name the preview, and any other command
 // that mutates is refused with preview.not_previewable. A preview is always
-// the open blueprint with its stack applied: when the open blueprint changed under it,
-// the stack is applied again to the open blueprint before the preview is read,
-// and an edit that no longer applies answers history.conflict, as does a
+// the open blueprint with its stack applied. The drain reapplies the stack
+// before it publishes the document and preview together.
+// An edit that no longer applies answers history.conflict, as does a
 // preview begun on a blueprint that is no longer open. preview.diff gives the
 // stacked diff; preview.commit, from the ui and builder origins only
 // (preview.not_allowed otherwise), applies the stack to the open blueprint as the
@@ -98,9 +98,9 @@
 // session reloads when the file changes on disk; no command reads or sets
 // them. The modes and the saved rules are kept in that file when it is given.
 //
-// Threads. CommandQueue owns command execution. open_blueprint() and resolve() may be called
-// from any thread; they read the open blueprint under the session's own lock. No
-// function here throws.
+// Threads. CommandQueue owns command execution. Any thread can read the
+// open blueprint. preview() and resolve() take immutable versions under
+// the session lock and read them after unlock. No function here throws.
 #include <core/catalog/catalog.h>
 #include <core/commands/journal.h>
 #include <core/commands/permissions.h>

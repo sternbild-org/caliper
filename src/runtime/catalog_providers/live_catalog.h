@@ -46,8 +46,8 @@
 // copies, as the live page keeps its last frames.
 //
 // Network snapshots enter StepHistory on receipt through retain_snapshot().
-// Series and histograms append on the frame thread because that callback does
-// not receive them. The frame thread does not append snapshot steps twice.
+// Series append on the frame thread because that callback does not receive them.
+// The frame thread does not append snapshot steps twice.
 // Restored runs keep their catalog data after the live attachment ends.
 // Thread-safe (update() from one thread at a time).
 #pragma once

@@ -467,10 +467,6 @@ def _bad(msg: str):
     raise MessageError(ERR_BAD_REQUEST, msg)
 
 
-def _unsupported(msg: str):
-    raise MessageError(ERR_UNSUPPORTED, msg)
-
-
 def _req(meta: dict, key: str, check, what: str):
     if key not in meta:
         _bad(f"missing {key!r}")
