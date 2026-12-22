@@ -23,12 +23,11 @@ namespace caliper_test {
 enum class TestWindow { Memory, Native };
 
 inline bool glfw_init_in_background(TestWindow kind = TestWindow::Memory) {
-#ifdef __APPLE__
-    if (kind == TestWindow::Memory) {
+    // Only Cocoa has a renderer that needs no native window. The Vulkan renderer needs a surface.
+    if (kind == TestWindow::Memory && glfwPlatformSupported(GLFW_PLATFORM_COCOA)) {
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
         return glfwInit() == GLFW_TRUE;
     }
-#endif
     if (!caliper_host::has_window_server()) {
         std::fprintf(stderr, "this process has no macOS desktop session, which a native window needs\n");
         return false;

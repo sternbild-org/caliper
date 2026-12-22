@@ -12,6 +12,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <fcntl.h>
@@ -19,11 +20,6 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
-#ifdef __APPLE__
-#include <sys/event.h>
-#else
-#include <sys/syscall.h>
-#endif
 #include <unistd.h>
 extern char** environ;
 
@@ -37,38 +33,37 @@ inline bool wait_for_child_stop(pid_t pid) {
 
 namespace caliper_test {
 
-// A descriptor that poll() reports as readable when the process ends, or -1 when it has ended.
-inline int exit_event(pid_t pid) {
-#ifdef __APPLE__
-    const int queue = ::kqueue();
-    struct kevent event;
-    EV_SET(&event, pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
-    if (::kevent(queue, &event, 1, nullptr, 0, nullptr) == 0) return queue;
-    ::close(queue);
-    return -1;
-#else
-    return static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
-#endif
-}
-
-// Ends a process that a test started. It asks with SIGTERM and waits for the exit, thus the
-// process closes its windows and removes its shared memory. A process that does not follow
-// fails the test and gets SIGKILL. The caller reaps its own child. `output` is the read end of
-// the output of the child: the wait empties it, because a full pipe stops a child before its exit.
+// Ends a child of this process. It asks with SIGTERM and waits for the exit, thus the child
+// closes its windows and removes its shared memory. A child that does not follow fails the
+// test and gets SIGKILL. The caller reaps it. `output` is the read end of the output of the
+// child: the wait empties it, because a full pipe stops a child before its exit.
 inline void end_child(pid_t pid, int output = -1) {
-    const int ended = exit_event(pid);
-    if (ended < 0) return;
+    siginfo_t info{};
+    // Without this child, its id can belong to another process.
+    if (::waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) != 0) return;
+    int done[2];
+    if (::pipe(done) != 0) {
+        FAIL_CHECK("no pipe for the end of process " << pid << ", and SIGKILL ended it");
+        ::kill(pid, SIGKILL);
+        return;
+    }
+    // poll() cannot wait for an exit, thus a thread waits and reports it on a pipe. A byte
+    // reports it and not the end of the pipe, because a process that another thread starts
+    // can inherit the write end. WNOWAIT leaves the exit status for the caller.
+    std::thread watch([pid, write_end = done[1]] {
+        siginfo_t exit{};
+        while (::waitid(P_PID, pid, &exit, WEXITED | WNOWAIT) != 0 && errno == EINTR) {}
+        while (::write(write_end, "", 1) < 0 && errno == EINTR) {}
+    });
     ::kill(pid, SIGTERM);
     ::kill(pid, SIGCONT);   // a stopped process handles SIGTERM only after it continues
     const auto stuck = std::chrono::steady_clock::now() + kStuck;
-    pollfd events[] = {{ended, POLLIN, 0}, {output, POLLIN, 0}};
+    pollfd events[] = {{done[0], POLLIN, 0}, {output, POLLIN, 0}};
     while (!events[0].revents) {
         const auto left = std::chrono::ceil<std::chrono::milliseconds>(stuck - std::chrono::steady_clock::now());
         if (left.count() <= 0) {
             FAIL_CHECK("process " << pid << " did not end after SIGTERM, and SIGKILL ended it");
             ::kill(pid, SIGKILL);
-            pollfd killed{ended, POLLIN, 0};
-            while (::poll(&killed, 1, -1) < 0 && errno == EINTR) {}
             break;
         }
         if (::poll(events, 2, static_cast<int>(left.count())) <= 0) continue;
@@ -76,7 +71,9 @@ inline void end_child(pid_t pid, int output = -1) {
         // No more output: poll() ignores a negative descriptor.
         if (events[1].revents && ::read(output, discard, sizeof discard) == 0) events[1].fd = -1;
     }
-    ::close(ended);
+    watch.join();
+    ::close(done[0]);
+    ::close(done[1]);
 }
 
 // The same for a process of src/core/platform/subprocess.h, which asks and waits itself.

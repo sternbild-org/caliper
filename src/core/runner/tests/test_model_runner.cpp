@@ -437,7 +437,7 @@ TEST_CASE("runner: a child process writes its output to the file and reports its
         gone = ::kill(grandchild, 0) != 0 && errno == ESRCH;
         if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    if (!gone) caliper_test::end_child(grandchild);   // by its own id, so that no process is left
+    if (!gone) ::kill(grandchild, SIGTERM);   // a sleep ends at the request, so that no process is left
     CHECK(gone);
 
     spec.program = dir + "/missing";

@@ -11,7 +11,6 @@
 #include <doctest/doctest.h>
 
 #include "core/loaders/tests/test_util.h"
-#include "../../../../tests/support/test_proc.h"
 
 #include <cerrno>
 #include <chrono>
@@ -739,7 +738,7 @@ def load(path, out):
         if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     CHECK_MESSAGE(gone, "the script's child process outlived the time limit");
-    if (!gone) caliper_test::end_child(child);
+    if (!gone) kill(child, SIGTERM);   // a sleep ends at the request, so that no process is left
     CHECK(fs::is_empty(w.ws + "/loader-outputs/hang"));
 
     // A script that prints megabytes to both streams still loads.
