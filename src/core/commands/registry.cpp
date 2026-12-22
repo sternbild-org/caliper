@@ -89,6 +89,14 @@ CommandDescriptor make_history(const char* name, const char* brief, const char* 
     return d;
 }
 
+// The fault of a handler that starts a job where the caller gets its result in
+// this turn: a row with an immediate result, or a follow-up of a command.
+CommandOutput refused_start(const std::string& name) {
+    return CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed,
+                                     "The command " + name + " promises an immediate result, but its handler started a job.",
+                                     name));
+}
+
 bool is_history(std::string_view name) {
     return name == "history.undo" || name == "history.redo" || name == "history.list";
 }
@@ -783,10 +791,7 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
         // The row promises its result in this drain turn, and its callers
         // read that result from the response. They would not follow a job.
         if (out.start && entry.descriptor.job == JobUse::never)
-            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed,
-                                            "The command table gives " + inv.name +
-                                                " an immediate result, but its handler started a job.",
-                                            inv.name));
+            out = refused_start(inv.name);
         if (out.start) {
             // The card and its arguments can leave the registry before the reply.
             result = out.start([this, command = inv, allowed_by](CommandOutput reply) mutable {
@@ -913,11 +918,15 @@ CommandResult CommandRegistry::run_follow_ups(const CommandInvocation& inv, cons
             return bad(k, sub.name + " does not mutate, is destructive or is a history command.");
         if (Error err = validate_command_value(d.args, sub.args, "args")) return bad(k, err.where + ": " + err.message);
         if (wrong_thread(d)) return bad(k, sub.name + " runs only on the app's frame thread.");
+        if (d.job == JobUse::always) return bad(k, sub.name + " is a job, and a follow-up ends in this turn.");
         entries.push_back(&it->second);
     }
     std::vector<CommandOutput> outs;
     for (std::size_t k = 0; k < subs.size(); ++k) {
         CommandOutput o = call(*entries[k], subs[k], false);
+        // The response of the parent is the only receipt of a follow-up, and
+        // it promises that each follow-up has ended.
+        if (o.start) o = refused_start(subs[k].name);
         if (o.error) {
             // Undo the follow-ups that ran, newest first, so that a failed
             // invocation changes nothing.

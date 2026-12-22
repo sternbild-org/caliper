@@ -145,7 +145,7 @@ CommandOutput Session::Impl::approval_result(const CommandContext& ctx) {
 // The person's Approve or Deny on one card, from the app's own UI or its
 // browser session (the registry refuses every other origin). The browser
 // page (client browser) decides only the card of a run start or fork that it
-// asked for itself, in the same session; every other card, an agent's loader
+// asked for itself, on the same connection; every other card, an agent's loader
 // run, an instrument write or an edit's review included, stays the app's. It
 // takes the path of the card's buttons: the queue runs the decision at its
 // next drain, so this handler, which runs inside a drain, never runs another
@@ -157,7 +157,7 @@ CommandOutput Session::Impl::approval_decide(const CommandContext& ctx) {
     const auto card = std::find_if(waiting.begin(), waiting.end(), [&](const PendingApproval& p) { return p.approval == approval; });
     if (card == waiting.end())
         return fail(caliper_codes::kCommandUnknownApproval, "No command waits for approval under this id.", "args.approval");
-    if (ctx.invocation.client == "browser" && !browser_owns_run_approval(*card, ctx.invocation.session))
+    if (ctx.invocation.client == "browser" && !browser_owns_run_approval(*card, ctx.invocation.connection))
         return fail(caliper_codes::kCommandNotAllowed,
                     "The browser page decides only the run starts and forks that it asked for; the person decides "
                     "this card in Caliper App.",

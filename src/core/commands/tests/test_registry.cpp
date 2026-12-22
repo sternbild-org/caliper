@@ -229,6 +229,40 @@ TEST_CASE("a handler that starts a job for a row with an immediate result gets a
     CHECK(r.invoke(inv("toy.job")).result == json{{"job", 1}});
 }
 
+TEST_CASE("a follow-up that starts a job is refused and leaves no change") {
+    CommandRegistry r;
+    Store s;
+    add_toy(r, s);
+    int started = 0;
+    const auto start_job = [&started](const CommandContext& c) {
+        CommandOutput out;
+        out.start = [&started, id = c.invocation.id](CommandOutput::Finish) {
+            ++started;
+            return CommandResult::success(id, {{"job", started}});
+        };
+        return out;
+    };
+    // One row promises an immediate result, and its handler starts a job. The
+    // other row is a job.
+    REQUIRE(r.add(descriptor("toy.now", true), start_job).ok());
+    CommandDescriptor job = descriptor("toy.job", true);
+    job.job = cb::JobUse::always;
+    REQUIRE(r.add(job, start_job).ok());
+    REQUIRE(r.add(descriptor("toy.batch", true), [](const CommandContext& c) {
+                 CommandOutput out = CommandOutput::ok({});
+                 out.follow_ups.push_back(inv("toy.set", {{"key", "a"}, {"value", 1}}, CommandOrigin::ui, "g"));
+                 out.follow_ups.push_back(inv(c.invocation.args.at("key").get<std::string>(), {}, CommandOrigin::ui, "g"));
+                 return out;
+             }).ok());
+    for (const char* name : {"toy.now", "toy.job"}) {
+        CAPTURE(name);
+        CHECK(r.invoke(inv("toy.batch", {{"key", name}})).error.code == "command.handler_failed");
+        CHECK(started == 0);
+        CHECK(s.values.count("a") == 0);
+        CHECK_FALSE(state(r).can_undo);
+    }
+}
+
 TEST_CASE("results are checked against their schema when asked") {
     RegistryOptions options;
     options.check_results = true;

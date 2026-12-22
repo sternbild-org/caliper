@@ -42,7 +42,8 @@ struct Event {
 // origin (null for an empty panel or view), then the kind's fields. An event
 // with an owner gives the answer of its command, `result` or `code`, `reason`
 // and `where`, only to a reader that the owner allows. Every other reader,
-// and a call without a reader, gets the event without the answer.
+// and a call without a reader, gets the event without the answer, and its
+// `label` is the name of the command without an argument.
 nlohmann::json event_json(const Event& event, const CommandInvocation* reader = nullptr);
 
 // Where producers push events: the session's ring, or a test's recorder.

@@ -561,7 +561,8 @@ struct AppSession::Impl {
             return failed(caliper_codes::kCommandNotAvailable, "app.launch needs the origin of whoever asked.");
         }
         cb::CommandOutput app_launch(const std::string& id, const cb::CommandInvocation& inv) override {
-            return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open});
+            return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open,
+                                       inv.connection});
         }
         cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                        int height) override {
@@ -1324,7 +1325,7 @@ public:
 
     // On the frame thread: the queue's outcomes and the pending approvals of
     // the last frame.
-    std::string approval_json(const std::string& approval_id, const std::string& browser_session) override {
+    std::string approval_json(const std::string& approval_id, const std::string& browser) override {
         bool decided = false;  // A closed workspace has no retained answers.
         std::vector<cb::PendingApproval> pending;
         {
@@ -1335,7 +1336,7 @@ public:
                 pending = core_->im->pending;
             }
         }
-        return caliper_api::approval_state_json(approval_id, decided, pending, browser_session);
+        return caliper_api::approval_state_json(approval_id, decided, pending, browser);
     }
 
 private:

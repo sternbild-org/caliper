@@ -57,6 +57,9 @@ public:
     // A job with a plan. The drain calls the plan when the claims are granted
     // and after each leg, until the plan gives the end.
     CommandOutput prepare(const CommandContext& context, const ResourceClaims& claims, JobPlan plan);
+    // Whether `caller` can cancel this job (CommandOwner). An unknown job
+    // refuses nobody, because cancel() then does nothing.
+    bool allows(std::uint64_t id, const CommandInvocation& caller) const;
     bool cancel(std::uint64_t id);
     // The open job that an immediate command with these claims must name.
     std::optional<ClaimHolder> holder(const ResourceClaims& claims) const { return claims_.holder(claims); }

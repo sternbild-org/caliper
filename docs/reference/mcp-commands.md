@@ -174,8 +174,8 @@ Commands in the `approval` group.
 
 | MCP Tool | Command | Effect | Flags | Arguments | Brief | Summary |
 |---|---|---|---|---|---|---|
-| `approval_cancel` | `approval.cancel` | `change` | `read-only` | `approval` (string, required) | Withdraws a pending command before the person decides. | Cancel a request from the same origin and client or from the app window. A browser can cancel only its own request. The approval event reports cancelled. This operation grants no permission. |
-| `approval_result` | `approval.result` | `read` | `read-only` | `approval` (string, required) | Reads the command result for an approval ID after the decision. | After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. |
+| `approval_cancel` | `approval.cancel` | `change` | `read-only` | `approval` (string, required) | Withdraws a pending command before the person decides. | Cancel a request that came in on the same connection. The app window can cancel each request. The approval event reports cancelled. This operation grants no permission. |
+| `approval_result` | `approval.result` | `read` | `read-only` | `approval` (string, required) | Reads the command result for an approval ID after the decision. | After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. Only the connection that sent the command and the app window can read the response. |
 
 ## Provenance Review Commands
 
@@ -286,7 +286,7 @@ Command jobs report their results through [job events](wire-protocol.md#command-
 
 | MCP Tool | Command | Effect | Flags | Arguments | Brief | Summary |
 |---|---|---|---|---|---|---|
-| `job_cancel` | `job.cancel` | `change` | `read-only` | `job` (integer, required) | Requests cancellation of a command job. | Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. |
+| `job_cancel` | `job.cancel` | `change` | `read-only` | `job` (integer, required) | Requests cancellation of a command job. | Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. Only the connection that sent the command and the app window can cancel its job. |
 
 ## Event Stream Commands
 

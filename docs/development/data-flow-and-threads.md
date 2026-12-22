@@ -93,11 +93,14 @@ The link from the claim to the handle is a rule of `CommandJobs` at run time: on
 A query uses its own read connection.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
 The end of a command job carries the answer of the command: the result of a success, or the code, reason and location of a failure.
-The answer belongs to the client that submitted the command, because job IDs are sequential and an answer can hold the data of the person.
-The job stores that client as its owner at admission (`CommandOwner` in `src/core/commands/command.h`).
-`event_json` writes the answer only for a reader that the owner allows.
-The rule is the rule of `approval.result`: the same origin, client and browser session, or the local window of the person.
+The answer belongs to the connection that submitted the command, because job IDs are sequential and an answer can hold the data of the person.
+The server makes a random identity with each token, and puts it into each request of that token (`CommandInvocation::connection`).
+The job stores that identity as its owner at admission (`CommandOwner` in `src/core/commands/command.h`).
+`event_json` writes the answer and the argument in the label only for a reader that the owner allows.
+The owner allows the same connection and the local window of the person. An empty identity allows the person alone.
+`approval.result`, `approval.cancel` and `job.cancel` use the same rule.
 Every other client follows the same job states without the answer, live and in a snapshot alike.
+[Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
 The app can accept other commands and draw the open document during the job.
 
 ### Resource Claims
