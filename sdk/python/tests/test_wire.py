@@ -636,7 +636,8 @@ def _header_constants() -> dict:
     src = HEADER_H.read_text()
     out = {}
     for m in re.finditer(r"^#define (CALIPER_NET_\w+)\s+(.+?)\s*(?:/\*.*)?$", src, re.M):
-        out[m.group(1)] = _c_value(m.group(2))
+        value = m.group(2).strip()
+        out[m.group(1)] = out[value] if value in out else _c_value(value)
     for m in re.finditer(r"^\s+(CALIPER_NET_\w+)\s*=\s*(\w+)", src, re.M):
         out[m.group(1)] = int(m.group(2), 0)
     return out

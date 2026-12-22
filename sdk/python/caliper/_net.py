@@ -1014,7 +1014,7 @@ class _Producer:
     def sessions_msg(self, capabilities: list) -> _wire.Sessions:
         with self.ring.lock:
             n = len(self.ring.views)
-        return _wire.Sessions([dict(self.identity, state=_wire.SESSION_LIVE, views=n,
+        return _wire.Sessions([dict(self.identity, state=_wire.RUN_LIVE, views=n,
                                     capabilities=capabilities)])
 
     def capabilities(self, allow_full_occlusion: bool) -> list:
