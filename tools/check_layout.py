@@ -49,9 +49,10 @@ def allowed(path, expected, files):
             return layer in expected
         case ("src", "compute", "device", adapter, "tests", *_):
             return "compute" in expected and Path("src/compute/device", adapter) in ADAPTERS
-        case ("src", "cli", "tests", *_):
-            # Caliper CLI is one module at the root of its layer.
-            return "cli" in expected
+        case ("src", layer, "tests", *_):
+            # A layer without module folders is itself one module, such as Caliper CLI.
+            folders = {p.parts[2] for p in files if p.parts[:2] == ("src", layer) and len(p.parts) > 3}
+            return layer in expected and folders == {"tests"}
         case ("sdk", "python" | "instrument" | "cpp", "tests", *_):
             return True
         case ("examples", module, "tests", *_):
@@ -82,9 +83,6 @@ def registered_drivers(path, text):
             name = executables[target[1]]
         if name.startswith(("${CMAKE_SOURCE_DIR}/", "${PROJECT_SOURCE_DIR}/")):
             name = name.split("/", 1)[1]
-            # A repository tool run on --root checks the tree. Its own tests are separate.
-            if name.startswith("tools/") and "--root" in command.split():
-                continue
         else:
             name = path.parent / re.sub(r"^\$\{\w+\}/", "", name)
         yield Path(os.path.normpath(name))
@@ -137,6 +135,10 @@ def case_kind(path, text, registered):
     elif suffix in {".sh", ".cmake"} and path.stem.startswith("test_"):
         return "test script"
     elif registered:
+        # A script that takes the tree to check as an option is a check tool.
+        # CTest can run it on this tree, and its own tests are separate.
+        if suffix == ".py" and re.search(r"""\badd_argument\(\s*["']--root["']""", text):
+            return None
         return "CTest driver"
     if suffix == ".rs" and standalone_rust_case(text):
         return "Rust test case"

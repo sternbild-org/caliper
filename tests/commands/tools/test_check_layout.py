@@ -68,6 +68,18 @@ class TestLocations(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.check({name: 'TEST_CASE("a") {}'}), [])
 
+    def test_a_layer_with_modules_has_no_tests_folder_of_its_own(self):
+        files = {"src/core/jobs/job.cpp": "", "src/core/tests/a.cpp": 'TEST_CASE("a") {}'}
+        self.assertIn("src/core/tests/a.cpp", self.check(files).pop())
+
+    def test_check_tool_can_run_on_this_tree(self):
+        files = {"tools/check.py": 'parser.add_argument("--root")', "tests/commands/test_a.py": "def test_a(): pass",
+                 "CMakeLists.txt": 'add_test(NAME tree COMMAND python "${CMAKE_SOURCE_DIR}/tools/check.py" --root .)'}
+        self.assertEqual(self.check(files), [])
+        # The same command on a script without the option is a test driver.
+        files["tools/check.py"] = "main()"
+        self.assertIn("tools/check.py", self.check(files).pop())
+
     def test_sdk_suites_pass(self):
         for name, code in [("sdk/python/tests/a.py", "def test_a(): pass"),
                            ("web/test/a.spec.ts", "test('a', f)"),
