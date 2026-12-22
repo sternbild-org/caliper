@@ -741,7 +741,6 @@ CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
 LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
-LoaderCatalogProvider& Session::loader_catalog() { return *impl_->provider; }
 
 CommandResult Session::invoke(CommandInvocation invocation) {
     {
@@ -774,7 +773,6 @@ void Session::set_run_control(RunControl* control) { impl_->run_control.store(co
 void Session::set_model_runner(ModelRunner* runner) { impl_->model_runner.store(runner); }
 ModelRunner* Session::model_runner() const { return impl_->model_runner.load(); }
 void Session::set_chat_control(ChatControl* control) { impl_->chat_control.store(control); }
-ChatControl* Session::chat_control() const { return impl_->chat_control.load(); }
 void Session::set_program_host(ProgramHost* host) {
     impl_->program_host.store(host);
     impl_->hosts_dirty.store(true, std::memory_order_release);

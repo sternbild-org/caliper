@@ -110,10 +110,6 @@ struct CatalogIdParse {
 };
 CatalogIdParse parse_catalog_id(std::string_view id);
 
-// Checks a name or a title: 1 to 256 bytes of valid UTF-8, no control
-// characters, no space at either end. An error names `where`.
-Error check_catalog_name(std::string_view text, std::string_view where);
-
 // True for "YYYY-MM-DDTHH:MM:SS[.fraction]Z" with fields in range.
 bool is_utc_timestamp(std::string_view text);
 
