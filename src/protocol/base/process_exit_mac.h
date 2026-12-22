@@ -17,7 +17,7 @@ inline int process_exit_fd(pid_t pid) {
     EV_SET(&event, pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
     if (kevent(fd, &event, 1, nullptr, 0, nullptr) == 0) return fd;
     const int error = errno;
-    close(fd);
+    ::close(fd);
     errno = error;
     return -1;
 }
@@ -27,7 +27,7 @@ inline int process_exit_fd(pid_t pid) {
 inline std::function<bool()> watch_exit(pid_t pid) {
     struct Watch {
         explicit Watch(int queue) : fd(queue) {}
-        ~Watch() { close(fd); }
+        ~Watch() { ::close(fd); }
         int fd;
         bool ended = false;
     };
