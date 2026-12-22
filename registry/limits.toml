@@ -203,10 +203,10 @@ copies = [
     { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiLimit = 60\.0;' },
     { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiDuration = 30\.0;' },
     { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiAverageWindow = 10\.0;' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_FULL_LIMIT = 60\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_FULL_DURATION = 30\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_AVERAGE_WINDOW = 10\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_POLL_INTERVAL = 0\.5$' },
+    { file = "sdk/python/caliper/_platform/pressure_linux.py", pattern = '^_PSI_FULL_LIMIT = 60\.0$' },
+    { file = "sdk/python/caliper/_platform/pressure_linux.py", pattern = '^_PSI_FULL_DURATION = 30\.0$' },
+    { file = "sdk/python/caliper/_platform/pressure_linux.py", pattern = '^_PSI_AVERAGE_WINDOW = 10\.0$' },
+    { file = "sdk/python/caliper/_platform/pressure_linux.py", pattern = '^_PSI_POLL_INTERVAL = 0\.5$' },
     { file = "sdk/python/caliper/_memory_pressure.py", pattern = 'ENV_PRESSURE_OVERRIDE = CALIPER_MEMORY_PRESSURE_OVERRIDE\b' },
 ]
 

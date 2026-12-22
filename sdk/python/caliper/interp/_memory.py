@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from functools import lru_cache
 import json
 import math
 import os
@@ -12,9 +11,9 @@ import time
 
 import torch
 
+from .._platform import host
 from .._machine_budget import (
     _cuda_device_capabilities,
-    _cuda_device_ordinal,
     _linux_available_memory_bytes,
     interp_host_budget_bytes,
     interp_memory_budget_bytes,
@@ -37,25 +36,13 @@ class CleanStop(RuntimeError):
     """A resource limit or signal requests a checkpoint and exit."""
 
 
-@lru_cache(maxsize=1)
-def _autorelease_functions():
-    import ctypes
-    library = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-    push, pop = library.objc_autoreleasePoolPush, library.objc_autoreleasePoolPop
-    push.argtypes, push.restype = [], ctypes.c_void_p
-    pop.argtypes, pop.restype = [ctypes.c_void_p], None
-    return push, pop
-
-
 @contextmanager
 def autorelease_scope(device):
     """Release temporary Objective-C objects after one MPS work unit."""
     if torch.device(device).type != "mps":
         yield
         return
-    if sys.platform != "darwin":
-        raise ValueError("MPS autorelease scopes require macOS")
-    push, pop = _autorelease_functions()
+    push, pop = host().autorelease_functions()
     pool = push()
     try:
         yield
@@ -66,40 +53,11 @@ def autorelease_scope(device):
 @contextmanager
 def mps_batch_pool_scope(device):
     """Drain per-batch Objective-C Metal allocations during multi-batch attribution."""
-    if torch.device(device).type != "mps" or sys.platform != "darwin" or sys.getprofile() is not None:
+    if torch.device(device).type != "mps":
         yield
         return
-    push, pop = _autorelease_functions()
-    pools: dict[int, object] = {}
-    tracked = {
-        "compute_batch",
-        "compute_partial_influences",
-        "cache_activations",
-        "calculate_delta_hook",
-        "_get_decoder_vectors",
-    }
-
-    def _profiler(frame, event, _arg):
-        if event not in ("call", "return"):
-            return
-        fn = frame.f_code.co_name
-        if fn not in tracked or "circuit_tracer/" not in frame.f_code.co_filename:
-            return
-        key = id(frame)
-        if event == "call":
-            pools[key] = push()
-        elif key in pools:
-            pop(pools.pop(key))
-            if fn == "compute_batch" and torch.backends.mps.is_available():
-                torch.mps.synchronize()
-
-    sys.setprofile(_profiler)
-    try:
+    with host().batch_pool_scope():
         yield
-    finally:
-        sys.setprofile(None)
-        for pool in reversed(list(pools.values())):
-            pop(pool)
 
 
 def resident_bytes():
@@ -109,32 +67,13 @@ def resident_bytes():
 
 def physical_footprint():
     """Read the macOS physical footprint, which includes unified device memory."""
-    if sys.platform == "darwin":
-        import ctypes
-
-        class Usage(ctypes.Structure):
-            _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
-                (name, ctypes.c_uint64) for name in (
-                    "user", "system", "idle", "interrupt", "pageins", "wired",
-                    "resident", "physical", "start", "exit",
-                )]
-
-        usage = Usage()
-        try:
-            library = ctypes.CDLL("/usr/lib/libproc.dylib")
-            library.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
-            library.proc_pid_rusage.restype = ctypes.c_int
-            if library.proc_pid_rusage(os.getpid(), 0, ctypes.byref(usage)) == 0:
-                return int(usage.physical)
-        except (OSError, AttributeError):
-            pass
-    return None
+    return host().physical_footprint()
 
 
 def peak_resident_bytes():
     if resource:
         value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return int(value if sys.platform == "darwin" else value * 1024)
+        return int(value * host().rss_unit)
     import psutil
     info = psutil.Process().memory_info()
     return int(getattr(info, "peak_wset", info.rss))
@@ -201,12 +140,7 @@ class MemoryGuard:
             live_cuda = torch.cuda.is_available()
             if not live_cuda and cuda_memory is None:
                 raise ValueError("CUDA is unavailable")
-            # Only a shared Linux pool keeps the ordinal of its decision.
-            probe_device = self.device
-            if sys.platform.startswith("linux") and self.device.index is None and live_cuda:
-                ordinal = _cuda_device_ordinal(self.device)
-                if ordinal is not None:
-                    probe_device = torch.device("cuda", ordinal)
+            probe_device = host().device.probe_device(self.device, live_cuda)
             self._cuda_shared_physical_memory = _cuda_device_capabilities(probe_device)[1]
             if self._cuda_shared_physical_memory:
                 self.device = probe_device

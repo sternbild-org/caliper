@@ -8,15 +8,18 @@ Importing this module does not import ``torch``, GLFW, AppKit, or Metal.
 """
 from __future__ import annotations
 
-import ctypes
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from functools import lru_cache
 import os
 from pathlib import Path
 import re
 import sys
 from typing import Any
+
+from ._platform import host
+from ._platform.system_linux import (
+    _linux_available_memory_bytes, _linux_cgroup_memory_max, parse_cgroup_memory_max,
+)
 
 from ._env_gen import (
     CALIPER_CONTROL_QUEUE_BYTES,
@@ -178,19 +181,6 @@ def parse_byte_size(text: str) -> int:
     return result
 
 
-def parse_cgroup_memory_max(text: str) -> int | None:
-    """Return a numeric cgroup v2 limit, including zero, or None for max or invalid input."""
-    if not isinstance(text, str):
-        return None
-    stripped = text.strip()
-    if not stripped.isascii() or not stripped.isdigit():
-        return None
-    try:
-        return int(stripped)
-    except ValueError:
-        return None
-
-
 def _env_byte_size(env_var: str) -> int | None:
     raw = os.environ.get(env_var)
     if raw is None or not raw.strip():
@@ -200,148 +190,6 @@ def _env_byte_size(env_var: str) -> int | None:
     except ValueError as exc:
         print(f"[budget] ignoring invalid {env_var}={raw!r}: {exc}", file=sys.stderr, flush=True)
         return None
-
-
-@lru_cache(maxsize=1)
-def _darwin_sysctlbyname():
-    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
-    fn = ctypes.CFUNCTYPE(
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_size_t),
-        ctypes.c_void_p,
-        ctypes.c_size_t,
-    )(("sysctlbyname", lib))
-    return fn
-
-
-def _darwin_physical_ram_bytes() -> int:
-    try:
-        sysctlbyname = _darwin_sysctlbyname()
-        mem = ctypes.c_uint64(0)
-        size = ctypes.c_size_t(ctypes.sizeof(mem))
-        if sysctlbyname(b"hw.memsize", ctypes.byref(mem), ctypes.byref(size), None, 0) == 0:
-            return int(mem.value)
-    except (OSError, AttributeError):
-        pass
-    return 0
-
-
-def _linux_cgroup_dirs() -> tuple[Path, ...]:
-    root = Path("/sys/fs/cgroup")
-    try:
-        proc_cgroup = Path("/proc/self/cgroup").read_text(encoding="utf-8")
-    except OSError:
-        proc_cgroup = ""
-    for line in proc_cgroup.splitlines():
-        parts = line.split(":", 2)
-        if len(parts) == 3 and parts[0] == "0":
-            rel = parts[2].strip().lstrip("/")
-            cur = root / rel if rel else root
-            directories = []
-            while cur != root:
-                directories.append(cur)
-                cur = cur.parent
-            return (*directories, root)
-    return (root,)
-
-
-def _linux_cgroup_memory_max(cgroup_max_text: str | None = None) -> int | None:
-    if cgroup_max_text is not None:
-        return parse_cgroup_memory_max(cgroup_max_text)
-    limits: list[int] = []
-    for path in _linux_cgroup_dirs():
-        try:
-            parsed = parse_cgroup_memory_max((path / "memory.max").read_text(encoding="utf-8"))
-        except OSError:
-            continue
-        if parsed is not None:
-            limits.append(parsed)
-    return min(limits) if limits else None
-
-
-def _parse_linux_mem_available(text: str) -> int | None:
-    for line in text.splitlines():
-        name, _, rest = line.partition(":")
-        if name != "MemAvailable":
-            continue
-        parts = rest.split()
-        if len(parts) == 2 and parts[1] == "kB" and parts[0].isascii() and parts[0].isdigit():
-            try:
-                return int(parts[0]) * 1024
-            except ValueError:
-                break
-        break
-    return None
-
-
-def _linux_available_memory_bytes() -> int | None:
-    """Read room for additional allocations in the Linux shared pool."""
-    try:
-        available = _parse_linux_mem_available(
-            Path("/proc/meminfo").read_text(encoding="ascii", errors="replace")
-        )
-    except OSError:
-        available = None
-
-    for directory in _linux_cgroup_dirs():
-        try:
-            limit = parse_cgroup_memory_max((directory / "memory.max").read_text(encoding="ascii"))
-            if limit is None:
-                continue
-            if limit == 0:
-                return 0
-            current = (directory / "memory.current").read_text(encoding="ascii").strip()
-            if current.isascii() and current.isdigit():
-                room = max(0, limit - int(current))
-                available = room if available is None else min(available, room)
-        except (OSError, ValueError):
-            continue
-    return available
-
-
-def _linux_physical_ram_bytes(cgroup_max_text: str | None = None) -> int | None:
-    host_ram = 0
-    try:
-        pages = os.sysconf("SC_PHYS_PAGES")
-        page_size = os.sysconf("SC_PAGE_SIZE")
-        if pages > 0 and page_size > 0:
-            host_ram = int(pages) * int(page_size)
-    except (AttributeError, OSError, ValueError):
-        host_ram = 0
-    cg_limit = _linux_cgroup_memory_max(cgroup_max_text=cgroup_max_text)
-    if cg_limit is not None:
-        return min(host_ram, cg_limit) if host_ram > 0 else cg_limit
-    return host_ram or None
-
-
-def _win32_physical_ram_bytes() -> int:
-    windll = getattr(ctypes, "windll", None)
-    if windll is None:
-        return 0
-
-    class _MemoryStatusEx(ctypes.Structure):
-        _fields_ = [
-            ("dwLength", ctypes.c_uint32),
-            ("dwMemoryLoad", ctypes.c_uint32),
-            ("ullTotalPhys", ctypes.c_uint64),
-            ("ullAvailPhys", ctypes.c_uint64),
-            ("ullTotalPageFile", ctypes.c_uint64),
-            ("ullAvailPageFile", ctypes.c_uint64),
-            ("ullTotalVirtual", ctypes.c_uint64),
-            ("ullAvailVirtual", ctypes.c_uint64),
-            ("ullAvailExtendedVirtual", ctypes.c_uint64),
-        ]
-
-    status = _MemoryStatusEx()
-    status.dwLength = ctypes.sizeof(_MemoryStatusEx)
-    try:
-        if windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return int(status.ullTotalPhys)
-    except (OSError, AttributeError):
-        pass
-    return 0
 
 
 def _psutil_physical_ram_bytes() -> int:
@@ -358,49 +206,13 @@ def _ram_capacity_bytes(*, platform: str | None = None, cgroup_max_text: str | N
     if override is not None:
         return override
 
-    plat = sys.platform if platform is None else platform
-    total = 0
-    if plat == "darwin":
-        total = _darwin_physical_ram_bytes()
-    elif plat.startswith("linux"):
-        total = _linux_physical_ram_bytes(cgroup_max_text=cgroup_max_text)
-        if total is not None:
-            return total
-    elif plat == "win32":
-        total = _win32_physical_ram_bytes()
-
-    return total or _psutil_physical_ram_bytes() or None
+    total = host(platform).ram_capacity(cgroup_max_text)
+    return total if total is not None else (_psutil_physical_ram_bytes() or None)
 
 
 def physical_ram_bytes(*, platform: str | None = None, cgroup_max_text: str | None = None) -> int:
     """Return usable physical RAM in bytes, honoring ``CALIPER_MACHINE_RAM_BYTES``."""
     return _ram_capacity_bytes(platform=platform, cgroup_max_text=cgroup_max_text) or 0
-
-
-def _metal_memory_info() -> tuple[int, int]:
-    """Query Metal default device working-set and max-buffer sizes without importing torch."""
-    if sys.platform != "darwin":
-        return 0, 0
-    try:
-        metal = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal")
-        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-
-        create_dev = ctypes.CFUNCTYPE(ctypes.c_void_p)(("MTLCreateSystemDefaultDevice", metal))
-        sel_reg = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)(("sel_registerName", objc))
-        msg_u64 = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
-        msg_void = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
-
-        dev = create_dev()
-        if not dev:
-            return 0, 0
-        try:
-            ws = int(msg_u64(dev, sel_reg(b"recommendedMaxWorkingSetSize")))
-            max_buf = int(msg_u64(dev, sel_reg(b"maxBufferLength")))
-            return ws, max_buf
-        finally:
-            msg_void(dev, sel_reg(b"release"))
-    except (OSError, AttributeError):
-        return 0, 0
 
 
 def _device_type_name(device: Any) -> str | None:
@@ -439,16 +251,7 @@ def _cuda_device_ordinal(device: Any) -> int | None:
 
 def _cuda_device_capabilities(device: Any) -> tuple[bool, bool]:
     """Return ATS access and shared physical memory for the selected Linux CUDA device."""
-    if not sys.platform.startswith("linux"):
-        return False, False
-    ordinal = _cuda_device_ordinal(device)
-    if ordinal is None:
-        return False, False
-    try:
-        from ._netio import _cuda_device_capabilities as query
-        return query(ordinal)
-    except (ImportError, OSError, OverflowError, TypeError):
-        return False, False
+    return host().device.cuda_capabilities(device)
 
 
 def gpu_memory_bytes(device: Any = None) -> int:
@@ -467,7 +270,7 @@ def gpu_memory_bytes(device: Any = None) -> int:
     if dev_type == "cpu":
         return 0
 
-    if dev_type == "mps" or (dev_type is None and sys.platform == "darwin"):
+    if dev_type == "mps" or (dev_type is None and host().default_device == "mps"):
         torch_mod = sys.modules.get("torch")
         if torch_mod is not None:
             try:
@@ -475,13 +278,9 @@ def gpu_memory_bytes(device: Any = None) -> int:
                     return int(torch_mod.mps.recommended_max_memory())
             except Exception:
                 pass
-        if sys.platform == "darwin":
-            ws, _ = _metal_memory_info()
-            if ws > 0 or dev_type == "mps":
-                return ws
-        if dev_type == "mps":
-            return 0
-
+        ws, _ = host().metal_memory()
+        if ws > 0 or dev_type == "mps":
+            return ws
     if dev_type == "cuda" or dev_type is None:
         torch_mod = sys.modules.get("torch")
         if torch_mod is None and dev_type == "cuda":
@@ -508,8 +307,8 @@ def detect_machine_info(
 ) -> MachineInfo:
     """Probe physical RAM and available Metal or CUDA capacities."""
     ram = physical_ram_bytes(platform=platform, cgroup_max_text=cgroup_max_text)
-    plat = sys.platform if platform is None else platform
-    metal_ws, metal_buf = _metal_memory_info() if plat == "darwin" else (0, 0)
+    system = host(platform)
+    metal_ws, metal_buf = system.metal_memory()
     cuda_total = 0
     dev_type = _device_type_name(device)
     torch_mod = sys.modules.get("torch")
@@ -517,8 +316,7 @@ def detect_machine_info(
     if dev_type == "cuda" or (dev_type is None and torch_mod is not None):
         cuda_device = "cuda" if dev_type is None else device
         cuda_total = gpu_memory_bytes(cuda_device)
-        if plat.startswith("linux"):
-            _, shared = _cuda_device_capabilities(cuda_device)
+        _, shared = system.device.cuda_capabilities(cuda_device)
     return MachineInfo(
         ram_bytes=ram,
         metal_working_set_bytes=metal_ws,

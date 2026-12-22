@@ -47,6 +47,7 @@ import atexit
 import os
 import subprocess
 import sys
+from ._platform import host
 import threading
 import time
 import weakref
@@ -127,11 +128,8 @@ def _script_name() -> str:
 
 def _device_type(device) -> str:
     t = getattr(device, "type", None) or str(device).split(":")[0]
-    if t == "cuda" and sys.platform == "linux":
-        import torch
-        dev = torch.device(device)
-        ordinal = dev.index if dev.index is not None else torch.cuda.current_device()
-        return f"cuda:{ordinal}"
+    if t == "cuda":
+        return host().device.slot_device(device)
     if t not in ("mps", "cpu"):
         raise ValueError(f"unsupported live slot device {device!r}")
     return t
@@ -359,19 +357,11 @@ class SessionTransport:
 
     @staticmethod
     def _cuda_source_device(value):
-        if sys.platform != "linux":
-            return None
-        import torch
-        if isinstance(value, torch.Tensor) and value.device.type == "cuda":
-            return value.device
-        return None
+        return host().device.source_device(value)
 
     @staticmethod
     def _supports_cuda(device) -> bool:
-        # The live client queries the driver itself. The network module is not necessary.
-        if sys.platform != "linux" or getattr(device, "type", None) != "cuda":
-            return False
-        return bool(_ext().cuda_slots_supported(int(_device_type(device).partition(":")[2])))
+        return host().device.supports_slots(device, _ext)
 
     def reading_slot(self, name: str) -> int:
         """The slot the viewer may still be reading, or -1. A points view can

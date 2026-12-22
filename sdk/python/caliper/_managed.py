@@ -72,6 +72,7 @@ import json
 import os
 import secrets
 import sys
+from ._platform import host
 import threading
 import time
 import warnings
@@ -692,9 +693,9 @@ def watch_parent(interval: float = PARENT_POLL_S) -> bool:
     global _parent_watch
     if _parent_watch is not None:
         return True
-    if os.name != "posix":
+    ppid = host().parent_pid()
+    if ppid is None:
         return False
-    ppid = os.getppid()
     app = _app_pid()
     if app is None:
         if ppid <= 1:

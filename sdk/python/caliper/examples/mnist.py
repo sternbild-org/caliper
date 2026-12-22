@@ -56,6 +56,7 @@ from torch.optim.lr_scheduler import StepLR
 from torch.utils.data import DataLoader, Dataset
 
 import caliper
+from caliper._platform import host
 # --8<-- [end:imports]
 
 from caliper import _env_gen, _load_stages, _managed
@@ -659,9 +660,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # The model runner starts a managed run in the default mode none, and the demo uses the mode app. Both
         # modes train on this thread, which owns the CUDA storage that the app's programs import.
-        if sys.platform == "linux" and device.type == "cuda" and args.mode in ("none", "app") and managed is not None:
+        if args.mode in ("none", "app") and managed is not None:
             # The offered Class Separation logits keep their initial values until the first subscriber.
-            probe_buffers = _cuda_probe_copies(publications)
+            probe_buffers = host().device.startup_copies(device, publications, _cuda_probe_copies)
         _publish_many(probe_buffers if probe_buffers is not None else publications, versions=startup_versions)
         # Limit the number of offered digits without pooling across their identities.
         pixels = probe_images[:LIMIT_MAX_EXTENT].flatten(1)

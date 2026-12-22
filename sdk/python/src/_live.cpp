@@ -26,6 +26,7 @@
 // destructor if nobody consumed it. So a torch tensor keeps the mapping (and
 // the MTLBuffer) alive however long it lives, even past remove_view/close.
 #include <nanobind/nanobind.h>
+#include "platform/bindings.h"
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
@@ -526,11 +527,7 @@ NB_MODULE(_live, m) {
     m.def("cuda_slots_supported", &cuda_slots_supported, "ordinal"_a,
           "Whether the CUDA device at this ordinal reports both pageable memory attributes (Linux only).");
 
-#ifdef __linux__
-    // The driver could not confirm completion. Keep the submission and all
-    // its owners alive until process exit, including during Python teardown.
-    m.def("_pin_failed_cuda_work", [](nb::handle work) { Py_INCREF(work.ptr()); });
-#endif
+    caliper_python::bind_submission_lifetime(m);
 
     nb::class_<Segment>(m, "Segment")
         .def("region", &Segment::region, "role"_a, "slot"_a, "device"_a, "shape"_a, "dtype"_a,

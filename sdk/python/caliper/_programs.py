@@ -73,6 +73,7 @@ from collections import deque
 from contextlib import contextmanager
 import math
 import sys
+from ._platform import host
 import threading
 import time
 import warnings
@@ -480,7 +481,7 @@ def _input_device(tensors):
     # Network installs run on the program thread. Only the model thread can resolve
     # its CUDA allocation owners. Its next step or paused pass completes the install.
     # A derive without bound inputs also creates the Linux runtime on first use.
-    if (cuda or (not devices and sys.platform == "linux")) and _STATE["model_thread"] is not None and \
+    if (cuda or host().device.needs_model_thread(devices)) and _STATE["model_thread"] is not None and \
             _STATE["model_thread"] is not threading.current_thread():
         raise _Waiting(cuda[0] if cuda else "cuda")
     return cuda[0] if cuda else None
