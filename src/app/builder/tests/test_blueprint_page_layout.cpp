@@ -13,6 +13,7 @@
 #include "app/builder/chat_pane.h"
 #include "app/builder/save_prompt.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/loading/workspace_loading.h"
 #include "app/pages/instrument_page.h"
 #include "app/builder/side_chat.h"
 #include "runtime/ui/sternbild_fonts.h"
@@ -116,6 +117,35 @@ struct HeadlessPageUi {
     }
 };
 
+
+TEST_CASE("the loading cover draws the guide from an external manifest or the ordinary title") {
+    HeadlessPageUi ui;
+    const std::string manifest =
+        "[instrument]\nid = 'local.scope'\nname = 'Signal Scope'\nversion = '1.0.0'\n"
+        "kind = 'blueprint'\nblueprint = 'scope.blueprint.toml'\n";
+    auto cover = [&](const std::string& text) {
+        const auto parsed = parse_manifest_text(text);
+        REQUIRE(parsed.ok);
+        const auto& guide = parsed.manifest.guide;
+        std::string drawn;
+        ui.frame([&] {
+            ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+            ImGui::Begin("Cover");
+            ImGui::LogToBuffer();
+            ProjectLoading::cover(ImRect(ImGui::GetCursorScreenPos(), ImGui::GetWindowSize()),
+                                  LoadSurface{"Ordinary Cover", "Opening"}, guide ? &*guide : nullptr);
+            drawn = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::End();
+        });
+        return drawn;
+    };
+    const auto guided = cover(manifest + "[guide]\nquestion = 'Which signal changes?'\nuse = 'Select a channel.'\n");
+    CHECK(guided.find("Signal Scope") != std::string::npos);
+    CHECK(guided.find("Which signal changes?") != std::string::npos);
+    CHECK(guided.find("Select a channel.") != std::string::npos);
+    CHECK(cover(manifest).find("Ordinary Cover") != std::string::npos);
+}
 
 // This fixture supplies the app's existing job hook. Jobs complete when the
 // test calls them, and the command queue advances only when the test pumps it.

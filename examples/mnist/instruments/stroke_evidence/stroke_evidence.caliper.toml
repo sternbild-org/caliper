@@ -5,3 +5,8 @@ version = "0.1.0"
 summary = "Draw a digit and inspect how each layer of the MNIST network responds live."
 kind = "blueprint"
 blueprint = "stroke_evidence.blueprint.toml"
+
+[guide]
+question = "How does each layer of the model respond to a digit?"
+use = "Draw a digit in Digit Canvas or select a stamp. Select a layer to inspect its response."
+hint = "Draw a digit in Digit Canvas or select a stamp."

@@ -4,6 +4,7 @@
 // control, or the browser's mirror of it).
 #include "runtime/loading/workspace_loading.h"
 #include "runtime/loading/loading_run.h"
+#include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 #include <core/blueprint/blueprint.h>
@@ -119,7 +120,7 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
         const ImVec2 space = ImGui::GetContentRegionAvail();
         const float width = std::max(1.0f, std::min(space.x, 32.0f * font_size::ui));
         const float x = ImGui::GetCursorPosX() + std::max(0.0f, (space.x - width) * 0.5f);
-        const char* title = guide ? guide->title : surface.title.c_str();
+        const char* title = guide ? guide->title.c_str() : surface.title.c_str();
         std::string detail = surface.detail;
         if (!surface.stopped && surface.activity && surface.elapsed >= 1.0)
             detail += " (" + cb::format_elapsed_seconds(surface.elapsed) + ")";
@@ -131,8 +132,8 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
         const float gap = ImGui::GetStyle().ItemSpacing.y;
         float height = title_height + gap + ImGui::CalcTextSize(detail.c_str(), nullptr, false, width).y;
         if (guide) {
-            height += ImGui::CalcTextSize(guide->question, nullptr, false, width).y + gap;
-            height += ImGui::CalcTextSize(guide->use, nullptr, false, width).y + gap;
+            height += ImGui::CalcTextSize(guide->question.c_str(), nullptr, false, width).y + gap;
+            height += ImGui::CalcTextSize(guide->use.c_str(), nullptr, false, width).y + gap;
         }
         const float track_height = ImGui::GetStyle().FramePadding.y;
         if (!surface.stopped) height += track_height + gap;
@@ -149,8 +150,8 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
         line(title, col::parchment);
         ImGui::PopFont();
         if (guide) {
-            line(guide->question, col::plot_highlight);
-            line(guide->use, col::parchment);
+            line(guide->question.c_str(), col::plot_highlight);
+            line(guide->use.c_str(), col::parchment);
         }
         if (!surface.stopped) {
             ImGui::SetCursorPosX(x);

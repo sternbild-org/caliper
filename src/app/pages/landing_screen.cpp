@@ -31,7 +31,6 @@
 #include "app/pages/app_icon.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
-#include "runtime/loading/workspace_loading.h"
 #endif
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -495,15 +494,11 @@ void draw_demo_questions(const BuiltInDemo& demo) {
     if (demo.part_names.empty()) return;
     section_heading("Instruments", nullptr);
     ImFont* ui = sternbild::fonts().ui;
-    for (size_t i = 0; i < demo.part_names.size(); ++i) {
-        cell_wrapped(demo.part_names[i].c_str(), ui, font_size::ui, col::parchment);
+    for (const auto& name : demo.part_names) {
+        cell_wrapped(name.c_str(), ui, font_size::ui, col::parchment);
 #if CALIPER_WITH_BUILDER
-        if (demo.part_ids.size() == demo.part_names.size()) {
-            if (const auto* guide = caliper_host::mnist_instrument_guide(demo.part_ids[i])) {
-                const std::string question(guide->question);
-                cell_wrapped(question.c_str(), ui, font_size::ui_small, col::secondary);
-            }
-        }
+        if (const auto question = demo.part_questions.find(name); question != demo.part_questions.end())
+            cell_wrapped(question->second.c_str(), ui, font_size::ui_small, col::secondary);
 #endif
         ImGui::Spacing();
     }

@@ -48,7 +48,8 @@ struct SaveTarget {
     std::string digest(const std::string& id, std::uint64_t doc, const std::string& draft) const;
 };
 Error read_save_target(const std::filesystem::path& workspace, const std::string& id, SaveTarget& target);
-ManifestInfo manifest_info(const std::string& text, const std::string& path);
+// An overwrite keeps the guide table, which the blueprint itself does not contain.
+ManifestInfo manifest_info(const std::string& text, const std::string& path, std::string* saved_guide = nullptr);
 
 // `ids` gets the instruments of the bundled files. `removed`, when given, gets the instruments that an update
 // of the app deleted from the demo workspace.

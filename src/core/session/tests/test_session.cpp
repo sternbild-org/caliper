@@ -574,6 +574,19 @@ TEST_CASE("a document replacement reserves redo space before undo and restores a
     CHECK(again.session->registry().history_state().bytes == options.registry.history.max_bytes);
 }
 
+TEST_CASE("instrument.save preserves the guide of the instrument on overwrite") {
+    Fixture f("instrument_guide");
+    ok(*f.s, "blueprint.new", {{"title", "Inspection"}});
+    ok(*f.s, "instrument.save", {{"id", "inspection"}}, kUi);
+    const auto file = f.ws + "/instruments/inspection/inspection.caliper.toml";
+    write_text(file, read_text(file) + "\n[guide]\nquestion = 'Which signal?'\nuse = 'Select a channel.'\n");
+    ok(*f.s, "instrument.save", {{"overwrite", true}}, kUi);
+    const auto saved = read_text(file);
+    CHECK(saved.find("[guide]") != std::string::npos);
+    CHECK(saved.find("Which signal?") != std::string::npos);
+    CHECK(saved.find("Select a channel.") != std::string::npos);
+}
+
 TEST_CASE("instruments are saved atomically, listed, opened, and overwritten only with approval for an agent") {
     Fixture f("instruments");
     ok(*f.s, "data.import", {{"paths", {"data/metrics.csv"}}});

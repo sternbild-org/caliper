@@ -167,6 +167,8 @@ TEST_CASE("demo workspace: discover_builtin_demos reads repo examples/mnist") {
     CHECK(it->python_features == std::vector<std::string>{"examples"});
     CHECK(it->default_instrument == "class_separation");
     REQUIRE(it->part_names.size() == 5u);
+    CHECK(it->part_questions.size() == it->part_names.size());
+    for (const auto& name : it->part_names) CHECK_FALSE(it->part_questions.at(name).empty());
     CHECK(it->part_names.front() == "Class Separation");
     CHECK(it->part_ids == std::vector<std::string>{"class_separation", "decision_boundary", "digit_occlusion", "spatial_robustness", "stroke_evidence"});
     CHECK(it->part_names == std::vector<std::string>{"Class Separation", "Decision Boundary", "Digit Occlusion", "Spatial Robustness", "Stroke Evidence"});
@@ -192,7 +194,8 @@ TEST_CASE("demo workspace: discover_builtin_demos orders default instrument firs
     write_text_file(root / "alpha" / "instruments" / "beta" / "beta.caliper.toml",
                     "[instrument]\nid = \"local.beta\"\nname = \"Beta View\"\n");
     write_text_file(root / "alpha" / "instruments" / "zeta" / "zeta.caliper.toml",
-                    "[instrument]\nid = \"local.zeta\"\nname = \"Zeta Primary\"\n");
+                    "[instrument]\nid = \"local.zeta\"\nname = \"Zeta Primary\"\n"
+                    "[guide]\nquestion = \"Which signal changes?\"\nuse = \"Select a channel.\"\n");
     write_text_file(root / "bad_version" / "demo.toml",
                     "caliper_demo = 2\nid = \"bad\"\ntitle = \"Bad\"\n");
     write_text_file(root / "bad_id" / "demo.toml",
@@ -204,6 +207,8 @@ TEST_CASE("demo workspace: discover_builtin_demos orders default instrument firs
     REQUIRE(demos[0].part_names.size() == 2);
     CHECK(demos[0].part_names[0] == "Zeta Primary");
     CHECK(demos[0].part_names[1] == "Beta View");
+    CHECK(demos[0].part_questions.at("Zeta Primary") == "Which signal changes?");
+    CHECK_FALSE(demos[0].part_questions.count("Beta View"));
 }
 
 TEST_CASE("demo workspace: a default instrument that has no folder leaves the tabs in the order of their names") {

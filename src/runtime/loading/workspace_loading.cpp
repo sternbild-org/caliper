@@ -20,24 +20,6 @@ namespace caliper_host {
 namespace cb = caliper_builder;
 namespace {
 
-struct DemoGuide {
-    std::string_view id;
-    InstrumentGuide guide;
-};
-
-constexpr DemoGuide mnist_guides[] = {
-    {"class_separation", {"Class Separation", "How well does the model separate the digit classes?",
-        "Select a point to inspect a test digit. Drag a class axis to change the view."}},
-    {"decision_boundary", {"Decision Boundary", "Where does the prediction change as one digit blends into another?",
-        "Select two digits. Move the blend slider to see where the predicted class changes."}},
-    {"digit_occlusion", {"Digit Occlusion", "Which part of the digit does the model need to recognize it?",
-        "Drag the cover across a digit or select a cell on the map. Watch how the score changes."}},
-    {"spatial_robustness", {"Spatial Robustness", "Which shifts and rotations change the prediction?",
-        "Select a test digit. Change its position or angle to see how the prediction responds."}},
-    {"stroke_evidence", {"Stroke Evidence", "How does each layer of the model respond to a digit?",
-        "Draw a digit in Digit Canvas or select a stamp. Select a layer to inspect its response."}},
-};
-
 LoadProgress::Durations last_durations(const std::filesystem::path& file) {
     LoadProgress::Durations result{};
     if (file.empty()) return result;
@@ -64,12 +46,6 @@ std::optional<caliper::LoadUnits> compiler_units(cb::Session& session, const cb:
 }
 
 }  // namespace
-
-const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
-    for (const auto& item : mnist_guides)
-        if (item.id == id) return &item.guide;
-    return nullptr;
-}
 
 LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& attachment,
                        bool mnist_project, bool mnist_attachment, bool starting_demo)

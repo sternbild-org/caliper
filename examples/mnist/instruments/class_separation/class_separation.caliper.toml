@@ -6,3 +6,7 @@ kind = "blueprint"
 tag = "Demo"
 summary = "Projects 10-D softmax outputs of 512 MNIST test digits onto draggable orthonormal class axes across training steps."
 blueprint = "class_separation.blueprint.toml"
+
+[guide]
+question = "How well does the model separate the digit classes?"
+use = "Select a point to inspect a test digit. Drag a class axis to change the view."

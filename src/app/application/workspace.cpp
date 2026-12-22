@@ -19,6 +19,7 @@
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/host_services.h"
+#include "runtime/instrument_host/instrument_loader.h"
 #include <GLFW/glfw3.h>
 #include <chrono>
 #include <cstdint>
@@ -367,6 +368,13 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     // New Instrument, and the project's name on its page while no
     // instrument is open.
     blueprint_page_->set_new_instrument([this] { request_new_instrument(); });
+    // The loader can replace its entries on a rescan. Borrow the guide only for the draw.
+    blueprint_page_->set_guide_lookup([this](std::string_view id, bool from_file) -> const caliper_host::InstrumentGuide* {
+        const int index = from_file ? loader_->find(blueprint_entry_) : workspace_blueprint_entry(std::string(id));
+        if (index < 0) return nullptr;
+        const auto& guide = loader_->at(index).manifest.guide;
+        return guide ? &*guide : nullptr;
+    });
 #endif
     blueprint_page_->set_project_name(project_name());
     if (api_.running()) api_.set_command_gateway(session_->command_gateway());

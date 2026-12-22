@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -9,6 +10,10 @@ namespace caliper_host {
 // calls, or a blueprint, a folder of data (a manifest and a blueprint, no
 // library) that the app draws as a page and never executes.
 enum class InstrumentKind { Library, Blueprint };
+
+struct InstrumentGuide {
+    std::string title, question, use, hint;
+};
 
 // Parsed caliper.toml (docs/instruments/manifest.md). Unknown keys/tables are ignored
 // for forward compatibility; missing required fields are errors. An instrument written as a
@@ -31,6 +36,7 @@ struct InstrumentManifest {
     uint32_t    data_schema = 0;  // [data].schema; 0 = the key is absent
     InstrumentKind kind = InstrumentKind::Library;  // [instrument].kind; Library when absent
     std::string blueprint;      // [instrument].blueprint: blueprint file of a kind = "blueprint" instrument, a plain file name
+    std::optional<InstrumentGuide> guide;
 };
 
 struct ManifestResult {

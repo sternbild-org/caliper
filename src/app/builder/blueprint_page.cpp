@@ -15,6 +15,7 @@
 #include "app/builder/inline_chat_app.h"
 #include "app/builder/inline_chat_surface.h"
 #include "runtime/instrument_host/instrument_blueprint.h"
+#include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -313,6 +314,7 @@ struct BlueprintPage::Impl {
     bool restore_loading = false;
     bool live_sources = false;
     ProjectLoading load;
+    GuideLookup guide_lookup;
     ImRect launch_overlay_area;
     std::optional<LoadSurface> run_status;
     std::string opening_instrument;
@@ -1189,7 +1191,7 @@ struct BlueprintPage::Impl {
             const bool recovering = restore_loading && !building();
             cb::Session* session = ses && !app->worker_busy() ? ses : nullptr;
             const auto* readout = live_sources && !building() && ses ? LoadingRun::readout() : nullptr;
-            const auto* guide = !from_file && LoadingRun::mnist_project() ? mnist_instrument_guide(instrument_id) : nullptr;
+            const auto* guide = guide_lookup ? guide_lookup(instrument_id, from_file) : nullptr;
             if (!from_file && load.replacing_run(readout)) {
                 // The runtime still owns the previous run's panels and controls until the stream changes.
                 run_status.reset();
@@ -1209,8 +1211,7 @@ struct BlueprintPage::Impl {
             // The stored page cover of the instrument scope (BlueprintRuntime::page_covered): while it is
             // covered the panels leave their loading surfaces to one surface for the whole instrument.
             const bool page_cover = !building() && runtime->page_covered();
-            const char* hint = guide && !page_cover && !building() && instrument_id == "stroke_evidence"
-                ? "Draw a digit in Digit Canvas or select a stamp." : nullptr;
+            const char* hint = guide && !guide->hint.empty() && !page_cover && !building() ? guide->hint.c_str() : nullptr;
             load.strip(area, status ? &*status : nullptr, readout, hint);
             launch_overlay_area = area;
             ViewLoading loading(!building(), page_cover);
@@ -1463,6 +1464,8 @@ BlueprintPage::~BlueprintPage() = default;
 
 bool BlueprintPage::built() { return true; }
 
+void BlueprintPage::set_guide_lookup(GuideLookup lookup) { impl_->guide_lookup = std::move(lookup); }
+
 void BlueprintPage::draw_opening(bool project, bool instrument, std::string_view instrument_id) {
     if (!project && !instrument && impl_->opening_instrument.empty()) {
         impl_->opening_progress.reset();
@@ -1473,7 +1476,7 @@ void BlueprintPage::draw_opening(bool project, bool instrument, std::string_view
         project ? "Opening the project" : "Opening the instrument"});
     if (project) surface.title = impl_->project_name.empty() ? "Project" : impl_->project_name;
     if (instrument_id.empty()) instrument_id = impl_->opening_instrument;
-    const auto* guide = !project && LoadingRun::mnist_project() ? mnist_instrument_guide(instrument_id) : nullptr;
+    const auto* guide = !project && impl_->guide_lookup ? impl_->guide_lookup(instrument_id, false) : nullptr;
     ImRect area = work_area();
     if (area.GetWidth() < 1.0f || area.GetHeight() < 1.0f) return;
     ImGui::SetNextWindowPos(area.Min);
@@ -2079,6 +2082,7 @@ struct BlueprintPage::Impl {
 BlueprintPage::BlueprintPage(bool) : impl_(std::make_unique<Impl>()) {}
 BlueprintPage::~BlueprintPage() = default;
 bool BlueprintPage::built() { return false; }
+void BlueprintPage::set_guide_lookup(GuideLookup) {}
 void BlueprintPage::draw_opening(bool, bool, std::string_view) {}
 bool BlueprintPage::take_open(const AppSession&) { return false; }
 bool BlueprintPage::opened_by_agent() const { return false; }

@@ -5,3 +5,7 @@ version = "0.1.0"
 summary = "Move a grey cover across a digit and inspect true-class probability."
 kind = "blueprint"
 blueprint = "digit_occlusion.blueprint.toml"
+
+[guide]
+question = "Which part of the digit does the model need to recognize it?"
+use = "Drag the cover across a digit or select a cell on the map. Watch how the score changes."

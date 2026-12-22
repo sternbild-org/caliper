@@ -155,6 +155,14 @@ ManifestResult parse_manifest_text(const std::string& toml_text) {
     req_str("summary", r.manifest.summary);
     req_str("tag", r.manifest.tag);
     if (!kind_error.empty()) return fail(kind_error);
+    if (r.manifest.kind == InstrumentKind::Blueprint && root.contains("guide")) {
+        const auto guide = root["guide"];
+        auto question = guide["question"].value<std::string>();
+        auto use = guide["use"].value<std::string>();
+        // The cover needs both lines. An incomplete guide leaves the ordinary cover in place.
+        if (question && !question->empty() && use && !use->empty())
+            r.manifest.guide = InstrumentGuide{r.manifest.name, *question, *use, guide["hint"].value_or("")};
+    }
     if (r.manifest.kind == InstrumentKind::Blueprint) return parse_blueprint_kind(root, *instrument, r, fail);
 
     auto* compat = root["compat"].as_table();

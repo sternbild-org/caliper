@@ -15,13 +15,7 @@ namespace caliper_host {
 
 struct RunReadout;
 
-struct InstrumentGuide {
-    const char* title;
-    const char* question;
-    const char* use;
-};
-
-const InstrumentGuide* mnist_instrument_guide(std::string_view id);
+struct InstrumentGuide;
 
 // What the page's session supplies to report(): whether the page has a session and a blueprint, and while
 // the attached script compiles the blueprint's programs, how many of them it compiled.

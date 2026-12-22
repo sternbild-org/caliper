@@ -871,8 +871,9 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     const bool named = a.contains("manifest_id");
     std::string manifest_id = str_arg(a, "manifest_id");
     std::string version = "0.1.0";
+    std::string guide;
     if (target.manifest) {
-        ManifestInfo old = manifest_info(*target.manifest, manifest.u8string());
+        ManifestInfo old = manifest_info(*target.manifest, manifest.u8string(), &guide);
         if (!old.error && !old.version.empty()) version = old.version;
         if (!named && !old.error) manifest_id = old.id;
     }
@@ -887,7 +888,8 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     const std::string name = saved_blueprint.instrument.title.value_or(id);
     if (touches_protected_file(blueprint_file.u8string()) || touches_protected_file(manifest.u8string()))
         return fail(caliper_codes::kInstrumentWriteFailed, "A saved instrument file is protected.", id);
-    const auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml");
+    auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml");
+    if (!guide.empty()) manifest_data += "\n" + guide + "\n";
     if (!exists) {
         const SavedInstrument files{id, manifest_id, manifest_data, id + ".blueprint.toml", text};
         if (Error e = publish_instrument(ws(), files, false)) return CommandOutput::fail(e);

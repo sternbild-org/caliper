@@ -77,6 +77,7 @@ The keys have the same meaning as for a library instrument, with these differenc
 | `[instrument]` | `id`, `name`, `version` | Yes | As for a library instrument. The id follows the same [rules](#instrument-ids). |
 | `[instrument]` | `summary`, `tag` | No | As for a library instrument. |
 | `[instrument]` | `kind` | Yes | `"blueprint"`. |
+| `[guide]` | `question`, `use`, `hint` | No | Text for the demo list, the page cover and the status strip. |
 | `[instrument]` | `blueprint` | Yes | The blueprint's file name, in the same folder as the manifest. It is a plain file name: not empty, not `.` or `..`, at most 255 bytes, with no `/`, `\`, `:` or control character. |
 | `[compat]` | `min_host` | No | As for a library instrument: a host older than it refuses the instrument. The `[compat]` table itself is optional. |
 | `[compat]` | `abi_epoch`, `torch` | Refused | An instrument with `kind = "blueprint"` has no library, so there is no binary to check. Either key is a manifest error. |
@@ -87,6 +88,18 @@ The keys have the same meaning as for a library instrument, with these differenc
 Caliper App refuses keys that only a library can honor and does not ignore them. Thus a library manifest with `kind = "blueprint"` added by mistake is never taken for a blueprint-based instrument. A manifest without `kind`, or with `kind = "library"`, is an instrument with a library, and a `blueprint` key in it is an unknown key.
 
 A blueprint names the version of the blueprint format that it needs with the key `caliper_blueprint`, written before its first table, as `caliper_blueprint = 4`. The app reads that line when it lists the instrument. It refuses a version that it cannot read (see [Refusal Messages](../reference/refusal-messages.md#blueprint-based-instruments)).
+
+### Instrument Guides
+
+The demo list shows `guide.question` below the instrument name. During a load, Caliper App uses the instrument name as the title of the guide. The cover shows the question and the instructions in `guide.use`. If either string is empty or absent, the app shows the ordinary cover. The optional `guide.hint` appears in the status strip when the instrument is open outside build mode.
+
+When `instrument.save` replaces an instrument, it keeps the guide in the target manifest.
+
+```toml
+[guide]
+question = "Which signal changes?"
+use = "Select a channel."
+```
 
 ### Workspace Instrument IDs
 

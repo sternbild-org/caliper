@@ -74,6 +74,7 @@ class AppSession;
 class SavePrompt;
 class BuilderPane;
 class BlueprintRuntime;
+struct InstrumentGuide;
 class ChatPane;
 class JobsTray;
 class PanelRenderSeam;
@@ -107,6 +108,8 @@ public:
 
     // False when the builder is not in this build.
     static bool built();
+    using GuideLookup = std::function<const InstrumentGuide*(std::string_view id, bool from_file)>;
+    void set_guide_lookup(GuideLookup lookup);
     // Present the accepted selection before the frame thread opens its files.
     void draw_opening(bool project, bool instrument, std::string_view instrument_id = {});
 

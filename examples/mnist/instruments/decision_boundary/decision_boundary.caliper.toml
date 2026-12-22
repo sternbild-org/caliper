@@ -5,3 +5,7 @@ version = "0.1.0"
 summary = "Blend one MNIST test digit into another and inspect where the prediction flips."
 kind = "blueprint"
 blueprint = "decision_boundary.blueprint.toml"
+
+[guide]
+question = "Where does the prediction change as one digit blends into another?"
+use = "Select two digits. Move the blend slider to see where the predicted class changes."

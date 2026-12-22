@@ -5,3 +5,7 @@ version = "0.1.0"
 summary = "Measure prediction changes and classification consistency under one-pixel shifts, and see the loss landscape of rotation and shift."
 kind = "blueprint"
 blueprint = "spatial_robustness.blueprint.toml"
+
+[guide]
+question = "Which shifts and rotations change the prediction?"
+use = "Select a test digit. Change its position or angle to see how the prediction responds."

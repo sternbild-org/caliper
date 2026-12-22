@@ -40,7 +40,7 @@ static Error parse_manifest(const std::string& text, const std::string& path, to
     return {};
 }
 
-ManifestInfo manifest_info(const std::string& text, const std::string& path) {
+ManifestInfo manifest_info(const std::string& text, const std::string& path, std::string* saved_guide) {
     ManifestInfo out;
     toml::table table;
     caliper_load::Span span{"instrument.parse", "manifest"};
@@ -57,6 +57,13 @@ ManifestInfo manifest_info(const std::string& text, const std::string& path) {
     out.version = text_of("version");
     out.kind = (*instrument)["kind"] ? text_of("kind") : std::string("library");
     out.blueprint = text_of("blueprint");
+    if (auto* guide = table["guide"].as_table(); saved_guide && guide) {
+        // Append a top-level table after [instrument], even for a guide written inline.
+        guide->is_inline(false);
+        std::ostringstream saved;
+        saved << toml::table{{"guide", std::move(*guide)}};
+        *saved_guide = saved.str();
+    }
     return out;
 }
 

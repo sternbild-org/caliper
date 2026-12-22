@@ -4,6 +4,7 @@
 // materialization for built-in demos shipped under examples/<id>/demo.toml.
 // ============================================================================
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +24,7 @@ struct BuiltInDemo {
     // Display names read from <source_dir>/instruments/*/*.caliper.toml
     // ([instrument].name), with default_instrument ordered first.
     std::vector<std::string> part_names;
+    std::map<std::string, std::string> part_questions;   // By display name, as in the list.
     std::vector<std::string> part_ids;   // Workspace folder IDs in the same project order.
     // External installations use the same workspace and launch path.
     std::string demo_dir;
