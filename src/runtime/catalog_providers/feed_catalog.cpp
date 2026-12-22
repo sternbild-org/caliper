@@ -1,5 +1,6 @@
 #include "runtime/catalog_providers/feed_catalog.h"
 
+#include "protocol/base/load_log.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/catalog_providers/catalog_util.h"
 #include "core/stores/feed_store.h"
@@ -9,9 +10,6 @@
 #include <cstring>
 #include <vector>
 
-#if defined(__APPLE__)
-#include <mach/mach_time.h>
-#endif
 
 namespace caliper_host {
 
@@ -34,14 +32,8 @@ std::uint64_t buffered(std::uint32_t capacity, std::uint64_t newest) {
 FeedCatalog::FeedCatalog(FeedStore& store) : store_(store) {}
 
 std::int64_t FeedCatalog::steady_now_ns() {
-#if defined(__APPLE__)
-    static mach_timebase_info_data_t tb = {0, 0};
-    if (tb.denom == 0) mach_timebase_info(&tb);
-    return static_cast<std::int64_t>(static_cast<__uint128_t>(mach_absolute_time()) * tb.numer / tb.denom);
-#else
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-#endif
+    // Feed timestamps and the age shown in the catalog share the same uptime clock.
+    return caliper_load::now();
 }
 
 bool FeedCatalog::channel_of(const std::string& id, std::string* channel, std::uint32_t* index) const {
