@@ -70,7 +70,6 @@ from __future__ import annotations
 
 import json
 import os
-import secrets
 import sys
 import threading
 import time
@@ -161,46 +160,6 @@ def _interventions(text):
     return got
 
 
-def _temp_name(folder: str, base: str) -> str:
-    """A new name for the temporary file of ``_write`` beside ``base``."""
-    return os.path.join(folder, f".{base}.{os.getpid()}.{secrets.token_hex(8)}.tmp")
-
-
-_TEMP_FLAGS = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-               | getattr(os, "O_BINARY", 0))
-
-
-def _write(path: str, data: bytes) -> None:
-    """Write ``data`` to ``path`` atomically: a new file of mode 0600 beside it, then a rename.
-
-    The temporary file is created with ``O_EXCL | O_NOFOLLOW``, so that no file or link that is
-    there already, such as one that another user put into the run folder, is written through.
-
-    Raises:
-        FileExistsError: When eight new names were all taken.
-    """
-    folder, base = os.path.split(os.path.abspath(path))
-    for _ in range(8):
-        tmp = _temp_name(folder, base)
-        try:
-            fd = os.open(tmp, _TEMP_FLAGS, 0o600)
-            break
-        except FileExistsError:
-            continue
-    else:
-        raise FileExistsError(f"no new temporary name beside {path}")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
 class KeptCheckpoints:
     """The checkpoints that a managed run keeps for a fork from a past step, thinned evenly.
 
@@ -269,7 +228,11 @@ class KeptCheckpoints:
         os.makedirs(self.folder, mode=0o700, exist_ok=True)
         data = state()
         path = os.path.join(self.folder, f"checkpoint-{step}{self.extension}")
-        _write(path, data)
+        # The app forks a run from a kept checkpoint, also in a later session after a crash,
+        # thus the file goes to the disk. The time of the sync counts in _spent, thus in the
+        # share of the wall clock that the keeping may use. The checkpoint holds the state of a
+        # run of the person, thus owner only.
+        write_whole_file(path, data, Durability.DISK, owner_only=True)
         if replace:
             self.kept[-1] = (step, path)
         else:
@@ -497,7 +460,8 @@ class ManagedRun:
         data = self._state(model, optimizer, step)
         extension = ".json" if self.inference is not None else ".pt"
         path = os.path.join(self.dir, f"checkpoint-{step}{extension}")
-        _write(path, data)
+        # The person asked for this checkpoint, thus it goes to the disk, as a kept one does.
+        write_whole_file(path, data, Durability.DISK, owner_only=True)
         return path
 
     def _keep(self, model, optimizer) -> None:

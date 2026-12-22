@@ -531,23 +531,3 @@ def test_import_caliper_watches_the_app_only_when_the_app_is_named(tmp_path):
     # This process is the app: it runs while the probe looks.
     named = probe(dict(env, CALIPER_RUN_APP_PID=str(os.getpid())))
     assert named == {"managed": True, "torch": False, "watch": os.name == "posix"}
-
-
-def test_write_never_writes_through_a_link(tmp_path, monkeypatch):
-    """The temporary file of _write is new (O_EXCL | O_NOFOLLOW): a link at its name is refused and
-    the file that the link names is not changed; a normal write gives mode 0600."""
-    victim = tmp_path / "victim.txt"
-    victim.write_text("keep")
-    trap = tmp_path / ".link.trap.tmp"
-    trap.symlink_to(victim)
-    monkeypatch.setattr(M, "_temp_name", lambda folder, base: str(trap))
-    with pytest.raises(FileExistsError):
-        M._write(str(tmp_path / "link"), b"http://127.0.0.1:1/")
-    assert victim.read_text() == "keep"
-    assert not (tmp_path / "link").exists()
-    monkeypatch.undo()
-    M._write(str(tmp_path / "link"), b"http://127.0.0.1:1/")
-    assert (tmp_path / "link").read_bytes() == b"http://127.0.0.1:1/"
-    if os.name == "posix":
-        assert stat.S_IMODE((tmp_path / "link").stat().st_mode) == 0o600
-    assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == [trap.name]

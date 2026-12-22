@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from caliper import _whole_file
 from caliper._whole_file import Durability, write_whole_file
 
 
@@ -43,3 +44,22 @@ def test_reader_of_the_old_file_keeps_the_old_content(tmp_path):
         write_whole_file(target, b"http://new", Durability.PROCESS)
         assert reader.read() == b"http://old"
     assert target.read_bytes() == b"http://new"
+
+
+def test_new_file_is_never_written_through_a_link(tmp_path, monkeypatch):
+    """The new file is created exclusively and follows no link. A link at its name, such as one
+    that another user put into a run folder, is refused, and the file that it names keeps its
+    content."""
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    trap = tmp_path / ".link.0000000000000000.tmp"
+    trap.symlink_to(victim)
+    monkeypatch.setattr(_whole_file.secrets, "token_hex", lambda n: "00" * n)
+    with pytest.raises(FileExistsError):
+        write_whole_file(tmp_path / "link", b"http://127.0.0.1:1/", Durability.PROCESS, owner_only=True)
+    assert victim.read_text() == "keep"
+    assert not (tmp_path / "link").exists()
+    monkeypatch.undo()
+    write_whole_file(tmp_path / "link", b"http://127.0.0.1:1/", Durability.PROCESS, owner_only=True)
+    assert (tmp_path / "link").read_bytes() == b"http://127.0.0.1:1/"
+    assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == [trap.name]
