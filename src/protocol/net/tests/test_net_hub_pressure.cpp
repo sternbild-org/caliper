@@ -7,6 +7,7 @@
 #include "protocol/net/hub.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "test_env.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -22,12 +23,12 @@ TEST_CASE("memory_pressure: notify_for_test(kWarning) triggers Hub::shrink_for_p
     using caliper_net::HubOptions;
     using caliper_net::Json;
 
+    // The monitor applies the environment override to test notifications too.
+    caliper_test::ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
     const std::string token = "budget_pressure_token-0123456789";
     HubOptions opt;
     opt.token = token;
     Hub hub(opt);
-    // Direct notifications stop the OS source and call the hub subscriber
-    // even when an environment override controls current_level().
     hub.memory_pressure_monitor().notify_for_test(MemoryPressureLevel::kNormal);
     std::string err;
     REQUIRE_MESSAGE(hub.listen(&err), err);
