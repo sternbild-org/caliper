@@ -162,6 +162,11 @@ cb::CommandInvocation inv(const std::string& name, json args = json::object(),
     return i;
 }
 
+// The arguments of panel.create for one text panel.
+json note_args(const std::string& text = "a note") {
+    return {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", text}}}};
+}
+
 cb::CommandDescriptor toy(const std::string& name, bool frame_thread) {
     cb::CommandDescriptor d;
     d.name = name;
@@ -485,8 +490,7 @@ TEST_CASE("app session: a file job leaves the frame free for edits and preserves
         caliper_workspace::WorkspaceLock held(session.workspace(), ec);
         REQUIRE_FALSE(ec);
         saved = session.queue().submit_following(inv("instrument.save", {{"id", "draft"}}));
-        REQUIRE(call(session, inv("panel.create", {{"id", "note"}, {"primitive", "text"},
-                                                   {"options", {{"text", "A later edit"}}}})).ok);
+        REQUIRE(call(session, inv("panel.create", note_args("A later edit"))).ok);
         const auto scan = call(session, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
         REQUIRE(scan.ok);
         const auto& entries = scan.result.at("events");
@@ -676,7 +680,7 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
 
     // panel.render: command.not_available until the blueprint runtime gives a renderer.
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}})).ok);
+    REQUIRE(call(s, inv("panel.create", note_args())).ok);
     const cb::CommandResult none = call(s, inv("panel.render", {{"id", "note"}}));
     CHECK(none.error.code == "command.not_available");
     CHECK(none.error.message.find("blueprint runtime") != std::string::npos);
@@ -709,7 +713,7 @@ TEST_CASE("app session: one Activity line per journaled command, with its origin
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = note_args();
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     json dry = note;
     dry["dry_run"] = true;
@@ -754,7 +758,7 @@ TEST_CASE("app session: the journal line of a command from the ui origin goes to
     };
     loop.run(options(t.str("ws")), h);
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = note_args();
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     REQUIRE(call(s, inv("panel.create", note, cb::CommandOrigin::api)).ok);
     CHECK(call(s, inv("panel.create", note)).error.code == "panel.exists");   // the person's own, failed
@@ -901,7 +905,7 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // From mcp, reviewed by default: the edit waits for the person.
     auto held = s.queue().submit(
-        inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}},
+        inv("panel.create", note_args(),
             cb::CommandOrigin::mcp));
     const auto request = held.get();
     REQUIRE(request.error.code == "command.needs_approval");

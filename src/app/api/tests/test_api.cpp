@@ -1296,9 +1296,7 @@ TEST_CASE("api: each token stands for a connection of its own, which no request 
             tokens.push_back(app.server->issue_token("agent", "chat"));
             // The exchange of a launch code gives the token of a browser page,
             // and the next code ends that session.
-            const Response page = http(port, "POST", "/v0/session",
-                                       bearer(app.server->issue_launch_code()) + "Content-Length: 0\r\n");
-            const std::string token = parse_json(page.body).find("token")->as_string();
+            const std::string token = exchange_code(port, app.server->issue_launch_code()).token;
             seen.push_back(connection_of(token));
             CHECK(connection_of(token) == seen.back());
         }

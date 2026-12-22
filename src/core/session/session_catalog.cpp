@@ -63,7 +63,7 @@ struct Session::Impl::LoaderWork {
 
     RunResult run_loader(const std::string& id, bool allow, double* elapsed_ms = nullptr);
     Error check_loader_input(const Loader& l, CommandOrigin origin);
-    CommandOutput loader_run(const CommandInvocation& inv);
+    CommandOutput loader_start(const CommandInvocation& inv);
     CommandOutput loader_create(const CommandInvocation& inv);
     CommandOutput loader_update(const CommandInvocation& inv);
     CommandOutput loader_delete(const CommandInvocation& inv);
@@ -422,10 +422,10 @@ CommandOutput Session::Impl::LoaderWork::loader_update(const CommandInvocation& 
 }
 
 CommandOutput Session::Impl::loader_run(const CommandContext& ctx) {
-    return loader_job(ctx, &LoaderWork::loader_run, python_approved(ctx.invocation));
+    return loader_job(ctx, &LoaderWork::loader_start, python_approved(ctx.invocation));
 }
 
-CommandOutput Session::Impl::LoaderWork::loader_run(const CommandInvocation& inv) {
+CommandOutput Session::Impl::LoaderWork::loader_start(const CommandInvocation& inv) {
     const std::string id = str_arg(inv.args, "id");
     double ms = 0;
     RunResult r = run_loader(id, allow_python, &ms);
