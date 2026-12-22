@@ -3119,10 +3119,34 @@ HANDLERS: dict[str, RegistryHandler] = {
                 registry_devices.cpp_enum,
             ),
             BlockTarget(
+                "sdk/python/caliper/_load_stages.py",
+                "# BEGIN generated warmup device",
+                "# END generated warmup device",
+                registry_devices.warmup_device,
+            ),
+            BlockTarget(
+                "sdk/python/caliper/loader_host.py",
+                "# BEGIN generated host device",
+                "# END generated host device",
+                registry_devices.host_device,
+            ),
+            BlockTarget(
                 "sdk/cpp/include/caliper/caliper.hpp",
-                "            // BEGIN generated buffer representation",
-                "            // END generated buffer representation",
-                registry_devices.cpp_object_buffer,
+                "    // BEGIN generated device descriptors",
+                "    // END generated device descriptors",
+                registry_devices.cpp_devices,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "    // BEGIN generated device accessors",
+                "    // END generated device accessors",
+                registry_devices.cpp_accessors,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "    // BEGIN generated buffer factories",
+                "    // END generated buffer factories",
+                registry_devices.cpp_buffer_factories,
             ),
             BlockTarget(
                 "sdk/cpp/include/caliper/embed.hpp",

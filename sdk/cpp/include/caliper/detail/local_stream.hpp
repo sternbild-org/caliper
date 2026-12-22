@@ -5,7 +5,7 @@
 
 namespace caliper::detail {
 
-struct CudaSlot {
+struct StreamSlot {
     std::shared_ptr<void> mapping;
     float* payload = nullptr;
     float* aux = nullptr;
@@ -26,12 +26,12 @@ struct CudaSlot {
 // but the slot is not valid. Unknown: no query can prove that the work ended.
 enum class Completion { Pending, Ready, Failed, Unknown };
 
-struct CudaWrite {
-    virtual ~CudaWrite() = default;
+struct StreamWrite {
+    virtual ~StreamWrite() = default;
     // Launch the slot write on the caller stream. Replace the source views with
     // immutable device observations. After a return or a throw, query() covers
     // every kernel that this call launched.
-    virtual void enqueue(const CudaSlot& slot, TensorView& source, TensorView* aux) = 0;
+    virtual void enqueue(const StreamSlot& slot, TensorView& source, TensorView* aux) = 0;
     // Never waits. Any thread can call it, also during enqueue().
     virtual Completion query() noexcept = 0;
 };
@@ -39,26 +39,26 @@ struct CudaWrite {
 // The to_cpu callable of an observation that a slot write made. The host read
 // is valid on the caller thread at once, because it uses the writer stream.
 // Another thread reads only after query() reports Ready.
-struct CALIPER_CPP_API CudaObservation {
+struct CALIPER_CPP_API StreamObservation {
     std::function<TensorView()> host;
     std::function<Completion()> query;
 
     TensorView operator()() const { return host(); }
 };
 
-inline const CudaObservation* cuda_observation(const TensorView& t) {
-    return t.to_cpu.target<CudaObservation>();
+inline const StreamObservation* stream_observation(const TensorView& t) {
+    return t.to_cpu.target<StreamObservation>();
 }
 
-struct CALIPER_CPP_API CudaStage {
+struct CALIPER_CPP_API StreamStage {
     std::function<TensorView()> host;
-    std::function<std::unique_ptr<CudaWrite>(const TensorView&, const TensorView*)> begin;
+    std::function<std::unique_ptr<StreamWrite>(const TensorView&, const TensorView*)> begin;
 
     TensorView operator()() const { return host(); }
 };
 
-inline const CudaStage* cuda_stage(const TensorView& t) {
-    return t.to_cpu.target<CudaStage>();
+inline const StreamStage* stream_stage(const TensorView& t) {
+    return t.to_cpu.target<StreamStage>();
 }
 
 }  // namespace caliper::detail

@@ -1,6 +1,8 @@
 """Read-only model evaluation service (``run.eval``) for ``caliper.watch``."""
 from __future__ import annotations
 
+from . import _device
+
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 import itertools
@@ -63,7 +65,7 @@ def _model_device_dtype(model):
             dtype = tensor.dtype
         if device is not None and dtype is not None:
             break
-    return (device or torch.device("cpu")), (dtype or torch.float32)
+    return (device or torch.device(_device.HOST)), (dtype or torch.float32)
 
 
 def _first_float_tensor(obj):
@@ -116,7 +118,7 @@ def _compute_probs_and_prediction(out_f32, trace_id=None):
 def _is_probability(out_f32, trace_id, stage) -> bool:
     """The probability test of ``_compute_probs_and_prediction``: non-negative rows that sum to 1."""
     check = (out_f32 >= 0).all()
-    if trace_id and out_f32.device.type == "mps":
+    if trace_id and _device.tensor(out_f32).capabilities.object_buffer:
         # The existing first scalar read waits for the forward and reduction.
         # Measure its host wait without inserting a device barrier.
         start = monotonic_ns()
@@ -170,22 +172,11 @@ def _isolated(model, device):
     ablation shapes suspended, and every training flag and device RNG state put back afterwards."""
     import torch
     from . import _ablate
+    from ._adapter import TORCH
     from ._intervention_protocol import internal_forward
 
     training_modes = [(m, m.training) for m in model.modules()]
-    cpu_rng = torch.random.get_rng_state()
-    cuda_rng = None
-    if (
-        torch.cuda.is_available()
-        and any(t.device.type == "cuda" for t in itertools.chain(model.parameters(), model.buffers()))
-    ):
-        cuda_rng = torch.cuda.get_rng_state_all()
-    mps_rng = None
-    if device.type == "mps" and hasattr(torch, "mps") and hasattr(torch.mps, "get_rng_state"):
-        try:
-            mps_rng = torch.mps.get_rng_state()
-        except Exception:
-            mps_rng = None
+    generators = TORCH.save_rng(itertools.chain(model.parameters(), model.buffers()), device)
 
     had_shapes = model in _ablate._shapes
     saved_shapes = dict(_ablate._shapes[model]) if had_shapes else None
@@ -204,14 +195,8 @@ def _isolated(model, device):
         for mod, was_train in training_modes:
             if mod.training != was_train:
                 mod.training = was_train
-        torch.random.set_rng_state(cpu_rng)
-        if cuda_rng is not None:
-            torch.cuda.set_rng_state_all(cuda_rng)
-        if mps_rng is not None:
-            try:
-                torch.mps.set_rng_state(mps_rng)
-            except Exception:
-                pass
+        for restore, state in generators:
+            restore(state)
 
 
 def _format_input_for_show(x_f32) -> tuple[Any, dict]:

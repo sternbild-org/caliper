@@ -4,7 +4,7 @@
 #include "caliper/caliper.hpp"
 #include "caliper/live_net.h"
 #ifdef __linux__
-#include "caliper/detail/local_cuda.hpp"
+#include "caliper/detail/local_stream.hpp"
 #endif
 #include "protocol/net/json.h"
 
@@ -85,16 +85,16 @@ PreparedSnapshot prepare_histogram(const TensorView& vals_cpu, int bins, std::op
                                    std::optional<double> hi_opt);
 
 #ifdef __linux__
-struct CudaPlan {
+struct StreamPlan {
     PreparedSnapshot meta;
-    CudaSlot slot;
+    StreamSlot slot;
 };
 
-std::optional<CudaPlan> cuda_heatmap(const SourceDesc& src, int64_t kind, const caliper_net::Json& resolved,
+std::optional<StreamPlan> stream_heatmap(const SourceDesc& src, int64_t kind, const caliper_net::Json& resolved,
                                      int32_t colormap, std::optional<double> vmin,
                                      std::optional<double> vmax, bool raw);
-CudaPlan cuda_points(const TensorView& xyz, const TensorView* aux, const PointsOptions& opts, int32_t cmap);
-CudaPlan cuda_histogram(const TensorView& tensor, const HistogramOptions& opts);
+StreamPlan stream_points(const TensorView& xyz, const TensorView* aux, const PointsOptions& opts, int32_t cmap);
+StreamPlan stream_histogram(const TensorView& tensor, const HistogramOptions& opts);
 #endif
 
 // Data-view helpers (matching sdk/python/caliper/_dataview.py).
