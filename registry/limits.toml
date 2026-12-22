@@ -8471,26 +8471,6 @@ bindings = [
     "src/runtime/live/live_net_source.mm",
 ]
 
-[limit.live_gpu_wait_s]
-summary = "Wait for the graphics queue to finish."
-source = "no reason, goes with Whole Publication"
-status = "active"
-class = "wait"
-value = 5
-bindings = [
-    "src/runtime/live/live_views.cpp",
-]
-
-[limit.live_gpu_poll_us]
-summary = "Probe the graphics queue for completion."
-source = "no reason, goes with Whole Publication"
-status = "active"
-class = "wait"
-value = 100
-bindings = [
-    "src/runtime/live/live_views.cpp",
-]
-
 [limit.hover_pick_ms]
 summary = "Minimum interval between hover selections."
 source = "Caliper Net control rate of 30 Hz to the nearest millisecond."
@@ -9205,16 +9185,6 @@ value = 1000
 copies = [
     { file = "src/app/main.cpp", pattern = 'else if \(timed_out\) \{\s*proc->terminate\((?P<value>1000)\)' },
     { file = "src/app/main.cpp", pattern = 'if \(std::chrono::steady_clock::now\(\) >= wait_end\) \{\s*proc->terminate\((?P<value>1000)\)' },
-]
-
-[limit.producer_copy_poll_us]
-summary = "Probe the producer for a complete copy."
-source = "no reason, goes with Whole Publication"
-status = "active"
-class = "wait"
-value = 20
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'sleep_for\(std::chrono::microseconds\((?P<value>20)\)\)' },
 ]
 
 [limit.py_listen_wait_s]

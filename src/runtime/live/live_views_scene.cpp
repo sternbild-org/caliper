@@ -20,15 +20,6 @@
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/ui/frame_textures.h"
 
-#if defined(__EMSCRIPTEN__)
-#include "gpu/shaders/generated/programs_webgpu.h"
-#include "runtime/renderer/webgpu_renderer.h"
-#elif defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#elif defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-#include "gpu/shaders/generated/programs_vulkan.h"
-#endif
 
 #include <algorithm>
 #include <functional>
@@ -94,39 +85,8 @@ View* find_scene(CaliperCore* core, const std::string& name) {
 bool open_layer(CaliperCore* core, const char* what, std::unique_ptr<caliper_gfx::Backend>* owned,
                 caliper_gfx::Backend** out, const caliper_gfx::ProgramDesc** programs, std::string* notice) {
     caliper_host::HostRenderer* r = core ? core->renderer.get() : nullptr;
-#if defined(__EMSCRIPTEN__)
-    (void)owned;
-    if (caliper_gfx::Backend* b = r ? static_cast<caliper_host::WebGpuRenderer*>(r)->gfx() : nullptr) {
-        *out = b;
-        *programs = caliper_gfx::shaders::kWebgpuPrograms;
-        return true;
-    }
-    *notice = std::string(what) + " need the graphics layer's WebGPU backend, which has not started";
-#elif defined(__APPLE__)
-    if (r && r->native_device() && r->native_queue()) {
-        *owned = caliper_gfx::make_metal_backend(r->native_device(), r->native_queue());
-        if (*owned) {
-            *out = owned->get();
-            *programs = caliper_gfx::shaders::kMetalPrograms;
-            return true;
-        }
-    }
-    *notice = std::string(what) + " need the Metal renderer";
-#elif defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-    (void)owned;
-    if (caliper_gfx::Backend* b = r ? r->gfx() : nullptr; b && std::strcmp(b->caps().backend, "vulkan") == 0) {
-        *out = b;
-        *programs = caliper_gfx::shaders::kVulkanPrograms;
-        return true;
-    }
-    *notice = std::string(what) + " need the graphics layer's Vulkan backend, which has not started";
-#else
-    (void)r;
-    (void)owned;
-    *notice = std::string(what) + " need the Metal renderer or a browser with WebGPU";
-#endif
-    (void)out;
-    (void)programs;
+    if (r && (*programs = r->scene_programs()) && (*out = r->scene_backend(owned))) return true;
+    *notice = std::string(what) + " need an active graphics backend with scene programs";
     return false;
 }
 

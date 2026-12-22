@@ -20,9 +20,14 @@
 // buckets, so a clock that drifts or a session that restarts is followed.
 #pragma once
 
+#include "protocol/base/load_log.h"
 #include <cstdint>
 
 namespace caliper_live {
+
+// Producers and views use the same uptime clock as the load records. Sleep
+// must not change the age of a local snapshot.
+inline uint64_t now_ns() { return static_cast<uint64_t>(caliper_load::now()); }
 
 class StampClock {
 public:

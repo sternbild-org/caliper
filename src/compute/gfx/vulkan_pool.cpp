@@ -1,8 +1,8 @@
-#include "compute/producer/cuda_pool.h"
+// Vulkan owns the exported storage and queue transitions. A failed handoff
+// stops reuse. The allocating thread drains both owners before destruction.
+#include "compute/gfx/vulkan_pool.h"
 
-// These declarations mirror the stable CUDA driver ABI and add no renderer dependency.
-#include "protocol/base/cuda_driver.h"
-
+#include <unistd.h>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -11,14 +11,9 @@
 #include <utility>
 #include <vector>
 
-#if defined(__linux__)
-#include <unistd.h>
-#endif
-
 namespace caliper_producer_linux {
 namespace {
 
-namespace cu = caliper_host::cudadrv;
 constexpr auto kMemoryHandle = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
 constexpr auto kSemaphoreHandle = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
 constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
@@ -35,28 +30,6 @@ bool vk_ok(VkResult result, const char* operation, std::string* error) {
     return false;
 }
 
-bool cuda_ok(const cu::HostApi& driver, cu::CUresult result, const char* operation, std::string* error) {
-    if (result == cu::CUDA_SUCCESS) return true;
-    const char* name = nullptr;
-    driver.cuGetErrorName(result, &name);
-    if (error) *error = std::string(operation) + " failed with " + (name ? name : std::to_string(result)) + ".";
-    return false;
-}
-
-class CurrentContext {
-public:
-    CurrentContext(const cu::HostApi& driver, cu::CUcontext context, std::string* error) : driver_(driver) {
-        active_ = cuda_ok(driver_, driver_.cuCtxPushCurrent(context), "cuCtxPushCurrent", error);
-    }
-    ~CurrentContext() {
-        if (active_) { cu::CUcontext old = nullptr; driver_.cuCtxPopCurrent(&old); }
-    }
-    explicit operator bool() const { return active_; }
-private:
-    const cu::HostApi& driver_;
-    bool active_ = false;
-};
-
 struct Fd {
     int value = -1;
     ~Fd() {
@@ -72,23 +45,19 @@ template <class T> T instance_function(const caliper_gfx::VulkanDevice& device, 
 
 }  // namespace
 
-struct CudaPoolSegment::Impl {
+struct VulkanPoolSegment::Impl {
     std::shared_ptr<caliper_gfx::VulkanDevice> device;
-    const cu::HostApi* driver = nullptr;
-    cu::CUdevice cuda_device = 0;
-    cu::CUcontext context = nullptr;
+    std::unique_ptr<caliper::device::PoolMapping> mapping;
     std::thread::id thread = std::this_thread::get_id();
     uint64_t bytes = 0;
+    caliper_gfx::VulkanBufferView view{};
     VkBuffer buffer = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
-    cu::CUexternalMemory external_memory = nullptr;
-    cu::CUdeviceptr pointer = 0;
-    VkSemaphore to_cuda = VK_NULL_HANDLE, to_vulkan = VK_NULL_HANDLE;
-    cu::CUexternalSemaphore cuda_ready = nullptr, cuda_done = nullptr;
+    VkSemaphore to_device = VK_NULL_HANDLE, to_vulkan = VK_NULL_HANDLE;
     VkCommandPool command_pool = VK_NULL_HANDLE;
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
-    enum class Access { Initial, Cuda, Vulkan } access = Access::Initial;
+    enum class Access { Initial, Device, Vulkan } access = Access::Initial;
     bool stopped = false;
     Impl* retained_next = nullptr;
 
@@ -98,28 +67,20 @@ struct CudaPoolSegment::Impl {
         owner->retained_next = retained.load(std::memory_order_relaxed);
         while (!retained.compare_exchange_weak(owner->retained_next, owner,
                                                std::memory_order_release, std::memory_order_relaxed)) {}
-        std::fprintf(stderr, "[vulkan] CUDA pool resources remain retained after unconfirmed completion\n");
+        std::fprintf(stderr, "[vulkan] device pool resources remain retained after unconfirmed completion\n");
     }
 
     bool healthy(std::string* error) const {
-        if (thread != std::this_thread::get_id()) return fail(error, "The CUDA pool segment needs its owner thread.");
-        if (stopped) return fail(error, "The CUDA pool segment stopped after a failed handoff.");
+        if (thread != std::this_thread::get_id()) return fail(error, "The device pool segment needs its owner thread.");
+        if (stopped) return fail(error, "The device pool segment stopped after a failed handoff.");
         return true;
     }
 
-    bool initialize(int ordinal, std::string* error) {
-        if (!device || !device->device || !device->queue || !device->external_fd || ordinal < 0 || !bytes || bytes % 4)
-            return fail(error, "The CUDA pool needs a valid device, FD interop and an aligned nonempty allocation.");
+    bool initialize(caliper::device::Storage& storage, std::string* error) {
+        if (!device || !device->device || !device->queue || !device->external_fd || storage.uuid() != device->uuid || !bytes || bytes % 4)
+            return fail(error, "The device pool needs a valid device, FD interop and an aligned nonempty allocation.");
         if (!device->vk.vkGetMemoryFdKHR || !device->vk.vkGetSemaphoreFdKHR)
             return fail(error, "The Vulkan device lacks the FD export functions.");
-        const cu::HostApi& host = cu::host_api();
-        if (!host.ok) return fail(error, "The CUDA driver lacks the external memory functions.");
-        driver = &host;
-        cu::CUuuid cuda_uuid{};
-        if (!cuda_ok(*driver, driver->cuDeviceGet(&cuda_device, ordinal), "cuDeviceGet", error) ||
-            !cuda_ok(*driver, driver->cuDeviceGetUuid(&cuda_uuid, cuda_device), "cuDeviceGetUuid", error)) return false;
-        if (std::memcmp(cuda_uuid.bytes, device->uuid.data(), device->uuid.size()))
-            return fail(error, "The CUDA pool and Vulkan device UUIDs differ.");
         auto groups_query = instance_function<PFN_vkEnumeratePhysicalDeviceGroups>(*device, "vkEnumeratePhysicalDeviceGroups");
         auto properties_query = instance_function<PFN_vkGetPhysicalDeviceProperties2>(*device, "vkGetPhysicalDeviceProperties2");
         auto memory_query = instance_function<PFN_vkGetPhysicalDeviceMemoryProperties>(*device, "vkGetPhysicalDeviceMemoryProperties");
@@ -133,8 +94,8 @@ struct CudaPoolSegment::Impl {
         properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
         properties.pNext = &id;
         properties_query(device->physical, &properties);
-        if (std::memcmp(cuda_uuid.bytes, id.deviceUUID, VK_UUID_SIZE))
-            return fail(error, "The CUDA pool does not match the Vulkan physical device.");
+        if (std::memcmp(storage.uuid().data(), id.deviceUUID, VK_UUID_SIZE))
+            return fail(error, "The device pool does not match the Vulkan physical device.");
         uint32_t count = 0;
         if (!vk_ok(groups_query(device->instance, &count, nullptr), "vkEnumeratePhysicalDeviceGroups", error)) return false;
         std::vector<VkPhysicalDeviceGroupProperties> groups(count);
@@ -144,7 +105,7 @@ struct CudaPoolSegment::Impl {
         for (uint32_t g = 0; g < count; ++g)
             for (uint32_t p = 0; p < groups[g].physicalDeviceCount; ++p)
                 if (groups[g].physicalDevices[p] == device->physical) singleton = groups[g].physicalDeviceCount == 1;
-        if (!singleton) return fail(error, "CUDA interop needs a single-device Vulkan group.");
+        if (!singleton) return fail(error, "device interop needs a single-device Vulkan group.");
         VkPhysicalDeviceExternalBufferInfo buffer_info{};
         buffer_info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO;
         buffer_info.usage = kUsage;
@@ -156,7 +117,7 @@ struct CudaPoolSegment::Impl {
         if (!(external.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) ||
             !(external.compatibleHandleTypes & kMemoryHandle) ||
             (external.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT))
-            return fail(error, "Vulkan cannot export non-dedicated storage for the CUDA pool.");
+            return fail(error, "Vulkan cannot export non-dedicated storage for the device pool.");
         VkPhysicalDeviceExternalSemaphoreInfo semaphore_info{};
         semaphore_info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO;
         semaphore_info.handleType = kSemaphoreHandle;
@@ -165,14 +126,7 @@ struct CudaPoolSegment::Impl {
         semaphore_query(device->physical, &semaphore_info, &semaphore_properties);
         if (!(semaphore_properties.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT) ||
             !(semaphore_properties.compatibleHandleTypes & kSemaphoreHandle))
-            return fail(error, "Vulkan cannot export CUDA pool semaphores.");
-        if (!cuda_ok(*driver, driver->cuDevicePrimaryCtxRetain(&context, cuda_device), "cuDevicePrimaryCtxRetain", error)) return false;
-        cu::CUcontext current = nullptr;
-        if (!cuda_ok(*driver, driver->cuCtxGetCurrent(&current), "cuCtxGetCurrent", error)) return false;
-        if (current != context) return fail(error, "The CUDA pool needs the device's current primary context.");
-        CurrentContext active(*driver, context, error);
-        if (!active) return false;
-
+            return fail(error, "Vulkan cannot export device pool semaphores.");
         const auto& vk = device->vk;
         VkExternalMemoryBufferCreateInfo external_buffer{};
         external_buffer.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
@@ -194,7 +148,7 @@ struct CudaPoolSegment::Impl {
         query.buffer = buffer;
         vk.vkGetBufferMemoryRequirements2(device->device, &query, &requirements);
         if (dedicated.requiresDedicatedAllocation || requirements.memoryRequirements.size < bytes)
-            return fail(error, "The CUDA pool buffer needs a dedicated allocation or has invalid requirements.");
+            return fail(error, "The device pool buffer needs a dedicated allocation or has invalid requirements.");
         VkPhysicalDeviceMemoryProperties memory_properties{};
         memory_query(device->physical, &memory_properties);
         uint32_t type = 0;
@@ -203,7 +157,7 @@ struct CudaPoolSegment::Impl {
             if ((requirements.memoryRequirements.memoryTypeBits & (1u << type)) &&
                 (flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) && !(flags & VK_MEMORY_PROPERTY_PROTECTED_BIT)) break;
         }
-        if (type == memory_properties.memoryTypeCount) return fail(error, "The CUDA pool has no compatible device memory type.");
+        if (type == memory_properties.memoryTypeCount) return fail(error, "The device pool has no compatible device memory type.");
         VkExportMemoryAllocateInfo export_memory{};
         export_memory.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
         export_memory.handleTypes = kMemoryHandle;
@@ -220,16 +174,10 @@ struct CudaPoolSegment::Impl {
         get.handleType = kMemoryHandle;
         Fd fd;
         if (!vk_ok(vk.vkGetMemoryFdKHR(device->device, &get, &fd.value), "vkGetMemoryFdKHR", error)) return false;
-        cu::ExternalMemoryHandleDesc import{};
-        import.type = cu::kExtMemHandleTypeOpaqueFd;
-        import.handle.fd = fd.value;
-        import.size = allocation.allocationSize;
-        if (!cuda_ok(*driver, driver->cuImportExternalMemory(&external_memory, &import), "cuImportExternalMemory", error)) return false;
-        fd.value = -1;
-        cu::ExternalMemoryBufferDesc mapping{};
-        mapping.size = bytes;
-        if (!cuda_ok(*driver, driver->cuExternalMemoryGetMappedBuffer(&pointer, external_memory, &mapping), "cuExternalMemoryGetMappedBuffer", error) ||
-            !make_semaphore(&to_cuda, &cuda_ready, error) || !make_semaphore(&to_vulkan, &cuda_done, error)) return false;
+        Fd ready, done;
+        if (!make_semaphore(&to_device, ready, error) || !make_semaphore(&to_vulkan, done, error)) return false;
+        mapping = storage.import_pool({fd.value, ready.value, done.value, allocation.allocationSize, bytes}, error);
+        if (!mapping) return false;
         VkCommandPoolCreateInfo pool{};
         pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
         pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -247,7 +195,7 @@ struct CudaPoolSegment::Impl {
         return handoff(false, error);
     }
 
-    bool make_semaphore(VkSemaphore* vulkan, cu::CUexternalSemaphore* cuda, std::string* error) {
+    bool make_semaphore(VkSemaphore* vulkan, Fd& fd, std::string* error) {
         VkExportSemaphoreCreateInfo export_info{};
         export_info.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
         export_info.handleTypes = kSemaphoreHandle;
@@ -259,29 +207,17 @@ struct CudaPoolSegment::Impl {
         get.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR;
         get.semaphore = *vulkan;
         get.handleType = kSemaphoreHandle;
-        Fd fd;
-        if (!vk_ok(device->vk.vkGetSemaphoreFdKHR(device->device, &get, &fd.value), "vkGetSemaphoreFdKHR", error)) return false;
-        cu::ExternalSemaphoreHandleDesc import{};
-        import.type = cu::kExtSemHandleTypeOpaqueFd;
-        import.handle.fd = fd.value;
-        if (!cuda_ok(*driver, driver->cuImportExternalSemaphore(cuda, &import), "cuImportExternalSemaphore", error)) return false;
-        fd.value = -1;
-        return true;
+        return vk_ok(device->vk.vkGetSemaphoreFdKHR(device->device, &get, &fd.value), "vkGetSemaphoreFdKHR", error);
     }
 
     bool handoff(bool acquire, std::string* error) {
-        const auto target = acquire ? Access::Vulkan : Access::Cuda;
+        const auto target = acquire ? Access::Vulkan : Access::Device;
         if (!healthy(error)) return false;
         if (access == target) return true;
         // Every failure stops command reuse, including a wait whose submission remains uncertain.
         stopped = true;
-        CurrentContext active(*driver, context, error);
-        if (!active) return false;
         const auto& vk = device->vk;
-        if (acquire) {
-            cu::ExternalSemaphoreSignalParams signal{};
-            if (!cuda_ok(*driver, driver->cuSignalExternalSemaphoresAsync(&cuda_done, &signal, 1, nullptr), "cuSignalExternalSemaphoresAsync", error)) return false;
-        }
+        if (acquire && !mapping->release(error)) return false;
         if (!vk_ok(vk.vkResetFences(device->device, 1, &fence), "vkResetFences", error) ||
             !vk_ok(vk.vkResetCommandBuffer(command, 0), "vkResetCommandBuffer", error)) return false;
         VkCommandBufferBeginInfo begin{};
@@ -309,15 +245,11 @@ struct CudaPoolSegment::Impl {
         submit.pWaitSemaphores = &to_vulkan;
         submit.pWaitDstStageMask = &wait_stage;
         submit.signalSemaphoreCount = acquire ? 0 : 1;
-        submit.pSignalSemaphores = &to_cuda;
+        submit.pSignalSemaphores = &to_device;
         if (!vk_ok(vk.vkQueueSubmit(device->queue, 1, &submit, fence), "vkQueueSubmit", error) ||
             !vk_ok(vk.vkWaitForFences(device->device, 1, &fence, VK_TRUE, std::numeric_limits<uint64_t>::max()),
                    "vkWaitForFences", error)) return false;
-        if (!acquire) {
-            cu::ExternalSemaphoreWaitParams wait{};
-            if (!cuda_ok(*driver, driver->cuWaitExternalSemaphoresAsync(&cuda_ready, &wait, 1, nullptr), "cuWaitExternalSemaphoresAsync", error) ||
-                !cuda_ok(*driver, driver->cuCtxSynchronize(), "cuCtxSynchronize", error)) return false;
-        }
+        if (!acquire && !mapping->acquire(error)) return false;
         access = target;
         stopped = false;
         return true;
@@ -325,73 +257,73 @@ struct CudaPoolSegment::Impl {
 
     bool dispose() {
         if (thread != std::this_thread::get_id()) return false;
-        if (context) {
-            CurrentContext active(*driver, context, nullptr);
-            if (!active || driver->cuCtxSynchronize() != cu::CUDA_SUCCESS) return false;
+        if (mapping) {
+            if (!mapping->drain()) return false;
             const VkResult idle = device->vk.vkDeviceWaitIdle(device->device);
             if (idle != VK_SUCCESS && idle != VK_ERROR_DEVICE_LOST) return false;
-            // No ownership transfer is attempted here. Both APIs confirmed their work ended.
-            if (pointer && driver->cuMemFree(pointer) != cu::CUDA_SUCCESS) return false;
-            pointer = 0;
-            if (external_memory && driver->cuDestroyExternalMemory(external_memory) != cu::CUDA_SUCCESS) return false;
-            external_memory = nullptr;
-            if (cuda_ready && driver->cuDestroyExternalSemaphore(cuda_ready) != cu::CUDA_SUCCESS) return false;
-            cuda_ready = nullptr;
-            if (cuda_done && driver->cuDestroyExternalSemaphore(cuda_done) != cu::CUDA_SUCCESS) return false;
-            cuda_done = nullptr;
+            mapping.reset();
         }
         if (device && device->device) {
             const auto& vk = device->vk;
             if (fence) vk.vkDestroyFence(device->device, fence, nullptr);
             if (command_pool) vk.vkDestroyCommandPool(device->device, command_pool, nullptr);
-            if (to_cuda) vk.vkDestroySemaphore(device->device, to_cuda, nullptr);
+            if (to_device) vk.vkDestroySemaphore(device->device, to_device, nullptr);
             if (to_vulkan) vk.vkDestroySemaphore(device->device, to_vulkan, nullptr);
             if (buffer) vk.vkDestroyBuffer(device->device, buffer, nullptr);
             if (memory) vk.vkFreeMemory(device->device, memory, nullptr);
         }
         fence = VK_NULL_HANDLE;
         command_pool = VK_NULL_HANDLE;
-        to_cuda = to_vulkan = VK_NULL_HANDLE;
+        to_device = to_vulkan = VK_NULL_HANDLE;
         buffer = VK_NULL_HANDLE;
         memory = VK_NULL_HANDLE;
-        if (context && driver->cuDevicePrimaryCtxRelease(cuda_device) != cu::CUDA_SUCCESS) return false;
-        context = nullptr;
         return true;
     }
 };
 
-CudaPoolSegment::CudaPoolSegment(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+VulkanPoolSegment::VulkanPoolSegment(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 
-CudaPoolSegment::~CudaPoolSegment() {
+VulkanPoolSegment::~VulkanPoolSegment() {
     try { if (impl_ && impl_->dispose()) return; } catch (...) {}
     if (impl_) Impl::retain(std::move(impl_));
 }
 
-std::shared_ptr<CudaPoolSegment> CudaPoolSegment::create(std::shared_ptr<caliper_gfx::VulkanDevice> device,
-                                                       int ordinal, uint64_t bytes, std::string* error) noexcept {
+std::shared_ptr<VulkanPoolSegment> VulkanPoolSegment::create(std::shared_ptr<caliper_gfx::VulkanDevice> device,
+                                                       caliper::device::Storage& storage, uint64_t bytes, std::string* error) noexcept {
     try {
         auto impl = std::make_unique<Impl>();
         impl->device = std::move(device);
         impl->bytes = bytes;
-        auto segment = std::shared_ptr<CudaPoolSegment>(new CudaPoolSegment(std::move(impl)));
-        if (segment->impl_->initialize(ordinal, error)) return segment;
-    } catch (...) { fail(error, "The CUDA pool allocation failed."); }
+        auto segment = std::shared_ptr<VulkanPoolSegment>(new VulkanPoolSegment(std::move(impl)));
+        if (segment->impl_->initialize(storage, error)) {
+            segment->impl_->view = {segment->device(), segment->buffer(), segment->size()};
+            return segment;
+        }
+    } catch (...) { fail(error, "The device pool allocation failed."); }
     return {};
 }
 
-uint64_t CudaPoolSegment::cuda_base() const noexcept { return impl_->pointer; }
-uint64_t CudaPoolSegment::size() const noexcept { return impl_->bytes; }
-VkBuffer CudaPoolSegment::buffer() const noexcept { return impl_->buffer; }
-VkDevice CudaPoolSegment::device() const noexcept { return impl_->device->device; }
-
-bool CudaPoolSegment::acquire(std::string* error) noexcept {
-    try { return impl_->handoff(true, error); }
-    catch (...) { impl_->stopped = true; return fail(error, "The CUDA pool acquire failed."); }
+caliper::device::ExternalMemory VulkanPoolSegment::external() const {
+    caliper::device::ExternalMemory memory;
+    memory.kind = caliper::device::ExternalKind::BackendBuffer;
+    memory.handle = &impl_->view;
+    memory.size = size();
+    return memory;
 }
 
-bool CudaPoolSegment::release(std::string* error) noexcept {
+uint64_t VulkanPoolSegment::address() const noexcept { return impl_->mapping->address(); }
+uint64_t VulkanPoolSegment::size() const noexcept { return impl_->bytes; }
+VkBuffer VulkanPoolSegment::buffer() const noexcept { return impl_->buffer; }
+VkDevice VulkanPoolSegment::device() const noexcept { return impl_->device->device; }
+
+bool VulkanPoolSegment::acquire(std::string* error) noexcept {
+    try { return impl_->handoff(true, error); }
+    catch (...) { impl_->stopped = true; return fail(error, "The device pool acquire failed."); }
+}
+
+bool VulkanPoolSegment::release(std::string* error) noexcept {
     try { return impl_->handoff(false, error); }
-    catch (...) { impl_->stopped = true; return fail(error, "The CUDA pool release failed."); }
+    catch (...) { impl_->stopped = true; return fail(error, "The device pool release failed."); }
 }
 
 }  // namespace caliper_producer_linux

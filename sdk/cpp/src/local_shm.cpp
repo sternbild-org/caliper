@@ -8,6 +8,7 @@
 #if defined(__APPLE__)
 #include "caliper/live.h"
 #include "compute/live/live_shm.h"
+#include "compute/device/host/host.h"
 
 #include <algorithm>
 #include <atomic>
@@ -30,26 +31,13 @@ using namespace caliper_live;
 
 namespace {
 
-void* create_shm(const std::string& name, uint64_t len, int* err_no) {
-    int fd = shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
-    if (fd < 0) {
-        *err_no = errno;
-        return nullptr;
-    }
-    if (ftruncate(fd, static_cast<off_t>(len)) != 0) {
-        *err_no = errno;
-        ::close(fd);
-        shm_unlink(name.c_str());
-        return nullptr;
-    }
-    void* p = mmap(nullptr, static_cast<size_t>(len), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    ::close(fd);
-    if (p == MAP_FAILED) {
-        *err_no = errno;
-        shm_unlink(name.c_str());
-        return nullptr;
-    }
-    return p;
+// This sender links only the POSIX implementation of the host adapter.
+// The mapping owns its name until the session removes the row.
+std::shared_ptr<void> create_shm(const std::string& name, uint64_t len, int* err_no) {
+    std::string error;
+    auto pages = device::host::map({name.substr(1), len, 0}, true, error);
+    *err_no = pages ? 0 : errno;
+    return pages;
 }
 
 std::mutex& open_files_mu() {
@@ -81,17 +69,13 @@ struct SegmentKey {
 struct Segment {
     std::string shm_name;
     std::string view_name;
-    void* base = nullptr;
-    uint64_t len = 0;
+    std::shared_ptr<void> mapping;
     CaliperLiveSegmentHeader* hdr = nullptr;
     Layout layout;
     SegmentKey key;
     int table_index = -1;
     uint64_t series_total = 0;
 
-    ~Segment() {
-        if (base) munmap(base, static_cast<size_t>(len));
-    }
 };
 
 }  // namespace
@@ -104,7 +88,7 @@ struct LocalShmClient::Impl {
     std::string file;
     SessionFile meta;
     CaliperLiveControl* ctl = nullptr;
-    uint64_t ctl_len = 0;
+    std::shared_ptr<void> control;
     std::vector<std::unique_ptr<Segment>> rows;
     std::map<std::string, int> by_name;
     uint64_t next_view_id = 1;
@@ -137,7 +121,6 @@ struct LocalShmClient::Impl {
     void unlink_row_locked(int row) {
         if (row < 0 || row >= CALIPER_LIVE_MAX_VIEWS || !rows[row]) return;
         Segment& s = *rows[row];
-        shm_unlink(s.shm_name.c_str());
         by_name.erase(s.view_name);
         rows[row].reset();
     }
@@ -178,7 +161,7 @@ struct LocalShmClient::Impl {
         const std::string shm = seg_name(session, id);
 
         int err_no = 0;
-        void* base = create_shm(shm, L.segment_bytes, &err_no);
+        auto base = create_shm(shm, L.segment_bytes, &err_no);
         if (!base && err_no == EEXIST) {
             shm_unlink(shm.c_str());
             base = create_shm(shm, L.segment_bytes, &err_no);
@@ -188,12 +171,11 @@ struct LocalShmClient::Impl {
         auto seg = std::make_unique<Segment>();
         seg->shm_name = shm;
         seg->view_name = name;
-        seg->base = base;
-        seg->len = L.segment_bytes;
+        seg->mapping = base;
         seg->layout = L;
         seg->key = key;
-        seg->hdr = static_cast<CaliperLiveSegmentHeader*>(base);
-        std::memset(base, 0, static_cast<size_t>(L.header_bytes));
+        seg->hdr = static_cast<CaliperLiveSegmentHeader*>(base.get());
+        std::memset(base.get(), 0, static_cast<size_t>(L.header_bytes));
 
         CaliperLiveSegmentHeader* h = seg->hdr;
         h->magic = CALIPER_LIVE_SEG_MAGIC;
@@ -277,15 +259,9 @@ struct LocalShmClient::Impl {
         }
         for (int i = 0; i < CALIPER_LIVE_MAX_VIEWS; ++i) unlink_row_locked(i);
         by_name.clear();
-        if (!ctl_shm.empty()) {
-            shm_unlink(ctl_shm.c_str());
-            ctl_shm.clear();
-        }
-        if (ctl) {
-            munmap(ctl, static_cast<size_t>(ctl_len));
-            ctl = nullptr;
-            ctl_len = 0;
-        }
+        ctl_shm.clear();
+        ctl = nullptr;
+        control.reset();
         session.clear();
     }
 };
@@ -304,7 +280,7 @@ void LocalShmClient::open(const LocalOptions& opts) {
     const std::string ctl_name_s = ctl_name(sess);
     const uint64_t len = ctl_bytes();
     int err_no = 0;
-    void* p = create_shm(ctl_name_s, len, &err_no);
+    auto p = create_shm(ctl_name_s, len, &err_no);
     if (!p && err_no == EEXIST) {
         int fd = shm_open(ctl_name_s.c_str(), O_RDONLY, 0);
         int32_t owner = 0;
@@ -341,11 +317,11 @@ void LocalShmClient::open(const LocalOptions& opts) {
 
     impl_->session = sess;
     impl_->ctl_shm = ctl_name_s;
-    impl_->ctl = static_cast<CaliperLiveControl*>(p);
-    impl_->ctl_len = len;
+    impl_->control = p;
+    impl_->ctl = static_cast<CaliperLiveControl*>(p.get());
     impl_->open = true;
     impl_->next_view_id = 1;
-    std::memset(p, 0, static_cast<size_t>(len));
+    std::memset(p.get(), 0, static_cast<size_t>(len));
 
     CaliperLiveControl* ctl = impl_->ctl;
     ctl->version = CALIPER_LIVE_PROTOCOL_VERSION;
@@ -458,7 +434,7 @@ bool LocalShmClient::publish_snapshot(const std::string& name, const PreparedSna
     const int slot = impl_->acquire_slot(s);
     if (slot < 0) return false;
 
-    auto* base = static_cast<uint8_t*>(s->base);
+    auto* base = static_cast<uint8_t*>(s->mapping.get());
     if (payload_bytes > 0 && payload_bytes <= s->layout.payload_bytes)
         std::memcpy(base + s->layout.slot_offset[slot], payload_ptr, payload_bytes);
     if (snap.has_aux && !snap.aux.empty() && s->layout.aux_bytes >= snap.aux.size())
@@ -510,7 +486,7 @@ bool LocalShmClient::publish_audio_snapshot(const std::string& name, const Prepa
     const int slot = impl_->acquire_slot(s);
     if (slot < 0) return false;
 
-    auto* base = static_cast<uint8_t*>(s->base);
+    auto* base = static_cast<uint8_t*>(s->mapping.get());
     if (!snap.data.empty() && snap.data.size() <= s->layout.payload_bytes)
         std::memcpy(base + s->layout.slot_offset[slot], snap.data.data(), snap.data.size());
 
@@ -555,7 +531,7 @@ bool LocalShmClient::append_series(const std::string& name, const float* values,
     Segment* s = impl_->get_or_create_locked(name, key);
     if (!s) return false;
 
-    auto* ring = reinterpret_cast<float*>(static_cast<uint8_t*>(s->base) + s->layout.slot_offset[0]);
+    auto* ring = reinterpret_cast<float*>(static_cast<uint8_t*>(s->mapping.get()) + s->layout.slot_offset[0]);
     const size_t cap = kSeriesLocalCapacity;
     if (count > cap) {
         values += count - cap;
@@ -608,7 +584,7 @@ void LocalShmClient::remove_view(const std::string& name) {
 #elif defined(__linux__)
 
 #include "compute/live/live_shm.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/device_adapter.h"
 
 #include <algorithm>
 #include <chrono>
@@ -786,9 +762,14 @@ struct LocalShmClient::Impl {
         client = nullptr;
     }
 
-    bool cuda_ready(int ordinal) const {
-        return client && *caliper_live_client_session_file(client) &&
-               caliper_host::cudadrv::query_device(ordinal).ats_access;
+    bool stream_ready(Device device) const {
+        if (!client || !*caliper_live_client_session_file(client)) return false;
+        // The registry assigns the same values to both SDKs. Lookup also
+        // rejects a kind without a compiled adapter on this platform.
+        auto* adapter = caliper::device::find(static_cast<CaliperDeviceKind>(device.type));
+        if (!adapter) return false;
+        const auto caps = adapter->capabilities(device.index);
+        return caps.shared_segments && caps.stream_ordered;
     }
 
     View* view(const std::string& name, const PreparedSnapshot& snap, int ordinal = -1) {
@@ -844,18 +825,18 @@ struct LocalShmClient::Impl {
     }
 };
 
-bool LocalShmClient::cuda_ready(int ordinal) const {
+bool LocalShmClient::stream_ready(Device device) const {
     std::lock_guard<std::mutex> lock(impl_->mu);
-    return impl_->cuda_ready(ordinal);
+    return impl_->stream_ready(device);
 }
 
-CudaTicket LocalShmClient::reserve(const std::string& name, const CudaPlan& plan, int ordinal,
+CudaTicket LocalShmClient::reserve(const std::string& name, const CudaPlan& plan, Device device,
                                    uint64_t stamp_ns, uint64_t epoch) {
     CudaTicket ticket;
     auto p = std::make_shared<CudaReservation>();
     std::lock_guard<std::mutex> lock(impl_->mu);
-    if (!impl_->cuda_ready(ordinal)) return ticket;
-    auto* v = impl_->view(name, plan.meta, ordinal);
+    if (!impl_->stream_ready(device)) return ticket;
+    auto* v = impl_->view(name, plan.meta, device.index);
     if (!v) return ticket;
     const auto& i = v->info;
     // SegmentInfo comes from the checked, private A2 layout. Only the

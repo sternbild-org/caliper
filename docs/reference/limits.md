@@ -229,8 +229,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `live_pick_wait_ns` | `2000000000` | None | Wait for the requested selection details. | no reason, goes with Whole Publication |
 | `live_close_poll_ms` | `20` | None | Check for a close event on the network link. | no reason, goes with Teardown and Stated Ends |
 | `live_stop_poll_ms` | `100` | None | Check for a stop request between connection attempts. | no reason, goes with Teardown and Stated Ends |
-| `live_gpu_wait_s` | `5` | None | Wait for the graphics queue to finish. | no reason, goes with Whole Publication |
-| `live_gpu_poll_us` | `100` | None | Probe the graphics queue for completion. | no reason, goes with Whole Publication |
 | `hover_pick_ms` | `33.0` | None | Minimum interval between hover selections. | Caliper Net control rate of 30 Hz to the nearest millisecond. |
 | `viewer_pump_us` | `16000` | None | Interval between viewer frames. | The 60 Hz display frame budget uses 16 whole milliseconds. |
 | `work_area_open_s` | `0.5` | None | Show a panel after a hover. | no reason, goes with Whole Publication |
@@ -267,7 +265,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `app_probe_exit_s` | `2` | None | Wait for the interpreter to exit. | no reason, goes with Teardown and Stated Ends |
 | `app_probe_poll_ms` | `25` | None | Check for a canceled interpreter probe. | no reason, goes with Teardown and Stated Ends |
 | `app_probe_terminate_ms` | `1000` | None | Terminate the interpreter after a probe. | no reason, goes with Teardown and Stated Ends |
-| `producer_copy_poll_us` | `20` | None | Probe the producer for a complete copy. | no reason, goes with Whole Publication |
 | `py_listen_wait_s` | `15` | None | Wait for the listener startup result. | no reason, goes with Teardown and Stated Ends |
 | `py_drain_wait_s` | `3` | None | Wait for the final network drain result. | no reason, goes with Teardown and Stated Ends |
 | `py_stop_wait_s` | `10` | None | Wait for the listener shutdown result. | no reason, goes with Teardown and Stated Ends |

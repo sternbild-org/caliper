@@ -152,6 +152,11 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
         validate_offerings_paths,
     )
 
+try:
+    import registry_devices
+except ModuleNotFoundError:  # Package import in the tool tests.
+    from tools import registry_devices
+
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
     "versions",
@@ -162,6 +167,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "codes",
     "demos",
     "offerings",
+    "devices",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -2751,7 +2757,48 @@ def _make_generic_handler(name: str) -> RegistryHandler:
     )
 
 
+def validate_devices(data: dict[str, Any]) -> None:
+    validate_schema_version("devices", data)
+    registry_devices.validate(data)
+
+
 HANDLERS: dict[str, RegistryHandler] = {
+    "devices": RegistryHandler(
+        name="devices",
+        validate=validate_devices,
+        full_targets=(
+            FullTarget("src/compute/devices_gen.h", registry_devices.header),
+            FullTarget("src/compute/devices.gen.cmake", registry_devices.cmake),
+            FullTarget("sdk/python/caliper/_devices_gen.py", registry_devices.python),
+            FullTarget("web/src/devices.gen.ts", registry_devices.typescript),
+        ),
+        block_targets=(
+            BlockTarget(
+                "sdk/instrument/include/caliper/services/device_v1.h",
+                "    // BEGIN generated device kinds",
+                "    // END generated device kinds",
+                registry_devices.c_enum,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "    // BEGIN generated device types",
+                "    // END generated device types",
+                registry_devices.cpp_enum,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "            // BEGIN generated buffer representation",
+                "            // END generated buffer representation",
+                registry_devices.cpp_object_buffer,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/embed.hpp",
+                "        // BEGIN generated device cases",
+                "        // END generated device cases",
+                registry_devices.cpp_cases,
+            ),
+        ),
+    ),
     "versions": RegistryHandler(
         name="versions",
         validate=validate_versions,

@@ -11,11 +11,9 @@
 // the computed default.
 //
 // Header-only C++17, zero framework/toolkit link requirements:
-//   - macOS: sysctlbyname("hw.memsize") for RAM; dlopen(Metal.framework +
-//     libobjc.A.dylib) for recommendedMaxWorkingSetSize / maxBufferLength so
-//     plain .cpp translation units need no Objective-C++ or -framework Metal.
+//   - macOS: sysctlbyname("hw.memsize") for RAM.
 //   - Linux: sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGE_SIZE), capped by
-//     cgroup v2 memory.max when smaller; dlopen("libcuda.so.1") for CUDA VRAM.
+//     cgroup v2 memory.max when smaller. The caller supplies device capacity.
 //   - Windows: forward-declared Win32 kernel32 symbols without including
 //     <windows.h>, using exact SDK parameter tags so translation units that
 //     also include <windows.h> or <winsock2.h> compile cleanly.
@@ -41,18 +39,16 @@
 #if defined(__EMSCRIPTEN__)
 // WebAssembly has no physical RAM or native GPU query; floors apply.
 #elif defined(__APPLE__)
-#include <dlfcn.h>
 #include <sys/sysctl.h>
 #include <sys/types.h>
 #elif defined(_WIN32)
 // Forward-declare Win32 types and kernel32 functions without including
 // <windows.h> (the ../../core/stores/duckdb_sizing.h / vulkan_renderer.cpp discipline). Using
-// the exact SDK struct tags (`struct _MEMORYSTATUSEX`, `struct HINSTANCE__`)
+// the exact SDK struct tags (`struct _MEMORYSTATUSEX`)
 // keeps these declarations identical to <windows.h> so translation units that
 // also include <windows.h> or <winsock2.h> before or after this header
 // compile cleanly.
 struct _MEMORYSTATUSEX;
-struct HINSTANCE__;
 struct CaliperMemoryStatusEx {
     unsigned long dwLength;
     unsigned long dwMemoryLoad;
@@ -66,20 +62,7 @@ struct CaliperMemoryStatusEx {
 };
 extern "C" {
 __declspec(dllimport) int __stdcall GlobalMemoryStatusEx(struct _MEMORYSTATUSEX* lpBuffer);
-__declspec(dllimport) struct HINSTANCE__* __stdcall GetModuleHandleA(const char* lpModuleName);
-__declspec(dllimport) struct HINSTANCE__* __stdcall LoadLibraryA(const char* lpLibFileName);
-__declspec(dllimport) int __stdcall FreeLibrary(struct HINSTANCE__* hLibModule);
-#if defined(_WIN64)
-__declspec(dllimport) __int64 (__stdcall* __stdcall GetProcAddress(
-    struct HINSTANCE__* hModule, const char* lpProcName))();
-#else
-__declspec(dllimport) int (__stdcall* __stdcall GetProcAddress(
-    struct HINSTANCE__* hModule, const char* lpProcName))();
-#endif
 }
-#elif defined(__linux__)
-#include "protocol/base/cuda_driver.h"
-#include <unistd.h>
 #else
 #include <unistd.h>
 #endif
@@ -91,10 +74,9 @@ namespace caliper_host {
 // GPU fields use zero for an unknown device capacity.
 struct MachineMemory {
     std::optional<uint64_t> ram_bytes;
-    uint64_t metal_working_set_bytes = 0;
-    uint64_t metal_max_buffer_bytes = 0;
-    uint64_t cuda_total_bytes = 0;
-    bool cuda_shared_physical_memory = false;
+    uint64_t device_bytes = 0;
+    uint64_t max_buffer_bytes = 0;
+    bool shared_physical_memory = false;  // only a device probe can establish a shared pool
 };
 
 // Parses a positive byte size string: a plain unsigned decimal integer (bytes)
@@ -263,60 +245,6 @@ inline std::optional<uint64_t> linux_available_memory_bytes(const Read& read) {
     return available;
 }
 
-struct GpuProbeResult {
-    uint64_t metal_working_set_bytes = 0;
-    uint64_t metal_max_buffer_bytes = 0;
-    uint64_t cuda_total_bytes = 0;
-};
-
-inline const GpuProbeResult& cached_gpu_probe() {
-    static const GpuProbeResult cached = [] {
-        GpuProbeResult r;
-#if defined(__EMSCRIPTEN__)
-        // No native GPU probe in WebAssembly.
-#elif defined(__APPLE__)
-        void* metal = dlopen("/System/Library/Frameworks/Metal.framework/Metal", RTLD_LAZY);
-        void* objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY);
-        if (metal && objc) {
-            using CreateDeviceFn = void* (*)();
-            using SelRegisterNameFn = void* (*)(const char*);
-            using MsgSendU64Fn = uint64_t (*)(void*, void*);
-            using ReleaseFn = void (*)(void*);
-
-            auto create_device = reinterpret_cast<CreateDeviceFn>(dlsym(metal, "MTLCreateSystemDefaultDevice"));
-            auto sel_reg = reinterpret_cast<SelRegisterNameFn>(dlsym(objc, "sel_registerName"));
-            void* msg_send = dlsym(objc, "objc_msgSend");
-            auto release_obj = reinterpret_cast<ReleaseFn>(dlsym(objc, "objc_release"));
-
-            if (create_device && sel_reg && msg_send && release_obj) {
-                void* dev = create_device();
-                if (dev) {
-                    auto send_u64 = reinterpret_cast<MsgSendU64Fn>(msg_send);
-                    void* sel_ws = sel_reg("recommendedMaxWorkingSetSize");
-                    void* sel_mb = sel_reg("maxBufferLength");
-                    if (sel_ws) r.metal_working_set_bytes = send_u64(dev, sel_ws);
-                    if (sel_mb) r.metal_max_buffer_bytes = send_u64(dev, sel_mb);
-                    release_obj(dev);
-                }
-            }
-        }
-#elif defined(_WIN32)
-        struct HINSTANCE__* cuda = LoadLibraryA("nvcuda.dll");
-        if (cuda) {
-            using CuInitFn = int(__stdcall*)(unsigned int);
-            using CuDeviceTotalMemFn = int(__stdcall*)(size_t*, int);
-            auto cu_init = reinterpret_cast<CuInitFn>(GetProcAddress(cuda, "cuInit"));
-            auto cu_total = reinterpret_cast<CuDeviceTotalMemFn>(GetProcAddress(cuda, "cuDeviceTotalMem_v2"));
-            if (cu_init && cu_total && cu_init(0) == 0) {
-                size_t bytes = 0;
-                if (cu_total(&bytes, 0) == 0) r.cuda_total_bytes = static_cast<uint64_t>(bytes);
-            }
-        }
-#endif
-        return r;
-    }();
-    return cached;
-}
 
 inline uint64_t probe_os_physical_ram_bytes() {
 #if defined(__EMSCRIPTEN__)
@@ -373,25 +301,15 @@ inline uint64_t physical_ram_bytes() {
     return machine_budget_detail::ram_capacity_bytes().value_or(0);
 }
 
-// The default GPU capacity is cached. Linux callers with a CUDA ordinal
-// can select that device. The GPU bytes override changes the reported
-// capacity and leaves the Linux device attributes intact.
-inline MachineMemory machine_memory([[maybe_unused]] int cuda_ordinal = 0) {
-    MachineMemory m;
+// A protocol-only client has no device probe. A caller with an adapter
+// supplies the capacity and shared-pool flag. Overrides retain the pool topology.
+inline MachineMemory machine_memory(MachineMemory m = {}) {
     m.ram_bytes = machine_budget_detail::ram_capacity_bytes();
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-    const auto cuda = cuda_ordinal == 0 ? cudadrv::default_device_probe() : cudadrv::query_device(cuda_ordinal);
-    m.cuda_shared_physical_memory = cuda.shared_physical_memory;
-#endif
     if (const char* v = std::getenv(caliper_env::kGpuMemoryBytes); v && *v) {
         uint64_t parsed = 0;
         if (parse_byte_size(v, &parsed)) {
-#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-            m.metal_working_set_bytes = parsed;
-            m.metal_max_buffer_bytes = parsed;
-#else
-            m.cuda_total_bytes = parsed;
-#endif
+            m.device_bytes = parsed;
+            if (m.max_buffer_bytes) m.max_buffer_bytes = parsed;
             return m;
         }
         std::fprintf(stderr,
@@ -399,14 +317,6 @@ inline MachineMemory machine_memory([[maybe_unused]] int cuda_ordinal = 0) {
                      "(want positive byte size, e.g. \"16GiB\"); using detected GPU memory\n",
                      caliper_env::kGpuMemoryBytes, v);
     }
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-    m.cuda_total_bytes = cuda.total_bytes;
-#else
-    const auto& gpu = machine_budget_detail::cached_gpu_probe();
-    m.metal_working_set_bytes = gpu.metal_working_set_bytes;
-    m.metal_max_buffer_bytes = gpu.metal_max_buffer_bytes;
-    m.cuda_total_bytes = gpu.cuda_total_bytes;
-#endif
     return m;
 }
 
@@ -552,7 +462,7 @@ struct MachineBudget {
         b.hub_retained_bytes = hub_retained_budget_bytes(ram);
         b.acp_queue_bytes = acp_queue_budget_bytes(ram);
         b.control_queue_bytes = control_queue_budget_bytes(ram);
-        if (mem.cuda_shared_physical_memory) {
+        if (mem.shared_physical_memory) {
             // The same rule as interp_host_budget_bytes in Caliper Py. The
             // floor applies only when the capacity is unknown, so a known
             // capacity of zero gives a limit of zero.
@@ -567,16 +477,16 @@ struct MachineBudget {
     // and cgroup readings already reflect current usage, so subtract it only
     // from the process limit. Separate devices have no shared limit.
     template <class Read = decltype(&machine_budget_detail::read_small_file)>
-    std::optional<uint64_t> shared_headroom_bytes(uint64_t rss, uint64_t cuda_reserved,
+    std::optional<uint64_t> shared_headroom_bytes(uint64_t rss, uint64_t device_reserved,
                                                   Read read = machine_budget_detail::read_small_file) const {
         if (!shared_limit_bytes) return std::nullopt;
-        if (rss >= *shared_limit_bytes || cuda_reserved >= *shared_limit_bytes - rss) return 0;
-        const uint64_t room = *shared_limit_bytes - rss - cuda_reserved;
+        if (rss >= *shared_limit_bytes || device_reserved >= *shared_limit_bytes - rss) return 0;
+        const uint64_t room = *shared_limit_bytes - rss - device_reserved;
         const auto available = machine_budget_detail::linux_available_memory_bytes(read);
         return available ? std::min(room, *available) : room;
     }
 
-    static MachineBudget current() { return for_memory(machine_memory()); }
+    static MachineBudget current(MachineMemory device = {}) { return for_memory(machine_memory(device)); }
 };
 
 }  // namespace caliper_host

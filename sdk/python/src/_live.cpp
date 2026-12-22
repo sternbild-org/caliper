@@ -35,9 +35,7 @@
 #include <caliper/tensor.h>
 
 #include "dlpack.h"
-#ifdef __linux__
-#include "protocol/base/cuda_driver.h"
-#endif
+
 
 #include <algorithm>
 #include <cstdint>
@@ -53,13 +51,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#ifdef __APPLE__
-namespace live_metal {
-void* device_of_buffer(uintptr_t);
-std::string device_name(void*);
-uint64_t registry_id(void*);
-}
-#endif
+#include "compute/device/device_adapter.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -76,12 +68,8 @@ int64_t slot_or_minus(uint32_t s) { return s == CALIPER_LIVE_SLOT_NONE ? -1 : (i
 // Whether the device at this CUDA ordinal can write the shared slots in place:
 // both pageable-memory attributes are 1 (Linux only).
 bool cuda_slots_supported(int ordinal) {
-#ifdef __linux__
-    return caliper_host::cudadrv::query_device(ordinal).ats_access;
-#else
-    (void)ordinal;
-    return false;
-#endif
+    auto* adapter = &caliper::device::require_adapter(caliper::device::Export::Stream);
+    return adapter && adapter->capabilities(ordinal).shared_segments;
 }
 
 // --- DLPack producer ---------------------------------------------------------
@@ -109,7 +97,16 @@ void capsule_destructor(PyObject* cap) {
     PyErr_Restore(t, v, tb);
 }
 
-nb::object make_capsule(CaliperLiveSegment* seg, DLDevice device, void* mtl_buffer, uint8_t* host,
+struct SlotDevice {
+    DLDevice device;
+    void* object = nullptr;  // pointer devices can address the slot directly
+};
+
+SlotDevice slot_device(CaliperDeviceKind kind, int index, void* object = nullptr) {
+    return {{static_cast<DLDeviceType>(caliper::device::dlpack_type(kind)), index}, object};
+}
+
+nb::object make_capsule(CaliperLiveSegment* seg, SlotDevice slot, uint8_t* host,
                         uint64_t offset, uint8_t code, uint8_t bits, const std::vector<int64_t>& shape) {
     auto* ctx = new CapsuleCtx();
     caliper_live_segment_retain(seg);
@@ -118,9 +115,9 @@ nb::object make_capsule(CaliperLiveSegment* seg, DLDevice device, void* mtl_buff
     int64_t st = 1;
     for (int i = nd - 1; i >= 0; --i) { ctx->shape[i] = shape[i]; ctx->strides[i] = st; st *= shape[i]; }
     DLTensor& t = ctx->managed.dl_tensor;
-    t.device = device;
-    if (device.device_type == kDLMetal) {
-        t.data = mtl_buffer;              // the MTLBuffer object (kDLMetal convention)
+    t.device = slot.device;
+    if (slot.object) {
+        t.data = slot.object;  // DLPack keeps the offset separate from a buffer object
         t.byte_offset = offset;
     } else {
         t.data = host + offset;
@@ -155,9 +152,7 @@ public:
         : seg_(s), name_(std::move(name)), kind_(kind), dtype_(dtype), shape_(std::move(shape)),
           aux_count_(aux_count), cuda_ordinal_(cuda_ordinal) {
         refresh();
-#ifdef __linux__
         if (cuda_ordinal_) prefault();
-#endif
         caliper_live_segment_retain(seg_);
     }
     ~Segment() { caliper_live_segment_release(seg_); }
@@ -190,7 +185,7 @@ public:
                 throw std::invalid_argument("shape exceeds the " + role + " region of view '" + name_ + "'");
             elements *= uint64_t(d);
         }
-        return make_capsule(seg_, dl_device(device), info_.mtl_buffer,
+        return make_capsule(seg_, dl_device(device),
                             static_cast<uint8_t*>(info_.host_ptr), off, dt.code, dt.bits, shape);
     }
 
@@ -327,20 +322,17 @@ private:
     void check_slot(int slot) const {
         if (slot < 0 || slot >= (int)info_.slot_count) throw std::out_of_range("slot out of range");
     }
-    DLDevice dl_device(const std::string& device) const {
+    SlotDevice dl_device(const std::string& device) const {
         if (device == "mps") {
             if (!info_.mtl_buffer) throw std::runtime_error("no Metal device: the segment has no MTLBuffer");
-            return {kDLMetal, 0};
+            return slot_device(caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind(), 0, info_.mtl_buffer);
         }
-        if (device == "cpu") return {kDLCPU, 0};
-#ifdef __linux__
+        if (device == "cpu") return slot_device(CALIPER_DEV_CPU, 0);
         if (cuda_ordinal_ && device == "cuda:" + std::to_string(*cuda_ordinal_))
-            return {kDLCUDA, *cuda_ordinal_};
-#endif
+            return slot_device(caliper::device::require_adapter(caliper::device::Export::Stream).kind(), *cuda_ordinal_);
         throw std::invalid_argument("device does not match a supported live slot");
     }
 
-#ifdef __linux__
     void prefault() {
         const uint64_t page = getpagesize();
         const uint64_t start = info_.slot_offset[0];
@@ -352,7 +344,6 @@ private:
         auto* bytes = static_cast<volatile uint8_t*>(info_.host_ptr);
         for (uint64_t off = start; off < info_.segment_bytes; off += page) bytes[off] = 0;
     }
-#endif
 
     CaliperLiveSegment*    seg_ = nullptr;   // +1 (released in the destructor)
     std::string            name_;
@@ -373,14 +364,12 @@ public:
         d.struct_size = sizeof d;
         std::string s = session.value_or("");
         d.session = s.empty() ? nullptr : s.c_str();
-#ifdef __APPLE__
-        // Use the producer's Metal device, obtained from one of its buffers.
-        d.mtl_device = live_metal::device_of_buffer(mtl_buffer_ptr);
-        device_name_ = live_metal::device_name(d.mtl_device);
-        registry_id_ = live_metal::registry_id(d.mtl_device);
-#else
-        if (mtl_buffer_ptr) throw std::invalid_argument("Metal buffers require macOS");
-#endif
+        auto native = mtl_buffer_ptr ? caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, reinterpret_cast<void*>(mtl_buffer_ptr))
+                                     : caliper::device::NativeDevice{};
+        if (mtl_buffer_ptr && !native.handle) throw std::invalid_argument("Unsupported buffer device");
+        d.mtl_device = native.handle.get();
+        device_name_ = native.name;
+        registry_id_ = native.identity;
         const std::string sc = script.value_or("");
         const std::string dd = data_dir.value_or("");
         d.script = sc.empty() ? nullptr : sc.c_str();
@@ -403,14 +392,8 @@ public:
                       std::vector<int64_t> shape, uint32_t slots, int64_t aux_count,
                       std::optional<int> cuda_ordinal) {
         check();
-        if (cuda_ordinal) {
-#ifdef __linux__
-            if (kind == CALIPER_LIVE_KIND_SERIES || !cuda_slots_supported(*cuda_ordinal))
-                throw std::invalid_argument("CUDA live slots require a supported device and a snapshot view");
-#else
-            throw std::invalid_argument("CUDA live slots require Linux");
-#endif
-        }
+        if (cuda_ordinal && (kind == CALIPER_LIVE_KIND_SERIES || !cuda_slots_supported(*cuda_ordinal)))
+            throw std::invalid_argument("CUDA live slots require a supported device and a snapshot view");
         CaliperLiveViewDesc v{};
         v.struct_size = sizeof v;
         v.name = name.c_str();
@@ -470,12 +453,10 @@ private:
 };
 
 uint64_t registry_id_of_buffer(uintptr_t ptr) {
-#ifdef __APPLE__
-    return live_metal::registry_id(live_metal::device_of_buffer(ptr));
-#else
-    if (ptr) throw std::invalid_argument("Metal buffers require macOS");
-    return 0;
-#endif
+    if (!ptr) return 0;  // no device identity without a buffer
+    auto native = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, reinterpret_cast<void*>(ptr));
+    if (!native.handle) throw std::invalid_argument("Unsupported buffer device");
+    return native.identity;
 }
 
 nb::list list_sessions(std::optional<std::string> data_root) {

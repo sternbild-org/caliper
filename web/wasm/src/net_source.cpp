@@ -33,12 +33,7 @@ constexpr int kWebSocketOpenTimeoutMs = caliper_limits::kWsConnectTimeoutMs;
 
 double now_ms() { return emscripten_get_now(); }
 
-// The live views' clock off Apple (live_views.cpp now_ns()), which the stamps
-// are mapped into.
-uint64_t now_ns() {
-    return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
-               std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+using caliper_live::now_ns;
 
 bool on_open_cb(int, const EmscriptenWebSocketOpenEvent*, void* ud) {
     static_cast<NetSource*>(ud)->on_open();
@@ -646,7 +641,7 @@ bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* o
         s.dtype = CALIPER_NET_DTYPE_F32;
         s.ndim = 1;
         s.shape[0] = (int64_t)kSeriesCapacity;
-        s.host_base = v->ring.data();
+        s.borrow_host(v->ring.data(), v->ring.size() * sizeof(float));
         s.series_total = v->series_end;
         s.seq = v->series_seq;
         s.stamp_ns = clock_.to_viewer(v->series_stamp);
@@ -657,7 +652,7 @@ bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* o
     std::swap(v->incoming, v->shown);   // the buffers trade places; no copy, no allocation
     v->fresh = false;
     caliper_live::Snapshot& s = v->shown.meta;
-    s.host_base = v->shown.bytes.data();
+    s.borrow_host(v->shown.bytes.data(), v->shown.bytes.size());
     s.byte_offset = 0;
     s.stats = v->shown.stats.empty() ? nullptr : v->shown.stats.data();
     s.map = &v->shown.map;

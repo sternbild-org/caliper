@@ -420,7 +420,7 @@ void WebGpuBackend::on_write_buffer(uint32_t slot, uint64_t offset, const void* 
 
 void* WebGpuBackend::on_mapped(uint32_t) { return nullptr; }
 
-bool WebGpuBackend::on_import_buffer(uint32_t slot, const ExternalBuffer& ext, ImportResult* r) {
+bool WebGpuBackend::on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) {
     if (ext.kind != ExternalKind::HostMemory) {
         r->route = Route::Refused;
         r->reason = "a browser can import only host memory, by a copy";

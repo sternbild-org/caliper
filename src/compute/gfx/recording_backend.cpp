@@ -100,7 +100,7 @@ bool RecordingBackend::on_write_texture(uint32_t slot, const void* data, uint32_
 
 void* RecordingBackend::on_mapped(uint32_t slot) { return bytes(slot); }
 
-bool RecordingBackend::on_import_buffer(uint32_t slot, const ExternalBuffer& ext, ImportResult* r) {
+bool RecordingBackend::on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) {
     if (ext.kind != ExternalKind::HostMemory) {
         r->reason = "the recording backend imports host memory only";
         return false;

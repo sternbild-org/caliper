@@ -257,20 +257,8 @@ caliper_fetch_tomlplusplus()
 add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
 target_include_directories(caliper_workspace_files PUBLIC ${CMAKE_SOURCE_DIR}/src)
 
-if(NOT APPLE)
-    # Runtime CUDA driver API loader (nvcuda.dll / libcuda.so.1) with zero
-    # GLFW, ImGui, or desktop dependencies so headless producer and renderer
-    # targets share one cached driver module handle.
-    add_library(caliper_cuda_driver STATIC src/protocol/base/cuda_driver.cpp)
-    target_include_directories(caliper_cuda_driver PUBLIC ${CMAKE_SOURCE_DIR}/src)
-    set_target_properties(caliper_cuda_driver PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(UNIX)
-        target_link_libraries(caliper_cuda_driver PRIVATE ${CMAKE_DL_LIBS})
-    endif()
-endif()
-
 add_library(caliper_host_lib STATIC
+    src/core/platform/device_query.cpp
     src/runtime/instrument_host/instrument_manifest.cpp
     src/runtime/instrument_host/negotiation.cpp
     src/core/platform/crash_guard.cpp
@@ -289,18 +277,14 @@ target_include_directories(caliper_host_lib PUBLIC ${CMAKE_SOURCE_DIR}/src)
 # MetricsStore but no DuckDB type crosses metrics_store.h (pimpl). Link PRIVATE
 # so the ABI seam stays clean; <duckdb.hpp> flows via duckdb_static's INTERFACE.
 target_link_libraries(caliper_host_lib
-    PRIVATE caliper_workspace_files
+    PRIVATE caliper_workspace_files caliper_device
     PUBLIC caliper::sdk
            sternbild::tokens   # src/runtime/ui/sternbild_theme.h reads the design tokens
     PRIVATE tomlplusplus::tomlplusplus
             ${CALIPER_DUCKDB_LIBS})
 
-# Device query (caliper.device.v1): Metal-API-only on Apple, no ML framework
-# linked. The Metal/Foundation frameworks flow PUBLIC so consumers of
-# caliper_host_lib (the caliper executable, the test binary) link them too.
 if(APPLE)
     target_sources(caliper_host_lib PRIVATE
-        src/core/platform/device_query_apple.mm
         src/core/platform/feed_provider_mac.mm)   # caliper.feed.v1 macOS sensor provider (T2)
     # IOKit backs the feed provider's GPU/SMC/power reads; Foundation carries
     # NSProcessInfo (thermal state). Both flow PUBLIC so consumers (the exe, the
@@ -308,15 +292,6 @@ if(APPLE)
     target_link_libraries(caliper_host_lib PUBLIC
         "-framework Metal" "-framework Foundation" "-framework IOKit")
 else()
-    # Real CUDA detection (Phase 4) via the runtime-loaded driver API — still
-    # no ML framework and no CUDA toolkit linked. Machines without an
-    # NVIDIA driver fall through to the same CPU defaults as the old stub.
-    target_sources(caliper_host_lib PRIVATE
-        src/core/platform/device_query_cuda.cpp)
-    target_link_libraries(caliper_host_lib PUBLIC caliper_cuda_driver)
-    if(UNIX)
-        target_link_libraries(caliper_host_lib PRIVATE ${CMAKE_DL_LIBS})
-    endif()
     if(WIN32)
         target_sources(caliper_host_lib PRIVATE
             src/core/platform/feed_provider_win.cpp)   # caliper.feed.v1 Windows sensor provider (§6.2)
@@ -483,9 +458,10 @@ set_target_properties(caliper_new_template PROPERTIES CXX_STANDARD 17 CXX_STANDA
 # map_f32_to_rgba8, expand_u8_to_rgba8). One static library that libcaliper,
 # the renderer backends, and the tests link, so tensor_bridge.cpp compiles
 # once instead of in every test executable.
+add_subdirectory(src/compute/device)
 add_library(caliper_tensor_bridge STATIC src/runtime/tensor_bridge/tensor_bridge.cpp)
 target_include_directories(caliper_tensor_bridge PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_tensor_bridge PUBLIC caliper::sdk)
+target_link_libraries(caliper_tensor_bridge PUBLIC caliper::sdk caliper_device)
 set_target_properties(caliper_tensor_bridge PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -565,15 +541,6 @@ if(WIN32)
     add_custom_target(caliper_shaders DEPENDS
         "${CALIPER_SPV_DIR}/colormap_spv.h")
 
-    # The direct-image kernels ship as checked-in PTX, embedded here so
-    # no build needs the CUDA toolkit. See kernels/cmap_direct.cu.
-    set(CALIPER_DIRECT_PTX "${CMAKE_SOURCE_DIR}/src/runtime/renderer/kernels/cmap_direct.ptx")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CALIPER_DIRECT_PTX}")
-    file(READ "${CALIPER_DIRECT_PTX}" CALIPER_DIRECT_PTX_HEX HEX)
-    string(REGEX REPLACE "(..)" "0x\\1," CALIPER_DIRECT_PTX_BYTES "${CALIPER_DIRECT_PTX_HEX}")
-    file(GENERATE OUTPUT "${CALIPER_SPV_DIR}/cmap_direct_ptx.h" CONTENT
-        "static const unsigned char kCmapDirectPtx[] = {${CALIPER_DIRECT_PTX_BYTES}0x00};\n")
-
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/vulkan_renderer.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp
@@ -589,7 +556,7 @@ if(WIN32)
                 VK_USE_PLATFORM_WIN32_KHR)
     target_link_libraries(caliper_vulkan_backend
         PUBLIC caliper::sdk caliper_tensor_bridge
-        PRIVATE caliper_cuda_driver caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
+        PRIVATE caliper_device caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
     set_target_properties(caliper_vulkan_backend PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         POSITION_INDEPENDENT_CODE ON)
@@ -615,16 +582,10 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(caliper_live_posix OBJECT
         src/compute/live/live_client.cpp
         src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net)
+    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net caliper_device)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(APPLE)
-        target_sources(caliper_live_posix PRIVATE src/compute/live/live_metal.mm)
-        set_source_files_properties(src/compute/live/live_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        set_target_properties(caliper_live_posix PROPERTIES
-            OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(caliper_live_posix PUBLIC "-framework Foundation" "-framework Metal")
-    else()
+    if(NOT APPLE)
         target_link_libraries(caliper_live_posix PUBLIC ${CMAKE_DL_LIBS})
     endif()
 endif()
@@ -649,7 +610,6 @@ if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/live_activity.mm
         src/runtime/live/live_net_source.mm
-        src/runtime/live/live_views_metal.mm
     )
     set_source_files_properties(${CALIPER_LIVE_OBJCXX_SOURCES}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -672,8 +632,8 @@ if(APPLE)
         src/runtime/live/live_core.cpp
         ${CALIPER_LIVE_OBJCXX_SOURCES}
     )
-else()
-    # The native live renderer and attachment are Apple-only.
+elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN AND NOT SKBUILD))
+    # The Linux display target supplies the attachment when it builds the renderer.
     list(APPEND CALIPER_LIVE_SOURCES
         src/runtime/live/live_unsupported.cpp
     )
@@ -682,6 +642,7 @@ add_library(libcaliper STATIC
     src/runtime/instrument_host/host_services.cpp
     src/core/stores/export_service.cpp
     src/runtime/embed/core_lifecycle.cpp
+    src/runtime/renderer/renderer_factory.cpp
     src/runtime/embed/embed_core.cpp
     src/runtime/embed/embed_views.cpp
     ${CALIPER_LIVE_SOURCES}

@@ -4,17 +4,11 @@
 // toolkit — the driver library ships with the GPU driver itself, so this adds
 // zero build- or run-time dependencies on machines without NVIDIA hardware).
 //
-// Consumers: device_query_cuda.cpp (detection) and ../../runtime/renderer/vulkan_renderer.cpp
-// (external-memory import + the one in-VRAM copy of the zero-copy path).
-//
 // The typedefs below mirror cuda.h's stable driver ABI (v1 structs, _v2 entry
 // points where those are the current exported symbols). Only what we use.
 
 #include <cstddef>
 #include <cstdint>
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-#include <dlfcn.h>
-#endif
 
 namespace caliper_host {
 namespace cudadrv {
@@ -35,6 +29,7 @@ struct DeviceProbe {
     bool found = false;
     bool ats_access = false;
     bool shared_physical_memory = false;
+    bool registered_storage = false;
     std::size_t total_bytes = 0;
     char name[256] = {};
 };
@@ -64,6 +59,11 @@ inline DeviceProbe query_device(int ordinal, const DeviceQueryApi& cu) {
     };
     probe.ats_access = has_attribute(pageable_memory_access) && has_attribute(uses_host_page_tables);
     probe.shared_physical_memory = has_attribute(integrated);
+    // cuda.h requires host mapping, unified addresses and host registration
+    // in addition to coherent shared physical pages for the display pool.
+    constexpr int map_host = 19, unified_address = 41, host_register = 99;
+    probe.registered_storage = probe.ats_access && probe.shared_physical_memory &&
+        has_attribute(map_host) && has_attribute(unified_address) && has_attribute(host_register);
 
     std::size_t total = 0;
     if (cu.total && cu.total(&total, device) == CUDA_SUCCESS) probe.total_bytes = total;
@@ -73,33 +73,7 @@ inline DeviceProbe query_device(int ordinal, const DeviceQueryApi& cu) {
     return probe;
 }
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-inline DeviceProbe query_device(int ordinal) {
-    static const DeviceQueryApi cu = [] {
-        void* driver = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_LOCAL);
-        if (!driver) return DeviceQueryApi{};
-        using InitFn = CUresult (*)(unsigned int);
-        const auto init = reinterpret_cast<InitFn>(dlsym(driver, "cuInit"));
-        const auto get = reinterpret_cast<decltype(DeviceQueryApi::get)>(dlsym(driver, "cuDeviceGet"));
-        if (!init || !get || init(0) != CUDA_SUCCESS) {
-            dlclose(driver);
-            return DeviceQueryApi{};
-        }
-        return DeviceQueryApi{
-            get,
-            reinterpret_cast<decltype(DeviceQueryApi::attribute)>(dlsym(driver, "cuDeviceGetAttribute")),
-            reinterpret_cast<decltype(DeviceQueryApi::total)>(dlsym(driver, "cuDeviceTotalMem_v2")),
-            reinterpret_cast<decltype(DeviceQueryApi::name)>(dlsym(driver, "cuDeviceGetName")),
-        };
-    }();
-    return query_device(ordinal, cu);
-}
-
-inline const DeviceProbe& default_device_probe() {
-    static const DeviceProbe probe = query_device(0);
-    return probe;
-}
-#endif
+DeviceProbe query_device(int ordinal);
 
 struct CUuuid {
     char bytes[16];
@@ -377,11 +351,23 @@ const DirectApi* direct_api();
 
 // ---------------------------------------------------------------------------
 // Headless host and producer surface (src/compute/producer): unified CUDA driver
-// table shared by cuda_storage.cpp, cuda_pool.cpp, and producer tests on both
+// table shared by cuda_storage.cpp and producer tests on both
 // Linux and Windows without GLFW, ImGui, or desktop dependencies.
 // ---------------------------------------------------------------------------
 
 struct HostApi {
+    // Live reads need the stream's own context and an event outside graph capture.
+    CUresult (*cuCtxGetDevice)(CUdevice*) = nullptr;
+    CUresult (*cuDeviceTotalMem)(size_t*, CUdevice) = nullptr;
+    CUresult (*cuDeviceGetName)(char*, int, CUdevice) = nullptr;
+    CUresult (*cuStreamGetCtx)(CUstream, CUcontext*) = nullptr;
+    CUresult (*cuStreamIsCapturing)(CUstream, int*) = nullptr;
+    CUresult (*cuStreamSynchronize)(CUstream) = nullptr;
+    CUresult (*cuEventCreate)(void**, unsigned) = nullptr;
+    CUresult (*cuEventRecord)(void*, CUstream) = nullptr;
+    CUresult (*cuEventQuery)(void*) = nullptr;
+    CUresult (*cuEventSynchronize)(void*) = nullptr;
+    CUresult (*cuEventDestroy)(void*) = nullptr;
     CUresult (*cuStreamCreate)(CUstream* stream, unsigned int flags) = nullptr;
     CUresult (*cuStreamDestroy)(CUstream stream) = nullptr;
     bool ok = false;
