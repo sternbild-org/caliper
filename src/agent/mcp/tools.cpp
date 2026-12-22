@@ -41,13 +41,6 @@ std::size_t spaced_json_chars(const json& v) {
     return v.dump(-1, ' ', true, json::error_handler_t::replace).size();
 }
 
-// Commands that do not mutate the workspace but change what the app shows, or
-// act on the running script (the effect run), so they are not read-only in
-// MCP's sense.
-bool changes_the_app_view(const CommandDescriptor& d) {
-    return d.name == "app.launch" || d.effect == CommandEffect::run;
-}
-
 bool has_top_level_png(const CommandDescriptor& d) {
     const auto props = d.result.find("properties");
     return props != d.result.end() && props->is_object() && props->contains("png_base64");
@@ -381,7 +374,10 @@ json tool_output_schema(const CommandDescriptor& d) {
 }
 
 json tool_definition(const CommandDescriptor& d) {
-    const bool read_only = !d.mutates && !changes_the_app_view(d);
+    // Only the effect `read` changes nothing. A command with the effect
+    // `change` and no undo step, such as state.set or cursor.set, changes
+    // what the session holds, and a client must not run it as a read.
+    const bool read_only = d.effect == CommandEffect::read;
     json tool = {
         {"name", command_tool_name(d.name)},
         {"title", d.name},
