@@ -55,6 +55,9 @@ public:
             return make_work(gather(turn, owner, request, args...), function);
         });
     }
+    // Whether `caller` can cancel this job (CommandOwner). An unknown job
+    // refuses nobody, because cancel() then does nothing.
+    bool allows(std::uint64_t id, const CommandInvocation& caller) const;
     bool cancel(const DrainToken&, std::uint64_t id);
     // A move can run several worker legs interleaved with drain turns.
     CommandOutput prepare_history(const DrainToken& token, const CommandContext& ctx,

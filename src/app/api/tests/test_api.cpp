@@ -22,6 +22,7 @@
 #define STBI_ONLY_PNG
 #include <stb_image.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -32,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -1267,6 +1269,48 @@ TEST_CASE("api: a command's body is a JSON object, checked without building it")
     deep += std::string(64, ']');
     CHECK(body_shape("{\"a\":" + std::string(63, '[') + std::string(63, ']') + "}") == BodyShape::Object);
     CHECK(body_shape("{\"a\":" + deep + "}") == BodyShape::TooDeep);
+}
+
+TEST_CASE("api: each token stands for a connection of its own, which no request and no restart repeats") {
+    caliper_api::Options o;
+    o.mcp_token = "api_mcp_token-0123456789abcdefghij";
+    o.viewer_token = "api_viewer_token-0123456789abcdef";
+    std::vector<std::string> seen;
+    // Two servers with the same options, as before and after a restart.
+    for (int run = 0; run < 2; ++run) {
+        FakeApp app(o);
+        auto gw = std::make_shared<FakeGateway>();
+        app.server->set_command_gateway(gw);
+        const uint16_t port = app.port();
+        auto connection_of = [&](const std::string& token) {
+            const Response r = http(port, "POST", "/v0/commands/blueprint.get",
+                                    bearer(token) + "Content-Type: application/json\r\nContent-Length: 2\r\n", {}, "{}");
+            REQUIRE(r.status == 200);
+            std::lock_guard<std::mutex> g(gw->mu);
+            return gw->requests.back().connection;
+        };
+        std::vector<std::string> tokens{kToken, o.viewer_token};
+        for (int i = 0; i < 2; ++i) {
+            tokens.push_back(app.server->issue_token("mcp"));
+            tokens.push_back(app.server->issue_token("agent", "chat"));
+            // The exchange of a launch code gives the token of a browser page,
+            // and the next code ends that session.
+            const Response page = http(port, "POST", "/v0/session",
+                                       bearer(app.server->issue_launch_code()) + "Content-Length: 0\r\n");
+            const std::string token = parse_json(page.body).find("token")->as_string();
+            seen.push_back(connection_of(token));
+            CHECK(connection_of(token) == seen.back());
+        }
+        for (const std::string& token : tokens) {
+            seen.push_back(connection_of(token));
+            CHECK(connection_of(token) == seen.back());
+            CHECK(seen.back() != token);
+        }
+        // Each outside client reads this token, thus it identifies none.
+        CHECK(connection_of(o.mcp_token).empty());
+    }
+    CHECK(std::count(seen.begin(), seen.end(), std::string()) == 0);
+    CHECK(std::set<std::string>(seen.begin(), seen.end()).size() == seen.size());
 }
 
 TEST_CASE("api: the command endpoints hand requests to the gateway on the frame thread, with every refusal") {

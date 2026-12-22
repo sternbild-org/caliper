@@ -1501,6 +1501,7 @@ cb::CommandInvocation instrument_open(const std::string& id, const caliper_api::
     inv.turn_open = source.turn_open;
     inv.group = source.group;
     inv.client = source.client;
+    inv.connection = source.connection;
     return inv;
 }
 }  // namespace

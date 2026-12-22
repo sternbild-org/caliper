@@ -48,6 +48,17 @@ struct Served {
         server->stop();
     }
 
+    // Opens an MCP connection, and returns its private token. `with` is the
+    // shared token.
+    std::string connect(mcp::HttpConnection& socket, const std::string& with) {
+        mcp::HttpRequest open;
+        open.target = "/v0/mcp/connection";
+        open.headers.push_back({"Authorization", "Bearer " + with});
+        const auto r = mcp::loopback_http_request("127.0.0.1", port, open, {}, nullptr, &socket);
+        REQUIRE(r.status == 200);
+        return r.body;
+    }
+
     HttpReply post(const std::string& name, const json& args, const std::vector<std::string>& extra = {}) {
         return http(port, "POST", "/v0/commands/" + name, token, args.dump(), extra);
     }
@@ -107,14 +118,7 @@ TEST_CASE("one Undo removes the consecutive edits of an agent turn") {
         return json{{"id", id}, {"primitive", "text"}, {"options", {{"text", id}}}};
     };
     const auto shared = sv.token;
-    mcp::HttpRequest open;
-    open.target = "/v0/mcp/connection";
-    open.headers.push_back({"Authorization", "Bearer " + shared});
-    const auto connect = [&](mcp::HttpConnection& socket) {
-        const auto r = mcp::loopback_http_request("127.0.0.1", sv.port, open, {}, nullptr, &socket);
-        REQUIRE(r.status == 200);
-        return r.body;
-    };
+    const auto connect = [&](mcp::HttpConnection& socket) { return sv.connect(socket, shared); };
     mcp::HttpConnection socket;
     sv.token = connect(socket);
     const std::vector<std::string> turn{"X-Caliper-Turn: prompt"};
@@ -302,6 +306,32 @@ TEST_CASE("a disconnected client releases its event follow without a server stop
     CHECK(sv.s->events().waiting() == 0);
 }
 
+TEST_CASE("the server gives the end of a job only to the MCP connection that sent the command") {
+    Served sv("server-owner");
+    const auto shared = sv.token;
+    mcp::HttpConnection first, second;
+    const auto own = sv.connect(first, shared);
+    const auto other = sv.connect(second, shared);
+    auto as = [&](const std::string& token, const std::string& name, const json& args) {
+        return http(sv.port, "POST", "/v0/commands/" + name, token, args.dump()).json_body();
+    };
+    const auto job = as(own, "data.query", {{"sql", "SELECT 42 AS answer"}}).at("result").at("job");
+    json query{{"job", job}, {"snapshot", true}}, end;
+    for (;;) {
+        const auto page = as(own, "events.wait", query).at("result");
+        end = page.at("events").back();
+        if (end.contains("result")) break;
+        REQUIRE_FALSE(end.contains("code"));
+        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}};
+    }
+    for (const auto& token : {other, shared}) {
+        const auto seen = as(token, "events.wait", {{"job", job}, {"snapshot", true}}).at("result").at("events").back();
+        CHECK(seen.at("state") == "done");
+        CHECK_FALSE(seen.contains("result"));
+        CHECK(as(token, "job.cancel", {{"job", job}}).at("error").at("code") == "command.not_allowed");
+    }
+}
+
 TEST_CASE("the server returns an approval ID for each caller origin") {
     Served sv("server-approval");
     auto extra = [&](CommandOrigin origin) {
@@ -319,6 +349,8 @@ TEST_CASE("the server returns an approval ID for each caller origin") {
         return http(to.first->port(), "POST", "/v0/commands/" + name, to.second, args.dump()).json_body();
     };
     write_text(sv.s->workspace() + "/data/a.csv", "x\n1\n");
+    mcp::HttpConnection socket;
+    sv.token = sv.connect(socket, sv.token);
     const auto imported = sv.post("data.import", {{"paths", {"data/a.csv"}}, {"run", false}}).json_body();
     REQUIRE(imported.at("ok") == true);
     const auto job = imported.at("result").at("job");

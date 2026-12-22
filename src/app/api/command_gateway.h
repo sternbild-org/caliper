@@ -38,7 +38,7 @@ struct CommandSource {
     std::string agent_turn;    // opaque, scoped to that token
     std::string group;         // explicit X-Caliper-Group, when present
     std::shared_ptr<const std::atomic<bool>> turn_open;
-    std::string session;       // origin ui: the browser session the token belongs to
+    std::string connection;    // the identity the server issued with that token; "" for the shared mcp token
 };
 
 // One command request, as the server hands it to the command layer.
@@ -88,8 +88,9 @@ public:
     // Hands one command to the command layer. On the frame thread.
     virtual std::unique_ptr<PendingCommand> submit(CommandRequest request) = 0;
     // The review and state of one ID. Only approval.result returns output.
-    // The frame reads GET /v0/approvals/{id}. Only an authenticated page has a browser session.
-    virtual std::string approval_json(const std::string& approval_id, const std::string& browser_session = {}) = 0;
+    // The frame reads GET /v0/approvals/{id}. `browser` is the connection of an
+    // authenticated browser page, and empty for every other reader.
+    virtual std::string approval_json(const std::string& approval_id, const std::string& browser = {}) = 0;
 };
 
 }  // namespace caliper_api

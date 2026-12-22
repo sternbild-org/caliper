@@ -1652,8 +1652,8 @@ const Row kRows[] = {
     // review
     {"approval.cancel", false, false, false,
      "Withdraws a pending command before the person decides.",
-     "Cancel a request from the same origin and client or from the app window. A browser can cancel only its own "
-     "request. The approval event reports cancelled. This operation grants no permission.",
+     "Cancel a request that came in on the same connection. The app window can cancel each request. "
+     "The approval event reports cancelled. This operation grants no permission.",
      R"json({"type": "object", "additionalProperties": false, "required": ["approval"],
         "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}})json",
      R"json({"type": "object", "additionalProperties": false, "required": ["approval"],
@@ -1663,7 +1663,8 @@ const Row kRows[] = {
     {"approval.result", false, false, false,
      "Reads the command result for an approval ID after the decision.",
      "After an approval event, read the original command response by approval ID. The result can report an error "
-     "even if the person allowed the command. A replacement ID refers to a new review. This read never waits.",
+     "even if the person allowed the command. A replacement ID refers to a new review. This read never waits. "
+     "Only the connection that sent the command and the app window can read the response.",
      R"json({"type": "object", "additionalProperties": false, "required": ["approval"],
         "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}})json",
      R"json({"type": "object", "additionalProperties": false, "required": ["response"],
@@ -2204,7 +2205,8 @@ const Row kRows[] = {
     {"job.cancel", false, false, false,
      "Requests cancellation of a command job.",
      "Request a stop before the job commits its changes. Read the final state with events.wait. "
-     "The request returns false if the job is unknown or past its last cancellation point.",
+     "The request returns false if the job is unknown or past its last cancellation point. "
+     "Only the connection that sent the command and the app window can cancel its job.",
      R"json({"type":"object","additionalProperties":false,"required":["job"],"properties":{
         "job":{"type":"integer","minimum":1,"description":"Positive ID from the command receipt. Only accepted jobs can be cancelled."}}})json",
      R"json({"type":"object","additionalProperties":false,"required":["requested"],"properties":{

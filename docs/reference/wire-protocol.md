@@ -40,9 +40,9 @@ Read the job snapshot and follow from its cursor because the job can finish befo
 Set `job` to the ID in both requests. The event names the `command`.
 Only a `done` event has a `result`, with the `job_result` schema of that command.
 A failed or cancelled command reports its `code`, `reason` and `where`.
-These four fields go only to the client that submitted the command and to the person in Caliper App.
-Another client reads the same job states without them.
-Use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
+These four fields go only to the [connection that submitted the command](../agents/run-control-and-events.md#answer-owner) and to the person in Caliper App.
+Another client reads the same job states without them, and its `label` is the name of the command alone.
+The same connection and the person can use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
 
 A job holds the resources of its command from its admission to its end.
 A second job that needs the loader store or the workspace files of the first waits behind it as a job, with its own receipt.
@@ -80,7 +80,7 @@ The workspace name excludes the local path because every command client can read
 | `approval` | `reason` | Cause of denial or cancellation. Empty for consent. |
 | `approval` | `replacement` | New approval ID after a change to the reviewed content. Empty without a replacement. |
 | `job` | `job` | Job ID. Caliper App reserves zero for submissions without an ID. |
-| `job` | `label` | Job name in the tray. |
+| `job` | `label` | Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command. |
 | `job` | `state` | Phase of this job. Values are `accepted`, `started`, `progress`, `done`, `failed`, `cancelled`, `removed`. |
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
 | `job` | `message` | Last progress message from the job. |

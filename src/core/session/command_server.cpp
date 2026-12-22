@@ -267,11 +267,13 @@ struct CommandServer::Impl {
     Session& session;
     CommandServerOptions options;
     struct Connection {
-        std::string credential, scope;
+        std::string credential;
+        std::string identity;  // CommandInvocation::connection
         std::shared_ptr<std::atomic<bool>> open;
     };
     std::mutex connections_mutex;
     std::vector<Connection> connections;
+    const std::string token_identity = generate_session_token();
     int listener = -1;
     int wake[2] = {-1, -1};
     std::uint16_t port = 0;
@@ -578,9 +580,13 @@ struct CommandServer::Impl {
                                            "; X-Caliper-Origin cannot name another.");
         const std::string turn = header(req, "x-caliper-turn");
         if (connection.open) {
-            inv.agent_turn = connection.scope + "/" + turn;
+            inv.agent_turn = connection.identity + "/" + turn;
             inv.turn_open = connection.open;
         }
+        // The token of an agent or a program belongs to one client. The mcp
+        // token is in the API file for each outside client, thus only a
+        // connection identifies one.
+        inv.connection = connection.open || options.origin == CommandOrigin::mcp ? connection.identity : token_identity;
         inv.group = header(req, "x-caliper-group");
         inv.preview = header(req, "x-caliper-preview");
 

@@ -380,8 +380,9 @@ bool token_ok(const HttpRequest& r, const std::string& token, bool query_ok) {
 
 std::string TokenTable::find(const HttpRequest& r, bool query_ok, std::string* client, std::string* turn,
                              std::shared_ptr<const std::atomic<bool>>* open, bool* from_query,
-                             std::string* presented_out) const {
+                             std::string* presented_out, std::string* connection) const {
     if (open) open->reset();
+    if (connection) connection->clear();
     if (client) client->clear();
     if (turn) turn->clear();
     if (from_query) *from_query = false;
@@ -411,6 +412,7 @@ std::string TokenTable::find(const HttpRequest& r, bool query_ok, std::string* c
             if (client) *client = entry.client;
             if (turn) *turn = entry.turn;
             if (open) *open = entry.open;
+            if (connection) *connection = entry.connection;
         }
     }
     if (presented_out && !origin.empty()) *presented_out = presented;
@@ -510,7 +512,8 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     bool from_query = false;
     const bool query_ok = r.method == "GET" && rt != Route::McpConnection && rt != Route::Audio;
     const std::string token_origin = tokens.find(r, query_ok, &token_client,
-                                                 &v.agent_turn, &v.turn_open, &from_query, &presented);
+                                                 &v.agent_turn, &v.turn_open, &from_query, &presented,
+                                                 &v.connection);
     // The browser session token never travels in an address, and a used code
     // reaches only the exchange, which revokes its session (THE BROWSER SESSION).
     if (token_origin.empty() || (token_origin == "ui" && from_query) ||
@@ -554,7 +557,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     v.origin = token_origin;
     if (token_origin == "mcp") {
         const std::string turn = r.header("x-caliper-turn");
-        if (v.turn_open) v.agent_turn += "/" + turn;
+        if (v.turn_open) v.agent_turn = v.connection + "/" + turn;
     }
     v.client = token_client;
     const std::string length = trim(r.header("content-length"));
@@ -732,7 +735,6 @@ struct Server::Impl {
         bool lookup = false;             // GET /v0/approvals/{id}
         CommandRequest request;          // the command, or the browser session of a lookup
         std::string approval;            // the lookup's approval id
-        uint64_t session_generation = 0; // origin ui: the browser session it came in
     };
     struct Encode {
         uint64_t ticket = 0;
@@ -1041,6 +1043,7 @@ struct Server::Impl {
                 layer.request.args = r.body;
                 layer.request.origin = v.origin;
                 layer.request.client = v.client;
+                layer.request.connection = v.connection;
                 // The head fixes the turn. The check above still rejects a revoked token.
                 if (head) {
                     layer.request.agent_turn = head->turn;
@@ -1048,10 +1051,6 @@ struct Server::Impl {
                 }
                 layer.request.group = r.header("x-caliper-group");
                 layer.request.preview = r.header("x-caliper-preview");
-                if (v.origin == "ui") {
-                    layer.session_generation = tokens.session_generation;
-                    layer.request.session = std::to_string(tokens.session_generation);
-                }
                 to_layer = true;
                 break;
             }
@@ -1060,8 +1059,7 @@ struct Server::Impl {
                 layer.approval = v.routed.name;
                 if (v.origin == "ui" && v.client == "browser") {
                     layer.request.origin = v.origin;
-                    layer.session_generation = tokens.session_generation;
-                    layer.request.session = std::to_string(tokens.session_generation);
+                    layer.request.connection = v.connection;
                 }
                 to_layer = true;
                 break;
@@ -1080,6 +1078,7 @@ struct Server::Impl {
                 call.instrument_id = v.routed.instrument_id;
                 call.origin = v.origin;
                 call.client = v.client;
+                call.connection = v.connection;
                 call.agent_turn = v.agent_turn;
                 call.turn_open = v.turn_open;
                 call.group = r.header("x-caliper-group");
@@ -1221,7 +1220,7 @@ struct Server::Impl {
             return;
         }
         if (l.lookup) {
-            std::string body = gw->approval_json(l.approval, l.request.session);
+            std::string body = gw->approval_json(l.approval, l.request.connection);
             if (claim(l.ticket, &c)) answer(c, 200, "application/json", std::move(body));
             return;
         }
@@ -1263,13 +1262,14 @@ struct Server::Impl {
     }
 };
 
-Server::Server(Options o) : opt_(std::move(o)) {}
+Server::Server(Options o)
+    : opt_(std::move(o)), api_connection_(caliper_net::random_token()), viewer_connection_(caliper_net::random_token()) {}
 
 TokenTable Server::tokens() const {
     TokenTable t;
-    t.entries.push_back({opt_.token, "api"});
+    t.entries.push_back({opt_.token, "api", {}, {}, {}, api_connection_});
     if (!opt_.mcp_token.empty()) t.entries.push_back({opt_.mcp_token, "mcp"});
-    if (!opt_.viewer_token.empty()) t.entries.push_back({opt_.viewer_token, "viewer"});
+    if (!opt_.viewer_token.empty()) t.entries.push_back({opt_.viewer_token, "viewer", {}, {}, {}, viewer_connection_});
     const uint64_t now = now_ms();
     std::lock_guard<std::mutex> g(issued_mu_);
     t.entries.insert(t.entries.end(), issued_.begin(), issued_.end());
@@ -1279,7 +1279,7 @@ TokenTable Server::tokens() const {
     if (!browser_.token.empty()) {
         // Its commands carry the client browser, so that the card and the
         // journal name the browser page, and approval.decide knows its session.
-        t.entries.push_back({browser_.token, "ui", "browser"});
+        t.entries.push_back({browser_.token, "ui", "browser", {}, {}, browser_.connection});
         t.entries.push_back({browser_.asset_token, "asset"});
     }
     // A second use of the code that opened the session, within the code's
@@ -1288,7 +1288,6 @@ TokenTable Server::tokens() const {
     // so that a link that a history keeps or a browser preloads ends nothing.
     if (!browser_.used_code.empty() && now - browser_.used_code_made_ms < (uint64_t)opt_.launch_code_life_ms)
         t.entries.push_back({browser_.used_code, "used"});
-    t.session_generation = browser_.generation;
     return t;
 }
 
@@ -1310,11 +1309,8 @@ std::string Server::issue_token(const std::string& origin, const std::string& cl
     if (client.size() > 32 || client.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos) return {};
     std::lock_guard<std::mutex> g(issued_mu_);
     const std::string t = fresh_token_locked();
-    TokenTable::Entry entry{t, origin, client};
-    if (origin == "mcp") {
-        entry.turn = caliper_net::random_token();
-        entry.open = std::make_shared<std::atomic<bool>>(true);
-    }
+    TokenTable::Entry entry{t, origin, client, {}, {}, caliper_net::random_token()};
+    if (origin == "mcp") entry.open = std::make_shared<std::atomic<bool>>(true);
     issued_.push_back(std::move(entry));
     return t;
 }
@@ -1366,7 +1362,7 @@ bool Server::clear_session_locked() {
     browser_.token.clear();
     browser_.asset_token.clear();
     browser_.code_made_ms = 0;
-    ++browser_.generation;
+    browser_.connection.clear();
     return live;
 }
 
@@ -1401,7 +1397,7 @@ std::string Server::exchange_launch_code(const std::string& code) {
         browser_.code_made_ms = 0;
         browser_.token = token = fresh_token_locked();
         browser_.asset_token = asset = fresh_token_locked();
-        ++browser_.generation;
+        browser_.connection = caliper_net::random_token();
     }
     if (opt_.log) opt_.log("browser session opened");
     caliper_net::Json j = caliper_net::Json::object();
@@ -1446,9 +1442,9 @@ bool Server::session_open() const {
     return !browser_.token.empty();
 }
 
-uint64_t Server::session_generation() const {
+std::string Server::browser_connection() const {
     std::lock_guard<std::mutex> g(issued_mu_);
-    return browser_.generation;
+    return browser_.connection;
 }
 
 Server::~Server() { stop(); }
@@ -1601,9 +1597,9 @@ std::vector<Call> Server::take() {
             continue;
         }
         // Only a live browser session can run its command or read its interpreter review.
-        if (l.request.origin == "ui" && l.session_generation != session_generation()) {
+        if (l.request.origin == "ui" && l.request.connection != browser_connection()) {
             if (l.lookup) {
-                l.request.session.clear();
+                l.request.connection.clear();
             } else {
                 ConnId c = 0;
                 if (m.claim(l.ticket, &c))
