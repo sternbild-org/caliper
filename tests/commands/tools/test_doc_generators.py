@@ -72,6 +72,10 @@ class McpGeneratorTest(unittest.TestCase):
         problems, _ = gen_mcp.run(self.root, write=False)
         self.assertEqual(problems, [])
 
+    def test_group_count_covers_session_only_commands(self):
+        _, rendered = gen_mcp.run(self.root, write=True)
+        self.assertIn("defines 2 commands across 2 groups: 1 MCP tools for agents and 1 session-only commands.", rendered)
+
     def test_drift_fails(self):
         gen_mcp.run(self.root, write=True)
         out = self.root / gen_mcp.OUTPUT_REL

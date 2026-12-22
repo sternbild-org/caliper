@@ -102,6 +102,7 @@ inline constexpr char kEventSchema[] = R"json(
         "agent",
         "mcp",
         "api",
+        "viewer",
         "script"
       ],
       "description": "Source of the event. The app reports host state as ui."

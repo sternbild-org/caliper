@@ -674,43 +674,6 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             out.error = e;
             return out;
         }
-        {
-            CommandDescriptor d;
-            d.name = "provenance.approve";
-            d.brief = "Approves a reviewed piece or program hash in a foreign blueprint.";
-            d.summary = "Approves a reviewed program hash in a foreign blueprint.";
-            d.mutates = true;
-            d.destructive = false;
-            d.agents = false;
-            d.effect = CommandEffect::edit;
-            d.args = json{
-                {"type", "object"},
-                {"additionalProperties", false},
-                {"required", {"target", "sha256"}},
-                {"properties",
-                 {{"target",
-                   {{"type", "string"},
-                    {"pattern", "^program:[a-z][a-z0-9_-]{0,63}$"},
-                    {"description", "The reviewed program target as program:<id>."}}},
-                  {"sha256",
-                   {{"type", "string"},
-                    {"pattern", "^[0-9a-f]{64}$"},
-                    {"description",
-                     "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program."}}}}}};
-            d.result = json{
-                {"type", "object"},
-                {"additionalProperties", false},
-                {"required", {"approved", "target", "sha256"}},
-                {"properties",
-                 {{"approved", {{"type", "boolean"}, {"description", "Whether the target hash is approved."}}},
-                  {"target", {{"type", "string"}, {"description", "The approved program target."}}},
-                  {"sha256", {{"type", "string"}, {"description", "The approved SHA-256 hash."}}}}}};
-            d.examples = {{{"target", "program:demo"}, {"sha256", std::string(64, 'a')}}};
-            if (Error e = im.registry->add(std::move(d))) {
-                out.error = e;
-                return out;
-            }
-        }
         im.registry->set_journal(im.journal.get());
         Impl* raw = &im;
         im.registry->set_approval_policy(

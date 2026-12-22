@@ -44,7 +44,7 @@ Three things write a state variable:
 
 Two controls that write one state variable give the warning `blueprint.state_writers`. A pick and a control may write one variable, because every view shows the same selection.
 
-Each change of a value adds an event of the kind `state` with the keys `state`, `value`, `previous` and `writer`. The writer is a control id, a panel id or the command name.
+A control preview sends no event. The final write sends a `state` event if the value differs from the value before the preview. [Events](../agents/run-control-and-events.md#events) lists its keys. The writer is a control id, a panel id or the command name.
 
 ## State Readers
 
