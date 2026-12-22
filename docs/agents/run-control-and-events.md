@@ -26,7 +26,7 @@ The run commands act on the script attached to the app. The app sends each reque
 
 The commands `run.set_param`, `run.action` and `run.pause` have the effect class `run`. Each changes the script. The journal records the request, but a document undo cannot reverse a script action. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. The commands `run.state` and `run.eval` have the effect class `read` and need no card.
 
-The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. The blueprint viewer token still permits reads only.
+The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
 | Mode | A `run` command |
 |---|---|
@@ -145,7 +145,7 @@ A pick in a scene panel has the panel id in `panel` and the name of the scene in
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. The `writer` of a `state` event is a control id, a panel id or the command name. The `change` of a `cursor` event is `live`, `held`, `playing`, `moved` or `clamped`. A move by play or by a new live step adds no event.
 
-A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click.
+A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. A run command of an agent, an MCP client or the HTTP API also gives one `control` event when the session accepts it.
 
 | Change of `run` | Keys | Cause |
 |---|---|---|

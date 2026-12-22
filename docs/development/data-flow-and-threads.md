@@ -105,15 +105,33 @@ For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
 
 The Luau controls and the run bar submit `run.set_param`, `run.action` or `run.pause`.
-The session records each completed edit and publishes a `control` event.
+A Luau slider that is bound to a value or to a state submits `control.set`.
+The runtime of a blueprint does not know a command queue, because the same runtime draws in the app and in a browser page.
+It collects the commands of one draw, and its host takes them after the draw.
+The app submits them to the session queue.
+A browser page has no session, thus it applies `control.set` to its own copy of the values and refuses each other command.
+The session records each completed edit of the run and publishes a `control` event.
 The run bar and the blueprint read the same pending requests and producer replies.
-The slider can send intermediate values because a script can use them at each checkpoint.
-Only the release commits the edit.
+
+A slider that moves submits previews.
+A preview is the same command in the same queue, with the same checks and the same visible refusal.
+It has no journal entry and no `control` event, because both record completed edits and the person can still replace the value.
+The script can use each preview at a checkpoint, and the `run` events then report the value that the script applied.
+The release submits the committed value as a command without the preview mark.
+That command gets the one `control` event, and a run command also gets the one journal entry.
+`control.set` has no journal entry, because it changes the view and not the data of the workspace.
+
+A control that a person uses shows the refusal of its command and the reason.
+A blueprint control shows it in the tooltip in which a disabled control gives its reason, with the words of a panel notice.
+The run bar shows it in the notice that also shows a refusal of the script.
+A later success of the blueprint control removes its refusal.
 
 The app hub checks the viewer, the stream and the producer before it submits a run control.
-The command result releases the packet on the original route.
+The hub keeps the packet, and the command claims the route as its last step.
+If the viewer or the producer left before the claim, the command fails, and the journal records the failure.
+A claimed route cannot end before the hub sends its packet, and the packet keeps its place in the send queue of the producer.
+The end of the command wakes the hub, which then sends the packet or returns the reason of the refusal to the viewer.
 The hub thread owns the socket and returns the reply with the viewer's request ID.
-If the connection ends, the hub discards the route.
 A stand-alone relay has no workspace or journal.
 
 A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
