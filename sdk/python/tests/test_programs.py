@@ -1243,6 +1243,28 @@ def test_a_first_pass_failure_retries_at_the_next_scheduled_pass(sim):
     assert p.error is None
 
 
+def test_a_program_that_the_runtime_stops_in_place_of_a_pass_is_reported_stopped(sim, monkeypatch):
+    loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
+    p = P._PROGS["sim"]
+    loop.train(1)
+    assert p.state == "running" and p.runs == 1
+    seen = []
+    P.listeners.append(seen.append)
+    # The answer of caliper_producer_run when the graphics layer refuses the submit of a program.
+    dispatched = []
+    rt = P._STATE["rt"]
+    monkeypatch.setattr(rt, "run", lambda handles, step, *a: dispatched.append(step) or {
+        "wall_ms": 0.1, "gpu_ms": None, "ran": 0, "stopped": 1, "failed": 0})
+    monkeypatch.setattr(rt, "status", lambda h: {"state": "stopped", "stop_code": "program.layer_refused"})
+    P.at_step(1, capture=True)
+    P.at_step(2, capture=True)
+    assert dispatched == [1]                      # a stopped program gets no later dispatch
+    assert p.state == "stopped" and p.error["code"] == "program.layer_refused"
+    assert p.runs == 1 and p.last_step == 0          # the refused dispatch is not a run
+    assert [e["state"] for e in seen] == ["stopped"]
+    assert not P.ACTIVE and not P.inference_pending()
+
+
 def test_a_program_waits_for_the_previous_output_to_drain_before_reusing_its_buffers(sim, monkeypatch):
     loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
     with monkeypatch.context() as drain:
