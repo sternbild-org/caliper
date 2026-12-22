@@ -275,6 +275,10 @@ public:
         // Other settings files that no command may write
         // (SessionOptions::protected_files).
         std::vector<std::string> protected_files;
+#if CALIPER_WITH_BUILDER
+        // A workspace can produce job events before its first command.
+        std::shared_ptr<caliper_builder::EventRing> events;
+#endif
     };
 
     // The ticket under which the app's WindowCaptures serves the session's

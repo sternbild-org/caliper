@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { RECONNECT_BASE_MS, RECONNECT_CAP_MS, SocketClient, acquire, release } from '../src/client/socket.js';
-import type { ConnectionState } from '../src/client/stream.js';
-import { sendControl } from '../src/controls/run.js';
-import { decode, encode, MessageError } from '../src/protocol/codec.js';
-import { CAP, CAP_AUDIO, CLOSE, KIND_AUDIO, LIMITS, type ControlMsg, type ControlReplyMsg, type InterpretationRequest, type Message, type SnapshotMsg } from '../src/protocol/messages.js';
+import { RECONNECT_BASE_MS, RECONNECT_CAP_MS, SocketClient, acquire, release } from '../../sdk/js/client/socket.js';
+import type { ConnectionState } from '../../sdk/js/client/stream.js';
+import { sendControl } from '../../sdk/js/controls/run.js';
+import { decode, encode, MessageError } from '../../sdk/js/protocol/codec.js';
+import { CAP, CAP_AUDIO, CLOSE, KIND_AUDIO, LIMITS, type ControlMsg, type ControlReplyMsg, type InterpretationRequest, type Message, type SnapshotMsg } from '../../sdk/js/protocol/messages.js';
 
 // Exercise the public client through encoded peer frames without a network.
 class PeerSocket {

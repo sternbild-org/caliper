@@ -1,6 +1,6 @@
 # Caliper JS
 
-Caliper JS displays live model streams and recorded runs inside a web browser. It ships the browser package (`web/`) with three custom elements: `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>`. Use Caliper JS to watch a training script in a browser tab or embed live views in a custom page or notebook. You can also share a static recording with no server.
+Caliper JS displays live model streams and recorded runs in a web browser. The package in `sdk/js/` supplies three custom elements, `<caliper-view>`, `<caliper-controls>` and `<caliper-replay>`. Use Caliper JS to watch a training script in a browser tab or embed live views in a page or notebook. You can also share a static recording with no server.
 
 Caliper JS works beside Caliper App and Caliper Py. Caliper Py publishes reduced tensor snapshots and run controls from a training script over the [Caliper Net](../reference/wire-protocol.md). Caliper JS consumes those streams directly from `caliper.serve()` or through a `caliper serve` hub. Caliper App also serves a Caliper Web page at `/v0/blueprint` through [Caliper API](../agents/http-api.md#get-v0blueprint) to preview saved blueprint instruments in a browser.
 

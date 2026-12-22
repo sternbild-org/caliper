@@ -10,12 +10,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { WEB_DOCS_EMBED_READY_DEADLINE_MS } from '../src/limits.gen.js';
-import { decode, encode } from '../src/protocol/codec.js';
+import { WEB_DOCS_EMBED_READY_DEADLINE_MS } from '../../sdk/js/limits.gen.js';
+import { decode, encode } from '../../sdk/js/protocol/codec.js';
 import {
   KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
   type Message, type ViewEntry,
-} from '../src/protocol/messages.js';
+} from '../../sdk/js/protocol/messages.js';
 import { decodePng, REPO, shotPath, WEB } from './util.js';
 
 const WASM_DIR = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
@@ -371,14 +371,14 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
       // The notice sits above the image, as wide as it, in body-size text with an accent border.
       const noteBox = state.noteBox as { top: number; bottom: number; left: number; width: number };
       const imgBox = state.imgBox as { top: number; left: number; width: number; height: number };
-      // .fallback-img has box-sizing: border-box, width: 100%, height: auto (web/src/docs-embed.ts:58,76);
+      // .fallback-img has box-sizing: border-box, width: 100%, height: auto (sdk/js/docs-embed.ts:58,76);
       // allow <= 1 CSS layout pixel for fractional height rounding.
       const expectedImgHeight = ((imgBox.width - state.imgBorderX) * state.naturalHeight) / state.naturalWidth + state.imgBorderY;
       expect(Math.abs(imgBox.height - expectedImgHeight)).toBeLessThanOrEqual(1);
       expect(noteBox.bottom).toBeLessThanOrEqual(imgBox.top);
       expect(noteBox.left).toBe(imgBox.left);
       expect(noteBox.width).toBe(imgBox.width);
-      // Exact computed values from .fallback-note CSS (web/src/docs-embed.ts:77-78: font 16px, border-left 3px).
+      // Exact computed values from .fallback-note CSS (sdk/js/docs-embed.ts:77-78: font 16px, border-left 3px).
       expect(state.noteFontPx).toBe(16);
       expect(state.noteBorderLeftPx).toBe(3);
       expect(state.noteRole).toBe('note');

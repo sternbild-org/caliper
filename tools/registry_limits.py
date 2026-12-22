@@ -19,7 +19,7 @@ else:
 CPP = "src/protocol/limits.gen.h"
 SDK = "sdk/cpp/include/caliper/limits.gen.hpp"
 PYTHON = "sdk/python/caliper/_limits_gen.py"
-WEB = "web/src/limits.gen.ts"
+WEB = "sdk/js/limits.gen.ts"
 TABLES = (CPP, SDK, PYTHON, WEB)
 UNITS = {
     "s": ("Seconds", ""),

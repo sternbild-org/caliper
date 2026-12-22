@@ -13,10 +13,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE } from '../src/env.gen.js';
-import { decode, encode } from '../src/protocol/codec.js';
-import { CLOSE, LIMITS } from '../src/protocol/messages.js';
-import { colormapLut, lutIndex } from '../src/render/colormap.js';
+import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE } from '../../sdk/js/env.gen.js';
+import { decode, encode } from '../../sdk/js/protocol/codec.js';
+import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
+import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
 import { readColormapCases } from './colormap_cases.js';
 import { decodePng, drawn, expect, REPO, roundTrip, serve, shotPath, WEB, wireModule } from './util.js';
 

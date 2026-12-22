@@ -21,7 +21,7 @@
 // picture read back, and each scene panel's rectangle and the labels it drew with their boxes).
 // The browser draws the same answers, served as panel.data, at the same size.
 //
-// The tool draws as the app's blueprint page draws an open instrument: through ProjectLoading::draw_instrument()
+// The tool draws as the app's blueprint page draws an open instrument: through draw_instrument()
 // with LoadingRun over the run, so that the page's loading surfaces are in the pictures. Two more pictures show
 // them with the run paused (the run's status strip, and the run's state on a panel and on the whole instrument):
 //   - paused.rgba: the recording, with the run paused and the panel class_scores without data, as the live app
@@ -34,6 +34,7 @@
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/instrument_draw.h"
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/workspace_loading.h"
 #include "protocol/caliper_codes.gen.h"
@@ -372,7 +373,8 @@ int main(int argc, char** argv) {
                 const caliper_builder::RunState st = run->state();
                 status = load.run_status(st.state, st.attached);
             }
-            load.draw_instrument(r, area, c->look(), status, caliper_host::LoadFacts{true, {}});
+            // The native page has a session and permits independent panel loads.
+            caliper_host::draw_instrument(r, load, area, c->look(), status, {true, {}}, false);
         };
     };
     auto rtp = std::make_unique<caliper_host::BlueprintRuntime>(c->textures());

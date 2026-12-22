@@ -32,6 +32,7 @@ import threading
 import time
 import warnings
 
+from . import _interpret_protocol as protocol
 from ._codes_gen import INTERPRET_STOPPED, INTERPRET_UNSUPPORTED
 from ._controls_interventions import (
     Interventions,
@@ -701,7 +702,6 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                                   error={"code": code, "message": text}).to_meta()
 
         if op == "interpret":
-            from . import _interpret_protocol as protocol
             method = msg.interpretation["method"]
             if method not in protocol.READ_METHODS:
                 if not route.transport.may_control(conn):
@@ -710,12 +710,10 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                 service = self.eval_service
                 if service is None:
                     return error(INTERPRET_UNSUPPORTED, "The run has no model evaluation service.")
-                from ._watch_eval import Refused as refused_cls
             else:
                 service = self.interpretation_service
                 if service is None:
                     return error(INTERPRET_UNSUPPORTED, "The run has no interpretation service.")
-                from .interp._service import Refused as refused_cls
 
             def completed(status, result, refused):
                 route._reply(conn, w.ControlReply(rid, op, status, result=result, error=refused).to_meta())
@@ -735,7 +733,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                         msg.interpretation, completed, acknowledge=queued, section=msg.eval_section)
                 else:
                     status, result = service.submit(msg.interpretation, completed, acknowledge=queued)
-            except refused_cls as exc:
+            except protocol.Refused as exc:
                 return error(exc.code, str(exc))
             finally:
                 with self.lock:

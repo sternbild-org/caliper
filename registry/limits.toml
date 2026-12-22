@@ -458,7 +458,7 @@ unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_HANDSHAKE_TIMEOUT_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/hub.h",
 ]
 
@@ -473,7 +473,7 @@ unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PING_INTERVAL_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/hub.h",
 ]
 
@@ -488,7 +488,7 @@ unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PONG_TIMEOUT_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/hub.h",
 ]
 
@@ -503,7 +503,7 @@ unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_IDLE_TIMEOUT_MS", section = "frame", comment = "legacy default for callers" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_action_wait_ms]
@@ -575,7 +575,7 @@ unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RECORDING_LINGER_MS", section = "timeline", comment = "an opened recording without viewers stays listed" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.live_attach_window_ns]
@@ -1213,7 +1213,7 @@ value = 67108864
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_FRAME_BYTES", section = "frame", comment = "any frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/ws.h",
 ]
 
@@ -1226,7 +1226,7 @@ value = 1048576
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_META_BYTES", section = "frame", comment = "the metadata of any frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1239,7 +1239,7 @@ value = 8
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SECTIONS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_json_depth]
@@ -1251,7 +1251,7 @@ value = 16
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_JSON_DEPTH", section = "frame", comment = "nested objects and arrays" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/json.h",
 ]
 
@@ -1262,9 +1262,9 @@ status = "active"
 class = "input_safety"
 value = 63
 bindings = [
-    "web/src/protocol/frame.ts",
+    "sdk/js/protocol/frame.ts",
     "src/protocol/net/wire_programs.cpp",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_wire_programs.py",
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_NAME_MAX", section = "frame", comment = "bytes: view, source, dim names" },
     "sdk/python/caliper/_wire_frame.py",
@@ -1346,7 +1346,7 @@ bindings = [
     "src/core/loaders/tensor.h",
     "src/core/blueprint/blueprint.h",
     "sdk/python/caliper/_dataview_request.py",
-    "web/src/protocol/controls.ts",
+    "sdk/js/protocol/controls.ts",
     "src/compute/programs/piece.h",
 ]
 
@@ -1370,7 +1370,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_STATS", section = "frame", comment = "\"stats\" entries of a snapshot" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/frame.ts",
+    "sdk/js/protocol/frame.ts",
 ]
 
 [limit.wire_default_max_extent]
@@ -1443,7 +1443,7 @@ bindings = [
     "sdk/python/caliper/_dataview_request.py",
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SERIES_RETAIN_MIN", section = "frame", comment = "values a producer retains, at least" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_convert.py",
     "sdk/python/caliper/_net_ring.py",
     "sdk/cpp/include/caliper/caliper.hpp",
@@ -1469,7 +1469,7 @@ value = 32768
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_EVENT_INDICES", section = "frame", comment = "entries of an event index list" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/live/live_views_draw.cpp",
     "sdk/python/caliper/_controls_types.py",
 ]
@@ -1523,7 +1523,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PARAMS", section = "controls", comment = "parameters of a session" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1536,7 +1536,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ACTIONS", section = "controls", comment = "actions of a session" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1549,7 +1549,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CHOICES", section = "controls", comment = "choices of a choice parameter" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1562,7 +1562,7 @@ value = 1024
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_MAX", section = "controls", comment = "bytes: help texts, reply messages" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/core/blueprint/state.h",
     "sdk/python/caliper/_controls_types.py",
 ]
@@ -1577,7 +1577,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PARAM_TEXT_MAX", section = "controls", comment = "UTF-8 bytes: free-text values" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/core/blueprint/state.h",
     "sdk/python/caliper/_controls_types.py",
 ]
@@ -1591,9 +1591,9 @@ value = 30
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CONTROL_RATE_HZ", section = "controls", comment = "\"set\" requests per parameter, at most" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/live/live_views_draw.cpp",
-    "web/src/element.ts",
+    "sdk/js/element.ts",
     "src/runtime/live/live_views_scene.cpp",
 ]
 
@@ -1606,7 +1606,7 @@ value = 16
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ITEM_SPACES", section = "controls", comment = "item spaces of a session" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1619,7 +1619,7 @@ value = 32
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_ITEMS", section = "controls", comment = "items in a selection's details" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1632,7 +1632,7 @@ value = 16
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_FIELDS", section = "controls", comment = "fields in a selection's details" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1645,7 +1645,7 @@ value = 256
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAIL_TEXT_MAX", section = "controls", comment = "bytes of a string in the details" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -1659,7 +1659,7 @@ value = 255
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_MAX", section = "scene", comment = "bytes of an entity path" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/path.h",
 ]
 
@@ -1673,7 +1673,7 @@ value = 16
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_SEGMENTS_MAX", section = "scene", comment = "segments of an entity path" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/path.h",
 ]
 
@@ -1687,7 +1687,7 @@ value = 15
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_UNITS_MAX", section = "scene", comment = "bytes of a scene's unit note" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1701,7 +1701,7 @@ value = 1024
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ENTITIES", section = "scene", comment = "entities of a scene" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1715,7 +1715,7 @@ value = 2048
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCHES", section = "scene", comment = "batches of a scene" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1729,7 +1729,7 @@ value = 4194304
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_POINTS", section = "scene", comment = "points, line or mesh vertices, edges, triangles" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1743,7 +1743,7 @@ value = 1048576
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_ITEMS", section = "scene", comment = "boxes, arrows or line strips of a batch" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1757,7 +1757,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_LABELS", section = "scene", comment = "labels of a batch, of NAME_MAX bytes" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1771,7 +1771,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASSES", section = "scene", comment = "entries of a class table" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1784,7 +1784,7 @@ value = 65535
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASS_ID", section = "scene", comment = "the largest class id" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1797,7 +1797,7 @@ value = 8192
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_IMAGE_SIDE", section = "scene", comment = "pixels on a side of an image or texture" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/runtime/scene/scene.h",
 ]
 
@@ -1811,7 +1811,7 @@ value = 16777216
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ENCODED_BYTES", section = "scene", comment = "bytes of an encoded frame" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.scene_max_transforms]
@@ -1824,7 +1824,7 @@ value = 1024
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_TRANSFORMS", section = "scene", comment = "entity transforms in one SCENE_TRANSFORMS" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_timelines]
@@ -1837,7 +1837,7 @@ value = 8
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_TIMELINES", section = "scene", comment = "timelines of a session: values of a stamp" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.scene_default_max_items]
@@ -1921,7 +1921,7 @@ value = 20
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_STAMP_TEXT_MAX", section = "timeline", comment = "characters of stamp text" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_pieces]
@@ -1934,7 +1934,7 @@ value = 16
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PIECES", section = "timeline", comment = "pieces of a split update" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_update_bytes]
@@ -1947,7 +1947,7 @@ value = 536870912
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_UPDATE_BYTES", section = "timeline", comment = "bytes of a whole split update" },
     "sdk/python/caliper/_wire_scenes.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_incomplete_updates]
@@ -1960,7 +1960,7 @@ value = 2
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_INCOMPLETE_UPDATES", section = "timeline", comment = "split updates a receiver holds per subscription" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_text_line_max]
@@ -1973,7 +1973,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_LINE_MAX", section = "timeline", comment = "bytes of a text line" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_text_max_lines]
@@ -1986,7 +1986,7 @@ value = 65536
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_MAX_LINES", section = "timeline", comment = "lines in one TEXT" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_text_retain_min]
@@ -1999,7 +1999,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_RETAIN_MIN", section = "timeline", comment = "lines a producer retains per text log" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_bars]
@@ -2012,7 +2012,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BARS", section = "timeline", comment = "bars of a snapshot" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_recordings]
@@ -2025,7 +2025,7 @@ value = 1024
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RECORDINGS", section = "timeline", comment = "recordings in RECORDINGS" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_recorded]
@@ -2038,7 +2038,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RECORDED", section = "timeline", comment = "VIEWS \"recorded\": data views of a view" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_cursor_step]
@@ -2051,7 +2051,7 @@ value = 1000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CURSOR_STEP", section = "timeline", comment = "CURSOR \"count\", either way" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_cursor_rate_hz]
@@ -2064,7 +2064,7 @@ value = 30
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CURSOR_RATE_HZ", section = "timeline", comment = "CURSOR messages a viewer sends a second" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_time_state_rate_hz]
@@ -2077,7 +2077,7 @@ value = 30
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TIME_STATE_RATE_HZ", section = "timeline", comment = "TIME_STATE a server sends a second while playing" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_max_speed]
@@ -2090,7 +2090,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SPEED", section = "timeline" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.program_max_programs]
@@ -2103,7 +2103,7 @@ value = 16
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PROGRAMS", section = "programs", comment = "programs of a producer; items of PROGRAM_STATE" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
 ]
 
@@ -2116,7 +2116,7 @@ value = 55
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_ID_MAX", section = "programs", comment = "bytes of an id, [a-z0-9_-] from a letter, or operator.<id>.<n>: \"program.<id>\" fits NAME_MAX" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
 ]
 
@@ -2130,7 +2130,7 @@ value = 65536
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SOURCE_MAX", section = "programs", comment = "bytes of the section \"wgsl\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "src/compute/producer/producer_runtime.inc",
@@ -2146,7 +2146,7 @@ value = 2
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_STATE_RATE_HZ", section = "programs", comment = "unrequested PROGRAM_STATE a second, at most" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.program_point_max]
@@ -2159,7 +2159,7 @@ value = 255
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_POINT_MAX", section = "programs", comment = "bytes of an intervention point" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -2173,7 +2173,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_POINTS_LISTED", section = "programs", comment = "CONTROLS \"interventions\" \"points\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -2187,7 +2187,7 @@ value = 64
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_INTERVENTIONS", section = "programs", comment = "CONTROLS \"interventions\" \"active\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
 ]
 
@@ -2200,7 +2200,7 @@ value = 8
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_INPUTS", section = "program_limits", comment = "\"inputs\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
@@ -2217,7 +2217,7 @@ value = 1000000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_COUNT", section = "program_limits", comment = "geometry \"max_count\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/producer/producer_runtime.inc",
 ]
@@ -2232,7 +2232,7 @@ value = 2048
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SIDE_MAX", section = "program_limits", comment = "pixels \"width\" and \"height\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/producer/producer_runtime.inc",
 ]
@@ -2277,7 +2277,7 @@ bindings = [
     { file = "src/core/commands/command_table.cpp", name = "CALIPER_PROGRAM_TIME_MS_MAX_JSON", section = "json" },
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_TIME_MS_MAX", section = "program_limits", comment = "\"limits\" \"time_ms\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece_checks.cpp",
     "sdk/python/caliper/_programs.py",
@@ -2294,7 +2294,7 @@ value = 512
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MEMORY_MB_MAX", section = "program_limits", comment = "\"limits\" \"memory_mb\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
@@ -2311,7 +2311,7 @@ value = 10000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_EVERY_MAX", section = "program_limits", comment = "\"limits\" \"every\", and the cadence N" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "sdk/python/caliper/_programs.py",
 ]
@@ -2325,7 +2325,7 @@ value = 65535
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_WORKGROUPS_MAX", section = "program_limits", comment = "each of the three \"workgroups\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs_types.py",
@@ -2342,7 +2342,7 @@ value = 16
 bindings = [
     "src/protocol/net/wire_programs.cpp",
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
@@ -2360,7 +2360,7 @@ value = 32
 bindings = [
     "src/protocol/net/wire_programs.cpp",
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.program_tensor_elements_max]
@@ -2373,7 +2373,7 @@ value = 1000000
 bindings = [
     "src/protocol/net/wire_programs.cpp",
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_resource_max_count]
@@ -2385,7 +2385,7 @@ value = 8
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RESOURCES", section = "resources", comment = "resources of one program" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs_types.py",
     "src/compute/producer/producer_runtime.inc",
@@ -2401,7 +2401,7 @@ value = 67043328
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_MAX_BYTES", section = "resource_bytes", comment = "bytes of the section \"resource\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/cpp/include/caliper/caliper.hpp",
     "web/src/audio/player.ts",
 ]
@@ -2415,7 +2415,7 @@ value = 134217728
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_VERSION_MAX_BYTES", section = "resource_version", comment = "bytes of a buffer version in parts" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
     "src/compute/producer/producer_runtime.inc",
@@ -2430,7 +2430,7 @@ value = 268435456
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES", section = "resource_version", comment = "bytes of a texture version in parts" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
     "src/compute/producer/producer_runtime.inc",
@@ -2446,7 +2446,7 @@ value = 32
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_MAX_PARTS", section = "resource_version", comment = "8 MiB chunks of a full RGBA8 texture" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_resource_part_wait]
@@ -2459,7 +2459,7 @@ value = 256
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_PART_WAIT", section = "resource_version", comment = "RESOURCE frames a receiver waits for the next part" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_resource_stride_max]
@@ -2472,7 +2472,7 @@ value = 256
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_STRIDE_MAX", section = "resource_version", comment = "\"stride\": the bytes of one element" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "src/compute/producer/producer_runtime.inc",
 ]
@@ -2486,7 +2486,7 @@ value = 8192
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_SIDE_MAX", section = "resource_version", comment = "a texture's \"width\" and \"height\": WebGPU's default largest 2-D texture" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs_types.py",
     "src/compute/producer/producer_runtime.inc",
@@ -2502,7 +2502,7 @@ value = 32
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_NAME_MAX", section = "piece", comment = "bytes of \"piece\" \"name\", [a-z][a-z0-9_]*" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/piece.h",
 ]
 
@@ -2516,7 +2516,7 @@ value = 1000000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_VERSION_MAX", section = "piece", comment = "\"piece\" \"version\", from 1" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/compute/programs/piece.h",
 ]
 
@@ -2529,7 +2529,7 @@ value = 589824
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_COMMON_MAX", section = "piece", comment = "bytes of \"common\": 8 lib modules and common.wgsl of 64 KiB each" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_piece_segments_max]
@@ -2542,7 +2542,7 @@ value = 16
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_SEGMENTS_MAX", section = "piece", comment = "items of \"segments\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_tensor_name_max]
@@ -2555,7 +2555,7 @@ value = 255
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TENSOR_NAME_MAX", section = "piece", comment = "bytes of an input's \"source\"" },
     "sdk/python/caliper/_wire_programs.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_interpret_max_bytes]
@@ -2568,7 +2568,7 @@ value = 262144
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_INTERPRET_MAX_BYTES", section = "interpret" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "MAX_BYTES" },
     { file = "sdk/python/caliper/_intervention_protocol.py", name = "MAX_BYTES" },
 ]
@@ -2583,7 +2583,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_INTERPRET_STRING_MAX", section = "interpret" },
     "sdk/python/caliper/_wire_controls.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "MAX_STRING" },
 ]
 
@@ -5100,7 +5100,7 @@ value = 0.0625
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MIN_SPEED", section = "timeline", comment = "playback speed, 1/16" },
     "sdk/python/caliper/_wire_recordings.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.duckdb_metrics_threads]
@@ -5230,7 +5230,8 @@ status = "active"
 class = "tuning"
 value = 2.0
 bindings = [
-    "src/runtime/live/camera_click.h",
+    "src/runtime/scene/camera_defaults.h",
+    "sdk/js/views/interact.ts",
 ]
 
 [limit.camera_orbit_max_elevation_deg]
@@ -6130,6 +6131,18 @@ bindings = [
     "sdk/python/caliper/_net.py",
 ]
 
+[limit.py_net_shutdown_wait_s]
+summary = "Wait for the close handshake or task cancellation when a peer stops its reads."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2.0
+unit = "s"
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
 [limit.py_netio_close_flush_ms]
 summary = "Former total close flush limit for the native producer hub link."
 source = "The sender drains local output without a queue-age limit. Only blocked socket writes and the peer close exchange have limits."
@@ -6334,7 +6347,7 @@ class = "wait"
 value = 30000
 unit = "ms"
 bindings = [
-    "web/src/docs-embed.ts",
+    "sdk/js/docs-embed.ts",
 ]
 
 [limit.py_net_max_connections]
@@ -6503,7 +6516,7 @@ class = "input_safety"
 value = 512
 bindings = [
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "MAX_LIST" },
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/wire_controls.cpp",
 ]
 
@@ -6516,7 +6529,7 @@ class = "input_safety"
 value = 64
 bindings = [
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "MAX_FIELDS" },
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/wire_controls.cpp",
 ]
 
@@ -6529,7 +6542,7 @@ class = "input_safety"
 value = 8
 bindings = [
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "MAX_DEPTH" },
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/wire_controls.cpp",
 ]
 
@@ -6542,7 +6555,7 @@ class = "input_safety"
 value = 16384
 bindings = [
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "MAX_VALUES" },
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "src/protocol/net/wire_controls.cpp",
 ]
 
@@ -6598,7 +6611,7 @@ status = "active"
 class = "input_safety"
 value = 4194304
 bindings = [
-    "sdk/python/caliper/interp/_hosted_resources.py",
+    "sdk/python/caliper/_inference_checkpoint.py",
 ]
 
 [limit.py_interp_checkpoint_values]
@@ -6609,7 +6622,7 @@ status = "active"
 class = "input_safety"
 value = 262144
 bindings = [
-    "sdk/python/caliper/interp/_hosted_resources.py",
+    "sdk/python/caliper/_inference_checkpoint.py",
 ]
 
 [limit.py_interp_index_max_tokens]
@@ -7812,7 +7825,7 @@ class = "tuning"
 value = 1000
 unit = "ms"
 bindings = [
-    "web/src/client/socket.ts",
+    "sdk/js/client/socket.ts",
 ]
 
 [limit.web_controls_slider_steps]
@@ -7823,7 +7836,7 @@ status = "active"
 class = "tuning"
 value = 10000
 bindings = [
-    "web/src/controls.ts",
+    "sdk/js/controls.ts",
 ]
 
 [limit.demo_git_probe_timeout_ms]
@@ -8309,6 +8322,18 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.005
+unit = "s"
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
+[limit.py_network_join_s]
+summary = "Wait for the network thread to exit if a task still holds the loop."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5
 unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
@@ -8914,7 +8939,7 @@ value = 500
 unit = "ms"
 bindings = [
     "src/protocol/net/net_sender.cpp",
-    "web/src/client/socket.ts",
+    "sdk/js/client/socket.ts",
 ]
 
 [limit.reconnect_cap_ms]
@@ -8927,7 +8952,7 @@ value = 30000
 unit = "ms"
 bindings = [
     "src/protocol/net/net_sender.cpp",
-    "web/src/client/socket.ts",
+    "sdk/js/client/socket.ts",
 ]
 
 [limit.hub_expire_ms]
@@ -9347,7 +9372,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MIN_RATE_HZ", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "web/src/audio/player.ts",
     "src/runtime/audio/audio_engine.h",
 ]
@@ -9363,7 +9388,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_RATE_HZ", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "web/src/audio/player.ts",
     "src/runtime/audio/audio_engine.h",
 ]
@@ -9379,7 +9404,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_CHANNELS", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.wire_audio_max_frames]
@@ -9393,7 +9418,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_FRAMES", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
 ]
 
 [limit.web_audio_clips]
@@ -9470,7 +9495,7 @@ status = "active"
 class = "tuning"
 value = 256
 bindings = [
-    "web/src/views/picker.ts",
+    "sdk/js/views/picker.ts",
     "src/runtime/live/live_controls.cpp",
 ]
 
@@ -9873,6 +9898,18 @@ value = 1000
 unit = "ms"
 bindings = [
     "src/app/application/demos.cpp",
+]
+
+[limit.py_stop_wait_s]
+summary = "Wait for listener shutdown when a socket write cannot drain."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+unit = "s"
+bindings = [
+    "sdk/python/caliper/_net.py",
 ]
 
 [limit.duckdb_metrics_memory_ceiling_mb]
@@ -10745,7 +10782,7 @@ value = 24
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_HEADER_BYTES", section = "layout" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/frame.ts",
+    "sdk/js/protocol/frame.ts",
 ]
 
 [limit.wire_section_align]
@@ -10757,7 +10794,7 @@ value = 8
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SECTION_ALIGN", section = "layout" },
     "sdk/python/caliper/_wire_frame.py",
-    "web/src/protocol/frame.ts",
+    "sdk/js/protocol/frame.ts",
 ]
 
 [limit.program_tensor_axes_max]
@@ -10769,7 +10806,7 @@ class = "input_safety"
 value = 4
 bindings = [
     "src/protocol/net/wire_programs.cpp",
-    "web/src/protocol/messages.ts",
+    "sdk/js/protocol/messages.ts",
     "sdk/python/caliper/_wire_programs.py",
 ]
 

@@ -1,0 +1,2 @@
+# npm ci restores the pinned packages from the lock file.
+node_modules/

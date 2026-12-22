@@ -1,0 +1,25 @@
+name: Layout
+
+# A test can appear anywhere, and the layer table can change in a docs-only diff.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  layout:
+    # Both checks need only Git and the Python standard library on the hosted runner.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest tests/commands/tools/test_check_layout.py -v
+      - name: Layer folders
+        run: python3 tools/check_layout.py layers
+      - name: Test locations
+        run: python3 tools/check_layout.py tests

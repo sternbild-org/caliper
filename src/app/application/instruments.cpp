@@ -16,7 +16,7 @@
 #include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/instrument_host/instrument_manifest.h"
-#include "runtime/instrument_process/surface.h"
+#include "runtime/instrument_host/surface_session.h"
 #include "runtime/ui/ui_recovery.h"
 #include <GLFW/glfw3.h>
 #include <cstdint>
@@ -572,7 +572,7 @@ void CaliperApp::leave_instrument_page(int idx) {
     const std::string left = loader_->at(idx).manifest.name;
     // Joining drops every job entry, failed ones included, so a
     // failure since the tray last looked is recorded first.
-    note_failed_jobs(caliper_host::host_job_system().views());
+    note_failed_jobs(workspace_events_.jobs());
     caliper_host::host_job_system().cancel_all_and_join();
     loader_->teardown(idx);
     active_instrument_ = -1;

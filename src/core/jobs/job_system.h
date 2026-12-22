@@ -1,4 +1,7 @@
 #pragma once
+// The host owns the worker list. Worker faults become job failures. Each job
+// serializes its progress and end before it releases its last worker reference.
+#include "core/jobs/job_events.h"
 #include "protocol/limits.gen.h"
 #include "protocol/base/memory_pressure.h"
 #include <caliper/services/jobs_v1.h>
@@ -78,6 +81,10 @@ public:
     explicit JobSystem(ShutdownClock now);
     ~JobSystem();
 
+    // Bind before submissions for a workspace. A job retains its original
+    // destination because the next workspace has an independent event stream.
+    void set_events(std::weak_ptr<caliper_builder::JobEventSink> events);
+
     // A nonzero ID can also name an entry that failed before its function ran.
     uint64_t submit(std::string label, CaliperJobFn fn, void* user);
     struct Submission {
@@ -101,7 +108,9 @@ public:
         std::string message;
         bool running = false;
         bool failed = false;
+        bool cancelled = false;  // only a terminal view confirms cancellation
     };
+    static void order_views(std::vector<JobView>& views);
     std::vector<JobView> views() const;   // running jobs first, then recent
 
     // Read the next local job in ID order. Limit each string to text_bytes.
@@ -148,6 +157,7 @@ private:
         JobView view;
         bool cancel_requested = false;
         bool pressure_stopped = false;
+        std::unique_ptr<caliper_builder::JobPublication> events;
     };
     static JobView view_of(const Job& job, std::size_t text_bytes = std::string::npos);
     Submission start(std::string label, std::function<void(const CaliperJobControl*)> fn,
@@ -156,6 +166,7 @@ private:
     int  reap_finished_locked();          // caller holds mutex_
     mutable std::mutex mutex_;
     ShutdownClock shutdown_now_;
+    std::weak_ptr<caliper_builder::JobEventSink> events_;
     std::vector<std::unique_ptr<Job>> jobs_;
     std::map<uint64_t, RemoteJob> remote_jobs_;
     bool stopped_ = false;

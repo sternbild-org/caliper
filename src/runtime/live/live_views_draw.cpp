@@ -30,7 +30,7 @@
 //              (a double click), and appends the telemetry line and the Pause
 //              button below it.
 //
-// The gestures are the browser element's (web/src/views), in the app and in
+// The gestures are the browser element's (sdk/js/views), in the app and in
 // the browser alike, and only the plot area takes them, so a drag there never
 // moves a floating window; its title bar still does.
 //
@@ -336,7 +336,7 @@ void set_follow(CaliperLiveViewsState* S, View& v, bool on);
 
 // ---- the header ---------------------------------------------------------------------
 // What a view's header says about it, as the browser element's header does
-// (web/src/views/info.ts): 4 significant digits, an exponent below 1e-3 or
+// (sdk/js/views/info.ts): 4 significant digits, an exponent below 1e-3 or
 // from 1e5.
 std::string fmt4(double v) {
     if (!std::isfinite(v)) return std::isnan(v) ? "NaN" : v > 0 ? "inf" : "-inf";
@@ -620,7 +620,7 @@ void project_points(const View& v, const float mvp[16], ImVec2 p0, ImVec2 sz, st
     }
 }
 
-// The browser element's selection of points (web/src/views/points.ts): the
+// The browser element's selection of points (sdk/js/views/points.ts): the
 // points whose screen position is inside the polygon (even-odd rule), reported
 // as indices into the sample and their source rows, at most 32,768 of each.
 void select_polygon(CaliperLiveViewsState* S, View& v, const float mvp[16], ImVec2 p0, ImVec2 sz,
@@ -738,7 +738,7 @@ PointsArrays points_arrays(const PointsPayload& p) {
 // under the points' image, whose ground is transparent in 3-D, and the front
 // layer (every other edge, the ticks and the labels) over it: everything in
 // the box is in front of its back faces and behind its front faces, so the
-// order gives the depth without a depth buffer. web/src/views/box3d.ts draws
+// order gives the depth without a depth buffer. sdk/js/views/box3d.ts draws
 // the same frame for the TypeScript views.
 struct BoxInk {
     ImU32 edge, back, grid, tick, text;
@@ -772,7 +772,7 @@ bool clip_segment(Clip4 a, Clip4 b, ImVec2 p0, ImVec2 sz, ImVec2* sa, ImVec2* sb
     return true;
 }
 
-// Round ticks in [lo, hi], about n of them (web/src/views/plot.ts, ticks()).
+// Round ticks in [lo, hi], about n of them (sdk/js/views/plot.ts, ticks()).
 std::vector<double> nice_ticks(double lo, double hi, int n, double* step_out) {
     std::vector<double> out;
     *step_out = 1.0;
@@ -1209,7 +1209,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         frame = box_frame(bx, V3{float(e.x), float(e.y), float(e.z)}, mvp, p0, avail);
         const bool house = !core->views_bare;
         const Look& L = S->look;
-        // The browser element's inks on a page (web/src/views/box3d.ts), the host's in a window.
+        // The browser element's inks on a page (sdk/js/views/box3d.ts), the host's in a window.
         const ImU32 rule = house ? L.rule : sternbild::col::plot_rule;
         ink.edge = rule;
         ink.tick = rule;
@@ -2057,7 +2057,7 @@ std::string cell_detail(const View& v, const TensorView& tv, int64_t r, int64_t 
     return d.str();
 }
 
-// The browser heatmap's selection (web/src/views/heatmap.ts): the cells a
+// The browser heatmap's selection (sdk/js/views/heatmap.ts): the cells a
 // drag from (x0, y0) to (x1, y1) covers (columns x, rows y, in cells), kept
 // inside the tile where the drag began in a mosaic. Empty when r1 <= r0.
 void select_cells(const View& v, int64_t rows, int64_t cols, double x0, double y0, double x1, double y1,
@@ -2104,7 +2104,7 @@ std::vector<int64_t> index_ticks(double lo, double hi, int n) {
     return out;
 }
 
-// The browser element's axes around a heatmap or image (web/src/views/plot.ts,
+// The browser element's axes around a heatmap or image (sdk/js/views/plot.ts,
 // drawAxes): a frame, ticks at cell centres labelled with source indices
 // through the payload axes (a mosaic's per cell), the dims' names, and for a
 // heatmap the colorbar at the right. Cells [x0, x1) x [y0, y1) are in view.
@@ -2208,7 +2208,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                                                      : std::max(10.5f, ImGui::GetFontSize() * 0.85f);
         const float k = afs / 10.5f;
         // Margins of the element's heatmap view: tick labels left and below, a
-        // colorbar right of a heatmap (web/src/views/heatmap.ts).
+        // colorbar right of a heatmap (sdk/js/views/heatmap.ts).
         const float ml = page ? 46.0f * k : 0.0f, mt = page ? 16.0f * k : 0.0f;
         const float mr = page ? (image ? 10.0f : 26.0f) * k : 0.0f;
         const float mb = (page ? 32.0f * k : 0.0f) + (debug ? ImGui::GetTextLineHeightWithSpacing() : 0.0f);
@@ -2477,7 +2477,7 @@ std::string info_text(const CaliperCore* core, const View& v) {
     }
 }
 
-// The browser's points view's sizes (web/src/views/points.ts, radius()), which the scene core
+// The browser's points view's sizes (sdk/js/views/points.ts, radius()), which the scene core
 // keeps: the side of a point in logical px, from 7 for a few hundred points down to 3 past 50,000.
 float point_size_px(uint64_t n, float scale) { return caliper_scene::default_point_size(n) * scale; }
 

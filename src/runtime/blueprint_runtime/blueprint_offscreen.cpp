@@ -17,7 +17,7 @@
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
-#include "runtime/interface_engine/ui_frame_diagnostics.h"
+#include "core/blueprint/frame_diagnostics.h"
 #include "runtime/interface_engine/ui_vm.h"
 
 #include <core/blueprint/control.h>
@@ -345,7 +345,7 @@ bool describe_settle_warning(std::vector<BlueprintCheckLint>& lint, const char* 
                              double frame_ms, double cap_ms) {
     for (auto& finding : lint) {
         if (finding.code != caliper_codes::kPieceUiLintSlowFrame) continue;
-        finding.message = caliper_ui::slow_frame_warning(kind, id, "settle", frame_ms, cap_ms);
+        finding.message = blueprint::slow_frame_warning(kind, id, "settle", frame_ms, cap_ms);
         finding.severity = "warning";
         return true;
     }
@@ -2006,7 +2006,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
                                 worst_ms = uo->frame_ms;
                                 BlueprintCheckLint warning{
                                     caliper_codes::kPieceUiLintSlowFrame,
-                                    caliper_ui::slow_frame_warning("Panel", p.id, "replay", worst_ms, frame_cap),
+                                    blueprint::slow_frame_warning("Panel", p.id, "replay", worst_ms, frame_cap),
                                     "panel." + p.id, 0, 0, "warning"};
                                 auto existing = std::find_if(out.lint.begin(), out.lint.end(), [&](const auto& item) {
                                     return item.code == warning.code && item.where == warning.where;

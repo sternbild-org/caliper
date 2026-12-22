@@ -21,6 +21,7 @@ from ._codes_gen import (
     INTERPRET_RESULT_LIMIT,
 )
 from ._controls_types import NAME_MAX, TEXT_MAX
+from ._interpret_protocol import Refused
 from ._wire_frame import MAX_VIEWS, STAMP_ABSENT
 
 __all__ = ["WatchEvalService", "Refused", "EVAL_MODULES_MAX", "EVAL_WAITERS_MAX", "EVAL_KEYS_MAX"]
@@ -33,14 +34,6 @@ EVAL_KEYS_MAX = _limits.LIVE_INTERPRETATIONS_MAX
 REPLY_VIEW = protocol.EVAL_REPLY_VIEW
 _OWNED_REPLY_PREFIXES = (f"{protocol.EVAL_OWNED_VIEW}.", f"{protocol.EVAL_OWNED_SINGLE_VIEW}.")
 FLOAT32_MIN_NORMAL = 1.17549435e-38
-
-
-class Refused(ValueError):
-    """A refused model evaluation request carrying a canonical wire code."""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
 
 
 def _refresh_native_capability(controls) -> None:

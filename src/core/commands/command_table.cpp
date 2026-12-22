@@ -2,6 +2,7 @@
 #include <core/commands/registry.h>
 
 #include "protocol/caliper_versions.gen.h"
+#include "core/events_json.gen.h"
 
 #include <algorithm>
 #include <exception>
@@ -343,71 +344,6 @@ const std::pair<const char*, const char*> kFragments[] = {
         "attached": {"type": "boolean", "description": "Whether the app shows this run now."},
         "stopping": {"type": "boolean", "description": "Whether run.stop asked the run to stop."},
         "error": {"type": ["string", "null"], "description": "Why the run failed, in one sentence; null otherwise."}}})json"},
-
-    {"event", R"json({
-      "type": "object", "additionalProperties": false, "required": ["seq", "time", "kind", "panel", "view", "origin"],
-      "properties": {
-        "seq": {"type": "integer", "minimum": 1, "description": "The event's number; it grows by one with each event the app records."},
-        "time": {"type": "string", "description": "When the app recorded it, in UTC ISO 8601 with milliseconds."},
-        "kind": {"type": "string", "enum": ["pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat"], "description": "What happened."},
-        "panel": {"type": ["string", "null"], "description": "The blueprint panel or control it happened in, or null."},
-        "view": {"type": ["string", "null"], "description": "pick and select: the live view, such as the scene's name; null otherwise."},
-        "origin": {"type": "string", "enum": ["ui", "builder", "agent", "mcp", "api", "script"], "description": "Who caused it: ui for the person in the app, script for the running script, else the origin of the command."},
-        "entity": {"type": "string", "description": "pick: the entity path of the item picked."},
-        "primitive": {"type": "string", "description": "pick: the scene part of the item, such as points or boxes."},
-        "index": {"type": ["integer", "array"], "items": {"type": "integer"}, "description": "pick: the item's index in the batch the script sent; for a pick of a piece's item, its item map's first four integer fields as tensor indices, -1 where there are fewer."},
-        "item": {"type": "integer", "minimum": 0, "description": "pick of a piece's item: the element index in the item map's resource."},
-        "row_id": {"type": ["integer", "null"], "description": "pick: the item's row in the script's source tensor, or null when the scene does not say."},
-        "position": {"type": ["array", "null"], "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "pick: the point hit, in scene coordinates, or null without depth."},
-        "pixel": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}, "description": "pick on an image: the pixel, x then y."},
-        "entities": {"type": "array", "maxItems": 256, "description": "select: the items selected by entity; empty when the selection was cleared.",
-                     "items": {"type": "object", "additionalProperties": false, "required": ["entity", "primitive", "indices", "row_ids"],
-                               "properties": {
-                                 "entity": {"type": "string", "description": "The entity path."},
-                                 "primitive": {"type": "string", "description": "The scene part."},
-                                 "indices": {"type": "array", "items": {"type": "integer"}, "description": "The items' indices in the batch."},
-                                 "row_ids": {"type": "array", "items": {"type": ["integer", "null"]}, "description": "The items' rows in the source tensor."}}}},
-        "truncated": {"type": "boolean", "description": "select: whether the selection held more than 32768 items and was cut."},
-        "fields": {"description": "pick: the pick fields as a JSON object; for a piece's item, the item map's fields of the element by name, as numbers."},
-        "annotation": {"type": "string", "description": "pick: the id of the annotation that was picked."},
-        "key": {"type": "string", "description": "control: the shortcut key that made the change, when a key did."},
-        "control": {"type": "string", "description": "control: the control's id."},
-        "bind": {"type": "string", "description": "control: the control's target, such as param:lr."},
-        "change": {"type": "string", "enum": ["state", "param", "action", "attach", "runner", "intervene", "compiled", "warned", "failed", "refused", "stopped", "live", "held", "playing", "moved", "clamped"], "description": "cursor: what changed: live, held, playing, moved (by a command, a step or a key) or clamped (to the nearest kept step); run: what changed: the run's state, a parameter applied at a step, the end of an action, the attachment of a script, the state of a managed run (runner), or an intervention applied at a step (intervene); program: compiled, warned over its budget, failed on a pass, refused by a check, or stopped by a limit."},
-        "state": {"type": "string", "description": "state: the state variable's id; run with change state: the run's new state; approval: pending, approved, denied or expired; chat: the side chat's state, as chat.get gives it."},
-        "stamp": {"type": "integer", "minimum": 0, "description": "chat: the stamp of the conversation's newest change; chat.get with an older since reads what changed."},
-        "step": {"type": ["integer", "null"], "description": "run: the script's step when it changed, or null before the first step; cursor: the step that the cursor shows; pick of a piece's item: the step of the resource version that the frame showed."},
-        "first": {"type": "integer", "description": "cursor: the first kept step."},
-        "latest": {"type": "integer", "description": "cursor: the newest kept step."},
-        "playing": {"type": "boolean", "description": "cursor: whether the cursor plays."},
-        "speed": {"type": "number", "description": "cursor: the play speed in steps per second."},
-        "previous": {"description": "state: the value before the change."},
-        "writer": {"type": "string", "description": "state: what wrote the value, such as a control id, a panel id or a command."},
-        "name": {"type": "string", "description": "run with change param or action: the parameter's or the action's name."},
-        "value": {"description": "control: the control's new value, which is a list for a range or a group with multiple; state: the state variable's new value; run with change param: the value the script applied."},
-        "status": {"type": "string", "enum": ["ok", "error"], "description": "run with change action: how the action ended."},
-        "text": {"type": "string", "description": "run with change action: the text the action returned, or its error message."},
-        "attached": {"type": "boolean", "description": "run with change attach: whether a script is attached now."},
-        "script": {"type": "string", "description": "run with change attach: the attached script's name."},
-        "command": {"type": "string", "description": "blueprint and approval: the command, such as panel.create."},
-        "event": {"type": "string", "enum": ["do", "undo", "redo"], "description": "blueprint: whether the command was done, undone or redone."},
-        "instrument": {"type": "string", "description": "blueprint: the open blueprint's instrument id."},
-        "approval": {"type": "string", "description": "approval: the approval's id."},
-        "target": {"type": "string", "description": "approval of a run command: the parameter or the action it names."},
-        "run": {"type": "string", "description": "run with change runner: the managed run's id."},
-        "parent": {"type": ["string", "null"], "description": "run with change runner: the run a fork started from, or null."},
-        "exit_code": {"type": ["integer", "null"], "description": "run with change runner: the exit code once the process ended, else null."},
-        "error": {"type": ["string", "null"], "description": "run with change runner: why the run failed, else null."},
-        "point": {"type": "string", "description": "run with change intervene: the intervention point."},
-        "op": {"type": ["string", "null"], "description": "run with change intervene: the op applied, or null when the point's interventions were cleared."},
-        "program": {"type": "string", "description": "program: the program's id; pick of a piece's item: the program that drew it."},
-        "half": {"type": "string", "enum": ["derive", "draw"], "description": "program of an instance of a piece: the half that compiled, warned, was refused or stopped."},
-        "pass": {"type": ["integer", "null"], "minimum": 0, "description": "program of an instance of a piece: the index of the pass in its half, or null for the whole half."},
-        "host": {"type": "string", "enum": ["script", "viewer"], "description": "program: where it compiled, warned, was refused or stopped."},
-        "code": {"type": "string", "description": "program with change warned, refused or stopped: a stable code, such as program.writes_input."},
-        "message": {"type": "string", "description": "program with change warned, refused or stopped: one plain sentence that says why."},
-        "line": {"type": "integer", "minimum": 0, "description": "program with change refused: the line in the source, or 0."},
-        "column": {"type": "integer", "minimum": 0, "description": "program with change refused: the column in the source, or 0."}}})json"},
 
     // GPU programs and interventions (design/gpu-programs.md)
     {"entity_path", R"json({"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9_.-]{1,63}(/[A-Za-z0-9_.-]{1,63}){0,15}$", "description": "An entity path of a scene, such as programs/ribbons: segments of letters, digits, _, . and - joined by /."})json"},
@@ -2244,26 +2180,28 @@ const Row kRows[] = {
 
     // events (design/instruments.md)
     {"events.wait", false, false, false,
-     "Waits for new pick, control, run, blueprint, program, state, or cursor events.",
+     "Reads session events, job states and app changes.",
      "Returns the events that came after a cursor: picks and selections in the app's views and scene panels, "
      "changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open "
      "blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, "
-     "moves of the cursor and changes of the side chat's conversation. It answers at once when events "
+     "cursor moves, chat changes, job states and app changes. It answers at once when events "
      "wait, and otherwise holds the call until one comes or "
-     "timeout_s ends. Pass the cursor of each result to the next call. The app keeps the last 1024 events; lost "
+     "timeout_s ends. Pass the cursor of each result to the next call. Each kind has its own history. The lost count "
      "counts those that were dropped before you read them. Hovers are not events. It changes nothing.",
      R"json({"type": "object", "additionalProperties": false, "required": [],
       "properties": {
         "cursor": {"type": "integer", "minimum": 0, "default": 0, "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps."},
-        "kinds": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "enum": ["pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat"]}, "description": "Only these kinds; every kind when absent."},
+        "snapshot": {"type": "boolean", "description": "Return the complete current job and app states at one cursor. Omit for changes after a cursor."},
+        "follow": {"type": "boolean", "description": "Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately."},
+        "kinds": {"$use": "event_filter", "description": "Only these kinds. Omit for all kinds."},
         "panels": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$use": "id"}, "description": "Only events of these panels or controls; events of every panel and of none when absent."},
         "timeout_s": {"type": "number", "minimum": 0, "maximum": 60, "default": 10, "description": "How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once."},
         "limit": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64, "description": "The most events returned; 64 when absent."}}})json",
      R"json({"type": "object", "additionalProperties": false, "required": ["events", "cursor", "lost", "more"],
       "properties": {
-        "events": {"type": "array", "maxItems": 256, "items": {"$use": "event"}, "description": "The events that match, oldest first."},
+        "events": {"type": "array", "items": {"$use": "event"}, "description": "Matching events in sequence order. The limit applies to changes because a snapshot must be complete."},
         "cursor": {"type": "integer", "minimum": 0, "description": "The cursor to pass to the next call: past every event this call looked at, matching or not."},
-        "lost": {"type": "integer", "minimum": 0, "description": "How many events after the given cursor the app dropped before this call, because the ring keeps 1024; 0 when none."},
+        "lost": {"type": "integer", "minimum": 0, "description": "Number of discarded sequence positions after the cursor through the last eviction of a requested kind. Zero means no history loss."},
         "more": {"type": "boolean", "description": "Whether more matching events wait after cursor, beyond limit."}}})json",
      R"json({"cursor": 0, "kinds": ["pick"], "panels": ["world"], "timeout_s": 30})json"},
 
@@ -2903,6 +2841,12 @@ Table build() {
     try {
         std::map<std::string, json> fragments;
         for (const auto& f : kFragments) fragments[f.first] = parse_or_note(f.second, std::string("fragment ") + f.first, t.errors);
+        // A filter can name every registered kind. Both sides of the command
+        // use the same list because a reader must be able to request any kind.
+        fragments["event"] = parse_or_note(kEventSchema, "event", t.errors);
+        fragments["event_kind"] = {{"type", "string"}, {"enum", kEventKinds}};
+        fragments["event_filter"] = {{"type", "array"}, {"minItems", 1}, {"maxItems", std::size(kEventKinds)},
+                                     {"items", fragments.at("event_kind")}};
         for (const Row& row : kRows) {
             CommandDescriptor d;
             d.name = row.name;

@@ -40,7 +40,6 @@
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/platform/device_query.h"
 #include "runtime/instrument_host/host_services.h"
-#include "core/jobs/job_system.h"
 #include "runtime/live/live_attach.h"
 
 #include <ImGuiFileDialog.h>
@@ -374,13 +373,6 @@ std::string gigabytes(uint64_t bytes) {
     return buf;
 }
 
-
-int running_jobs() {
-    int n = 0;
-    for (const auto& v : caliper_host::host_job_system().views())
-        n += v.running ? 1 : 0;
-    return n;
-}
 
 constexpr size_t kLogCap = caliper_limits::kLandingActivityLogRing;   // the log keeps the latest lines only
 
@@ -822,7 +814,7 @@ void LandingScreen::draw(const Context& ctx) {
     // F5 invokes the macOS View menu's Live Page command.
     if (has_live_ && ImGui::IsKeyPressed(ImGuiKey_F5, false) && !any_popup_open()) pending_show_live_ = true;
 #endif
-    draw_command_bar();
+    draw_command_bar(ctx.running_jobs);
     draw_status_bar(ctx);
     // The jobs tray's progress bars are state: teal on this screen.
     if (ctx.after_bars) {
@@ -984,7 +976,7 @@ void LandingScreen::log(std::string event, std::string object,
 // opens its selected row, and each
 // action has a named button. Its tooltip shows the key. The status bar
 // holds facts about the machine.
-void LandingScreen::draw_command_bar() {
+void LandingScreen::draw_command_bar(int running_jobs) {
     ImFont* mono = sternbild::fonts().mono;
 
     // Measure the search hint and the named buttons before the strip reserves
@@ -1045,7 +1037,7 @@ void LandingScreen::draw_command_bar() {
                                 ? mark_w + 2.0f * metric::pad + ImGui::CalcTextSize(script_label).x +
                                       (live_.ended ? metric::pad + ImGui::CalcTextSize("Session ended").x : 0.0f)
                                 : 0.0f;
-    const int jobs = compact ? 0 : running_jobs();
+    const int jobs = compact ? 0 : running_jobs;  // The compact bar has no space for the job count.
     char job_label[48] = {};
     if (jobs > 0) std::snprintf(job_label, sizeof job_label, jobs == 1 ? "%d job running" : "%d jobs running", jobs);
     const float jobs_w = jobs > 0 ? mark_w + metric::pad + ImGui::CalcTextSize(job_label).x + metric::gap : 0.0f;

@@ -63,6 +63,7 @@ struct HttpLimits {
     std::size_t max_head_bytes = caliper_limits::kWsMaxHeaderBytes;
     std::size_t max_header_count = caliper_limits::kCommandServerMaxHeaders;
     std::size_t max_body_bytes = caliper_limits::kMcpMaxResponseBytes;
+    bool follow_events = false;  // Only an event subscription can stay silent until a state change.
 };
 
 struct HttpResponse {

@@ -1,7 +1,7 @@
 #pragma once
 #include "protocol/limits.gen.h"
 #include "runtime/instrument_host/instrument_manifest.h"
-#include "runtime/instrument_process/surface.h"
+#include "runtime/instrument_host/surface_session.h"
 #include "core/platform/crash_guard.h"
 #include "runtime/instrument_host/negotiation.h"
 #include <caliper/abi.h>
