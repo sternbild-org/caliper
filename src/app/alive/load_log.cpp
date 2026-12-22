@@ -184,18 +184,6 @@ void LaunchLog::note_launch_started(std::int64_t start_ns, std::string_view devi
     py.end_ns = 0;
 }
 
-void LaunchLog::note_host_python_started(std::int64_t now_ns) {
-    has_launch_ = true;
-    if (launch_start_ns_ == 0 && now_ns > 0) launch_start_ns_ = now_ns;
-    LaunchStageEntry& py = stage_mut(LaunchStageKey::python);
-    if (py.state == LaunchStageState::pending) {
-        py.state = LaunchStageState::active;
-        py.start_ns = now_ns;
-    } else if (py.state == LaunchStageState::active && py.start_ns == 0) {
-        py.start_ns = now_ns;
-    }
-}
-
 void LaunchLog::note_launch_ended(std::int64_t now_ns, std::string_view detail) {
     if (!has_launch_ || first_step_arrived_ || ended_) return;
     for (auto& entry : stages_) {

@@ -594,7 +594,6 @@ struct Hub::Impl {
     bool send_snapshot(hub_detail::Peer& p, hub_detail::VSub& v);
 
     // ---- producers & retention (hub_producer.cpp) ----------------------------------
-    static bool valid_id_char(char ch);
     void on_producer_hello(hub_detail::Peer& p, const wire::Hello& h);
     static void set_producer_caps(hub_detail::Session& s, const std::vector<std::string>& caps);
     void welcome_producer(hub_detail::Peer& p, hub_detail::Session& s);

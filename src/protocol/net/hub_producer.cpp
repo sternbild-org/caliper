@@ -26,11 +26,6 @@ namespace caliper_net {
 using namespace hub_detail;
 
 // ---- producers ---------------------------------------------------------------------
-bool Hub::Impl::valid_id_char(char ch) {
-    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' ||
-           ch == '_' || ch == '-';
-}
-
 void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
     // A connection whose token may only watch does not take the producer
     // role, as caliper.serve() refuses producers (HubOptions::stream_access).
