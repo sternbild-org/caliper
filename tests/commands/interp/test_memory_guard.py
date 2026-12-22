@@ -332,12 +332,14 @@ def test_integrated_cuda_guard_combines_rss_reservation_and_incremental_room(mon
 
 
 def test_integrated_cuda_zero_cgroup_cap_blocks_reservations(monkeypatch, tmp_path):
+    from caliper._platform import system_linux
+
     monkeypatch.setattr(_memory.sys, "platform", "linux")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.delenv("CALIPER_MACHINE_RAM_BYTES", raising=False)
     monkeypatch.delenv("CALIPER_INTERP_MEMORY_BUDGET", raising=False)
     monkeypatch.setattr(_memory, "_cuda_device_capabilities", lambda device: (False, True))
-    monkeypatch.setattr(_machine_budget, "_linux_cgroup_dirs", lambda: (tmp_path,))
+    monkeypatch.setattr(system_linux, "_linux_cgroup_dirs", lambda: (tmp_path,))
     (tmp_path / "memory.max").write_text("0\n")
     (tmp_path / "memory.current").write_text("0\n")
     inputs = dict(cuda_memory=lambda: (0, None, None), resident=lambda: 0,
