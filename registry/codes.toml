@@ -771,8 +771,7 @@ source = "src/app/application/instruments.cpp"
 status = "active"
 copies = [
     { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
-    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_INSTRUMENT_NOT_FOUND\b' },
+    { file = "src/app/api/api_server.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
 ]
 
 [entries."app.launch_failed"]
@@ -790,8 +789,6 @@ status = "active"
 copies = [
     { file = "src/app/api/process_start.cpp", pattern = '\bkAppLaunchRefused\b' },
     { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
-    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_LAUNCH_REFUSED\b' },
 ]
 
 [entries."app.instrument_process_result_limit"]
