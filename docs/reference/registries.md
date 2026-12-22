@@ -53,17 +53,16 @@ Each row below links to the canonical source file on GitHub and lists its genera
 | Demo Catalog | [`registry/demos.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/demos.toml) | Built-in and external demos, pinned commits, Python features, licenses, and asset downloads. | None (verified in place) |
 | Offerings | [`registry/offerings.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/offerings.toml) | Caliper offerings, summaries, availability status, order, and documentation paths. | The site Offerings page and header menu (Site and Pages builds) |
 | Command Events | [`registry/events.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/events.toml) | Event kinds, public fields and state records for jobs and the app. | [Run Control and Events](../agents/run-control-and-events.md), [Caliper Net](wire-protocol.md) |
-| Commands | [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml) | Commands with their parameters, results, job use, approval need and errors. | None (verified in place) |
+| Commands | [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml) | Commands with their parameters, results, job use, approval need and errors. | [MCP Command Reference](mcp-commands.md) |
 
 ## Generated Reference Pages
 
-Three standalone scripts build reference pages directly from command tables, piece headers, and package manifests instead of TOML files.
-Two scripts write committed Markdown pages under `docs/reference/`, and continuous integration checks both against their C++ and JSON sources.
-The third script (`tools/generate_packages_reference.py`) runs through `mkdocs-gen-files` during the MkDocs build, thus dependency updates need no committed Markdown file.
+Two standalone scripts build reference pages directly from piece headers and package manifests instead of TOML files.
+The first script writes a committed Markdown page under `docs/reference/`, and continuous integration checks it against its C++ and JSON sources.
+The second script (`tools/generate_packages_reference.py`) runs through `mkdocs-gen-files` during the MkDocs build, thus dependency updates need no committed Markdown file.
 
 | Reference | Source Files | What It Holds | Generated Page |
 |---|---|---|---|
-| MCP Commands | [`src/core/commands/command_table.json`](https://github.com/sternbild-org/caliper/blob/main/src/core/commands/command_table.json) (generated from [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml)) | Command-layer descriptors, MCP tool names, argument schemas, result schemas, and execution flags. | [MCP Command Reference](mcp-commands.md) |
 | Piece Format | [`src/compute/programs/piece.h`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/piece.h), [`src/compute/programs/pieces.h`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/pieces.h), [`src/compute/programs/piece_checks.cpp`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/piece_checks.cpp), and [`src/core/blueprint/schema/caliper-blueprint-v4.schema.json`](https://github.com/sternbild-org/caliper/blob/main/src/core/blueprint/schema/caliper-blueprint-v4.schema.json) | Manifest keys for `piece.toml`, WGSL stage rules, resource limits, and validation codes. | [Piece Format Reference](piece-format.md) |
 | Packages and Dependencies | [`pyproject.toml`](https://github.com/sternbild-org/caliper/blob/main/pyproject.toml), [`.gitmodules`](https://github.com/sternbild-org/caliper/blob/main/.gitmodules), [`cmake/Dependencies.cmake`](https://github.com/sternbild-org/caliper/blob/main/cmake/Dependencies.cmake), [`web/package.json`](https://github.com/sternbild-org/caliper/blob/main/web/package.json), and [`web/wasm/emscripten-version.txt`](https://github.com/sternbild-org/caliper/blob/main/web/wasm/emscripten-version.txt) | Shipped deliverables, Python extras, Git submodules, CMake FetchContent pins, browser packages, and the Emscripten pin. | [Packages and Dependencies](packages-and-dependencies.md) |
 

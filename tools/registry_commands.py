@@ -100,6 +100,11 @@ class Command:
         return self.name.replace(".", "_", 1)
 
     @property
+    def read_only(self) -> bool:
+        """Only the effect `read` changes nothing."""
+        return self.effect == "read"
+
+    @property
     def value_schema(self) -> dict[str, Any]:
         """The schema of the value that the command produces, now or at the end of its job."""
         return self.job_result if self.job_result is not None else self.result
@@ -282,6 +287,12 @@ def validate(data: dict[str, Any]) -> None:
     rows = data.get("commands")
     if not isinstance(rows, list) or not rows:
         _fail("commands", "must be a list of command rows")
+    groups = data.get("groups")
+    if not isinstance(groups, dict) or any(sorted(g) != ["summary", "title"] for g in groups.values()):
+        _fail("groups", "must give each group a title and a summary")
+    used = {str(row.get("name", "")).split(".", 1)[0] for row in rows}
+    if used != set(groups):
+        _fail("groups", f"must name exactly the groups of the commands: {', '.join(sorted(used ^ set(groups)))}")
     seen: set[str] = set()
     for index, row in enumerate(rows):
         where = str(row.get("name", f"commands[{index}]"))

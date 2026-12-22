@@ -9,11 +9,10 @@ A minimal read or session command edits four source files and regenerates the ge
 Follow these steps to add a minimal read or session command:
 
 1. Append the row at the end of `registry/commands.toml`, and add its shared schema pieces to `[fragments]`.
-2. Run `python3 tools/registry.py --write` to write the compiled rows `src/core/commands/command_rows.gen.h` and the JSON table `src/core/commands/command_table.json`. This step needs no build.
-3. Run `python3 tools/generate_mcp_reference.py --write` to update [Caliper MCP Commands](../reference/mcp-commands.md).
-4. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
-5. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
-6. Update `kV0[]` and flag checks in `src/core/commands/tests/test_command_table.cpp` and `src/core/commands/tests/test_permissions.cpp`.
+2. Run `python3 tools/registry.py --write` to write the compiled rows `src/core/commands/command_rows.gen.h`, the JSON table `src/core/commands/command_table.json` and [Caliper MCP Commands](../reference/mcp-commands.md). This step needs no build.
+3. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
+4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
+5. Update `kV0[]` and flag checks in `src/core/commands/tests/test_command_table.cpp` and `src/core/commands/tests/test_permissions.cpp`.
 
 ## Transport and Agent Exposure
 

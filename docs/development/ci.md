@@ -179,7 +179,6 @@ python -m pytest -q tests/commands/interp -m "not local_model and not gpu" --str
 `.github/workflows/docs.yml` validates documentation on pull requests and manual runs with dependencies pinned in `[project.optional-dependencies].docs` in `pyproject.toml`:
 
 - `sternbild-docs check-headings`: Rejects headings that break declarative Title Case rules.
-- `python tools/generate_mcp_reference.py --check`: Fails if `docs/reference/mcp-commands.md` drifts from `src/core/commands/command_table.json`.
 - `python tools/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
 - `python tools/registry.py --check`: Fails if generated registry files or listed literal copies drift from `registry/`.
 - `python tools/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.

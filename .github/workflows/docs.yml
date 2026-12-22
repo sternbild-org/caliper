@@ -13,14 +13,13 @@ on:
             'cmake/Dependencies.cmake', 'web/package.json', 'web/docs-embed/**',
             'web/wasm/emscripten-version.txt', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md',
             'src/core/commands/command_table.json', 'src/core/commands/command_rows.gen.h',
-            'tools/registry_commands.py',
+            'tools/registry_commands.py', 'tools/registry_command_types.py', 'tools/registry_command_docs.py',
             'src/compute/programs/piece.h',
             'src/compute/programs/pieces.h',
             'src/compute/programs/piece_checks.cpp',
             'src/core/blueprint/schema/caliper-blueprint-v4.schema.json',
             'src/cli/cli.h',
             'tools/check_api_reference.py', 'tests/commands/tools/test_check_api_reference.py',
-            'tools/generate_mcp_reference.py',
             'tools/generate_piece_reference.py',
             'tools/generate_examples_docs.py',
             'tools/generate_packages_reference.py', 'tools/check_doc_references.py',
@@ -73,7 +72,6 @@ jobs:
       # no colon, no question).
       - run: sternbild-docs check-headings
       # Fails when any generated reference page drifts from its source definitions.
-      - run: python tools/generate_mcp_reference.py --check
       - run: python tools/generate_piece_reference.py --check
       - run: python tools/registry.py --check
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,

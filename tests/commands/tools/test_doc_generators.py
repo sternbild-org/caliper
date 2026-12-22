@@ -1,4 +1,4 @@
-"""Unit tests for generate_mcp_reference.py, generate_piece_reference.py, generate_packages_reference.py, and generate_examples_docs.py."""
+"""Unit tests for generate_piece_reference.py, generate_packages_reference.py, and generate_examples_docs.py."""
 
 import json
 import subprocess
@@ -11,73 +11,9 @@ HERE = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(HERE))
 
 import generate_examples_docs as gen_examples
-import generate_mcp_reference as gen_mcp
 import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
 import registry_examples
-
-
-class McpGeneratorTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        table = {
-            "version": 0,
-            "commands": [
-                {
-                    "name": "app.info",
-                    "agents": True,
-                    "effect": "read",
-                    "mutates": False,
-                    "destructive": False,
-                    "frame_thread": False,
-                    "args": {"type": "object", "properties": {}, "required": []},
-                    "result": {"type": "object", "properties": {"host": {"type": "string"}}},
-                    "brief": "Return Caliper App version and runtime details.",
-                    "summary": "Return host info.",
-                },
-                {
-                    "name": "history.undo",
-                    "agents": False,
-                    "effect": "edit",
-                    "mutates": True,
-                    "destructive": False,
-                    "frame_thread": False,
-                    "args": {"type": "object", "properties": {}, "required": []},
-                    "result": {"type": "object", "properties": {}},
-                    "summary": "Undo last step.",
-                },
-            ],
-        }
-        p = self.root / gen_mcp.TABLE_REL
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(table), encoding="utf-8")
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_write_and_check_passes(self):
-        problems, rendered = gen_mcp.run(self.root, write=True)
-        self.assertEqual(problems, [])
-        self.assertIn("`app_info`", rendered)
-        self.assertIn("`history.undo`", rendered)
-        self.assertIn("`tool_schema`", rendered)
-        self.assertIn("| MCP Tool | Command | Effect | Flags | Arguments | Brief | Summary |", rendered)
-        self.assertIn("| Command | Effect | Flags | Arguments | Brief | Summary |", rendered)
-        self.assertIn("Return Caliper App version and runtime details.", rendered)
-        self.assertIn("code-conventions.md#generated-files-and-manual-mirrors", rendered)
-        self.assertIn("[Caliper MCP](../agents/mcp-server.md)", rendered)
-        self.assertIn("[Caliper API](../agents/http-api.md)", rendered)
-        self.assertNotIn("the host", gen_mcp.GROUP_INFO["events"][1])
-        problems, _ = gen_mcp.run(self.root, write=False)
-        self.assertEqual(problems, [])
-
-    def test_drift_fails(self):
-        gen_mcp.run(self.root, write=True)
-        out = self.root / gen_mcp.OUTPUT_REL
-        out.write_text("changed\n", encoding="utf-8")
-        problems, _ = gen_mcp.run(self.root, write=False)
-        self.assertTrue(any("out of date" in p for p in problems), problems)
 
 
 class PieceGeneratorTest(unittest.TestCase):

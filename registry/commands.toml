@@ -23,7 +23,8 @@
 #   job           Absent means never: the response carries the result. always: the response carries a job
 #                 receipt and the end event of the job carries the result. by_step: either form.
 #   claims        The resources that the command needs besides the history. A read-only query claims none.
-#   errors        The refusal codes of registry/codes.toml that the handler of the command returns.
+#   errors        The refusal codes of registry/codes.toml that the summary of the command names as its own.
+#                 The list is not complete: a handler can return a code that its row does not state yet.
 #   former_names  Earlier names that the command layer still reads, each with the wire version of the rename.
 #
 # Add a new row at the end. Agents get their strict tools by row order, and
@@ -41,6 +42,41 @@ approval_brief_suffix = " or returns an approval ID at once."
 approval_summary_prefix = """\
     If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with \
     events.wait and the output with approval.result. """
+
+# The groups of the reference page, in the order of their first command.
+[groups]
+app = { title = "Application Commands", summary = "Application commands inspect host versions, list instruments, and switch the active instrument." }
+catalog = { title = "Catalog Commands", summary = "Catalog commands list, describe, and sample data sources across workspace stores and live feeds." }
+data = { title = "Data Store Commands", summary = "Data store commands run read-only SQL queries and import tabular files into the workspace store." }
+loader = { title = "Loader Commands", summary = "Loader commands manage and execute workspace file and Python data loaders." }
+blueprint = { title = "Blueprint Document Commands", summary = "Blueprint document commands create, open, read, replace, and validate the active blueprint document." }
+source = { title = "Source Commands", summary = "Source commands add, patch, and remove data sources and transform chains in the active blueprint." }
+panel = { title = "Panel Commands", summary = "Panel commands create, patch, remove, render, and read data from blueprint panels." }
+layout = { title = "Layout Commands", summary = "Layout commands place panels, set split trees and shares, and lock or unlock the layout." }
+preview = { title = "Preview Commands", summary = "Preview commands stage, diff, commit, or discard multi-step blueprint edits before workspace mutation." }
+instrument = { title = "Workspace Instrument Commands", summary = "Workspace instrument commands save, open, list, copy, rename, and remove blueprint instruments in the workspace." }
+approval = { title = "Approval Commands", summary = "Approval commands read, withdraw and decide the requests that wait for the person on a review card." }
+review = { title = "Provenance Review Commands", summary = "Provenance review commands report foreign blueprint review status for custom GPU programs." }
+capture = { title = "Frame Capture Commands", summary = "Frame capture commands render the current application view to a PNG image." }
+control = { title = "Blueprint Control Commands", summary = "Blueprint control commands create, patch, remove, and set interactive controls on the active blueprint." }
+state = { title = "State Variable Commands", summary = "State variable commands define and update shared state values across panels, controls, and programs." }
+selection = { title = "Selection Commands", summary = "Selection commands read and set linked entity or program item selections." }
+entity = { title = "Scene Entity Commands", summary = "Scene entity commands add, update, and remove 3D scene entities on scene panels." }
+annotation = { title = "Annotation Commands", summary = "Annotation commands add, update, and remove labels, thresholds, bands, and markers on panels." }
+cursor = { title = "Step Cursor Commands", summary = "Step cursor commands read and move the step history cursor across recorded snapshots." }
+camera = { title = "Camera Commands", summary = "Camera commands read, set, and save scene panel camera poses and presets." }
+run = { title = "Run Control and Managed Run Commands", summary = "Run commands inspect and steer attached scripts and start or stop managed workspace runs. The command run.fork refuses with run.fork_unavailable." }
+job = { title = "Job Commands", summary = "Command jobs report their results through [job events](wire-protocol.md#command-events)." }
+events = { title = "Event Stream Commands", summary = "Event commands wait for live run, pick, and program events from the Caliper App event ring." }
+program = { title = "GPU Program Commands", summary = "Program commands attach, patch, remove, read, and inspect GPU programs and piece instances." }
+piece = { title = "Piece Library Commands", summary = "Piece commands validate, list, inspect, save, copy, update, and delete WGSL pieces." }
+feature = { title = "Feature Dictionary Commands", summary = "Feature commands inspect attached sparse dictionaries, feature summaries, and ranked corpus examples." }
+trace = { title = "Attribution Trace Commands", summary = "Trace commands run circuit attribution, poll status, page graph records, and validate faithfulness." }
+patch = { title = "Activation Patch Commands", summary = "Activation patch commands run batched residual-stream patching sweeps across layers and token positions." }
+intervene = { title = "Model Intervention Commands", summary = "Intervention commands list model probe points and set, list, or clear live feature and activation edits." }
+chat = { title = "Side Chat Commands", summary = "Side chat commands read and drive the conversation of the person with their own agent." }
+history = { title = "History Commands", summary = "History commands inspect undo and redo steps in the session journal." }
+page = { title = "Page Snapshot Commands", summary = "Page commands read the snapshot that the instrument page of Caliper Web draws." }
 
 # Shared pieces of the schemas. registry/events.toml owns event, event_kind and event_filter.
 [fragments]
@@ -1631,6 +1667,7 @@ effect = "edit"
 mutates = true
 destructive = false
 frame_thread = true
+errors = ["panel.not_closable", "layout.locked"]
 brief = "Removes a closable panel from the blueprint."
 summary = """\
     Removes a panel from the open blueprint and from its layout. Refuses with panel.not_closable when the panel \
@@ -1849,6 +1886,7 @@ effect = "read"
 mutates = false
 destructive = false
 frame_thread = true
+errors = ["history.conflict"]
 brief = "Returns the unified TOML diff and validation warnings of a blueprint preview."
 summary = """\
     Shows what a preview would change: the diff of the open blueprint's canonical TOML against the preview with \
@@ -1877,6 +1915,7 @@ destructive = false
 frame_thread = true
 # The person already chose to apply the preview.
 review = false
+errors = ["preview.not_allowed", "history.conflict"]
 brief = "Applies all stacked edits of a blueprint preview as one undoable step."
 summary = """\
     Applies every edit of a preview to the open blueprint, in order, as one step that one undo reverts, and ends \
@@ -2224,6 +2263,7 @@ effect = "edit"
 mutates = true
 destructive = false
 frame_thread = true
+errors = ["control.not_closable", "layout.locked"]
 brief = "Removes a closable control from the blueprint."
 summary = """\
     Removes a control from the open blueprint and from its layout. Refuses with control.not_closable when the \
@@ -2310,6 +2350,7 @@ effect = "edit"
 mutates = true
 destructive = false
 frame_thread = true
+errors = ["state.in_use"]
 brief = "Removes an unused blueprint state variable."
 summary = """\
     Removes a state variable from the open blueprint. A reference, a control or a pick that reads or writes the \
@@ -2337,6 +2378,7 @@ effect = "change"
 mutates = false
 destructive = false
 frame_thread = true
+errors = ["state.bad_value"]
 brief = "Sets the current session value of a shared state variable in the active blueprint."
 summary = """\
     Sets the current value of a state variable, as a person's edit of a control does, and returns the value and \
@@ -2389,6 +2431,7 @@ effect = "change"
 mutates = false
 destructive = false
 frame_thread = true
+errors = ["control.not_settable"]
 brief = "Sets the current session value of a slider control bound to a value or state."
 summary = """\
     Sets the value of a control that binds value or a state, as a person's edit does, and returns the value. It \
@@ -2537,6 +2580,7 @@ effect = "edit"
 mutates = true
 destructive = false
 frame_thread = true
+errors = ["annotation.not_found"]
 brief = "Removes an annotation by ID from a panel."
 summary = """\
     Removes the annotation with an id from a panel. The panel must have the annotation, or the command fails with \
@@ -2580,6 +2624,7 @@ effect = "change"
 mutates = false
 destructive = false
 frame_thread = true
+errors = ["cursor.no_history"]
 brief = "Moves the step history cursor or updates live follow, playback, and speed."
 summary = """\
     Moves the cursor, sets whether it follows the newest step (live), whether it plays and how fast. A step \
@@ -2647,6 +2692,7 @@ effect = "change"
 mutates = false
 destructive = false
 frame_thread = true
+errors = ["camera.unknown_view"]
 brief = "Moves the 3D orbit camera of a scene panel to a pose or named preset."
 summary = """\
     Moves the orbit camera of a scene panel to a saved view by name, or to the orbit that you give, and returns \
@@ -2839,6 +2885,7 @@ destructive = false
 frame_thread = true
 # The runner refuses a fork before review.
 review = false
+errors = ["run.fork_unavailable"]
 brief = "Refuses with run.fork_unavailable."
 summary = "Refuses with run.fork_unavailable before any approval card, and starts no run."
 args = '''{"type": "object", "additionalProperties": false, "required": ["run"], "properties": {"run": {"$use": "run_id", "description": "The parent: a managed run in the running, paused, or finished state."}, "params": {"$use": "run_params", "description": "The parameters that change in the fork; the checkpoint holds the others."}, "id": {"$use": "run_id", "description": "The fork's id, unique in the workspace; the parent's script name and a number when absent."}, "step": {"type": "integer", "minimum": 0, "description": "Start from the parent's newest kept checkpoint at or before this step, in place of its next checkpoint."}, "interventions": {"type": "array", "maxItems": 16, "description": "Interventions that the fork applies before its first step, each as intervene.set takes it.", "items": {"$use": "intervention_spec"}}}}'''
@@ -2973,6 +3020,7 @@ effect = "edit"
 mutates = true
 destructive = false
 frame_thread = true
+errors = ["piece.missing", "piece.hash_mismatch"]
 brief = "Adds a WGSL compute program or piece instance."
 summary = """\
     Adds a GPU program to the open blueprint: a WGSL compute pass that reads live tensors of the running script \
@@ -3149,6 +3197,7 @@ frame_thread = true
 # A file write excludes each other use of the workspace files.
 # The command publishes its files in its own drain turn, with no job.
 claims = { workspace_files = "exclusive" }
+errors = ["piece.exists"]
 brief = "Extracts an inline piece from the active blueprint into a versioned workspace piece."
 summary = """\
     Extracts an inline piece of the open blueprint into the workspace as pieces/<name>/<version>/ and pins the \
@@ -3200,6 +3249,7 @@ frame_thread = false
 job = "always"
 # A file write excludes each other use of the workspace files.
 claims = { workspace_files = "exclusive" }
+errors = ["piece.in_use", "piece.read_only"]
 brief = "Deletes an unused workspace piece version."
 summary = """\
     Removes one version of a workspace piece and its folder. A version needed by the open blueprint, a saved \
@@ -3491,6 +3541,7 @@ mutates = false
 destructive = false
 frame_thread = true
 agents = false
+errors = ["acp.turn_active", "chat.no_agent"]
 brief = "Sends a message to the side chat's agent, as the chat's input does."
 summary = """\
     Sends the person's message to the agent of the side chat, as Enter in the chat's input does, and makes the \
@@ -3534,6 +3585,7 @@ mutates = false
 destructive = false
 frame_thread = true
 agents = false
+errors = ["acp.unknown_permission", "acp.unknown_option"]
 brief = "Answers the side chat agent's own permission request with one of its options."
 summary = """\
     Answers one of the agent's own permission requests, the conversation's item whose serial is item, with the \
