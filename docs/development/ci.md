@@ -6,7 +6,7 @@ Caliper builds and checks code on GitHub Actions. The table gives the scope of e
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) on the merge tree. |
+| Boundaries | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) in the checkout. |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Build | `.github/workflows/build.yml` | Every pull request, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, runs no native job on draft or docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
@@ -217,7 +217,7 @@ Remove the file exception when the device work removes the TypeScript output or 
 
 ## Source Boundaries
 
-The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request and merge group.
+The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request, merge group and push to `main`.
 It checks the proposed tree because two changes can introduce a violation together.
 Run the commands from the repository root in a Python environment.
 
@@ -227,6 +227,11 @@ Run the commands from the repository root in a Python environment.
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
+
+The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
+The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
+After a push to `main`, the job saves the unpacked Python files in the cache for pull requests and merge groups.
+The installer verifies the checksum on every run, even when the cache supplies the files.
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
 The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the [public interface](system-architecture.md#layers) of each module.
