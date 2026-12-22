@@ -3789,7 +3789,7 @@ bindings = ["src/protocol/frame.h", "sdk/clock.py", "web/frame.ts"]
         for file, declaration in (
             ("src/protocol/limits.gen.h", "std::chrono::duration<int, std::milli> kFrameMs{20}"),
             ("sdk/python/caliper/_limits_gen.py", "FRAME_MS = Milliseconds(20)"),
-            ("web/src/limits.gen.ts", "FRAME_MS = 20 as Milliseconds"),
+            ("sdk/js/limits.gen.ts", "FRAME_MS = 20 as Milliseconds"),
         ):
             self.assertIn(declaration, (self.root / file).read_text())
 
