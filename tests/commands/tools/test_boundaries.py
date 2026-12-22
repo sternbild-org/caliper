@@ -1,9 +1,13 @@
 """Run each published checker on independent, temporary source trees."""
 
 from collections import Counter
+from importlib.util import spec_from_file_location
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
+from types import ModuleType
 import unittest
+from unittest.mock import patch
 
 from tools.boundaries.check import compare, moved_conditions
 from tools.boundaries.includes import check as includes
@@ -142,6 +146,15 @@ class PythonImports(SourceCases, unittest.TestCase):
     def test_initializer_cannot_import_agent_modules(self):
         self.write("sdk/python/caliper/__init__.py", self.other)
         self.assertIn(("sdk/python/caliper/__init__.py", "caliper.agent"), self.findings())
+
+    def test_loaded_package_does_not_replace_the_tree(self):
+        # A test process can hold the installed package before the check runs.
+        loaded = ModuleType("caliper")
+        loaded.__spec__ = spec_from_file_location("caliper", Path("sdk/python/caliper/__init__.py").resolve())
+        self.write(self.source, self.bad)
+        with patch.dict(sys.modules, {"caliper": loaded}):
+            self.assertIn(self.source, {path for path, detail in self.findings()})
+            self.assertIs(sys.modules["caliper"], loaded)
 
     def test_interpretation_can_use_the_base(self):
         self.assertFalse(self.findings())
