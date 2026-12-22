@@ -1,9 +1,10 @@
-#include "core/workspace/platform/handles_posix.h"
+#include "protocol/platform/whole_file_posix.h"
 #include <cerrno>
 #include <linux/fs.h>
 #include <sys/syscall.h>
+#include <unistd.h>
 
-namespace caliper_workspace::files {
+namespace caliper {
 
 int rename_exclusive(int source, const char* from, int target, const char* to) {
 #ifdef SYS_renameat2

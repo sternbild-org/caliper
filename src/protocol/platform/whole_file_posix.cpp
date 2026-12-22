@@ -4,6 +4,7 @@
 // sync the folder so that the rename itself is on the disk.
 #include "protocol/platform/whole_file_posix.h"
 
+#include "protocol/platform/whole_file_state.h"
 #include <cerrno>
 #include <cinttypes>
 #include <cstdint>
@@ -66,56 +67,67 @@ bool sync_to_disk(int fd) {
 
 }  // namespace
 
-std::error_code write_whole_file_at(int folder, const fs::path& name, const FileFill& fill,
-                                    FileDurability durability, FileAccess access) {
-    if (name.empty() || name.has_parent_path()) return std::make_error_code(std::errc::invalid_argument);
-    const std::string temp = new_file_name(name.native());
-    const mode_t mode = access == FileAccess::owner ? (S_IRUSR | S_IWUSR) : 0666;
-    // O_EXCL and O_NOFOLLOW: the new name must not exist, and a link that another
-    // process puts there cannot redirect the write.
-    Descriptor file(::openat(folder, temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode));
-    if (file.get() < 0) return last_error();
 
-    std::error_code error;
-    std::FILE* out = ::fdopen(file.get(), "wb");
-    if (!out) {
-        error = last_error();
-    } else {
-        file.release();
-        errno = 0;
-        bool ok = fill(out) && std::fflush(out) == 0;
-        if (!ok) error = errno ? last_error() : std::make_error_code(std::errc::io_error);
-        if (ok && durability == FileDurability::disk && !sync_to_disk(::fileno(out))) {
-            ok = false;
-            error = last_error();
-        }
-        if (std::fclose(out) != 0 && ok) error = last_error();
-    }
-    if (!error && ::renameat(folder, temp.c_str(), folder, name.c_str()) != 0) error = last_error();
-    if (error) {
-        ::unlinkat(folder, temp.c_str(), 0);
-        return error;
-    }
-    // The new file is in place for each reader now. The sync of the folder makes
-    // the new entry survive a crash, and without it the old entry can return.
-    if (durability == FileDurability::disk && !sync_to_disk(folder)) return last_error();
+std::FILE* open_shared_reader(const fs::path& path) { return std::fopen(path.c_str(), "rb"); }
+
+WholeFile::State::~State() {
+    if (out) std::fclose(out);
+    if (!temp.empty()) ::unlinkat(folder, temp.c_str(), 0);
+    if (folder >= 0) ::close(folder);
+}
+
+std::error_code WholeFile::State::sync() {
+    return sync_to_disk(::fileno(out)) ? std::error_code{} : last_error();
+}
+
+std::error_code WholeFile::create(const fs::path& target, FileDurability durability, FileAccess access) {
+    return create_at(AT_FDCWD, target, durability, access);
+}
+
+std::error_code WholeFile::create_at(int parent, const fs::path& target, FileDurability durability, FileAccess access) {
+    if (!target.has_filename()) return std::make_error_code(std::errc::invalid_argument);
+    auto s = std::make_unique<State>();
+    s->target = target.filename();
+    s->durability = durability;
+    const fs::path dir = target.has_parent_path() ? target.parent_path() : fs::path(".");
+    s->folder = ::openat(parent, dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (s->folder < 0) return last_error();
+    auto temp = new_file_name(s->target.native());
+    const mode_t mode = access == FileAccess::owner ? (S_IRUSR | S_IWUSR) : 0666;
+    Descriptor file(::openat(s->folder, temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode));
+    if (file.get() < 0) return last_error();
+    // Only an exclusive create gives this stage ownership of the name.
+    s->temp = std::move(temp);
+    s->out = ::fdopen(file.get(), "wb");
+    if (!s->out) return last_error();
+    file.release();
+    state_ = std::move(s);
     return {};
 }
 
-std::error_code write_whole_file(const fs::path& target, const FileFill& fill, FileDurability durability,
-                                 FileAccess access) {
-    if (!target.has_filename()) return std::make_error_code(std::errc::invalid_argument);
-    const fs::path parent = target.has_parent_path() ? target.parent_path() : fs::path(".");
-    Descriptor folder(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (folder.get() < 0) return last_error();
-    return write_whole_file_at(folder.get(), target.filename(), fill, durability, access);
+std::error_code WholeFile::commit(bool exclusive) {
+    if (auto ec = finish()) return ec;
+    auto& s = *state_;
+    const int dir = s.folder;
+    const auto rename = exclusive ? rename_exclusive : ::renameat;
+    if (rename(dir, s.temp.c_str(), dir, s.target.c_str())) return last_error();
+    s.temp.clear();
+    if (s.durability == FileDurability::disk && !sync_to_disk(dir)) return last_error();
+    return {};
 }
 
-std::error_code write_whole_file(const fs::path& target, std::string_view bytes, FileDurability durability,
-                                 FileAccess access) {
-    return write_whole_file(
-        target, [&](std::FILE* out) { return std::fwrite(bytes.data(), 1, bytes.size(), out) == bytes.size(); },
-        durability, access);
+std::error_code publish_new_entry(const fs::path& stage, const fs::path& target) {
+    if (rename_exclusive(AT_FDCWD, stage.c_str(), AT_FDCWD, target.c_str())) return last_error();
+    return {};
+}
+
+std::error_code write_whole_file_at(int folder, const fs::path& name, const FileFill& fill,
+                                    FileDurability durability, FileAccess access) {
+    if (name.has_parent_path()) return std::make_error_code(std::errc::invalid_argument);
+    WholeFile file;
+    if (auto ec = file.create_at(folder, name, durability, access)) return ec;
+    if (!fill(file.stream())) return std::make_error_code(std::errc::io_error);
+    return file.publish();
 }
 
 }  // namespace caliper

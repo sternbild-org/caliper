@@ -1,7 +1,7 @@
-#include "core/workspace/platform/handles_posix.h"
+#include "protocol/platform/whole_file_posix.h"
 #include <stdio.h>
 
-namespace caliper_workspace::files {
+namespace caliper {
 
 int rename_exclusive(int source, const char* from, int target, const char* to) {
     // A stage must never replace a folder that another writer just installed.

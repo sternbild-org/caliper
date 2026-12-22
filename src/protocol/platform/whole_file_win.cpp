@@ -11,7 +11,8 @@
 // still blocks the replacement. Then the write returns the error, the old file
 // stays whole, and the new file is removed. The helper does not try again,
 // because no wait can know when that reader closes the file.
-#include "protocol/platform/whole_file.h"
+#include "protocol/platform/whole_file_state.h"
+#include <cerrno>
 
 #include <cstddef>
 #include <cstdint>
@@ -77,53 +78,76 @@ DWORD replace_with_posix_semantics(const fs::path& temp, const fs::path& target)
 
 }  // namespace
 
-std::error_code write_whole_file(const fs::path& target, const FileFill& fill, FileDurability durability,
-                                 FileAccess) {
-    if (!target.has_filename()) return std::make_error_code(std::errc::invalid_argument);
-    const fs::path temp = target.parent_path() / new_file_name(target.filename().wstring());
-    // CREATE_NEW refuses a name that exists, as O_EXCL does on POSIX. No other
-    // process needs the new file before the rename, thus it shares nothing.
-    HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) return last_error();
 
-    std::error_code error;
-    const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_BINARY | _O_WRONLY);
-    std::FILE* out = fd < 0 ? nullptr : _fdopen(fd, "wb");
-    if (!out) {
-        error = std::make_error_code(std::errc::io_error);
-        if (fd >= 0) _close(fd);
-        else CloseHandle(handle);
-    } else {
-        bool ok = fill(out) && std::fflush(out) == 0;
-        if (!ok) error = std::make_error_code(std::errc::io_error);
-        // FlushFileBuffers makes the drive write the content of the new file.
-        if (ok && durability == FileDurability::disk && !FlushFileBuffers(handle)) {
-            ok = false;
-            error = last_error();
-        }
-        if (std::fclose(out) != 0 && ok) error = std::make_error_code(std::errc::io_error);
+namespace {
+
+// Transfer ownership to the CRT, including on each failure path.
+std::FILE* stream_from(HANDLE handle, int flags, const char* mode) {
+    const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_BINARY | flags);
+    if (fd < 0) {
+        CloseHandle(handle);
+        return nullptr;
     }
-    if (!error) {
-        // MOVEFILE_WRITE_THROUGH returns after the rename is on the disk, which is
-        // the Windows form of the folder sync on POSIX.
-        const DWORD flags = MOVEFILE_REPLACE_EXISTING | (durability == FileDurability::disk ? MOVEFILE_WRITE_THROUGH : 0);
-        if (!MoveFileExW(temp.c_str(), target.c_str(), flags)) {
-            DWORD code = GetLastError();
-            // As Rust, a refusal of the second step reports the first refusal.
-            if (code == ERROR_ACCESS_DENIED && replace_with_posix_semantics(temp, target) == ERROR_SUCCESS)
-                code = ERROR_SUCCESS;
-            if (code != ERROR_SUCCESS) error = last_error(code);
-        }
-    }
-    if (error) DeleteFileW(temp.c_str());
-    return error;
+    auto* file = _fdopen(fd, mode);
+    if (!file) _close(fd);
+    return file;
 }
 
-std::error_code write_whole_file(const fs::path& target, std::string_view bytes, FileDurability durability,
-                                 FileAccess access) {
-    return write_whole_file(
-        target, [&](std::FILE* out) { return std::fwrite(bytes.data(), 1, bytes.size(), out) == bytes.size(); },
-        durability, access);
+}  // namespace
+
+std::FILE* open_shared_reader(const fs::path& path) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        const auto code = GetLastError();
+        errno = code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND ? ENOENT : EACCES;
+        return nullptr;
+    }
+    return stream_from(handle, _O_RDONLY, "rb");
+}
+
+WholeFile::State::~State() {
+    if (out) std::fclose(out);
+    if (!temp.empty()) DeleteFileW(temp.c_str());
+}
+
+std::error_code WholeFile::State::sync() {
+    const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(out)));
+    return FlushFileBuffers(handle) ? std::error_code{} : last_error();
+}
+
+std::error_code WholeFile::create(const fs::path& target, FileDurability durability, FileAccess) {
+    if (!target.has_filename()) return std::make_error_code(std::errc::invalid_argument);
+    auto s = std::make_unique<State>();
+    s->target = target;
+    s->durability = durability;
+    auto temp = target.parent_path() / new_file_name(target.filename().wstring());
+    HANDLE handle = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return last_error();
+    s->temp = std::move(temp);
+    s->out = stream_from(handle, _O_WRONLY, "wb");
+    if (!s->out) return std::make_error_code(std::errc::io_error);
+    state_ = std::move(s);
+    return {};
+}
+
+std::error_code WholeFile::commit(bool exclusive) {
+    if (auto ec = finish()) return ec;
+    auto& s = *state_;
+    DWORD flags = exclusive ? 0 : MOVEFILE_REPLACE_EXISTING;
+    if (s.durability == FileDurability::disk) flags |= MOVEFILE_WRITE_THROUGH;
+    if (!MoveFileExW(s.temp.c_str(), s.target.c_str(), flags)) {
+        const DWORD code = GetLastError();
+        if (exclusive || code != ERROR_ACCESS_DENIED ||
+            replace_with_posix_semantics(s.temp, s.target) != ERROR_SUCCESS) return last_error(code);
+    }
+    s.temp.clear();
+    return {};
+}
+
+std::error_code publish_new_entry(const fs::path& stage, const fs::path& target) {
+    if (!MoveFileExW(stage.c_str(), target.c_str(), 0)) return last_error();
+    return {};
 }
 
 }  // namespace caliper

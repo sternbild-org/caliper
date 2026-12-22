@@ -68,7 +68,7 @@ MACOS_ONLY = {
     "src/core/platform/tests/test_device_mac.cpp",
     "tests/commands/platform/test_guard_posix.cpp",
     "src/core/workspace/platform/files_posix.cpp",
-    "src/core/workspace/platform/rename_mac.cpp",
+    "src/protocol/platform/rename_mac.cpp",
     "src/compute/producer/tests/platform/test_producer_operators_mac.cpp",
     "src/protocol/net/platform/decimal_posix.cpp",
     "src/protocol/net/platform/discovery_posix.cpp",

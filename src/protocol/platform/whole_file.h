@@ -4,7 +4,7 @@
 // opens the old file or the new file, and never a part of either. Code
 // Conventions, State Changes and Threads, states the rule (Whole publication).
 //
-// The helper owns no state and takes no lock. A writer that changes a file in
+// Each call owns its stage and takes no lock. A writer that changes a file in
 // several steps, such as a read, a merge and a write, holds its own lock or its
 // claim around the call, and the helper makes only the last step visible.
 #pragma once
@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -39,6 +41,39 @@ enum class FileAccess { everyone, owner };
 
 // Writes the content of an open file. It returns false on an error.
 using FileFill = std::function<bool(std::FILE*)>;
+
+// One owner and no shared lock. The stream belongs to the stage. finish()
+// closes it before a store commit. The destructor removes an unpublished
+// stage. publish_new() never overwrites an existing entry.
+class WholeFile {
+public:
+    WholeFile();
+    ~WholeFile();
+    WholeFile(WholeFile&&) noexcept;
+    WholeFile& operator=(WholeFile&&) noexcept;
+
+    std::error_code create(const std::filesystem::path& target, FileDurability durability,
+                           FileAccess access = FileAccess::everyone);
+    std::FILE* stream() const;
+    std::error_code finish();
+    std::error_code publish() { return commit(false); }
+    std::error_code publish_new() { return commit(true); }
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+    std::error_code commit(bool exclusive);
+    std::error_code create_at(int, const std::filesystem::path&, FileDurability, FileAccess);
+    friend std::error_code write_whole_file_at(int, const std::filesystem::path&, const FileFill&,
+                                                FileDurability, FileAccess);
+};
+
+// Publish a complete stage without replacing another writer's entry.
+std::error_code publish_new_entry(const std::filesystem::path& stage, const std::filesystem::path& target);
+
+// Read through a single handle. Windows shares delete access with the writer.
+// Refuse a file above the caller's bound without returning a prefix.
+std::error_code read_whole_file(const std::filesystem::path& path, std::size_t max_bytes, std::string& out);
 
 // Writes the content to a new file in the folder of `target`, then renames that
 // file over `target`. An empty error code is success. On an error, `target` is as

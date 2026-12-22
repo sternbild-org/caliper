@@ -106,7 +106,7 @@ std::error_code move_exclusive(const ParentDirectory& source, const fs::path& a,
     struct stat info{};
     if (::fstatat(source.dir.value, a.c_str(), &info, AT_SYMLINK_NOFOLLOW)) return last_error();
     if (!S_ISDIR(info.st_mode)) return std::make_error_code(std::errc::not_a_directory);
-    if (rename_exclusive(source.dir.value, a.c_str(), dest.dir.value, b.c_str())) return last_error();
+    if (caliper::rename_exclusive(source.dir.value, a.c_str(), dest.dir.value, b.c_str())) return last_error();
     return {};
 }
 

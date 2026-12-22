@@ -8,6 +8,9 @@
 
 namespace caliper {
 
+// Atomic no-replace operation for both files and directories.
+int rename_exclusive(int source, const char* from, int target, const char* to);
+
 // The same as write_whole_file, with `name` relative to the open folder `folder`.
 // The new file and the rename both stay in that folder.
 std::error_code write_whole_file_at(int folder, const std::filesystem::path& name, const FileFill& fill,

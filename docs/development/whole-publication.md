@@ -8,7 +8,7 @@ A file that a second process reads appears through a write to a new file in the 
 
 ### File Helper
 
-`caliper::write_whole_file` in `src/protocol/platform/whole_file.h` is the one helper in C++. It sits in the first layer, thus each layer, each command line tool and the SDK sources can use it. It creates `.<name>.<16 hexadecimal digits>.tmp` beside the target with an exclusive create that follows no link, writes the content, and renames the new file over the target. If an error stops the rename, the helper leaves the target as it was and removes the new file. The helper owns no state and takes no lock. A writer that reads, merges and writes holds its own lock around the call, and a job calls the helper at its commit point.
+`caliper::write_whole_file` in `src/protocol/platform/whole_file.h` is the one helper in C++. It sits in the first layer, thus each layer, each command line tool and the SDK sources can use it. It creates `.<name>.<16 hexadecimal digits>.tmp` beside the target with an exclusive create that follows no link, writes the content, and renames the new file over the target. If an error stops the rename, the helper leaves the target as it was and removes the new file. The helper takes no lock. A writer that reads, merges and writes holds its own lock around the call, and a job calls the helper at its commit point.
 
 The writer chooses one of two durabilities for each kind of file, and it states the reason at the call:
 
@@ -24,6 +24,12 @@ On Windows, the rename follows `std::fs::rename` of the Rust standard library. I
 `write_whole_file` in `sdk/python/caliper/_whole_file.py` is the same helper in Caliper Py, with the same steps and the two durabilities. It is a module of the lowest layer of Caliper Py, thus each module, Caliper AI and the interpretability package can import it. It imports only the standard library, because a child process of the app imports it before PyTorch. On Windows its rename is `os.replace`, which a reader without delete sharing blocks in the same way.
 
 A crash between the creation and the rename leaves the hidden new file in the folder. The helper does not remove such a file later, because it cannot tell it from the new file of a writer that still runs.
+
+### Deferred Publication
+
+In C++, a writer can use `WholeFile` to separate the write from the rename. The writer fills the stream, then calls `finish` to close the file before a store commit. The call to `publish` replaces the target. The call to `publish_new` refuses an existing target. The destructor removes an unpublished file. The function `publish_new_entry` also accepts a staged folder.
+
+The C++ function `read_whole_file` reads through one handle and refuses data above the limit of the caller. On Windows, the handle permits a rename while the reader has the old file open.
 
 ### File Kinds
 

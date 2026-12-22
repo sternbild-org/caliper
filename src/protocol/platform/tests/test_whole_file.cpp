@@ -79,3 +79,47 @@ TEST_CASE("whole file: a missing folder is an error, and the helper creates no f
     CHECK(caliper::write_whole_file(target, "text", caliper::FileDurability::process));
     CHECK_FALSE(fs::exists(target.parent_path()));
 }
+
+TEST_CASE("whole file: exclusive publication preserves another writer's file") {
+    Folder folder;
+    const auto target = folder.path / "settings.json";
+    {
+        caliper::WholeFile first, second;
+        REQUIRE_FALSE(first.create(target, caliper::FileDurability::process));
+        REQUIRE_FALSE(second.create(target, caliper::FileDurability::process));
+        REQUIRE(std::fputs("first", first.stream()) >= 0);
+        REQUIRE(std::fputs("second", second.stream()) >= 0);
+        REQUIRE_FALSE(second.finish());
+        CHECK_FALSE(fs::exists(target));
+        REQUIRE_FALSE(first.publish_new());
+        CHECK(second.publish_new());
+    }
+    CHECK(read_text(target) == "first");
+    CHECK(entries(folder.path) == 1);
+}
+
+TEST_CASE("whole file: a staged directory cannot replace an existing directory") {
+    Folder folder;
+    const auto stage = folder.path / "stage";
+    const auto target = folder.path / "version";
+    fs::create_directory(stage);
+    fs::create_directory(target);
+    CHECK(caliper::publish_new_entry(stage, target));
+    CHECK(fs::is_directory(stage));
+    fs::remove(target);
+    REQUIRE_FALSE(caliper::publish_new_entry(stage, target));
+    CHECK(fs::is_directory(target));
+    CHECK_FALSE(fs::exists(stage));
+}
+
+TEST_CASE("whole file: the bounded reader never returns a prefix") {
+    Folder folder;
+    const auto target = folder.path / "link.txt";
+    const std::string contents = "a complete link";
+    REQUIRE_FALSE(caliper::write_whole_file(target, contents, caliper::FileDurability::process));
+    std::string result;
+    CHECK(caliper::read_whole_file(target, contents.size() - 1, result) == std::errc::file_too_large);
+    CHECK(result.empty());
+    REQUIRE_FALSE(caliper::read_whole_file(target, contents.size(), result));
+    CHECK(result == contents);
+}
