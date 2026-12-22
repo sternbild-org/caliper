@@ -86,8 +86,8 @@ bool write_chat_settings(const std::string& path, const ChatPaneSettings& s, std
                     {"open", s.open}};
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
-    // A choice of the person must stay after a crash of the machine, thus disk durability.
-    ec = caliper::write_whole_file(fs::path(path), j.dump(2) + "\n", caliper::FileDurability::disk);
+    // The frame thread saves the pane state and must not wait for disk sync.
+    ec = caliper::write_whole_file(fs::path(path), j.dump(2) + "\n", caliper::FileDurability::process);
     if (ec) {
         if (why) *why = "cannot write " + path + ": " + ec.message();
         return false;

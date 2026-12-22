@@ -45,7 +45,7 @@ The table lists each kind of file that one process writes and another process re
 | Run link file `link.txt` | Caliper C++ (`sdk/cpp/src/run_impl.cpp`), Caliper Py (`sdk/python/caliper/_managed.py`) | `ModelRunner` | Helper, process durability, owner access |
 | Model checkpoints | `sdk/python/caliper/_managed.py` | The next run, `ModelRunner` | Helper, disk durability, owner access |
 | Inline chat settings and first launch state | `src/app/builder/agent_settings.cpp` | The next app | Helper, process durability. Only the settings writer follows a link. |
-| Side chat settings | `src/app/builder/chat_pane.cpp` | The next app | Helper, disk durability |
+| Side chat settings | `src/app/builder/chat_pane.cpp` | The next app | Helper, process durability |
 | Recent workspaces | `src/app/pages/recent_workspaces.cpp` | The next app | Helper, disk durability, under the lock file |
 | Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Helper, process durability, owner access, under the lock file. The writer follows a link and keeps the lock beside the link. Readers compare a stamp of the file. |
 | Desktop settings | `DesktopSettings` (`src/app/shell/desktop_settings.cpp`) | A second app, an editor of the person | Helper, process durability. The writer follows a link and checks the revision before publication. A first save refuses an existing file. |
