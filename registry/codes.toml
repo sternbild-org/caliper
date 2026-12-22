@@ -396,6 +396,7 @@ copies = [
 "caliper.programs" = "Python worker thread name for GPU program execution in sdk/python/caliper/_net_programs.py."
 "caliper.publish" = "Python worker thread name for shared-memory publication in sdk/python/caliper/_ring.py."
 "caliper.render" = "Render thread and heartbeat view name in sdk/python/src/_native.mm."
+"caliper.session" = "Key of the browser session credential in the sessionStorage of a tab in web/src/blueprint/client.ts."
 "caliper.stop" = "Built-in run action name for managed run stop requests in model_runner.cpp and _managed.py."
 "caliper.texture" = "WebGPU bind group layout label for texture views in src/runtime/renderer/webgpu_renderer.cpp."
 "caliper.train" = "Python worker thread name for in-process training loops in sdk/python/caliper/_inproc.py."

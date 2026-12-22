@@ -729,8 +729,8 @@ TEST_CASE("builder app: the redirect page goes to the link, and its file URL esc
     CHECK(page.find("<meta http-equiv=\"refresh\" content=\"0;url=" + link + "\">") != std::string::npos);
     CHECK(page.find("<a href=\"" + link + "\">") != std::string::npos);
     CHECK(page.find("&instrument") == std::string::npos);
-    CHECK(caliper_host::file_url("/home/a b/.local/share/caliper/browser-open-42.html") ==
-          "file:///home/a%20b/.local/share/caliper/browser-open-42.html");
+    CHECK(caliper_host::file_url("/srv/a b/.local/share/caliper/browser-open-42.html") ==
+          "file:///srv/a%20b/.local/share/caliper/browser-open-42.html");
     CHECK(caliper_host::file_url("/x/%#?\"'<>") == "file:///x/%25%23%3F%22%27%3C%3E");
 }
 

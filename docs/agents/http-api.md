@@ -399,7 +399,7 @@ The response has two parts. Each part has a version. The blueprint part holds th
 
 The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
 
-The browser session gets two facts of the run that the viewer token does not get. `frame.run_attachment` names the attachment of the run that the frame shows, and a control sends it back as `X-Caliper-Control-Attachment`. `frame.run_state.why_not` tells why the person cannot change the run. Both are the host's facts, and the attachment names the process of the script. Thus only the person's own window gets them. The frame version includes the attachment.
+The browser session gets two facts of the run that the viewer token does not get. `frame.run_attachment` names the attachment of the run that the frame shows, and a control sends it back as `X-Caliper-Control-Attachment`. `frame.run_state.why_not` tells why the person cannot change the run. Both are facts of Caliper App, and the attachment names the process of the script. Thus only the person's own window gets them. The frame version includes the attachment.
 
 The optional `frame.workspace_generation` is an opaque identifier for the workspace session. It stays the same across tab changes and changes when the app opens a new workspace session. The frame version includes this identifier. A frame from an earlier app can omit the identifier. A source or slot with an evaluation can carry `evaluation_id` and `parent_evaluation`.
 
