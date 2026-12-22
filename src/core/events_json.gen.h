@@ -18,7 +18,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"state", "value", "previous", "writer"},
         {"change", "step", "first", "latest", "playing", "speed"},
         {"state", "stamp"},
-        {"job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"},
+        {"job", "label", "state", "progress", "message", "reason", "end", "command", "result", "code", "where"},
         {"page", "workspace", "instrument", "attached", "attachment", "run"},
     };
     return keys[static_cast<unsigned>(kind)];
@@ -43,7 +43,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(JobState, {
     {JobState::Removed, "removed"},
 })
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(JobEvent, job, label, state, progress, message, reason)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(JobEvent, job, label, state, progress, message, reason, end)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(AppPage, {
     {AppPage::Landing, "landing"},
@@ -443,6 +443,19 @@ inline constexpr char kEventSchema[] = R"json(
     "reason": {
       "type": "string",
       "description": "Cause of failure, denial or cancellation. Empty for other states."
+    },
+    "end": {
+      "type": "string",
+      "description": "Why the job ended. Empty before the end.",
+      "enum": [
+        "",
+        "normal",
+        "cancelled",
+        "shutdown",
+        "replaced",
+        "error",
+        "lost"
+      ]
     },
     "replacement": {
       "type": "string",

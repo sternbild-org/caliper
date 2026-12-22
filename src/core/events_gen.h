@@ -8,6 +8,10 @@ namespace caliper_builder {
 enum class EventKind { pick, select, control, run, blueprint, approval, program, state, cursor, chat, job, app };
 inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat", "job", "app"};
 
+// Why a job, a run, a connection or a session ended.
+enum class EndReason { normal, cancelled, shutdown, replaced, error, lost };
+inline constexpr const char* kEndReasons[] = {"normal", "cancelled", "shutdown", "replaced", "error", "lost"};
+
 enum class ApprovalState { Requested, Allowed, Denied, Cancelled };
 struct ApprovalEvent {
     std::string approval;
@@ -26,6 +30,7 @@ struct JobEvent {
     float progress;
     std::string message;
     std::string reason;
+    std::string end;
 };
 
 enum class AppPage { Landing, Instrument, Live, Blueprint };

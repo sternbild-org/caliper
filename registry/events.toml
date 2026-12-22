@@ -21,8 +21,21 @@ state = ["state", "value", "previous", "writer"]
 cursor = ["change", "step", "first", "latest", "playing", "speed"]
 chat = ["state", "stamp"]
 
-job = ["job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"]
+job = ["job", "label", "state", "progress", "message", "reason", "end", "command", "result", "code", "where"]
 app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
+
+# An end is the one statement of an owner that a thing ended. One list serves
+# each job, run, connection and session, because a client then needs one
+# reaction table. `normal`, `shutdown`, `replaced` and `error` are the BYE
+# reasons of Caliper Net. A cancellation and a loss are the two other cases
+# that need a different reaction.
+[ends]
+normal = "The work is complete, or its owner closed it as intended."
+cancelled = "A client asked for the end before the work was complete."
+shutdown = "The owner of the thing ended, and it ended each thing that it owns."
+replaced = "A successor took the place of the thing."
+error = "A fault ended the thing."
+lost = "The owner gave no statement. The kernel or the transport reported the loss."
 
 [causes]
 pick = "A click on an item of a scene, or `selection.set`"
@@ -127,6 +140,8 @@ job = { type = "integer", description = "Job ID. Caliper App reserves zero for s
 label = { type = "string", description = "Job name in the tray." }
 progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
 reason = { type = "string", description = "Cause of failure, denial or cancellation. Empty for other states." }
+# The generator adds the names of [ends] as the enum of this field.
+end = { type = "string", description = "Why the job ended. Empty before the end." }
 replacement = { type = "string", description = "New approval ID after a change to the reviewed content. Empty without a replacement." }
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }
