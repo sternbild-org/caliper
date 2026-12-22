@@ -9,9 +9,10 @@ from pathlib import Path
 
 import torch
 
+from caliper._machine_budget import CleanStop
 from caliper.interp._backend import load_backend
 from caliper.interp._index import FeatureIndex, MAX_TOKENS, TOP_EXAMPLES, build_index
-from caliper.interp._memory import CleanStop, MemoryGuard, StopControl
+from caliper.interp._memory import MemoryGuard, StopControl
 from .stop_records import clean_stop_record
 from .text_stream import TextStream, fineweb_documents
 

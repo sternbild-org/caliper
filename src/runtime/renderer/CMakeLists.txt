@@ -49,7 +49,7 @@ if(NOT SKBUILD)
 endif()
 
 if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET caliper::wgsl)
-    add_executable(caliper_vulkan_graphics_tests ${CMAKE_SOURCE_DIR}/src/compute/gfx/tests/vulkan_graphics.cpp)
+    add_executable(caliper_vulkan_graphics_tests ${CMAKE_SOURCE_DIR}/tests/interface/gfx/vulkan_graphics.cpp)
     target_link_libraries(caliper_vulkan_graphics_tests PRIVATE
         caliper_gfx caliper_device caliper::wgsl volk::volk)
     if(TARGET caliper_draw_host)

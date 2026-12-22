@@ -184,6 +184,18 @@ class AppBundleTest(unittest.TestCase):
             dir_path = contents / rel_dir
             self.assertTrue(dir_path.is_dir(), f"missing bundle directory: {dir_path}")
 
+    def test_help_matches_source(self) -> None:
+        source = REPO_ROOT / "docs"
+        help_dir = self.bundle_path / "Contents" / "Resources" / "docs"
+        # Relative links need the same paths as the source pages and navigation.
+        for page in source.rglob("*"):
+            if page.is_file():
+                relative = page.relative_to(source)
+                with self.subTest(page=relative):
+                    copy = help_dir / relative
+                    self.assertTrue(copy.is_file(), f"missing help file: {copy}")
+                    self.assertTrue(filecmp.cmp(page, copy, shallow=False), f"stale help file: {copy}")
+
     def test_web_assets_match_source(self) -> None:
         source = REPO_ROOT / "sdk" / "python" / "caliper" / "_web"
         web = self.bundle_path / "Contents" / "Resources" / "web"

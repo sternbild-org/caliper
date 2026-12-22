@@ -139,6 +139,7 @@ public:
         // the sections: the host's jobs tray takes its strip above the status
         // bar here, and the screen fills what is left.
         std::function<void()> after_bars;
+        int running_jobs = 0;  // No tray entries before the first frame.
         // Attach to a network stream by its link (wire protocol v3): the ws://
         // link, or the http:// page link that caliper.serve() prints. Null
         // hides the link field under the session list. A stream listed from
@@ -297,7 +298,7 @@ private:
     enum class FolderFor { none, open_project, location };
 
     // One frame (landing_screen.cpp).
-    void draw_command_bar();
+    void draw_command_bar(int running_jobs);
     void draw_body(const Context& ctx);
     void draw_rail(const Context& ctx, float x0, float y0, float x1, float y1);
     void draw_projects(const Context& ctx, float x0, float y0, float x1, float y1);

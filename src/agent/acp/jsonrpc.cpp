@@ -27,16 +27,6 @@ std::size_t default_acp_queue_bytes() {
         std::min<uint64_t>(bytes, std::numeric_limits<std::size_t>::max()));
 }
 
-const char* io_status_name(IoStatus status) {
-    switch (status) {
-        case IoStatus::ok: return "ok";
-        case IoStatus::timeout: return "timeout";
-        case IoStatus::eof: return "end of file";
-        case IoStatus::error: return "I/O error";
-    }
-    return "unknown";
-}
-
 int json_nesting_depth(const std::string& text, int limit) {
     int depth = 0;
     int deepest = 0;

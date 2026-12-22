@@ -9,6 +9,7 @@
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_mirror.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/instrument_draw.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/draw/draw_runtime_impl.h"   // the parameter bytes of the last encoded frame
 #include "runtime/live/live_scene.h"
@@ -685,9 +686,9 @@ void page_runtime_draw() {
             std::optional<caliper_host::LoadSurface> status;
             if (caliper_host::ProjectLoading::live_sources(*blueprint))
                 status = p.load.run_status(p.mirror.load_state(), p.mirror.run().state().attached);
-            const auto draw = p.load.draw_instrument(p.runtime, area, caliper_host::house_blueprint_look(), status,
-                                                   caliper_host::LoadFacts{true, p.mirror.load_shaders()}, p.group_loading);
-            using Draw = caliper_host::ProjectLoading::InstrumentDraw;
+            const auto draw = caliper_host::draw_instrument(p.runtime, p.load, area, caliper_host::house_blueprint_look(),
+                                                           status, {true, p.mirror.load_shaders()}, p.group_loading);
+            using Draw = caliper_host::InstrumentDraw;
             p.covered = draw != Draw::instrument;
             p.terminal_cover = draw == Draw::terminal_cover;
         } else {

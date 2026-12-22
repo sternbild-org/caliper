@@ -549,6 +549,47 @@ int caliper_core_view_count(CaliperCore* core) {
     return core ? (int)core->views.size() : 0;
 }
 
+int caliper_core_view_copies(const CaliperCore* core, const char* name, CaliperViewCopies* out) {
+    // Reject short buffers before a write, as the embed size contract requires.
+    if (!out || out->struct_size < sizeof(*out)) return 0;
+    try {
+        caliper_stats::ViewCopies v{};
+        if (!caliper_stats::view_copies(core, name, &v)) return 0;
+        out->copies = v.total.copies;
+        out->copy_bytes = v.total.bytes;
+        out->last_copies = v.last.copies;
+        out->last_copy_bytes = v.last.bytes;
+        return 1;
+    } catch (...) {
+        return 0;  // A name allocation failure cannot cross the C interface.
+    }
+}
+
+int caliper_core_frame_stats(CaliperCore* core, CaliperFrameStats* out, int reset,
+                             CaliperUpdateCountFn on_update, void* userdata) {
+    // A failed size check must not consume the caller's statistics window.
+    if (!out || out->struct_size < sizeof(*out)) return 0;
+    try {
+        caliper_stats::FrameCopies copies;
+        if (!caliper_stats::frame_copies(core, &copies, reset)) return 0;
+        HostRenderer::FrameStats stats;
+        const bool recorded = caliper_stats::frame_stats(core, &stats, reset);
+        *out = {out->struct_size, copies.frames, copies.last_frame.copies, copies.last_frame.bytes,
+                copies.window_frames, copies.window.copies, copies.window.bytes, recorded,
+                stats.frame_ms_p50, stats.frame_ms_p99, stats.frame_ms_max,
+                stats.update_gpu_ms_p50, stats.update_gpu_ms_p99, stats.update_gpu_n,
+                stats.draw_gpu_ms_p50, stats.draw_gpu_ms_p99, stats.draw_gpu_n,
+                stats.frame_gpu_ms_p50, stats.frame_gpu_ms_p99, stats.frame_gpu_n};
+        // A callback avoids a fixed limit on the renderer's set of update paths.
+        if (on_update)
+            for (const auto& entry : stats.updates)
+                on_update(userdata, entry.first.c_str(), entry.second);
+        return 1;
+    } catch (...) {
+        return 0;  // Keep allocation and callback exceptions inside the C boundary.
+    }
+}
+
 int caliper_core_view_info(CaliperCore* core, const char* name, CaliperViewInfo* out) {
     if (!core) return 0;
     if (!name || !out || out->struct_size < sizeof(CaliperViewInfo)) {

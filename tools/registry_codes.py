@@ -17,7 +17,7 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
 
 CODES_HEADER_REL = "src/protocol/caliper_codes.gen.h"
 CODES_PYTHON_REL = "sdk/python/caliper/_codes_gen.py"
-CODES_TS_REL = "web/src/codes.gen.ts"
+CODES_TS_REL = "sdk/js/codes.gen.ts"
 CODES_DOC_REL = "docs/reference/refusal-codes.md"
 CODES_RESERVED_UPPER_NAMES: frozenset[str] = frozenset({"CODES"})
 CODES_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
@@ -36,6 +36,7 @@ CODES_SCAN_DIRS: tuple[str, ...] = (
     "src",
     "sdk/python/caliper",
     "sdk/python/src",
+    "sdk/js",
     "web/src",
     "web/wasm/src",
 )
@@ -387,7 +388,7 @@ def render_codes_python(data: Mapping[str, Any]) -> str:
 
 
 def render_codes_ts(data: Mapping[str, Any]) -> str:
-    """Render web/src/codes.gen.ts from registry/codes.toml."""
+    """Render sdk/js/codes.gen.ts from registry/codes.toml."""
     active_prefixes = _active_prefixes(data)
     active_entries = _active_entries(data)
     lines = [
