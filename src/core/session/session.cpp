@@ -242,7 +242,7 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
         if (!doc) return no_open_blueprint();
         s = doc->blueprint;
         if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
+            const Preview* p = nullptr;
             if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
             s = p->shadow;
         }
@@ -992,16 +992,14 @@ PanelData Session::resolve_displayed(std::string_view panel_id) const {
 
 Error Session::Impl::read_preview(std::string_view id, std::shared_ptr<const Preview>& view,
                                   std::shared_ptr<const Document>& document) {
-    Error error;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        document = doc;
-        if (!doc) return Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.");
-        Preview* p = nullptr;
-        error = use_preview(std::string(id), "preview", &p);
-        if (!error) view = previews.at(p->id);
-    }
-    return error;
+    std::lock_guard<std::mutex> lock(doc_mutex);
+    if (!doc) return Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.");
+    PreviewEntry* entry = nullptr;
+    if (Error error = find_preview(std::string(id), "preview", &entry)) return error;
+    if (entry->conflict) return entry->conflict;
+    document = doc;
+    view = entry->version;
+    return {};
 }
 
 PreviewState Session::preview(std::string_view id) const {
