@@ -754,6 +754,7 @@ add_executable(caliper
     src/app/application/demo_feature_probe.h
     src/app/application/demos.cpp
     src/app/application/frame_loop.cpp
+    src/app/application/instrument_start.h
     src/app/application/instruments.cpp
     src/app/application/live.cpp
     src/app/application/ui_drivers.cpp
