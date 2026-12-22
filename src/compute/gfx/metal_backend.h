@@ -14,6 +14,8 @@ namespace caliper_gfx {
 // creates no second device and its submits are ordered with the renderer's command buffers by
 // commit order. nullptr when either is null.
 std::unique_ptr<Backend> make_metal_backend(void* mtl_device, void* mtl_command_queue);
+// A headless producer has no frame queue. The backend owns its compute queue.
+std::unique_ptr<Backend> make_metal_backend(void* device);
 
 // Destroys a backend without a wait for the GPU. While its last submit still runs, as a pass that
 // does not end, the Metal objects of a Metal backend wait in a reaper until the driver ends that

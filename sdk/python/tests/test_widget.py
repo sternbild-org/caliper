@@ -332,7 +332,7 @@ def test_widget_draws_in_jupyterlab(tmp_path, mode):
         assert o["y"] <= c["y"] and c["y"] + c["height"] <= o["y"] + o["height"] + 1
         v = view.bounding_box()                               # height= is the whole element
         # Default height=320 (sdk/python/caliper/_widget.py:123) sets :host height: 320px
-        # (web/src/element.ts:47); inner .plate uses box-sizing: border-box (lines 50-51).
+        # (sdk/js/element.ts:47); inner .plate uses box-sizing: border-box (lines 50-51).
         assert v["height"] == 320, v
         assert 0 < c["height"] <= v["height"] and 0 < c["width"] <= v["width"], (c, v)
 

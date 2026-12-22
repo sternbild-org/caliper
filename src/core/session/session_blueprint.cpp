@@ -4,8 +4,8 @@
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
 #include "core/workspace/workspace_files.h"
-#include "runtime/interface_engine/ui_frame_diagnostics.h"
-#include "runtime/interface_engine/ui_limits.h"
+#include "core/blueprint/frame_diagnostics.h"
+#include "compute/programs/piece.h"
 
 #include <core/blueprint/control.h>
 #include <core/source_gate.h>
@@ -567,12 +567,14 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     }
 
     // Add a quality warning when the host reports timing without a slow-frame finding.
+    constexpr double frame_cap = blueprint::piece_limits::kFrameMsMax;
     std::map<std::string, double> panel_frame_caps;
     for (const blueprint::Program& prog : s.programs) {
         if (!prog.piece || !prog.panel) continue;
         const FoundPiece fp = resolve_pin(PieceLibrary::builtin(), workspace, s, *prog.piece);
         if (!fp.error && fp.piece.ui && fp.piece.ui->frame_ms) {
-            panel_frame_caps[*prog.panel] = std::min(caliper_ui::limits::kQualityFrameMs, *fp.piece.ui->frame_ms);
+            // A piece can request a tighter budget but cannot extend the display interval.
+            panel_frame_caps[*prog.panel] = std::min(frame_cap, *fp.piece.ui->frame_ms);
         }
     }
     bool panels_ready = true;
@@ -584,7 +586,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         const double fms = p.value("frame_ms", 0.0);
         const std::string panel_runtime_error = p.value("runtime_error", std::string());
         const auto cap_it = panel_frame_caps.find(pid);
-        const double cap = cap_it != panel_frame_caps.end() ? cap_it->second : caliper_ui::limits::kQualityFrameMs;
+        const double cap = cap_it != panel_frame_caps.end() ? cap_it->second : frame_cap;
         if (!panel_incomplete && panel_runtime_error.empty() && fms > cap) {
             const std::string where = "panel." + pid;
             bool already_linted = false;
@@ -600,7 +602,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
                 lint.push_back({
                     {"severity", "warning"},
                     {"code", caliper_codes::kPieceUiLintSlowFrame},
-                    {"message", caliper_ui::slow_frame_warning("Panel", pid, "host-reported", fms, cap)},
+                    {"message", blueprint::slow_frame_warning("Panel", pid, "host-reported", fms, cap)},
                     {"where", where},
                     {"line", 0},
                     {"column", 0},

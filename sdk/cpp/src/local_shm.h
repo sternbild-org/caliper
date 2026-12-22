@@ -53,16 +53,16 @@ public:
     bool attached() const;
 
 #ifdef __linux__
-    // Whether CUDA work on this device can write the slots of the open session.
+    // Whether a stream on this device can write the slots of the open session.
     // A reader needs the session file, and the device must read pageable memory
     // through the host page tables.
-    bool cuda_ready(int ordinal) const;
+    bool stream_ready(Device device) const;
     // Reserve a slot of the exact segment of the view before any device work.
     // The reservation keeps the segment, the slot, the publish metadata, the
     // generation of this client and the view epoch of the session. The result
     // is empty when no slot is free. The segment then counts one drop, and the
     // client keeps no entry for the call.
-    CudaTicket reserve(const std::string& name, const CudaPlan& plan, int ordinal, uint64_t stamp_ns,
+    CudaTicket reserve(const std::string& name, const CudaPlan& plan, Device device, uint64_t stamp_ns,
                        uint64_t epoch);
     // Set the current epoch of a view. A reservation with another epoch is
     // never published.

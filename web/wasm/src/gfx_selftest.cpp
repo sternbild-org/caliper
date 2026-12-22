@@ -337,7 +337,7 @@ bool gfx_selftest_start(gfx::Backend& b, std::string* why) {
     S.centers = make_buffer(b, centers, sizeof centers, gfx::kVertex, "selftest.centers");
     S.half = make_buffer(b, half, sizeof half, gfx::kVertex, "selftest.half");
     S.zs = make_buffer(b, zs, sizeof zs, gfx::kVertex, "selftest.z");
-    gfx::ExternalBuffer ext;
+    gfx::ExternalMemory ext;
     ext.kind = gfx::ExternalKind::HostMemory;
     ext.handle = colors;
     ext.size = sizeof colors;

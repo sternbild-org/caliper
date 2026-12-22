@@ -2,7 +2,7 @@
 // the session token from its own URL and connects to /v3/stream on its host.
 
 import { connect } from './caliper-view.js';
-import { STREAM_PATH, TOKEN_PARAM } from '../protocol/messages.js';
+import { STREAM_PATH, TOKEN_PARAM } from '../../../sdk/js/protocol/messages.js';
 import { mountViewer } from './viewer.js';
 
 const params = new URLSearchParams(location.search);

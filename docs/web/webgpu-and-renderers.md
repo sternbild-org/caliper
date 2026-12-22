@@ -21,7 +21,7 @@ flowchart TD
 
 The WebAssembly module (`web/wasm/`) compiles Caliper's C++ live-view code, Dear ImGui, ImPlot, the scene core, and the graphics layer with Emscripten (`emdawnwebgpu`). Behind `HostRenderer`, `src/runtime/renderer/webgpu_renderer.cpp` and `src/compute/gfx/webgpu_backend.cpp` draw through standard `webgpu.h`. These compiled views are the only WebGPU code in Caliper JS.
 
-The TypeScript views inside `web/src/views/` draw heatmaps, images, point clouds, series, and histograms on HTML Canvas 2D. They contain no WebGPU code. Because the WebAssembly views share source code with Caliper App, they use the same fonts, color tokens, and plot layout. Those faces are IBM Plex Sans Condensed and Source Code Pro.
+The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds, series, and histograms on HTML Canvas 2D. They contain no WebGPU code. Because the WebAssembly views share source code with Caliper App, they use the same fonts, color tokens, and plot layout. Those faces are IBM Plex Sans Condensed and Source Code Pro.
 
 ## Renderer Selection
 
@@ -57,12 +57,12 @@ Caliper JS ships two sets of browser files under `sdk/python/caliper/_web/` (and
 
 | File | Source | Purpose |
 |---|---|---|
-| `caliper-view.js` | `web/src/index.ts` | Registers `<caliper-view>` and `<caliper-controls>`, and exports `connect`, `parseRecording`, and `ReplaySource`. |
-| `caliper-widget.js` | `web/src/widget.ts` | `anywidget` module for `caliper.widget()`. |
-| `caliper-controls-widget.js` | `web/src/controls-widget.ts` | `anywidget` module for `caliper.controls()`. |
+| `caliper-view.js` | `sdk/js/index.ts` | Registers `<caliper-view>` and `<caliper-controls>`, and exports `connect`, `parseRecording`, and `ReplaySource`. |
+| `caliper-widget.js` | `sdk/js/widget.ts` | `anywidget` module for `caliper.widget()`. |
+| `caliper-controls-widget.js` | `sdk/js/controls-widget.ts` | `anywidget` module for `caliper.controls()`. |
 | `index.html` | `web/src/page/` | Self-contained viewer page served by `caliper.serve()` and `caliper serve --assets`. |
 | `blueprint.html` | `web/src/blueprint/` | Instrument page host served by Caliper App at `/v0/blueprint`. It requires the WebAssembly module and WebGPU. |
-| `web/docs-embed/caliper-replay.js` | `web/src/docs-embed.ts` | Registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` pages. |
+| `web/docs-embed/caliper-replay.js` | `sdk/js/docs-embed.ts` | Registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` pages. |
 | `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |
 
 In a source checkout, rebuild the TypeScript bundles with `tools/build_web.py` (requires Node.js and npm) and verify checked-in copies with `--check`:

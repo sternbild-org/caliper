@@ -200,11 +200,17 @@ source = "Test."
 status = "active"
 copies = [{ file = "src/id.h", pattern = 'kId = "(?P<value>[^"]+)"' }]
 
+[terms.instrument]
+term = "instrument"
+summary = "Anything the app opens."
+source = "Test."
+status = "active"
+copies = []
+
 [retired.applet]
 term = "applet"
 retired_on = "2026-11-28"
 case_sensitive = false
-allowed_paths = []
 summary = "Old term."
 source = "Test."
 status = "retired"

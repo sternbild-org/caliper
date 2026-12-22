@@ -199,7 +199,7 @@ TEST_CASE("a child job confirms cancellation once even if its process disconnect
     CHECK(states.back().state == JobState::Cancelled);
 }
 
-TEST_CASE("a failed open leaves the host job stream available") {
+TEST_CASE("a failed open leaves the job stream available") {
     Bench bench("busy-owner");
     SessionOptions options;
     options.events = bench.ring;

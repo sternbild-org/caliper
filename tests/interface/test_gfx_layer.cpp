@@ -1,5 +1,5 @@
 // The graphics layer's backend-neutral core on the recording backend, with no GPU
-// (src/host/gfx/, docs/instruments/graphics-layer.md): handles, descriptor and draw validation
+// (src/compute/gfx/, docs/development/graphics-and-pieces.md): handles, descriptor and draw validation
 // against WebGPU's default limits, the uniform arena, frames, serials, deferred release,
 // asynchronous readback and the routes of import, including the failure paths.
 #include <doctest/doctest.h>
@@ -657,7 +657,7 @@ TEST_CASE("gfx layer: import reports its route and the bytes it copied") {
     std::vector<uint8_t> storage(2 * page);              // page-aligned memory, portably
     void* aligned = storage.data() + (page - reinterpret_cast<uintptr_t>(storage.data()) % page) % page;
     std::memset(aligned, 0x5a, page);
-    ExternalBuffer ext;
+    ExternalMemory ext;
     ext.kind = ExternalKind::HostMemory;
     ext.handle = aligned;
     ext.size = page;
@@ -687,17 +687,17 @@ TEST_CASE("gfx layer: import reports its route and the bytes it copied") {
     CHECK(std::string(refused.path) == "refused");
     CHECK_FALSE(refused.reason.empty());
 
-    ExternalBuffer metal;
-    metal.kind = ExternalKind::MetalBuffer;
-    metal.handle = aligned;
-    metal.size = page;
-    metal.usage = kVertex;
-    ImportResult no_metal = gfx.import_buffer(metal);
-    CHECK(no_metal.route == Route::Refused);
-    CHECK(has(no_metal.reason, "cannot import an MTLBuffer"));
-    metal.kind = ExternalKind::HostMemory;
-    metal.size = 268435456ull + 4;                       // above WebGPU's buffer limit
-    CHECK(has(gfx.import_buffer(metal).reason, "above the backend's limits"));
+    ExternalMemory native;
+    native.kind = ExternalKind::NativeBuffer;
+    native.handle = aligned;
+    native.size = page;
+    native.usage = kVertex;
+    ImportResult no_native = gfx.import_buffer(native);
+    CHECK(no_native.route == Route::Refused);
+    CHECK(has(no_native.reason, "cannot import this buffer"));
+    native.kind = ExternalKind::HostMemory;
+    native.size = 268435456ull + 4;                       // above WebGPU's buffer limit
+    CHECK(has(gfx.import_buffer(native).reason, "above the backend's limits"));
 
     Stats st = gfx.take_stats();
     CHECK(st.imports_in_place == 1);
@@ -712,7 +712,7 @@ TEST_CASE("gfx layer: a transient host import is always copied, and an import's 
     std::vector<uint8_t> storage(2 * page);
     uint8_t* aligned = storage.data() + (page - reinterpret_cast<uintptr_t>(storage.data()) % page) % page;
     std::memset(aligned, 0x5a, page);
-    ExternalBuffer ext;
+    ExternalMemory ext;
     ext.kind = ExternalKind::HostMemory;
     ext.handle = aligned;
     ext.size = page;
@@ -748,7 +748,7 @@ TEST_CASE("gfx layer: a read-only import binds for reading and is refused in a r
     const size_t page = RecordingBackend::kHostPage;
     std::vector<uint8_t> storage(2 * page);
     uint8_t* aligned = storage.data() + (page - reinterpret_cast<uintptr_t>(storage.data()) % page) % page;
-    ExternalBuffer ext;
+    ExternalMemory ext;
     ext.kind = ExternalKind::HostMemory;
     ext.handle = aligned;
     ext.size = page;
@@ -884,9 +884,9 @@ TEST_CASE("gfx layer: waits on producer events need the capability") {
     RecordingBackend gfx;
     Frame f;
     int dummy = 0;
-    f.wait(ExternalSync{ExternalSync::MetalEvent, &dummy, 1});
+    f.wait(ExternalSync{ExternalSync::Event, &dummy, 1});
     CHECK(gfx.submit(std::move(f)) == 0);
-    CHECK(has(gfx.last_error(), "Metal event"));
+    CHECK(has(gfx.last_error(), "producer event"));
     Frame drained;
     drained.wait(ExternalSync{});
     CHECK(gfx.submit(std::move(drained)) == 1);

@@ -476,7 +476,7 @@ def test_image_pools_by_mean_and_keeps_uint8(layout_, device):
     out = dv.apply(x.to(device), dv.compile_view(off, rv))
     assert out.dtype == torch.uint8 and tuple(out.shape) == (16, 16, 3)
     ref = np_pool(np_pool(npy(hwc[1]).astype(np.float64), 0, 16, "mean"), 1, 16, "mean")
-    # Nearest-integer uint8 rounding (sdk/python/caliper/_dataview.py:583) adds at most 0.5, and 1e-4
+    # Nearest-integer uint8 rounding (in _dataview._apply) adds at most 0.5, and 1e-4
     # covers float32 mean-pooling round-off against float64.
     assert np.abs(npy(out).astype(np.float64) - ref).max() <= 0.5 + 1e-4
 
@@ -835,11 +835,12 @@ def _bad_calls(tree):
 def test_dataview_code_never_reads_back():
     """The data view code calls nothing that reads a value back from the device
     or synchronizes, and it never copies to a device (no upload that waits)."""
-    tree = ast.parse((PKG / "_dataview.py").read_text())
-    assert _bad_calls(tree) == []
-    to_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
-                and isinstance(n.func, ast.Attribute) and n.func.attr == "to"]
-    assert all(isinstance(n.args[0], ast.Name) and n.args[0].id == "dtype0" for n in to_calls)
+    for module in ("_dataview.py", "_dataview_request.py"):
+        tree = ast.parse((PKG / module).read_text())
+        assert _bad_calls(tree) == []
+        to_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                    and isinstance(n.func, ast.Attribute) and n.func.attr == "to"]
+        assert all(isinstance(n.args[0], ast.Name) and n.args[0].id == "dtype0" for n in to_calls)
     init = ast.parse((PKG / "__init__.py").read_text())
     for fn in ast.walk(init):
         if isinstance(fn, ast.FunctionDef) and fn.name.startswith("_dv_"):

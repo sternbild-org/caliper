@@ -5,8 +5,7 @@
 // heartbeat(), producer_alive(), sync() and a reconcile of the view list,
 // then per view at most one take() and an apply through
 // caliper_core_live_apply, then drew() or unclaim(). The differences are only
-// where a snapshot lives: here mtl_buffer is null and host_base holds the
-// bytes, so the payload is a CPU tensor, which the live views copy when they
+// where a snapshot lives. Here the payload is a CPU tensor, which the live views copy when they
 // apply it; no claim outlives the apply and nothing waits on the GPU. After
 // an apply the snapshot's payload map goes to the view, which reports events
 // in source indices with it.

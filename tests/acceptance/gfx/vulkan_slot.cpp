@@ -1,7 +1,7 @@
 // Reader half of vulkan_slot.py. Only the test reads the finished image back.
 #include "runtime/renderer/vulkan_slot.h"
 #include "gpu/colormaps/colormap_ref.h"
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/device_adapter.h"
 #include "protocol/base/sha256.h"
 
 #include <cuda_runtime_api.h>
@@ -120,15 +120,17 @@ void check_submit_loss(caliper_gfx::VulkanDevice& device, std::unique_ptr<Vulkan
 
 void run(const char* session, const char* file, int ordinal, cudaStream_t stream) {
     std::string error;
-    auto storage = caliper_producer_linux::CudaStorage::create(ordinal, &error);
+    auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
+    require(adapter != nullptr, error);
+    auto storage = adapter->activate(ordinal, error);
     require(bool(storage), error);
-    auto device = caliper_gfx::make_vulkan_device(storage->uuid(), &error, true);
+    auto device = caliper_gfx::make_vulkan_device(storage->uuid, &error, true);
     require(bool(device), error);
     auto validation = device->validation_messages;
     std::cerr << "[renderer] vulkan " << device->properties.deviceName << ", device cuda " << ordinal << '\n';
     auto renderer = caliper_host::VulkanSlotRenderer::create(device, *storage, error);
     require(bool(renderer), error);
-    std::shared_ptr<caliper_live::Source> source = caliper_live::open_cuda_source(session, file, &error);
+    std::shared_ptr<caliper_live::Source> source = caliper_live::open_stream_source(session, file, &error);
     require(bool(source), "could not open the producer session");
     std::string mnist_digest;
     require(std::getline(std::cin, mnist_digest) && mnist_digest.size() == 64, "invalid MNIST digest");
@@ -205,7 +207,7 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
         previous = std::move(frame);
         source->drew(slot.key, s.seq, 0);
         std::cerr << name << " seq " << s.seq << " slot " << s.slot << " offset " << s.byte_offset
-                  << " bytes " << slot.payload.bytes << " imported in place, exact RGBA8\n";
+                  << " bytes " << slot.payload.bytes << " copied_bytes " << s.copied_bytes << " imported in place, exact RGBA8\n";
         std::cout << "frame " << s.seq << ' ' << s.slot << ' ' << s.shape[1] << ' ' << s.shape[0]
                   << ' ' << s.byte_offset << ' ' << slot.payload.bytes << std::endl;
     }
@@ -217,7 +219,7 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
     current.clear();
 
     // Reopen the real session and exercise a submit error without image readback.
-    source = caliper_live::open_cuda_source(session, file, &error);
+    source = caliper_live::open_stream_source(session, file, &error);
     require(source && source->sync(&views) && !views.empty(), "cannot reopen the live session");
     // As in test_cpp_torch.cpp, use real graph capture to reject setup before a claim.
     require(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess,
