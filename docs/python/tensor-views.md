@@ -21,7 +21,7 @@ caliper.show(
 caliper.show(conv1_act, "conv1.act")
 ```
 
-In this snippet, `model.conv1.weight.squeeze(1)` has shape `(32, 3, 3)`, and `conv1_act` holds the `(32, 26, 26)` feature maps for one test digit. A synchronous offscreen route waits for the frame. A network route can also wait for a CUDA copy.
+In this snippet, `model.conv1.weight.squeeze(1)` has shape `(32, 3, 3)`, and `conv1_act` holds the `(32, 26, 26)` feature maps for one test digit. A synchronous offscreen route flushes the update and requests a frame only when one is due. A network route can also wait for a CUDA copy.
 
 ## Scalar Series Without GPU Sync
 
@@ -35,7 +35,7 @@ caliper.series(loss, "loss")
 caliper.series(accuracy, "accuracy")
 ```
 
-Caliper detaches scalar tensors and buffers the values that fit on each route. A local series holds up to `4,096` values. The network server retains up to `1,048,576` recent points per series for late viewers.
+Caliper detaches scalar tensors that require gradients and buffers the values that fit on each route. A local series holds up to `4,096` values. The network server retains up to `1,048,576` recent points per series for late viewers.
 
 ## Embedding Point Clouds
 
@@ -61,4 +61,4 @@ MPS can compute bin counts on the GPU. The network route copies CUDA inputs to t
 
 ## Rate Control and Cleanup
 
-Local sessions and windows default to 60 Hz. Offscreen capture defaults to every call, and the network server can store series values without a viewer. Pass `rate=` (snapshots per second, or `0` for every call) to change the cadence of one view. Call `caliper.close()` at program exit to flush pending snapshots cleanly. Full signatures and layout rules are in [View Calls](view-calls.md).
+Local sessions and asynchronous windows default to 60 Hz. Synchronous offscreen capture defaults to no rate limit on updates. The network server can store series values without a viewer. Pass `rate=` (snapshots per second, or `0` for every call) to change the cadence of one view. Call `caliper.close()` at program exit to flush pending snapshots cleanly. Full signatures and layout rules are in [View Calls](view-calls.md).
