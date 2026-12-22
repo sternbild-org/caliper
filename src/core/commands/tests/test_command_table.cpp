@@ -98,9 +98,9 @@ TEST_CASE("the table builds without faults and holds every command of v0 once") 
 }
 
 TEST_CASE("a name that is not a former name stays as it is") {
-    CHECK(current_command_name("panel.create") == "panel.create");
-    CHECK(current_command_name("no.such_command") == "no.such_command");
-    CHECK(current_command_name("") == "");
+    CHECK(cb::current_command_name("panel.create") == "panel.create");
+    CHECK(cb::current_command_name("no.such_command") == "no.such_command");
+    CHECK(cb::current_command_name("") == "");
 }
 
 TEST_CASE("every descriptor is sound and its example passes its schema") {
