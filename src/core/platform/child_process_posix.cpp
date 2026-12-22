@@ -143,9 +143,7 @@ std::unique_ptr<ChildProcess> start_child(const ChildSpec& spec, std::string* er
     const bool chdir_ok = spec.cwd.empty() || caliper::platform::add_chdir(&actions, spec.cwd);
 
     short flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;   // only stdin, stdout and stderr reach the child
-#endif
+    flags |= caliper::platform::child_descriptor_flags();
     posix_spawnattr_setflags(&attr, flags);
     posix_spawnattr_setpgroup(&attr, 0);
     sigset_t empty_set;

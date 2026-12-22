@@ -177,9 +177,7 @@ std::unique_ptr<Process> Process::spawn(const SpawnOptions& options, Error* erro
         flags |= POSIX_SPAWN_SETPGROUP;
         posix_spawnattr_setpgroup(&attr, 0);
     }
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;  // only the three pipes reach the child
-#endif
+    flags |= caliper::platform::child_descriptor_flags();
     posix_spawnattr_setflags(&attr, flags);
     sigset_t empty_set;
     sigemptyset(&empty_set);

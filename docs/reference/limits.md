@@ -138,7 +138,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `web_shared_socket_release_ms` | `2000` | None | Grace period in milliseconds before a shared browser socket closes after the last element detaches. | Reuses the stream socket across rapid page remounts in `web/src/client/socket.ts`. |
 | `web_docs_embed_ready_deadline_ms` | `30 s` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | Hang guard in `web/src/docs-embed.ts` set to 75 times the measured 0.4 s SwiftShader mount time. |
 | `web_error_notice_clear_ms` | `5000` | None | Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS. | Overlay clear timer in `web/src/element.ts`. |
-| `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (`kProbeTimeoutMs`). |
+| `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | Matches the 10 s subprocess probe ceiling in `src/cli/platform/tools_posix.cpp` (`kProbeTimeoutMs`). |
 | `piece_pick_snapshot_wait_ms` | `10000` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | Estimate. The ten-second hang guard stops an incomplete readback. Replay has no frame-count or frame-time requirement. |
 | `instrument_service_call_timeout_ms` | `10000` | None | Maximum milliseconds to wait for one instrument service call. | Estimate for a worker that waits for the app store or the service socket. |
 
@@ -544,7 +544,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `agent_widget_max_handoff_reason` | `500` | None | Maximum character length of a widget handoff reason in Caliper AI. | Bounds handoff messages shown in Caliper App in `sdk/python/caliper/agent/inline_chat.py`. |
 | `agent_error_max_chars` | `500` | None | Maximum characters retained in model error summaries by Caliper AI. | Bounds scrubbed provider error text in `sdk/python/caliper/agent/loop.py` and `sdk/python/caliper/agent/ollama_native.py`. |
 | `agent_pane_max_text` | `4096` | None | Maximum text characters shown per tool summary in the chat pane by Caliper AI. | Bounds pane update size in `sdk/python/caliper/agent/loop.py`. |
-| `demo_probe_output_cap_bytes` | `262144` | None | Maximum captured stdout byte count for local git revision probes in Demo Manager. | Matches the 256 KiB subprocess probe output ceiling in `src/cli/cli_setup.cpp` (`kMaxProbeOutputBytes`). |
+| `demo_probe_output_cap_bytes` | `262144` | None | Maximum captured stdout byte count for local git revision probes in Demo Manager. | Matches the 256 KiB subprocess probe output ceiling in `src/cli/platform/tools_posix.cpp` (`kMaxProbeOutputBytes`). |
 | `piece_pick_mask_keys_max` | `4194304` | None | Maximum numeric keys in one GPU selection mask. | The points@1 and lines@1 resource limit is 4,194,304 marks. |
 | `instrument_process_frame_input` | `256` | None | Maximum input events collected or sent per instrument frame. | Estimate for one frame of pointer, keyboard, and text input. One batch can wait on the socket while the next collects input. |
 | `instrument_service_message_bytes` | `67108864` | None | Maximum combined bytes of text and data in a service message. | Estimate for a bounded Arrow table, checkpoint, image, or histogram. |

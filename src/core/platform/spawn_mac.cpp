@@ -4,6 +4,8 @@
 #include <Availability.h>
 
 namespace caliper::platform {
+short child_descriptor_flags() { return POSIX_SPAWN_CLOEXEC_DEFAULT; }
+
 bool add_chdir(posix_spawn_file_actions_t* actions, const std::string& dir) {
 #if defined(__MAC_26_0) && __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_26_0
     return posix_spawn_file_actions_addchdir(actions, dir.c_str()) == 0;

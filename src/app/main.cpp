@@ -105,9 +105,6 @@
 #include <chrono>
 #include <thread>
 #include <utility>
-#ifdef _WIN32
-#include <io.h>
-#endif
 #include "app/alive/alive_host.h"
 
 // SIGTERM requests normal teardown and a checkpoint flush. The hidden app also handles SIGINT.
@@ -4342,11 +4339,7 @@ int main(int argc, char** argv) {
                 caliper_host::workspace_choice(cl, std::getenv(caliper_env::kWorkspace), caliper::default_workspace_dir()).dir;
         ctx.exe_dir = caliper::executable_dir();   // build: the SDK may be installed beside it
         ctx.input = &std::cin;
-#ifdef _WIN32
-        ctx.input_is_tty = _isatty(_fileno(stdin)) != 0;
-#else
-        ctx.input_is_tty = ::isatty(STDIN_FILENO) != 0;
-#endif
+        ctx.input_is_tty = caliper_host::input_is_terminal();
         if (cl.command == Command::Serve) {
             // Producers on this machine find the hub here (0600, removed on exit).
             const char* hub_file = std::getenv(caliper_env::kHubFile);
@@ -4367,7 +4360,7 @@ int main(int argc, char** argv) {
 #ifndef _WIN32
     if (cl.url == "-") {
 #ifdef __APPLE__
-        if (::isatty(STDIN_FILENO)) {
+        if (caliper_host::input_is_terminal()) {
             std::fputs("caliper: --url - needs a pipe or redirected stdin\n", stderr);
             return 2;
         }

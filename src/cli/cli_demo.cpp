@@ -29,19 +29,9 @@
 #include <utility>
 #include <vector>
 
-#ifndef _WIN32
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#ifdef __APPLE__
-#include <crt_externs.h>
-#else
-extern char** environ;
-#endif
-#endif
+#include "cli/platform/tools.h"
+#include "protocol/platform/paths.h"
+#include "protocol/platform/process.h"
 
 namespace caliper_host {
 
@@ -49,18 +39,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kGitProbeTimeoutMs = 10000;
-constexpr size_t kMaxProbeOutputBytes = 256u * 1024u;
-
 std::string safe_str(const char* s) { return s ? std::string(s) : std::string(); }
-
-std::string trim_copy(const std::string& s) {
-    size_t start = 0;
-    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
-    size_t end = s.size();
-    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
-    return s.substr(start, end - start);
-}
 
 std::string lower_copy(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -102,24 +81,9 @@ bool is_safe_relative_subpath(const std::string& rel) {
     return true;
 }
 
-bool is_program(const fs::path& p) {
-    std::error_code ec;
-    if (!fs::is_regular_file(p, ec)) return false;
-#ifdef _WIN32
-    return true;
-#else
-    return ::access(p.c_str(), X_OK) == 0;
-#endif
-}
-
 std::string find_git_executable() {
-#ifdef _WIN32
-    const char sep = ';';
-    const char* name = "git.exe";
-#else
-    const char sep = ':';
-    const char* name = "git";
-#endif
+    const char sep = caliper::platform::path_list_separator();
+    const auto name = program_name("git");
     if (const char* path_env = std::getenv("PATH"); path_env && *path_env) {
         const std::string path(path_env);
         size_t at = 0;
@@ -135,12 +99,7 @@ std::string find_git_executable() {
             at = end + 1;
         }
     }
-#ifndef _WIN32
-    for (const char* fallback : {"/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"}) {
-        if (is_program(fs::path(fallback))) return fallback;
-    }
-#endif
-    return {};
+    return fallback_git();
 }
 
 bool parse_semver_prefix(const std::string& s, int& maj, int& min, int& pat) {
@@ -195,7 +154,7 @@ std::vector<std::string> compute_combined_licenses(const DemoSpec& spec) {
     std::vector<std::string> out;
     std::set<std::string> seen;
     auto add = [&](const std::string& lic) {
-        const std::string trimmed = trim_copy(lic);
+        const std::string trimmed = trim_output(lic);
         if (!trimmed.empty() && seen.insert(trimmed).second) {
             out.push_back(trimmed);
         }
@@ -580,462 +539,8 @@ bool write_demo_env_and_receipt(const fs::path& demo_dir,
     return write_file_atomic(demo_dir / "demo.json", j.dump() + "\n", error);
 }
 
-#ifndef _WIN32
-
-struct ScopedFd {
-    int fd = -1;
-    explicit ScopedFd(int f = -1) : fd(f) {}
-    ~ScopedFd() { reset(); }
-    ScopedFd(const ScopedFd&) = delete;
-    ScopedFd& operator=(const ScopedFd&) = delete;
-    void reset(int next = -1) {
-        if (fd >= 0) ::close(fd);
-        fd = next;
-    }
-};
-
-char** current_environ() {
-#ifdef __APPLE__
-    return *_NSGetEnviron();
-#else
-    return environ;
-#endif
-}
-
-bool set_cloexec(int fd) { return fd >= 0 && ::fcntl(fd, F_SETFD, FD_CLOEXEC) == 0; }
-
-bool set_nonblock(int fd) {
-    if (fd < 0) return false;
-    const int flags = ::fcntl(fd, F_GETFL, 0);
-    return flags >= 0 && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
-}
-
-bool move_above_stdio(ScopedFd& fd) {
-    if (fd.fd < 0 || fd.fd >= 3) return true;
-    const int duped = ::fcntl(fd.fd, F_DUPFD_CLOEXEC, 3);
-    if (duped < 0) return false;
-    fd.reset(duped);
-    return true;
-}
-
-void kill_and_reap(pid_t pid) {
-    if (pid <= 0) return;
-    ::kill(-pid, SIGKILL);
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-}
-
-bool add_chdir(posix_spawn_file_actions_t* actions, const std::string& dir) {
-#if defined(__APPLE__) || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)))
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#endif
-    return posix_spawn_file_actions_addchdir_np(actions, dir.c_str()) == 0;
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
-#else
-    (void)actions;
-    (void)dir;
-    return false;
-#endif
-}
-
-std::vector<std::string> build_child_env(const std::vector<std::pair<std::string, std::string>>& overrides,
-                                         const std::set<std::string>& unset_keys) {
-    std::set<std::string> replaced;
-    for (const auto& kv : overrides) replaced.insert(kv.first);
-
-    std::vector<std::string> env_storage;
-    if (char** raw_env = current_environ()) {
-        for (char** e = raw_env; *e; ++e) {
-            const std::string entry(*e);
-            const size_t eq = entry.find('=');
-            const std::string key = eq == std::string::npos ? entry : entry.substr(0, eq);
-            if (unset_keys.count(key) > 0 || replaced.count(key) > 0) continue;
-            env_storage.push_back(entry);
-        }
-    }
-    for (const auto& kv : overrides) {
-        env_storage.push_back(kv.first + "=" + kv.second);
-    }
-    return env_storage;
-}
-
-// Runs a short probe process (such as `git rev-parse HEAD`) with a timeout and captures stdout.
-bool run_capture_stdout(const std::vector<std::string>& args,
-                        const std::set<std::string>& unset_env,
-                        std::string* output) {
-    output->clear();
-    if (args.empty()) return false;
-
-    std::vector<std::string> copy = args;
-    std::vector<char*> argv;
-    argv.reserve(copy.size() + 1);
-    for (std::string& a : copy) argv.push_back(a.data());
-    argv.push_back(nullptr);
-
-    std::vector<std::string> env_storage = build_child_env({}, unset_env);
-    std::vector<char*> envp;
-    envp.reserve(env_storage.size() + 1);
-    for (std::string& e : env_storage) envp.push_back(e.data());
-    envp.push_back(nullptr);
-
-    int pipe_fds[2] = {-1, -1};
-    if (::pipe(pipe_fds) != 0) return false;
-    ScopedFd read_fd(pipe_fds[0]);
-    ScopedFd write_fd(pipe_fds[1]);
-    if (!set_cloexec(read_fd.fd) || !set_cloexec(write_fd.fd) ||
-        !move_above_stdio(write_fd) || !set_nonblock(read_fd.fd)) {
-        return false;
-    }
-
-    posix_spawn_file_actions_t actions;
-    if (::posix_spawn_file_actions_init(&actions) != 0) return false;
-    struct ActionsGuard {
-        posix_spawn_file_actions_t* ptr;
-        ~ActionsGuard() { ::posix_spawn_file_actions_destroy(ptr); }
-    } actions_guard{&actions};
-
-    if (::posix_spawn_file_actions_adddup2(&actions, write_fd.fd, STDOUT_FILENO) != 0 ||
-        ::posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) != 0 ||
-        ::posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) != 0) {
-        return false;
-    }
-
-    posix_spawnattr_t attr;
-    if (::posix_spawnattr_init(&attr) != 0) return false;
-    struct AttrGuard {
-        posix_spawnattr_t* ptr;
-        ~AttrGuard() { ::posix_spawnattr_destroy(ptr); }
-    } attr_guard{&attr};
-
-    short flags = POSIX_SPAWN_SETPGROUP;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#endif
-    if (::posix_spawnattr_setflags(&attr, flags) != 0 ||
-        ::posix_spawnattr_setpgroup(&attr, 0) != 0) {
-        return false;
-    }
-
-    pid_t pid = 0;
-    const int spawn_rc = ::posix_spawn(&pid, argv[0], &actions, &attr, argv.data(), envp.data());
-    write_fd.reset();
-    if (spawn_rc != 0) return false;
-
-    using Clock = std::chrono::steady_clock;
-    const auto deadline = Clock::now() + std::chrono::milliseconds(kGitProbeTimeoutMs);
-
-    bool eof = false;
-    bool failed = false;
-    while (!eof) {
-        const auto now = Clock::now();
-        if (now >= deadline) {
-            failed = true;
-            break;
-        }
-        const auto remaining_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        int wait_ms = 1;
-        if (remaining_ms >= static_cast<long long>(std::numeric_limits<int>::max())) {
-            wait_ms = std::numeric_limits<int>::max();
-        } else if (remaining_ms > 0) {
-            wait_ms = static_cast<int>(remaining_ms);
-        }
-
-        struct pollfd pfd{};
-        pfd.fd = read_fd.fd;
-        pfd.events = POLLIN;
-        const int prc = ::poll(&pfd, 1, wait_ms);
-        if (prc < 0) {
-            if (errno == EINTR) continue;
-            failed = true;
-            break;
-        }
-        if (prc == 0) continue;
-
-        if (pfd.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
-            for (;;) {
-                char buf[4096];
-                const ssize_t n = ::read(read_fd.fd, buf, sizeof(buf));
-                if (n > 0) {
-                    const size_t chunk = static_cast<size_t>(n);
-                    if (output->size() + chunk > kMaxProbeOutputBytes) {
-                        failed = true;
-                        break;
-                    }
-                    output->append(buf, chunk);
-                    continue;
-                }
-                if (n == 0) {
-                    eof = true;
-                    break;
-                }
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                failed = true;
-                break;
-            }
-            if (failed) break;
-        }
-    }
-
-    read_fd.reset();
-    if (failed) {
-        kill_and_reap(pid);
-        output->clear();
-        return false;
-    }
-
-    int status = 0;
-    bool reaped = false;
-    for (;;) {
-        const pid_t w = ::waitpid(pid, &status, WNOHANG);
-        if (w == pid) {
-            reaped = true;
-            break;
-        }
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            output->clear();
-            return false;
-        }
-        if (Clock::now() >= deadline) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    if (!reaped) {
-        kill_and_reap(pid);
-        output->clear();
-        return false;
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-
-bool is_cancelled(const DemoInstallOptions& opts) {
-    return opts.cancel && opts.cancel->load();
-}
-
 void emit_progress(const DemoInstallOptions& opts, const std::string& msg) {
     if (opts.on_progress && !msg.empty()) opts.on_progress(msg);
-}
-
-// Runs a child command with optional working directory and environment overrides,
-// streaming output to `out`/`err` (or capturing into `captured_output` when quiet),
-// with optional async cancellation and progress-line forwarding from `opts`.
-int run_process_ex(const std::vector<std::string>& args,
-                   const std::string& cwd,
-                   const std::vector<std::pair<std::string, std::string>>& env_overrides,
-                   const std::set<std::string>& env_unset,
-                   const DemoInstallOptions& opts,
-                   std::ostream& out,
-                   std::ostream& err,
-                   std::string* captured_output = nullptr) {
-    if (args.empty()) return 1;
-    if (is_cancelled(opts)) {
-        err << "caliper: cancelled\n";
-        return 1;
-    }
-
-    const bool quiet = opts.json_output;
-    std::vector<std::string> copy = args;
-    std::vector<char*> argv;
-    argv.reserve(copy.size() + 1);
-    for (std::string& a : copy) argv.push_back(a.data());
-    argv.push_back(nullptr);
-
-    std::vector<std::string> env_storage = build_child_env(env_overrides, env_unset);
-    std::vector<char*> envp;
-    envp.reserve(env_storage.size() + 1);
-    for (std::string& e : env_storage) envp.push_back(e.data());
-    envp.push_back(nullptr);
-
-    int out_fds[2] = {-1, -1};
-    int err_fds[2] = {-1, -1};
-    if (::pipe(out_fds) != 0) {
-        err << "caliper: pipe failed: " << std::strerror(errno) << "\n";
-        return 1;
-    }
-    ScopedFd out_read(out_fds[0]);
-    ScopedFd out_write(out_fds[1]);
-    if (::pipe(err_fds) != 0) {
-        err << "caliper: pipe failed: " << std::strerror(errno) << "\n";
-        return 1;
-    }
-    ScopedFd err_read(err_fds[0]);
-    ScopedFd err_write(err_fds[1]);
-
-    if (!set_cloexec(out_read.fd) || !set_cloexec(out_write.fd) ||
-        !set_cloexec(err_read.fd) || !set_cloexec(err_write.fd) ||
-        !move_above_stdio(out_write) || !move_above_stdio(err_write) ||
-        !set_nonblock(out_read.fd) || !set_nonblock(err_read.fd)) {
-        err << "caliper: failed to configure pipes for " << args[0] << "\n";
-        return 1;
-    }
-
-    posix_spawn_file_actions_t actions;
-    if (::posix_spawn_file_actions_init(&actions) != 0) {
-        err << "caliper: failed to initialize process actions for " << args[0] << "\n";
-        return 1;
-    }
-    struct ActionsGuard {
-        posix_spawn_file_actions_t* ptr;
-        ~ActionsGuard() { ::posix_spawn_file_actions_destroy(ptr); }
-    } actions_guard{&actions};
-
-    if (::posix_spawn_file_actions_adddup2(&actions, out_write.fd, STDOUT_FILENO) != 0 ||
-        ::posix_spawn_file_actions_adddup2(&actions, err_write.fd, STDERR_FILENO) != 0 ||
-        ::posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) != 0) {
-        err << "caliper: failed to attach stdio for " << args[0] << "\n";
-        return 1;
-    }
-    if (!cwd.empty() && !add_chdir(&actions, cwd)) {
-        err << "caliper: failed to set working directory " << cwd << "\n";
-        return 1;
-    }
-
-    posix_spawnattr_t attr;
-    if (::posix_spawnattr_init(&attr) != 0) {
-        err << "caliper: failed to initialize process attributes for " << args[0] << "\n";
-        return 1;
-    }
-    struct AttrGuard {
-        posix_spawnattr_t* ptr;
-        ~AttrGuard() { ::posix_spawnattr_destroy(ptr); }
-    } attr_guard{&attr};
-    short flags = POSIX_SPAWN_SETPGROUP;
-#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
-    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
-#endif
-    if (::posix_spawnattr_setflags(&attr, flags) != 0 ||
-        ::posix_spawnattr_setpgroup(&attr, 0) != 0) {
-        err << "caliper: failed to configure process group for " << args[0] << "\n";
-        return 1;
-    }
-
-    pid_t pid = 0;
-    const int spawn_rc = ::posix_spawn(&pid, argv[0], &actions, &attr, argv.data(), envp.data());
-    out_write.reset();
-    err_write.reset();
-    if (spawn_rc != 0) {
-        err << "caliper: could not run " << args[0] << ": " << std::strerror(spawn_rc) << "\n";
-        return 1;
-    }
-    if (opts.on_child_pid) opts.on_child_pid(static_cast<std::int64_t>(pid));
-
-    std::string out_line, err_line;
-    auto feed_progress = [&](std::string& line_buf, const char* data, size_t len) {
-        if (!opts.on_progress) return;
-        for (size_t i = 0; i < len; ++i) {
-            const char c = data[i];
-            if (c == '\n' || c == '\r') {
-                const std::string line = trim_copy(line_buf);
-                if (!line.empty()) opts.on_progress(line);
-                line_buf.clear();
-            } else if (line_buf.size() < 512) {
-                line_buf.push_back(c);
-            }
-        }
-    };
-
-    auto drain_fd = [&](ScopedFd& sfd, std::ostream& dst, std::string& line_buf) {
-        char buf[4096];
-        for (;;) {
-            const ssize_t n = ::read(sfd.fd, buf, sizeof(buf));
-            if (n > 0) {
-                if (captured_output) captured_output->append(buf, static_cast<size_t>(n));
-                feed_progress(line_buf, buf, static_cast<size_t>(n));
-                if (!quiet) {
-                    dst.write(buf, n);
-                    dst.flush();
-                }
-                continue;
-            }
-            if (n == 0) {
-                if (opts.on_progress && !line_buf.empty()) {
-                    const std::string line = trim_copy(line_buf);
-                    if (!line.empty()) opts.on_progress(line);
-                    line_buf.clear();
-                }
-                sfd.reset();
-                return;
-            }
-            if (errno == EINTR) continue;
-            if (errno == EAGAIN || errno == EWOULDBLOCK) return;
-            sfd.reset();
-            return;
-        }
-    };
-
-    bool cancelled = is_cancelled(opts);
-    while (!cancelled && (out_read.fd >= 0 || err_read.fd >= 0)) {
-        struct pollfd pfds[2]{};
-        int idx_out = -1;
-        int idx_err = -1;
-        nfds_t count = 0;
-        if (out_read.fd >= 0) {
-            idx_out = static_cast<int>(count);
-            pfds[count].fd = out_read.fd;
-            pfds[count].events = POLLIN;
-            ++count;
-        }
-        if (err_read.fd >= 0) {
-            idx_err = static_cast<int>(count);
-            pfds[count].fd = err_read.fd;
-            pfds[count].events = POLLIN;
-            ++count;
-        }
-        const int prc = ::poll(pfds, count, opts.cancel ? 50 : -1);
-        if (prc < 0) {
-            if (errno == EINTR) {
-                cancelled = is_cancelled(opts);
-                continue;
-            }
-            break;
-        }
-        if (idx_out >= 0 && (pfds[idx_out].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
-            drain_fd(out_read, out, out_line);
-        }
-        if (idx_err >= 0 && (pfds[idx_err].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
-            drain_fd(err_read, err, err_line);
-        }
-        cancelled = is_cancelled(opts);
-    }
-
-    out_read.reset();
-    err_read.reset();
-
-    if (opts.on_child_pid) opts.on_child_pid(0);
-    if (cancelled || is_cancelled(opts)) {
-        kill_and_reap(pid);
-        err << "caliper: cancelled\n";
-        return 1;
-    }
-
-    int status = 0;
-    if (opts.cancel) {
-        for (;;) {
-            const pid_t w = ::waitpid(pid, &status, WNOHANG);
-            if (w == pid) break;
-            if (w < 0) {
-                if (errno == EINTR) continue;
-                return 1;
-            }
-            if (is_cancelled(opts)) {
-                kill_and_reap(pid);
-                err << "caliper: cancelled\n";
-                return 1;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-    } else {
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-        }
-    }
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return 1;
 }
 
 const std::set<std::string>& git_unset_env() {
@@ -1048,13 +553,12 @@ std::string git_rev_parse_head(const std::string& git_exe, const fs::path& repo_
     std::error_code ec;
     if (!fs::is_directory(repo_dir, ec)) return {};
     std::string raw;
-    if (!run_capture_stdout({git_exe, "-C", repo_dir.string(), "rev-parse", "HEAD"}, git_unset_env(), &raw)) {
+    if (!tool_runner()->capture({git_exe, "-C", repo_dir.string(), "rev-parse", "HEAD"}, git_unset_env(), &raw)) {
         return {};
     }
-    return trim_copy(raw);
+    return trim_output(raw);
 }
 
-#endif  // _WIN32
 
 std::string resolve_runtime_dir_for_demos(const std::string& override_runtime_dir) {
     if (!override_runtime_dir.empty()) return override_runtime_dir;
@@ -1065,11 +569,7 @@ std::string find_managed_python_for_runtime(const std::string& override_runtime_
                                             const std::string& runtime_dir) {
     if (runtime_dir.empty()) return {};
     if (!override_runtime_dir.empty()) {
-#ifdef _WIN32
-        const fs::path py = fs::path(runtime_dir) / "venv" / "Scripts" / "python.exe";
-#else
-        const fs::path py = fs::path(runtime_dir) / "venv" / "bin" / "python";
-#endif
+        const fs::path py = fs::path(runtime_dir) / "venv" / caliper::platform::venv_python();
         std::error_code ec;
         return fs::is_regular_file(py, ec) ? py.string() : std::string();
     }
@@ -1131,7 +631,7 @@ bool check_or_prompt_licenses(const DemoSpec& demo,
         err << "caliper: license not accepted for demo '" << demo.id << "'\n";
         return false;
     }
-    const std::string ans = lower_copy(trim_copy(line));
+    const std::string ans = lower_copy(trim_output(line));
     if (ans != "y" && ans != "yes") {
         err << "caliper: license not accepted for demo '" << demo.id << "'\n";
         return false;
@@ -1139,7 +639,6 @@ bool check_or_prompt_licenses(const DemoSpec& demo,
     return true;
 }
 
-#ifndef _WIN32
 
 std::vector<std::pair<std::string, std::string>> build_uv_env(const std::string& runtime_dir,
                                                               const fs::path& demo_dir) {
@@ -1173,7 +672,7 @@ bool download_demo_models(const DemoSpec& demo,
     const auto uv_env = build_uv_env(runtime_dir, demo_dir);
 
     for (const DemoDownloadSpec& dl : demo.downloads) {
-        if (is_cancelled(opts)) {
+        if (demo_cancelled(opts)) {
             err << "caliper: cancelled\n";
             return false;
         }
@@ -1226,7 +725,7 @@ bool download_demo_models(const DemoSpec& demo,
                 "from huggingface_hub import snapshot_download; import sys; "
                 "snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2])";
             std::string captured;
-            const int rc = run_process_ex(
+            const int rc = tool_runner()->run_demo_tool(
                 {demo_python.string(), "-c", kHfCode, dl.source_repo, dst.string()},
                 repo_dir.string(),
                 uv_env,
@@ -1236,7 +735,7 @@ bool download_demo_models(const DemoSpec& demo,
                 err,
                 &captured);
             if (rc != 0) {
-                if (is_cancelled(opts)) return false;
+                if (demo_cancelled(opts)) return false;
                 if (opts.json_output && !captured.empty()) err << captured;
                 err << "caliper: failed to download Hugging Face repo '" << dl.source_repo
                     << "' for demo '" << demo.id << "'\n";
@@ -1259,7 +758,7 @@ bool install_demo_packages(const DemoSpec& demo,
                            const DemoInstallOptions& opts,
                            std::ostream& out,
                            std::ostream& err) {
-    if (is_cancelled(opts)) {
+    if (demo_cancelled(opts)) {
         err << "caliper: cancelled\n";
         return false;
     }
@@ -1282,7 +781,7 @@ bool install_demo_packages(const DemoSpec& demo,
     emit_progress(opts, "Installing packages for " + demo.title + "...");
     const auto uv_env = build_uv_env(runtime_dir, demo_dir);
     std::string captured;
-    const int rc = run_process_ex(
+    const int rc = tool_runner()->run_demo_tool(
         pip_argv,
         (demo_dir / "repo").string(),
         uv_env,
@@ -1292,7 +791,7 @@ bool install_demo_packages(const DemoSpec& demo,
         err,
         &captured);
     if (rc != 0) {
-        if (is_cancelled(opts)) return false;
+        if (demo_cancelled(opts)) return false;
         if (opts.json_output && !captured.empty()) err << captured;
         err << "caliper: uv pip install failed for demo '" << demo.id << "' with exit status " << rc << "\n";
         return false;
@@ -1310,7 +809,7 @@ bool update_single_demo(const DemoStatus& st,
                         std::ostream& out,
                         std::ostream& err,
                         caliper_net::Json* json_item_out) {
-    if (is_cancelled(opts)) {
+    if (demo_cancelled(opts)) {
         err << "caliper: cancelled\n";
         return false;
     }
@@ -1352,7 +851,7 @@ bool update_single_demo(const DemoStatus& st,
     std::string captured;
     if (!fs::is_directory(repo_dir, ec)) {
         emit_progress(opts, "Cloning " + demo.title + " repository...");
-        const int clone_rc = run_process_ex(
+        const int clone_rc = tool_runner()->run_demo_tool(
             {git_exe, "clone", "--no-checkout", demo.repository, repo_dir.string()},
             "",
             {},
@@ -1362,7 +861,7 @@ bool update_single_demo(const DemoStatus& st,
             err,
             &captured);
         if (clone_rc != 0) {
-            if (is_cancelled(opts)) return false;
+            if (demo_cancelled(opts)) return false;
             if (opts.json_output && !captured.empty()) err << captured;
             err << "caliper: git clone failed for demo '" << demo.id << "'\n";
             return false;
@@ -1370,7 +869,7 @@ bool update_single_demo(const DemoStatus& st,
     } else {
         emit_progress(opts, "Fetching " + demo.title + " updates...");
         captured.clear();
-        const int fetch_rc = run_process_ex(
+        const int fetch_rc = tool_runner()->run_demo_tool(
             {git_exe, "-C", repo_dir.string(), "fetch", demo.repository},
             "",
             {},
@@ -1380,10 +879,10 @@ bool update_single_demo(const DemoStatus& st,
             err,
             &captured);
         if (fetch_rc != 0) {
-            if (is_cancelled(opts)) return false;
+            if (demo_cancelled(opts)) return false;
             // Try fetching the specific commit directly before giving up.
             captured.clear();
-            const int fetch_commit_rc = run_process_ex(
+            const int fetch_commit_rc = tool_runner()->run_demo_tool(
                 {git_exe, "-C", repo_dir.string(), "fetch", demo.repository, demo.commit},
                 "",
                 {},
@@ -1393,7 +892,7 @@ bool update_single_demo(const DemoStatus& st,
                 err,
                 &captured);
             if (fetch_commit_rc != 0) {
-                if (is_cancelled(opts)) return false;
+                if (demo_cancelled(opts)) return false;
                 if (opts.json_output && !captured.empty()) err << captured;
                 err << "caliper: git fetch failed for demo '" << demo.id << "'\n";
                 return false;
@@ -1403,7 +902,7 @@ bool update_single_demo(const DemoStatus& st,
 
     emit_progress(opts, "Checking out pinned commit...");
     captured.clear();
-    int co_rc = run_process_ex(
+    int co_rc = tool_runner()->run_demo_tool(
         {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
         "",
         {},
@@ -1413,9 +912,9 @@ bool update_single_demo(const DemoStatus& st,
         err,
         &captured);
     if (co_rc != 0) {
-        if (is_cancelled(opts)) return false;
+        if (demo_cancelled(opts)) return false;
         captured.clear();
-        const int fetch_commit_rc = run_process_ex(
+        const int fetch_commit_rc = tool_runner()->run_demo_tool(
             {git_exe, "-C", repo_dir.string(), "fetch", demo.repository, demo.commit},
             "",
             {},
@@ -1426,7 +925,7 @@ bool update_single_demo(const DemoStatus& st,
             &captured);
         if (fetch_commit_rc == 0) {
             captured.clear();
-            co_rc = run_process_ex(
+            co_rc = tool_runner()->run_demo_tool(
                 {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
                 "",
                 {},
@@ -1438,13 +937,13 @@ bool update_single_demo(const DemoStatus& st,
         }
     }
     if (co_rc != 0) {
-        if (is_cancelled(opts)) return false;
+        if (demo_cancelled(opts)) return false;
         if (opts.json_output && !captured.empty()) err << captured;
         err << "caliper: failed to check out pinned commit " << demo.commit << " for demo '" << demo.id << "'\n";
         return false;
     }
 
-    if (is_cancelled(opts)) {
+    if (demo_cancelled(opts)) {
         err << "caliper: cancelled\n";
         return false;
     }
@@ -1458,7 +957,7 @@ bool update_single_demo(const DemoStatus& st,
     // A checkout at the same pin leaves deleted worktree files absent.
     // Restore only those files, without overwriting edits to existing files.
     std::string deleted;
-    if (!run_capture_stdout({git_exe, "-C", repo_dir.string(), "ls-files", "--deleted", "-z"}, git_unset_env(), &deleted)) {
+    if (!tool_runner()->capture({git_exe, "-C", repo_dir.string(), "ls-files", "--deleted", "-z"}, git_unset_env(), &deleted)) {
         err << "caliper: cannot inspect missing demo files\n";
         return false;
     }
@@ -1469,7 +968,7 @@ bool update_single_demo(const DemoStatus& st,
         std::vector<std::string> args = {git_exe, "--literal-pathspecs", "-C", repo_dir.string(),
                                          "restore", "--source", demo.commit, "--worktree", "--"};
         args.insert(args.end(), missing.begin() + begin, missing.begin() + std::min(begin + 128, missing.size()));
-        if (run_process_ex(args, "", {}, git_unset_env(), opts, out, err, nullptr) != 0) {
+        if (tool_runner()->run_demo_tool(args, "", {}, git_unset_env(), opts, out, err, nullptr) != 0) {
             err << "caliper: cannot restore missing demo files\n";
             return false;
         }
@@ -1481,7 +980,7 @@ bool update_single_demo(const DemoStatus& st,
         const std::string py_arg =
             (!managed_python.empty() && requested_py == "3.12") ? managed_python : requested_py;
         captured.clear();
-        const int venv_rc = run_process_ex(
+        const int venv_rc = tool_runner()->run_demo_tool(
             {uv_exe, "venv", "--python", py_arg, venv_dir.string()},
             "",
             build_uv_env(runtime_dir, demo_dir),
@@ -1491,7 +990,7 @@ bool update_single_demo(const DemoStatus& st,
             err,
             &captured);
         if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
-            if (is_cancelled(opts)) return false;
+            if (demo_cancelled(opts)) return false;
             if (opts.json_output && !captured.empty()) err << captured;
             err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
             return false;
@@ -1508,7 +1007,7 @@ bool update_single_demo(const DemoStatus& st,
             return false;
         }
     }
-    if (is_cancelled(opts)) {
+    if (demo_cancelled(opts)) {
         err << "caliper: cancelled\n";
         return false;
     }
@@ -1539,7 +1038,6 @@ bool update_single_demo(const DemoStatus& st,
     return true;
 }
 
-#endif  // _WIN32
 
 caliper_net::Json demo_status_to_json(const DemoStatus& st) {
     using caliper_net::Json;
@@ -1747,24 +1245,23 @@ DemoCatalogState probe_demos(const std::string& override_runtime_dir,
             } else {
                 const DemoReceipt receipt = read_demo_receipt(demo_dir);
                 st.models_downloaded = receipt.models_downloaded;
-#ifndef _WIN32
-                const fs::path repo_dir = demo_dir / "repo";
-                const fs::path venv_py = demo_dir / "venv" / "bin" / "python";
-                if (fs::is_directory(repo_dir, ec)) {
-                    st.installed_commit = git_rev_parse_head(git_exe, repo_dir);
-                }
-                const bool has_venv = fs::is_regular_file(venv_py, ec);
-                if (fs::is_directory(repo_dir, ec) && !spec.commit.empty() &&
-                    receipt.present && receipt.installed_commit == spec.commit &&
-                    st.installed_commit == spec.commit && has_venv) {
-                    st.status = DemoInstallStatus::Installed;
+                if (tool_runner()) {
+                    const fs::path repo_dir = demo_dir / "repo";
+                    const fs::path venv_py = demo_dir / "venv" / "bin" / "python";
+                    if (fs::is_directory(repo_dir, ec)) {
+                        st.installed_commit = git_rev_parse_head(git_exe, repo_dir);
+                    }
+                    const bool has_venv = fs::is_regular_file(venv_py, ec);
+                    if (fs::is_directory(repo_dir, ec) && !spec.commit.empty() &&
+                        receipt.present && receipt.installed_commit == spec.commit &&
+                        st.installed_commit == spec.commit && has_venv) {
+                        st.status = DemoInstallStatus::Installed;
+                    } else {
+                        st.status = DemoInstallStatus::UpdateAvailable;
+                    }
                 } else {
                     st.status = DemoInstallStatus::UpdateAvailable;
                 }
-#else
-                (void)git_exe;
-                st.status = DemoInstallStatus::UpdateAvailable;
-#endif
             }
         }
         state.demos.push_back(std::move(st));
@@ -1776,13 +1273,7 @@ int install_demo(const std::string& id_or_example_id,
                  const DemoInstallOptions& opts,
                  std::ostream& out,
                  std::ostream& err) {
-#ifdef _WIN32
-    (void)id_or_example_id;
-    (void)opts;
-    (void)out;
-    err << "caliper: " << windows_unavailable_message("caliper demo") << "\n";
-    return 1;
-#else
+    if (!require_tools("caliper demo", err)) return 1;
     std::vector<DemoSpec> catalog;
     std::string cat_err;
     if (!load_demo_catalog(&catalog, nullptr, &cat_err, opts.override_catalog_path)) {
@@ -1880,7 +1371,7 @@ int install_demo(const std::string& id_or_example_id,
     const fs::path repo_dir = demo_dir / "repo";
     emit_progress(opts, "Cloning " + demo.title + " repository...");
     std::string captured;
-    const int clone_rc = run_process_ex(
+    const int clone_rc = tool_runner()->run_demo_tool(
         {git_exe, "clone", "--no-checkout", demo.repository, repo_dir.string()},
         "",
         {},
@@ -1890,7 +1381,7 @@ int install_demo(const std::string& id_or_example_id,
         err,
         &captured);
     if (clone_rc != 0) {
-        if (is_cancelled(opts)) return 1;
+        if (demo_cancelled(opts)) return 1;
         if (opts.json_output && !captured.empty()) err << captured;
         err << "caliper: git clone failed for demo '" << demo.id << "'\n";
         return 1;
@@ -1898,7 +1389,7 @@ int install_demo(const std::string& id_or_example_id,
 
     emit_progress(opts, "Checking out pinned commit...");
     captured.clear();
-    int co_rc = run_process_ex(
+    int co_rc = tool_runner()->run_demo_tool(
         {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
         "",
         {},
@@ -1908,9 +1399,9 @@ int install_demo(const std::string& id_or_example_id,
         err,
         &captured);
     if (co_rc != 0) {
-        if (is_cancelled(opts)) return 1;
+        if (demo_cancelled(opts)) return 1;
         captured.clear();
-        const int fetch_rc = run_process_ex(
+        const int fetch_rc = tool_runner()->run_demo_tool(
             {git_exe, "-C", repo_dir.string(), "fetch", "origin", demo.commit},
             "",
             {},
@@ -1921,7 +1412,7 @@ int install_demo(const std::string& id_or_example_id,
             &captured);
         if (fetch_rc == 0) {
             captured.clear();
-            co_rc = run_process_ex(
+            co_rc = tool_runner()->run_demo_tool(
                 {git_exe, "-C", repo_dir.string(), "checkout", "--detach", demo.commit},
                 "",
                 {},
@@ -1933,13 +1424,13 @@ int install_demo(const std::string& id_or_example_id,
         }
     }
     if (co_rc != 0) {
-        if (is_cancelled(opts)) return 1;
+        if (demo_cancelled(opts)) return 1;
         if (opts.json_output && !captured.empty()) err << captured;
         err << "caliper: commit pin mismatch for demo '" << demo.id << "': could not check out " << demo.commit << "\n";
         return 1;
     }
 
-    if (is_cancelled(opts)) {
+    if (demo_cancelled(opts)) {
         err << "caliper: cancelled\n";
         return 1;
     }
@@ -1958,7 +1449,7 @@ int install_demo(const std::string& id_or_example_id,
 
     emit_progress(opts, "Creating Python environment...");
     captured.clear();
-    const int venv_rc = run_process_ex(
+    const int venv_rc = tool_runner()->run_demo_tool(
         {uv_exe, "venv", "--python", py_arg, venv_dir.string()},
         "",
         build_uv_env(runtime_dir, demo_dir),
@@ -1968,7 +1459,7 @@ int install_demo(const std::string& id_or_example_id,
         err,
         &captured);
     if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
-        if (is_cancelled(opts)) return 1;
+        if (demo_cancelled(opts)) return 1;
         if (opts.json_output && !captured.empty()) err << captured;
         err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
         return 1;
@@ -1984,7 +1475,7 @@ int install_demo(const std::string& id_or_example_id,
             return 1;
         }
     }
-    if (is_cancelled(opts)) {
+    if (demo_cancelled(opts)) {
         err << "caliper: cancelled\n";
         return 1;
     }
@@ -2015,20 +1506,13 @@ int install_demo(const std::string& id_or_example_id,
         out << "installed demo " << demo.id << " at " << actual_commit << " in " << demo_dir.string() << "\n";
     }
     return 0;
-#endif
 }
 
 int update_demos(const std::string& optional_id_or_example_id,
                  const DemoInstallOptions& opts,
                  std::ostream& out,
                  std::ostream& err) {
-#ifdef _WIN32
-    (void)optional_id_or_example_id;
-    (void)opts;
-    (void)out;
-    err << "caliper: " << windows_unavailable_message("caliper demo") << "\n";
-    return 1;
-#else
+    if (!require_tools("caliper demo", err)) return 1;
     std::string probe_err;
     const SetupEnvironmentState empty_setup;
     const DemoCatalogState catalog_state =
@@ -2139,20 +1623,13 @@ int update_demos(const std::string& optional_id_or_example_id,
         out << j.dump() << "\n";
     }
     return 0;
-#endif
 }
 
 int remove_demo(const std::string& id_or_example_id,
                 const DemoInstallOptions& opts,
                 std::ostream& out,
                 std::ostream& err) {
-#ifdef _WIN32
-    (void)id_or_example_id;
-    (void)opts;
-    (void)out;
-    err << "caliper: " << windows_unavailable_message("caliper demo") << "\n";
-    return 1;
-#else
+    if (!require_tools("caliper demo", err)) return 1;
     std::vector<DemoSpec> catalog;
     std::string cat_err;
     if (!load_demo_catalog(&catalog, nullptr, &cat_err, opts.override_catalog_path)) {
@@ -2208,17 +1685,10 @@ int remove_demo(const std::string& id_or_example_id,
         out << "removed demo " << demo.id << " from " << demo_dir.string() << "\n";
     }
     return 0;
-#endif
 }
 
 int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err) {
-#ifdef _WIN32
-    (void)cl;
-    (void)ctx;
-    (void)out;
-    err << "caliper: " << windows_unavailable_message("caliper demo") << "\n";
-    return 1;
-#else
+    if (!require_tools("caliper demo", err)) return 1;
     const std::string action = cl.operands.empty() ? std::string("list") : cl.operands[0];
 
     if (action == "list") {
@@ -2318,7 +1788,6 @@ int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, st
 
     err << "caliper: unknown demo action: " << action << "\n";
     return 2;
-#endif
 }
 
 }  // namespace caliper_host

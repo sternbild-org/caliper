@@ -7257,22 +7257,22 @@ copies = [
 
 [limit.demo_git_probe_timeout_ms]
 summary = "Maximum wait in milliseconds for local git revision probes in Demo Manager."
-source = "Matches the 10 s subprocess probe ceiling in `src/cli/cli_setup.cpp` (`kProbeTimeoutMs`)."
+source = "Matches the 10 s subprocess probe ceiling in `src/cli/platform/tools_posix.cpp` (`kProbeTimeoutMs`)."
 status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/cli/cli_demo.cpp", pattern = 'constexpr int kGitProbeTimeoutMs = (?P<value>\d+);' },
+    { file = "src/cli/platform/tools_posix.cpp", pattern = 'constexpr int kGitProbeTimeoutMs = (?P<value>\d+);' },
 ]
 
 [limit.demo_probe_output_cap_bytes]
 summary = "Maximum captured stdout byte count for local git revision probes in Demo Manager."
-source = "Matches the 256 KiB subprocess probe output ceiling in `src/cli/cli_setup.cpp` (`kMaxProbeOutputBytes`)."
+source = "Matches the 256 KiB subprocess probe output ceiling in `src/cli/platform/tools_posix.cpp` (`kMaxProbeOutputBytes`)."
 status = "active"
 class = "input_safety"
 value = 262144
 copies = [
-    { file = "src/cli/cli_demo.cpp", pattern = 'constexpr size_t kMaxProbeOutputBytes = 256u \* 1024u;' },
+    { file = "src/cli/platform/tools_posix.cpp", pattern = 'constexpr size_t kMaxProbeOutputBytes = 256u \* 1024u;' },
 ]
 
 # ---------------------------------------------------------------------------

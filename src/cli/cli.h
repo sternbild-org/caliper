@@ -107,13 +107,10 @@
 #include <string>
 #include <system_error>
 #include <vector>
-#ifdef _WIN32
-#include <process.h>   // _getpid
-#else
-#include <unistd.h>    // getpid
-#endif
+#include "protocol/platform/process.h"
 
 namespace caliper_host {
+bool input_is_terminal();
 
 struct CommandLine {
     enum class Command { Run, Help, Dev, List, Check, Install, New, Build, Info, Shot, Serve, Setup, Demo };
@@ -1335,11 +1332,7 @@ inline int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream&
     }
     std::string hub_text;
     if (!ctx.hub_file.empty()) {
-#ifdef _WIN32
-        const long pid = (long)_getpid();
-#else
-        const long pid = (long)getpid();
-#endif
+        const long pid = caliper::platform::process_id();
         hub_text = caliper_net::hub_file_text(hub.port(), hub.token(), pid);
         if (!caliper_net::write_hub_file(ctx.hub_file, hub_text, &why)) {
             err << "caliper: " << why << "; producers must be given the hub's address\n";

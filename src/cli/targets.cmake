@@ -2,10 +2,24 @@
 # (src/cli/cli_setup.h, src/cli/cli_demo.h), shared by `caliper setup`,
 # `caliper demo`, the unit tests, and the app settings surface.
 add_library(caliper_cli_setup STATIC
+    src/cli/platform/tools.cpp
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
 target_include_directories(caliper_cli_setup PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_cli_setup PUBLIC caliper_host_lib caliper_app_paths caliper_net)
+target_compile_definitions(caliper_cli_setup PRIVATE CALIPER_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}")
+if(WIN32)
+    target_sources(caliper_cli_setup PRIVATE src/cli/platform/tools_win.cpp)
+else()
+    if(APPLE)
+        set(_cli_os mac)
+    else()
+        set(_cli_os linux)
+    endif()
+    target_sources(caliper_cli_setup PRIVATE src/cli/platform/tools_posix.cpp
+        src/cli/platform/package_${_cli_os}.cpp)
+    target_link_libraries(caliper_cli_setup PRIVATE caliper_spawn)
+endif()
 set_target_properties(caliper_cli_setup PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -36,8 +50,19 @@ target_link_libraries(caliper_cli PUBLIC caliper_cli_setup PRIVATE caliper_new_t
 if(BUILD_TESTS)
     caliper_module_tests(cli SOURCES
         tests/commands/test_cli.cpp tests/commands/test_instrument_search.cpp
-        src/cli/tests/test_cli_setup.cpp src/cli/tests/test_cli_demo.cpp
+        src/cli/tests/test_cli_setup.cpp src/cli/tests/test_demo_catalog.cpp
         LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker)
+    target_include_directories(caliper_cli_tests PRIVATE tests)
+    if(UNIX)
+        target_sources(caliper_cli_tests PRIVATE
+            src/cli/platform/tests/test_cli_posix.cpp
+            src/cli/platform/tests/test_demo_posix.cpp
+            src/cli/platform/tests/test_setup_posix.cpp
+            src/cli/platform/tests/test_url_${_cli_os}.cpp)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            target_sources(caliper_cli_tests PRIVATE src/cli/platform/tests/test_setup_linux.cpp)
+        endif()
+    endif()
     caliper_instrument_fixture(caliper_cli_tests hello_world)
     # The server fixtures use process signals and local sockets.
     set_tests_properties(caliper_cli_tests PROPERTIES RUN_SERIAL TRUE)
