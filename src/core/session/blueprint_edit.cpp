@@ -6,6 +6,7 @@
 #include <core/session/program_commands.h>
 
 #include <core/blueprint/format.h>
+#include <core/blueprint/layout.h>
 #include <core/blueprint/patch.h>
 
 #include <algorithm>
@@ -74,15 +75,16 @@ bool remove_leaf(LayoutNode& node, const std::string& panel, bool* remove_self, 
     for (std::size_t i = 0; i < node.children.size(); ++i) {
         bool drop = false;
         if (!remove_leaf(node.children[i], panel, &drop, depth + 1)) continue;
-        if (drop) node.children.erase(node.children.begin() + static_cast<std::ptrdiff_t>(i));
+        if (drop) {
+            node.children.erase(node.children.begin() + static_cast<std::ptrdiff_t>(i));
+            node.shares.clear();  // a split whose children change shares its space equally
+        }
         if (node.children.empty()) {
             *remove_self = true;
         } else if (node.kind == LayoutNode::Kind::split && node.children.size() == 1) {
             LayoutNode only = std::move(node.children[0]);
             if (only.kind != LayoutNode::Kind::panel && !only.title && node.title) only.title = node.title;
             node = std::move(only);
-        } else if (node.kind == LayoutNode::Kind::split && node.children.size() != 2) {
-            node.ratio.reset();
         }
         return true;
     }
@@ -113,7 +115,7 @@ bool place_next_to(LayoutNode& node, const std::string& target, const std::strin
                 wrap.children.push_back(LayoutNode::of_panel(panel));
             }
             const double first = tidy_ratio(new_first ? share : 1.0 - share);
-            if (std::fabs(first - 0.5) > 1e-12) wrap.ratio = first;
+            if (std::fabs(first - 0.5) > 1e-12) wrap.shares = blueprint::two_way_shares(first);
         }
         node = std::move(wrap);
         return true;
@@ -444,7 +446,7 @@ struct Flattener {
         for (const auto& c : node.children) children.push_back(visit(c, depth + 1));
         json n{{"id", id},
                {"split", node.kind == LayoutNode::Kind::tabs ? "tabs" : blueprint::to_string(node.split)},
-               {"ratio", node.kind == LayoutNode::Kind::split && node.ratio ? json(*node.ratio) : json(nullptr)},
+               {"ratio", nullptr},  // a split gives its proportion as shares
                {"children", std::move(children)}};
         if (node.title) n["title"] = *node.title;
         // Version 1: the shares of a split and the minimums of its leaves.
@@ -486,6 +488,7 @@ struct Unflattener {
         const json& node = nodes[it->second];
         const std::string base = "args.layout.nodes[" + std::to_string(it->second) + "]";
         const std::string split = node.value("split", std::string());
+        // A ratio gives the shares of a split of two children.
         const bool has_ratio = node.contains("ratio") && node["ratio"].is_number();
         if (split == "tabs") {
             if (has_ratio) {
@@ -499,7 +502,6 @@ struct Unflattener {
                 error = fail(caliper_codes::kLayoutInvalid, "A node splits horizontal, vertical or tabs.", base + ".split");
                 return false;
             }
-            if (has_ratio) out.ratio = node["ratio"].get<double>();
         }
         if (node.contains("title") && node["title"].is_string()) out.title = node["title"].get<std::string>();
         if (node.contains("shares") && node["shares"].is_array()) {
@@ -532,6 +534,15 @@ struct Unflattener {
                 child.min = std::array<std::int64_t, 2>{(*min)[0].get<std::int64_t>(), (*min)[1].get<std::int64_t>()};
             }
             out.children.push_back(std::move(child));
+        }
+        if (has_ratio) {
+            if (out.children.size() != 2) {
+                error = fail(caliper_codes::kLayoutInvalid,
+                             "ratio applies only to a split of exactly two children; a split of more takes shares.",
+                             base + ".ratio");
+                return false;
+            }
+            out.shares = blueprint::two_way_shares(node["ratio"].get<double>());
         }
         return true;
     }

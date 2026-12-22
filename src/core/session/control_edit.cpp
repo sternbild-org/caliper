@@ -16,6 +16,7 @@
 #include <core/session/blueprint_edit.h>
 
 #include <core/blueprint/control.h>
+#include <core/blueprint/layout.h>
 
 #include <cmath>
 #include <utility>
@@ -75,15 +76,16 @@ bool remove_leaf(LayoutNode& node, const std::string& id, bool* remove_self, int
     for (std::size_t i = 0; i < node.children.size(); ++i) {
         bool drop = false;
         if (!remove_leaf(node.children[i], id, &drop, depth + 1)) continue;
-        if (drop) node.children.erase(node.children.begin() + static_cast<std::ptrdiff_t>(i));
+        if (drop) {
+            node.children.erase(node.children.begin() + static_cast<std::ptrdiff_t>(i));
+            node.shares.clear();  // a split whose children change shares its space equally
+        }
         if (node.children.empty()) {
             *remove_self = true;
         } else if (node.kind == LayoutNode::Kind::split && node.children.size() == 1) {
             LayoutNode only = std::move(node.children[0]);
             if (only.kind != LayoutNode::Kind::panel && !only.title && node.title) only.title = node.title;
             node = std::move(only);
-        } else if (node.kind == LayoutNode::Kind::split && node.children.size() != 2) {
-            node.ratio.reset();
         }
         return true;
     }
@@ -115,7 +117,7 @@ bool place_next_to(LayoutNode& node, const std::string& target, const std::strin
                 wrap.children.push_back(LayoutNode::of_panel(id));
             }
             const double first = tidy_ratio(new_first ? share : 1.0 - share);
-            if (std::fabs(first - 0.5) > 1e-12) wrap.ratio = first;
+            if (std::fabs(first - 0.5) > 1e-12) wrap.shares = blueprint::two_way_shares(first);
         }
         node = std::move(wrap);
         return true;
@@ -205,7 +207,7 @@ LayoutNode add_to_control_row(std::optional<LayoutNode> layout, const blueprint:
             *row = std::move(split);
         } else {
             row->children.push_back(LayoutNode::of_panel(id));
-            if (row->children.size() != 2) row->ratio.reset();
+            row->shares.clear();  // a split whose children change shares its space equally
         }
         return root;
     }

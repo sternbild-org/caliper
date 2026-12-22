@@ -223,7 +223,6 @@ std::optional<bp::LayoutNode> prune_closed(bp::LayoutNode node, const std::set<s
     if (children.empty()) return std::nullopt;
     if (node.kind == Kind::split) {
         if (children.size() == 1) return std::move(children.front());
-        if (children.size() != 2) node.ratio.reset();
         if (children.size() != node.children.size()) node.shares.clear();
     }
     node.children = std::move(children);

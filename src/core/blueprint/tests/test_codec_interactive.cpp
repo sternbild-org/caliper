@@ -330,7 +330,6 @@ TEST_CASE("a version 4 document with every interactive key reads into the expect
 
     REQUIRE(s.layout.has_value());
     CHECK(s.layout->shares == std::vector<double>{6, 3, 1});
-    CHECK_FALSE(s.layout->ratio.has_value());
     const cs::LayoutNode& leaf = s.layout->children[0].children[0];
     CHECK(leaf.kind == cs::LayoutNode::Kind::panel);
     CHECK(leaf.panel == "world");

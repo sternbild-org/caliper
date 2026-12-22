@@ -236,7 +236,7 @@ std::string key_text(const std::string& k) {
 }
 
 const std::vector<std::string>& layout_order() {
-    static const std::vector<std::string> v = {"panel", "min", "split", "tabs", "ratio", "shares", "title", "children", "x"};
+    static const std::vector<std::string> v = {"panel", "min", "split", "tabs", "shares", "title", "children", "x"};
     return v;
 }
 

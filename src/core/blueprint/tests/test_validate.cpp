@@ -342,7 +342,7 @@ TEST_CASE("validation checks a blueprint built in code") {
     s.panels.push_back(p);
     cs::LayoutNode root;
     root.kind = cs::LayoutNode::Kind::split;
-    root.ratio = std::nan("");
+    root.shares = {std::nan(""), 1.0};
     root.children = {cs::LayoutNode::of_panel("p"), cs::LayoutNode::of_panel("p")};
     root.children[0].title = "a panel node has no title";
     s.layout = root;
@@ -352,12 +352,12 @@ TEST_CASE("validation checks a blueprint built in code") {
     CHECK(has(r.diagnostics, "blueprint.unknown_key", "source[0].transform[0].fn"));
     CHECK(has(r.diagnostics, "blueprint.wrong_type", "panel[0].bind.values"));
     CHECK(has(r.diagnostics, "blueprint.unknown_option", "panel[0].options.bins"));
-    CHECK(has(r.diagnostics, "blueprint.out_of_range", "layout.ratio"));
+    CHECK(has(r.diagnostics, "blueprint.out_of_range", "layout.shares[0]"));
     CHECK(has(r.diagnostics, "blueprint.bad_layout", "layout.children[0]"));
     CHECK(has(r.diagnostics, "blueprint.wrong_type", "x"));
 
     cs::Blueprint later;
-    later.version = 5;
+    later.version = 6;
     auto v = cs::validate(later);
     REQUIRE(v.diagnostics.size() == 1);
     CHECK(v.diagnostics[0].code == "blueprint.unsupported_version");
@@ -413,7 +413,7 @@ TEST_CASE("every documented code is reported at least once") {
     for (const std::string& body : bodies) note(check(body).diagnostics);
     note(cs::check_toml("caliper_blueprint = = 2").diagnostics);                       // syntax
     note(cs::check_toml(std::string(cs::limits::kTextBytes + 1, '#')).diagnostics);  // too_large
-    note(cs::check_toml("caliper_blueprint = 5\n").diagnostics);                       // unsupported_version
+    note(cs::check_toml("caliper_blueprint = 6\n").diagnostics);                       // unsupported_version
     {
         cs::Blueprint s;
         cs::Source src;
@@ -644,7 +644,7 @@ TEST_CASE("a layout leaf names a panel or a control") {
 TEST_CASE("a Blueprint with a retired or unsupported version fails validation with blueprint.unsupported_version") {
     auto parsed = cs::parse_toml(fixture("instruments.blueprint.toml"));
     REQUIRE(parsed.ok());
-    for (std::int64_t bad_version : {0, 1, 2, 3, 5}) {
+    for (std::int64_t bad_version : {0, 1, 2, 3, 4, 6}) {
         CAPTURE(bad_version);
         cs::Blueprint s = parsed.blueprint;
         s.version = bad_version;

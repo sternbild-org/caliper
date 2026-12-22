@@ -97,7 +97,7 @@ struct Placer {
                     for (size_t i = 0; i < k; ++i)
                         if ((fixed[i] = blueprint_layout_fixed_height(n.children[i], blueprint, m))) ++n_fixed;
                 if (n_fixed == 0) {
-                    shares = blueprint_layout_shares(length, mins, n.ratio.value_or(0.5), n.shares);
+                    shares = blueprint_layout_shares(length, mins, 0.5, n.shares);
                 } else {
                     float left = length;
                     shares.assign(k, 0.0f);
@@ -115,7 +115,7 @@ struct Placer {
                         }
                     if (!flex_mins.empty()) {
                         const std::vector<float> flex = blueprint_layout_shares(
-                            left, flex_mins, flex_mins.size() == 2 ? n.ratio.value_or(0.5) : 0.5, flex_weights);
+                            left, flex_mins, 0.5, flex_weights);
                         for (size_t i = 0, j = 0; i < k; ++i)
                             if (!fixed[i]) shares[i] = flex[j++];
                     }
@@ -129,7 +129,8 @@ struct Placer {
                 split.horizontal = across;
                 split.children = k;
                 split.length = length;
-                split.ratio = n.ratio.value_or(0.5);
+                if (k == 2 && n.shares.size() == 2 && n.shares[0] > 0.0 && n.shares[1] > 0.0)
+                    split.ratio = n.shares[0] / (n.shares[0] + n.shares[1]);
                 {
                     const float first = (across ? r.x : r.y) + shares[0];
                     split.divider = across ? BlueprintRect{first, r.y, gap, r.h} : BlueprintRect{r.x, first, r.w, gap};

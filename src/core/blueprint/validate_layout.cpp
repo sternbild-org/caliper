@@ -1,9 +1,8 @@
 // The validator's checks of layout shares and leaf minimums
 // (design/instrument-interface.md, Layout Shares).
 //
-// A split's `shares` hold one positive number for each child and replace
-// `ratio`, so a split with both is blueprint.bad_layout, as are shares on tabs or
-// shares of the wrong count. A leaf's `min` is [columns, lines] of the text
+// A split's `shares` hold one positive number for each child, so shares on tabs
+// or shares of the wrong count are blueprint.bad_layout. A leaf's `min` is [columns, lines] of the text
 // scale, each from 4 to 400.
 #include "core/blueprint/validate_additions.h"
 
@@ -23,8 +22,6 @@ void walk(const AdditionsCheck& c, const LayoutNode& node, const std::string& pa
         const std::string sp = path + ".shares";
         if (node.kind != LayoutNode::Kind::split) {
             c.sink.error(caliper_codes::kBlueprintBadLayout, path + " is not a split, so it takes no shares.", sp);
-        } else if (node.ratio) {
-            c.sink.error(caliper_codes::kBlueprintBadLayout, path + " has both ratio and shares; shares replace the ratio.", sp);
         } else if (node.shares.size() != node.children.size()) {
             c.sink.error(caliper_codes::kBlueprintBadLayout,
                          sp + " has " + std::to_string(node.shares.size()) + " shares for " +

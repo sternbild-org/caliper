@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "core/blueprint/format_4.h"
+#include "core/blueprint/layout.h"
 
 namespace cs = caliper_builder::blueprint;
 using nlohmann::json;
@@ -105,4 +106,39 @@ TEST_CASE("a format 4 panel argument and entity argument of a saved session stat
     json text = "not a table";
     cs::convert_panel_from_format_4(text);
     CHECK(text == "not a table");
+}
+
+TEST_CASE("a format 4 split ratio becomes two shares in percent, computed in decimal") {
+    json doc = json::parse(R"({"caliper_blueprint": 4, "layout": {"split": "vertical", "ratio": 0.62, "children": [
+        "a", {"split": "horizontal", "ratio": 0.333, "children": ["b", {"tabs": ["c", "d"]}]}]}})");
+    const cs::Format4Conversion c = cs::convert_from_format_4(doc);
+    CHECK(c.diagnostics.empty());
+    CHECK(doc["layout"] == json::parse(R"({"split": "vertical", "shares": [62.0, 38.0], "children": [
+        "a", {"split": "horizontal", "shares": [33.3, 66.7], "children": ["b", {"tabs": ["c", "d"]}]}]})"));
+    REQUIRE(c.moved.size() == 2);
+    CHECK(c.moved[0].from == "layout.children[1].ratio");
+    CHECK(c.moved[0].to == "layout.children[1].shares");
+    CHECK(c.moved[1].from == "layout.ratio");
+    CHECK(cs::two_way_shares(0.05) == std::vector<double>{5, 95});
+    CHECK(cs::two_way_shares(0.57) == std::vector<double>{57, 43});
+    CHECK(cs::two_way_shares(1.0 - 0.4) == std::vector<double>{60, 40});
+}
+
+TEST_CASE("a format 4 split ratio that format 4 refused gives the same refusal") {
+    auto refusal = [](const char* layout) {
+        json doc = json::parse(std::string(R"({"caliper_blueprint": 4, "layout": )") + layout + "}");
+        const cs::Format4Conversion c = cs::convert_from_format_4(doc);
+        CHECK_FALSE(doc["layout"].contains("ratio"));
+        REQUIRE(c.diagnostics.size() == 1);
+        CHECK(c.diagnostics[0].severity == cs::Severity::error);
+        return c.diagnostics[0].code + " " + c.diagnostics[0].path;
+    };
+    CHECK(refusal(R"({"split": "vertical", "ratio": 0.5, "children": ["a", "b", "c"]})") ==
+          "blueprint.bad_layout layout.ratio");
+    CHECK(refusal(R"({"split": "vertical", "ratio": 0.99, "children": ["a", "b"]})") ==
+          "blueprint.out_of_range layout.ratio");
+    CHECK(refusal(R"({"split": "vertical", "ratio": 0.5, "shares": [1, 2], "children": ["a", "b"]})") ==
+          "blueprint.bad_layout layout.shares");
+    CHECK(refusal(R"({"split": "vertical", "ratio": "half", "children": ["a", "b"]})") ==
+          "blueprint.wrong_type layout.ratio");
 }

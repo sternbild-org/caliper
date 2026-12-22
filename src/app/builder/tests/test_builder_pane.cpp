@@ -505,7 +505,7 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
     REQUIRE(r.pane->undo());
     REQUIRE(r.pane->undo());
     CHECK(r.steps() == steps - 2);
-    CHECK(r.pane->open_blueprint()->blueprint.layout->ratio == std::nullopt);
+    CHECK(r.pane->open_blueprint()->blueprint.layout->shares.empty());
     CHECK_FALSE(r.pane->open_blueprint()->blueprint.find_panel("rows")->options.columns.has_value());
     REQUIRE(r.pane->redo());
     REQUIRE(r.pane->redo());

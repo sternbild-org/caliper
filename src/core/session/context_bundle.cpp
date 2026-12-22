@@ -140,7 +140,7 @@ std::string layout_text(const blueprint::LayoutNode& node, const std::string& ta
             return node.panel == target ? node.panel + " (this panel)" : node.panel;
         case blueprint::LayoutNode::Kind::split: {
             std::string out = std::string("split ") + blueprint::to_string(node.split);
-            if (node.ratio) out += " ratio " + dump(json(*node.ratio));
+            if (!node.shares.empty()) out += " shares " + dump(json(node.shares));
             out += " [";
             for (std::size_t i = 0; i < node.children.size(); ++i)
                 out += (i ? ", " : "") + layout_text(node.children[i], target, depth + 1);

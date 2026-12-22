@@ -4,9 +4,8 @@
 //
 // The layout tree is a panel id, a split or tabs. A split divides its space
 // along its axis: `horizontal` side by side, `vertical` top to bottom; with
-// `shares` (blueprint version 1) each child takes its share of the space, else
-// with two children the first takes `ratio` (0.5 by default) of the space,
-// and with more they share it equally. Tabs show one child at a time under a strip of
+// `shares` each child takes its share of the space, and without them the
+// children share it equally. Tabs show one child at a time under a strip of
 // tab labels. Between the children of a split lies a gap of `gap` pixels, the
 // 1 px rule of the house style, which the runtime draws by filling the area
 // with the rule colour before the panels.
@@ -78,8 +77,8 @@ struct BlueprintLayoutTabs {
 
 // A split node on a shown path, for the builder's divider drags: its path,
 // its rectangle, its axis, the gap between its first two children and the
-// length their shares divide. Only a split of two children takes a ratio, so
-// only those dividers can be dragged.
+// length their shares divide. A drag sets the shares of a split of two
+// children, so only those dividers can be dragged.
 struct BlueprintLayoutSplit {
     std::string path;
     BlueprintRect rect;
@@ -87,7 +86,7 @@ struct BlueprintLayoutSplit {
     size_t children = 2;
     BlueprintRect divider;         // between the first and the second child
     float length = 0.0f;      // the rectangle's length along its axis, less the gaps
-    double ratio = 0.5;       // the blueprint's ratio, or 0.5
+    double ratio = 0.5;       // the first child's part of the length by the split's shares, or 0.5
 };
 
 struct BlueprintLayout {

@@ -130,7 +130,7 @@ A blueprint with no `layout` places its panels in a default grid. When the bluep
 
 ## Layout Shares
 
-A split takes the key `shares`: one positive number for each child. It replaces `ratio`, and a split with both is `blueprint.bad_layout`. A leaf may be a table `{ panel = "<id>", min = [columns, lines] }`, whose minimum is in characters and lines of the text scale, from 4 to 400 each.
+A split takes the key `shares`: one positive number for each child. A split without `shares` gives each child an equal part. The reader gives a format 4 `ratio` as two shares in percent, thus `ratio = 0.6` becomes `shares = [60.0, 40.0]`. A drag of a divider and the `ratio` of a placement also write two shares in percent. A leaf may be a table `{ panel = "<id>", min = [columns, lines] }`, whose minimum is in characters and lines of the text scale, from 4 to 400 each.
 
 ```toml
 [layout]

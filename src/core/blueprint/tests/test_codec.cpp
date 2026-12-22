@@ -55,7 +55,7 @@ bind = { x = "loss.step", y = ["loss.loss"] }
 
 [layout]
 split = "horizontal"
-ratio = 0.6
+shares = [60.0, 40.0]
 children = ["heat", "loss"]
 )";
 
@@ -88,7 +88,7 @@ TEST_CASE("the contracts' example parses into the expected blueprint") {
     REQUIRE(s.layout.has_value());
     CHECK(s.layout->kind == cs::LayoutNode::Kind::split);
     CHECK(s.layout->split == cs::SplitDirection::horizontal);
-    CHECK(s.layout->ratio == std::optional<double>(0.6));
+    CHECK(s.layout->shares == std::vector<double>{60, 40});  // ratio = 0.6 in the format 4 file
     REQUIRE(s.layout->children.size() == 2);
     CHECK(s.layout->children[1].panel == "loss");
 }
@@ -140,7 +140,7 @@ TEST_CASE("the canonical JSON text is compact, with keys in byte order") {
     auto e = parse(fixture("attention-entropy.blueprint.toml"));
     REQUIRE(e.ok());
     const std::string text = cs::to_json_text(e.blueprint);
-    CHECK(text.find(R"("layout":{"children":["heat","loss"],"ratio":0.6,"split":"horizontal"})") !=
+    CHECK(text.find(R"("layout":{"children":["heat","loss"],"shares":[60.0,40.0],"split":"horizontal"})") !=
           std::string::npos);
     CHECK(text.find(R"("bind":{"x":"loss.step","y":["loss.loss"]})") != std::string::npos);
 }

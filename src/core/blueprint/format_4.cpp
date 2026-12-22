@@ -2,6 +2,10 @@
 // in docs/development/blueprint-format-4.md.
 #include <core/blueprint/format_4.h>
 
+#include <core/blueprint/layout.h>
+
+#include <cmath>
+
 #include "core/blueprint/internal.h"
 #include "protocol/caliper_codes.gen.h"
 
@@ -44,6 +48,42 @@ void convert_panel(json& panel, const std::string& path, std::vector<MovedValue>
     }
 }
 
+// A split gives its proportion as shares. A format 4 split with a ratio gets the two shares in
+// percent. A ratio that format 4 refused gives the refusal of the format 4 validator.
+void convert_layout(json& node, const std::string& path, Format4Conversion& out) {
+    if (!node.is_object()) return;
+    for (const char* list : {"children", "tabs"}) {
+        const auto it = node.find(list);
+        if (it == node.end() || !it->is_array()) continue;
+        const std::string lp = key_path(path, list);
+        for (std::size_t i = 0; i < it->size(); ++i) convert_layout((*it)[i], index_path(lp, i), out);
+    }
+    const auto ratio = node.find("ratio");
+    if (ratio == node.end() || !node.contains("split")) return;
+    const std::string rp = key_path(path, "ratio");
+    const auto children = node.find("children");
+    if (!ratio->is_number()) {
+        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintWrongType,
+                                   rp + " must be a number from 0.05 to 0.95.", rp});
+    } else if (node.contains("shares")) {
+        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintBadLayout,
+                                   path + " has both ratio and shares; shares replace the ratio.",
+                                   key_path(path, "shares")});
+    } else if (children == node.end() || !children->is_array() || children->size() != 2) {
+        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintBadLayout,
+                                   "ratio applies only to a split of exactly two children; a split of more shares "
+                                   "its space equally.",
+                                   rp});
+    } else if (const double r = ratio->get<double>(); !std::isfinite(r) || r < 0.05 || r > 0.95) {
+        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintOutOfRange,
+                                   rp + " must be from 0.05 to 0.95.", rp});
+    } else {
+        node["shares"] = two_way_shares(r);
+        out.moved.push_back({rp, key_path(path, "shares")});
+    }
+    node.erase("ratio");
+}
+
 }  // namespace
 
 Format4Conversion convert_from_format_4(json& document) {
@@ -53,6 +93,7 @@ Format4Conversion convert_from_format_4(json& document) {
         for (std::size_t i = 0; i < panels->size(); ++i)
             convert_panel((*panels)[i], index_path("panel", i), &out.moved);
     }
+    if (auto layout = document.find("layout"); layout != document.end()) convert_layout(*layout, "layout", out);
     // Pieces replaced stages. Format 4 opened a blueprint without its stages, with a warning for
     // each one, and dropped the review hash of each stage.
     if (auto stages = document.find("stage"); stages != document.end()) {

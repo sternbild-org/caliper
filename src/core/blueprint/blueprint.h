@@ -1,5 +1,5 @@
 #pragma once
-// caliper_builder::blueprint: the value types of a blueprint, format version 4
+// caliper_builder::blueprint: the value types of a blueprint, format version 5
 // (design/blueprint-format.md).
 //
 // A blueprint describes an instrument built from data: its sources, its panels, its
@@ -239,8 +239,7 @@ struct LayoutNode {
     Kind kind = Kind::panel;
     std::string panel;                         // Kind::panel
     SplitDirection split = SplitDirection::horizontal;  // Kind::split
-    std::optional<double> ratio;               // Kind::split, two children only
-    std::vector<double> shares;                // Kind::split: one positive share per child
+    std::vector<double> shares;                // Kind::split: one positive share per child; empty for an even split
     // Kind::panel: the minimum size in columns and lines of the text scale,
     // written as the leaf table { panel, min }.
     std::optional<std::array<std::int64_t, 2>> min;

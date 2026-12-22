@@ -906,15 +906,11 @@
       "required": ["split", "children"],
       "properties": {
         "split": { "enum": ["horizontal", "vertical"] },
-        "ratio": { "type": "number", "minimum": 0.05, "maximum": 0.95 },
         "shares": { "type": "array", "minItems": 2, "maxItems": 64, "items": { "type": "number", "exclusiveMinimum": 0 } },
         "title": { "$ref": "#/$defs/title" },
         "children": { "type": "array", "minItems": 2, "maxItems": 64, "items": { "$ref": "#/$defs/layout_node" } },
         "x": { "$ref": "#/$defs/extension" }
-      },
-      "allOf": [
-        { "if": { "required": ["ratio"] }, "then": { "properties": { "children": { "maxItems": 2 }, "shares": false } } }
-      ]
+      }
     },
     "layout_tabs": {
       "type": "object",

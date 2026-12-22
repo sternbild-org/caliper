@@ -1488,8 +1488,8 @@ private:
         if (n.title) text(*n.title, path + ".title", limits::kTitleChars, TextKind::line, false);
         extension(n.x, path + ".x");
         if (n.kind == LayoutNode::Kind::panel) {
-            if (!n.children.empty() || n.ratio || n.title || !n.x.is_null())
-                sink_.error(caliper_codes::kBlueprintBadLayout, path + " places a panel, so it has no children, ratio, title or x.",
+            if (!n.children.empty() || n.title || !n.x.is_null())
+                sink_.error(caliper_codes::kBlueprintBadLayout, path + " places a panel, so it has no children, title or x.",
                             path);
             auto it = panels_.find(n.panel);
             if (it == panels_.end()) {
@@ -1523,16 +1523,6 @@ private:
                         path + " has " + std::to_string(count) + " children; the limit is " +
                             std::to_string(limits::kLayoutChildren) + ".",
                         list);
-        }
-        if (n.ratio) {
-            if (!split || count != 2) {
-                sink_.error(caliper_codes::kBlueprintBadLayout,
-                            "ratio applies only to a split of exactly two children; a split of more shares its space "
-                            "equally.",
-                            path + ".ratio");
-            } else if (!std::isfinite(*n.ratio) || *n.ratio < 0.05 || *n.ratio > 0.95) {
-                sink_.error(caliper_codes::kBlueprintOutOfRange, path + ".ratio must be from 0.05 to 0.95.", path + ".ratio");
-            }
         }
         for (std::size_t k = 0; k < count && k < limits::kLayoutChildren; ++k)
             walk(n.children[k], index_path(list, k), depth + 1);

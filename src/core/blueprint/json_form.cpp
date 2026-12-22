@@ -1663,11 +1663,10 @@ public:
         n.x = extension(v, path);
         if (has_split) {
             n.kind = LayoutNode::Kind::split;
-            keys(v, path, {"split", "ratio", "shares", "title", "children"}, "a split");
+            keys(v, path, {"split", "shares", "title", "children"}, "a split");
             static const std::vector<std::string> directions = {"horizontal", "vertical"};
             if (auto d = enumerated(v, "split", path, directions, "a split direction"))
                 split_from_string(*d, n.split);
-            n.ratio = number(v, "ratio", path);
             if (auto sh = v.find("shares"); sh != v.end()) {
                 const std::string sp = key_path(path, "shares");
                 if (!sh->is_array()) {
@@ -1681,7 +1680,7 @@ public:
                         }
                     }
                     if (sh->empty())
-                        sink_.error(caliper_codes::kBlueprintBadValue, sp + " lists no share; leave it out to split by ratio.", sp);
+                        sink_.error(caliper_codes::kBlueprintBadValue, sp + " lists no share; leave it out for an even split.", sp);
                 }
             }
             auto it = v.find("children");
@@ -2312,7 +2311,6 @@ json to_json(const LayoutNode& n) {
     for (const LayoutNode& c : n.children) children.push_back(to_json(c));
     if (n.kind == LayoutNode::Kind::split) {
         j["split"] = to_string(n.split);
-        if (n.ratio) j["ratio"] = *n.ratio;
         if (!n.shares.empty()) j["shares"] = n.shares;
         j["children"] = std::move(children);
     } else {

@@ -228,7 +228,7 @@ bool operator==(const Panel& a, const Panel& b) {
 }
 
 bool operator==(const LayoutNode& a, const LayoutNode& b) {
-    return a.kind == b.kind && a.panel == b.panel && a.split == b.split && same(a.ratio, b.ratio) &&
+    return a.kind == b.kind && a.panel == b.panel && a.split == b.split &&
            a.shares == b.shares && a.min == b.min && a.children == b.children && a.title == b.title && a.x == b.x;
 }
 

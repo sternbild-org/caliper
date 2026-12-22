@@ -328,17 +328,17 @@ TEST_CASE("pane edits: ids, renames and the layout tree") {
     CHECK(r.find_panel("rows")->bind.at("rows").bindings == std::vector<std::string>{"m"});
     CHECK(blueprint::validate(r).ok());
 
-    // The layout tree: the root's ratio, a panel at the whole layout's
+    // The layout tree: the root's shares, a panel at the whole layout's
     // bottom, a panel on another's left.
-    CHECK(pane_layout_node(*s.layout, "")->ratio == 0.65);
+    CHECK(pane_layout_node(*s.layout, "")->shares == std::vector<double>{65, 35});
     CHECK(pane_layout_node(*s.layout, "0.1")->panel == "attention");
     CHECK(pane_layout_node(*s.layout, "0.5") == nullptr);
     blueprint::LayoutNode half = pane_with_ratio(*s.layout, "", 0.5);
-    CHECK_FALSE(half.ratio.has_value());
+    CHECK(half.shares.empty());
     CHECK(pane_with_ratio(half, "", 0.65) == *s.layout);
     CHECK(pane_snap_ratio(0.6473) == doctest::Approx(0.65));
     CHECK(pane_snap_ratio(0.01) == doctest::Approx(0.05));
-    // The upper row, then the table below it: the fixture's layout but its ratio.
+    // The upper row, then the table below it: the fixture's layout but its shares.
     std::optional<blueprint::LayoutNode> row = *pane_layout_node(*s.layout, "0");
     blueprint::LayoutNode below = pane_place_at_root(row, "rows", "below");
     CHECK(pane_with_ratio(below, "", 0.65) == *s.layout);
@@ -347,6 +347,6 @@ TEST_CASE("pane edits: ids, renames and the layout tree") {
     REQUIRE(left);
     CHECK(pane_layout_node(*left, "0.0")->panel == "attention");
     CHECK(pane_layout_node(*left, "0.1")->panel == "curves");
-    CHECK(pane_layout_node(*left, "")->ratio == 0.65);
+    CHECK(pane_layout_node(*left, "")->shares == std::vector<double>{65, 35});
     CHECK_FALSE(pane_place_next_to(s.layout, "curves", "curves", "left"));
 }

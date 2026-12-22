@@ -679,15 +679,16 @@ bool take_out(LayoutNode& n, const std::string& panel, bool* gone, int depth = 0
     for (size_t i = 0; i < n.children.size(); ++i) {
         bool drop = false;
         if (!take_out(n.children[i], panel, &drop, depth + 1)) continue;
-        if (drop) n.children.erase(n.children.begin() + (std::ptrdiff_t)i);
+        if (drop) {
+            n.children.erase(n.children.begin() + (std::ptrdiff_t)i);
+            n.shares.clear();  // a split whose children change shares its space equally
+        }
         if (n.children.empty()) {
             *gone = true;
         } else if (n.kind == LayoutNode::Kind::split && n.children.size() == 1) {
             LayoutNode only = std::move(n.children[0]);
             if (only.kind != LayoutNode::Kind::panel && !only.title && n.title) only.title = n.title;
             n = std::move(only);
-        } else if (n.kind == LayoutNode::Kind::split && n.children.size() != 2) {
-            n.ratio.reset();
         }
         return true;
     }
@@ -778,8 +779,8 @@ LayoutNode pane_with_ratio(const LayoutNode& root, const std::string& path, doub
     LayoutNode* n = node_at(r, path);
     if (!n || n->kind != LayoutNode::Kind::split || n->children.size() != 2) return r;
     const double t = std::round(ratio * 1e12) / 1e12;
-    if (std::fabs(t - 0.5) < 1e-12) n->ratio.reset();
-    else n->ratio = t;
+    if (std::fabs(t - 0.5) < 1e-12) n->shares.clear();
+    else n->shares = caliper_builder::blueprint::two_way_shares(t);
     return r;
 }
 
