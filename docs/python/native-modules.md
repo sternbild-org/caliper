@@ -34,7 +34,7 @@ Each native extension isolates one runtime subsystem behind a narrow nanobind bo
 
 `caliper._native` binds the Caliper C++ view part C interface (`caliper/embed.h`) and typed live views (`caliper/live_views.h`). It exposes `Core`, `SharedBuffer`, `colormap_lut`, `is_main_thread`, and `monotonic_ns` to `sdk/python/caliper/_inproc.py`. One process owns at most one `Core` instance, as the Caliper C++ view part contract requires.
 
-In `caliper.window()` mode, `_native` creates a GLFW window, hands its `NSView` to `attach_canvas`, and starts a dedicated C++ render thread. All `libcaliper` core calls run on that render thread while GLFW input callbacks collect AppKit events on the main thread. Each snapshot slot is a `SharedBuffer` backed by a Caliper-allocated shared `MTLBuffer` exported through DLPack (`kDLMetal` for MPS, `kDLCPU` for CPU). Thus `live_apply` and `view_tensor` render with zero copies, and ARC retains buffers without needing the GIL.
+In `caliper.window()` mode, `_native` creates a GLFW window, hands its `NSView` to `attach_canvas`, and starts a dedicated C++ render thread. The main thread attaches the canvas before the render thread starts. The render thread handles frames while GLFW collects input on the main thread. Each snapshot slot is a `SharedBuffer` backed by a Caliper-allocated shared `MTLBuffer` exported through DLPack (`kDLMetal` for MPS, `kDLCPU` for CPU). Thus `live_apply` and `view_tensor` render with zero copies, and ARC retains buffers without needing the GIL.
 
 In `caliper.offscreen()` mode, the same render loop waits for requests because the script controls each draw. The caller waits for the update and any frame due before it reads the result.
 
@@ -52,7 +52,7 @@ Each capsule retains a reference to its `CaliperLiveSegment` inside its DLPack d
 
 The native sender frames data outside Python to avoid GIL contention with the training loop. For MPS, the Python training thread reduces due snapshots on the device and queues non-blocking copies to pinned host buffers. For CUDA, the snapshot plan copies tensors to the CPU. The pump thread waits in `Server.control()` with the GIL released. It polls `torch.mps.Event.query()` for pending MPS copies and passes completed bytes to `publish()` or `series_append()`.
 
-When `caliper._netio` is not built or when `CALIPER_NETIO=0` is set, `caliper.serve()` automatically falls back to the pure-Python `websockets` transport in `sdk/python/caliper/_net.py` and prints a one-time notice to standard error. `caliper.connect()` requires `_netio` and raises `RuntimeError` when the native module is absent.
+If `caliper._netio` is missing, `caliper.serve()` uses the Python `websockets` transport in `sdk/python/caliper/_net.py` and prints one notice to standard error. `CALIPER_NETIO=0` selects that transport without the notice. `caliper.connect()` requires `_netio` and raises `RuntimeError` when the native module is absent.
 
 ## GPU Derive Runtime
 

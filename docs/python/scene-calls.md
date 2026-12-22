@@ -5,7 +5,7 @@ figure: none
 
 # Scene Calls
 
-The scene calls of Caliper Py log 3-D and 2-D geometry into a scene that every viewer on the network route draws.
+The scene calls of Caliper Py log 3-D and 2-D geometry for network viewers that support scene display.
 
 ## Scene Model
 
@@ -20,8 +20,7 @@ do nothing there. Caliper App, Caliper Viewer (`caliper-viewer`),
 notebook widgets, and Caliper JS draw a scene on the GPU
 ([Caliper Viewer](viewer.md#scene-windows)). In a browser it needs WebGPU and Caliper's WebAssembly views, and
 without them the scene's plate shows a notice in its place. The scene view
-draws points, lines (segments and strips), and meshes. For the other
-parts and arguments it says what it does not draw
+draws points, lines (segments and strips), and meshes. The renderer also supports arrows, boxes, color images, depth images, and masks within the limits of each piece
 ([Versioning](../reference/wire-protocol-3-2.md#versioning)).
 
 ```python
@@ -43,7 +42,7 @@ caliper.widget("world", "scene", height=480)
       show_root_heading: false
       show_root_toc_entry: false
 
-Like every view call, the first call of a script opens the live session when no route is open. The view shows `units`
+When no route is open, the first call can try to open a live session. The view shows `units`
 on its scale bar, with an SI prefix for m, s and g, and `units=""` shows the number alone. The starting camera
 travels in the scene's entry in VIEWS, and a view moves to a new one only until a person moves its camera.
 `caliper.remove(name)` removes the scene and what it retains, and `caliper.widget(name, "scene")` shows it in a
@@ -52,9 +51,7 @@ notebook.
 ## Primitives
 
 Each call logs one part of the entity at `path` and replaces the batch that
-part held. The empty path is the scene's root, which may hold batches too. A
-call returns `True` when a route took a snapshot and `False` when none did:
-no viewer of the scene is attached, or the batch's rate limit dropped it.
+part held. The empty path is the scene's root, which may hold batches too. A call returns `True` when it takes a snapshot, even for a static batch without a viewer. An unwatched or rate-limited dynamic batch returns `False`.
 
 The arguments of each call are in the [`Scene`][caliper.Scene] reference below.
 
@@ -69,9 +66,8 @@ a batch over the limits (4,194,304 points, vertices, edges or triangles,
 entities and 2,048 batches in a scene), and a part the entity cannot hold: a
 primitive at an entity that holds a camera, 3-D data under a camera, whose
 children live in its 2-D pixel space, and in a 3-D scene an image that is not
-under a camera logged before it. These checks read host metadata only, so
-they run on every call, attached or not. An argument of the wrong type raises
-`TypeError`. Strip lengths in a device tensor are checked once their copy
+under a camera logged before it. The checks run on each call. They can examine host values and copy CUDA inputs to the CPU. An argument of the wrong type raises
+`TypeError`. Strip lengths in an MPS tensor are checked once their copy
 reaches host memory, on the network thread: a batch whose lengths do not add
 up to V, or hold a length below 1, is dropped there with a warning, and the
 call has already returned `True`. `items=`, `blend=` and the instance arrays of
@@ -80,17 +76,12 @@ a mesh are not supported and raise `NotImplementedError`, for example
 
 ### Call Cost
 
-With no viewer of the scene attached, a call costs its
-checks and a dictionary update and does no device work, unless the batch is
-static. With a viewer attached and the batch due, the snapshot is built once
-on the arrays' own device: the casts, colors as RGBA, 2-D box corners turned
+Without a viewer, a dynamic call skips the snapshot. Input conversion can still copy data to the CPU. With a viewer attached and the batch due, the snapshot is built once
+on the CPU or MPS: the casts, colors as RGBA, 2-D box corners turned
 into centers, the per-axis bounds, and the value range (sent as `stats`, where a
 depth image's range leaves out zeros and non-finite depths), and the budget
 of the default data view, which samples more than 100,000 points or segments
-by stride. Each array is then copied into pinned host memory without waiting,
-one `torch.mps.Event` is recorded, and the network thread reads the copies
-once the event has completed. Nothing reads the device on the training
-thread. Each resource above 8 MiB travels in RESOURCE parts, up to 128 MiB per buffer resource and 256 MiB per texture resource. A batch above 512 MiB or a single resource above its limit raises `ValueError`.
+by stride. For MPS, the producer copies arrays into pinned host memory and records one `torch.mps.Event`. The network thread reads the copies after the event. CPU arrays use ordinary host memory. The training thread can wait for a CUDA input copy. Each resource above 8 MiB travels in RESOURCE parts, up to 128 MiB per buffer resource and 256 MiB per texture resource. A batch above 512 MiB or a single resource above its limit raises `ValueError`.
 
 ### Piece Form
 
@@ -106,7 +97,7 @@ A batch logged with `static=True` is copied once at the call,
 even with nothing attached, and the producer retains it, a newer static batch
 of the same entity part replacing it. The rate limit never drops one. A
 batch logged without `static` is snapshotted only while a viewer watches the
-scene. The producer keeps the newest one it sent of each entity part.
+scene. The producer retains the newest completed batch of each part for the view.
 
 ### Rate Limits
 
@@ -122,8 +113,7 @@ The arguments of `camera`, `transform`, `classes` and `clear` are in the [`Scene
 A camera sits at an entity of its own, posed by that entity's transform. The
 entity holds no primitive, the root holds no camera, and a camera is never
 under another. Its children live in its pixel space, where images, 2-D points,
-lines, arrows, and boxes sit. An entity transform of tensors is composed on
-their device and copied without waiting, as an array is. A numeric transform
+lines, arrows, and boxes sit. The producer can compose an MPS transform on the device and copy it without a wait. For CUDA inputs it uses the CPU. A numeric transform
 runs on the CPU. A clear removes the entity's primitives, camera, and
 transform, and its subtree's with `recursive`. Static parts stay unless the
 clear is static too, and `clear("", recursive=True)` empties the scene's live
@@ -134,10 +124,7 @@ transforms merge into one message, the newest of each entity.
 
 ## Late Viewers
 
-When a viewer subscribes to a scene, it first receives the
-scene's state: a reset, the class table, the static and then the other entity
-transforms, then every camera, every static batch and the newest batch of
-every other entity part, in the byte order of their paths. It draws an entity
+A new subscriber receives a reset, the class table if present, then ready static and dynamic transforms. Cameras and retained batches follow together in path and part order. Pending copies can arrive later. It draws an entity
 whose batch was not kept from its next call.
 
 [](){#caliper.Scene}
