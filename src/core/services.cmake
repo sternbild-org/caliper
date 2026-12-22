@@ -1,6 +1,8 @@
 # Host services that also run without a renderer. Shared libraries load these
 # archives through the embed interface, so each needs relocatable code.
 include(src/core/workspace/target.cmake)
+# The instrument host converts timestamps even when the builder is off.
+include(src/core/platform/time.cmake)
 add_library(caliper_crash_guard STATIC src/core/platform/crash_guard.cpp)
 if(WIN32)
     target_sources(caliper_crash_guard PRIVATE src/core/platform/crash_guard_win.cpp)
