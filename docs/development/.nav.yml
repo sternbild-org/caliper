@@ -12,6 +12,7 @@ nav:
       - Data Flow and Threads: data-flow-and-threads.md
       - Graphics and Pieces: graphics-and-pieces.md
       - UI Pieces: piece-interfaces.md
+      - Blueprint Format 4: blueprint-format-4.md
   - Extensions:
       - Library Piece Addition: library-piece-addition.md
       - Command Addition: command-addition.md

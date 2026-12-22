@@ -1014,6 +1014,7 @@ summary = "Former name for a camera in the blueprint, the commands and Caliper C
 source = "Decided vocabulary: a camera, as in Blender and three.js."
 status = "retired"
 replaced_by = "camera"
+allowed_paths = ["docs/development/blueprint-format-4.md"]
 copies = []
 
 [retired.saved_view]
@@ -1053,6 +1054,7 @@ summary = "Former name for the panel kind of a blueprint panel and for the part 
 source = "Decided vocabulary: a panel kind, or a part for scene geometry. The stored key `primitive` carries both meanings, and no text can tell them apart. Arrow format strings, canvas primitives and the WebGPU `primitive` state keep the word, thus the scan finds only the key forms with their quotes or a value, the code and the interface labels."
 status = "retired"
 replaced_by = "panel kind or part"
+allowed_paths = ["docs/development/blueprint-format-4.md"]
 copies = []
 
 [retired.runs_panel]
