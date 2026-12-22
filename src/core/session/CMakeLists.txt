@@ -72,6 +72,22 @@ target_link_libraries(caliper_builder_session
            caliper_builder_loaders caliper_builder_operators caliper_builder_text nlohmann_json::nlohmann_json
     PRIVATE caliper_system caliper_workspace_files Threads::Threads tomlplusplus::tomlplusplus)
 target_compile_features(caliper_builder_session PUBLIC cxx_std_17)
+include(../platform/time.cmake)
+target_link_libraries(caliper_builder_session PRIVATE caliper_time)
+if(WIN32)
+    set(_session_api win)
+    target_compile_definitions(caliper_builder_session PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    set(_session_api posix)
+    # A checkpoint flush includes device caches on the Mac.
+    if(APPLE)
+        target_sources(caliper_builder_session PRIVATE platform/flush_mac.cpp)
+    else()
+        target_sources(caliper_builder_session PRIVATE platform/flush_linux.cpp)
+    endif()
+endif()
+target_sources(caliper_builder_session PRIVATE
+    platform/checkpoint_${_session_api}.cpp platform/identity_${_session_api}.cpp)
 if(NOT MSVC)
     target_compile_options(caliper_builder_session PRIVATE -Wall -Wextra)
 endif()
@@ -84,13 +100,13 @@ configure_file(context_bundle_scopes.h.in
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_widget_scopes}")
 target_include_directories(caliper_builder_session PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
-add_library(caliper_builder_session_host STATIC command_server.cpp)
+add_library(caliper_builder_session_host STATIC command_server.cpp platform/command_server_${_session_api}.cpp)
 target_link_libraries(caliper_builder_session_host PUBLIC caliper_builder_session Threads::Threads)
 if(NOT MSVC)
     target_compile_options(caliper_builder_session_host PRIVATE -Wall -Wextra)
 endif()
 
-add_executable(caliper-builder-host api_stand_in_main.cpp)
+add_executable(caliper-builder-host platform/api_stand_in_${_session_api}.cpp)
 target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
 # The development host and core tests validate the format of fixture sources.
 target_include_directories(caliper-builder-host PRIVATE "${_caliper_repo_root}/tests")
@@ -130,6 +146,22 @@ caliper_builder_add_tests(session
         tests/test_annotation_commands.cpp
     LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
 if(TARGET caliper_builder_session_tests)
+    target_sources(caliper_builder_session_tests PRIVATE platform/tests/permissions_${_session_api}.cpp)
+    # Only the Mac can interrupt the actual move with the immutable flag.
+    if(APPLE)
+        target_sources(caliper_builder_session_tests PRIVATE platform/tests/rename_mac.cpp)
+    else()
+        target_sources(caliper_builder_session_tests PRIVATE platform/tests/rename_portable.cpp)
+    endif()
+    if(UNIX)
+        # These cases require loopback sockets, POSIX file modes or symbolic links.
+        target_sources(caliper_builder_session_tests PRIVATE
+            platform/tests/test_acceptance_posix.cpp platform/tests/test_agent_modes_posix.cpp
+            platform/tests/test_context_bundle_posix.cpp platform/tests/test_history_refusal_posix.cpp
+            platform/tests/test_intervene_commands_posix.cpp platform/tests/test_preview_posix.cpp
+            platform/tests/test_review_posix.cpp platform/tests/test_runner_commands_posix.cpp
+            platform/tests/test_session_posix.cpp)
+    endif()
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)
     # The HTTP acceptance test runs the stand-in host as a child process.

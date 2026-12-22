@@ -17,33 +17,13 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#endif
+#include "support/scoped_env.h"
 
 using namespace caliper_builder;
 
 namespace {
 
-struct ScopedEnv {
-    std::string key;
-    bool had_old = false;
-    std::string old_val;
-
-    ScopedEnv(const char* name, const char* value) : key(name) {
-        if (const char* cur = std::getenv(name)) {
-            had_old = true;
-            old_val = cur;
-        }
-        if (value) setenv(key.c_str(), value, 1);
-        else unsetenv(key.c_str());
-    }
-    ~ScopedEnv() {
-        if (had_old) setenv(key.c_str(), old_val.c_str(), 1);
-        else unsetenv(key.c_str());
-    }
-};
+using caliper_test::ScopedEnv;
 
 blueprint::Blueprint parse(const std::string& toml) {
     blueprint::ParseResult r = blueprint::parse_toml(toml);

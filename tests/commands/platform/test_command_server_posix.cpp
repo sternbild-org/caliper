@@ -13,18 +13,15 @@
 #include <atomic>
 #include <thread>
 
-#include "core/session/tests/helpers.h"
+#include "core/session/platform/tests/http_fixture_posix.h"
 #include "runtime/interface_engine/luau_checks.h"
 
-#ifndef _WIN32
 #include <sys/stat.h>
-#endif
 
 using namespace caliper_builder;
 using namespace session_test;
 using nlohmann::json;
 
-#ifndef _WIN32
 
 namespace {
 
@@ -455,5 +452,3 @@ TEST_CASE("the API file is private and removed only by its owner, and tokens are
     CommandServer server(s->queue(), options);
     CHECK(server.start().code == "server.no_token");
 }
-
-#endif

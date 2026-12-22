@@ -323,7 +323,7 @@ copies = []
 [prefixes.server]
 title = "Standalone Command Server"
 summary = "The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = []
 
@@ -4476,50 +4476,50 @@ copies = [
 
 [entries."server.bad_origin"]
 summary = "The standalone command server receives an invalid default origin at setup."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerBadOrigin\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerBadOrigin\b' },
 ]
 
 [entries."server.io"]
 summary = "The standalone command server fails to create the wake pipe, socket, or `api.json` file."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerIo\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerIo\b' },
 ]
 
 [entries."server.no_token"]
 summary = "The standalone command server refuses to start without an authentication token."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerNoToken\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerNoToken\b' },
 ]
 
 [entries."server.port_taken"]
 summary = "The standalone command server fails to bind because another process uses the loopback port."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerPortTaken\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerPortTaken\b' },
 ]
 
 [entries."server.started"]
 summary = "The caller tries to start a standalone command server that already runs."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerStarted\b' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = '\bcaliper_codes::kServerStarted\b' },
 ]
 
 [entries."server.unsupported"]
 summary = "This platform build omits the standalone command server implementation."
-source = "src/core/session/command_server.cpp"
+source = "src/core/session/platform/command_server_win.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = '\bcaliper_codes::kServerUnsupported\b' },
+    { file = "src/core/session/platform/command_server_win.cpp", pattern = '\bcaliper_codes::kServerUnsupported\b' },
 ]
 
 # --- session.* ---

@@ -1,0 +1,81 @@
+// POSIX loopback fixture for tests of the command server.
+#pragma once
+#include "core/session/tests/helpers.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+namespace session_test {
+
+struct HttpReply {
+    int status = 0;
+    std::string head;
+    std::string body;
+    json json_body() const { return json::parse(body, nullptr, false); }
+};
+
+// Sends raw bytes to 127.0.0.1:<port> and reads until the server closes.
+// The default poll waits for socket data or close without a test time limit.
+// With `close_write` false the client keeps its side open, as a slow client does.
+inline HttpReply http_raw(int port, const std::string& request, int timeout_ms = -1, bool close_write = true) {
+    HttpReply reply;
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return reply;
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0) {
+        ::close(fd);
+        return reply;
+    }
+    std::size_t sent = 0;
+    while (sent < request.size()) {
+        int flags = 0;
+#ifdef MSG_NOSIGNAL
+        flags |= MSG_NOSIGNAL;
+#endif
+        const ssize_t n = ::send(fd, request.data() + sent, request.size() - sent, flags);
+        if (n <= 0) break;  // the server may answer before it reads everything
+        sent += static_cast<std::size_t>(n);
+    }
+    if (close_write) ::shutdown(fd, SHUT_WR);
+    std::string data;
+    char buf[65536];
+    for (;;) {
+        pollfd p{fd, POLLIN, 0};
+        if (::poll(&p, 1, timeout_ms) <= 0) break;
+        const ssize_t n = ::recv(fd, buf, sizeof buf, 0);
+        if (n <= 0) break;
+        data.append(buf, static_cast<std::size_t>(n));
+    }
+    ::close(fd);
+    const auto end = data.find("\r\n\r\n");
+    if (end == std::string::npos) return reply;
+    reply.head = data.substr(0, end);
+    reply.body = data.substr(end + 4);
+    if (reply.head.size() > 12) reply.status = std::atoi(reply.head.substr(9, 3).c_str());
+    return reply;
+}
+
+inline HttpReply http(int port, const std::string& method, const std::string& path, const std::string& token,
+                      const std::string& body = {}, const std::vector<std::string>& extra = {},
+                      int timeout_ms = -1) {
+    std::string req = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n";
+    if (!token.empty()) req += "Authorization: Bearer " + token + "\r\n";
+    for (const auto& h : extra) req += h + "\r\n";
+    if (method == "POST") {
+        req += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
+    }
+    req += "\r\n" + body;
+    return http_raw(port, req, timeout_ms);
+}
+
+
+}  // namespace session_test

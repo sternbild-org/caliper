@@ -684,12 +684,12 @@ copies = [
 # https://nginx.org/en/docs/http/ngx_http_core_module.html#lingering_time
 # https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c
 summary = "Maximum wait in milliseconds to drain unread request bytes before CommandServer closes."
-source = "Bounds error-response socket drain in src/core/session/command_server.cpp."
+source = "Bounds error-response socket drain in src/core/session/platform/command_server_posix.cpp."
 status = "active"
 class = "wait"
 value = 30000
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kDrainMs = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr int kDrainMs = (?P<value>\d+);' },
 ]
 
 [limit.command_server_drain_idle_timeout_ms]
@@ -702,7 +702,7 @@ status = "active"
 class = "wait"
 value = 5000
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kDrainIdleMs = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr int kDrainIdleMs = (?P<value>\d+);' },
 ]
 
 [limit.events_wait_default_s]
@@ -2535,13 +2535,13 @@ copies = [
 
 [limit.api_max_json_depth]
 summary = "Maximum JSON nesting depth accepted in Caliper API command bodies."
-source = "64-level JSON parser guard shared by api_server.h and command_server.cpp."
+source = "64-level JSON parser guard shared by api_server.h and command_server_posix.cpp."
 status = "active"
 class = "input_safety"
 value = 64
 copies = [
     { file = "src/app/api/api_server.h", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
 ]
 
 [limit.api_max_pending_calls]
@@ -2599,23 +2599,23 @@ copies = [
 
 [limit.command_server_max_headers]
 summary = "Maximum HTTP header fields accepted on one local HTTP request or response."
-source = "100-header cap shared by command_server.cpp and loopback_http.h."
+source = "100-header cap shared by command_server_posix.cpp and loopback_http.h."
 status = "active"
 class = "input_safety"
 value = 100
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr std::size_t kMaxHeaders = (?P<value>\d+);' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr std::size_t kMaxHeaders = (?P<value>\d+);' },
     { file = "src/agent/mcp/loopback_http.h", pattern = 'std::size_t max_header_count = (?P<value>\d+);' },
 ]
 
 [limit.command_server_max_drain_bytes]
 summary = "Maximum unread request bytes drained before CommandServer closes a refused connection."
-source = "8 MiB drain cap in src/core/session/command_server.cpp."
+source = "8 MiB drain cap in src/core/session/platform/command_server_posix.cpp."
 status = "active"
 class = "input_safety"
 value = 8388608
 copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr std::size_t kMaxDrainBytes = std::size_t\(8\) << 20;' },
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr std::size_t kMaxDrainBytes = std::size_t\(8\) << 20;' },
 ]
 
 [limit.hub_max_viewers]

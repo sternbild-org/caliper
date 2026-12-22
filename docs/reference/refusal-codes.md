@@ -54,7 +54,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `run.*` | Managed and Live Runs | `src/core/session/run_control.h` | The run control layer emits these codes for script attachment, parameters, actions, and managed run lifecycle refusals. |
 | `scene.*` | Scene Piece Rendering | `src/runtime/draw/scene_pieces.cpp` | The scene draw layer emits these codes when built-in library pieces reject entity inputs or stop on errors. |
 | `selection.*` | Selection Commands | `src/core/session/selection_commands.cpp` | The session layer emits this code when a selection command receives malformed or out-of-bounds item entries. |
-| `server.*` | Standalone Command Server | `src/core/session/command_server.cpp` | The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits. |
+| `server.*` | Standalone Command Server | `src/core/session/platform/command_server_posix.cpp` | The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits. |
 | `session.*` | Builder Sessions | `src/core/session/session.cpp` | The builder session emits these codes for workspace setup, file I/O, size caps, and protected settings refusals. |
 | `source.*` | Blueprint Sources | `src/core/session/blueprint_edit.cpp` | The session layer emits these codes for blueprint source creation, updates, dependency checks, and lookup refusals. |
 | `state.*` | Blueprint State Variables | `src/core/session/state_commands.cpp` | The session layer emits these codes for state variable creation, updates, removal, lookup, and value checks. |
@@ -844,16 +844,16 @@ Codes under `selection.*` originate from `src/core/session/selection_commands.cp
 
 ### Standalone Command Server
 
-Codes under `server.*` originate from `src/core/session/command_server.cpp`.
+Codes under `server.*` originate from `src/core/session/platform/command_server_posix.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `server.bad_origin` | `src/core/session/command_server.cpp` | The standalone command server receives an invalid default origin at setup. |
-| `server.io` | `src/core/session/command_server.cpp` | The standalone command server fails to create the wake pipe, socket, or `api.json` file. |
-| `server.no_token` | `src/core/session/command_server.cpp` | The standalone command server refuses to start without an authentication token. |
-| `server.port_taken` | `src/core/session/command_server.cpp` | The standalone command server fails to bind because another process uses the loopback port. |
-| `server.started` | `src/core/session/command_server.cpp` | The caller tries to start a standalone command server that already runs. |
-| `server.unsupported` | `src/core/session/command_server.cpp` | This platform build omits the standalone command server implementation. |
+| `server.bad_origin` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server receives an invalid default origin at setup. |
+| `server.io` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server fails to create the wake pipe, socket, or `api.json` file. |
+| `server.no_token` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server refuses to start without an authentication token. |
+| `server.port_taken` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server fails to bind because another process uses the loopback port. |
+| `server.started` | `src/core/session/platform/command_server_posix.cpp` | The caller tries to start a standalone command server that already runs. |
+| `server.unsupported` | `src/core/session/platform/command_server_win.cpp` | This platform build omits the standalone command server implementation. |
 
 ### Builder Sessions
 

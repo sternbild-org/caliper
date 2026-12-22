@@ -77,7 +77,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `command_server_head_timeout_ms` | `60000` | None | Maximum wait in milliseconds for CommandServer to read an HTTP request head. | Rejects stalled local HTTP request headers with HTTP 408 in CommandServerOptions. |
 | `command_server_body_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP body reads that transfer bytes in CommandServer. | Rejects stalled local HTTP request bodies with HTTP 408 in CommandServerOptions. |
 | `command_server_write_timeout_ms` | `60000` | None | Maximum interval in milliseconds between HTTP response writes that transfer bytes in CommandServer. | Stops a stalled local client from a long hold on a CommandServer worker slot. |
-| `command_server_drain_timeout_ms` | `30000` | None | Maximum wait in milliseconds to drain unread request bytes before CommandServer closes. | Bounds error-response socket drain in src/core/session/command_server.cpp. |
+| `command_server_drain_timeout_ms` | `30000` | None | Maximum wait in milliseconds to drain unread request bytes before CommandServer closes. | Bounds error-response socket drain in src/core/session/platform/command_server_posix.cpp. |
 | `command_server_drain_idle_timeout_ms` | `5000` | None | Maximum interval in milliseconds between reads of unread request bytes before CommandServer closes. | Bounds each wait for unread input during the final CommandServer socket drain. |
 | `events_wait_default_s` | `10` | None | Default long-poll wait in seconds for the events.wait command. | Default timeout when a caller omits timeout_s in src/core/session/event_ring.cpp. |
 | `events_wait_max_s` | `60` | None | Maximum long-poll wait in seconds for the events.wait command. | Bounds how long one events.wait request holds a command slot in Caliper API. |
@@ -267,14 +267,14 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `live_shm_script_max` | `128` | None | Fixed byte buffer size of a NUL-terminated script name in shared memory. | Fixed C struct field width in CaliperLiveControl (sdk/c/include/caliper/live.h). |
 | `live_shm_stats_bytes` | `256` | None | Fixed byte size of the per-slot float statistics region in shared memory. | Holds 64 float32 statistics values in CaliperLiveSegmentHeader (sdk/c/include/caliper/live.h). |
 | `api_max_command_body` | `1048576` | None | Maximum byte size of a JSON command request body in Caliper API. | 1 MiB POST body limit shared by api_server.h and command_server.h (HTTP 413 above). |
-| `api_max_json_depth` | `64` | None | Maximum JSON nesting depth accepted in Caliper API command bodies. | 64-level JSON parser guard shared by api_server.h and command_server.cpp. |
+| `api_max_json_depth` | `64` | None | Maximum JSON nesting depth accepted in Caliper API command bodies. | 64-level JSON parser guard shared by api_server.h and command_server_posix.cpp. |
 | `api_max_pending_calls` | `8` | None | Maximum concurrent Caliper API calls queued for the frame thread. | Returns HTTP 503 past 8 pending frame-thread calls in caliper_api::Options. |
 | `api_max_commands` | `32` | None | Maximum concurrent command requests served or held in Caliper API. | 32 concurrent command slots shared by api_server.h and command_server.h (HTTP 503 above). |
 | `api_blueprint_asset_max_bytes` | `67108864` | None | Maximum byte size of one served WebAssembly asset file under /v0/blueprint/. | 64 MiB safety cap in src/app/api/api_server.cpp that matches the wire frame bound. |
 | `ws_max_header_bytes` | `16384` | None | Maximum byte size of an HTTP request or response head in WebSocket and loopback HTTP. | 16 KiB header bound shared by ws.h, command_server.h, and loopback_http.h (HTTP 431 above). |
 | `ws_max_connections` | `1024` | None | Maximum concurrent TCP connections accepted by the WebSocket server. | Socket exhaustion guard in caliper_net::Options inside src/protocol/net/ws.h. |
-| `command_server_max_headers` | `100` | None | Maximum HTTP header fields accepted on one local HTTP request or response. | 100-header cap shared by command_server.cpp and loopback_http.h. |
-| `command_server_max_drain_bytes` | `8388608` | None | Maximum unread request bytes drained before CommandServer closes a refused connection. | 8 MiB drain cap in src/core/session/command_server.cpp. |
+| `command_server_max_headers` | `100` | None | Maximum HTTP header fields accepted on one local HTTP request or response. | 100-header cap shared by command_server_posix.cpp and loopback_http.h. |
+| `command_server_max_drain_bytes` | `8388608` | None | Maximum unread request bytes drained before CommandServer closes a refused connection. | 8 MiB drain cap in src/core/session/platform/command_server_posix.cpp. |
 | `hub_max_viewers` | `256` | None | Maximum concurrent viewer WebSocket connections served by one hub. | 256-viewer hub cap documented in docs/python/stream-links.md and src/protocol/net/hub.h. |
 | `hub_max_producers` | `64` | None | Maximum concurrent live producer sessions accepted by one hub. | 64-producer hub cap in HubOptions inside src/protocol/net/hub.h. |
 | `hub_max_ended_sessions` | `32` | None | Maximum ended sessions kept for inspection in one hub. | 32-session retention cap documented in docs/python/stream-links.md and src/protocol/net/hub.h. |

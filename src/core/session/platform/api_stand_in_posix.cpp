@@ -43,11 +43,9 @@
 #include <string>
 #include <thread>
 
-#ifndef _WIN32
 #include <csignal>
 #include <poll.h>
 #include <unistd.h>
-#endif
 
 namespace {
 
@@ -59,14 +57,6 @@ void usage() {
 
 }  // namespace
 
-#ifdef _WIN32
-
-int main() {
-    std::fprintf(stderr, "caliper-builder-host runs on macOS and Linux only for now.\n");
-    return 1;
-}
-
-#else
 
 namespace {
 
@@ -245,5 +235,3 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "caliper-builder-host: stopped\n");
     return 0;
 }
-
-#endif

@@ -1,35 +1,4 @@
-// Tests of the refusal of history.undo and history.redo to agents through
-// the session and the stand-in's server: an agent reverts with an edit, which
-// is reviewed; the person's undo takes back an agent's approved edit and the
-// redo puts it back; and the descriptor table that the server serves to an
-// agent's token leaves the two commands out.
-#include <core/session/command_server.h>
-#include <core/session/session.h>
-
-#include <core/commands/command_table.h>
-#include <core/commands/journal.h>
-
-#include <doctest/doctest.h>
-
-#include <atomic>
-#include <chrono>
-#include <thread>
-
-#include "core/session/tests/helpers.h"
-
-using namespace caliper_builder;
-using namespace session_test;
-using nlohmann::json;
-
-namespace {
-
-bool lists(const json& table, const std::string& name) {
-    for (const auto& c : table["commands"])
-        if (c["name"] == name) return true;
-    return false;
-}
-
-}  // namespace
+#include "core/session/tests/history_refusal_fixture.h"
 
 TEST_CASE("an agent cannot undo or redo, and the person's undo takes back an agent's approved edit") {
     const std::string ws = fresh_dir("history-refusal") + "/workspace";
@@ -62,44 +31,3 @@ TEST_CASE("an agent cannot undo or redo, and the person's undo takes back an age
     ok(*s, "history.redo");
     CHECK(title() == std::optional<std::string>("From the agent"));
 }
-
-#ifndef _WIN32
-TEST_CASE("over the stand-in's server an agent's token neither sees nor runs history.undo and history.redo") {
-    auto s = open_session(fresh_dir("history-refusal-http") + "/workspace");
-    ok(*s, "blueprint.new");
-    std::atomic<bool> stop{false};
-    std::thread drainer([&] {
-        while (!stop.load()) {
-            s->queue().drain();
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    });
-    for (CommandOrigin origin : {CommandOrigin::mcp, CommandOrigin::agent, CommandOrigin::api}) {
-        CAPTURE(command_origin_name(origin));
-        CommandServerOptions options;
-        options.token = generate_session_token();
-        options.origin = origin;
-        CommandServer server(s->queue(), options);
-        REQUIRE(server.start().ok());
-        const bool agent = origin != CommandOrigin::api;
-        const json table = http(server.port(), "GET", "/v0/commands", options.token).json_body();
-        CHECK(lists(table, "history.undo") == !agent);
-        CHECK(lists(table, "history.redo") == !agent);
-        CHECK(lists(table, "history.list"));
-        const HttpReply reply = http(server.port(), "POST", "/v0/commands/history.undo", options.token, "{}");
-        INFO("HTTP " << reply.status << ": " << reply.body);
-        const json undo = reply.json_body();
-        REQUIRE(undo.is_object());
-        if (agent) {
-            CHECK(undo.at("error").at("code") == "command.not_allowed");
-        } else {
-            CHECK(undo.at("ok") == true);  // a program's token undoes the blueprint.new
-            CHECK_FALSE(s->open_blueprint());
-        }
-        server.stop();
-    }
-    s->queue().shutdown();
-    stop.store(true);
-    drainer.join();
-}
-#endif

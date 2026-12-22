@@ -59,6 +59,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
+    "tests/commands/platform/test_command_server_posix.cpp",
+    "tests/commands/platform/test_piece_links_posix.cpp",
     "src/protocol/platform/environment_mac.cpp",
     "src/core/platform/crash_guard_posix.cpp",
     "src/core/platform/tests/test_device_mac.cpp",
