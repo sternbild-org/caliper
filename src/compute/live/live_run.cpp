@@ -132,6 +132,11 @@ public:
         store_release(&ctl_->viewer_heartbeat_ns, (uint64_t)0);
         store_release(&ctl_->viewer_pid, (int32_t)0);
     }
+#else
+    bool watch_producer() {
+        producer_exited_ = caliper::watch_exit(pid_);
+        return static_cast<bool>(producer_exited_);
+    }
 #endif
 
     ~ShmSource() override {
@@ -172,7 +177,7 @@ public:
         // The producer lock is valid in every PID namespace. A PID is not.
         return admitted() && producer_lock_held(admission_->lock.get());
 #else
-        return pid_alive(pid_);
+        return !producer_exited_();
 #endif
     }
 
@@ -598,6 +603,8 @@ private:
 #ifdef __linux__
     std::shared_ptr<Admission> admission_;   // the reader lock, shared with pending stream reads
     bool                stream_reads_ = false;
+#else
+    std::function<bool()> producer_exited_;
 #endif
     uint64_t            gen_seen_ = UINT64_MAX;
     std::vector<Mapped> maps_;
@@ -1046,6 +1053,12 @@ static std::unique_ptr<ShmSource> open_mapping(const std::string& session, void*
     auto source = std::make_unique<ShmSource>(session, std::move(control), *adapter, std::move(device));
 #ifdef __linux__
     source->adopt(reader);
+#else
+    if (!source->watch_producer()) {
+        f = OpenFail::Refused;
+        *err = "Cannot watch the producer process: " + std::string(std::strerror(errno));
+        return nullptr;
+    }
 #endif
     return source;
 }
