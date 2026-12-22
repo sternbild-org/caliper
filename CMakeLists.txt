@@ -1257,7 +1257,8 @@ if(TARGET caliper_builder_session)
             # One entry per case: the acceptance case, F4 listing a stream of
             # caliper.serve() from its stream file, the attachment kept across
             # Home and the blueprint page until Detach, a second stream and a
-            # stream that ends, files dropped on the live page, a pan and an orbit
+            # stream that ends, a second attach that fails, CALIPER_HOME_AFTER
+            # and F5 on the live page, files dropped on the live page, a pan and an orbit
             # of a scene panel read from the frame log, the slow start of each and
             # the right click's tolerance, and "Save
             # changes to <name>?" before F3, the Save dialog of a first save
@@ -1270,6 +1271,8 @@ if(TARGET caliper_builder_session)
                     "live_home_keeps|app live: the stream stays attached*"
                     "live_second_stream|app live: a second stream replaces the first*"
                     "live_drop|app live: files dropped on the live page*"
+                    "live_failed_attach|app live: a second attach that fails*"
+                    "live_home_after|app live: CALIPER_HOME_AFTER goes Home once*"
                     "live_scene_pan|app live: a right-button pan of a scene panel*"
                     "live_scene_stale|app live: an orbit and a pan whose press comes before*"
                     "live_scene_slow|app live: a slow orbit and pan of a scene panel*"
