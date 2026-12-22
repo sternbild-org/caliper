@@ -158,7 +158,7 @@ bool install_all(const std::vector<InstallCopy>& copies, std::string& error,
         for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
             std::error_code e;
             if (it->placed) fs::remove_all(it->to, e);
-            if (it->moved_aside) fs::rename(it->aside, it->to, e);
+            if (it->moved_aside) caliper::publish_new_entry(it->aside, it->to);
             fs::remove_all(it->tmp, e);
         }
     };
@@ -214,7 +214,7 @@ bool install_all(const std::vector<InstallCopy>& copies, std::string& error,
         ec.clear();
         if (fs::exists(fs::symlink_status(st.to, ec))) {
             ec.clear();
-            fs::rename(st.to, st.aside, ec);
+            ec = caliper::publish_new_entry(st.to, st.aside);
             if (ec) {
                 error = "could not replace " + st.to.string() + ": " + ec.message();
                 cleanup();
@@ -226,7 +226,7 @@ bool install_all(const std::vector<InstallCopy>& copies, std::string& error,
         if ((int)i == fail_at)
             ec = std::make_error_code(std::errc::io_error);
         else
-            fs::rename(st.tmp, st.to, ec);
+            ec = caliper::publish_new_entry(st.tmp, st.to);
         if (ec) {
             error = "could not place " + st.to.string() + ": " + ec.message();
             cleanup();
