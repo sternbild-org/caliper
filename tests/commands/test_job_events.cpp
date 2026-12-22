@@ -15,6 +15,14 @@ using nlohmann::json;
 
 namespace {
 
+// Events as a client that does not own their job reads them: the answer of
+// the command, its result or its error, is absent.
+json without_answer(json events) {
+    for (auto& event : events)
+        for (const char* key : {"result", "code", "reason", "where"}) event.erase(key);
+    return events;
+}
+
 struct Bench {
     std::shared_ptr<EventRing> ring;
     std::unique_ptr<Session> session;
@@ -30,10 +38,18 @@ struct Bench {
         session = session_test::open_session(session_test::fresh_dir(name), std::move(options));
     }
 
-    json read(json args) {
+    // A caller of events.wait. The person reads in the local window, with
+    // the origin ui and no client or session.
+    static CommandInvocation reader(CommandOrigin origin, std::string client = {}, std::string session = {}) {
         CommandInvocation call;
         call.name = "events.wait";
-        call.origin = CommandOrigin::api;
+        call.origin = origin;
+        call.client = std::move(client);
+        call.session = std::move(session);
+        return call;
+    }
+
+    json read(json args, CommandInvocation call = reader(CommandOrigin::api)) {
         call.args = std::move(args);
         auto answer = session->queue().submit(std::move(call));
         session->queue().drain();
@@ -91,8 +107,10 @@ struct Bench {
         }
         const auto result = session->follow_job(receipt);
         const json filter{{"job", id}, {"cursor", cursor}, {"kinds", {"job"}}, {"follow", true}};
-        const auto events = read(filter).at("events");
-        CHECK(session_test::ok(*session, "events.wait", filter, CommandOrigin::mcp).at("events") == events);
+        // The person submitted the job in the local window, thus the person
+        // reads its answer. Another client reads the same events without it.
+        const auto events = read(filter, reader(CommandOrigin::ui)).at("events");
+        CHECK(read(filter, reader(CommandOrigin::mcp)).at("events") == without_answer(events));
         REQUIRE_FALSE(events.empty());
         CHECK(events.front().at("state") == "accepted");
         std::size_t ends = 0;
@@ -157,6 +175,55 @@ TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job
         CHECK(bench.job("data.query", {{"sql", "SELECT * FROM missing"}}).error.code == "data.sql_error");
     }
     SUBCASE("cancel") { CHECK(bench.job("data.query", page, true).error.code == "command.cancelled"); }
+}
+
+TEST_CASE("a job end gives its answer only to the submitter and the person, live and in a late snapshot") {
+    Bench bench("job-owner");
+    // One browser page submits. A second page, the side chat agent and an
+    // outside agent are other clients. The person reads in the local window.
+    const auto owner = Bench::reader(CommandOrigin::ui, "browser", "1");
+    const auto person = Bench::reader(CommandOrigin::ui);
+    const std::vector<CommandInvocation> others{Bench::reader(CommandOrigin::ui, "browser", "2"),
+                                                Bench::reader(CommandOrigin::agent, "chat"),
+                                                Bench::reader(CommandOrigin::mcp)};
+    // A page of rows, then a failure whose reason quotes the query.
+    for (const char* sql : {"SELECT 42 AS answer", "SELECT * FROM missing"}) {
+        CAPTURE(sql);
+        const auto cursor = bench.ring->latest();
+        CommandInvocation query = owner;
+        query.name = "data.query";
+        query.args = {{"sql", sql}};
+        auto submitted = bench.session->queue().submit(std::move(query));
+        REQUIRE(bench.session->queue().drain(1) == 1);
+        const auto receipt = submitted.get();
+        REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
+        const auto job = receipt.result.at("job");
+        const auto end = bench.session->follow_job(receipt);
+        // The last event of each read is the end. A late reader that replays
+        // the record of the job gets the same end as a live reader.
+        auto read_end = [&](const CommandInvocation& reader) {
+            const auto live = bench.read({{"job", job}, {"cursor", cursor}}, reader).at("events");
+            const auto late = bench.read({{"job", job}, {"snapshot", true}}, reader).at("events");
+            REQUIRE_FALSE(live.empty());
+            REQUIRE(late.size() == 1);
+            CHECK(late.back() == live.back());
+            return live.back();
+        };
+        const json answered = read_end(owner);
+        if (end.ok) {
+            CHECK(answered.at("state") == "done");
+            CHECK(answered.at("result") == end.result);
+        } else {
+            CHECK(answered.at("state") == "failed");
+            CHECK(answered.at("code") == end.error.code);
+            CHECK(answered.at("reason") == end.error.message);
+        }
+        CHECK(read_end(person) == answered);
+        for (const auto& other : others) {
+            CAPTURE(other.client);
+            CHECK(read_end(other) == without_answer(json::array({answered})).front());
+        }
+    }
 }
 
 TEST_CASE("each job descriptor starts a job for its example") {

@@ -405,12 +405,12 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "where": {
       "type": "string",
-      "description": "Location of the command error, if known."
+      "description": "Location of the command error, if known. Only the submitter of the command and the person receive it."
     },
     "result": {
       "type": "object",
       "additionalProperties": true,
-      "description": "Output of a successful command job. The command table defines its schema in job_result."
+      "description": "Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result."
     },
     "message": {
       "type": "string",

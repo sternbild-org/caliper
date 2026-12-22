@@ -129,7 +129,7 @@ CommandOutput Session::Impl::approval_cancel(const CommandContext& ctx) {
     // withdrawal. A second decision cannot take the card between them.
     for (const auto& card : registry->pending_approvals()) {
         if (card.approval != id) continue;
-        if (!ApprovalOwner(card.invocation).allows(caller))
+        if (!CommandOwner(card.invocation).allows(caller))
             return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this request.",
                         "args.approval");
         registry->cancel_approval(id);

@@ -5,6 +5,7 @@
 #include "core/events_json.gen.h"
 #include "core/commands/command.h"
 #include <iterator>
+#include <string_view>
 
 namespace caliper_builder {
 
@@ -20,14 +21,27 @@ std::optional<EventKind> event_kind_from_name(std::string_view name) {
     return std::nullopt;
 }
 
-nlohmann::json event_json(const Event& event) {
+namespace {
+
+// The answer of a command at the end of its job: the result of a success,
+// or the error of a failure. An error can quote the data of the query or the
+// file that failed, thus it belongs to the owner as the result does.
+bool answer_key(std::string_view key) {
+    return key == "result" || key == "code" || key == "reason" || key == "where";
+}
+
+}  // namespace
+
+nlohmann::json event_json(const Event& event, const CommandInvocation* reader) {
+    const bool answered = event.owner && reader && event.owner->allows(*reader);
     json out = json::object();
     if (event.fields.is_object())
         for (const char* key : event_keys(event.kind)) {
+            if (event.owner && !answered && answer_key(key)) continue;
             const auto it = event.fields.find(key);
             if (it != event.fields.end()) out[key] = *it;
         }
-    if (event.end && event.end->ok) out["result"] = event.end->result;
+    if (answered && event.end && event.end->ok) out["result"] = event.end->result;
     // A cleared selection names no entity.
     if (event.kind == EventKind::select && !out.contains("entities")) out["entities"] = json::array();
     out["seq"] = event.seq;

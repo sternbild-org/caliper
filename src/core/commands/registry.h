@@ -330,7 +330,7 @@ private:
     mutable std::mutex answers_mutex_;
     struct Answer {
         std::string id;
-        ApprovalOwner owner;
+        CommandOwner owner;
         CommandResult result;
     };
     std::deque<Answer> answers_;

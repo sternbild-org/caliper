@@ -92,6 +92,12 @@ Thus the compiler refuses a store write through any object other than the handle
 The link from the claim to the handle is a rule of `CommandJobs` at run time: only a job whose claims hold the store writer gets the handle, and a worker leg of another job that asks for it fails.
 A query uses its own read connection.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
+The end of a command job carries the answer of the command: the result of a success, or the code, reason and location of a failure.
+The answer belongs to the client that submitted the command, because job IDs are sequential and an answer can hold the data of the person.
+The job stores that client as its owner at admission (`CommandOwner` in `src/core/commands/command.h`).
+`event_json` writes the answer only for a reader that the owner allows.
+The rule is the rule of `approval.result`: the same origin, client and browser session, or the local window of the person.
+Every other client follows the same job states without the answer, live and in a snapshot alike.
 The app can accept other commands and draw the open document during the job.
 
 ### Resource Claims

@@ -317,7 +317,7 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     {
         std::lock_guard<std::mutex> lock(answers_mutex_);
-        answers_.push_back({card.approval, ApprovalOwner(card.invocation), result});
+        answers_.push_back({card.approval, CommandOwner(card.invocation), result});
         // Retain enough answers for every card that can close in one batch.
         while (answers_.size() > options_.max_pending) answers_.pop_front();
     }

@@ -40,6 +40,8 @@ Read the job snapshot and follow from its cursor because the job can finish befo
 Set `job` to the ID in both requests. The event names the `command`.
 Only a `done` event has a `result`, with the `job_result` schema of that command.
 A failed or cancelled command reports its `code`, `reason` and `where`.
+These four fields go only to the client that submitted the command and to the person in Caliper App.
+Another client reads the same job states without them.
 Use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
 
 A job holds the resources of its command from its admission to its end.
@@ -82,11 +84,11 @@ The workspace name excludes the local path because every command client can read
 | `job` | `state` | Phase of this job. Values are `accepted`, `started`, `progress`, `done`, `failed`, `cancelled`, `removed`. |
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
 | `job` | `message` | Last progress message from the job. |
-| `job` | `reason` | Cause of failure or cancellation. Empty on success. |
+| `job` | `reason` | Cause of failure or cancellation. Empty on success. For a command job, only the submitter of the command and the person receive it. |
 | `job` | `command` | Name of the command for a command job. |
-| `job` | `result` | Output of a successful command job. The command table defines its schema in job_result. |
-| `job` | `code` | Refusal code if the command failed or was cancelled. |
-| `job` | `where` | Location of the command error, if known. |
+| `job` | `result` | Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result. |
+| `job` | `code` | Refusal code if the command failed or was cancelled. Only the submitter of the command and the person receive it. |
+| `job` | `where` | Location of the command error, if known. Only the submitter of the command and the person receive it. |
 | `app` | `page` | Page on display. Values are `landing`, `instrument`, `live`, `blueprint`. |
 | `app` | `workspace` | Workspace name without the local path. |
 | `app` | `instrument` | ID of the instrument on the page. Empty outside an instrument. |
