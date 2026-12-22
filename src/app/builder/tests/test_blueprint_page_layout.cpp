@@ -943,10 +943,22 @@ TEST_CASE("click driver: side chat targets the table after the scan ends between
     HeadlessPageUi ui;
     ui.ctx->IO.DisplaySize = ImVec2(960, 600);
     PageSession fixture(ws);
-    auto& session = *fixture.app.session();
-    blueprint_test::ok(session, "data.import", {{"paths", {"data/run42_metrics.csv"}}, {"run", true}});
-    blueprint_test::ok(session, "blueprint.new", {{"title", "Run 42"}});
-    blueprint_test::ok(session, "source.add", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}});
+    // The frame owns the drain. Subscribe before dispatch, then apply the job reply on that thread.
+    const auto run = [&](const std::string& name, nlohmann::json args) {
+        caliper_builder::CommandInvocation command;
+        command.name = name;
+        command.args = std::move(args);
+        command.origin = caliper_builder::CommandOrigin::ui;
+        auto& queue = fixture.app.session()->queue();
+        auto result = queue.submit_following(std::move(command));
+        queue.drain();
+        fixture.finish_jobs();
+        const auto reply = result.get();
+        REQUIRE_MESSAGE(reply.ok, name << ": " << reply.error.message);
+    };
+    run("data.import", {{"paths", {"data/run42_metrics.csv"}}, {"run", true}});
+    run("blueprint.new", {{"title", "Run 42"}});
+    run("source.add", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}});
     const auto dashboard = blueprint_test::dashboard_fixture();
     for (const auto* id : {"curves", "rows"}) {
         const auto* panel = dashboard.find_panel(id);
@@ -954,9 +966,9 @@ TEST_CASE("click driver: side chat targets the table after the scan ends between
         auto args = caliper_builder::panel_command_args(*panel);
         args.erase("options");  // The side chat script uses the default chart and table options.
         if (panel->id == "rows") args["place"] = {{"target", "curves"}, {"where", "below"}};
-        blueprint_test::ok(session, "panel.create", std::move(args));
+        run("panel.create", std::move(args));
     }
-    blueprint_test::ok(session, "instrument.save", {{"id", "run42-dashboard"}, {"overwrite", true}});
+    run("instrument.save", {{"id", "run42-dashboard"}, {"overwrite", true}});
     fixture.open("run42-dashboard");
     InstrumentLoader loader({}, (ws / "appdata").string());
     loader.set_workspace(fixture.app.workspace());
