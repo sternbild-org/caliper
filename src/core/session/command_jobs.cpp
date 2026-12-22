@@ -99,6 +99,7 @@ CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, c
             if (!worker_ && !thread_.joinable()) thread_ = std::thread([this] { work(); });
             if (claims_.admit(number, claims)) advance(job, {}, true);
         } catch (const std::system_error& e) {
+            withdraw(job);  // The worker did not take the leg, thus a close must not end the job a second time.
             job.plan = {};
             job.gather = {};
             // A queued reply owns the end. Cancellation can still request a stop.

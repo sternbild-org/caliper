@@ -508,6 +508,23 @@ TEST_CASE("a foreign close waits for the owner to publish a job end") {
     CHECK(page.events.front().fields.at("code") == end.error.code);
 }
 
+TEST_CASE("a close before the reply of a refused worker gives the job one end") {
+    Bench bench("refused-close", EventRing::kCapacity, Bench::refuse);
+    auto& queue = bench.session->queue();
+    CommandInvocation query;
+    query.name = "data.query";
+    query.args = {{"sql", "SELECT 1"}};
+    auto end = queue.submit_following(std::move(query));
+    REQUIRE(queue.drain(1) == 1);  // The refusal waits in the queue as a reply.
+    queue.shutdown(End(EndReason::shutdown, "The test closed the queue."));  // The close goes before it.
+    const auto result = end.get();
+    CHECK(result.error.code == "command.cancelled");
+    CHECK(result.error.message == "The test closed the queue.");
+    const auto page = bench.ring->snapshot({{EventKind::job}});
+    REQUIRE(page.events.size() == 1);
+    CHECK(page.events.front().fields.at("code") == result.error.code);
+}
+
 TEST_CASE("shutdown resolves a local follower and publishes the same query cancellation") {
     Bench bench("query-shutdown");
     auto& queue = bench.session->queue();
