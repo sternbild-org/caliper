@@ -871,6 +871,11 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # libs it uses directly (imgui/glfw/implot chrome).
 target_link_libraries(caliper PRIVATE caliper_desktop_settings caliper_demo_workspace caliper_process_start
     libcaliper caliper_api caliper_cli caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
+if(WIN32)
+    target_sources(caliper PRIVATE src/app/api/platform/startup_win.cpp)
+else()
+    target_sources(caliper PRIVATE src/app/api/platform/startup_posix.cpp)
+endif()
 if(APPLE)
     # Hidden GLFW processes must opt out of Dock activation before creating a window.
     add_library(caliper_background STATIC src/app/platform/background_process_mac.mm)

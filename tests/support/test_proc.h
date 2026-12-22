@@ -1,5 +1,5 @@
 #pragma once
-// A child process for the process-level tests (../commands/test_cli.cpp, ../../src/app/api/tests/test_api.cpp):
+// A child process for the process-level tests (../commands/test_cli.cpp, ../../src/app/api/platform/tests/test_api_posix.cpp):
 // started with posix_spawn, its standard output and error read through one
 // pipe and optional standard input from a second pipe. The child is killed
 // if it is still running when the test ends. POSIX only.

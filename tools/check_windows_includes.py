@@ -106,7 +106,7 @@ MACOS_ONLY = {
     "src/compute/device/host/platform/segment_posix.cpp",
     "src/compute/device/host/platform/backing_mac.cpp",
     "sdk/python/src/_live.cpp",
-    "src/app/api/tests/test_api.cpp",
+    "src/app/api/platform/tests/test_api_posix.cpp",
     "tests/interface/test_live.cpp",
     "tests/interface/test_live_net.cpp",
     "tests/interface/test_live_views.cpp",

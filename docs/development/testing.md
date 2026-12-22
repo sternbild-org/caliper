@@ -317,7 +317,7 @@ Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwr
 
 `caliper_gfx_tests` opens its window hidden and never shows or focuses it. On macOS the test process also shows no Dock icon and no menu bar. The suite starts GLFW through `tests/support/glfw_background.h`, which sets `GLFW_COCOA_MENUBAR` to false and sets the activation policy to `NSApplicationActivationPolicyProhibited` around `glfwInit()` (`src/app/platform/background_process.h`). One case in the suite checks that the policy still holds.
 
-Caliper App uses the same mechanism with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). The ctest entry `caliper_cli_app_hidden` (`src/app/api/tests/test_api.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. Without a Metal device the entry is skipped.
+Caliper App uses the same mechanism with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). The ctest entry `caliper_cli_app_hidden` (`src/app/api/platform/tests/test_api_posix.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. Without a Metal device the entry is skipped.
 
 ## Caliper C++ View Part and Live Streaming
 

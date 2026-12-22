@@ -14,8 +14,8 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
-#include "../../../../tests/support/test_proc.h"
-#include "../../../../tests/support/test_temp.h"
+#include "../../../../../tests/support/test_proc.h"
+#include "../../../../../tests/support/test_temp.h"
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -38,27 +38,13 @@
 #include <unordered_set>
 #include <vector>
 
-#ifdef _WIN32
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <winsock2.h>
-#  include <ws2tcpip.h>
-using api_sock = SOCKET;
-#  define api_close closesocket
-#else
-#  include <arpa/inet.h>
-#  include <netinet/in.h>
-#  include <poll.h>
-#  include <sys/socket.h>
-#  include <sys/time.h>
-#  include <unistd.h>
-using api_sock = int;
-#  define api_close ::close
-#endif
+#include "fixtures.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 namespace wire = caliper_net::wire;
@@ -118,32 +104,27 @@ Response parse_response(const std::string& raw) {
     return r;
 }
 
-api_sock open_socket(uint16_t port) {
-    api_sock fd = ::socket(AF_INET, SOCK_STREAM, 0);
+int open_socket(uint16_t port) {
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_port = htons(port);
     inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
     if (::connect(fd, (sockaddr*)&a, sizeof a) != 0) {
-        api_close(fd);
-        return (api_sock)-1;
+        ::close(fd);
+        return (int)-1;
     }
     return fd;
 }
 
 // True when a read on `fd` would not block: an answer, EOF or an error is there.
-bool sock_readable(api_sock fd) {
-    if (fd == (api_sock)-1) return true;   // a socket that did not open has no answer to wait for
-#ifdef _WIN32
-    WSAPOLLFD p{fd, POLLRDNORM, 0};
-    return ::WSAPoll(&p, 1, 0) > 0;
-#else
+bool sock_readable(int fd) {
+    if (fd == (int)-1) return true;   // a socket that did not open has no answer to wait for
     pollfd p{fd, POLLIN, 0};
     return ::poll(&p, 1, 0) > 0;
-#endif
 }
 
-std::string read_all(api_sock fd) {
+std::string read_all(int fd) {
     std::string out;
     char buf[65536];
     for (;;) {
@@ -158,13 +139,13 @@ std::string read_all(api_sock fd) {
 // line, and `body` follows the head as it is.
 Response http(uint16_t port, const std::string& method, const std::string& target,
               const std::string& extra = {}, const std::string& host = {}, const std::string& body = {}) {
-    const api_sock fd = open_socket(port);
-    if (fd == (api_sock)-1) return {};
+    const int fd = open_socket(port);
+    if (fd == (int)-1) return {};
     const std::string h = host.empty() ? "127.0.0.1:" + std::to_string(port) : host;
     const std::string request = method + " " + target + " HTTP/1.1\r\nHost: " + h + "\r\n" + extra + "\r\n" + body;
     ::send(fd, request.data(), (int)request.size(), 0);
     const std::string raw = read_all(fd);
-    api_close(fd);
+    ::close(fd);
     return parse_response(raw);
 }
 
@@ -542,7 +523,7 @@ TEST_CASE("api: a call the frame thread does not answer times out, and waiting c
     app.frames_on.store(false);
     const uint16_t port = app.port();
     // Two calls wait; the third is refused at once.
-    const api_sock a = open_socket(port), b = open_socket(port);
+    const int a = open_socket(port), b = open_socket(port);
     const std::string get = "GET /v0/instruments HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
     const auto sent = std::chrono::steady_clock::now();
     ::send(a, get.data(), (int)get.size(), 0);
@@ -556,8 +537,8 @@ TEST_CASE("api: a call the frame thread does not answer times out, and waiting c
     CHECK(busy.headers["retry-after"] == "1");
     CHECK(http(port, "GET", "/v0/info", bearer()).status == 200);   // info needs no frame
     const Response ra = parse_response(read_all(a)), rb = parse_response(read_all(b));
-    api_close(a);
-    api_close(b);
+    ::close(a);
+    ::close(b);
     const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - sent).count();
     CHECK(ra.status == 504);
     CHECK(rb.status == 504);
@@ -577,7 +558,7 @@ TEST_CASE("api: stopping answers the calls still waiting with 503") {
     auto app = std::make_unique<FakeApp>();
     app->frames_on.store(false);
     const uint16_t port = app->port();
-    const api_sock a = open_socket(port);
+    const int a = open_socket(port);
     const std::string get = "GET /v0/capture.png?token=" + kToken + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n\r\n";
     ::send(a, get.data(), (int)get.size(), 0);
     // Wait until the server holds the call. An answer or a close before that ends the wait.
@@ -586,7 +567,7 @@ TEST_CASE("api: stopping answers the calls still waiting with 503") {
     REQUIRE_MESSAGE(app->server->stats().pending == 1, "the call was answered or closed before the stop");
     app.reset();
     const Response r = parse_response(read_all(a));
-    api_close(a);
+    ::close(a);
     CHECK(r.status == 503);
     CHECK(r.body.find("closing") != std::string::npos);
 }
@@ -679,8 +660,8 @@ Response post_command(uint16_t port, const std::string& name, const std::string&
 }
 
 // Sends a command on a socket of its own and returns the socket, to read later.
-api_sock send_command(uint16_t port, const std::string& name, const std::string& body, const std::string& extra) {
-    const api_sock fd = open_socket(port);
+int send_command(uint16_t port, const std::string& name, const std::string& body, const std::string& extra) {
+    const int fd = open_socket(port);
     const std::string r = "POST /v0/commands/" + name + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
                           "\r\n" + json_head(body.size(), extra) + "\r\n" + body;
     ::send(fd, r.data(), (int)r.size(), 0);
@@ -1212,7 +1193,7 @@ TEST_CASE("api: a command of a browser session that ended while it waited for th
     REQUIRE(s.status == 200);
     app.frames_on.store(false);
     const std::string body = "{}";
-    const api_sock fd = open_socket(port);
+    const int fd = open_socket(port);
     const std::string r = "POST /v0/commands/run.pause HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
                           "\r\nAuthorization: Bearer " + s.token + "\r\nContent-Type: application/json\r\nContent-Length: " +
                           std::to_string(body.size()) + "\r\n\r\n" + body;
@@ -1222,7 +1203,7 @@ TEST_CASE("api: a command of a browser session that ended while it waited for th
     app.server->end_session("the page came back to the app");
     app.frames_on.store(true);
     const Response late = parse_response(read_all(fd));
-    api_close(fd);
+    ::close(fd);
     CHECK(late.status == 401);
     CHECK(gw->submitted() == 0);
     app.server->set_command_gateway(nullptr);
@@ -1381,7 +1362,7 @@ TEST_CASE("api: the command endpoints hand requests to the gateway on the frame 
 
     // An incomplete request belongs to the workspace that accepted its head.
     const auto partial = open_socket(port);
-    REQUIRE(partial != (api_sock)-1);
+    REQUIRE(partial != (int)-1);
     const std::string head = "POST /v0/commands/blueprint.new HTTP/1.1\r\nHost: 127.0.0.1:" +
                              std::to_string(port) + "\r\n" + json_head(body.size()) + "\r\n{";
     REQUIRE(::send(partial, head.data(), (int)head.size(), 0) == (int)head.size());
@@ -1391,7 +1372,7 @@ TEST_CASE("api: the command endpoints hand requests to the gateway on the frame 
     app.server->set_command_gateway(replacement);
     REQUIRE(::send(partial, "}", 1, 0) == 1);
     const auto changed = parse_response(read_all(partial));
-    api_close(partial);
+    ::close(partial);
     CHECK(changed.status == 409);
     CHECK(replacement->submitted() == 0);
 
@@ -1410,8 +1391,8 @@ TEST_CASE("api: a held command blocks neither the stream nor API v0, and held co
     gw->release->store(false);
     app.server->set_command_gateway(gw);
 
-    const api_sock a = send_command(port, "loader.delete", "{\"id\":\"x\"}", "X-Caliper-Origin: mcp\r\n");
-    const api_sock b = send_command(port, "loader.delete", "{\"id\":\"y\"}", "X-Caliper-Origin: agent\r\n");
+    const int a = send_command(port, "loader.delete", "{\"id\":\"x\"}", "X-Caliper-Origin: mcp\r\n");
+    const int b = send_command(port, "loader.delete", "{\"id\":\"y\"}", "X-Caliper-Origin: agent\r\n");
     REQUIRE_MESSAGE(wait_until([&] { return app.server->stats().commands_held == 2; },
                                [&] { return sock_readable(a) || sock_readable(b); }),
                     "a command was answered or closed before both were held");
@@ -1430,8 +1411,8 @@ TEST_CASE("api: a held command blocks neither the stream nor API v0, and held co
     // Released, both are answered.
     gw->release->store(true);
     const Response ra = parse_response(read_all(a)), rb = parse_response(read_all(b));
-    api_close(a);
-    api_close(b);
+    ::close(a);
+    ::close(b);
     CHECK(ra.status == 200);
     CHECK(rb.status == 200);
     CHECK(parse_json(ra.body).find("result")->find("args")->as_string() == "{\"id\":\"x\"}");
@@ -1467,14 +1448,14 @@ TEST_CASE("api: a command waits for the frame thread like every call, and stoppi
     CHECK(gw->submitted() == 0);
     // Taken and held past frame_timeout_ms; the server's stop answers it with 503.
     app->frames_on.store(true);
-    const api_sock a = send_command(port, "loader.delete", "{\"id\":\"x\"}", "X-Caliper-Origin: mcp\r\n");
+    const int a = send_command(port, "loader.delete", "{\"id\":\"x\"}", "X-Caliper-Origin: mcp\r\n");
     REQUIRE_MESSAGE(wait_until([&] { return app->server->stats().commands_held == 1; }, [&] { return sock_readable(a); }),
                     "the command was answered or closed before it was held");
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     CHECK(app->server->stats().commands_held == 1);
     app.reset();
     const Response r = parse_response(read_all(a));
-    api_close(a);
+    ::close(a);
     CHECK(r.status == 503);
     CHECK(r.body.find("closing") != std::string::npos);
 }
@@ -1570,7 +1551,6 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
 // instruments folder) as `caliper shot --api`: no window, the page drawn into the
 // offscreen canvas. Without a GPU, shot cannot draw and the run is reported
 // as skipped, as the shot tests do. POSIX only (it sends a signal).
-#ifndef _WIN32
 TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops on SIGTERM") {
     const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
     const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
@@ -1771,7 +1751,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     CHECK_MESSAGE(p.text.find("wrote " + out_png + ": " + expected_shot_id + " at 640x400 after ") != std::string::npos, p.text);
     CHECK(fs::exists(out_png));
     CHECK_FALSE(fs::exists(api_file));
-    CHECK(open_socket(port) == (api_sock)-1);
+    CHECK(open_socket(port) == (int)-1);
     CHECK(p.text.find(token) == std::string::npos);    // the API file's token is never printed
     CHECK(p.text.find(person) == std::string::npos);   // nor the person's, on standard output or error
 
@@ -1935,37 +1915,35 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_MESSAGE(viewer_handshake("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token, &role, &why),
                   why);
 
-#ifdef __APPLE__
-    // A library fault ends its process. The API reports the fault and accepts a new launch.
-    const std::string throwing = "ai.caliperapp.test.throwing";
-    const auto launch = [&](const std::string& id) {
-        return http(port, "POST", "/v0/instruments/" + id + "/launch", bearer(token));
-    };
-    const auto first = launch(throwing);
-    REQUIRE_MESSAGE(first.status == 200, first.body);
-    std::string reason;
-    REQUIRE(reaches(throwing, "QUARANTINED", &reason));
-    REQUIRE(reason == "crashed in frame(): C++ exception: throwing_instrument.frame");
-    // Replace only this app's copy. The rebuilt library keeps the descriptor
-    // and draws successfully where the original always throws.
-    const auto replacement = fs::path(fixtures) / "replacement.dylib";
-    fs::copy_file(build_dir / "test-rebuilt/libthrowing.dylib", replacement);
-    fs::rename(replacement, fs::path(fixtures) / "libthrowing.dylib");
-    const std::string closing = caliper_api::error_json("The previous instrument process is still closing.");
-    Response restart;
-    const bool finished = poll_until([&] {
-        restart = launch(throwing);
-        return restart.status != 409 || restart.body != closing;
-    });
-    REQUIRE_MESSAGE(finished, restart.body);
-    REQUIRE_MESSAGE(restart.status == 200, restart.body);
-    const Json reply = parse_json(restart.body);
-    const Json* status = reply.find("status");
-    REQUIRE(status);
-    REQUIRE(status->as_string() == "PENDING");
-    REQUIRE(reaches(throwing, "ACTIVE"));
-    REQUIRE_MESSAGE(p.read_until("The rebuilt instrument drew its first frame."), p.text);
-#endif
+    if (const auto rebuild = api_test::rebuild_fixture()) {
+        // A library fault ends its process. The API reports the fault and accepts a new launch.
+        const std::string throwing = "ai.caliperapp.test.throwing";
+        const auto launch = [&](const std::string& id) {
+            return http(port, "POST", "/v0/instruments/" + id + "/launch", bearer(token));
+        };
+        const auto first = launch(throwing);
+        REQUIRE_MESSAGE(first.status == 200, first.body);
+        std::string reason;
+        REQUIRE(reaches(throwing, "QUARANTINED", &reason));
+        REQUIRE(reason == "crashed in frame(): C++ exception: throwing_instrument.frame");
+        // Replace only this app's copy. The rebuilt library keeps the descriptor
+        // and draws successfully where the original always throws.
+        rebuild(build_dir, fixtures);
+        const std::string closing = caliper_api::error_json("The previous instrument process is still closing.");
+        Response restart;
+        const bool finished = poll_until([&] {
+            restart = launch(throwing);
+            return restart.status != 409 || restart.body != closing;
+        });
+        REQUIRE_MESSAGE(finished, restart.body);
+        REQUIRE_MESSAGE(restart.status == 200, restart.body);
+        const Json reply = parse_json(restart.body);
+        const Json* status = reply.find("status");
+        REQUIRE(status);
+        REQUIRE(status->as_string() == "PENDING");
+        REQUIRE(reaches(throwing, "ACTIVE"));
+        REQUIRE_MESSAGE(p.read_until("The rebuilt instrument drew its first frame."), p.text);
+    }
 
     // SIGTERM closes the hidden window as a click would: the teardown runs, the
     // API file goes, nothing listens, no layout was written.
@@ -1973,7 +1951,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_MESSAGE(p.wait() == 0, p.text);
     CHECK_FALSE(fs::exists(api_file));
     CHECK_FALSE(fs::exists(fs::path(data) / "imgui.ini"));
-    CHECK(open_socket(port) == (api_sock)-1);
+    CHECK(open_socket(port) == (int)-1);
     CHECK(p.text.find("the window became visible") == std::string::npos);
     // Without --api-token-file, the token that the app made is on its start
     // line once, and nowhere else in its standard output and error.
@@ -1991,11 +1969,7 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
         MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_app_hidden");
         return;
     }
-#ifdef __APPLE__
-    const fs::path app = fs::path(exe).parent_path() / "Caliper.app" / "Contents" / "MacOS" / "caliper";
-#else
-    const fs::path app = exe;
-#endif
+    const fs::path app = api_test::app_executable(exe);
     REQUIRE_MESSAGE(fs::exists(app), app.string());
     TempDir t("app-token-file");
     const std::string data = t.str("data");
@@ -2042,4 +2016,3 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
     CHECK_MESSAGE(p.wait() == 0, p.text);
     CHECK(p.text.find(person) == std::string::npos);   // never in its standard output or error
 }
-#endif

@@ -74,7 +74,12 @@ if(NOT WIN32)
     else()
         target_sources(caliper_hub_tests PRIVATE commands/platform/hub_memory_linux.cpp)
     endif()
-    caliper_module_tests(api SOURCES ../src/app/api/tests/test_api.cpp LIBS caliper_api caliper::sdk)
+    caliper_module_tests(api SOURCES ../src/app/api/platform/tests/test_api_posix.cpp LIBS caliper_api caliper::sdk)
+    if(APPLE)
+        target_sources(caliper_api_tests PRIVATE ../src/app/api/platform/tests/fixtures_mac.cpp)
+    else()
+        target_sources(caliper_api_tests PRIVATE ../src/app/api/platform/tests/fixtures_linux.cpp)
+    endif()
     target_include_directories(caliper_api_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
     set_tests_properties(caliper_api_tests caliper_hub_tests PROPERTIES RUN_SERIAL TRUE)
     caliper_nightly_cases(caliper_hub_tests)
@@ -504,7 +509,7 @@ if(TARGET caliper)
             ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
     endif()
 
-    # Caliper API as a process (src/app/api/tests/test_api.cpp): `caliper shot --api` on the
+    # Caliper API as a process (src/app/api/platform/tests/test_api_posix.cpp): `caliper shot --api` on the
     # hello_world fixture, every endpoint, the capture as a PNG of the shot's size,
     # the stream's handshake on /v3/stream and /v0/stream, the native viewer
     # attached through /v3/stream, and a clean stop on SIGTERM. No window: shot
