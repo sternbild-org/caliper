@@ -511,7 +511,7 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_programs.cpp)
 if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
-        src/runtime/live/live_activity.mm
+        src/runtime/live/platform/live_activity_mac.mm
         src/runtime/live/live_net_source.mm
     )
     set_source_files_properties(${CALIPER_LIVE_OBJCXX_SOURCES}
@@ -533,6 +533,7 @@ if(APPLE)
     list(APPEND CALIPER_LIVE_SOURCES
         src/runtime/live/live_attach.cpp
         src/runtime/live/live_core.cpp
+        src/runtime/live/platform/viewer_mac.cpp
         ${CALIPER_LIVE_OBJCXX_SOURCES}
     )
 elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN AND NOT SKBUILD))

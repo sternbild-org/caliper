@@ -56,6 +56,7 @@ public:
     // Native waits only for the script copy, after all GPU highlight passes submit.
     void readback(std::uint64_t frame);
     void poll(std::uint64_t frame);
+    static bool flush_on_release(bool has_key_spaces);
     bool pending() const;
     std::uint64_t version() const { return version_; }
     std::uint64_t readback_bytes() const { return readback_bytes_; }

@@ -1,4 +1,4 @@
-// live_activity.mm: the NSProcessInfo activity of live_activity.h (ARC).
+// live_activity_mac.mm: the NSProcessInfo activity of live_activity.h (ARC).
 #import <Foundation/Foundation.h>
 
 #include "runtime/live/live_activity.h"

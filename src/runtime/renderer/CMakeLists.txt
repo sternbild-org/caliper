@@ -43,6 +43,7 @@ if(NOT SKBUILD)
     target_sources(libcaliper PRIVATE
         ../live/live_attach.cpp
         ../live/live_core.cpp
+        ../live/platform/viewer_linux.cpp
         ../live/live_net_source.mm)
     target_link_libraries(libcaliper PUBLIC caliper_vulkan_backend)
 endif()
