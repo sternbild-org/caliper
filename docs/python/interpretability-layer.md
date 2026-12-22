@@ -50,7 +50,7 @@ Caliper resolves feature summaries, promoted tokens, and ranked 33-token activat
 - **`FeatureIndex`** reads `index.json` as text and maps `table.npy`, `counts.npy` and the nonempty binary files `tokens.bin` and `documents.bin` for read access. It validates dimensions against `dictionary.metadata` and serves `show()` and `examples()` with zero model forward passes. `FeatureIndex.resolve(path)` checks an explicit index directory, a nested `<dictionary>/index` folder, and a local sibling `<dictionary>/../index` folder in that order.
 - **`LiveFeatureIndex`:** Runs with zero disk index. With `allow_online=True` and a `neuronpedia_id`, it can fetch Neuronpedia examples unless `CALIPER_AGENT_OFFLINE=1`. Offline or on unindexed transcoders, it scans recorded prompts with a bounded min-heap, zeros BOS positions, and ranks up to 16 top 33-token windows in memory.
 
-The service uses either index to publish up to 16 ranked windows into the five `live:examples.*` tensors bound by `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
+For each of up to 16 ranked windows, the service selects valid tokens at indices 4 through 28. It publishes the results in the five `live:examples.*` tensors for `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
 
 ## Attribution Graphs and Publication
 
@@ -79,6 +79,6 @@ Graphs up to 512 nodes and 8,192 edges use `(512, 8192)` tensor capacities, and 
 
 ## Service and Hosted Inference
 
-`InterpretationService` exposes attribution traces, feature inspection, output comparison, and patch sweeps through `interpret` controls over the Caliper Net wire protocol version 3.2. Network threads validate requests and push them onto a bounded 32-item queue without running PyTorch code. At each `caliper.step()` boundary, the run thread executes queued requests, updates status, and replies with structured JSON or refusal codes.
+`InterpretationService` accepts trace and feature requests through `interpret` controls in Caliper Net 3.2. A patch sweep needs a handler for `patch.sweep`. Network threads validate requests and push them onto a bounded 32-item queue without running PyTorch code. At each `caliper.step()` boundary, the run thread executes queued requests, updates status, and replies with structured JSON or refusal codes.
 
 `HostedInference` (`sdk/python/caliper/interp/_hosted.py`, launched by `ModelRunner` via `sdk/python/caliper/interp/_entry.py`) wraps one `Backend`, `FeatureIndex` or `LiveFeatureIndex`, `Tracer`, `Output`, `InterpretationService`, live parameters, and `.json` run checkpoints into an interactive managed inference session. `MemoryGuard` derives its budget from the active device and host RAM, shrinks caches on warning memory pressure, and raises `CleanStop` when a check detects critical pressure. Tool schemas and paging rules are in [Interpretation Tools](../agents/interpretation.md).
