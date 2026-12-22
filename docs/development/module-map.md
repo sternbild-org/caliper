@@ -154,7 +154,7 @@ Utilities and Rust shader crates live under `tools/`. `tools/interp/` holds thre
 | Native extensions | `sdk/python/src/_native.mm`, `_live.cpp`, `_netio.cpp`, `_producer.cpp`, `_producer.mm` | Embedded views, shared memory, network streams, Vulkan and Metal producers |
 | Caliper Py | `sdk/python/caliper/_wire*.py`, `_controls*.py`, `_programs*.py`, `_watch*.py`, `_net*.py` | the Caliper Net wire protocol (version 3.2) codec, controls, GPU programs, hooks, streaming |
 | Interpretability | `sdk/python/caliper/interp/_backend.py`, `_features.py`, `_graph.py`, `_index_build.py`, `_index.py`, `_sweep.py`, `_validate.py`, `_output.py`, `_service.py`, `_hosted*.py`, `_memory.py`, `_admission.py` | TransformerLens backend, traces, indexes, patching, hosted runs |
-| [Code Navigation](setup-and-build.md#code-navigation) | `tools/code_lookup.py`, `tools/module_map.py`, `tools/move_files.py` | Symbol locations, diagnostics, renames, module dependencies and file moves |
+| [Code Navigation](setup-and-build.md#code-navigation) | `tools/code_lookup.py`, `tools/module_map.py`, `tools/move_files.py` | Symbol locations, diagnostics, renames, module targets, tests, documentation pages and file moves |
 | Interp scripts | `tools/interp/build_index.py`, `stop_records.py`, `text_stream.py` | Offline index builder, stop records, token streams |
 | Rust crates | `tools/shaders/caliper-wgsl/`, `tools/shaders/naga-driver/` | Runtime WGSL compiler library and build-time shader driver |
 

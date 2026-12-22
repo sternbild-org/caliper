@@ -372,12 +372,12 @@ Use the Python environment of the checkout. Install the pinned tools and run the
 
 ```sh
 uv pip install --group unused
-git ls-files -z '*.py' | xargs -0 python -m vulture
+python tools/check_unused_python.py
 npm --prefix web ci
 npm --prefix web run unused
 ```
 
-For the full Vulture report, add `--min-confidence 60` to the Vulture command.
+For the full Vulture report, run `git ls-files -z '*.py' | xargs -0 python -m vulture`.
 The `coverage` dependency group supplies coverage.py for Python runs.
 
 To export a target list, request the CMake codemodel before you configure the build.

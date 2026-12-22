@@ -15,7 +15,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".cu", ".h", ".hh", ".hpp", ".inc", ".m", ".mm"}
+from native_source import SOURCE_SUFFIXES
+
 BINARY_SUFFIXES = {
     ".bin", ".calrec", ".jpg", ".mp4", ".npy", ".npz", ".png", ".safetensors",
     ".ttf", ".webm", ".webp", ".woff", ".woff2",
@@ -105,7 +106,7 @@ def folded(path):
     return unicodedata.normalize("NFD", path).casefold()
 
 
-def expand(entries, rules, *, complete=False, protected=()):
+def expand(entries, rules, *, protected=()):
     placements = [rule for rule in rules if rule.pattern is None]
     renames = [rule for rule in rules if rule.pattern is not None]
     used = set()
@@ -118,8 +119,6 @@ def expand(entries, rules, *, complete=False, protected=()):
                 used.add(rule.number)
                 break
         else:
-            if complete:
-                raise MoveError(f"No placement rule for {old}")
             new = old
         matched = [rule for rule in renames if rule.pattern.fullmatch(new)]
         if len(matched) > 1:
@@ -163,8 +162,6 @@ def join(directory, path):
 
 class References:
     """Resolve original paths before a move changes their scope."""
-
-    source_roots = frozenset()
 
     def __init__(self, mapping, rules):
         self.files = mapping
@@ -250,7 +247,7 @@ class References:
         for name, value in CMAKE_SET.findall(text):
             var = CMAKE_VARIABLE_PATH.fullmatch(value)
             candidate = join(roots[var[1]], var[2]) if var and var[1] in roots else join(current, value)
-            if candidate in self.folders or candidate in self.source_roots:
+            if candidate in self.folders:
                 roots[name] = candidate
         return roots
 
@@ -260,10 +257,7 @@ class References:
             return match[0]
         original_root = roots[variable]
         candidate = join(original_root, path)
-        if candidate in self.source_roots:
-            destination = "src"
-        else:
-            destination = self.target(candidate)
+        destination = self.target(candidate)
         if destination is None:
             return match[0]
         # An included .cmake file changes the list directory but retains its caller's source directory.
@@ -271,18 +265,13 @@ class References:
                 variable == "CMAKE_CURRENT_SOURCE_DIR" and old.endswith("CMakeLists.txt")):
             new_root = posixpath.dirname(self.files[old]) or "."
         else:
-            new_root = "src" if original_root in self.source_roots else self.folders.get(original_root, original_root)
+            new_root = self.folders.get(original_root, original_root)
         if destination == candidate and new_root == original_root:
             return match[0]
         value = relpath(destination, new_root)
         if path.endswith("/"):
             value += "/"
         return f"${{{variable}}}" + ("/" + value if value != "." else "")
-
-    def path_token(self, token, old, local_first, extensions):
-        # A period at the end of a prose sentence is outside the path.
-        name = token.removesuffix(".")
-        return self.literal(name, old, local_first=local_first, extensionless=extensions) + token[len(name):]
 
     def rewrite_paths(self, old, content, cmake=False, roots=None):
         extensions = old.endswith((".js", ".mjs", ".ts", ".tsx"))
@@ -293,7 +282,10 @@ class References:
                 return "/" + self.literal(token[1:], old)
             if "/" not in token and "." not in token:
                 return token
-            return self.path_token(token, old, cmake or token.startswith("."), extensions)
+            # A period at the end of a prose sentence is outside the path.
+            name = token.removesuffix(".")
+            value = self.literal(name, old, local_first=cmake or token.startswith("."), extensionless=extensions)
+            return value + token[len(name):]
 
         if not cmake:
             return PATH.sub(replace, content)
@@ -329,9 +321,6 @@ class References:
         parts.append(self.rewrite_paths(old, text[end:], **kwargs))
         return "".join(parts)
 
-    def link(self, old, file):
-        return self.literal(file, old, local_first=True)
-
     def special_paths(self, old, text):
         # Apply each resolver once over the original text, with precedence
         # for includes, repository URLs and hyperlinks.
@@ -348,7 +337,7 @@ class References:
             for match in MARKDOWN_LINK.finditer(text):
                 if ":" not in match[2]:
                     file, sep, tail = match[2].partition("#")
-                    value = self.link(old, file)
+                    value = self.literal(file, old, local_first=True)
                     special.append((match.start(2), match.end(2), value + sep + tail))
         return special
 
@@ -395,10 +384,11 @@ def check_destinations(moves):
                 raise MoveError(f"Destination parent is occupied: {parent}")
 
 
-def apply(entries, mapping, refs, protected=()):
+def apply(entries, mapping, rules, protected):
     clean_checkout(entries)
     moves = {old: new for old, new in mapping.items() if new != old}
     check_destinations(moves)
+    refs = References(mapping, rules)
     changes = {}
     for old, new in mapping.items():
         if (entries[old] not in {"100644", "100755"} or old in protected or
@@ -462,7 +452,7 @@ def main():
             protected.add(args.rules.resolve().relative_to(Path.cwd()).as_posix())
         mapping = expand(entries, rules, protected=protected)
         if args.apply:
-            apply(entries, mapping, References(mapping, rules), protected)
+            apply(entries, mapping, rules, protected)
         else:
             for old, new in mapping.items():
                 if old != new:
