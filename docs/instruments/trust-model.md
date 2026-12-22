@@ -16,7 +16,7 @@ Caliper App checks the manifest before it starts the instrument host. The instru
 
 An instrument library remains trusted code. Its process has the privileges of the person who runs Caliper App. The process boundary protects the app address space, but it does not sandbox the instrument. An instrument written as a blueprint has no library and stays in the app process. See [Blueprint-Based Instruments](#blueprint-based-instruments).
 
-`caliper shot`, Caliper App on Windows, and embed hosts load libraries in their own processes. The crash guard remains their fault boundary. The fixture host calls a descriptor linked into the test.
+`caliper shot`, Caliper App on Windows, and embed hosts load libraries in their own processes. The crash guard remains their fault boundary. The test calls the instrument descriptor that it links. The fixture host supplies the service tables.
 
 ## Pre-Flight Checks
 
