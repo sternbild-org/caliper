@@ -31,7 +31,7 @@ You can also configure Caliper AI manually as a custom agent. It needs a Python 
 /usr/bin/env PYTHONPATH=/path/to/caliper/python /path/to/python -P -m caliper.agent --preset ollama --base-url http://127.0.0.1:11434/v1 --model <model>
 ```
 
-You can wrap this line in a small shell script and enter its absolute path as the custom command. On macOS, when Caliper App opens from Finder or the Dock (`SHLVL` and `TERM` unset), it reads the login-shell `PATH` and environment once at startup. This step uses `CALIPER_LOGIN_SHELL` with a two-second hang guard, thus coding agents and custom commands on that `PATH` start normally. Caliper AI connects to Caliper API through the connection file of its session. In Ask mode, edits wait on approval cards. Accept edits and Allow all can apply ordinary edits directly.
+You can wrap this line in a small shell script and enter its absolute path as the custom command. On macOS, when Caliper App opens from Finder or the Dock (`SHLVL` and `TERM` unset), it reads the login-shell `PATH` and environment once at startup. This step uses `CALIPER_LOGIN_SHELL` with a two-second hang guard, thus coding agents and custom commands on that `PATH` start normally. Caliper AI connects to Caliper API through the connection file of its session. In Ask mode, edits wait on approval cards unless a session rule or a saved rule permits them. Accept edits and Allow all can apply ordinary edits directly.
 
 The chat agent uses its own login. When it reports that it needs a login, the pane shows LOGIN with the login methods that the agent names. The app never asks for a key and runs no login flow. Sign in from your own terminal and choose Restart.
 
@@ -62,9 +62,9 @@ The pane sits in the lower part of the right column, under Selection and Propert
 | FAILED | The agent failed to start, for example because it speaks another protocol version | Restart |
 | NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
 
-The conversation holds your messages, the agent text, its thoughts as one line, and its plan. Each tool call appears as a row with its command name or title and its status (`pending`, `running`, `done`, `failed`, or `stopped`). The usual turn labels are DONE, STOPPED, DECLINED, LIMIT and FAILED. The app displays an unknown stop reason as it receives it.
+The conversation holds your messages, the agent text, its thoughts as one line, and its plan. Each tool call appears as a row with its command name or title and its status (`pending`, `running`, `done`, `failed`, or `stopped`). The usual turn labels are DONE, STOPPED, DECLINED, LIMIT and FAILED. The app displays an unrecognized stop reason from a successful response if it has 1 to 64 bytes.
 
-**Agent text** renders a small subset of Markdown: **bold**, `inline code`, fenced code blocks, bulleted and numbered lists, and paragraphs. Everything else appears as plain text with its marks removed: headings, emphasis, link and image text, HTML tags, quotes, and table rows. Nothing in the text is clickable or loads remote data. The app parses at most 64 KiB as Markdown. It shows lines over 2,000 bytes and paragraphs over 8,000 bytes as plain text outside code fences. It cuts fenced code lines at 2,000 bytes. The conversation retains up to 256 KiB of text per item.
+**Agent text** renders a small subset of Markdown: **bold**, `inline code`, fenced code blocks, bulleted and numbered lists, and paragraphs. Everything else appears as plain text with its marks removed: headings, emphasis, link and image text, HTML tags, quotes, and table rows. Nothing in the text is clickable or loads remote data. The app parses at most 64 KiB as Markdown. Outside code fences, it shows lines over 2,000 bytes as plain text. When a paragraph exceeds 8,000 bytes, the app shows that part as plain text. The next line can start a new paragraph. It cuts fenced code lines at 2,000 bytes. The conversation retains up to 256 KiB of text per item.
 
 **Agent permission requests** appear as cards with the file, the change, and one button for each option that the agent offers. For a `*.blueprint.toml` file, the change appears as the compact diff of the approval cards, and Diff shows the full diff. For any other file, the change appears as a unified diff. The "always allow" option of an agent appears only when settings allow it.
 
@@ -89,15 +89,15 @@ The app decides which agent commands wait for your approval card, regardless of 
 | Read only | The agent can read and propose (dry runs and preview edits). The app refuses every other change and tells the agent why. |
 | Allow all | Commands run without a card, except an overwrite of a saved instrument or the replacement of a blueprint with unsaved changes. Run commands, managed runs, and Python loaders run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
 
-A command that runs without a card because of a mode or rule appears as an APPLIED row that names what allowed it. A card offers Allow once and Deny. For eligible commands, it also offers Allow always for this session and Always allow `<command>`. The app saves Always allow rules for this agent.
+A command that runs without a card because of a mode or rule appears as an APPLIED row that names what allowed it. A card offers approval or denial. For eligible commands, you can allow one use, allow the command for this session or save an allow rule. The app saves Always allow rules for this agent.
 
 Settings (⌘,) configure the saved mode of the side chat and of Caliper MCP clients, Allow all included. They list saved rules under Permissions, each with Revoke. The modes and rules reside in `agent-permissions.json` in the app-data folder. On POSIX systems, the app creates the file with mode `0600`. You can also write this file by hand or from a script, as [Permissions File](#permissions-file) describes. No command, endpoint, Model Context Protocol tool, environment variable, command-line flag, or blueprint sets a mode or a rule.
 
-An agent with its own file access can edit `agent-permissions.json`, thus the file gives no protection against such an agent. The app reloads the file when it changes, thus an edit by such an agent applies at its next command, not at the next launch. The side chat then shows a notice that names each change. Revoke applies to added rules that the file still holds without errors, as [Change Notice](#change-notice) describes. A Python loader or a managed run is your own code, and it can also edit this file. Under Allow all, such code runs without a card. Modes do not affect Caliper AI in its widget role (⌘K), because its changes always wait in a preview until you choose Accept.
+An agent with its own file access can edit `agent-permissions.json`, thus the file gives no protection against such an agent. The app reloads the file when it changes, thus an edit by such an agent applies at its next command, not at the next launch. When the app reads a valid file, the side chat reports changes to modes and rules. [Change Notice](#change-notice) describes when you can revoke an added rule. A Python loader or a managed run is your own code, and it can also edit this file. Under Allow all, such code runs without a card. Modes do not affect Caliper AI in its widget role (⌘K), because its changes always wait in a preview until you choose Accept.
 
 ## Permissions File
 
-`agent-permissions.json` in the app-data folder is a settings file that you can write by hand or from a script. The app writes the same file when you choose a mode, choose Always allow on a card, or choose Revoke in settings. The file is strict JSON in version 1, and the app keeps this format. On POSIX systems, you must own the file. The group and other users must have no write access. [App-Data Folder](../reference/folders-and-environment.md#app-data-folder) gives the folder for each OS.
+`agent-permissions.json` in the app-data folder is a settings file that you can write by hand or from a script. The app writes the same file when you choose a mode, choose Always allow on a card, or choose Revoke in settings. The file is strict JSON in version 1, and the app keeps this format. On POSIX systems, the file owner must match the effective user ID of the app. Clear the group and other write bits. [App-Data Folder](../reference/folders-and-environment.md#app-data-folder) gives the folder for each OS.
 
 ### File Schema
 
@@ -156,7 +156,7 @@ The rename of a save, by the app or by this script, replaces a symbolic link at 
 
 ### Reload
 
-The app reloads the file when it changes on disk, with no restart. Before each governed agent command, the app checks file existence, size and modification time. On POSIX systems, it also compares file identity, permission bits and owner. Each frame, the app tries this check and skips it if the permissions lock is busy. Settings, the chat header, the Allow all banner and the status bar reflect the change after the next successful refresh. A reload applies a change in both directions: a new rule or a looser mode applies, and a removed rule or a stricter mode applies.
+The app reloads the file when it changes on disk, with no restart. Before each governed agent command, the app checks file existence, size and modification time. On POSIX systems, it also compares file identity, permission bits and owner. With a ready session, the app tries this check each frame unless the permissions lock is busy. After a refresh, the chat header shows the chat mode. The Allow all indicator can also reflect the mode for Caliper MCP. A reload applies a change in both directions: a new rule or a looser mode applies, and a removed rule or a stricter mode applies.
 
 When a reload changes the modes, the rules or the errors, the app writes a line to standard error and an activity log entry. The line starts with `[session] agent-permissions.json reloaded`, then it names Allow all when Allow all is on and the number of errors when the file has errors. A mode that you chose in the app and that the app could not save stays in effect after a reload. The rules for this session also stay.
 
@@ -166,7 +166,7 @@ Each save of the app reads the file again under its lock before the app writes i
 
 When a reload finds a change that this app did not save, the side chat shows a notice under its header. The change can come from another Caliper App, a script, an agent with file access or your own edit. The notice names each mode that changed, each rule that the file added and each rule that the file removed. A change that you make in this app, with a card, a menu or settings, shows no notice. An edit that the app reads at the start of its own save also shows in the notice.
 
-Revoke removes an added rule that the file still holds, as Revoke in settings does. The notice shows an added rule that never applies as a rule error. A mode that changed to Allow all has End, which sets Ask, as the End of the Allow all banner does. Dismiss closes the notice and keeps the file as it is. A file with errors grants nothing. The notice retains the last changes but hides End and Revoke.
+Revoke removes the rule from the session and requests a save. The file changes only if the save succeeds. The notice shows an added rule that never applies as a rule error. A mode that changed to Allow all has End, which sets Ask, as the End of the Allow all banner does. Dismiss closes the notice and keeps the file as it is. A file with errors grants nothing. The notice retains the last changes but hides End and Revoke.
 
 The notice stays until you act on each line or choose Dismiss. A change that the app read and that the writer then undoes before you act stays, and a second line shows the undo. End and Revoke show only on a line that the file still holds. The notice lasts while the workspace stays open. When the app opens a workspace, it reads the file as it is, and the notice starts empty.
 
@@ -177,7 +177,7 @@ When the lines do not fit in the pane, the last line gives the number of the oth
 A file with an error grants nothing. No rule from it applies, and Accept edits and Allow all read as Ask. The app cannot use the file at all in these cases, and it then applies the defaults, Ask and no rules:
 
 - The app cannot read the file, or the file is larger than 1 MiB.
-- On POSIX systems, another user owns the file, or the group or other users can write it.
+- On POSIX systems, the owner differs from the effective user ID or a group or other write bit is set.
 - The file is not a JSON object, or its `version` is not the integer 1.
 
 In the other cases of an error, Read only in the file still applies, because it only restricts. These cases are:
@@ -209,7 +209,7 @@ The app reads one rules file, the file in the app-data folder. A workspace, a pr
 
 Your chat agent may run its model on your own machine, such as opencode with a model from Ollama. The app cannot detect where an external chat agent runs its model, thus you mark it yourself. Choose Local model in the agent picker to set or clear the mark for the chosen agent. The mark attaches to the agent id, thus it returns when you choose the same agent again. When you choose **Use Ollama** on a loopback address, the app sets the local mark automatically.
 
-While a training run streams into the app (the app attaches to a live session) and the chosen agent carries the mark, the chat header shows **Shared GPU** after the agent name, framed in bronze. The label indicates a loopback address and a live attachment. The app does not check which GPU each process uses. [GPU Sharing](inline-chat-setup.md#gpu-sharing) gives advice for that case.
+While a training run streams into the app (the app attaches to a live session) and the chosen agent carries the mark, the chat header shows **Shared GPU** after the agent name, framed in bronze. The label indicates a local model and a live attachment. You can mark a model as local regardless of its address. The app does not check which GPU each process uses. [GPU Sharing](inline-chat-setup.md#gpu-sharing) gives advice for that case.
 
 ## Ask in Chat Action
 
