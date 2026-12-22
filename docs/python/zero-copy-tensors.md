@@ -86,7 +86,7 @@ uint32_t caps = bridge.caps();                          // caliper.tensor_bridge
 auto ct = caliper::adapters::stream_to_tensor(t, caps);
 ```
 
-- **Drain (`stream == NULL`):** The adapter drains the producer device with `torch::mps::synchronize()` or `torch::cuda::synchronize()` before handoff. The renderer reads the tensor immediately at the cost of a full-device barrier. `synced_to_tensor` drains MPS and CUDA devices. `stream_to_tensor` uses that call when capability bit 0 is absent.
+- **Drain:** For an MPS tensor, `synced_to_tensor` synchronizes MPS before handoff. For a CUDA tensor, it calls `torch::cuda::synchronize()` on the current device. A CPU tensor needs no device barrier. `stream_to_tensor` uses this function when capability bit 0 is absent. A null stream alone does not prove a drain because the default CUDA stream can also be null.
 - **Stream-ordered (`CALIPER_BRIDGE_CAP_STREAM_ORDERED`):** If the MPS queue is unavailable, the adapter drains the device. The adapter sets `CaliperTensor.stream` to the producer's `MTLCommandQueue*` on MPS or `CUstream` on CUDA. The renderer orders GPU reads after producer kernels with an `MTLSharedEvent` on Metal or a shared timeline semaphore on Vulkan with CUDA. A synchronous fallback can wait on the CPU.
 
 Metal always grants the stream-ordered rung. Vulkan requires device pairing, timeline support and event support from the device adapter. An individual texture can still require a synchronous update.
