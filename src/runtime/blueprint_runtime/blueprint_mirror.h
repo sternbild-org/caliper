@@ -9,9 +9,13 @@
 //   - values(): a ValueStore with the app's states, control values and picks;
 //   - history(): a StepHistorySource with the app's cursor, kept steps, resources at the cursor and
 //     the kept values that bound texts read; it resolves no window, because the app resolves the data;
-//   - run(): a RunControl that shows the app's run state and progress and refuses every request;
+//   - run(): a RunControl that shows the app's run state, its attachment and progress, and refuses
+//     every request, because a control sends its command to the app (blueprint_live_host.h);
 //   - events(): an EventSink that keeps nothing;
 //   - pieces(): the workspace pieces that the blueprint pins, as their folders hold them.
+//
+// The person's own window (set_person_window()) shows the run's controls as the app shows them, and
+// the page sends their commands to the app. A viewer's page shows them as read-only.
 //
 // Local first. A pick, a state, a control's value or a cursor move that the person makes in the browser
 // applies to the mirror at once and is sent nowhere. The key it changed keeps the browser's value over
@@ -80,6 +84,10 @@ public:
     caliper_builder::StepHistorySource& history();
     caliper_builder::RunControl& run();
     caliper_builder::EventSink& events();
+    // Whether the page is the person's own window, which sends the commands of the run's controls to the
+    // app: then run() shows the app's control state and its reason. Else every control bound to the run
+    // shows that this page only reads. Default false.
+    void set_person_window(bool person);
     const caliper_builder::MemoryWorkspacePieces& pieces() const { return pieces_; }
 
     // The keys that the person changed in the browser, which later snapshots leave alone.

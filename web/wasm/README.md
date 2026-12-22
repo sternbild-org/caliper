@@ -110,6 +110,8 @@ With `feed: 'session'`, supply `instrument` for a pinned viewer. Omit it to foll
 
 For this feed, `onPageDraw(covered)` runs after the module renders a frame. The argument reports whether the frame shows a cover. Call `setPageInputEnabled(false)` to disable input and cancel captured pointer input.
 
+Supply `onPageCommand(ticket, name, argsJson, contextJson)` only for the person's own window. Then the controls bound to the run act as the controls of the app window do. After a frame, the module gives each command of the person's controls to `onPageCommand`, in the order of the input. The context holds `source_panel`, `parameter_drag` and, when the frame named one, `control_attachment`. The page sends each command to the app and gives the answer back with `pageReply(ticket, envelopeText)`, the command's whole envelope as text. An empty text tells the module that the command did not reach the app. The control shows a refusal and its reason as the app window shows it. The effect of a command comes back in the next snapshot, and the module keeps no value of its own for it. Without `onPageCommand`, the controls bound to the run show that the page only reads.
+
 The loader exports `CALIPER_VIEWS_KINDS`, which lists `heatmap`, `image`, `points`, `series`, `histogram` and `scene`.
 The module's scene view uses library pieces through `src/runtime/draw/scene_pieces.h` and the draw runtime on WebGPU.
 Its facts include entity counts, item counts, copied bytes and GPU time.

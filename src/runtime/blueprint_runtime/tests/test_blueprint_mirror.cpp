@@ -133,6 +133,13 @@ TEST_CASE("mirror: the panels, history and run control answer from the snapshot"
     CHECK(run.pause(cb::RunPauseOp::resume, 1).code == "command.not_available");
     CHECK(run.set_param("lr", 0.1).code == "command.not_available");
     CHECK(run.run_action("save").code == "command.not_available");
+    // In the person's own window, the run's controls show the app's state, and their commands go to the
+    // app through the page, never through this run control.
+    m.set_person_window(true);
+    CHECK(run.state().control);
+    CHECK(run.state().why_not.empty());
+    CHECK(run.set_param("lr", 0.1).code == "command.not_available");
+    m.set_person_window(false);
     // What the app page's loading surfaces read, for the page's own.
     CHECK(m.load_state() == "paused");
     REQUIRE(m.load_shaders());

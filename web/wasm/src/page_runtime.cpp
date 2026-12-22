@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -124,10 +125,15 @@ struct PageAudio {
     }
 };
 
+std::uint64_t g_page_serial = 0;
+
 struct Page {
-    Page(CaliperCore* host, std::string id) : core(host), instrument(std::move(id)) {}
+    Page(CaliperCore* host, std::string id, bool person_window)
+        : core(host), instrument(std::move(id)), person(person_window), serial(++g_page_serial) {}
     CaliperCore* const core;
     std::string instrument;   // the instrument that the page's address names; empty: the open one
+    const bool person;            // the person's own window: its host takes the run's commands
+    const std::uint64_t serial;   // which page a command's answer belongs to
     caliper_host::BlueprintTextures textures;
     caliper_host::BlueprintMirror mirror;
     PageAudio audio;
@@ -165,6 +171,37 @@ bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
 
 Page& drawing_page() { return g_replacement ? *g_replacement : *g_page; }
+
+// The commands that the page gave its host and whose answer has not come, by ticket: the control
+// that sent each, so that its answer shows on that control of that page, as in the app's window.
+struct SentCommand {
+    std::uint64_t page = 0;
+    std::string control, name;
+    std::uint64_t generation = 0;
+};
+std::map<int, SentCommand> g_sent;
+int g_last_ticket = 0;
+
+// Gives the person's control commands of the last draw to the page's host, in click order. The host
+// sends them to the app, one at a time and in this order (web/src/blueprint/connection.ts).
+void send_commands(Page& p) {
+    for (cb::CommandInvocation& inv : p.runtime.take_control_commands()) {
+        // A ticket is free again once its answer came. INT_MAX commands are never open at once.
+        g_last_ticket = g_last_ticket == std::numeric_limits<int>::max() ? 1 : g_last_ticket + 1;
+        const int ticket = g_last_ticket;
+        json context = {{"source_panel", inv.source_panel}, {"parameter_drag", inv.parameter_drag}};
+        if (inv.control_attachment) context["control_attachment"] = *inv.control_attachment;
+        const std::string args = inv.args.dump(), sent_context = context.dump();
+        g_sent[ticket] = {p.serial, inv.source_panel, inv.name, p.runtime.blueprint_generation()};
+        const int taken = EM_ASM_INT({
+            var f = Module["onPageCommand"];
+            if (!f) return 0;
+            f($0, UTF8ToString($1), UTF8ToString($2), UTF8ToString($3));
+            return 1;
+        }, ticket, inv.name.c_str(), args.c_str(), sent_context.c_str());
+        if (!taken) g_sent.erase(ticket);   // a host without commands: the control sent nothing
+    }
+}
 
 std::string string_field(const json& object, const char* key) {
     const auto field = object.find(key);
@@ -431,12 +468,13 @@ json program_stats(const Page& p, const std::map<std::string, json>& drawn) {
     return programs;
 }
 
-std::unique_ptr<Page> make_page(CaliperCore* core, const std::string& instrument) {
-    auto page = std::make_unique<Page>(core, instrument);
+std::unique_ptr<Page> make_page(CaliperCore* core, const std::string& instrument, bool person) {
+    auto page = std::make_unique<Page>(core, instrument, person);
     Page& p = *page;
     p.runtime.set_isolated({}, false, &p.mirror.pieces());
     p.runtime.set_source(&p.mirror.panels());
-    p.runtime.set_instruments(&p.mirror.events(), &p.mirror.run());
+    p.mirror.set_person_window(person);
+    p.runtime.set_instruments(&p.mirror.events(), &p.mirror.run(), person);
     p.runtime.set_instrument_state(&p.mirror.values(), &p.mirror.history());
     if (caliper_audio::enabled()) {
         p.runtime.set_browser_audio({
@@ -457,10 +495,26 @@ std::unique_ptr<Page> make_page(CaliperCore* core, const std::string& instrument
 
 }  // namespace
 
-void page_runtime_start(CaliperCore* core, const std::string& instrument) {
+void page_runtime_start(CaliperCore* core, const std::string& instrument, bool person) {
     g_submitted_cover = true;
     g_submitted_terminal = false;
-    g_page = make_page(core, instrument);
+    g_sent.clear();
+    g_page = make_page(core, instrument, person);
+}
+
+void page_runtime_reply(int ticket, const std::string& envelope_json) {
+    const auto it = g_sent.find(ticket);
+    if (it == g_sent.end()) return;
+    const SentCommand sent = std::move(it->second);
+    g_sent.erase(it);
+    Page* p = g_page && g_page->serial == sent.page                 ? g_page.get()
+              : g_replacement && g_replacement->serial == sent.page ? g_replacement.get()
+                                                                    : nullptr;
+    if (!p || envelope_json.empty()) return;   // a page that is gone, or no answer from the app
+    cb::CommandResultParse parsed = cb::command_result_from_json(json::parse(envelope_json, nullptr, false));
+    const cb::CommandResult result =
+        parsed.error.ok() ? std::move(parsed.result) : cb::CommandResult::failure("", std::move(parsed.error));
+    p->runtime.note_command_result(sent.control, sent.name, result, sent.generation);
 }
 
 bool page_runtime_active() { return g_page != nullptr; }
@@ -472,6 +526,7 @@ bool page_runtime_feed_audio(const char* audio_json) {
 void page_runtime_stop() {
     g_replacement.reset();
     g_page.reset();
+    g_sent.clear();
 }
 
 std::string page_runtime_request() {
@@ -548,7 +603,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
             // A fresh runtime needs the complete blueprint and its workspace pieces.
             applied.pending = true;
         } else {
-            g_replacement = make_page(accepted.core, accepted.instrument);
+            g_replacement = make_page(accepted.core, accepted.instrument, accepted.person);
             g_replacement->connection = accepted.connection;
             target = g_replacement.get();
             applied = target->mirror.apply(snapshot);
@@ -700,6 +755,7 @@ void page_runtime_draw() {
     ImGui::PopStyleVar(3);
     for (const auto& [panel, actions] : p.audio.pending) emit_ui_audio(panel, actions);
     p.audio.pending.clear();
+    send_commands(p);
     if (!p.close_request.empty()) {
         close_leaf(p, p.close_request, false);
         p.close_request.clear();
@@ -773,6 +829,7 @@ std::string page_runtime_stats() {
             }
             panels[panel.id] = std::move(item);
         }
+        const auto refusals = p.runtime.command_refusals();
         for (const bp::Control& control : blueprint->controls) {
             if (p.closed.count(control.id)) continue;
             if (const auto rect = links.control_rects.find(control.id); rect != links.control_rects.end()) {
@@ -785,6 +842,10 @@ std::string page_runtime_stats() {
                     item["enabled"] = why.empty();
                     item["why"] = why;
                 }
+                // The refusal of the control's last command, as the app window keeps it.
+                if (const auto refusal = refusals.find(control.id); refusal != refusals.end())
+                    item["refusal"] = {{"command", refusal->second.first}, {"code", refusal->second.second.code},
+                                       {"message", refusal->second.second.message}};
                 controls[control.id] = std::move(item);
             }
         }
@@ -934,6 +995,12 @@ EMSCRIPTEN_KEEPALIVE char* caliper_views_page_action(const char* action) {
 
 EMSCRIPTEN_KEEPALIVE void caliper_views_page_connection(int state) {
     caliper_web::page_runtime_connection(state);
+}
+
+// The answer of the command that the page gave Module.onPageCommand as `ticket`: the command's whole
+// envelope as JSON text, or empty when the command did not reach the app.
+EMSCRIPTEN_KEEPALIVE void caliper_views_page_reply(int ticket, const char* envelope_json) {
+    caliper_web::page_runtime_reply(ticket, envelope_json ? envelope_json : "");
 }
 
 }  // extern "C"
