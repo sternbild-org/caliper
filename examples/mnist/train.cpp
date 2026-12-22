@@ -15,6 +15,8 @@ static constexpr auto MNIST_ATTACH_SECONDS = 15.0;
 static constexpr auto MNIST_WAIT_SECONDS = 120.0;
 static constexpr auto MNIST_LINGER_SECONDS = 3.0;
 static constexpr auto MNIST_HUB_MIN_SECONDS = 5.0;
+static constexpr auto MNIST_REPLACE_INITIAL_MS = 1;
+static constexpr auto MNIST_REPLACE_BUDGET_MS = 2000;
 // END generated limits
 
 #include "attach_rule.hpp"
@@ -46,6 +48,7 @@ static constexpr auto MNIST_HUB_MIN_SECONDS = 5.0;
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -149,10 +152,26 @@ bool write_text_atomic(const std::string& path_str, const std::string& content, 
             if (err) *err = "failed writing temporary file " + utf8_path_bytes(tmp);
             return false;
         }
-        if (!MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-            fs::remove(tmp, ec);
-            if (err) *err = "failed replacing " + utf8_path_bytes(target);
-            return false;
+        // Go cmd/internal/robustio retries these Windows rename errors because
+        // a scanner can hold either file briefly. Keep the completed temp file
+        // and retry only the atomic move. Never unlink the destination.
+        using Clock = std::chrono::steady_clock;
+        auto delay = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::milliseconds(MNIST_REPLACE_INITIAL_MS));
+        const auto deadline = Clock::now() + std::chrono::milliseconds(MNIST_REPLACE_BUDGET_MS);
+        while (!MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            const DWORD error = GetLastError();
+            if ((error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_FILE_NOT_FOUND) ||
+                Clock::now() + delay >= deadline) {
+                fs::remove(tmp, ec);
+                if (err) *err = "failed replacing " + utf8_path_bytes(target) + ": " +
+                                std::system_category().message(static_cast<int>(error));
+                return false;
+            }
+            std::this_thread::sleep_for(delay);
+            std::random_device entropy;
+            std::uniform_int_distribution<std::int64_t> jitter(0, delay.count() - 1);
+            delay += std::chrono::nanoseconds(jitter(entropy));
         }
         return true;
 #else

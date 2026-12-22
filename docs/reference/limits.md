@@ -279,6 +279,8 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `viewer_stats_period_s` | `2.0` | None | Reporting interval for the optional viewer statistics. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `elapsed_label_s` | `1.0` | None | First complete second in the elapsed time label. | The label reports completed whole seconds. Until one full second it would display zero. |
 | `demo_start_limit_s` | `1800` | None | Wait for the first demo run to publish its link after the download. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `mnist_replace_initial_ms` | `1` | None | First delay after a transient Windows file replacement error. | Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The first delay is one millisecond. Each retry adds uniform jitter below the current delay. |
+| `mnist_replace_budget_ms` | `2000` | None | Maximum retry interval for replacement of the viewer URL file on Windows. | Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The rename loop stops before a delay would reach the two-second budget. |
 
 ## Input Safety Limits
 

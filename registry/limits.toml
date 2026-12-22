@@ -10659,3 +10659,23 @@ bindings = [
     "src/core/session/session_catalog.cpp",
     "src/core/loaders/store.h",
 ]
+
+[limit.mnist_replace_initial_ms]
+summary = "First delay after a transient Windows file replacement error."
+source = "Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The first delay is one millisecond. Each retry adds uniform jitter below the current delay."
+status = "active"
+class = "wait"
+value = 1
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_REPLACE_INITIAL_MS" },
+]
+
+[limit.mnist_replace_budget_ms]
+summary = "Maximum retry interval for replacement of the viewer URL file on Windows."
+source = "Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The rename loop stops before a delay would reach the two-second budget."
+status = "active"
+class = "wait"
+value = 2000
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_REPLACE_BUDGET_MS" },
+]
