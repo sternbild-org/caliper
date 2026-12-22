@@ -832,9 +832,8 @@ TEST_CASE("the published annotation keeps the newest evaluation beside the held 
     ok(*f.s, "source.add", {{"id", "metric"}, {"catalog", "live:metric.loss"}});
     ok(*f.s, "source.add", {{"id", "score"}, {"catalog", "live:eval.score"}});
     ok(*f.s, "source.add", {{"id", "recorded"}, {"catalog", "live:eval.score"}, {"history", 2}});
-    ok(*f.s, "panel.create", {{"id", "bins"}, {"primitive", "histogram"}, {"bind", {{"values", "metric"}}}});
     ok(*f.s, "annotation.set",
-       {{"panel", "bins"}, {"annotation", {{"id", "floor"}, {"kind", "threshold"}, {"axis", "x"}, {"value", 0.5},
+       {{"panel", "curves"}, {"annotation", {{"id", "floor"}, {"kind", "threshold"}, {"axis", "x"}, {"value", 0.5},
                                           {"text", "Now {now:.0f}  Then {then:.0f}"},
                                           {"fields", {{"now", "score"}, {"then", "recorded"}}}}}});
     auto& history = f.s->history();

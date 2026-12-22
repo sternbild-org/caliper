@@ -16,9 +16,11 @@
 #include "core/session/tests/helpers.h"
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -176,8 +178,8 @@ struct Fixture {
     std::unique_ptr<Session> s;
     std::shared_ptr<FakeSource> live = std::make_shared<FakeSource>();
     std::shared_ptr<FakeSource> feed = std::make_shared<FakeSource>();
-    explicit Fixture(const std::string& name) {
-        s = open_session(fresh_dir(name) + "/workspace");
+    explicit Fixture(const std::string& name, SessionOptions options = {}) {
+        s = open_session(fresh_dir(name) + "/workspace", std::move(options));
         auto entries = std::make_shared<InMemoryCatalogProvider>();
         REQUIRE(entries->put(live_entry("attn.weights", {2, 2, 2, 3})).ok());
         REQUIRE(entries->put(feed_entry("sys.cpu.util")).ok());
@@ -991,4 +993,60 @@ TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns i
     REQUIRE(third->page);
     CHECK(shown_panel(*third->page, "heat2") != nullptr);
     CHECK(after.at("frame").at("shown").size() == 2);
+}
+
+TEST_CASE("a resolver keeps its preview while the drain edits, refreshes and expires it") {
+    auto now = std::chrono::steady_clock::now();
+    SessionOptions options;
+    options.preview.now = [&] { return now; };
+    Fixture f("resolve-preview-versions", options);
+    auto& s = f.s;
+    ok(*s, "preview.begin", {{"id", "draft"}});
+    CommandInvocation edit;
+    edit.name = "panel.patch";
+    edit.args = {{"id", "heat"}, {"patch", {{"title", "Original"}}}};
+    edit.preview = "draft";
+    REQUIRE(s->invoke(edit).ok);
+
+    // Session::resolve holds the preview when it asks the provider for its tensor.
+    struct PausedSource final : FakeSource {
+        std::promise<bool> acquired;
+        std::shared_future<void> resume;
+        ServedData read(const std::string& id, const ServedRequest& request) override {
+            auto data = FakeSource::read(id, request);
+            if (reads == 1) {
+                acquired.set_value(true);
+                resume.wait();
+            }
+            return data;
+        }
+    };
+    auto source = std::make_shared<PausedSource>();
+    source->put_tensor("live:attn.weights", {2, 2, 2, 3}, kAttention);
+    REQUIRE(s->data_sources().set(CatalogKind::live, source));
+    std::future<PanelData> reader;
+    // Destroy the promise before the future if a check stops the test during the pause.
+    std::promise<void> release;
+    source->resume = release.get_future().share();
+    reader = std::async(std::launch::async, [&] {
+        auto data = s->resolve("heat", "draft");
+        if (source->reads == 0) source->acquired.set_value(false);
+        return data;
+    });
+    REQUIRE(source->acquired.get_future().get());
+
+    edit.args["patch"]["title"] = "Updated";
+    REQUIRE(s->invoke(edit).ok);
+    ok(*s, "source.add", {{"id", "other"}, {"sql", "SELECT 1"}});
+    CHECK(s->preview("draft").edits == 2);
+    now += options.preview.idle + std::chrono::steady_clock::duration{1};
+    CHECK(s->preview("draft").error.code == "preview.expired");
+    ok(*s, "preview.begin", {{"id", "draft"}});
+    CHECK(s->preview("draft").edits == 0);
+
+    release.set_value();
+    const auto original = reader.get();
+    REQUIRE(original.error.ok());
+    REQUIRE(original.slots.size() == 1);
+    CHECK(original.slots.front().tensor.shape() == std::vector<int64_t>{2, 2});
 }
