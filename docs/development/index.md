@@ -12,12 +12,13 @@ flowchart LR
 
 ## Read Order
 
-Four pages form the reference for production work, and every other page in this section adds detail to them. Read them in this order before a first change:
+Five pages form the reference for production work, and every other page in this section adds detail to them. Read them in this order before a first change:
 
 1. [System Architecture](system-architecture.md) states the properties of a clean codebase, the layers, the command path, the rules for new work and the migration state.
 2. [Code Conventions](code-conventions.md) states naming, file placement, threads, errors, limits, generated files, documentation, commits and pull requests.
 3. [Testing](testing.md) states the test suite design, the test rules, the suites, the test lanes and the local real-model gate.
-4. [UI Principles](ui-principles.md) states the structure rules for the text, layout and behavior of the interface.
+4. [Development Practices](development-practices.md) states the practices of the work, the scope of a change, the method for parallel work and the response to a returned fault.
+5. [UI Principles](ui-principles.md) states the structure rules for the text, layout and behavior of the interface.
 
 The [Glossary](../reference/glossary.md) gives the one name of each concept. The [Plan](../roadmap/plan.md) gives the order of the work.
 

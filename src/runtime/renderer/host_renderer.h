@@ -10,9 +10,11 @@
 #include <utility>
 #include <vector>
 struct GLFWwindow;
+namespace caliper_live { struct SlotSource; }
 
 namespace caliper_gfx {
 class Backend;
+struct ProgramDesc;
 }
 
 namespace caliper_host {
@@ -22,6 +24,8 @@ namespace caliper_host {
 class HostRenderer {
 public:
     virtual ~HostRenderer() = default;
+    // A renderer without direct slot import uses the ordinary tensor bridge.
+    virtual std::shared_ptr<caliper_live::SlotSource> slot_source() { return {}; }
     virtual bool init(GLFWwindow* window) = 0;      // after glfwCreateWindow
     virtual void new_frame() = 0;                   // frame CLEAR + backend NewFrame
     // Desktop renderers call input after their display wait, just before ImGui reads it.
@@ -57,9 +61,9 @@ public:
     virtual void tex_release(uint64_t tex) = 0;
     virtual uint64_t tex_imtexture_id(uint64_t tex) = 0;            // for ImGui::Image
 
-    // Device-resident update: src is a CaliperTensor whose data lives on this
-    // backend's device (METAL buffer for metal). Returns false -> caller
-    // falls back to CPU staging.
+    // The renderer declares the access mechanism it needs on its paired
+    // device. Zero means the renderer accepts only host uploads.
+    virtual unsigned tensor_imports() const { return 0; }
     virtual bool tex_update_from_device(uint64_t tex, const CaliperTensor& t,
                                         const uint32_t* lut256 /*nullable*/,
                                         float vmin, float vmax) = 0;
@@ -108,15 +112,19 @@ public:
     // Most recent submitted window frame. Metal retains this buffer until the next submission.
     virtual void* last_frame_submission() const { return nullptr; }
     // The backend's command queue (id<MTLCommandQueue> on Metal) beside native_device, or
-    // NULL. The graphics layer's Metal backend (src/host/gfx) runs on both, so its work is
+    // NULL. The graphics layer's Metal backend (src/compute/gfx) runs on both, so its work is
     // ordered with the renderer's by commit order and no second device exists.
     virtual void* native_queue() const { return nullptr; }
-    // The graphics layer's backend (src/host/gfx) that this renderer owns, on its device and queue,
+    // The graphics layer's backend (src/compute/gfx) that this renderer owns, on its device and queue,
     // from the start of its window or canvas until shutdown; null where the layer has no backend
     // here (the Vulkan renderer until Windows parity). Scene, points, and programmable draw views
     // render through it, while TensorBridge textures and embed/heatmap/image views use the
     // HostRenderer texture methods above.
     virtual caliper_gfx::Backend* gfx() { return nullptr; }
+    // A scene needs the shader table that matches the backend. Some renderers
+    // share their backend and others lend a device and queue to the scene.
+    virtual const caliper_gfx::ProgramDesc* scene_programs() const { return nullptr; }
+    virtual caliper_gfx::Backend* scene_backend(std::unique_ptr<caliper_gfx::Backend>*) { return gfx(); }
 
     // Which device kind this backend imports on its zero-copy path (spec §3.4).
     // The bridge maps this to active_device_ instead of matching on name(),
@@ -270,7 +278,7 @@ public:
         std::vector<std::pair<std::string, uint64_t>> updates;   // updates by path, sorted by path
     };
     virtual bool frame_stats(FrameStats* /*out*/, bool /*reset_window*/) { return false; }
-    // The GPU time of view draws made through the graphics layer (src/host/gfx), whose command
+    // The GPU time of view draws made through the graphics layer (src/compute/gfx), whose command
     // buffers the renderer never sees: `ms` summed over `submits` completed submits, as the
     // layer's Stats reports them. Recorded in the view-draw series of the frame statistics while
     // they are on (each submit as ms / submits); a no-op otherwise.

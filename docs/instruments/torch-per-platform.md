@@ -58,7 +58,7 @@ For network streams, Caliper Py and Caliper C++ copy CUDA data to host buffers. 
 
 The Linux wheel has no desktop viewer. Attach from Caliper App on macOS or a browser over SSH port forwarding ([Network Streaming](../python/network-streaming.md)).
 
-Linux queries CUDA devices without a CUDA context through `libcuda.so.1` (`src/protocol/base/cuda_driver.h`). The probe reads `integrated`, `pageable_memory_access`, and `uses_host_page_tables` to distinguish unified memory from discrete VRAM. On an integrated GPU such as NVIDIA GB10, `MemoryGuard` and `MachineBudget` enforce one shared RAM budget. That budget caps combined process and CUDA allocations at 80 percent of physical RAM after cgroup `memory.max`. Both components also monitor Linux PSI pressure and cgroup events to shrink caches or trigger `CleanStop` ([Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets)).
+Linux queries CUDA devices without a CUDA context through `libcuda.so.1` (`src/compute/device/cuda/cuda_driver.h`). The probe reads `integrated`, `pageable_memory_access`, and `uses_host_page_tables` to distinguish unified memory from discrete VRAM. On an integrated GPU such as NVIDIA GB10, `MemoryGuard` and `MachineBudget` enforce one shared RAM budget. That budget caps combined process and CUDA allocations at 80 percent of physical RAM after cgroup `memory.max`. Both components also monitor Linux PSI pressure and cgroup events to shrink caches or trigger `CleanStop` ([Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets)).
 
 ## `ExportablePool` Opt-In
 

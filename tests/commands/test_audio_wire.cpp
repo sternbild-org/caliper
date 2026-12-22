@@ -16,7 +16,7 @@
 #  include "../support/test_wait.h"
 #  if defined(CALIPER_TESTS_HAVE_LIVE_POSIX)
 #    include "caliper/live.h"
-#    include "compute/live/live_metal.h"
+#    include "compute/device/device_adapter.h"
 #    include "compute/live/live_source.h"
 #  endif
 
@@ -1044,7 +1044,7 @@ TEST_CASE("audio HTTP: Condition 4 all 10 security stages on GET /v0/audio") {
 TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO is off") {
     void* dev_ptr = nullptr;
 #  ifdef __APPLE__
-    auto dev = caliper_live::retain_metal_device(nullptr);
+    auto dev = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
     if (!dev) return;
     dev_ptr = dev.get();
 #  endif

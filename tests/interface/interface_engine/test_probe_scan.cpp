@@ -87,7 +87,7 @@ struct Probe {
     int next_id = 1;  // first position of the next request that a reply answers
 
     explicit Probe(bool observe_measures = false) {
-        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/2/ui.luau");
+        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/4/ui.luau");
         if (observe_measures) {
             const auto entry = source.find("local function measure_scan(");
             REQUIRE(entry != std::string::npos);
@@ -260,6 +260,8 @@ TEST_CASE("probe scan: the label names one step when both requests are served at
 TEST_CASE("probe scan: a new step keeps the shown scan, its label and its measures while the next scan builds") {
     Probe p;
     p.complete_first_scan(10, 11);
+    p.input.states["sr_digit"] = 0;
+    for (int c = 0; c < 10; ++c) p.input.states["sr_score_" + std::to_string(c)] = 0.1;
     p.model_step(12);
     p.frame();
     p.frame();
@@ -472,40 +474,11 @@ TEST_CASE("probe scan: a panel that cannot evaluate measures the stored scan of 
     CHECK(p.backend.shows("scanned at step 12"));
 }
 
-TEST_CASE("probe scan: a read-only view sends nothing (the old piece also passes this)") {
+TEST_CASE("probe scan: a read-only view sends nothing") {
     Probe p;
     p.input.viewer_only = true;
     p.frame();
     CHECK(p.sent.empty());
-}
-
-TEST_CASE("probe scan: after a change of digit no score, true class or wrong count of the old digit shows") {
-    Probe p;
-    p.complete_first_scan(7, 8);
-    auto labels = p.input.tensors["labels"];
-    labels.values[9] = 7.0;
-    p.input.tensors["labels"] = labels;
-    // The landscape published digit 0: its scores, its prediction and its wrong count.
-    p.input.states["sr_wrong"] = 55;
-    p.input.states["sr_pred"] = 4;
-    p.input.states["sr_loss"] = 0.3;
-    for (int c = 0; c < 10; ++c) p.input.states["sr_score_" + std::to_string(c)] = 0.1;
-    p.input.states["sr_land_done"] = 13;
-    p.input.states["sr_land_total"] = 13;
-    p.frame();
-    CHECK(p.backend.shows("Wrong grid points: 55 of 775"));
-    CHECK(p.backend.shows("Predicted 4"));
-    CHECK(p.backend.progress_bars == 0);
-    // Another digit, which the landscape has not published yet: what is known of it shows, and nothing of digit 0.
-    p.input.states["probe_digit"] = 9;
-    p.input.states["sr_land_done"] = 0;
-    p.frame();
-    CHECK(p.backend.shows("Probe 9  /  True Class 7"));
-    CHECK_FALSE(p.backend.shows("55 of 775"));
-    CHECK_FALSE(p.backend.shows("Predicted 4"));
-    CHECK(p.backend.shows("Wrong grid points: \xe2\x80\x94"));
-    CHECK(p.backend.shows("Scanning 0 of 13 up-down shifts"));
-    CHECK(p.backend.progress_bars == 1);
 }
 
 // ---- The grid pass: the grid accuracy of the paper over the probe digits, one digit for each request with key "grid",
@@ -676,10 +649,8 @@ TEST_CASE("grid pass: replies from different model steps discard the pass") {
     CHECK_FALSE(p.input.states.contains("sr_grid_value"));
 }
 
-TEST_CASE("probe scores v4: changing probe_digit and running a second grid pass keep complete scores and grid accuracy without progress bars") {
+TEST_CASE("probe scores: changing probe_digit and running a second grid pass keep complete scores and grid accuracy without progress bars") {
     Probe p;
-    REQUIRE_MESSAGE(p.vm.load(read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/4/ui.luau")),
-                    p.vm.diagnostic().message);
     p.complete_first_scan(7, 8);
     auto labels = p.input.tensors["labels"];
     labels.values[9] = 7.0;
