@@ -52,7 +52,7 @@ Each capsule retains a reference to its `CaliperLiveSegment` inside its DLPack d
 
 The native sender frames data outside Python to avoid GIL contention with the training loop. For MPS, the Python training thread reduces due snapshots on the device and queues non-blocking copies to pinned host buffers. For CUDA, the snapshot plan copies tensors to the CPU. The pump thread waits in `Server.control()` with the GIL released. It polls `torch.mps.Event.query()` for pending MPS copies and passes completed bytes to `publish()` or `series_append()`.
 
-If `caliper._netio` is missing, `caliper.serve()` uses the Python `websockets` transport in `sdk/python/caliper/_net.py` and prints one notice to standard error. `CALIPER_NETIO=0` selects that transport without the notice. `caliper.connect()` requires `_netio` and raises `RuntimeError` when the native module is absent.
+When it creates a sender without `caliper._netio`, `caliper.serve()` uses the Python `websockets` transport in `sdk/python/caliper/_net.py` and prints one notice to standard error. `CALIPER_NETIO=0` selects that transport without the notice for a new sender. If a hub connection already has a native sender, `serve()` reuses it. `caliper.connect()` requires `_netio` and raises `RuntimeError` when the native module is absent.
 
 ## GPU Derive Runtime
 
