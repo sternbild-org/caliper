@@ -33,8 +33,8 @@ const CommandDescriptor* find_command_descriptor(std::string_view name);
 // The name of a command now. A row of the table states the names that a
 // command had before a rename, and the command layer reads such a name for
 // one wire version. Each place where a name enters calls this function: an
-// invocation and a saved permission rule. Thus all other code knows one name
-// per command. Returns `name` itself when it is not a former name.
+// invocation, a journal event and a saved permission rule. Thus all other
+// code knows one name per command. Returns `name` itself when it is not a former name.
 std::string_view current_command_name(std::string_view name);
 
 // The body of GET /v0/commands: {"version": 0, "commands": [descriptor, ...]}.
