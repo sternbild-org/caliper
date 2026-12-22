@@ -153,8 +153,6 @@ Error check_command_descriptor(const CommandDescriptor& descriptor);
 // {"name", "brief", "summary", "args", "result", "examples", "mutates",
 // "destructive", "frame_thread", "agents", "effect"}.
 nlohmann::json command_descriptor_to_json(const CommandDescriptor& descriptor);
-// An asynchronous history move returns the same receipt as each other job.
-nlohmann::json job_receipt_schema();
 
 // "panel_create" for "panel.create", and back; an empty string when the input
 // is not a well-formed name.

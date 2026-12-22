@@ -522,7 +522,7 @@ case_sensitive = false
 allowed_paths = [
     "sdk/python/caliper/_controls_interventions.py",
     "sdk/python/caliper/interp/_hosted_service.py",
-    "src/core/commands/command_table.cpp",
+    "registry/commands.toml",
     "src/core/commands/command_table.json",
 ]
 summary = "Former name for a blueprint document."

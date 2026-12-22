@@ -1995,7 +1995,7 @@ value = 0.01
 copies = [
     { file = "src/compute/programs/sandbox.cpp", pattern = '\*l\.time_ms >= (?P<value>[0-9.]+) &&' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^TIME_MS_MIN, TIME_MS_MAX = (?P<value>[0-9.]+),' },
-    { file = "src/core/commands/command_table.cpp", pattern = '"time_ms": \{"type": "number", "minimum": (?P<value>[0-9.]+),' },
+    { file = "registry/commands.toml", pattern = '"time_ms": \{"type": "number", "minimum": (?P<value>[0-9.]+),' },
 ]
 
 [limit.program_paced_samples]
@@ -2343,7 +2343,7 @@ value = 16777215
 copies = [
     { file = "src/protocol/net/wire_controls.cpp", pattern = 'kEvalReplyTagMax = (?P<value>\d+);' },
     { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyTagMax = (?P<value>\d+);' },
-    { file = "src/core/commands/command_table.cpp", pattern = '"tag": \{"type": "integer", "minimum": 0, "maximum": (?P<value>\d+),' },
+    { file = "registry/commands.toml", pattern = '"tag": \{"type": "integer", "minimum": 0, "maximum": (?P<value>\d+),' },
     { file = "sdk/python/caliper/_interpret_protocol.py", pattern = '^EVAL_REPLY_TAG_MAX = (?P<value>\d+)$' },
 ]
 
@@ -2401,7 +2401,7 @@ status = "active"
 class = "input_safety"
 value = 52
 copies = [
-    { file = "src/core/commands/command_table.cpp", pattern = '"key": \{"type": "string", "maxLength": (?P<value>\d+),' },
+    { file = "registry/commands.toml", pattern = '"key": \{"type": "string", "maxLength": (?P<value>\d+),' },
     { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalKeyMax = (?P<value>\d+);' },
 ]
 
@@ -2681,13 +2681,13 @@ copies = [
 
 [limit.blueprint_check_gestures_max]
 summary = "Maximum scripted gesture steps accepted by one blueprint.check call."
-source = "Offscreen replay bound in src/core/session/session.h and src/core/commands/command_table.cpp."
+source = "Offscreen replay bound in src/core/session/session.h and registry/commands.toml."
 status = "active"
 class = "input_safety"
 value = 64
 copies = [
     { file = "src/core/session/session.h", pattern = 'kBlueprintCheckGesturesMax = (?P<value>\d+);' },
-    { file = "src/core/commands/command_table.cpp", pattern = '"gestures": \{"type": "array", "maxItems": (?P<value>\d+),' },
+    { file = "registry/commands.toml", pattern = '"gestures": \{"type": "array", "maxItems": (?P<value>\d+),' },
 ]
 
 [limit.blueprint_check_gesture_drag_frames_max]
@@ -2702,13 +2702,13 @@ copies = [
 
 [limit.blueprint_check_gesture_settle_frames_max]
 summary = "Maximum settle frames allowed for a single settle step in blueprint.check."
-source = "Offscreen motion settle bound (4 seconds at 60 Hz) in src/core/session/session.h and src/core/commands/command_table.cpp."
+source = "Offscreen motion settle bound (4 seconds at 60 Hz) in src/core/session/session.h and registry/commands.toml."
 status = "active"
 class = "input_safety"
 value = 240
 copies = [
     { file = "src/core/session/session.h", pattern = 'kBlueprintCheckGestureSettleFramesMax = (?P<value>\d+);' },
-    { file = "src/core/commands/command_table.cpp", pattern = '"frames": \{"type": "integer", "minimum": 1, "maximum": (?P<value>\d+),' },
+    { file = "registry/commands.toml", pattern = '"frames": \{"type": "integer", "minimum": 1, "maximum": (?P<value>\d+),' },
 ]
 
 [limit.blueprint_max_text_bytes]

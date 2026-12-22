@@ -74,7 +74,7 @@ Common prefixes, bundle identifiers, custom elements, program names, and file ex
 | Retired Name | Replacement | Retired Date | Allowed Paths | Reason |
 |---|---|---|---|---|
 | `applet` | `instrument` | 2026-11-28 | `src/core/blueprint/tests/test_codec.cpp`, `src/core/blueprint/tests/test_schema.cpp` | Former name for an instrument before the unified library and blueprint contract. |
-| `spec` | `blueprint` | 2026-11-28 | `sdk/python/caliper/_controls_interventions.py`, `sdk/python/caliper/interp/_hosted_service.py`, `src/core/commands/command_table.cpp`, `src/core/commands/command_table.json` | Former name for a blueprint document. |
+| `spec` | `blueprint` | 2026-11-28 | `sdk/python/caliper/_controls_interventions.py`, `sdk/python/caliper/interp/_hosted_service.py`, `registry/commands.toml`, `src/core/commands/command_table.json` | Former name for a blueprint document. |
 | `Caliper LIB` | `Caliper Py` | 2026-11-28 | — | Former name for the Caliper Py package. |
 | `Browser View` | `Caliper JS` | 2026-11-28 | — | Former name for the Caliper JS browser package. |
 | `the host` | `Caliper App` | 2026-11-28 | — | Informal phrase that replaces `Caliper App` in prose. |

@@ -28,7 +28,7 @@ The generator writes these bound code files:
 - From `registry/codes.toml`, `tools/registry.py` generates `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, and `web/src/codes.gen.ts`.
 - From `registry/demos.toml`, `tools/registry.py` generates `src/cli/demos_gen.h`, `src/cli/demos.gen.json`, and `sdk/python/caliper/_demos_gen.py`.
 - From `registry/events.toml`, `tools/registry.py` generates `src/core/events_gen.h` and `src/core/events_json.gen.h`.
-- From `registry/commands.toml`, `tools/registry.py` generates `src/core/commands/command_table.json`.
+- From `registry/commands.toml`, `tools/registry.py` generates `src/core/commands/command_table.json` and `src/core/commands/command_rows.gen.h`.
 
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.
 In check mode, `tools/registry.py` renders every full generated file, every marked Markdown block, and this index page in memory.
@@ -63,7 +63,7 @@ The third script (`tools/generate_packages_reference.py`) runs through `mkdocs-g
 
 | Reference | Source Files | What It Holds | Generated Page |
 |---|---|---|---|
-| MCP Commands | [`src/core/commands/command_table.json`](https://github.com/sternbild-org/caliper/blob/main/src/core/commands/command_table.json) (generated from [`src/core/commands/command_table.cpp`](https://github.com/sternbild-org/caliper/blob/main/src/core/commands/command_table.cpp)) | Command-layer descriptors, MCP tool names, argument schemas, result schemas, and execution flags. | [MCP Command Reference](mcp-commands.md) |
+| MCP Commands | [`src/core/commands/command_table.json`](https://github.com/sternbild-org/caliper/blob/main/src/core/commands/command_table.json) (generated from [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml)) | Command-layer descriptors, MCP tool names, argument schemas, result schemas, and execution flags. | [MCP Command Reference](mcp-commands.md) |
 | Piece Format | [`src/compute/programs/piece.h`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/piece.h), [`src/compute/programs/pieces.h`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/pieces.h), [`src/compute/programs/piece_checks.cpp`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/piece_checks.cpp), and [`src/core/blueprint/schema/caliper-blueprint-v4.schema.json`](https://github.com/sternbild-org/caliper/blob/main/src/core/blueprint/schema/caliper-blueprint-v4.schema.json) | Manifest keys for `piece.toml`, WGSL stage rules, resource limits, and validation codes. | [Piece Format Reference](piece-format.md) |
 | Packages and Dependencies | [`pyproject.toml`](https://github.com/sternbild-org/caliper/blob/main/pyproject.toml), [`.gitmodules`](https://github.com/sternbild-org/caliper/blob/main/.gitmodules), [`cmake/Dependencies.cmake`](https://github.com/sternbild-org/caliper/blob/main/cmake/Dependencies.cmake), [`web/package.json`](https://github.com/sternbild-org/caliper/blob/main/web/package.json), and [`web/wasm/emscripten-version.txt`](https://github.com/sternbild-org/caliper/blob/main/web/wasm/emscripten-version.txt) | Shipped deliverables, Python extras, Git submodules, CMake FetchContent pins, browser packages, and the Emscripten pin. | [Packages and Dependencies](packages-and-dependencies.md) |
 

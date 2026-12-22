@@ -430,7 +430,7 @@ def render_registries_index(
 
     mcp_sources = (
         f"{_github_link('src/core/commands/command_table.json')} "
-        f"(generated from {_github_link('src/core/commands/command_table.cpp')})"
+        f"(generated from {_github_link('registry/commands.toml')})"
     )
     piece_sources = (
         f"{_github_link('src/compute/programs/piece.h')}, "

@@ -1,7 +1,8 @@
 # Canonical table of the Caliper commands. Each row is one command: its name,
 # its parameters, its result, its job use, its approval need and its errors.
 # tools/registry.py generates from this file the JSON of GET /v0/commands
-# (src/core/commands/command_table.json), and it checks that file.
+# (src/core/commands/command_table.json) and the rows that the C++ command
+# layer compiles (src/core/commands/command_rows.gen.h), and it checks them.
 #
 # A schema is JSON text in the JSON Schema subset that the command layer reads
 # (src/core/commands/schema.h). {"$use": "<name>"} puts a fragment in that

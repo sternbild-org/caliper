@@ -2855,6 +2855,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         attach=registry_commands.attach,
         full_targets=(
             FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
+            FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
         ),
     ),
     "offerings": RegistryHandler(

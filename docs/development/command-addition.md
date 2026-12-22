@@ -4,12 +4,12 @@ Caliper routes all UI actions, Caliper MCP tools, Caliper API calls, and agent e
 
 ## Minimal Command Workflow
 
-A minimal read or session command edits five source files and regenerates two outputs. The descriptor table in `src/core/commands/command_table.cpp` defines every command across `kFragments[]`, `kRows[]`, and `kEffects[]`.
+A minimal read or session command edits four source files and regenerates the generated files. The command table in `registry/commands.toml` defines every command: one `[[commands]]` row per command, and the shared schema pieces in `[fragments]`. The comment at the top of that file explains each key of a row.
 
 Follow these steps to add a minimal read or session command:
 
-1. Add schema fragments in `kFragments[]`, append the row in `kRows[]`, and add `kEffects[]` in `src/core/commands/command_table.cpp`.
-2. Run `caliper-builder-command-table --write src/core/commands/command_table.json` to regenerate the JSON table.
+1. Append the row at the end of `registry/commands.toml`, and add its shared schema pieces to `[fragments]`.
+2. Run `python3 tools/registry.py --write` to write the compiled rows `src/core/commands/command_rows.gen.h` and the JSON table `src/core/commands/command_table.json`. This step needs no build.
 3. Run `python3 tools/generate_mcp_reference.py --write` to update [Caliper MCP Commands](../reference/mcp-commands.md).
 4. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
 5. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
@@ -29,9 +29,9 @@ Specialized commands require hooks beyond the minimal workflow. This applies to 
 | Widget-scoped commands | `src/core/commands/inline_chat_scopes.json`, `src/core/session/session_preview.cpp`, `src/core/session/session_permissions.cpp` | List under `targets`, require boolean `dry_run` for edits, and check scope in `Session::Impl::check_scope()` |
 | Host-bound commands | `src/core/session/session.h`, `src/core/session/session.cpp`, `src/app/builder/app_session.cpp`, `src/app/builder/approval_cards.cpp` | Add a `SessionHost` method, bind in `Session::set_host()`, and format card text in `approval_what()` |
 | Worker commands | `src/core/session/command_jobs.h` | Prepare a job for slow I/O because the frame thread must remain available to draw. |
-| Frame barriers | `src/core/commands/command_table.cpp` | Mark a command that needs [frame readback](data-flow-and-threads.md) with `barrier`. |
+| Frame barriers | `registry/commands.toml` | Mark a command that needs [frame readback](data-flow-and-threads.md) with `barrier = true`. |
 | Deferred interpretation RPC | `src/core/session/intervene_commands.cpp`, `src/core/session/run_control.h` | Submit via `interpretation_command()` and `RunControl::interpret()`, then poll with `request_id` only |
-| Resource claims | `src/core/commands/command_table.cpp`, `src/core/session/claims.h` | Declare each resource that the command needs in its `kEffects[]` row. A job waits behind the holder of the store writer or the workspace files, and an immediate command gets `command.busy`. No command waits for the history. The `job` field of the row says whether the command returns a job receipt. The registry gives `command.handler_failed` to a handler that starts a job for a row with `JobUse::never`, because the callers of that row read the result from the response. |
+| Resource claims | `registry/commands.toml`, `src/core/session/claims.h` | Declare each resource that the command needs in the `claims` key of its row. A job waits behind the holder of the store writer or the workspace files, and an immediate command gets `command.busy`. No command waits for the history. The `job` field of the row says whether the command returns a job receipt. The registry gives `command.handler_failed` to a handler that starts a job for a row with `JobUse::never`, because the callers of that row read the result from the response. |
 
 Blueprint-edit commands apply pure transforms to a copy of `blueprint::Blueprint`, validate the copy, and return a unified diff. Widget-scoped edits must stay outside `never` and `never_groups` in `src/core/commands/inline_chat_scopes.json`. `Session::Impl::check_scope()` in `src/core/session/session_preview.cpp` confines preview edits to the target panel or source. Commands that overwrite saved files or execute Python code register content-bound or Python approval checks in `src/core/session/session_permissions.cpp`.
 
@@ -47,4 +47,4 @@ Use `oneOf` when exactly one form can apply.
 For example, a history command returns a complete move or a job ID.
 All object schemas set `additionalProperties: false` unless their result path appears in `command_table_open_paths()`.
 
-In `sdk/python/caliper/agent/tools.py`, `choose_strict()` selects at most 20 strict tools (`MAX_STRICT_TOOLS = 20`, `MAX_STRICT_OPTIONAL = 24`, `MAX_STRICT_UNION = 16`). Selection places write commands (`mutates = true`) first and breaks ties by index in `src/core/commands/command_table.json`. Always append new rows at the end of `kRows[]` in `src/core/commands/command_table.cpp` to keep prior strict-tool assignments and prompt cache prefixes stable.
+In `sdk/python/caliper/agent/tools.py`, `choose_strict()` selects at most 20 strict tools (`MAX_STRICT_TOOLS = 20`, `MAX_STRICT_OPTIONAL = 24`, `MAX_STRICT_UNION = 16`). Selection places write commands (`mutates = true`) first and breaks ties by index in `src/core/commands/command_table.json`. Always append new rows at the end of `registry/commands.toml` to keep prior strict-tool assignments and prompt cache prefixes stable.

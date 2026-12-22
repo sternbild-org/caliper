@@ -15,11 +15,6 @@ target_include_directories(caliper_builder_commands PUBLIC "${CALIPER_BUILDER_IN
 target_link_libraries(caliper_builder_commands PUBLIC nlohmann_json::nlohmann_json)
 target_compile_features(caliper_builder_commands PUBLIC cxx_std_17)
 
-# Prints the descriptor table, or regenerates command_table.json:
-#   caliper-builder-command-table --write src/core/commands/command_table.json
-add_executable(caliper-builder-command-table tools/dump_command_table.cpp)
-target_link_libraries(caliper-builder-command-table PRIVATE caliper_builder_commands)
-
 caliper_builder_add_tests(commands
     SOURCES
         tests/test_schema.cpp
