@@ -1,4 +1,5 @@
 #include "core/session/session_internal.h"
+#include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
 
 #include <cstdio>
@@ -73,15 +74,18 @@ bool valid_instrument_files(const json& fields) {
         (before->id != after->id && before->manifest_id == after->manifest_id && before->blueprint == after->blueprint));
 }
 
-Error apply_change(const fs::path& workspace, std::shared_ptr<Document>& doc, InstrumentChange& change,
-                   bool reverse, bool history, const SessionOptions& options) {
+Error write_change(const fs::path& root, const InstrumentChange& change, bool reverse, bool history, bool& published) {
+    const auto& from = reverse ? change.after : change.before;
+    const auto& to = reverse ? change.before : change.after;
+    return change_instrument_files(root, from ? &*from : nullptr, to ? &*to : nullptr, history, published);
+}
+
+void apply_change(std::shared_ptr<Document>& doc, InstrumentChange& change, bool reverse, Error& e,
+                  const SessionOptions& options) {
     const auto& from = reverse ? change.after : change.before;
     const auto& to = reverse ? change.before : change.after;
     const auto* old_files = from ? &*from : nullptr;
     const auto* new_files = to ? &*to : nullptr;
-    bool published = false;
-    Error e = change_instrument_files(workspace, old_files, new_files, history, published);
-    if (e && !published) return e;
     if (e) {
         e.message = "Caliper published " + new_files->id + " and could not remove " + old_files->id + ". " + e.message;
         if (options.on_instrument_warning) options.on_instrument_warning(e.message);
@@ -91,54 +95,101 @@ Error apply_change(const fs::path& workspace, std::shared_ptr<Document>& doc, In
         update_home(doc->instrument_id, doc->path, doc->id, change.detached_doc, old_files, new_files);
         update_home(doc->displayed_instrument_id, doc->displayed_path, doc->id, change.detached_display, old_files, new_files);
     }
-    if (options.on_instruments_changed) options.on_instruments_changed();
-    return e;
 }
 
 }  // namespace
 
+namespace {
+// What the worker part of a file record gives to its drain part.
+struct ReplayedFiles {
+    InstrumentChange change;
+    Error error;  // A rename that is half published still changes the document.
+    std::map<std::string, std::int64_t> depths;
+};
+}  // namespace
+
 void Session::Impl::bind_instrument_undo() {
-    registry->bind_undo(kInstrumentFiles, valid_instrument_files, [this](json& fields, bool undo) -> Error {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        std::error_code ec;
-        caliper_workspace::WorkspaceLock workspace_lock(ws(), ec);
-        if (ec) return Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
-        InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
-                                fields.at("detached_doc").get<std::uint64_t>(), fields.at("detached_display").get<std::uint64_t>()};
-        if (Error e = apply_change(ws(), doc, change, undo, true, options)) return e;
-        fields["detached_doc"] = change.detached_doc;
-        fields["detached_display"] = change.detached_display;
-        return {};
-    });
+    // The replay writes files under the workspace file lock, thus it runs
+    // on a worker and excludes each other use of the workspace files. The
+    // worker part owns its inputs: the workspace path and the scope flag are
+    // values. The drain part is the only one that touches the session.
+    const auto claims = ResourceClaims{}.with(Resource::workspace_files, ClaimMode::exclusive);
+    registry->bind_undo(kInstrumentFiles, valid_instrument_files, claims,
+        [root = ws(), scope = options.scope_instrument_evaluations](const json& fields, bool undo,
+                                                                    JobControl& control, StoreWriter*) -> UndoWorked {
+            std::error_code ec;
+            caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+            if (ec) return {Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message()), {}};
+            InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
+                                    fields.at("detached_doc").get<std::uint64_t>(),
+                                    fields.at("detached_display").get<std::uint64_t>()};
+            // File publication is the first change that a second party can see.
+            if (!control.commit()) return {Error(caliper_codes::kCommandCancelled, "The job was cancelled."), {}};
+            bool published = false;
+            Error error = write_change(root, change, undo, true, published);
+            if (error && !published) return {error, {}};
+            return {error, ReplayedFiles{std::move(change), error, saved_history_depths(root.u8string(), scope)}};
+        },
+        [this](json& kept, bool undo, std::any& data) -> Error {
+            auto& replayed = std::any_cast<ReplayedFiles&>(data);
+            std::lock_guard<std::mutex> lock(doc_mutex);
+            apply_change(doc, replayed.change, undo, replayed.error, options);
+            history.retain_depths(std::move(replayed.depths));
+            if (options.on_instruments_changed) options.on_instruments_changed();
+            if (replayed.error) return replayed.error;
+            kept["detached_doc"] = replayed.change.detached_doc;
+            kept["detached_display"] = replayed.change.detached_display;
+            return {};
+        });
 }
 
 CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) {
-    const auto& inv = ctx.invocation;
-    const bool copy = inv.name == "instrument.copy";
-    const bool remove = inv.name == "instrument.remove";
-    const auto source = str_arg(inv.args, copy ? "from" : "id");
-    const auto target = str_arg(inv.args, copy ? "id" : "to");
-    std::error_code ec;
-    caliper_workspace::WorkspaceLock workspace_lock(ws(), ec);
-    if (ec) return fail(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
-    std::lock_guard<std::mutex> lock(doc_mutex);
-    if (!copy)
-        if (Error e = writable_instrument(ws(), source)) return CommandOutput::fail(e);
-    SavedInstrument saved;
-    if (Error e = read_instrument_files(ws(), source, saved)) return CommandOutput::fail(e);
-    if (!user_origin(inv.origin) && (!ctx.approved_digest || *ctx.approved_digest != instrument_digest(saved)))
-        return fail(caliper_codes::kHistoryConflict, "The saved instrument differs from the approved files.");
-    InstrumentChange change;
-    if (!remove) {
-        change.after = saved;
-        if (Error e = retarget_instrument(checks, *change.after, target, copy, str_arg(inv.args, "title")))
-            return CommandOutput::fail(e);
-    }
-    if (!copy) change.before = std::move(saved);
-    if (Error e = apply_change(ws(), doc, change, false, false, options)) return CommandOutput::fail(e);
-    UndoRecord record{kInstrumentFiles, {{"before", saved_fields(change.before)}, {"after", saved_fields(change.after)},
-                                        {"detached_doc", change.detached_doc}, {"detached_display", change.detached_display}}};
-    return CommandOutput::ok({{"id", remove ? source : target}}, std::move(record));
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
+        const auto& inv = request.invocation;
+        const bool copy = inv.name == "instrument.copy";
+        const bool remove = inv.name == "instrument.remove";
+        auto digest = request.approved_digest ? std::make_optional(*request.approved_digest) : std::nullopt;
+        return std::make_tuple(owner.ws(), copy, remove, str_arg(inv.args, copy ? "from" : "id"),
+                               str_arg(inv.args, copy ? "id" : "to"), digest, inv.origin,
+                               owner.options.scope_instrument_evaluations, str_arg(inv.args, "title"), owner.checks);
+    };
+    auto work = [](auto inputs, JobControl& control) -> CommandJobs::Reply {
+        auto [root, copy, remove, source, target, digest, origin, scope, title, checks] = std::move(inputs);
+        std::error_code ec;
+        caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+        if (ec) return fail(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
+        if (!copy)
+            if (Error e = writable_instrument(root, source)) return CommandOutput::fail(e);
+        SavedInstrument saved;
+        if (Error e = read_instrument_files(root, source, saved)) return CommandOutput::fail(e);
+        if (!user_origin(origin) && (!digest || *digest != instrument_digest(saved)))
+            return fail(caliper_codes::kHistoryConflict, "The saved instrument differs from the approved files.");
+        InstrumentChange change;
+        if (!remove) {
+            change.after = saved;
+            if (Error e = retarget_instrument(checks, *change.after, target, copy, title))
+                return CommandOutput::fail(e);
+        }
+        if (!copy) change.before = std::move(saved);
+        if (!control.commit()) return CommandOutput{};  // File publication can detach the source.
+        bool published = false;
+        Error error = write_change(root, change, false, false, published);
+        if (error && !published) return CommandOutput::fail(error);
+        CommandJobs::Reply out = error ? CommandOutput::fail(error) : CommandOutput::ok({{"id", remove ? source : target}});
+        out.apply = [change = std::move(change),
+                     depths = saved_history_depths(root.u8string(), scope)](const DrainToken&, Session::Impl& owner, CommandOutput& result) mutable {
+            std::lock_guard<std::mutex> lock(owner.doc_mutex);
+            // A partially published rename also needs a warning and a rescan.
+            apply_change(owner.doc, change, false, result.error, owner.options);
+            owner.history.retain_depths(std::move(depths));
+            if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
+            if (!result.error)
+                result.undo = {kInstrumentFiles, {{"before", saved_fields(change.before)}, {"after", saved_fields(change.after)},
+                                                   {"detached_doc", change.detached_doc}, {"detached_display", change.detached_display}}};
+        };
+        return out;
+    };
+    return jobs->prepare(*ctx.drain, ctx, gather, work);
 }
 
 }  // namespace caliper_builder

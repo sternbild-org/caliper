@@ -72,6 +72,7 @@ namespace caliper_builder {
 class Session;
 class EventSink;
 class RunControl;
+struct CommandInvocation;
 struct Event;
 class ValueStore;
 class StepHistorySource;
@@ -411,6 +412,10 @@ public:
     // panel's id, and hands both to the control leaves (blueprint_live_host.h).
     // Either may be null; neither is owned.
     void set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run);
+    // The commands that the controls made during the last draw(), in the order of the clicks. The host
+    // sends each one to its command path and gives the result to note_command_result() with the id of
+    // the control (source_panel), so that the control can show a refusal.
+    std::vector<caliper_builder::CommandInvocation> take_control_commands();
     // The session's values and kept steps (design/instrument-interface.md),
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.
@@ -571,9 +576,10 @@ public:
     std::vector<UiPanelCommand> take_ui_commands();
     // A new generation invalidates old panel notices. A catalog refresh can keep live evaluations.
     std::uint64_t blueprint_generation() const;
-    // The result of a command that a piece of `panel_id` sent, on the frame thread: a refusal shows
-    // as the panel's notice until a later command of that panel succeeds, the blueprint closes or
-    // the run changes; command.needs_approval changes nothing.
+    // The result of a command that a piece or a control of `panel_id` sent, on the frame thread: a refusal
+    // shows as the panel's notice, or as the tooltip in which a disabled control gives its reason, until a
+    // later command of that panel succeeds, the blueprint closes or the run changes;
+    // command.needs_approval changes nothing.
     void note_command_result(const std::string& panel_id, const std::string& command,
                              const caliper_builder::CommandResult& result, std::uint64_t generation);
     // The command and error behind each panel's command notice, including linked watch problems.

@@ -4,6 +4,7 @@
 // (design/node-editor.md).
 #include <core/blueprint/blueprint.h>
 #include <core/session/history.h>
+#include <core/session/run_control.h>
 
 #include <nlohmann/json.hpp>
 
@@ -82,8 +83,8 @@ struct LiveProgramInfo {
 
 struct NodeEditorLiveSnapshot {
     bool attached = false;                                        // true when captured from a live Session
-    bool run_attached = false;                                    // true when Session::run_control() has an attached script
-    std::string run_state;                                        // "running", "paused", "pausing", "stepping", "finished", "none"
+    caliper_builder::RunState run;
+    std::string attachment;
     LiveCursorInfo cursor;
     std::map<std::string, LiveCatalogInfo> catalog;               // catalog_id -> live metadata
     std::map<std::string, LiveSourceHistoryInfo> source_history;  // blueprint source id -> kept step summary

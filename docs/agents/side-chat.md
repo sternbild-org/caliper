@@ -74,7 +74,7 @@ The conversation holds your messages, the agent text, its thoughts as one line, 
 
 An edit you approve after the turn ends gets its own step. An automatic turn can take more than one step when another edit would exceed the history byte limit. One Undo reverses an accepted preview. The history discards older steps when it needs space.
 
-**Groups.** Consecutive calls of the same command fold into one row with the count, the approval outcome, and the status, such as "source.add ×9 · approved · done". A click opens the row. A group with a failed call, or with an approval that was denied, timed out, or failed, uses bronze text and starts open. A single call without an approval stays a plain row.
+**Groups.** Consecutive calls of the same command fold into one row with the count, the approval outcome, and the status, such as "source.add ×9 · approved · done". A click opens the row. A group with a failed call, or with an approval that was denied, cancelled, or failed, uses bronze text and starts open. A single call without an approval stays a plain row.
 
 **Input.** The input is one line that grows to six lines with Shift+Enter or Command+Enter. Click **Send** or press Enter to send a message. Shift+Tab changes the app mode. The agent picker beside it lists the agents by name, with NOT FOUND for those absent from `PATH`, plus Custom command and Local model.
 
@@ -191,7 +191,9 @@ In the other cases of an error, Read only in the file still applies, because it 
 
 Settings show the number of errors and the first error under Permissions. An error names a key of the file only when the key is a valid agent id. When you fix an error, the reload shows the next error at once. After a read fails, the app reads the file again at the next check.
 
-The app does not write over a file with errors, thus the file keeps your text. When you choose a mode or Always allow, the save fails with the message "The agent permissions could not be saved: the file has errors. Fix them, then choose again." A mode other than Allow all applies in the app at once. Allow all and an Always allow rule apply only after a successful save. The card then stays open, and you can choose Allow once or Allow always for this session. When you fix the file, the reload removes the message. A mode that you chose meanwhile stays in effect, and settings say which mode the file holds until you choose the mode again.
+The app does not write over a file with errors, thus the file keeps your text. When you choose a mode or Always allow, the save fails with the message "The agent permissions could not be saved: the file has errors. Fix them, then choose again." A mode other than Allow all applies in the app at once. Allow all and an Always allow rule apply only after a successful save. The card then stays open and shows the message in its warning line, and you can choose Allow once or Allow always for this session. The side chat shows the message for a mode as a notice. When you fix the file, the reload removes the message. A mode that you chose meanwhile stays in effect, and settings say which mode the file holds until you choose the mode again.
+
+The app does not wait for a second app that saves the file at the same moment. The save then fails with the message "Another process holds the permissions file.", and you can choose again.
 
 ### Rule Coverage
 

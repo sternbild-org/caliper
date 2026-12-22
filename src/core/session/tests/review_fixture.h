@@ -5,9 +5,7 @@
 // parked with its diff and the validator's warnings, then approved or denied,
 // while a dry run, an edit of a preview, an edit that changes nothing and one
 // that fails run at once; an approval after the open blueprint changed applies only
-// the change that was shown; the queue and the stand-in's server hold a
-// reviewed call until it is approved, denied or timed out; and the stand-in
-// host reviews the origins its --review option names and prints each pending
+// the change that was shown. The stand-in host returns the ID and prints each
 // approval with its diff. The journal and the history are checked after each
 // outcome.
 #include "support/builder/format_checks.h"

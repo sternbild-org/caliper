@@ -3,11 +3,8 @@
 // --workspace <dir>` runs as a child, with a command script that imports a
 // small table, builds a blueprint of one panel, saves it and opens it, which shows
 // the blueprint page. The real caliper-mcp then sends panel.create through an MCP
-// tool call. The app reviews an mcp edit of the open blueprint, so the call is
-// held and a card waits; the test approves it through CALIPER_TEST_APPROVALS,
-// the decisions file that only a hidden app's environment enables, and the
-// tool call returns ok with the panel in the open blueprint. A second call, a
-// panel.patch, is denied the same way and answers command.denied. POSIX
+// tool call. The test reads the ID, decides the card in the hidden app
+// through CALIPER_TEST_APPROVALS and follows approval events. POSIX
 // only; without a Metal device the case says it is skipped.
 #include <doctest/doctest.h>
 
@@ -28,16 +25,13 @@
 namespace fs = std::filesystem;
 using nlohmann::json;
 using caliper_builder::mcp::test::McpChild;
-using caliper_builder::mcp::test::modern_meta;
-
 namespace {
 
-// Sends a tools/call without waiting for its answer.
-void send_call(McpChild& child, int id, const std::string& tool, const json& args) {
-    child.send({{"jsonrpc", "2.0"},
-                {"id", id},
-                {"method", "tools/call"},
-                {"params", {{"name", tool}, {"arguments", args}, {"_meta", modern_meta()}}}});
+std::string request_id(const json& result) {
+    REQUIRE(result.at("isError") == true);
+    const json reply = json::parse(result.at("content").at(0).at("text").get<std::string>());
+    REQUIRE(reply.at("error").at("code") == "command.needs_approval");
+    return reply.at("error").at("approval").get<std::string>();
 }
 
 void decide(const std::string& path, const std::string& line) {
@@ -103,25 +97,33 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
 
     {
         McpChild child({"--api-file", data + "/api.json"}, {{caliper_env::kAgentOffline, "1"}});
-        // panel.create from mcp: the app reviews it, so the call is held and
-        // a card waits.
-        send_call(child, 2, "panel_create",
-                  {{"id", "rows"}, {"primitive", "table"}, {"title", "Rows"}, {"bind", {{"rows", "t"}}}});
+        const auto create = request_id(child.call(2, "panel_create",
+            {{"id", "rows"}, {"primitive", "table"}, {"title", "Rows"}, {"bind", {{"rows", "t"}}}}));
         REQUIRE_MESSAGE(p.read_until("panel.create (mcp) waiting"), p.text);
-        CHECK(child.next(500).is_null());   // still held
+        const auto snapshot = [&](int message, const std::string& id) {
+            const json page = child.call(message, "events_wait", {{"snapshot", true}, {"kinds", {"approval"}}})
+                                  .at("structuredContent");
+            REQUIRE(page["events"].size() == 1);
+            CHECK(page["events"][0]["approval"] == id);
+            CHECK(page["events"][0]["state"] == "requested");
+            return page.at("cursor");
+        };
+        const auto answer = [&](int message, const json& cursor, const std::string& id, const std::string& state) {
+            const json page = child.call(message, "events_wait",
+                                         {{"cursor", cursor}, {"kinds", {"approval"}}, {"follow", true}})
+                                  .at("structuredContent");
+            REQUIRE(page["events"].size() == 1);
+            CHECK(page["events"][0]["approval"] == id);
+            CHECK(page["events"][0]["state"] == state);
+        };
+        const auto first = snapshot(6, create);
         // The open blueprint does not have the panel yet.
         const json before = child.call(3, "blueprint_get", json::object());
         INFO(before.dump());
         CHECK(before.at("structuredContent").at("json").at("panel").size() == 1);
 
-        // The person approves; the held call returns with the command's result.
         decide(decisions, "approve panel.create mcp");
-        const json created = child.await(2, 60000);
-        INFO(created.dump());
-        REQUIRE(created.contains("result"));
-        CHECK(created["result"]["isError"] == false);
-        CHECK(created["result"]["structuredContent"]["id"] == "rows");
-        CHECK(created["result"]["structuredContent"]["applied"] == true);
+        answer(7, first, create, "allowed");
         CHECK(p.read_until("panel.create (mcp) approved"));
         const json after = child.call(4, "blueprint_get", json::object());
         bool found = false;
@@ -130,14 +132,12 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
         CHECK(found);
 
         // A panel.patch, denied.
-        send_call(child, 5, "panel_patch", {{"id", "curve"}, {"patch", {{"title", "Temperature in C"}}}});
+        const auto patch = request_id(child.call(5, "panel_patch",
+                                                 {{"id", "curve"}, {"patch", {{"title", "Temperature in C"}}}}));
         REQUIRE_MESSAGE(p.read_until("panel.patch (mcp) waiting"), p.text);
+        const auto second = snapshot(8, patch);
         decide(decisions, "deny panel.patch mcp");
-        const json denied = child.await(5, 60000);
-        INFO(denied.dump());
-        REQUIRE(denied.contains("result"));
-        CHECK(denied["result"]["isError"] == true);
-        CHECK(denied["result"]["content"][0]["text"].get<std::string>().find("command.denied") != std::string::npos);
+        answer(9, second, patch, "denied");
         CHECK(p.read_until("panel.patch (mcp) denied"));
         CHECK(child.finish().success());
     }

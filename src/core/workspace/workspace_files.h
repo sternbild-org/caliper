@@ -27,7 +27,17 @@ bool valid_bundled_file(const std::string& name, const std::string& digest);
 // Serializes workspace file changes across processes. The system releases
 // the lock when the process closes the handle or exits.
 class WorkspaceLock {
+    inline static thread_local bool may_wait_ = true; // A worker can wait for a different process.
 public:
+    // A drain or frame cannot wait for an external process to release its lock.
+    class NoWait {
+        const bool previous_ = std::exchange(may_wait_, false);
+    public:
+        NoWait() = default;
+        ~NoWait() { may_wait_ = previous_; }
+        NoWait(const NoWait&) = delete;
+        NoWait& operator=(const NoWait&) = delete;
+    };
     WorkspaceLock(const std::filesystem::path& workspace, std::error_code& ec,
                   const std::filesystem::path& relative = {}, bool wait = true);
     ~WorkspaceLock();

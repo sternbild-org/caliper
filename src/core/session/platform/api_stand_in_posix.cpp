@@ -15,11 +15,11 @@
 // removed on exit). The token in that file is for one origin, --origin (mcp
 // unless given), and every call runs under it: a request's X-Caliper-Origin
 // that names another origin is refused with 400, so a caller cannot raise its
-// origin by leaving the header out or by naming another. The main thread drains the command queue, as the app's
-// frame thread will. --review names the origins whose blueprint edits wait for
+// origin by leaving the header out or by naming another. One headless thread
+// drains commands. --review names the origins whose blueprint edits wait for
 // review, such as agent,mcp as the app has it by default; it is none unless
 // given, so that a test written before review keeps its flow. A command that
-// needs approval waits, and the host prints one JSON line per pending approval
+// needs approval returns its ID, and the host prints one JSON line per pending approval
 // on standard output, {"approval", "name", "origin", "group", "args",
 // "review"}, where review is the diff and warnings of a blueprint edit or null.
 // --approve decides what it gets: allow approves it and deny denies it, and
@@ -44,6 +44,8 @@
 #include <thread>
 
 #include <csignal>
+#include <cerrno>
+#include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 
@@ -60,9 +62,16 @@ void usage() {
 
 namespace {
 
-volatile std::sig_atomic_t g_stop = 0;
+// A signal can reach any thread, including a runtime thread that predates main.
+// A byte stays readable even if the signal arrives before the input wait.
+volatile std::sig_atomic_t stop_writer;
 
-void on_signal(int) { g_stop = 1; }
+void on_signal(int) {
+    const int saved = errno;
+    const char stop = 1;
+    while (::write(stop_writer, &stop, sizeof stop) < 0 && errno == EINTR) {}
+    errno = saved;
+}
 
 }  // namespace
 
@@ -112,6 +121,12 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    int wake[2];
+    // A full pipe already contains a stop. A signal handler must never wait for space.
+    if (::pipe(wake) != 0 || ::fcntl(wake[1], F_SETFL, O_NONBLOCK) < 0 ||
+        ::fcntl(wake[0], F_SETFD, FD_CLOEXEC) < 0 || ::fcntl(wake[1], F_SETFD, FD_CLOEXEC) < 0)
+        return 1;
+    stop_writer = wake[1];
     std::signal(SIGPIPE, SIG_IGN);
     struct sigaction sa;
     std::memset(&sa, 0, sizeof sa);
@@ -160,14 +175,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     Session& session = *opened.session;
-    // The main thread drains the queue, so it is the frame thread here.
-    session.registry().set_frame_thread(std::this_thread::get_id());
 
     CommandServerOptions options;
     options.port = static_cast<std::uint16_t>(port);
     options.token = generate_session_token();
     options.origin = *origin;
-    CommandServer server(session.queue(), options);
+    CommandServer server(session, options);
     if (Error e = server.start()) {
         std::fprintf(stderr, "caliper-builder-host: %s\n", e.message.c_str());
         return 1;
@@ -185,10 +198,7 @@ int main(int argc, char** argv) {
                  review.c_str());
 
     std::set<std::string> announced;
-    std::string input;
-    bool stdin_open = approve == "ask";
-    while (!g_stop) {
-        session.queue().drain();
+    session.queue().start_headless([&] {
         for (const PendingApproval& p : session.registry().pending_approvals()) {
             if (!announced.insert(p.approval).second) continue;
             nlohmann::json line{{"approval", p.approval},
@@ -207,13 +217,21 @@ int main(int argc, char** argv) {
             std::printf("%s\n", line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).c_str());
             std::fflush(stdout);
         }
-        pollfd p{0, POLLIN, 0};
-        const int ready = stdin_open ? ::poll(&p, 1, 5) : (::poll(nullptr, 0, 5), 0);
-        if (ready > 0) {
+    });
+    std::string input;
+    // Only interactive approval reads stdin. A negative descriptor disables that poll entry.
+    pollfd inputs[] = {{wake[0], POLLIN, 0}, {approve == "ask" ? STDIN_FILENO : -1, POLLIN, 0}};
+    for (;;) {
+        if (::poll(inputs, 2, -1) < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (inputs[0].revents) break;
+        if (inputs[1].revents) {
             char buf[1024];
-            const ssize_t n = ::read(0, buf, sizeof buf);
+            const ssize_t n = ::read(STDIN_FILENO, buf, sizeof buf);
             if (n <= 0) {
-                stdin_open = false;
+                if (n == 0 || errno != EINTR) inputs[1].fd = -1;
             } else {
                 input.append(buf, static_cast<std::size_t>(n));
                 std::size_t eol;
@@ -228,6 +246,10 @@ int main(int argc, char** argv) {
         }
     }
 
+    std::signal(SIGTERM, SIG_IGN);
+    std::signal(SIGINT, SIG_IGN);
+    ::close(wake[0]);
+    ::close(wake[1]);
     remove_api_file(api_file);
     session.queue().shutdown();
     server.stop();

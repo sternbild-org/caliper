@@ -18,7 +18,7 @@ TEST_CASE("an agent's blueprint edit waits for the person's review with its diff
     const std::size_t steps = f.steps();
     const CommandResult parked = invoke(*f.s, "panel.patch", f.title_patch("From the agent"), kAgent, "turn-1");
     REQUIRE(parked.error.code == "command.needs_approval");
-    CHECK(parked.error.message.find("reviews") != std::string::npos);
+    CHECK_FALSE(parked.approval.empty());
     const auto pending = f.s->registry().pending_approvals();
     REQUIRE(pending.size() == 1);
     CHECK(pending[0].approval == parked.approval);

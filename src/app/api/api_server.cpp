@@ -5,6 +5,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "compute/live/audio_gate.h"
 #include "core/names_gen.h"
+#include "protocol/net/control_gate.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 
@@ -379,8 +380,9 @@ bool token_ok(const HttpRequest& r, const std::string& token, bool query_ok) {
 
 std::string TokenTable::find(const HttpRequest& r, bool query_ok, std::string* client, std::string* turn,
                              std::shared_ptr<const std::atomic<bool>>* open, bool* from_query,
-                             std::string* presented_out) const {
+                             std::string* presented_out, std::string* connection) const {
     if (open) open->reset();
+    if (connection) connection->clear();
     if (client) client->clear();
     if (turn) turn->clear();
     if (from_query) *from_query = false;
@@ -410,6 +412,7 @@ std::string TokenTable::find(const HttpRequest& r, bool query_ok, std::string* c
             if (client) *client = entry.client;
             if (turn) *turn = entry.turn;
             if (open) *open = entry.open;
+            if (connection) *connection = entry.connection;
         }
     }
     if (presented_out && !origin.empty()) *presented_out = presented;
@@ -509,7 +512,8 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     bool from_query = false;
     const bool query_ok = r.method == "GET" && rt != Route::McpConnection && rt != Route::Audio;
     const std::string token_origin = tokens.find(r, query_ok, &token_client,
-                                                 &v.agent_turn, &v.turn_open, &from_query, &presented);
+                                                 &v.agent_turn, &v.turn_open, &from_query, &presented,
+                                                 &v.connection);
     // The browser session token never travels in an address, and a used code
     // reaches only the exchange, which revokes its session (THE BROWSER SESSION).
     if (token_origin.empty() || (token_origin == "ui" && from_query) ||
@@ -544,7 +548,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
             !(rt == Route::Session && r.method == "POST")) {
             v.status = 403;
             v.message = "the viewer token opens only the blueprint page, its views' files and the commands blueprint.get, "
-                        "instrument.list and panel.data";
+                        "instrument.list, its job events and panel.data";
             return v;
         }
     }
@@ -553,7 +557,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     v.origin = token_origin;
     if (token_origin == "mcp") {
         const std::string turn = r.header("x-caliper-turn");
-        if (v.turn_open) v.agent_turn += "/" + turn;
+        if (v.turn_open) v.agent_turn = v.connection + "/" + turn;
     }
     v.client = token_client;
     const std::string length = trim(r.header("content-length"));
@@ -663,6 +667,23 @@ BodyShape body_shape(const std::string& body) {
     return object ? BodyShape::Object : BodyShape::NotObject;
 }
 
+CommandRequest run_control_request(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                                   std::uint32_t count) {
+    CommandRequest request;
+    auto args = caliper_net::Json::object();
+    if (op == CALIPER_NET_OP_SET || op == CALIPER_NET_OP_RUN) {
+        request.name = op == CALIPER_NET_OP_SET ? "run.set_param" : "run.action";
+        args.set("name", name);
+        if (op == CALIPER_NET_OP_SET) args.set("value", value);
+    } else {
+        request.name = "run.pause";
+        args.set("op", op);
+        if (op == CALIPER_NET_OP_STEP && count) args.set("count", static_cast<int64_t>(count));
+    }
+    request.args = args.dump();
+    return request;
+}
+
 std::string command_error_json(const std::string& id, const std::string& code, const std::string& message,
                                const std::string& where) {
     caliper_net::Json e = caliper_net::Json::object();
@@ -684,6 +705,19 @@ std::string error_json(const std::string& message) {
 
 // ---- the server ---------------------------------------------------------------------------
 
+// Why a result envelope refuses its command, or "" for a success.
+std::string envelope_refusal(const std::string& reply) {
+    caliper_net::Json envelope;
+    std::string why;
+    if (!caliper_net::Json::parse(reply.data(), reply.size(), &envelope, &why)) return "The command gave no result.";
+    const auto* ok = envelope.find("ok");
+    if (ok && ok->is_bool() && ok->as_bool()) return {};
+    const auto* error = envelope.find("error");
+    const auto* message = error && error->is_object() ? error->find("message") : nullptr;
+    return message && message->is_string() && !message->as_string().empty() ? message->as_string()
+                                                                            : std::string("The command failed.");
+}
+
 struct Server::Impl {
     struct Pending {
         ConnId conn = 0;
@@ -701,7 +735,6 @@ struct Server::Impl {
         bool lookup = false;             // GET /v0/approvals/{id}
         CommandRequest request;          // the command, or the browser session of a lookup
         std::string approval;            // the lookup's approval id
-        uint64_t session_generation = 0; // origin ui: the browser session it came in
     };
     struct Encode {
         uint64_t ticket = 0;
@@ -717,6 +750,14 @@ struct Server::Impl {
     std::map<uint64_t, Pending> pending;
     std::vector<Call> queue;             // not yet taken by the frame thread
     std::vector<LayerCall> layer_queue;  // not yet taken by the frame thread
+    // The viewer controls that the frame thread handed to the command layer. The end of the command
+    // tells the hub through the gate. The entry keeps a command alive while its workspace opens, and
+    // passes on a refusal of the gateway itself. Frame thread only.
+    struct StreamCommand {
+        std::shared_ptr<caliper_net::ControlGate> control;
+        std::unique_ptr<PendingCommand> result;
+    };
+    std::vector<StreamCommand> stream_commands;
     std::shared_ptr<CommandGateway> gateway;
     AudioLookup audio_lookup;
     std::uint64_t gateway_generation = 0;
@@ -766,6 +807,42 @@ struct Server::Impl {
         queued.store(queue.size());
         layer_waiting.store(layer_queue.size());
         held_count.store(held);
+    }
+
+    // On the hub's thread. False relays the control, because no session owns the runs of this server.
+    bool control(const caliper_net::wire::Control& op, const std::shared_ptr<caliper_net::ControlGate>& gate) {
+        std::lock_guard<std::mutex> lock(mu);
+        // A stand-alone server can relay directly. A workspace switch cannot
+        // silently turn a session server into a relay.
+        if (!gateway && !gateway_generation) return false;
+        // The hub limits outstanding routes. Also respect the shared frame admission limit.
+        if (!gateway || layer_queue.size() >= opt.max_commands) {
+            gate->finish(gateway ? "Too many commands already wait to run. Try again later."
+                                 : "The app has no open workspace.");
+            return true;
+        }
+        LayerCall call;
+        call.request = run_control_request(op.op, op.name.value_or(""), op.value, op.count.value_or(0));
+        call.request.origin = "viewer";
+        call.request.stream_control = gate;
+        call.request.id = "viewer-" + std::to_string(next_ticket++) + "-" + std::to_string(op.request_id);
+        layer_queue.push_back(std::move(call));
+        publish_counts();
+        return true;
+    }
+
+    // On the frame thread, each frame.
+    void poll_stream_commands() {
+        for (auto it = stream_commands.begin(); it != stream_commands.end();) {
+            if (it->result && !it->result->ready()) {
+                ++it;
+                continue;
+            }
+            // Only a refusal before the command queue still finds the gate open here.
+            it->control->finish(it->result ? envelope_refusal(it->result->envelope())
+                                           : std::string("The command layer did not take the control."));
+            it = stream_commands.erase(it);
+        }
     }
 
     // Every answer of a plain request goes through here. The WebSocket layer
@@ -966,6 +1043,7 @@ struct Server::Impl {
                 layer.request.args = r.body;
                 layer.request.origin = v.origin;
                 layer.request.client = v.client;
+                layer.request.connection = v.connection;
                 // The head fixes the turn. The check above still rejects a revoked token.
                 if (head) {
                     layer.request.agent_turn = head->turn;
@@ -973,12 +1051,6 @@ struct Server::Impl {
                 }
                 layer.request.group = r.header("x-caliper-group");
                 layer.request.preview = r.header("x-caliper-preview");
-                layer.request.approval_wait_ms =
-                    v.origin == "mcp" || v.origin == "agent" ? opt.command_approval_wait_ms : 0;
-                if (v.origin == "ui") {
-                    layer.session_generation = tokens.session_generation;
-                    layer.request.session = std::to_string(tokens.session_generation);
-                }
                 to_layer = true;
                 break;
             }
@@ -987,8 +1059,7 @@ struct Server::Impl {
                 layer.approval = v.routed.name;
                 if (v.origin == "ui" && v.client == "browser") {
                     layer.request.origin = v.origin;
-                    layer.session_generation = tokens.session_generation;
-                    layer.request.session = std::to_string(tokens.session_generation);
+                    layer.request.connection = v.connection;
                 }
                 to_layer = true;
                 break;
@@ -1007,6 +1078,7 @@ struct Server::Impl {
                 call.instrument_id = v.routed.instrument_id;
                 call.origin = v.origin;
                 call.client = v.client;
+                call.connection = v.connection;
                 call.agent_turn = v.agent_turn;
                 call.turn_open = v.turn_open;
                 call.group = r.header("x-caliper-group");
@@ -1046,7 +1118,7 @@ struct Server::Impl {
                 busy = "the app is busy: " + std::to_string(waiting) + " requests are waiting for it";
             } else if (to_layer && !layer.lookup && commands >= opt.max_commands) {
                 busy = "the command layer is busy: " + std::to_string(commands) +
-                       " commands are running or waiting for approval";
+                       " commands are active or queued";
             } else {
                 const uint64_t ticket = next_ticket++;
                 Pending& p = pending[ticket];
@@ -1055,17 +1127,6 @@ struct Server::Impl {
                 p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
                 p.event_wait = to_layer && layer.request.name == "events.wait";
-                if (p.event_wait) {
-                    caliper_net::Json args;
-                    const auto& body = layer.request.args;
-                    if (caliper_net::Json::parse(body.data(), body.size(), &args, nullptr, kMaxJsonDepth)) {
-                        const auto* follow = args.find("follow");
-                        const auto* snapshot = args.find("snapshot");
-                        // A snapshot is an immediate read even when follow is present.
-                        p.follow = follow && follow->is_bool() && follow->as_bool() &&
-                                   !(snapshot && snapshot->is_bool() && snapshot->as_bool());
-                    }
-                }
                 if (to_layer) {
                     layer.ticket = ticket;
                     layer_queue.push_back(std::move(layer));
@@ -1159,7 +1220,7 @@ struct Server::Impl {
             return;
         }
         if (l.lookup) {
-            std::string body = gw->approval_json(l.approval, l.request.session);
+            std::string body = gw->approval_json(l.approval, l.request.connection);
             if (claim(l.ticket, &c)) answer(c, 200, "application/json", std::move(body));
             return;
         }
@@ -1170,7 +1231,10 @@ struct Server::Impl {
         }
         std::lock_guard<std::mutex> g(mu);
         auto it = pending.find(l.ticket);
-        if (it != pending.end()) it->second.result = std::move(result);   // else answered meanwhile
+        if (it != pending.end()) {
+            it->second.follow = result->follows_events();
+            it->second.result = std::move(result);
+        }
     }
 
     void encoder() {
@@ -1198,13 +1262,14 @@ struct Server::Impl {
     }
 };
 
-Server::Server(Options o) : opt_(std::move(o)) {}
+Server::Server(Options o)
+    : opt_(std::move(o)), api_connection_(caliper_net::random_token()), viewer_connection_(caliper_net::random_token()) {}
 
 TokenTable Server::tokens() const {
     TokenTable t;
-    t.entries.push_back({opt_.token, "api"});
+    t.entries.push_back({opt_.token, "api", {}, {}, {}, api_connection_});
     if (!opt_.mcp_token.empty()) t.entries.push_back({opt_.mcp_token, "mcp"});
-    if (!opt_.viewer_token.empty()) t.entries.push_back({opt_.viewer_token, "viewer"});
+    if (!opt_.viewer_token.empty()) t.entries.push_back({opt_.viewer_token, "viewer", {}, {}, {}, viewer_connection_});
     const uint64_t now = now_ms();
     std::lock_guard<std::mutex> g(issued_mu_);
     t.entries.insert(t.entries.end(), issued_.begin(), issued_.end());
@@ -1214,7 +1279,7 @@ TokenTable Server::tokens() const {
     if (!browser_.token.empty()) {
         // Its commands carry the client browser, so that the card and the
         // journal name the browser page, and approval.decide knows its session.
-        t.entries.push_back({browser_.token, "ui", "browser"});
+        t.entries.push_back({browser_.token, "ui", "browser", {}, {}, browser_.connection});
         t.entries.push_back({browser_.asset_token, "asset"});
     }
     // A second use of the code that opened the session, within the code's
@@ -1223,7 +1288,6 @@ TokenTable Server::tokens() const {
     // so that a link that a history keeps or a browser preloads ends nothing.
     if (!browser_.used_code.empty() && now - browser_.used_code_made_ms < (uint64_t)opt_.launch_code_life_ms)
         t.entries.push_back({browser_.used_code, "used"});
-    t.session_generation = browser_.generation;
     return t;
 }
 
@@ -1245,11 +1309,8 @@ std::string Server::issue_token(const std::string& origin, const std::string& cl
     if (client.size() > 32 || client.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos) return {};
     std::lock_guard<std::mutex> g(issued_mu_);
     const std::string t = fresh_token_locked();
-    TokenTable::Entry entry{t, origin, client};
-    if (origin == "mcp") {
-        entry.turn = caliper_net::random_token();
-        entry.open = std::make_shared<std::atomic<bool>>(true);
-    }
+    TokenTable::Entry entry{t, origin, client, {}, {}, caliper_net::random_token()};
+    if (origin == "mcp") entry.open = std::make_shared<std::atomic<bool>>(true);
     issued_.push_back(std::move(entry));
     return t;
 }
@@ -1301,7 +1362,7 @@ bool Server::clear_session_locked() {
     browser_.token.clear();
     browser_.asset_token.clear();
     browser_.code_made_ms = 0;
-    ++browser_.generation;
+    browser_.connection.clear();
     return live;
 }
 
@@ -1336,7 +1397,7 @@ std::string Server::exchange_launch_code(const std::string& code) {
         browser_.code_made_ms = 0;
         browser_.token = token = fresh_token_locked();
         browser_.asset_token = asset = fresh_token_locked();
-        ++browser_.generation;
+        browser_.connection = caliper_net::random_token();
     }
     if (opt_.log) opt_.log("browser session opened");
     caliper_net::Json j = caliper_net::Json::object();
@@ -1381,9 +1442,9 @@ bool Server::session_open() const {
     return !browser_.token.empty();
 }
 
-uint64_t Server::session_generation() const {
+std::string Server::browser_connection() const {
     std::lock_guard<std::mutex> g(issued_mu_);
-    return browser_.generation;
+    return browser_.connection;
 }
 
 Server::~Server() { stop(); }
@@ -1444,6 +1505,7 @@ bool Server::start(std::string* err) {
         p->connections.erase(it);
     };
     h.on_tick = [p] { p->on_tick(); };
+    h.on_control = [p](const auto& op, const auto& gate) { return p->control(op, gate); };
     h.tick_ms = 50;
     h.body_limit = [p](HttpRequest& r) { return p->body_limit(r); };
     // The stream: the person's token may control a run (with allow_control);
@@ -1507,7 +1569,8 @@ std::vector<Call> Server::take() {
     std::vector<Call> out;
     if (!impl_) return out;
     Impl& m = *impl_;
-    if (m.queued.load() == 0 && m.layer_waiting.load() == 0 && m.held_count.load() == 0) return out;
+    if (m.queued.load() == 0 && m.layer_waiting.load() == 0 && m.held_count.load() == 0 &&
+        m.stream_commands.empty()) return out;
     m.poll_commands();
     std::vector<Impl::LayerCall> layer;
     std::shared_ptr<CommandGateway> gw;
@@ -1529,10 +1592,14 @@ std::vector<Call> Server::take() {
         m.publish_counts();
     }
     for (Impl::LayerCall& l : layer) {
+        if (const auto control = l.request.stream_control) {
+            m.stream_commands.push_back({control, gw ? gw->submit(std::move(l.request)) : nullptr});
+            continue;
+        }
         // Only a live browser session can run its command or read its interpreter review.
-        if (l.request.origin == "ui" && l.session_generation != session_generation()) {
+        if (l.request.origin == "ui" && l.request.connection != browser_connection()) {
             if (l.lookup) {
-                l.request.session.clear();
+                l.request.connection.clear();
             } else {
                 ConnId c = 0;
                 if (m.claim(l.ticket, &c))
@@ -1543,6 +1610,7 @@ std::vector<Call> Server::take() {
         m.serve_layer(gw, std::move(l));
     }
     m.poll_commands();
+    m.poll_stream_commands();
     return out;
 }
 
@@ -1597,6 +1665,11 @@ void Server::set_command_gateway(std::shared_ptr<CommandGateway> gateway) {
             // for the previous gateway; refuse them now so they are never routed
             // to a replacement workspace's command layer.
             for (const Impl::LayerCall& l : impl_->layer_queue) {
+                if (l.request.stream_control) {
+                    // The new workspace cannot answer for the old one.
+                    l.request.stream_control->finish("The workspace changed before the control ran.");
+                    continue;
+                }
                 auto it = impl_->pending.find(l.ticket);
                 if (it != impl_->pending.end()) {
                     dropped.push_back(it->second.conn);

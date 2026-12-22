@@ -314,6 +314,34 @@ TEST_CASE("widget targets: a dropped file's preview undoes its blueprint.new whe
     CHECK(r.undo_steps() == r.steps_before);
 }
 
+TEST_CASE("widget targets: the answer to a preview follows an edit of the person that waits") {
+    Rig r("file-noblueprint-waits", {validation_plot()}, /*with_blueprint=*/false);
+    r.ask(WidgetTarget::for_dropped_file("validation", {"table:validation"}, "source:table:validation"),
+          "Plot the validation loss");
+    REQUIRE(r.surface->state() == WidgetState::preview);
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([] { return true; });
+    caliper_builder::CommandInvocation earlier;
+    earlier.name = "panel.remove";   // The blueprint has no such panel, thus the edit adds no step.
+    earlier.args = {{"id", "none"}};
+    auto waiting = queue.submit(std::move(earlier));
+    size_t steps = r.steps_before;
+    SUBCASE("Accept") {
+        r.surface->accept();
+        CHECK(r.surface->state() == WidgetState::preview);
+        steps += 2;   // the blueprint.new and the change
+    }
+    SUBCASE("Reject") {
+        r.surface->reject();
+        CHECK(r.s->open_blueprint());
+    }
+    queue.drain();
+    CHECK_FALSE(waiting.get().ok);
+    r.surface->update();
+    CHECK(r.undo_steps() == steps);
+    CHECK(r.s->open_blueprint().has_value() == (steps != r.steps_before));
+}
+
 TEST_CASE("widget targets: Accept on a dropped file with no open blueprint leaves two undo steps, the blueprint.new and the change") {
     Rig r("file-noblueprint-accept", {validation_plot()}, /*with_blueprint=*/false);
     r.ask(WidgetTarget::for_dropped_file("validation", {"table:validation"}, "source:table:validation"),

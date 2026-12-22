@@ -19,6 +19,8 @@
 #include <core/commands/registry.h>
 #include <core/session/run_control.h>
 #include <core/session/session.h>
+#include <core/session/events.h>
+#include <chrono>
 #include <core/session/blueprint_edit.h>
 #include <core/blueprint/format.h>
 
@@ -235,7 +237,6 @@ const char* approval_state_tag(ApprovalState s) {
         case ApprovalState::deciding: return "DECIDING";
         case ApprovalState::approved: return "APPROVED";
         case ApprovalState::denied: return "DENIED";
-        case ApprovalState::timed_out: return "TIMED OUT";
         case ApprovalState::conflict: return "CONFLICT";
         case ApprovalState::failed: return "FAILED";
         case ApprovalState::withdrawn: return "WITHDRAWN";
@@ -391,7 +392,6 @@ void ApprovalCards::clear() {
     session_ = nullptr;
     owned_.reset();
     source_ = nullptr;
-    read_now_ = true;
 }
 
 void ApprovalCards::line(const ApprovalCard& c, const std::string& detail) {
@@ -410,19 +410,14 @@ void ApprovalCards::sync(cb::Session* s, bool busy, double now) {
 }
 
 void ApprovalCards::sync_source(ApprovalSource* s, bool busy, double now) {
-    now_ = now;
     if (s != source_) {
         cards_.clear();
         decisions_made_.clear();
         source_ = s;
-        read_now_ = true;
     }
     if (!s) return;
-    if (!busy && (read_now_ || last_read_ < 0.0 || now - last_read_ >= kReadInterval)) read_pending(*s, now);
+    if (!busy && s->changed()) read_pending(*s, now);
     apply_decisions();
-    for (ApprovalCard& c : cards_)
-        if (c.state == ApprovalState::waiting || c.state == ApprovalState::deciding)
-            c.time_left = s->time_left(c.id);
     cards_.erase(std::remove_if(cards_.begin(), cards_.end(),
                                 [&](const ApprovalCard& c) {
                                     return c.state != ApprovalState::waiting && c.state != ApprovalState::deciding &&
@@ -433,8 +428,6 @@ void ApprovalCards::sync_source(ApprovalSource* s, bool busy, double now) {
 
 void ApprovalCards::read_pending(ApprovalSource& s, double now) {
     const std::vector<cb::PendingApproval> pending = s.pending();
-    last_read_ = now;
-    read_now_ = false;
     std::set<std::string> ids;
     bool changed = false;
     for (const cb::PendingApproval& p : pending) {
@@ -529,8 +522,20 @@ ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
 
 std::vector<cb::PendingApproval> SessionApprovals::pending() { return session_.registry().pending_approvals(); }
 
-std::optional<std::chrono::milliseconds> SessionApprovals::time_left(const std::string& id) {
-    return session_.queue().approval_time_left(id);
+bool SessionApprovals::changed() {
+    auto& events = session_.events();
+    const cb::EventFilter approvals{{cb::EventKind::approval}, {}};
+    if (!cursor_) {
+        cursor_ = events.snapshot(approvals).cursor;
+        return true;
+    }
+    const auto latest = events.latest();
+    if (*cursor_ == latest) return false;
+    // One change is enough to refresh all private reviews from their owner.
+    // Keep the earlier cursor if another request arrives during that read.
+    const auto changes = events.read(*cursor_, approvals, 1);
+    cursor_ = latest;
+    return changes.lost || !changes.events.empty();
 }
 
 std::optional<cb::CommandResult> SessionApprovals::outcome(const std::string& id) {
@@ -563,7 +568,6 @@ void ApprovalCards::settle(ApprovalSource& s, ApprovalCard& c, double now) {
         // content, which the pending approvals already list: this card goes
         // at once, as no outcome.
         c.state = ApprovalState::withdrawn;
-        c.time_left.reset();
         c.decided_at = now - kKeepDecided;
         line(c, "reissued as " + r->approval);
         return;
@@ -577,12 +581,9 @@ void ApprovalCards::settle(ApprovalSource& s, ApprovalCard& c, double now) {
     } else if (r->error.code == caliper_codes::kCommandDenied) {
         c.state = ApprovalState::denied;
         detail = "denied";
-    } else if (r->error.code == caliper_codes::kCommandApprovalTimeout) {
-        c.state = ApprovalState::timed_out;
-        detail = "timed out";
-    } else if (r->error.code == caliper_codes::kCommandShutdown) {
+    } else if (r->error.code == caliper_codes::kCommandCancelled || r->error.code == caliper_codes::kCommandShutdown) {
         c.state = ApprovalState::withdrawn;
-        detail = "withdrawn";
+        detail = "cancelled";
     } else {
         // Approved, and then the command failed, such as an edit whose change
         // is no longer the one shown.
@@ -590,7 +591,6 @@ void ApprovalCards::settle(ApprovalSource& s, ApprovalCard& c, double now) {
         c.error = r->error.code;
         detail = r->error.code;
     }
-    c.time_left.reset();
     c.decided_at = now;
     line(c, detail);
 }
@@ -601,7 +601,6 @@ bool ApprovalCards::decide(const std::string& id, bool approve) {
         if (c.id != id || c.state != ApprovalState::waiting) continue;
         decisions_made_[id] = source_->decide(id, approve);
         c.state = ApprovalState::deciding;
-        read_now_ = true;
         return true;
     }
     return false;
@@ -616,6 +615,9 @@ bool ApprovalCards::decide_rule(const std::string& id, bool saved) {
             std::ostringstream o;
             o << "[approval] " << c.name << ": no rule added: " << e.code;
             approval_line(hooks_.err, o.str());
+            // The card still waits for the person, thus it states why the click had no effect.
+            const std::string why = e.code + ": " + e.message;
+            if (std::find(c.warnings.begin(), c.warnings.end(), why) == c.warnings.end()) c.warnings.push_back(why);
             return false;
         }
         if (hooks_.log)
@@ -637,8 +639,7 @@ bool ApprovalCards::deny(const std::string& id) { return decide(id, false); }
 
 void ApprovalCards::apply_decisions() {
     if (decisions_path_.empty()) return;
-    if (decisions_checked_ < 0.0 || now_ - decisions_checked_ >= kReadInterval) {
-        decisions_checked_ = now_;
+    if (waiting()) {
         std::error_code ec;
         const std::uintmax_t size = std::filesystem::file_size(decisions_path_, ec);
         if (!ec && size > decisions_read_) {
@@ -725,7 +726,6 @@ constexpr const char* kDeny = "Deny";
 constexpr const char* kDiff = "Diff";
 constexpr const char* kDetails = "Details";
 constexpr const char* kLabel = "APPROVALS";
-constexpr const char* kTimeSample = "0:00";
 
 }  // namespace
 
@@ -815,7 +815,6 @@ ApprovalStripLayout layout_approval_strip(const ApprovalLayoutInput& in, const A
     }
     if (L.hidden > 0) L.more = {right - more_w, m.pad + m.gap, more_w, m.button};
 
-    const float time_w = std::ceil(measure(kTimeSample, WidgetFont::mono));
     auto button_w = [&](const char* label) { return std::ceil(measure(label, WidgetFont::label) + 2.0f * m.button_pad); };
     float x = x0;
     for (int i = 0; i < shown; ++i) {
@@ -824,15 +823,11 @@ ApprovalStripLayout layout_approval_strip(const ApprovalLayoutInput& in, const A
         cl.card = {x, m.pad, card_w, ch};
         const float ix = x + m.pad, iw = std::max(0.0f, card_w - 2.0f * m.pad);
         float y = cl.card.y + m.gap;
-        // The header: who, what, the time left at the right end.
+        // The header: who asks and what changes.
         const float who_w = std::min(iw, std::ceil(measure(upper(c.who), WidgetFont::tag)));
         cl.who = {ix, y, who_w, m.line};
         const float what_x = cl.who.right() + m.pad * 1.5f;
-        float what_r = ix + iw;
-        if (what_r - time_w - m.pad - what_x >= 4.0f * time_w) {
-            cl.time = {what_r - time_w, y, time_w, m.line};
-            what_r = cl.time.x - m.pad;
-        }
+        const float what_r = ix + iw;
         cl.what = {what_x, y, std::max(0.0f, what_r - what_x), m.line};
         y += m.line;
         // The body: the compact diff, folding past `lines`, explicit body lines, or one line.
@@ -986,14 +981,6 @@ WidgetMeasure measure_for(const BlueprintLook& L) {
         }
         return 0.0f;
     };
-}
-
-std::string time_text(const std::optional<std::chrono::milliseconds>& left) {
-    if (!left) return {};
-    const long long s = (left->count() + 999) / 1000;
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "%lld:%02lld", s / 60, s % 60);
-    return buf;
 }
 
 // A button in the house's look: every button on a square plate in a
@@ -1161,7 +1148,7 @@ void ApprovalTray::Impl::draw_card(const BlueprintLook& L, ImDrawList* dl, ImVec
     const bool waiting = c.state == ApprovalState::waiting || c.state == ApprovalState::deciding;
     auto mid = [](const ImRect& r, float h) { return std::round(r.Min.y + (r.GetHeight() - h) * 0.5f); };
 
-    // The header: who asks, what, and the time left.
+    // The header: who asks and what changes.
     const ImRect who = rr(cl.who, o);
     const std::string who_tag = upper(c.who);
     sternbild::text_tracked(dl, L.ui, L.small_size, ImVec2(who.Min.x, mid(who, small_h)), L.secondary,
@@ -1169,13 +1156,6 @@ void ApprovalTray::Impl::draw_card(const BlueprintLook& L, ImDrawList* dl, ImVec
     const ImRect what = rr(cl.what, o);
     card_draw_text(dl, L.ui, L.ui_size, ImVec2(what.Min.x, mid(what, ui_h)), L.text,
                    card_fit_text(L.ui, L.ui_size, sternbild::escape_missing_glyphs(L.ui, c.what), what.GetWidth()));
-    if (!cl.time.empty() && waiting && c.time_left) {
-        const ImRect t = rr(cl.time, o);
-        const std::string tt = time_text(c.time_left);
-        const float tw = card_text_extent(L.mono, L.mono_size, tt).x;
-        const bool soon = c.time_left->count() <= 30000;
-        card_draw_text(dl, L.mono, L.mono_size, ImVec2(t.Max.x - tw, mid(t, mono_h)), soon ? L.text : L.faint, tt);
-    }
 
     // The body: the compact diff, what is lost, or the outcome.
     const ImRect body = rr(cl.body, o);
@@ -1364,13 +1344,10 @@ void ApprovalTray::Impl::draw_more_popup(const BlueprintLook& L, float strip_top
                 sternbild::text_tracked(dl, L.ui, L.small_size, ImVec2(p.x, std::round(p.y + (lh - small_h) * 0.5f)),
                                         L.secondary, who.c_str(), tracking(L));
                 dl->PopClipRect();
-                const std::string time = time_text(c.time_left);
-                const float tx = right - card_text_extent(L.mono, L.mono_size, time).x;
                 const float wx = p.x + who_w + gap;
                 card_draw_text(dl, L.ui, L.ui_size, ImVec2(wx, p.y + (lh - ui_h) * 0.5f), L.text,
                                card_fit_text(L.ui, L.ui_size, sternbild::escape_missing_glyphs(L.ui, c.what),
-                                             tx - wx - gap));
-                card_draw_text(dl, L.mono, L.mono_size, ImVec2(tx, p.y + (lh - ui_h) * 0.5f), L.faint, time);
+                                             right - wx));
             }
 
             float y = p.y + lh;
@@ -1532,7 +1509,7 @@ void ApprovalTray::mark_panel(const std::string& panel_id, const std::string& ti
     const BlueprintLook L = house_blueprint_look();
     const float s = L.text_scale;
     // A REVIEW tag in bronze after the panel's title, where a preview's tag
-    // goes, with the time left, on the strip's plate over the info string,
+    // goes on the strip's plate over the info string,
     // and a bronze rule under the strip, as a preview's; a tab, whose tab
     // carries its title, has the tag framed in its top right corner. Drawn
     // in the panel's own window, which the page's overlay is called in.
@@ -1540,11 +1517,9 @@ void ApprovalTray::mark_panel(const std::string& panel_id, const std::string& ti
     const float band = tab ? std::min(h, std::round(L.ui_size + 9.0f * s)) : strip;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const std::string tag = "REVIEW";
-    const std::string left = time_text(c->time_left);
     const float tw = sternbild::text_tracked_width(L.ui, L.small_size, tag.c_str(), tracking(L));
-    const float lw = left.empty() ? 0.0f : card_text_extent(L.mono, L.mono_size, left).x + std::round(8.0f * s);
     const float pad = std::round(8.0f * s);
-    const float mark_w = tw + lw + 2.0f * pad;
+    const float mark_w = tw + 2.0f * pad;
     float x0 = x + w - std::min(w, mark_w);
     if (!tab) {
         // Right after the title as the runtime fits it, unless the title
@@ -1555,12 +1530,8 @@ void ApprovalTray::mark_panel(const std::string& panel_id, const std::string& ti
     const ImVec2 b0(std::round(x0), y), b1(x + w, y + band - (tab ? 0.0f : 1.0f));
     dl->AddRectFilled(b0, b1, L.plate);
     const float small_h = card_text_extent(L.ui, L.small_size, "Ag").y;
-    const float mono_h = card_text_extent(L.mono, L.mono_size, "Ag").y;
     sternbild::text_tracked(dl, L.ui, L.small_size, ImVec2(b0.x + pad, std::round(y + (band - small_h) * 0.5f)), L.accent,
                             tag.c_str(), tracking(L));
-    if (!left.empty())
-        card_draw_text(dl, L.mono, L.mono_size, ImVec2(b0.x + pad + tw + std::round(8.0f * s), y + (band - mono_h) * 0.5f),
-                       L.faint, left);
     if (!tab) dl->AddRectFilled(ImVec2(x, y + band - 1.0f), ImVec2(x + w, y + band), L.accent);
     else dl->AddRect(b0, b1, L.accent, 0.0f, 0, 1.0f);
 }

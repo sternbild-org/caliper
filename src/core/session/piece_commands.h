@@ -32,6 +32,7 @@
 #include <vector>
 
 namespace caliper_builder {
+class JobControl;
 
 // The app's workspace pieces (piece_library.h): <workspace>/pieces/<name>/<version>/,
 // read as the top of this header describes. An empty workspace has none.
@@ -133,6 +134,6 @@ CommandOutput update_workspace_piece(const LuauChecks& checks, const nlohmann::j
 // save_inline_piece() as one undo step. Defined in piece_commands.cpp.
 CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace);
 CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
-                            const PieceLibrary& library, bool retained_by_history = false);
+                            const PieceLibrary& library, bool retained_by_history = false, JobControl* control = nullptr);
 
 }  // namespace caliper_builder

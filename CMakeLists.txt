@@ -1164,7 +1164,7 @@ if(TARGET caliper_builder_session)
             target_sources(caliper_app_session_tests PRIVATE tests/commands/platform/test_session_hidden_posix.cpp)
         endif()
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main caliper_test_support
-            caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
+            caliper_builder_session caliper_api_session libcaliper caliper_builder_mcp caliper_sha256)
         target_include_directories(caliper_app_session_tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/third_party/stb)
         set_target_properties(caliper_app_session_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

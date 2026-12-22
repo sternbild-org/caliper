@@ -212,9 +212,7 @@ TEST_CASE("demo launch: an agent run.start raises a card, Approve starts the run
         inv.name = "run.start";
         inv.origin = cb::CommandOrigin::agent;
         inv.args = json{{"script", "mnist.py"}};
-        cb::SubmitOptions options;
-        options.wait_for_approval = false;
-        auto answer = session->queue().submit(inv, options);
+        auto answer = session->queue().submit(inv);
         session->queue().drain();
         const cb::CommandResult result = answer.get();
         CHECK_FALSE(result.ok);

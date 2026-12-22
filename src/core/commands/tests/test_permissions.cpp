@@ -523,7 +523,9 @@ TEST_CASE("every command that the permission code can gate has a brief that name
         if (d.name == "run.fork") {
             CHECK(d.brief == "Refuses with run.fork_unavailable.");
         } else {
-            CHECK(d.brief.find("waits for approval unless allowed") != std::string::npos);
+            CHECK(d.brief.find("returns an approval ID at once") != std::string::npos);
+            CHECK(d.summary.find("command.needs_approval") != std::string::npos);
+            CHECK(d.summary.find("events.wait") != std::string::npos);
         }
     }
     CHECK(checked == 48);

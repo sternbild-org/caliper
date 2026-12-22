@@ -1628,12 +1628,27 @@ copies = [
 # --- command.* ---
 
 [entries."command.approval_timeout"]
-summary = "A user approval card expires after 120 seconds without a user decision."
+summary = "Former refusal when an approval had a time limit. A card now stays open until a decision or cancellation."
+source = "src/core/commands/registry.cpp"
+status = "retired"
+replaced_by = "command.cancelled"
+copies = []
+
+[entries."command.busy"]
+summary = "An immediate command needs a resource that another job or process holds, or it must follow a change of the window that still waits."
+source = "src/core/commands/command.cpp"
+status = "active"
+copies = [
+    { file = "src/core/commands/command.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
+    { file = "src/core/commands/platform/command_files_posix.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
+]
+
+[entries."command.cancelled"]
+summary = "The caller cancels a command before the person answers its approval."
 source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [
-    { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandApprovalTimeout\b' },
-    { file = "src/app/builder/approval_cards.cpp", pattern = '\bcaliper_codes::kCommandApprovalTimeout\b' },
+    { file = "src/core/commands/registry.cpp", pattern = '\bcaliper_codes::kCommandCancelled\b' },
 ]
 
 [entries."command.bad_descriptor"]
@@ -4101,11 +4116,12 @@ copies = [
 ]
 
 [entries."resolve.busy"]
-summary = "Panel data resolution waits because a background loader mutates the workspace store."
-source = "src/app/builder/blueprint_page.cpp"
+summary = "A panel source reports a busy loader. The runtime keeps the last complete frame."
+source = "src/runtime/blueprint_runtime/blueprint_runtime.cpp"
 status = "active"
 copies = [
-    { file = "src/app/builder/blueprint_page.cpp", pattern = '\bcaliper_codes::kResolveBusy\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_runtime.cpp", pattern = '\bcaliper_codes::kResolveBusy\b' },
+    { file = "src/runtime/blueprint_runtime/blueprint_prepare.cpp", pattern = '\bcaliper_codes::kResolveBusy\b' },
 ]
 
 [entries."resolve.cycle"]

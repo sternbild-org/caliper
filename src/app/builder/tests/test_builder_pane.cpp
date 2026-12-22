@@ -25,6 +25,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -38,16 +39,17 @@ using nlohmann::json;
 
 namespace {
 
-// A port that can be marked busy, as AppSession::worker_busy() does.
+// A port that can defer work until it is ready.
 struct BusyPort : SessionBuilderPort {
     using SessionBuilderPort::SessionBuilderPort;
     bool busy = false;
     bool ready() const override { return !busy; }
     std::future<cb::CommandResult> submit(cb::CommandInvocation inv) override {
         if (inv.name != "piece.list" && inv.name != "piece.remove") return SessionBuilderPort::submit(std::move(inv));
-        auto future = SessionBuilderPort::submit(std::move(inv));
-        session().queue().drain();
-        return future;
+        // This fixture owns the drain. Resolve the same job end the app subscribes to.
+        std::promise<cb::CommandResult> reply;
+        reply.set_value(session().follow_job(session().invoke(std::move(inv))));
+        return reply.get_future();
     }
 };
 
@@ -57,6 +59,13 @@ struct Rig {
     BusyPort* port = nullptr;
     std::unique_ptr<BuilderPane> pane;
 
+    void drain() {
+        s->queue().drain();
+        while (s->has_command_jobs()) {
+            s->queue().wait_for_work();
+            s->queue().drain();
+        }
+    }
     size_t steps() const { return s->registry().history_state(200).undo.size(); }
     std::vector<json> journal() const {
         std::vector<json> out;
@@ -102,7 +111,7 @@ Rig rig(const std::string& name) {
     r.pane->set_build_mode(true);
     REQUIRE(r.pane->drop_files({r.data + "/run42_metrics.parquet", r.data + "/attn.safetensors"}));
     CHECK(r.pane->importing());
-    r.s->queue().drain();   // the app's frame loop, at once
+    r.drain();   // the app's frame loop, at once
     r.pane->update();
     REQUIRE_FALSE(r.pane->importing());
     return r;
@@ -289,7 +298,7 @@ TEST_CASE("builder pane: dropped files are imported from the builder origin and 
     { std::ofstream(r.data + "/model.pkl") << "not a model"; }
     REQUIRE(r.pane->drop_files({r.data + "/missing.parquet", r.data + "/model.pkl"}));
     CHECK_FALSE(r.pane->drop_files({r.data + "/run42_metrics.parquet"}));   // one import at a time
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     CHECK(r.pane->error().code.rfind("loader.", 0) == 0);
     CHECK(p.fresh().empty());
@@ -300,6 +309,34 @@ TEST_CASE("builder pane: dropped files are imported from the builder origin and 
         if (f.path.find("model.pkl") != std::string::npos) pickle = f.code == "loader.pickle_refused";
     }
     CHECK(pickle);
+}
+
+TEST_CASE("builder pane: an undo of an import shows its outcome at the end of its job") {
+    Rig r = rig("pane-undo-import");
+    BuilderPane& p = *r.pane;
+    REQUIRE(p.find_source("table:run42_metrics"));
+    REQUIRE(p.can_undo());
+    REQUIRE(p.undo());
+    // The undo of a loader step runs as a job. The step is still there, and
+    // the pane offers no second move until the end of that job.
+    CHECK(r.s->store().list().size() == 2);
+    CHECK_FALSE(p.can_undo());
+    CHECK_FALSE(p.can_redo());
+    CHECK_FALSE(p.undo());
+    CHECK(p.error().code == "builder.busy");
+    r.drain();
+    p.update();
+    CHECK(p.error().ok());
+    CHECK(r.s->store().list().empty());
+    CHECK(p.can_redo());
+    // The redo is a job too. An edit during it shows the refusal of the session.
+    REQUIRE(p.redo());
+    CHECK_FALSE(p.can_undo());
+    r.drain();
+    p.update();
+    CHECK(p.error().ok());
+    CHECK(r.s->store().list().size() == 2);
+    CHECK(p.can_undo());
 }
 
 // Metrics in Sources, grouped by run: a real MetricsStore with more metrics
@@ -322,7 +359,13 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     metrics->refresh_now();
     REQUIRE(r.s->catalog().add_provider("metrics", metrics).ok());
     BuilderPane& p = *r.pane;
+    // A reply can arrive between the frame drain and the first read of the new revision.
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([] { return true; });
+    queue.post_reply([] {});
     p.update();
+    CHECK(queue.drain() == 1);
+    queue.bind_to_current_thread(); // The fixture follows piece jobs on its headless drain.
 
     // Every metric is listed, and the tables and tensors are still there,
     // though one list of metrics is cut at 1000.
@@ -403,7 +446,7 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     // A metric selected inside its run is added as a panel like any row.
     p.select("metric:" + std::to_string(runs[1098]) + "/loss");
     REQUIRE(p.add_selected());
-    r.s->queue().drain();
+    r.drain();
     p.update();
     bool bound = false;
     for (const auto& src : p.open_blueprint()->blueprint.sources)
@@ -501,10 +544,17 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
         CHECK(c.origin == (c.name == "data.import" ? cb::CommandOrigin::ui : cb::CommandOrigin::builder));
     for (const auto& e : r.journal()) CHECK(e["origin"] == (e["name"] == "data.import" ? "ui" : "builder"));
 
-    // Two undos take back the divider and the columns, two redos bring them back.
+    // A worker reply between the frame drain and the key must not swallow Undo.
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([] { return true; });
+    queue.post_reply([] {});
     const size_t steps = r.steps();
     REQUIRE(r.pane->undo());
     REQUIRE(r.pane->undo());
+    CHECK(r.steps() == steps);
+    queue.drain();
+    queue.bind_to_current_thread(); // The fixture owns subsequent piece jobs.
+    r.pane->update();
     CHECK(r.steps() == steps - 2);
     CHECK(r.pane->open_blueprint()->blueprint.layout->ratio == std::nullopt);
     CHECK_FALSE(r.pane->open_blueprint()->blueprint.find_panel("rows")->options.columns.has_value());
@@ -516,7 +566,7 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
 
     // Saved as an instrument, whose file is the fixture.
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     REQUIRE(r.pane->open_blueprint()->path);
     auto saved = blueprint::parse_toml(read_text(r.ws + "/" + *r.pane->open_blueprint()->path));
@@ -525,14 +575,14 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
     CHECK_FALSE(r.pane->open_blueprint()->dirty);
     // A second save overwrites its own instrument.
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
 }
 
 TEST_CASE("builder pane: a queued overwrite reports a failure and preserves the saved instrument") {
     Rig r = rig("save-error");
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     const auto open = r.pane->open_blueprint();
     REQUIRE(open);
@@ -543,7 +593,7 @@ TEST_CASE("builder pane: a queued overwrite reports a failure and preserves the 
     REQUIRE(r.pane->set_blueprint_title("Unsaved title"));
     cb::protect_file(path);
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     CHECK(r.pane->error().code == "instrument.write_failed");
     CHECK(r.pane->open_blueprint()->dirty);
@@ -553,7 +603,7 @@ TEST_CASE("builder pane: a queued overwrite reports a failure and preserves the 
 TEST_CASE("builder pane: a deferred save does not follow a reopened instrument") {
     Rig r = rig("save-reopened");
     REQUIRE(r.pane->save());
-    r.s->queue().drain();
+    r.drain();
     r.pane->update();
     const auto open = r.pane->open_blueprint();
     REQUIRE(open);
@@ -1046,6 +1096,34 @@ TEST_CASE("builder pane: renames reach every reference, and the blueprint's own 
     CHECK(*p.open_blueprint()->blueprint.instrument.title == "Run 42, again");
 }
 
+TEST_CASE("builder pane: an edit applies while a command of another client waits") {
+    Rig r = rig("pane-waiting-client");
+    BuilderPane& p = *r.pane;
+    p.select("table:run42_metrics");
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([] { return true; });
+    // The server submits the edit of an agent on the frame thread, and a capture can hold it there.
+    cb::CommandInvocation inv;
+    inv.name = "source.add";
+    inv.args = {{"id", "later"}, {"catalog", "table:run42_metrics"}};
+    inv.origin = cb::CommandOrigin::mcp;
+    auto agent = queue.submit(std::move(inv));
+    const size_t steps = r.steps();
+    REQUIRE_MESSAGE(p.add_primitive(blueprint::Primitive::series), p.error().code, ": ", p.error().message);
+    CHECK(r.steps() == steps + 1);
+    CHECK(queue.waiting() == 1);  // The frame did not run the command of the agent.
+    // A second edit cannot overtake the undo that the person made before it.
+    REQUIRE(p.undo());
+    CHECK_FALSE(p.add_primitive(blueprint::Primitive::table));
+    CHECK(p.error().code == "command.busy");
+    CHECK(queue.drain() == 2);
+    CHECK(agent.get().error.code == "command.needs_approval");
+    CHECK(r.steps() == steps);
+    p.update();
+    p.select("table:run42_metrics");  // The undo took the source of the first panel.
+    CHECK(p.add_primitive(blueprint::Primitive::table));
+}
+
 TEST_CASE("builder pane: a busy session sends nothing") {
     Rig r = rig("pane-busy");
     BuilderPane& p = *r.pane;
@@ -1078,12 +1156,12 @@ TEST_CASE("builder pane: an approved agent edit, a ⌘K Accept and a hand edit s
     agent.args = {{"id", "series"}, {"patch", {{"title", "Agent"}}}};
     agent.origin = cb::CommandOrigin::agent;
     auto held = r.s->queue().submit(agent);
-    r.s->queue().drain();
+    r.drain();
     const auto pending = r.s->registry().pending_approvals();
     REQUIRE(pending.size() == 1);
     auto decided = r.s->queue().approve(pending[0].approval);
-    r.s->queue().drain();
-    REQUIRE(held.get().ok);
+    r.drain();
+    CHECK(held.get().approval == pending[0].approval);
     REQUIRE(decided.get().ok);
     p.update();
     CHECK(title() == "Agent");
@@ -1324,7 +1402,7 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = cb::CommandOrigin::builder;
-        const auto result = r.s->invoke(std::move(inv));
+        const auto result = r.s->follow_job(r.s->invoke(std::move(inv)));
         REQUIRE_MESSAGE(result.ok, result.error.message);
     };
     command("panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
@@ -1365,7 +1443,7 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
     CHECK(pane.open_blueprint()->blueprint == before);
     REQUIRE(pane.redo());
     REQUIRE(pane.save());
-    r.s->queue().drain();
+    r.drain();
     pane.update();
     CHECK_FALSE(pane.remove_piece(pin));
     CHECK(pane.error().code == "piece.in_use");

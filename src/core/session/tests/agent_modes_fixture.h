@@ -28,7 +28,7 @@ CommandResult send(Session& s, const std::string& name, json args, CommandOrigin
     inv.args = std::move(args);
     inv.origin = origin;
     inv.client = client;
-    return s.invoke(std::move(inv));
+    return s.follow_job(s.invoke(std::move(inv)));
 }
 
 CommandResult chat(Session& s, const std::string& name, json args = json::object()) {

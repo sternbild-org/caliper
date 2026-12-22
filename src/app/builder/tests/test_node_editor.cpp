@@ -1460,7 +1460,7 @@ struct SessionGraphRig {
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = origin;
-        return session->invoke(std::move(inv));
+        return session->follow_job(session->invoke(std::move(inv)));
     }
 
     void load_toml(const std::string& toml, const std::string& file_stem = "test_blueprint") {

@@ -9,12 +9,14 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "core/loaders/db.h"
+#include "core/jobs/job_control.h"
 #include "core/loaders/file_io.h"
 #include "core/loaders/tabular.h"
 
 #include <toml++/toml.hpp>
 
 #include <algorithm>
+#include <condition_variable>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -253,13 +255,61 @@ json LoadedSource::storage_json() const {
             {"derived", derived}};
 }
 
+namespace {
+
+std::vector<LoadedSource> select_sources(ReadDb& db, const std::string& where, const std::string& tail = "") {
+    json rows;
+    std::vector<LoadedSource> out;
+    if (db.rows(std::string("SELECT ") + kSourceColumns + " FROM caliper.sources" +
+                    (where.empty() ? "" : " WHERE " + where) + " ORDER BY \"id\"" + tail,
+                &rows)) {
+        return out;
+    }
+    for (const json& row : rows) out.push_back(source_from_row(row));
+    return out;
+}
+
+bool loader_row(ReadDb& db, const std::string& id, LoaderRecord* out) {
+    json rows;
+    if (db.rows(std::string("SELECT ") + kLoaderColumns + " FROM caliper.loaders WHERE \"id\" = " + lit(id), &rows) ||
+        rows.empty()) {
+        return false;
+    }
+    if (out) *out = record_from_row(rows[0]);
+    return true;
+}
+
+StoreWriter::LoaderGet get_loader(ReadDb& db, const std::string& id) {
+    StoreWriter::LoaderGet r;
+    if (!valid_id(id) || !loader_row(db, id, &r.record)) {
+        r.error = Error(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + ".");
+        return r;
+    }
+    LoaderParse parsed = parse_loader(r.record.recipe);
+    r.error = parsed.error;
+    r.loader = std::move(parsed.loader);
+    return r;
+}
+
+std::vector<LoaderRecord> list_loaders(ReadDb& db) {
+    json rows;
+    std::vector<LoaderRecord> out;
+    if (db.rows(std::string("SELECT ") + kLoaderColumns + " FROM caliper.loaders ORDER BY \"id\"", &rows)) return out;
+    for (const json& row : rows) out.push_back(record_from_row(row));
+    return out;
+}
+
+}  // namespace
+
+// The state of the one writer: the write connection and the working copy of
+// the grants. Only the thread that holds the StoreWriter uses it.
 struct LoaderStore::Impl {
-    std::mutex mutex;
     std::string workspace;
     StoreOptions options;
     std::vector<std::string> granted_files;
     std::vector<std::string> granted_folders;
     std::unique_ptr<Db> db;
+    JobControl* control = nullptr;  // The control of the run in progress, if it has one.
 
     fs::path ws() const { return fs::u8path(workspace); }
     fs::path loader_file(const std::string& id) const { return ws() / "loaders" / fs::u8path(id + kLoaderSuffix); }
@@ -359,26 +409,10 @@ struct LoaderStore::Impl {
     }
 
     std::vector<LoadedSource> select_sources(const std::string& where, const std::string& tail = "") {
-        json rows;
-        std::vector<LoadedSource> out;
-        if (db->rows(std::string("SELECT ") + kSourceColumns + " FROM caliper.sources" +
-                         (where.empty() ? "" : " WHERE " + where) + " ORDER BY \"id\"" + tail,
-                     &rows)) {
-            return out;
-        }
-        for (const json& row : rows) out.push_back(source_from_row(row));
-        return out;
+        return caliper_builder::select_sources(*db, where, tail);
     }
 
-    bool loader_row(const std::string& id, LoaderRecord* out) {
-        json rows;
-        if (db->rows(std::string("SELECT ") + kLoaderColumns + " FROM caliper.loaders WHERE \"id\" = " + lit(id), &rows) ||
-            rows.empty()) {
-            return false;
-        }
-        if (out) *out = record_from_row(rows[0]);
-        return true;
-    }
+    bool loader_row(const std::string& id, LoaderRecord* out) { return caliper_builder::loader_row(*db, id, out); }
 
     Error upsert_loader(const std::string& id, const std::string& title, const std::string& recipe,
                         const std::string& now) {
@@ -488,7 +522,7 @@ struct LoaderStore::Impl {
             if (!valid_id(id)) continue;
             bool ok = false;
             if (Error e = index_loader_file(id, now, &ok)) return e;
-            if (ok) run(id, RunOptions{}, nullptr, true);
+            if (ok) run(id, RunOptions{}, true);
         }
         // Kept outputs of loaders that are gone, or are no longer Python loaders, are removed.
         std::vector<fs::path> orphans;
@@ -857,6 +891,12 @@ struct LoaderStore::Impl {
     // ---- runs ----
 
     RunResult failed(const std::string& id, const std::string& now, Error e) {
+        // Failed status is a durable change to the loader record.
+        if (control && !control->commit()) {
+            RunResult cancelled;
+            cancelled.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
+            return cancelled;
+        }
         set_status(id, now, e);
         RunResult res;
         res.error = std::move(e);
@@ -906,6 +946,12 @@ struct LoaderStore::Impl {
             discard();
             return failed(id, now, err);
         }
+        if (control && !control->commit()) {
+            db->rollback();
+            discard();
+            res.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
+            return res;
+        }
         if (Error e = db->commit()) {
             db->rollback();
             discard();
@@ -933,10 +979,9 @@ struct LoaderStore::Impl {
 
     // A Python loader. With `reuse_kept` (a rebuild) the script does not run:
     // the sources are read back from the newest kept outputs, if there are any.
-    // Otherwise the script runs in tmp-<n>/out with the store's lock released,
-    // its checked files move to run-<n>, and the sources are read from there.
-    RunResult run_python(const Loader& l, const std::string& now, const RunOptions& run_options,
-                         std::unique_lock<std::mutex>* lock, bool reuse_kept) {
+    // Otherwise the script runs in tmp-<n>/out, its checked files move to
+    // run-<n>, and the sources are read from there.
+    RunResult run_python(const Loader& l, const std::string& now, const RunOptions& run_options, bool reuse_kept) {
         RunResult res;
         const std::string id = l.id;
         if (Error e = check_loader_for_reader(l, ReaderKind::python)) return failed(id, now, e);
@@ -1027,9 +1072,13 @@ struct LoaderStore::Impl {
                                          out_dir.u8string()));
         }
 
-        if (lock) lock->unlock();
+        // The script can change external files. Until the process has a
+        // stop protocol, launch is the last reversible point of this run.
+        if (control && !control->commit()) {
+            cleanup();
+            return {};
+        }
         PythonScriptResult ran = run_python_script(args, options.python, options.python_limits);
-        if (lock) lock->lock();
 
         if (ran.error) {
             cleanup();
@@ -1073,10 +1122,8 @@ struct LoaderStore::Impl {
         return r;
     }
 
-    // Runs a loader. `lock` is the store's lock, which a Python loader releases
-    // while its script runs; `reuse_kept` is set by rebuild().
-    RunResult run(const std::string& id, const RunOptions& run_options, std::unique_lock<std::mutex>* lock,
-                  bool reuse_kept) {
+    // Runs a loader. `reuse_kept` is set by rebuild().
+    RunResult run(const std::string& id, const RunOptions& run_options, bool reuse_kept) {
         RunResult res;
         const std::string now = now_utc();
         if (!valid_id(id) || !loader_row(id, nullptr)) {
@@ -1092,11 +1139,12 @@ struct LoaderStore::Impl {
         if (l.id != id) return fail(Error(caliper_codes::kLoaderBadId, "The loader's id differs from its file name."));
         // A Python loader names its reader, and its input is handed to the
         // script, never to a native reader, so the pickle check does not apply.
-        if (l.reader && *l.reader == ReaderKind::python) return run_python(l, now, run_options, lock, reuse_kept);
+        if (l.reader && *l.reader == ReaderKind::python) return run_python(l, now, run_options, reuse_kept);
 
         ExpandResult expanded = expand_input(l.path, roots());
         if (expanded.error) return fail(expanded.error);
         for (const std::string& f : expanded.files) {
+            if (control && control->cancelled()) return {};
             if (Error e = check_not_pickle(f, options.limits)) return fail(e);
         }
         ReaderKind reader;
@@ -1142,40 +1190,55 @@ struct LoaderStore::Impl {
     }
 };
 
-LoaderStore::LoaderStore() : impl_(std::make_unique<Impl>()) {}
-LoaderStore::~LoaderStore() = default;
+// What the readers and the writer share. The mutex guards the read connection,
+// the published grants and the home of the writer for one short read.
+struct LoaderStore::Shared {
+    std::string workspace;
+    StoreOptions options;
+    std::mutex mutex;
+    std::condition_variable queries_closed;
+    std::vector<std::string> granted_files;
+    std::vector<std::string> granted_folders;
+    // The writer state rests here while nobody holds the handle. It owns the
+    // database, thus it is declared first and destroyed last.
+    std::unique_ptr<Impl> home;
+    std::unique_ptr<ReadDb> reads;
+    // A query scans on its own connection outside the mutex. A reopen of
+    // the database waits until this count is zero.
+    std::size_t open_queries = 0;
 
-StoreOpen LoaderStore::open(const std::string& workspace, const StoreOptions& options) {
-    StoreOpen r;
-    std::unique_ptr<LoaderStore> store(new LoaderStore());
-    Impl& im = *store->impl_;
-    im.options = options;
-    std::error_code ec;
-    fs::create_directories(fs::u8path(workspace), ec);
-    const fs::path canonical = fs::canonical(fs::u8path(workspace), ec);
-    if (ec || !fs::is_directory(canonical, ec)) {
-        r.error = Error(caliper_codes::kLoaderIo, "The workspace folder could not be created or opened.", workspace);
-        return r;
+    AllowedRoots roots() const { return AllowedRoots{workspace, granted_folders, granted_files}; }
+};
+
+struct StoreWriter::State {
+    std::shared_ptr<LoaderStore::Shared> shared;
+    std::unique_ptr<LoaderStore::Impl> impl;
+};
+
+StoreWriter::StoreWriter(std::unique_ptr<State> state) : state_(std::move(state)) {}
+StoreWriter::StoreWriter(StoreWriter&&) noexcept = default;
+
+StoreWriter& StoreWriter::operator=(StoreWriter&& other) noexcept {
+    if (this != &other) {
+        release();
+        state_ = std::move(other.state_);
     }
-    im.workspace = canonical.u8string();
-    fs::create_directories(im.ws() / "loaders", ec);
-    fs::create_directories(im.ws() / "tensors", ec);
-    if ((r.error = im.read_inputs())) return r;
-    const bool existed = fs::exists(im.ws() / "workspace.duckdb", ec);
-    if ((r.error = im.open_db())) return r;
-    const bool had_schema = im.schema_exists();
-    if ((r.error = im.ensure_schema())) return r;
-    r.error = (existed && had_schema) ? im.sync() : im.rebuild();
-    if (r.error) return r;
-    r.store = std::move(store);
-    return r;
+    return *this;
 }
 
-const std::string& LoaderStore::workspace() const { return impl_->workspace; }
+StoreWriter::~StoreWriter() { release(); }
 
-Error LoaderStore::grant(const std::string& path) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    Impl& im = *impl_;
+void StoreWriter::release() {
+    if (!state_) return;
+    std::lock_guard<std::mutex> lock(state_->shared->mutex);
+    state_->shared->home = std::move(state_->impl);
+    state_.reset();
+}
+
+const std::string& StoreWriter::workspace() const { return state_->impl->workspace; }
+
+Error StoreWriter::grant(const std::string& path) {
+    LoaderStore::Impl& im = *state_->impl;
     std::error_code ec;
     const fs::path canonical = fs::canonical(fs::u8path(path), ec);
     if (ec) return Error(caliper_codes::kLoaderIo, "The path to grant does not exist.", path);
@@ -1194,22 +1257,26 @@ Error LoaderStore::grant(const std::string& path) {
         return Error(caliper_codes::kLoaderIo, "Only a regular file or a folder can be granted.", c);
     }
     if (Error e = im.write_inputs()) return e;
-    return im.open_db();
+    // DuckDB locks the allowed paths at open, thus a grant needs a new
+    // database object. Every connection of the old one closes first.
+    LoaderStore::Shared& shared = *state_->shared;
+    std::unique_lock<std::mutex> lock(shared.mutex);
+    shared.queries_closed.wait(lock, [&] { return shared.open_queries == 0; });
+    shared.reads.reset();
+    Error e = im.open_db();
+    if (!e) {
+        shared.reads = im.db->reader();
+        shared.granted_files = im.granted_files;
+        shared.granted_folders = im.granted_folders;
+    }
+    return e;
 }
 
-std::vector<std::string> LoaderStore::granted_files() const {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    return impl_->granted_files;
-}
+std::vector<std::string> StoreWriter::granted_files() const { return state_->impl->granted_files; }
+std::vector<std::string> StoreWriter::granted_folders() const { return state_->impl->granted_folders; }
 
-std::vector<std::string> LoaderStore::granted_folders() const {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    return impl_->granted_folders;
-}
-
-Error LoaderStore::save(const Loader& loader) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    Impl& im = *impl_;
+Error StoreWriter::save(const Loader& loader) {
+    LoaderStore::Impl& im = *state_->impl;
     LoaderParse checked = loader_from_json(loader.to_json());
     if (checked.error) return checked.error;
     ExpandResult expanded = expand_input(loader.path, im.roots());
@@ -1224,33 +1291,15 @@ Error LoaderStore::save(const Loader& loader) {
     return im.upsert_loader(loader.id, loader.title.empty() ? loader.id : loader.title, text, now_utc());
 }
 
-LoaderStore::LoaderGet LoaderStore::get(const std::string& id) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    LoaderGet r;
-    if (!valid_id(id) || !impl_->loader_row(id, &r.record)) {
-        r.error = Error(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + ".");
-        return r;
-    }
-    LoaderParse parsed = parse_loader(r.record.recipe);
-    r.error = parsed.error;
-    r.loader = std::move(parsed.loader);
-    return r;
+StoreWriter::LoaderGet StoreWriter::get(const std::string& id) { return get_loader(*state_->impl->db, id); }
+std::vector<LoaderRecord> StoreWriter::list() { return list_loaders(*state_->impl->db); }
+
+std::vector<LoadedSource> StoreWriter::sources_of(const std::string& loader_id) {
+    return state_->impl->select_sources("\"loader\" = " + lit(loader_id));
 }
 
-std::vector<LoaderRecord> LoaderStore::list() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    json rows;
-    std::vector<LoaderRecord> out;
-    if (impl_->db->rows(std::string("SELECT ") + kLoaderColumns + " FROM caliper.loaders ORDER BY \"id\"", &rows)) {
-        return out;
-    }
-    for (const json& row : rows) out.push_back(record_from_row(row));
-    return out;
-}
-
-Error LoaderStore::remove(const std::string& id) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    Impl& im = *impl_;
+Error StoreWriter::remove(const std::string& id) {
+    LoaderStore::Impl& im = *state_->impl;
     std::error_code ec;
     const bool has_file = valid_id(id) && fs::exists(im.loader_file(id), ec);
     if (!valid_id(id) || (!im.loader_row(id, nullptr) && !has_file)) {
@@ -1269,12 +1318,24 @@ Error LoaderStore::remove(const std::string& id) {
     return {};
 }
 
-RunResult LoaderStore::run(const std::string& id, const RunOptions& options) {
-    std::unique_lock<std::mutex> lock(impl_->mutex);
-    return impl_->run(id, options, &lock, false);
+RunResult StoreWriter::run(const std::string& id, const RunOptions& options) {
+    LoaderStore::Impl& im = *state_->impl;
+    if (!options.control) return im.run(id, options, false);
+    // The control of this run reaches only the one write connection, and
+    // only for the duration of the run.
+    struct Scope {
+        LoaderStore::Impl& im;
+        ~Scope() {
+            im.control->interrupt_with({});
+            im.control = nullptr;
+        }
+    } scope{im};
+    im.control = options.control;
+    im.control->interrupt_with([db = im.db.get()] { db->interrupt(); });
+    return im.run(id, options, false);
 }
 
-std::vector<LoaderStore::ImportItem> LoaderStore::import_files(const std::vector<std::string>& paths,
+std::vector<StoreWriter::ImportItem> StoreWriter::import_files(const std::vector<std::string>& paths,
                                                                bool grant_outside) {
     std::vector<ImportItem> items;
     for (const std::string& path : paths) {
@@ -1301,7 +1362,7 @@ std::vector<LoaderStore::ImportItem> LoaderStore::import_files(const std::vector
         }
         std::vector<std::string> taken;
         for (const LoaderRecord& r : list()) taken.push_back(r.id);
-        LoaderInference inferred = infer_loader(c, workspace(), taken, impl_->options.limits);
+        LoaderInference inferred = infer_loader(c, workspace(), taken, state_->impl->options.limits);
         if ((item.error = inferred.error)) {
             items.push_back(std::move(item));
             continue;
@@ -1316,18 +1377,88 @@ std::vector<LoaderStore::ImportItem> LoaderStore::import_files(const std::vector
     return items;
 }
 
+Error StoreWriter::rebuild() { return state_->impl->rebuild(); }
+
+LoaderStore::LoaderStore() : shared_(std::make_shared<Shared>()) {}
+LoaderStore::~LoaderStore() = default;
+
+StoreOpen LoaderStore::open(const std::string& workspace, const StoreOptions& options) {
+    StoreOpen r;
+    std::unique_ptr<LoaderStore> store(new LoaderStore());
+    auto impl = std::make_unique<Impl>();
+    Impl& im = *impl;
+    im.options = options;
+    std::error_code ec;
+    fs::create_directories(fs::u8path(workspace), ec);
+    const fs::path canonical = fs::canonical(fs::u8path(workspace), ec);
+    if (ec || !fs::is_directory(canonical, ec)) {
+        r.error = Error(caliper_codes::kLoaderIo, "The workspace folder could not be created or opened.", workspace);
+        return r;
+    }
+    im.workspace = canonical.u8string();
+    fs::create_directories(im.ws() / "loaders", ec);
+    fs::create_directories(im.ws() / "tensors", ec);
+    if ((r.error = im.read_inputs())) return r;
+    const bool existed = fs::exists(im.ws() / "workspace.duckdb", ec);
+    if ((r.error = im.open_db())) return r;
+    const bool had_schema = im.schema_exists();
+    if ((r.error = im.ensure_schema())) return r;
+    r.error = (existed && had_schema) ? im.sync() : im.rebuild();
+    if (r.error) return r;
+    Shared& shared = *store->shared_;
+    shared.workspace = im.workspace;
+    shared.options = im.options;
+    shared.granted_files = im.granted_files;
+    shared.granted_folders = im.granted_folders;
+    shared.reads = im.db->reader();
+    shared.home = std::move(impl);
+    r.store = std::move(store);
+    return r;
+}
+
+const std::string& LoaderStore::workspace() const { return shared_->workspace; }
+
+std::optional<StoreWriter> LoaderStore::take_writer() {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    if (!shared_->home) return std::nullopt;
+    auto state = std::make_unique<StoreWriter::State>();
+    state->shared = shared_;
+    state->impl = std::move(shared_->home);
+    return StoreWriter(std::move(state));
+}
+
+std::vector<std::string> LoaderStore::granted_files() const {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    return shared_->granted_files;
+}
+
+std::vector<std::string> LoaderStore::granted_folders() const {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    return shared_->granted_folders;
+}
+
+LoaderStore::LoaderGet LoaderStore::get(const std::string& id) {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    return get_loader(*shared_->reads, id);
+}
+
+std::vector<LoaderRecord> LoaderStore::list() {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    return list_loaders(*shared_->reads);
+}
+
 std::vector<LoadedSource> LoaderStore::sources(const std::string& kind, const std::string& prefix, std::size_t limit) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
+    std::lock_guard<std::mutex> lock(shared_->mutex);
     std::string where;
     if (!kind.empty()) where = "\"kind\" = " + lit(kind);
     if (!prefix.empty()) where += (where.empty() ? "" : " AND ") + std::string("starts_with(\"name\", ") + lit(prefix) + ")";
-    return impl_->select_sources(where, limit ? " LIMIT " + std::to_string(limit) : "");
+    return select_sources(*shared_->reads, where, limit ? " LIMIT " + std::to_string(limit) : "");
 }
 
 LoaderStore::SourceGet LoaderStore::describe(const std::string& source_id) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
+    std::lock_guard<std::mutex> lock(shared_->mutex);
     SourceGet r;
-    std::vector<LoadedSource> found = impl_->select_sources("\"id\" = " + lit(source_id));
+    std::vector<LoadedSource> found = select_sources(*shared_->reads, "\"id\" = " + lit(source_id));
     if (found.empty()) {
         r.error = Error(caliper_codes::kCatalogNotFound, "There is no source " + source_id + ".");
         return r;
@@ -1343,11 +1474,15 @@ TensorResult LoaderStore::load_tensor(const std::string& source_id) {
     if (s.kind != "tensor" || !s.dtype || !s.shape) {
         return {Error(caliper_codes::kCatalogNotATensor, "The source " + source_id + " is not a tensor."), {}};
     }
-    std::lock_guard<std::mutex> lock(impl_->mutex);
     std::error_code ec;
     const std::string canonical = fs::canonical(fs::u8path(s.data_file), ec).u8string();
     if (ec) return {Error(caliper_codes::kLoaderIo, "The tensor's file is missing; run its loader again.", s.data_file), {}};
-    if (!path_allowed(canonical, impl_->roots())) {
+    AllowedRoots roots;
+    {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        roots = shared_->roots();
+    }
+    if (!path_allowed(canonical, roots)) {
         return {Error(caliper_codes::kLoaderPathNotAllowed, "The tensor's file lies outside the workspace and the grants.",
                       canonical),
                 {}};
@@ -1380,14 +1515,31 @@ LoaderStore::Sample LoaderStore::sample(const std::string& source_id, uint64_t l
     return r;
 }
 
-QueryResult LoaderStore::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor) {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    return impl_->db->query(sql, row_limit, timeout_ms, cursor);
-}
-
-Error LoaderStore::rebuild() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    return impl_->rebuild();
+QueryResult LoaderStore::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,
+                               JobControl* control) {
+    // Hold the store mutex only while the connection opens. DuckDB gives the
+    // reader its own transaction, so a scan cannot stall catalog reads. The
+    // count keeps a reopen of the database away until the scan has ended.
+    std::unique_ptr<ReadDb> reader;
+    {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        try {
+            reader = shared_->reads->reader();
+        } catch (const std::exception& e) {
+            QueryResult result;
+            result.error = Error(caliper_codes::kLoaderDatabase, e.what());
+            return result;
+        }
+        ++shared_->open_queries;
+    }
+    QueryResult result = reader->query(sql, row_limit, timeout_ms, cursor, control);
+    reader.reset();
+    {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        --shared_->open_queries;
+    }
+    shared_->queries_closed.notify_all();
+    return result;
 }
 
 }  // namespace caliper_builder

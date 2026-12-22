@@ -94,21 +94,26 @@ TEST_CASE("the BYOK agent builds the dashboard through caliper-builder-host") {
                           call("data.import", {{"paths", {"data/run42_metrics.parquet", "data/attn.safetensors"}},
                                                {"run", false}})},
                          "tool_use", 0));
-    steps.push_back(step({call("loader.run", {{"id", "run42_metrics"}}), call("loader.run", {{"id", "attn"}})},
-                         "tool_use", 9000));
+    std::map<std::string, std::string> result_of;
+    auto reviewed = [&](const std::string& command, const json& args) {
+        const auto id = "toolu_" + std::to_string(next);
+        steps.push_back(step({call(command, args)}, "tool_use", 9000));
+        // The isolated session numbers requests in order. Each edit needs
+        // its predecessor before the script can build on that change.
+        const auto approval = "ap-" + std::to_string(result_of.size() + 1);
+        result_of[id] = "toolu_" + std::to_string(next);
+        steps.push_back(step({call("approval.result", {{"approval", approval}})}, "tool_use", 9000));
+    };
+    reviewed("loader.run", {{"id", "run42_metrics"}});
+    reviewed("loader.run", {{"id", "attn"}});
     json instrument = json::object();
     if (dashboard.instrument.title) instrument["title"] = *dashboard.instrument.title;
     if (dashboard.instrument.description) instrument["description"] = *dashboard.instrument.description;
     steps.push_back(step({text_block("Now the blueprint."), call("blueprint.new", instrument)}, "tool_use", 9000));
-    json::array_t sources;
-    for (const auto& s : dashboard.sources) sources.push_back(call("source.add", source_command_args(s)));
-    steps.push_back(step(std::move(sources), "tool_use", 9000));
-    json::array_t panels;
-    for (const auto& p : dashboard.panels) panels.push_back(call("panel.create", panel_command_args(p)));
-    steps.push_back(step(std::move(panels), "tool_use", 9000));
+    for (const auto& s : dashboard.sources) reviewed("source.add", source_command_args(s));
+    for (const auto& p : dashboard.panels) reviewed("panel.create", panel_command_args(p));
     REQUIRE(dashboard.layout);
-    steps.push_back(step({call("layout.set", {{"layout", layout_to_flat(*dashboard.layout, dashboard)}})},
-                         "tool_use", 9000));
+    reviewed("layout.set", {{"layout", layout_to_flat(*dashboard.layout, dashboard)}});
     steps.push_back(step({call("instrument.save", {{"id", "run42-dashboard"}})}, "tool_use", 9000));
     steps.push_back(step({text_block("The dashboard is built and saved as run42-dashboard.")}, "end_turn", 9000));
     const std::string script = root + "/script.json";
@@ -200,6 +205,11 @@ TEST_CASE("the BYOK agent builds the dashboard through caliper-builder-host") {
             asked_at[id] = i;
             preview_of[id] = diff;
         } else if (tc.value("status", "") == "completed") {
+            if (result_of.count(id)) {
+                const auto request = json::parse(tc.at("content").at(0).at("text").get<std::string>());
+                CHECK(request["error"]["code"] == "command.needs_approval");
+                CHECK_FALSE(request["error"]["approval"].get<std::string>().empty());
+            }
             done_at[id] = i;
             change_of[id] = diff;
         } else if (tc.value("status", "") == "failed") {
@@ -262,7 +272,7 @@ TEST_CASE("the BYOK agent builds the dashboard through caliper-builder-host") {
         if (!edit) continue;
         ++edits;
         REQUIRE(done_at.count(id));
-        const json& change = change_of[id];
+        const json& change = change_of[result_of.at(id)];
         REQUIRE_MESSAGE(change.is_object(), "no diff in the completed call");
         CHECK(change["path"] == ws + "/open.blueprint.toml");
         CHECK(change["new_text"] != change["old_text"]);

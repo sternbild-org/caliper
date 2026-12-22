@@ -215,7 +215,7 @@ CommandOutput control_set(const CommandContext& ctx, InteractiveContext& ic) {
     // The bounds of a range may read the cursor; read them as they are now.
     ic.values.set_cursor(ic.history.cursor());
     if (Error e = ic.values.set_control(id, args.contains("value") ? args["value"] : json(), ctx.invocation.origin,
-                                        ic.events))
+                                        ic.events, ctx.invocation.parameter_drag))
         return CommandOutput::fail(std::move(e));
     return CommandOutput::ok(json{{"value", ic.values.control_value(id)}});
 }

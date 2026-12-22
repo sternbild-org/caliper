@@ -29,7 +29,7 @@ TEST_CASE("links to a protected file cannot replace it through a command") {
     auto approve_save = [&](const std::string& id) {
         const CommandResult r = chat(s, "instrument.save", {{"id", id}, {"overwrite", true}});
         if (r.error.code != "command.needs_approval") return r;
-        return s.registry().approve(r.approval);
+        return s.follow_job(s.registry().approve(r.approval));
     };
     const std::vector<std::pair<std::string, std::string>> links = {
         {"linked", perms}, {"chatlink", chat_file}, {"casevariant", settings + "/AGENT-PERMISSIONS.JSON"}};

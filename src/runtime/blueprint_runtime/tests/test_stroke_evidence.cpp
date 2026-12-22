@@ -1080,9 +1080,11 @@ TEST_CASE("Stroke Evidence keeps the original poll and receipt through a full qu
     int starts = 0;
     const auto* eval = cb::find_command_descriptor("run.eval");
     REQUIRE(eval);
+    bool refuse_poll = false;
     REQUIRE(registry.add(*eval, [&](const cb::CommandContext& ctx) {
         const bool start = !ctx.invocation.args.contains("request_id");
         if (start) ++starts;
+        if (refuse_poll) return cb::CommandOutput::fail(cb::Error("interpret.refused", "Refused.", ""));
         return cb::CommandOutput::ok({{"pending", start}, {"request_id", 17}, {"result", nullptr}});
     }).ok());
     cb::CommandQueue::Options options;
@@ -1124,7 +1126,10 @@ TEST_CASE("Stroke Evidence keeps the original poll and receipt through a full qu
     }
     SUBCASE("A terminal result ends the watch") {
         SUBCASE("Shutdown") { queue.shutdown(); }
-        SUBCASE("Refusal") { queue.reject_next(cb::Error("interpret.refused", "Refused.", "")); }
+        SUBCASE("Refusal") {
+            refuse_poll = true;
+            REQUIRE(queue.drain() == 1);
+        }
         CHECK_FALSE(advance_evaluation(poll, receipt, result.get()));
         CHECK(*receipt == false);
     }

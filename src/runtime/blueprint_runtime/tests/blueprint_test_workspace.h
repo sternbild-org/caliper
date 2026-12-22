@@ -74,7 +74,7 @@ inline nlohmann::json ok(caliper_builder::Session& s, const std::string& name, n
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = caliper_builder::CommandOrigin::ui;
-    auto r = s.invoke(std::move(inv));
+    auto r = s.follow_job(s.invoke(std::move(inv)));
     INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
     REQUIRE(r.ok);
     return r.result;

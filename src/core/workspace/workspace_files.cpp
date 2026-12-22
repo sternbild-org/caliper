@@ -36,6 +36,8 @@ struct WorkspaceLock::Lock {
 };
 
 WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, const fs::path& relative, bool wait) {
+    // A platform lock must obey the same rule even if a caller omits the wait option.
+    wait = wait && may_wait_;
     ParentDirectory parent;
     ec = parent.open(workspace, relative / ".caliper-files.lock", false);
     if (ec) return;

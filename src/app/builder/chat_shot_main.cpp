@@ -155,7 +155,7 @@ CommandResult invoke(caliper_builder::Session& s, const std::string& name, json 
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = CommandOrigin::ui;
-    return s.invoke(std::move(inv));
+    return s.follow_job(s.invoke(std::move(inv)));
 }
 
 void write_safetensors(const std::string& path) {

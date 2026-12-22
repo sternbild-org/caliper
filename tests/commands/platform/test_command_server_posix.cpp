@@ -1,6 +1,6 @@
 // Tests of the stand-in's HTTP server, in process: the two endpoints, every
 // check of the request in its order with its status, hostile heads and
-// bodies, the origins and the approval waits, the connection bound, and the
+// bodies, the origins and approval IDs, the connection bound, and the
 // API file and the token helpers.
 #include <core/session/command_server.h>
 #include <core/session/session.h>
@@ -29,8 +29,6 @@ namespace {
 struct Served {
     std::unique_ptr<Session> s;
     std::unique_ptr<CommandServer> server;
-    std::atomic<bool> stop{false};
-    std::thread drainer;
     std::string token = generate_session_token();
     int port = 0;
 
@@ -38,21 +36,25 @@ struct Served {
                     SessionOptions session_options = {}) {
         s = open_session(caliper_ui::luau_checks(), fresh_dir(name) + "/workspace", std::move(session_options));
         options.token = token;
-        server = std::make_unique<CommandServer>(s->queue(), options);
+        server = std::make_unique<CommandServer>(*s, options);
         REQUIRE(server->start().ok());
         port = server->port();
-        if (auto_drain) drainer = std::thread([this] {
-            while (!stop.load()) {
-                s->queue().drain();
-                std::this_thread::yield();
-            }
-        });
+        if (auto_drain) s->queue().start_headless();
     }
     ~Served() {
         s->queue().shutdown();
         server->stop();
-        stop.store(true);
-        if (drainer.joinable()) drainer.join();
+    }
+
+    // Opens an MCP connection, and returns its private token. `with` is the
+    // shared token.
+    std::string connect(mcp::HttpConnection& socket, const std::string& with) {
+        mcp::HttpRequest open;
+        open.target = "/v0/mcp/connection";
+        open.headers.push_back({"Authorization", "Bearer " + with});
+        const auto r = mcp::loopback_http_request("127.0.0.1", port, open, {}, nullptr, &socket);
+        REQUIRE(r.status == 200);
+        return r.body;
     }
 
     HttpReply post(const std::string& name, const json& args, const std::vector<std::string>& extra = {}) {
@@ -105,22 +107,16 @@ TEST_CASE("GET /v0/commands gives the descriptor table and POST runs a command")
 }
 
 TEST_CASE("one Undo removes the consecutive edits of an agent turn") {
-    Served sv("server-turn");
-    sv.s->set_review(CommandOrigin::mcp, false);
+    SessionOptions options;
+    options.review.mcp = false;
+    Served sv("server-turn", {}, true, options);
     ok(*sv.s, "blueprint.new", {{"title", "Turn"}});
     const auto before = sv.s->open_blueprint()->text;
     const auto panel = [](const std::string& id) {
         return json{{"id", id}, {"primitive", "text"}, {"options", {{"text", id}}}};
     };
     const auto shared = sv.token;
-    mcp::HttpRequest open;
-    open.target = "/v0/mcp/connection";
-    open.headers.push_back({"Authorization", "Bearer " + shared});
-    const auto connect = [&](mcp::HttpConnection& socket) {
-        const auto r = mcp::loopback_http_request("127.0.0.1", sv.port, open, {}, nullptr, &socket);
-        REQUIRE(r.status == 200);
-        return r.body;
-    };
+    const auto connect = [&](mcp::HttpConnection& socket) { return sv.connect(socket, shared); };
     mcp::HttpConnection socket;
     sv.token = connect(socket);
     const std::vector<std::string> turn{"X-Caliper-Turn: prompt"};
@@ -297,78 +293,87 @@ TEST_CASE("HTTP input expiry answers 408 and output expiry closes the connection
     }
 }
 
-TEST_CASE("a call that needs approval waits for mcp and agent and answers at once for api") {
-    // The queue's existing clock tests an explicit approval wait without a real delay.
-    std::atomic<std::int64_t> clock_ms{0};
-    SessionOptions session_options;
-    session_options.queue.now = [&] {
-        return std::chrono::steady_clock::time_point(std::chrono::milliseconds(clock_ms.load()));
+TEST_CASE("a disconnected client releases its event follow without a server stop") {
+    Served sv("follow-close");
+    // The helper closes its write half after the body. The server can still
+    // return the initial empty page to prove that the wait ended on EOF.
+    const json request{{"kinds", {"approval"}}, {"follow", true}};
+    const auto page = http(sv.port, "POST", "/v0/commands/events.wait", sv.token, request.dump(), {}, -1, true).json_body();
+    REQUIRE(page.at("ok") == true);
+    CHECK(page.at("result").at("events").empty());
+    CHECK(sv.s->events().waiting() == 0);
+}
+
+TEST_CASE("the server gives the end of a job only to the MCP connection that sent the command") {
+    Served sv("server-owner");
+    const auto shared = sv.token;
+    mcp::HttpConnection first, second;
+    const auto own = sv.connect(first, shared);
+    const auto other = sv.connect(second, shared);
+    auto as = [&](const std::string& token, const std::string& name, const json& args) {
+        return http(sv.port, "POST", "/v0/commands/" + name, token, args.dump()).json_body();
     };
-    Served sv("server-approval", {}, true, std::move(session_options));
-    auto extra = [&](CommandOrigin origin, std::chrono::milliseconds wait) {
+    const auto job = as(own, "data.query", {{"sql", "SELECT 42 AS answer"}}).at("result").at("job");
+    json query{{"job", job}, {"snapshot", true}}, end;
+    for (;;) {
+        const auto page = as(own, "events.wait", query).at("result");
+        end = page.at("events").back();
+        if (end.contains("result")) break;
+        REQUIRE_FALSE(end.contains("code"));
+        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}};
+    }
+    for (const auto& token : {other, shared}) {
+        const auto seen = as(token, "events.wait", {{"job", job}, {"snapshot", true}}).at("result").at("events").back();
+        CHECK(seen.at("state") == "done");
+        CHECK_FALSE(seen.contains("result"));
+        CHECK(as(token, "job.cancel", {{"job", job}}).at("error").at("code") == "command.not_allowed");
+    }
+}
+
+TEST_CASE("the server returns an approval ID for each caller origin") {
+    Served sv("server-approval");
+    auto extra = [&](CommandOrigin origin) {
         CommandServerOptions o;
         o.token = generate_session_token();
         o.origin = origin;
-        o.approval_wait = wait;
-        auto server = std::make_unique<CommandServer>(sv.s->queue(), o);
+        auto server = std::make_unique<CommandServer>(*sv.s, o);
         REQUIRE(server->start().ok());
         return std::make_pair(std::move(server), o.token);
     };
-    const auto approval_wait = CommandServerOptions{}.approval_wait;
-    auto api = extra(CommandOrigin::api, approval_wait);
-    auto agent = extra(CommandOrigin::agent, approval_wait);
+    auto api = extra(CommandOrigin::api);
+    auto agent = extra(CommandOrigin::agent);
     auto post_to = [](const std::pair<std::unique_ptr<CommandServer>, std::string>& to, const std::string& name,
                       const json& args) {
         return http(to.first->port(), "POST", "/v0/commands/" + name, to.second, args.dump()).json_body();
     };
     write_text(sv.s->workspace() + "/data/a.csv", "x\n1\n");
-    REQUIRE(sv.post("data.import", {{"paths", {"data/a.csv"}}, {"run", false}}).json_body()["ok"] == true);
+    mcp::HttpConnection socket;
+    sv.token = sv.connect(socket, sv.token);
+    const auto imported = sv.post("data.import", {{"paths", {"data/a.csv"}}, {"run", false}}).json_body();
+    REQUIRE(imported.at("ok") == true);
+    const auto job = imported.at("result").at("job");
+    json query{{"job", job}, {"snapshot", true}};
+    for (;;) {
+        const auto page = sv.post("events.wait", query).json_body().at("result");
+        const auto& last = page.at("events").back();
+        REQUIRE_FALSE(last.contains("code"));
+        if (last.at("state") == "done") break;
+        query = {{"job", job}, {"follow", true}, {"cursor", page.at("cursor")}};
+    }
 
     // api: command.needs_approval with the id, at once.
     const json now = post_to(api, "loader.run", {{"id", "a"}});
     CHECK(now["error"]["code"] == "command.needs_approval");
     CHECK(now["error"]["approval"].is_string());
 
-    // mcp: held until the person decides, first approved, then denied.
-    auto decide_mcp = [&](bool allow) {
-        for (;;) {
-            for (const auto& p : sv.s->registry().pending_approvals())
-                if (p.invocation.origin == CommandOrigin::mcp) {
-                    if (allow) sv.s->queue().approve(p.approval);
-                    else sv.s->queue().deny(p.approval);
-                    return true;
-                }
-            std::this_thread::yield();
-        }
-    };
-    bool decided = false;
-    std::thread approver([&] { decided = decide_mcp(true); });
-    const json held = sv.post("loader.run", {{"id", "a"}}).json_body();
-    approver.join();
-    CHECK(decided);
-    CHECK(held["ok"] == true);
-    CHECK(held["result"]["outputs"][0]["id"] == "table:a");
-    std::thread denier([&] { decided = decide_mcp(false); });
-    const json denied = sv.post("loader.delete", {{"id", "a"}}).json_body();
-    denier.join();
-    CHECK(decided);
-    CHECK(denied["error"]["code"] == "command.denied");
-
-    // agent: the explicit caller wait expires after the queue registers it.
-    std::thread expire([&] {
-        for (;;) {
-            for (const auto& p : sv.s->registry().pending_approvals()) {
-                if (p.invocation.origin != CommandOrigin::agent) continue;
-                if (!sv.s->queue().approval_time_left(p.approval)) continue;
-                clock_ms.fetch_add(approval_wait.count());
-                return;
-            }
-            std::this_thread::yield();
-        }
-    });
-    const json late = post_to(agent, "loader.delete", {{"id", "a"}});
-    expire.join();
-    CHECK(late["error"]["code"] == "command.approval_timeout");
+    const auto asked = sv.post("loader.run", {{"id", "a"}}).json_body();
+    REQUIRE(asked["error"]["code"] == "command.needs_approval");
+    const auto result = sv.s->queue().approve(asked["error"]["approval"], true).get();
+    REQUIRE(result.ok);
+    CHECK(result.result["outputs"][0]["id"] == "table:a");
+    const auto denied = post_to(agent, "loader.delete", {{"id", "a"}});
+    REQUIRE(denied["error"]["code"] == "command.needs_approval");
+    CHECK(sv.s->queue().deny(denied["error"]["approval"]).get().error.code == "command.denied");
     api.first->stop();
     agent.first->stop();
 }
@@ -381,7 +386,7 @@ TEST_CASE("the server's origin is fixed when it starts, and X-Caliper-Origin can
         o.token = generate_session_token();
         for (CommandOrigin bad : {CommandOrigin::ui, CommandOrigin::builder, CommandOrigin::viewer}) {
             o.origin = bad;
-            CommandServer refused(sv.s->queue(), o);
+            CommandServer refused(*sv.s, o);
             CHECK(refused.start().code == "server.bad_origin");
         }
     }
@@ -449,6 +454,6 @@ TEST_CASE("the API file is private and removed only by its owner, and tokens are
 
     CommandServerOptions options;  // no token
     auto s = open_session(caliper_ui::luau_checks(), fresh_dir("server-no-token") + "/workspace");
-    CommandServer server(s->queue(), options);
+    CommandServer server(*s, options);
     CHECK(server.start().code == "server.no_token");
 }

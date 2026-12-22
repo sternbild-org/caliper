@@ -81,6 +81,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <future>
 #include <map>
@@ -114,6 +115,8 @@ public:
     virtual caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) = 0;
     // The app drains the session queue and runs imports and piece usage scans on its worker.
     virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
+    // Only a session can hold the history across worker replies.
+    virtual bool history_job_open() const { return false; }
     virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
     virtual caliper_builder::blueprint::SourceResolver resolver() const = 0;
     virtual uint64_t catalog_revision() const = 0;
@@ -141,9 +144,7 @@ private:
 };
 
 // A BuilderPort over a builder Session: run() is Session::invoke(), submit()
-// the session's queue; `busy` says when ready() is false
-// (AppSession::worker_busy()) and `version` what version() is
-// (AppSession::journaled()).
+// the session's queue. The caller can supply a readiness check and a version.
 class SessionBuilderPort : public BuilderPort {
 public:
     SessionBuilderPort(caliper_builder::Session& session, std::function<bool()> busy = {},
@@ -151,6 +152,7 @@ public:
     bool ready() const override;
     caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) override;
     std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
+    bool history_job_open() const override;
     std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
     caliper_builder::blueprint::SourceResolver resolver() const override;
     uint64_t catalog_revision() const override;
@@ -558,7 +560,7 @@ private:
     void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look);
     void draw_graph(const BlueprintRect& rect);
     NodeEditorState* graph_state();
-    std::string graph_run_state() const;
+    NodeEditorLiveSnapshot graph_live_snapshot() const;
     bool run_graph_plan(NodeEditPlan plan, const std::string& merge = {});
     void draw_sources(const BlueprintRect& rect);
     void draw_piece_actions();
@@ -649,6 +651,9 @@ private:
     std::vector<std::string> fresh_;
     std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made
     WidgetHooks widget_;
+    bool move_history(const char* name);
+    bool submit_input(caliper_builder::CommandInvocation inv, bool changes_document = false);
+    bool finish_inputs();
     bool save_current();
     std::function<bool(const std::string&, std::function<void()>)> save_copy_;
     std::string focus_panel_, focus_source_;
@@ -667,6 +672,11 @@ private:
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
     std::optional<std::future<caliper_builder::CommandResult>> save_;
+    struct PendingInput {
+        std::future<caliper_builder::CommandResult> result;
+        bool changes_document;
+    };
+    std::deque<PendingInput> inputs_;
     std::vector<Refused> refused_;
 
     caliper_builder::Error error_;

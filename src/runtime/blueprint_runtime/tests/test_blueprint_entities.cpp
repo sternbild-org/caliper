@@ -2370,7 +2370,7 @@ bind = { reply = "reply" }
             inv.client = "piece";
             inv.source_panel = uc.panel_id;
             const std::uint64_t generation = rt.blueprint_generation();
-            auto result = ses->queue().submit(std::move(inv), caliper_builder::SubmitOptions{false});
+            auto result = ses->queue().submit(std::move(inv));
             ses->queue().drain();
             rt.note_command_result(uc.panel_id, uc.command.name, result.get(), generation);
         }
@@ -2866,7 +2866,7 @@ title = "Control"
         inv.args = uc.command.args;
         inv.origin = caliper_builder::CommandOrigin::agent;
         inv.client = "piece";
-        ses->queue().submit(std::move(inv), caliper_builder::SubmitOptions{false});
+        ses->queue().submit(std::move(inv));
     }
     ses->queue().drain();
 

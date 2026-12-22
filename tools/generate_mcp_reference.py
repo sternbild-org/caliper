@@ -42,6 +42,7 @@ GROUP_INFO = {
     "cursor": ("Step Cursor Commands", "Step cursor commands read and move the step history cursor across recorded snapshots."),
     "camera": ("Camera Commands", "Camera commands read, set, and save scene panel camera poses and presets."),
     "run": ("Run Control and Managed Run Commands", "Run commands inspect and steer attached scripts and start or stop managed workspace runs. The command run.fork refuses with run.fork_unavailable."),
+    "job": ("Job Commands", "Command jobs report their results through [job events](wire-protocol.md#command-events)."),
     "events": ("Event Stream Commands", "Event commands wait for live run, pick, and program events from the Caliper App event ring."),
     "program": ("GPU Program Commands", "Program commands attach, patch, remove, read, and inspect GPU programs and piece instances."),
     "piece": ("Piece Library Commands", "Piece commands validate, list, inspect, save, copy, update, and delete WGSL pieces."),
@@ -106,6 +107,8 @@ def format_flags(cmd: dict) -> str:
         flags.append("destructive")
     if cmd.get("frame_thread"):
         flags.append("frame-thread")
+    if "job_result" in cmd:
+        flags.append("job")
     res_props = cmd.get("result", {}).get("properties")
     if isinstance(res_props, dict) and "png_base64" in res_props:
         flags.append("png-image")
@@ -156,6 +159,7 @@ def render_markdown(commands: list[dict]) -> str:
         "Each command with `agents: true` becomes one MCP tool whose name replaces the first dot with an underscore.",
         "For example, `panel.create` becomes `panel_create`, while its MCP `title` keeps the dotted command name.",
         "Each declaration carries the command `brief`, the top-level `args` property types with `required`, and the `result` output schema.",
+        "For a job, `result` describes the job ID and `job_result` describes the output on the `done` event.",
         "The local read-only `tool_schema` tool returns the full `summary`, flags, example, and nested `args` schema on demand.",
         "The server still validates every tool call against the full command `args` schema before dispatch.",
         "Commands that return `png_base64` (`capture_frame` and `panel_render`) return MCP `image/png` content alongside the JSON metadata.",

@@ -60,8 +60,11 @@ const std::string& instructions_text() {
         ". app_info and app_instruments describe the app and its instruments, app_launch opens an instrument's page, "
         "and capture_frame returns the frame the app shows as a PNG. The other tools are the commands of Caliper's "
         "command layer: they read the data catalog, make loaders and build instruments written as blueprints. An app "
-        "without a command layer answers them with the error mcp.no_command_layer. A command that deletes or overwrites "
-        "saved data waits until the person approves it in the app, for up to two minutes. The resources hold the "
+        "without a command layer answers them with the error mcp.no_command_layer. A command that needs review returns "
+        "command.needs_approval and the approval ID at once. Read the decision with events_wait and the output with approval_result. "
+        "For a job ID, call events_wait with job and snapshot=true. Follow that cursor with job and follow=true. "
+        "Read the result on done or the reason on failed or cancelled. "
+        "The resources hold the "
         "Caliper documentation, " +
         std::string(caliper_names::kProductSdkTitle) +
         " headers, the JSON Schema of the blueprint format and the command table. Tools use the group prefixes app, "
@@ -688,7 +691,6 @@ Server::Server(ServerOptions options, Sink sink, Log log) : impl_(std::make_uniq
     AppClientOptions ao;
     ao.api_file = impl_->opt.api_file;
     ao.origin = impl_->opt.origin;
-    ao.command_timeout_ms = impl_->opt.command_timeout_ms;
     ao.app_timeout_ms = impl_->opt.app_timeout_ms;
     ao.table_timeout_ms = impl_->opt.table_timeout_ms;
     ao.builtin = impl_->opt.builtin_table;
@@ -701,8 +703,6 @@ Server::~Server() { shutdown(); }
 Error Server::open() {
     if (impl_->opt.origin != "mcp" && impl_->opt.origin != "agent")
         return {caliper_codes::kMcpBadOption, "The origin is mcp or agent.", "--origin"};
-    if (impl_->opt.command_timeout_ms < 1000)
-        return {caliper_codes::kMcpBadOption, "The command time limit is at least one second.", "--command-timeout"};
     ResourceOptions ro;
     ro.docs_dir = impl_->opt.docs_dir;
     ro.sdk_dir = impl_->opt.sdk_dir;

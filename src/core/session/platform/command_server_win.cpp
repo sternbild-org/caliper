@@ -9,7 +9,7 @@ struct CommandServer::Impl {
     CommandServerOptions options;
 };
 
-CommandServer::CommandServer(CommandQueue&, CommandServerOptions options) : impl_(std::make_unique<Impl>()) {
+CommandServer::CommandServer(Session&, CommandServerOptions options) : impl_(std::make_unique<Impl>()) {
     impl_->options = std::move(options);
 }
 CommandServer::~CommandServer() = default;

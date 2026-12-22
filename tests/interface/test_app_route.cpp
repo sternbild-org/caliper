@@ -16,11 +16,13 @@
 #include "parquet_writer.h"
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
+#include "../support/test_wait.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -124,9 +126,12 @@ json command(uint16_t port, const std::string& token, const std::string& name, c
 }
 
 json ok(uint16_t port, const std::string& token, const std::string& name, const json& args = json::object()) {
-    const json env = command(port, token, name, args);
+    json env = command(port, token, name, args);
+    caliper_test::follow_command_job(env, [&](const json& query) {
+        return command(port, token, "events.wait", query).at("result");
+    });
     REQUIRE_MESSAGE(env["ok"] == true, name << ": " << env.dump());
-    return env["result"];
+    return env.at("result");
 }
 
 size_t count_in(const std::string& text, const std::string& what) {
@@ -384,7 +389,7 @@ TEST_CASE("app route: the API file's token is an outside agent's, mcp, so its bl
     fs::create_directories(t.str("user-instruments"));
     fs::create_directories(data);
     // The person denies the outside agent's two edits on the approval cards
-    // (the hidden app's test decisions), so a held request answers at once.
+    // through the hidden app decisions file.
     {
         std::ofstream d(t.str("decisions.txt"));
         d << "deny panel.create mcp\ndeny panel.create mcp\n";
@@ -425,7 +430,18 @@ TEST_CASE("app route: the API file's token is an outside agent's, mcp, so its bl
         const json env = command(port, file_token, "panel.create", note, claim);
         INFO(env.dump());
         CHECK(env["ok"] == false);
-        CHECK(env["error"]["code"] == "command.denied");
+        REQUIRE(env["error"]["code"] == "command.needs_approval");
+        const auto id = env.at("error").at("approval");
+        json cursor = 0;
+        for (;;) {
+            const json page = command(port, file_token, "events.wait",
+                                      {{"kinds", {"approval"}}, {"cursor", cursor}, {"follow", true}}).at("result");
+            cursor = page.at("cursor");
+            const auto& events = page.at("events");
+            if (std::any_of(events.begin(), events.end(), [&](const json& event) {
+                    return event.at("approval") == id && event.at("state") == "denied";
+                })) break;
+        }
     }
     // The file's token reads as before.
     CHECK(http(port, "GET", "/v0/info", file_token).status == 200);

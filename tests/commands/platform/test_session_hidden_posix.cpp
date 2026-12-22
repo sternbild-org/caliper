@@ -146,7 +146,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     CHECK(replay.blueprint->panels.size() == 2);
     auto again = cb::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
-    const cb::CommandResult listed = again.session->invoke(inv("instrument.list"));
+    const cb::CommandResult listed = again.session->follow_job(again.session->invoke(inv("instrument.list")));
     REQUIRE(listed.ok);
     CHECK(listed.result["instruments"][0]["id"] == "temps-board");
 }

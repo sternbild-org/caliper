@@ -69,7 +69,6 @@
 #include <fstream>
 #include <iostream>
 #include <map>
-#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -505,9 +504,6 @@ struct Workspace {
     std::unique_ptr<Session> session;
     std::shared_ptr<RenderHost> host = std::make_shared<RenderHost>();
     std::unique_ptr<CommandServer> server;
-    std::mutex mutex;  // one invocation at a time: the drainer or this thread
-    std::atomic<bool> stop{false};
-    std::thread drainer;
     std::map<std::string, json> loaders;  // file stem -> {id, outputs}
 
     ~Workspace() {
@@ -515,18 +511,15 @@ struct Workspace {
             session->queue().shutdown();
             server->stop();
         }
-        stop.store(true);
-        if (drainer.joinable()) drainer.join();
     }
 
     CommandResult invoke(const std::string& name, json args, const std::string& preview = {}) {
-        std::lock_guard<std::mutex> lock(mutex);
         CommandInvocation inv;
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = CommandOrigin::ui;
         inv.preview = preview;
-        return session->invoke(std::move(inv));
+        return session->queue().submit_following(std::move(inv)).get();
     }
 };
 
@@ -565,6 +558,7 @@ bool build_workspace(const std::string& root, Workspace* w, std::string* problem
     if (!opened.error.ok()) return *problem = opened.error.message, false;
     w->session = std::move(opened.session);
     w->session->set_host(w->host);
+    w->session->queue().start_headless();
     CommandResult imported = w->invoke("data.import", {{"paths", {"data/run42_metrics.parquet", "data/attn.safetensors"}}});
     if (!imported.ok) return *problem = "data.import: " + imported.error.message, false;
     for (const auto& l : imported.result.value("loaders", json::array())) {
@@ -576,17 +570,8 @@ bool build_workspace(const std::string& root, Workspace* w, std::string* problem
     CommandServerOptions options;
     options.token = generate_session_token();
     options.origin = CommandOrigin::agent;  // the token is the sidecar's
-    w->server = std::make_unique<CommandServer>(w->session->queue(), options);
+    w->server = std::make_unique<CommandServer>(*w->session, options);
     if (Error e = w->server->start()) return *problem = e.message, false;
-    w->drainer = std::thread([w] {
-        while (!w->stop.load()) {
-            {
-                std::lock_guard<std::mutex> lock(w->mutex);
-                w->session->queue().drain();
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    });
     if (Error e = write_api_file(w->root + "/api", w->server->port(), options.token, &w->api_file))
         return *problem = e.message, false;
     return true;
@@ -663,7 +648,6 @@ std::string check(Workspace& w, const json& task, const std::string& preview, co
         return ids;
     };
     auto resolve = [&](const std::string& panel) {
-        std::lock_guard<std::mutex> lock(w.mutex);
         return w.session->resolve(panel, preview);
     };
 
@@ -836,7 +820,6 @@ TaskRun run_once(const Options& o, const Provider& p, const ModelCaps& caps, Wor
     ContextBundle bundle;
     json before;
     {
-        std::lock_guard<std::mutex> lock(w.mutex);
         bundle = build_context_bundle(*w.session, target, options);
         before = normal(blueprint::to_json(w.session->open_blueprint()->blueprint));
     }
@@ -934,7 +917,6 @@ TaskRun run_once(const Options& o, const Provider& p, const ModelCaps& caps, Wor
 
     json after;
     {
-        std::lock_guard<std::mutex> lock(w.mutex);
         const PreviewState st = w.session->preview(preview);
         after = st.error.ok() ? normal(blueprint::to_json(st.blueprint.blueprint)) : before;
     }

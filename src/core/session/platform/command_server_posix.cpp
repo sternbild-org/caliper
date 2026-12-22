@@ -2,6 +2,8 @@
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/session/command_server.h>
+#include <core/session/session.h>
+#include <core/session/events.h>
 
 #include "protocol/caliper_versions.gen.h"
 
@@ -15,6 +17,7 @@
 #include <cctype>
 #include <exception>
 #include <fstream>
+#include <future>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -197,14 +200,16 @@ struct Request {
 }  // namespace
 
 struct CommandServer::Impl {
-    CommandQueue& queue;
+    Session& session;
     CommandServerOptions options;
     struct Connection {
-        std::string credential, scope;
+        std::string credential;
+        std::string identity;  // CommandInvocation::connection
         std::shared_ptr<std::atomic<bool>> open;
     };
     std::mutex connections_mutex;
     std::vector<Connection> connections;
+    const std::string token_identity = generate_session_token();
     int listener = -1;
     int wake[2] = {-1, -1};
     std::uint16_t port = 0;
@@ -220,7 +225,7 @@ struct CommandServer::Impl {
     std::mutex workers_mutex;
     std::vector<Worker> workers;
 
-    Impl(CommandQueue& q, CommandServerOptions o) : queue(q), options(std::move(o)) {}
+    Impl(Session& s, CommandServerOptions o) : session(s), options(std::move(o)) {}
 
     void reap(bool all) {
         std::vector<Worker> finished;
@@ -511,23 +516,56 @@ struct CommandServer::Impl {
                                            "; X-Caliper-Origin cannot name another.");
         const std::string turn = header(req, "x-caliper-turn");
         if (connection.open) {
-            inv.agent_turn = connection.scope + "/" + turn;
+            inv.agent_turn = connection.identity + "/" + turn;
             inv.turn_open = connection.open;
         }
+        // The token of an agent or a program belongs to one client. The mcp
+        // token is in the API file for each outside client, thus only a
+        // connection identifies one.
+        inv.connection = connection.open || options.origin == CommandOrigin::mcp ? connection.identity : token_identity;
         inv.group = header(req, "x-caliper-group");
         inv.preview = header(req, "x-caliper-preview");
 
-        SubmitOptions submit;
-        if (inv.origin == CommandOrigin::api) {
-            submit.wait_for_approval = false;
-        } else {
-            submit.wait_for_approval = true;
-            submit.approval_timeout = options.approval_wait;
+        // Follow the same cursor as the app. Only an explicit event read
+        // can wait for a decision, and the frame thread stays free to act.
+        if (inv.name == "events.wait") {
+            // The server accepts one request per socket. After its body,
+            // EOF withdraws a follow. The wake pipe also covers server stop.
+            if (is_event_follow(inv.args)) return follow(fd, std::move(inv));
+            return json_response(command_result_to_json(
+                wait_for_events(session.queue(), session.events(), std::move(inv), &stopping)));
         }
-        std::future<CommandResult> future = queue.submit(std::move(inv), submit);
+        auto future = session.queue().submit(std::move(inv));
         if (future.wait_for(options.max_command_wait) != std::future_status::ready)
             return error_response(504, "The command did not finish in time.");
         return json_response(command_result_to_json(future.get()));
+    }
+
+    Response follow(int fd, CommandInvocation inv) {
+        // The condition variable and socket cannot share one wait. Close
+        // the write end when the ring answers to release the socket wait.
+        int done[2];
+        if (::pipe(done) != 0) return error_response(503, "Cannot watch the event connection.");
+        std::atomic<bool> cancelled{false};
+        std::future<CommandResult> result;
+        try {
+            result = std::async(std::launch::async, [&] {
+                struct Signal {
+                    int fd;
+                    ~Signal() { ::close(fd); }
+                } signal{done[1]};
+                return wait_for_events(session.queue(), session.events(), std::move(inv), &cancelled);
+            });
+        } catch (...) {
+            ::close(done[0]);
+            ::close(done[1]);
+            throw;
+        }
+        pollfd sockets[] = {{fd, POLLIN, 0}, {wake[0], POLLIN, 0}, {done[0], POLLIN, 0}};
+        while (::poll(sockets, std::size(sockets), -1) < 0 && errno == EINTR) {}
+        if (!sockets[2].revents) session.events().cancel_wait(cancelled);
+        ::close(done[0]);
+        return json_response(command_result_to_json(result.get()));
     }
 
     void serve(int fd) {
@@ -623,8 +661,8 @@ struct CommandServer::Impl {
     }
 };
 
-CommandServer::CommandServer(CommandQueue& queue, CommandServerOptions options)
-    : impl_(std::make_unique<Impl>(queue, std::move(options))) {}
+CommandServer::CommandServer(Session& session, CommandServerOptions options)
+    : impl_(std::make_unique<Impl>(session, std::move(options))) {}
 
 CommandServer::~CommandServer() { stop(); }
 
@@ -667,7 +705,7 @@ std::uint64_t CommandServer::served() const { return impl_->served.load(); }
 void CommandServer::stop() {
     Impl& im = *impl_;
     if (im.listener < 0) return;
-    im.stopping.store(true);
+    im.session.events().cancel_wait(im.stopping);
     const char byte = 1;
     if (::write(im.wake[1], &byte, 1) < 0) {
         // The acceptor also wakes on its poll timeout.

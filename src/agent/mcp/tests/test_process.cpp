@@ -281,7 +281,7 @@ TEST_CASE("a modern session drives every route of the fake API") {
     FakeApi api("modern");
     api.start();
     const fs::path docs = docs_dir(api.dir);
-    McpChild child({"--api-file", api.api_file(), "--docs", docs.string(), "--command-timeout", "20"});
+    McpChild child({"--api-file", api.api_file(), "--docs", docs.string()});
 
     const json d = child.request("d", "server/discover", json::object());
     CHECK(d["result"]["supportedVersions"][0] == "2026-07-28");
@@ -365,7 +365,7 @@ TEST_CASE("a modern session drives every route of the fake API") {
     check_no_token(child, api);
 }
 
-TEST_CASE("a call held for approval waits while other requests go on, and can be denied, cancelled or timed out") {
+TEST_CASE("a slow command permits concurrent requests and cancellation") {
     const CommandDescriptor* held = pick([](const CommandDescriptor& c) { return c.destructive; });
     REQUIRE(held);
     CAPTURE(held->name);
@@ -374,9 +374,9 @@ TEST_CASE("a call held for approval waits while other requests go on, and can be
     api.hold_command = held->name;
     api.hold_ms = 1500;
     api.start();
-    McpChild child({"--api-file", api.api_file(), "--command-timeout", "20"});
+    McpChild child({"--api-file", api.api_file()});
 
-    // Approved after 1.5 s; a ping and a duplicate id are answered meanwhile.
+    // A slow response leaves the server free to process a ping and a duplicate ID.
     json meta = modern_meta();
     const auto t0 = Clock::now();
     child.send({{"jsonrpc", "2.0"}, {"id", "held"}, {"method", "tools/call"},
@@ -418,17 +418,6 @@ TEST_CASE("a call held for approval waits while other requests go on, and can be
     const ExitStatus st = child.finish();
     CHECK(st.success());
     check_no_token(child, api);
-
-    // A call that outlasts --command-timeout.
-    api.hold_ms = 4000;
-    McpChild quick({"--api-file", api.api_file(), "--command-timeout", "1"});
-    const auto t2 = Clock::now();
-    const json late = error_of(quick.call("late", tool, held->examples[0]));
-    CHECK(late["code"] == "mcp.timeout");
-    // A call that waited for the held answer would last the whole hold.
-    CHECK(Clock::now() - t2 < std::chrono::milliseconds(api.hold_ms.load()));
-    CHECK(quick.finish().success());
-    check_no_token(quick, api);
 }
 
 TEST_CASE("the app restarting, a stale token, a changed table and an app without a command layer") {

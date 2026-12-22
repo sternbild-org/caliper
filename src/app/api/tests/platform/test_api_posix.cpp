@@ -23,6 +23,7 @@
 #define STBI_ONLY_PNG
 #include <stb_image.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -33,6 +34,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -870,7 +872,7 @@ const std::vector<std::string> kPersonUiCommands = {
     "cursor.get", "cursor.set", "cursor.step", "run.state", "run.pause", "run.set_param", "run.action",
     "state.get", "state.set", "control.set", "selection.get", "selection.set", "blueprint.get", "panel.data",
     "run.eval", "run.list", "run.start", "run.fork", "run.stop", "instrument.list", "instrument.open",
-    "approval.decide", "events.wait"};
+    "approval.decide", "approval.cancel", "approval.result", "events.wait", "job.cancel"};
 
 const std::string kUsed = "api_used_launch_code-0123456789abcd";  // the code the live session came from
 
@@ -1251,9 +1253,48 @@ TEST_CASE("api: a command's body is a JSON object, checked without building it")
     CHECK(body_shape("{\"a\":" + deep + "}") == BodyShape::TooDeep);
 }
 
+TEST_CASE("api: each token stands for a connection of its own, which no request and no restart repeats") {
+    caliper_api::Options o;
+    o.mcp_token = "api_mcp_token-0123456789abcdefghij";
+    o.viewer_token = "api_viewer_token-0123456789abcdef";
+    std::vector<std::string> seen;
+    // Two servers with the same options, as before and after a restart.
+    for (int run = 0; run < 2; ++run) {
+        FakeApp app(o);
+        auto gw = std::make_shared<FakeGateway>();
+        app.server->set_command_gateway(gw);
+        const uint16_t port = app.port();
+        auto connection_of = [&](const std::string& token) {
+            const Response r = http(port, "POST", "/v0/commands/blueprint.get",
+                                    bearer(token) + "Content-Type: application/json\r\nContent-Length: 2\r\n", {}, "{}");
+            REQUIRE(r.status == 200);
+            std::lock_guard<std::mutex> g(gw->mu);
+            return gw->requests.back().connection;
+        };
+        std::vector<std::string> tokens{kToken, o.viewer_token};
+        for (int i = 0; i < 2; ++i) {
+            tokens.push_back(app.server->issue_token("mcp"));
+            tokens.push_back(app.server->issue_token("agent", "chat"));
+            // The exchange of a launch code gives the token of a browser page,
+            // and the next code ends that session.
+            const std::string token = exchange_code(port, app.server->issue_launch_code()).token;
+            seen.push_back(connection_of(token));
+            CHECK(connection_of(token) == seen.back());
+        }
+        for (const std::string& token : tokens) {
+            seen.push_back(connection_of(token));
+            CHECK(connection_of(token) == seen.back());
+            CHECK(seen.back() != token);
+        }
+        // Each outside client reads this token, thus it identifies none.
+        CHECK(connection_of(o.mcp_token).empty());
+    }
+    CHECK(std::count(seen.begin(), seen.end(), std::string()) == 0);
+    CHECK(std::set<std::string>(seen.begin(), seen.end()).size() == seen.size());
+}
+
 TEST_CASE("api: the command endpoints hand requests to the gateway on the frame thread, with every refusal") {
     caliper_api::Options o;
-    o.command_approval_wait_ms = 4321;
     o.mcp_token = "api_mcp_token-0123456789abcdefghij";
     const std::string mcp = o.mcp_token;
     FakeApp app(o);
@@ -1292,18 +1333,15 @@ TEST_CASE("api: the command endpoints hand requests to the gateway on the frame 
     CHECK(env.find("result")->find("preview")->as_string() == "try-2");
     CHECK(env.find("result")->find("args")->as_string() == args);
     REQUIRE(gw->submitted() == 1);
-    CHECK(gw->requests[0].approval_wait_ms == 4321);
     CHECK(gw->threads[0] == app.frame.get_id());
     // From api the command answers at once when it needs approval; agent waits as mcp does.
     CHECK(post_command(port, "blueprint.get", "{}").status == 200);
     CHECK(post_as(agent, "blueprint.get", "{}").status == 200);
     REQUIRE(gw->submitted() == 3);
     CHECK(gw->requests[1].origin == "api");
-    CHECK(gw->requests[1].approval_wait_ms == 0);
     CHECK(gw->requests[1].group.empty());
     CHECK(gw->requests[1].preview.empty());
     CHECK(gw->requests[2].origin == "agent");
-    CHECK(gw->requests[2].approval_wait_ms == 4321);
     // A body that is JSON but not an object, or too deep, is the command layer's
     // invalid_args with 200; the gateway never sees it.
     for (const std::string& body : {std::string("[1,2]"), "{\"a\":" + std::string(70, '[') + std::string(70, ']') + "}"}) {

@@ -1,7 +1,6 @@
 // The approval cards without a window: their logic over a real builder
 // Session with review on, as the app's frame loop drives it (the queue
-// drained, then the cards synced), on a hand-moved clock for the queue's time
-// limits; and the strip's layout as plain rectangles at two window sizes with
+// drained, then the cards synced), and the strip at two window sizes with
 // one, three and eight cards, at two text scales.
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/approval_cards.h"
@@ -47,10 +46,9 @@ namespace {
 bool ready(std::future<CommandResult>& f) { return f.wait_for(0s) == std::future_status::ready; }
 
 // A workspace with one table and an open blueprint of one series panel, a
-// session whose queue runs on a hand-moved clock, and the cards over it.
+// session, and the cards over it.
 struct Rig {
     std::string root, ws;
-    std::chrono::steady_clock::time_point clock{};
     std::unique_ptr<caliper_builder::Session> s;
     std::vector<std::array<std::string, 3>> activity;
     std::ostringstream err;
@@ -65,7 +63,7 @@ struct Rig {
                       "0.1 + 0.8 * (1 - exp(-range / 40.0)) AS accuracy FROM range(100)");
         caliper_builder::SessionOptions o;
         o.registry.check_results = true;
-        o.queue.now = [this] { return clock; };
+        o.permissions_file = root + "/agent-permissions.json";
         auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, o);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         s = std::move(opened.session);
@@ -87,18 +85,26 @@ struct Rig {
         s->close();
     }
 
-    // A call as Caliper API submits one from mcp or agent: held for the
-    // person's decision for up to 120 seconds.
+    CommandResult outcome(std::future<CommandResult>& response) {
+        auto result = response.get();
+        REQUIRE(result.error.code == "command.needs_approval");
+        while (!result.approval.empty()) {
+            const auto answer = s->queue().approval_outcome(result.approval);
+            REQUIRE(answer);
+            result = *answer;
+        }
+        return s->follow_job(std::move(result));
+    }
+
     std::future<CommandResult> submit(const std::string& name, json args, CommandOrigin origin = CommandOrigin::mcp,
                                       std::string preview = {}) {
         CommandInvocation inv;
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = origin;
+        inv.connection = "client";   // one outside client, which owns each request that it sends
         inv.preview = std::move(preview);
-        caliper_builder::SubmitOptions so;
-        so.approval_timeout = 120s;
-        return s->queue().submit(std::move(inv), so);
+        return s->queue().submit(std::move(inv));
     }
     // One frame of the app: the queue drained, then the cards synced.
     void frame(double dt = 0.2, bool busy = false) {
@@ -149,19 +155,13 @@ TEST_CASE("approval cards: an mcp blueprint edit waits as a card with its diff, 
     CHECK(c.full_diff.find("y_log = true") != std::string::npos);
     CHECK(c.full_diff.find("y_log = false") != std::string::npos);
     CHECK(c.panels == std::vector<std::string>{"curves"});
-    REQUIRE(c.time_left);
-    CHECK(*c.time_left == 120s);
     CHECK(r.cards->card_for_panel("curves") == &c);
     CHECK(r.cards->waiting() == 1);
     REQUIRE(r.activity.size() == 1);
     CHECK(r.activity[0] == std::array<std::string, 3>{"mcp approval", "panel.patch \xC2\xB7 Loss and accuracy", "waiting"});
     CHECK(r.err.str().find("[approval] ap-1 panel.patch (mcp) waiting") != std::string::npos);
-    CHECK_FALSE(ready(f));
+    CHECK(ready(f));
 
-    // The time left follows the queue's clock.
-    r.clock += 30s;
-    r.frame();
-    CHECK(*r.only().time_left == 90s);
     CHECK(r.activity.size() == 1);
 
     // Approve goes through the queue; the decision runs at the next drain.
@@ -172,7 +172,7 @@ TEST_CASE("approval cards: an mcp blueprint edit waits as a card with its diff, 
     CHECK(r.y_log() == true);
     r.frame();
     REQUIRE(ready(f));
-    const CommandResult res = f.get();
+    const CommandResult res = r.outcome(f);
     CHECK_MESSAGE(res.ok, res.error.code);
     CHECK(r.y_log() == false);
     CHECK(r.only().state == ApprovalState::approved);
@@ -195,10 +195,21 @@ TEST_CASE("approval cards: a governed agent's card offers its rules; Always allo
     CHECK(r.only().rules);
     CHECK(std::string(approval_approve_label(true)) == "Allow once");
     CHECK(approval_always_label("panel.patch") == "Always allow panel.patch");
+    // A rule that the file does not take leaves the card, and the card states why.
+    const std::string file = r.root + "/agent-permissions.json";
+    std::ofstream(file) << "{";
+    const size_t warnings = r.only().warnings.size();
+    CHECK_FALSE(r.cards->allow_always(r.only().id, true));
+    CHECK_FALSE(r.cards->allow_always(r.only().id, true));
+    r.frame();
+    CHECK(r.only().state == ApprovalState::waiting);
+    REQUIRE(r.only().warnings.size() == warnings + 1);
+    CHECK(r.only().warnings.back().rfind("permissions.read_failed: ", 0) == 0);
+    std::filesystem::remove(file);
     CHECK(r.cards->allow_always(r.only().id, true));
     r.frame();
     REQUIRE(ready(f));
-    CHECK(f.get().ok);
+    CHECK(r.outcome(f).ok);
     CHECK(r.s->saved_agent_rules() == std::vector<caliper_builder::AgentRule>{{"mcp", "panel.patch"}});
     // The next one runs without a card.
     auto g = r.submit("panel.patch", y_log_patch(true));
@@ -212,9 +223,7 @@ TEST_CASE("approval cards: a governed agent's card offers its rules; Always allo
     w.args = y_log_patch(false);
     w.origin = CommandOrigin::agent;
     w.client = "widget";
-    caliper_builder::SubmitOptions so;
-    so.approval_timeout = 120s;
-    auto h = r.s->queue().submit(std::move(w), so);
+    auto h = r.s->queue().submit(std::move(w));
     r.frame(1.5);
     REQUIRE(r.cards->waiting() == 1);
     const ApprovalCard* wc = nullptr;
@@ -225,7 +234,7 @@ TEST_CASE("approval cards: a governed agent's card offers its rules; Always allo
     CHECK_FALSE(r.cards->allow_always(wc->id, false));
     CHECK(r.cards->deny(wc->id));
     r.frame();
-    CHECK(h.get().error.code == "command.denied");
+    CHECK(r.outcome(h).error.code == "command.denied");
     // The layout gives the rule answers a row of their own above the buttons.
     ApprovalLayoutInput in;
     in.width = 1440;
@@ -253,31 +262,25 @@ TEST_CASE("approval cards: Deny answers command.denied and leaves the blueprint"
     CHECK(r.cards->deny(r.only().id));
     r.frame();
     REQUIRE(ready(f));
-    CHECK(f.get().error.code == "command.denied");
+    CHECK(r.outcome(f).error.code == "command.denied");
     CHECK(r.y_log() == true);
     CHECK(r.only().state == ApprovalState::denied);
     CHECK(r.activity.back()[2] == "denied");
     CHECK(std::string(approval_state_tag(r.only().state)) == "DENIED");
 }
 
-TEST_CASE("approval cards: a request that times out leaves the strip") {
-    Rig r("timeout");
-    auto f = r.submit("panel.patch", y_log_patch(false));
+TEST_CASE("approval cards: cancelling the command withdraws its card") {
+    Rig r("cancel");
+    auto call = r.submit("panel.patch", y_log_patch(false));
     r.frame();
-    REQUIRE(r.cards->waiting() == 1);
-    r.clock += 119s;
+    const auto request = call.get();
+    REQUIRE(request.approval == r.only().id);
+    auto cancelled = r.submit("approval.cancel", {{"approval", request.approval}});
     r.frame();
-    CHECK(r.cards->waiting() == 1);
-    CHECK(*r.only().time_left == 1s);
-    r.clock += 2s;
-    r.frame();   // the drain withdraws it, then the card settles
-    REQUIRE(ready(f));
-    CHECK(f.get().error.code == "command.approval_timeout");
+    CHECK(cancelled.get().ok);
     CHECK(r.cards->waiting() == 0);
-    CHECK(r.only().state == ApprovalState::timed_out);
-    CHECK(r.activity.back()[2] == "timed out");
-    r.frame(2.1);
-    CHECK(r.cards->cards().empty());
+    CHECK(r.only().state == ApprovalState::withdrawn);
+    CHECK(r.activity.back()[2] == "cancelled");
     CHECK(r.y_log() == true);
 }
 
@@ -292,7 +295,7 @@ TEST_CASE("approval cards: an edit that conflicts after the blueprint changed un
     CHECK(r.cards->approve(id));
     r.frame();
     REQUIRE(ready(f));
-    CHECK(f.get().error.code == "history.conflict");
+    CHECK(r.outcome(f).error.code == "history.conflict");
     CHECK(r.only().state == ApprovalState::conflict);
     CHECK(r.only().error == "history.conflict");
     CHECK(r.activity.back()[2] == "history.conflict");
@@ -310,9 +313,7 @@ TEST_CASE("approval cards: a destructive command's card says what is lost, and a
     del.name = "loader.delete";
     del.args = {{"id", "m"}};
     del.origin = CommandOrigin::api;
-    caliper_builder::SubmitOptions now;
-    now.wait_for_approval = false;
-    auto g = r.s->queue().submit(del, now);
+    auto g = r.s->queue().submit(del);
     r.frame();
     REQUIRE(ready(g));
     CHECK(g.get().error.code == "command.needs_approval");
@@ -325,17 +326,15 @@ TEST_CASE("approval cards: a destructive command's card says what is lost, and a
     CHECK(save.review);
     CHECK(save.loss.empty());
     CHECK(save.diff.empty());
-    CHECK(save.time_left);
     CHECK(gone.who == "Caliper API");
     CHECK(gone.what == "loader.delete \xC2\xB7 m");
     CHECK(gone.loss == "Loader m and its tables deleted");
-    CHECK_FALSE(gone.time_left);
     CHECK(r.cards->waiting() == 2);
     CHECK(r.cards->approve(save.id));
     CHECK(r.cards->deny(gone.id));
     r.frame();
     REQUIRE(ready(f));
-    CHECK(f.get().ok);
+    CHECK(r.outcome(f).ok);
     CHECK(r.cards->waiting() == 0);
     CHECK(r.s->queue().approval_outcome(r.cards->cards()[1].id)->error.code == "command.denied");
     CHECK(r.activity.size() == 4);
@@ -360,7 +359,7 @@ TEST_CASE("approval cards: an approval made void by a change of what the card sh
     CHECK(second.state == ApprovalState::waiting);
     CHECK(second.name == "instrument.save");
     CHECK(r.cards->waiting() == 1);
-    CHECK_FALSE(ready(f));
+    CHECK(ready(f));
     CHECK(r.err.str().find("[approval] " + first + " instrument.save (mcp) reissued as " + second.id) != std::string::npos);
     CHECK(r.err.str().find("failed") == std::string::npos);
     CHECK(r.err.str().find("history.conflict") == std::string::npos);
@@ -369,7 +368,7 @@ TEST_CASE("approval cards: an approval made void by a change of what the card sh
     CHECK(r.cards->approve(second_id));
     r.frame();
     REQUIRE(ready(f));
-    CHECK(f.get().ok);
+    CHECK(r.outcome(f).ok);
     CHECK(r.cards->waiting() == 0);
 }
 
@@ -390,7 +389,7 @@ TEST_CASE("approval cards: a new panel's card lists its keys, and the origins re
     r.cards->approve(c.id);
     r.frame();
     REQUIRE(ready(f));
-    CHECK(f.get().ok);
+    CHECK(r.outcome(f).ok);
     CHECK(r.open_json().dump().find("\"rows\"") != std::string::npos);
 
     CommandInvocation inv;
@@ -423,10 +422,8 @@ TEST_CASE("approval cards: nothing is read while a long command holds the regist
     CHECK(r.cards->cards().empty());
     r.frame(0.2, false);
     CHECK(r.cards->waiting() == 1);
-    // The time left still moves while busy, and a decision still queues.
-    r.clock += 10s;
+    // A decision can still enter the queue while the worker is busy.
     r.frame(0.2, true);
-    CHECK(*r.only().time_left == 110s);
     CHECK(r.cards->approve(r.only().id));
     r.frame(0.2, true);
     CHECK(r.only().state == ApprovalState::deciding);
@@ -450,7 +447,7 @@ TEST_CASE("approval cards: the test decisions file decides the oldest matching c
     CHECK(r.only().state == ApprovalState::deciding);
     r.frame();
     REQUIRE(ready(a));
-    CHECK(a.get().ok);
+    CHECK(r.outcome(a).ok);
     CHECK(r.err.str().find("decision line ignored: bogus line") != std::string::npos);
     // A decision for another origin waits for a card of that origin.
     auto b = r.submit("panel.patch", y_log_patch(true));
@@ -459,7 +456,7 @@ TEST_CASE("approval cards: the test decisions file decides the oldest matching c
     r.frame();
     r.frame();
     REQUIRE(ready(b));
-    CHECK(b.get().error.code == "command.denied");
+    CHECK(r.outcome(b).error.code == "command.denied");
 }
 
 TEST_CASE("approval cards: the compact lines of a unified diff pair a removed and an added key") {
@@ -544,13 +541,13 @@ void check_strip(const ApprovalStripLayout& L, const ApprovalLayoutInput& in, co
             CHECK_FALSE(c.card.overlaps(L.cards[i + 1].card));
             CHECK(L.cards[i + 1].card.x > c.card.x);
         }
-        std::vector<WidgetRect> parts = {c.who, c.what, c.time, c.body, c.warnings, c.approve, c.deny, c.diff};
+        std::vector<WidgetRect> parts = {c.who, c.what, c.body, c.warnings, c.approve, c.deny, c.diff};
         for (const WidgetRect& p : parts) {
             if (p.empty()) continue;
             INFO("part at " << p.x << "," << p.y << " " << p.w << "x" << p.h);
             CHECK(c.card.contains(p));
         }
-        std::vector<WidgetRect> row = {c.who, c.what, c.time};
+        std::vector<WidgetRect> row = {c.who, c.what};
         std::vector<WidgetRect> buttons = {c.approve, c.deny, c.diff};
         for (auto* group : {&row, &buttons})
             for (size_t a = 0; a < group->size(); ++a)
@@ -591,7 +588,6 @@ TEST_CASE("approval cards: the strip's layout at two window sizes with one, thre
         CHECK(L.cards[0].diff_shown == 3);
         CHECK_FALSE(L.cards[0].diff_folded);
         CHECK(!L.cards[0].warnings.empty());
-        CHECK(!L.cards[0].time.empty());
         CHECK(!L.cards[0].diff.empty());
         CHECK(!L.label.empty());
         if (k.n >= 3) {
@@ -812,7 +808,7 @@ TEST_CASE("approval cards: Details shows when no Python interpreter was found") 
     CHECK(card.detail.find("No Python interpreter was found.\nStart train.py") == 0);
     REQUIRE(r.cards->deny(card.id));
     r.frame();
-    CHECK(result.get().error.code == "command.denied");
+    CHECK(r.outcome(result).error.code == "command.denied");
 }
 
 TEST_CASE("approval cards: desktop tray card and +N overflow expose full interpreter path and source before approval") {
@@ -970,10 +966,10 @@ TEST_CASE("approval cards: desktop tray card and +N overflow expose full interpr
 
     for (const ApprovalCard& c : r.cards->cards()) r.cards->deny(c.id);
     r.frame();
-    CHECK(f_script.get().error.code == "command.denied");
-    CHECK(f_infer.get().error.code == "command.denied");
-    CHECK(f_edit1.get().error.code == "command.denied");
-    CHECK(f_edit2.get().error.code == "command.denied");
+    CHECK(r.outcome(f_script).error.code == "command.denied");
+    CHECK(r.outcome(f_infer).error.code == "command.denied");
+    CHECK(r.outcome(f_edit1).error.code == "command.denied");
+    CHECK(r.outcome(f_edit2).error.code == "command.denied");
 }
 
 TEST_CASE("approval cards: a cached or pending run.start card keeps its bound interpreter and invalidates on path or source changes") {
@@ -995,7 +991,7 @@ TEST_CASE("approval cards: a cached or pending run.start card keeps its bound in
         {"path", {other_path, "workspace"}},
     };
 
-    // Cached card path (wait_for_approval = true): card shows the initial interpreter, then interpreter changes
+    // The card shows the initial interpreter. Then the interpreter changes
     // before approval. Approving starts nothing and reissues a card naming the updated interpreter.
     for (const auto& item : mutations) {
         const std::string& label = item.first;
@@ -1011,7 +1007,7 @@ TEST_CASE("approval cards: a cached or pending run.start card keeps its bound in
         runner.interp = changed;
         REQUIRE(r.cards->approve(first.id));
         r.frame();
-        CHECK_FALSE(ready(fut));
+        CHECK(ready(fut));
         CHECK(runner.starts.empty());
         const ApprovalCard reissued = r.only();
         CHECK(reissued.id != first.id);
@@ -1022,7 +1018,7 @@ TEST_CASE("approval cards: a cached or pending run.start card keeps its bound in
         REQUIRE(r.cards->approve(reissued.id));
         r.frame();
         REQUIRE(ready(fut));
-        CHECK(fut.get().ok);
+        CHECK(r.outcome(fut).ok);
         REQUIRE(runner.starts.size() == 1);
         CHECK(runner.starts[0].reviewed_interpreter == std::optional<caliper_builder::RunInterpreter>(changed));
         runner.starts.clear();
@@ -1030,16 +1026,14 @@ TEST_CASE("approval cards: a cached or pending run.start card keeps its bound in
         CHECK(r.cards->cards().empty());
     }
 
-    // Uncached card path (interpreter mutates after park but before ApprovalCards::sync builds the card,
-    // and wait_for_approval = false): the card still shows the parked interpreter, and approving yields conflict.
+    // The API also receives a new ID if the interpreter changes before
+    // the first frame that draws the card.
     runner.interp = initial;
     CommandInvocation inv;
     inv.name = "run.start";
     inv.origin = CommandOrigin::api;
     inv.args = {{"script", "train.py"}};
-    caliper_builder::SubmitOptions unheld;
-    unheld.wait_for_approval = false;
-    auto parked = r.s->queue().submit(inv, unheld);
+    auto parked = r.s->queue().submit(inv);
     r.s->queue().drain();
     REQUIRE(ready(parked));
     REQUIRE(parked.get().error.code == "command.needs_approval");
@@ -1055,8 +1049,10 @@ TEST_CASE("approval cards: a cached or pending run.start card keeps its bound in
     r.frame();
     CHECK(runner.starts.empty());
     const ApprovalCard settled = r.only();
-    CHECK(settled.state == ApprovalState::conflict);
-    CHECK(settled.error == "history.conflict");
+    CHECK(settled.state == ApprovalState::waiting);
+    CHECK(settled.id != shown.id);
+    REQUIRE(r.s->queue().approval_outcome(shown.id));
+    CHECK(r.s->queue().approval_outcome(shown.id)->approval == settled.id);
 }
 
 TEST_CASE("approval cards: narrow cards wrap multiple design-lint warnings and expose every remedy") {
@@ -1118,7 +1114,7 @@ TEST_CASE("approval cards: narrow cards wrap multiple design-lint warnings and e
         if (folded) {
             first_call = r.submit("panel.patch", y_log_patch(false));
             r.frame();
-            REQUIRE_FALSE(ready(first_call));
+            REQUIRE(ready(first_call));
         }
         caliper_builder::blueprint::Piece piece;
         piece.name = "lint_warn_piece";
@@ -1153,11 +1149,7 @@ return {
 
         auto pending_call = r.submit("blueprint.set_text", {{"text", caliper_builder::blueprint::to_toml(bp)}});
         r.s->queue().drain();
-        if (ready(pending_call)) {
-            const CommandResult unexpected = pending_call.get();
-            FAIL_CHECK("blueprint.set_text was not parked for approval: " << unexpected.error.code << ": "
-                                                                          << unexpected.error.message);
-        }
+        REQUIRE(ready(pending_call));
 
         ImGuiContext* ctx = ImGui::CreateContext();
         struct CtxGuard {
@@ -1396,10 +1388,10 @@ return {
         CHECK(r.cards->deny(card.id));
         r.frame();
         REQUIRE(ready(pending_call));
-        CHECK(pending_call.get().error.code == "command.denied");
+        CHECK(r.outcome(pending_call).error.code == "command.denied");
         if (folded) {
             REQUIRE(ready(first_call));
-            CHECK(first_call.get().error.code == "command.denied");
+            CHECK(r.outcome(first_call).error.code == "command.denied");
         }
     }
 }
@@ -1936,11 +1928,11 @@ TEST_CASE("approval cards: native views escape interpreter glyphs missing from b
     REQUIRE(r.cards->deny(r.cards->cards()[3].id));
     r.frame();
     REQUIRE(ready(f_raw));
-    CHECK(f_raw.get().ok);
+    CHECK(r.outcome(f_raw).ok);
     REQUIRE(runner.starts.size() == 1);
     REQUIRE(runner.starts[0].reviewed_interpreter.has_value());
     CHECK(runner.starts[0].reviewed_interpreter->path == raw_path);
-    CHECK(f_short.get().error.code == "command.denied");
-    CHECK(f_edit1.get().error.code == "command.denied");
-    CHECK(f_edit2.get().error.code == "command.denied");
+    CHECK(r.outcome(f_short).error.code == "command.denied");
+    CHECK(r.outcome(f_edit1).error.code == "command.denied");
+    CHECK(r.outcome(f_edit2).error.code == "command.denied");
 }
