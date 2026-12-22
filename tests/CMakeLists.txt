@@ -662,12 +662,11 @@ if(TARGET caliper)
         # The real app with its window never shown (--hidden, the mechanism of
         # tests/support/glfw_background.h) and Caliper API: every endpoint, the capture
         # of the hidden window's frame, the stream on /v3/stream, and a normal
-        # close on SIGTERM. Skipped without a Metal device.
+        # close on SIGTERM. Skipped without a GPU device (tests/support/app_renderer.h).
         add_test(NAME caliper_cli_app_hidden
                  COMMAND caliper_tests "--test-case=api: the hidden app serves*")
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
-            ENVIRONMENT "${_api_env}"
-            SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+            ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
         # The app's live page as a 3.1 viewer (tests/commands/test_net_hub.cpp): the
         # hidden app attached with --url through an in-process hub, its run bar
         # clicked by scripted ImGui input, with and without --allow-control.

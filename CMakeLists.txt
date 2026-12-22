@@ -1189,7 +1189,7 @@ include(cmake/CaliperPackage.cmake)
 # session and the page instead of their stubs. Its tests drive the
 # session with a fake frame loop and the hidden app with a command script
 # (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
-# other process tests are, and is skipped without a Metal device.
+# other process tests are, and is skipped without a GPU device.
 if(TARGET caliper_builder_session)
     # Propagate CALIPER_WITH_BUILDER=1 once from caliper_builder_session so
     # every host target and test that links the session shares one switch.
@@ -1204,8 +1204,9 @@ if(TARGET caliper_builder_session)
         target_link_libraries(caliper_builder_session_tests PRIVATE caliper_session_checks)
         target_sources(caliper_builder_session_tests PRIVATE tests/commands/test_luau_checks.cpp)
         target_link_libraries(caliper_tests PRIVATE caliper_session_checks)
-        add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp src/app/builder/app_session.cpp)
-        target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
+        add_executable(caliper_app_session_tests tests/support/app_test_main.cpp tests/commands/test_app_session.cpp
+            src/app/builder/app_session.cpp)
+        target_link_libraries(caliper_app_session_tests PRIVATE doctest::doctest
             caliper_session_checks caliper_builder_session caliper_api_session libcaliper caliper_builder_mcp)
         target_include_directories(caliper_app_session_tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/third_party/stb)
@@ -1300,7 +1301,7 @@ if(TARGET caliper_builder_session)
                      COMMAND caliper_app_session_tests "--test-case=app session: the hidden app*")
             set_tests_properties(caliper_app_session_hidden PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                SKIP_RETURN_CODE 77)   # tests/support/app_renderer.h
         endif()
     endif()
     # The host's catalog providers for live views, feed channels and metrics.
