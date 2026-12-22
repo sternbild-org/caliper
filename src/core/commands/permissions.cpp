@@ -2,11 +2,11 @@
 #include <core/commands/permissions.h>
 
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/platform/whole_file.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -15,9 +15,6 @@
 #include <system_error>
 #include <unordered_set>
 
-#ifdef _WIN32
-#include <process.h>
-#endif
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/file.h>
@@ -424,45 +421,24 @@ Error write_agent_permissions(const std::string& path, const AgentPermissionsFil
     const fs::path p = fs::u8path(path);
     std::error_code ec;
     if (!p.parent_path().empty()) fs::create_directories(p.parent_path(), ec);
-    // A temporary name of this process, so that two apps never share one.
-    static std::atomic<unsigned> counter{0};
-#ifndef _WIN32
-    const long pid = static_cast<long>(::getpid());
-#else
-    const long pid = static_cast<long>(_getpid());
-#endif
-    fs::path tmp = p;
-    tmp += ".tmp-" + std::to_string(pid) + "-" + std::to_string(counter++);
-    auto failed = [&](const std::string& why) {
-        fs::remove(tmp, ec);
-        return Error(caliper_codes::kPermissionsWriteFailed, "The agent permissions could not be saved: " + why, path);
-    };
-#ifndef _WIN32
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_TRUNC, 0600);
-    if (fd < 0) return failed("the temporary file cannot be made");
-    std::size_t done = 0;
-    while (done < text.size()) {
-        const ssize_t n = ::write(fd, text.data() + done, text.size() - done);
-        if (n <= 0) {
-            ::close(fd);
-            return failed("the temporary file cannot be written");
-        }
-        done += static_cast<std::size_t>(n);
-    }
-    ::fchmod(fd, 0600);
-    // The rename keeps the file's identity, size and modification time.
     AgentPermissionsStamp stamp;
-    if (struct stat st {}; ::fstat(fd, &st) == 0) stamp_of(st, stamp);
-    if (::close(fd) != 0) return failed("the temporary file cannot be closed");
-#else
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << text;
-        if (!f) return failed("the temporary file cannot be written");
-    }
+    auto fill = [&](std::FILE* out) {
+        if (std::fwrite(text.data(), 1, text.size(), out) != text.size() || std::fflush(out) != 0) return false;
+#ifndef _WIN32
+        // After the flush the new file has its final size and time, and the rename
+        // keeps them with its identity. A stamp of the target after the rename could
+        // describe an edit of the person that came between.
+        if (struct stat st {}; ::fstat(::fileno(out), &st) == 0) stamp_of(st, stamp);
 #endif
-    fs::rename(tmp, p, ec);
-    if (ec) return failed(ec.message());
+        return true;
+    };
+    // The rules decide what an agent may do without a question: they must stay after
+    // a crash of the machine, thus disk durability. They are the person's own, thus
+    // owner access.
+    ec = caliper::write_whole_file(p, fill, caliper::FileDurability::disk, caliper::FileAccess::owner);
+    if (ec)
+        return Error(caliper_codes::kPermissionsWriteFailed,
+                     "The agent permissions could not be saved: " + ec.message(), path);
 #ifndef _WIN32
     if (written) *written = stamp;
 #else

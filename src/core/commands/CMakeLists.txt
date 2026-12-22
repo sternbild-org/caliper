@@ -13,6 +13,7 @@ add_library(caliper_builder_commands STATIC
     sha256.cpp)
 target_include_directories(caliper_builder_commands PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
 target_link_libraries(caliper_builder_commands PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(caliper_builder_commands PRIVATE caliper_whole_file)
 target_compile_features(caliper_builder_commands PUBLIC cxx_std_17)
 
 # Prints the descriptor table, or regenerates command_table.json:
