@@ -67,7 +67,7 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 
 [Test Structure](testing.md#test-structure) gives the folders of module tests, of tests that span modules and of shared fixtures. [Test Suite Design](testing.md#test-suite-design) gives the kinds of tests and their rules.
 
-Standard tools check the boundaries. Chromium `checkdeps` reads the `DEPS` files of each layer and its modules and checks each C and C++ include. CMake target scope checks the links, because a layer target links only the targets that the table allows. Import Linter checks the layers of Caliper Py. The ESLint rule `import/no-restricted-paths` checks the boundary between `sdk/js/` and `web/`. [Code Conventions](code-conventions.md#file-placement-and-includes) gives the placement, include and import rules that follow from the layers.
+Standard tools check the boundaries. Chromium `checkdeps` reads the `DEPS` files of each layer and its modules and checks each C and C++ include. The public interface of a module is the header set in the `PUBLIC_HEADER` property of its CMake target, and the include check reads that property. CMake target scope checks the links, because a layer target links only the targets that the table allows. Import Linter checks the layers of Caliper Py. The ESLint rule `import/no-restricted-paths` checks the boundary between `sdk/js/` and `web/`. [Code Conventions](code-conventions.md#file-placement-and-includes) gives the placement, include and import rules that follow from the layers.
 
 ### Module Dependencies
 
@@ -80,16 +80,6 @@ The module that owns a concept sits below its users. A mutual include makes each
 | `runtime` | `live` | `interface_engine` | The scene provides the viewport for a piece. |
 | `runtime` | `interface_engine` | `loading` | A panel reports its load stage to the page. |
 | `runtime` | `live` | `scene` | The scene controller applies pointer motion to the camera. |
-
-### Public Interfaces
-
-A layer can offer a public interface to a later layer, as the [Layers](#layers) table states. The table below lists the headers of each public interface, and `checkdeps` reads it. Each other header of the layer is private to it. `runtime` lists no public header, thus `agent` includes no header from `runtime`.
-
-| Layer | Module | Public Headers |
-|---|---|---|
-| `agent` | `acp` | `acp_client.h`, `agents.h`, `jsonrpc.h` |
-| `agent` | `mcp` | `api_file.h`, `app_client.h`, `loopback_http.h`, `resources.h`, `server.h`, `tools.h` |
-| `agent` | `sidecar` | `key_store.h` |
 
 ## Device Adapters
 
