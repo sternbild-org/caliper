@@ -86,6 +86,57 @@ RunState training() {
 
 }  // namespace
 
+TEST_CASE("run controls publish one event and one journal entry without a document edit") {
+    auto s = open_session(fresh_dir("control-journal") + "/workspace");
+    FakeRun fake;
+    fake.run = training();
+    s->set_run_control(&fake);
+    auto request = [&](const std::string& name, json args, CommandOrigin origin) {
+        CommandInvocation inv;
+        inv.origin = origin;
+        inv.name = name;
+        inv.args = std::move(args);
+        return s->queue().submit(std::move(inv));
+    };
+    auto edit = request("run.set_param", {{"name", "lr"}, {"value", 0.02}}, CommandOrigin::ui);
+    auto action = request("run.action", {{"name", "save_checkpoint"}}, CommandOrigin::api);
+    auto pause = request("run.pause", {{"op", "pause"}}, CommandOrigin::builder);
+    auto denied = request("run.pause", {{"op", "resume"}}, CommandOrigin::viewer);
+    CHECK(fake.sent.empty());
+    s->queue().drain();
+    REQUIRE(edit.get().ok);
+    REQUIRE(action.get().ok);
+    REQUIRE(pause.get().ok);
+    CHECK(denied.get().error.code == "command.not_allowed");
+    const auto journal = read_journal(s->workspace() + "/journal/commands.jsonl");
+    const auto controls = s->events().read(0, {{EventKind::control}, {}}, EventRing::kCapacity);
+    REQUIRE(journal.events.size() == 3); // Only the authorized requests reach the run.
+    REQUIRE(controls.events.size() == journal.events.size());
+    CHECK(fake.sent.size() == journal.events.size());
+    for (std::size_t i = 0; i < journal.events.size(); ++i)
+        CHECK(controls.events[i].origin == command_origin_name(journal.events[i].origin));
+    CHECK(journal.events[0].name == "run.set_param");
+    CHECK(journal.events[1].name == "run.action");
+    CHECK(journal.events[2].name == "run.pause");
+    CHECK_FALSE(s->registry().history_state().can_undo);
+}
+
+TEST_CASE("a queued run control cannot reach a replacement attachment") {
+    auto s = open_session(fresh_dir("control-attachment") + "/workspace");
+    FakeRun replacement;
+    replacement.run = training();
+    CommandInvocation inv;
+    inv.name = "run.pause";
+    inv.args = {{"op", "pause"}};
+    inv.control_attachment = "previous";
+    auto result = s->queue().submit(std::move(inv));
+    s->set_run_control(&replacement);
+    s->queue().drain();
+    CHECK(result.get().error.code == kRunNotAttached);
+    CHECK(replacement.sent.empty());
+    CHECK(s->events().read(0, {{EventKind::control}, {}}, EventRing::kCapacity).events.empty());
+}
+
 TEST_CASE("run commands: a session without a run control answers command.not_available") {
     auto s = open_session(fresh_dir("run_commands_none") + "/workspace");
     CHECK(s->run_control() == nullptr);

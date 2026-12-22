@@ -105,6 +105,10 @@ nlohmann::json command_descriptor_to_json(const CommandDescriptor& descriptor);
 std::string command_tool_name(std::string_view command_name);
 std::string command_name_from_tool(std::string_view tool_name);
 
+inline bool is_run_control(std::string_view name) {
+    return name == "run.pause" || name == "run.action" || name == "run.set_param";
+}
+
 struct CommandInvocation {
     std::string id;  // empty: the registry assigns "c-<n>"
     std::string name;
@@ -155,6 +159,14 @@ struct CommandInvocation {
     // releases the choice before a queued open can replace the document.
     // Never serialized.
     std::optional<std::weak_ptr<const std::string>> instrument_open_choice;
+    // Only the hub sets this after it checks the viewer and the selected producer.
+    // No JSON field or HTTP header can grant a caller that route.
+    std::optional<std::string> stream_run_state;
+    // A queued click belongs to the attachment that drew it, even across a reconnect.
+    std::optional<std::string> control_attachment;
+
+    // A local slider streams intermediate values. Release commits the edit once.
+    bool parameter_drag = false;
 };
 
 // Checks the id, the name, the group and the merge key, and that `args` is an

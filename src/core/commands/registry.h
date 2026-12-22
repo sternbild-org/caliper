@@ -239,6 +239,7 @@ private:
     Error apply_record(HistoryRecord& record, bool undo);
     Error undo_step(HistoryStep& step);
     Error redo_step(HistoryStep& step);
+    bool record_request(const CommandInvocation& inv, bool changed) const;
     std::uint64_t journal_do(const CommandInvocation& inv, bool ok, const std::string& error,
                              const std::string& allowed_by = {});
     void journal_history(const CommandInvocation& inv, bool undo, const std::string& group,

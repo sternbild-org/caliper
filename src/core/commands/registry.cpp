@@ -405,6 +405,13 @@ ApprovalNote CommandRegistry::ask_notes(const CommandDescriptor& d, const Comman
     }
 }
 
+bool CommandRegistry::record_request(const CommandInvocation& inv, bool changed) const {
+    // A producer change belongs in the journal but cannot undo a document edit or clear redo.
+    // Slider motion previews the edit. Only the final value is a completed request.
+    if (is_run_control(inv.name)) return !inv.parameter_drag;
+    return changed || (journal_ && journal_->options().include_read_only);
+}
+
 std::uint64_t CommandRegistry::journal_do(const CommandInvocation& inv, bool ok, const std::string& error,
                                           const std::string& allowed_by) {
     if (!journal_) return 0;
@@ -527,13 +534,9 @@ CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
         err.code = caliper_codes::kCommandInvalidArgs;
         return CommandResult::failure(inv.id, err);
     }
-    // The browser's blueprint page reads. Every command whose effect is not
-    // `read` is refused to it before any policy sees it, so it is never
-    // journaled: one that changes the workspace, one that changes the app's
-    // state without a workspace change (the effect change, such as state.set,
-    // and unset, which counts as change), and one that acts on the running
-    // script (the effect run).
-    if (inv.origin == CommandOrigin::viewer &&
+    // The blueprint viewer only reads. The stream hub can authorize one control
+    // for its own producer. That grant never covers the app's attachment.
+    if (inv.origin == CommandOrigin::viewer && !(inv.stream_run_state && is_run_control(inv.name)) &&
         (entry.descriptor.mutates || entry.descriptor.effect != CommandEffect::read)) {
         const char* what = entry.descriptor.mutates                        ? " changes the workspace"
                            : entry.descriptor.effect == CommandEffect::run ? " acts on the running script"
@@ -625,7 +628,7 @@ CommandResult CommandRegistry::finish_refused(const CommandInvocation& inv, cons
                                               std::string message) {
     if (inv.name == "history.undo" || inv.name == "history.redo")
         journal_history(inv, inv.name == "history.undo", inv.group, {}, false, code);
-    else if (entry.descriptor.mutates || (journal_ && journal_->options().include_read_only))
+    else if (record_request(inv, entry.descriptor.mutates))
         journal_do(inv, false, code);
     return CommandResult::failure(inv.id, Error(code, std::move(message), ""));
 }
@@ -807,7 +810,7 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
             use_recorded = true;
         }
         const CommandInvocation& kept = use_recorded ? recorded_inv : inv;
-        const bool journal_this = changed || (journal_ && journal_->options().include_read_only);
+        const bool journal_this = record_request(inv, changed);
         if (out.error) {
             if (journal_this) journal_do(kept, false, out.error.code, allowed_by);
             return CommandResult::failure(inv.id, out.error);
@@ -841,7 +844,7 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
 }
 
 CommandResult CommandRegistry::run_follow_ups(const CommandInvocation& inv, const Entry& entry, CommandOutput& out) {
-    const bool journal_parent = entry.descriptor.mutates || (journal_ && journal_->options().include_read_only);
+    const bool journal_parent = record_request(inv, entry.descriptor.mutates);
     auto fail = [&](Error e) {
         if (journal_parent) journal_do(inv, false, e.code);
         return CommandResult::failure(inv.id, std::move(e));
