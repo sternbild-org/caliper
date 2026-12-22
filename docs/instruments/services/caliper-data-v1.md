@@ -54,7 +54,7 @@ Caliper App runs three DuckDB stores: `data.duckdb` for this service, `metrics.d
 | metrics | 2% of RAM, between 512 MB and 4 GB | cores ÷ 4, between 1 and 4 |
 | artifacts | 1% of RAM, between 256 MB and 2 GB | cores ÷ 16, between 1 and 2 |
 
-MB and GB are DuckDB's decimal units (10⁶ and 10⁹ bytes), and the core division rounds down. If the app cannot read the RAM or the core count, the lower bound applies. On a 64 GiB, 18-core Mac, the data store gets 17179MB and 9 threads, metrics gets 1374MB and 4 threads, and artifacts gets 687MB and 1 thread. On Linux, the app accounts for the cgroup v2 memory limit when it estimates available RAM. It uses the hardware thread count for CPU capacity. In a constrained container, set the overrides below.
+MB and GB are DuckDB's decimal units (10⁶ and 10⁹ bytes), and the core division rounds down. If the app cannot read the RAM or the core count, the lower bound applies. On a 64 GiB, 18-core Mac, the data store gets 17179MB and 9 threads, metrics gets 1374MB and 4 threads, and artifacts gets 687MB and 1 thread. Without a RAM override, the Linux capacity estimate uses the smallest known limit from physical RAM and the cgroup v2 hierarchy. It uses the hardware thread count for CPU capacity. In a constrained container, set the overrides below.
 
 The memory limit caps DuckDB's buffer manager and reserves nothing up front. A query that needs more memory than the limit spills to DuckDB's temporary directory beside the database file.
 
