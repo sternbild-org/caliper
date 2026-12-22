@@ -297,7 +297,7 @@ struct SessionOptions {
     std::function<void(const std::string&)> on_instrument_warning;
     // Receives recovery and background write errors. The callback may run on the writer thread.
     std::function<void(const Error&)> on_state_problem;
-    // Called after the manifest temporary file closes and before its atomic rename.
+    // Called when the new file of the manifest holds its text and before its rename.
     std::function<void()> before_checkpoint_publish;
 };
 

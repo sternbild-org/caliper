@@ -38,8 +38,9 @@ Error read_file_bounded(const std::string& path, std::size_t max, std::string* o
 // Sync the directory entries of a checkpoint. Windows uses write-through renames.
 void sync_checkpoint_directory(const std::filesystem::path& path);
 
-// Writes a file through a temporary name in the same folder and a rename, so
-// a reader sees the old text or the new one, never a mix.
+// Publishes a file whole through the file helper (protocol/platform/whole_file.h)
+// with disk durability, so a reader sees the old text or the new one, never a
+// mix. `before_rename` runs when the new file holds the text, before its rename.
 Error write_file_atomic(const std::string& path, const std::string& text,
                         const std::function<void()>& before_rename = {});
 

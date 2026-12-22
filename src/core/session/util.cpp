@@ -1,9 +1,9 @@
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/util.h"
+#include "protocol/platform/whole_file.h"
 
 #include <core/loaders/paths.h>
 
-#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <ctime>
@@ -118,56 +118,21 @@ void sync_checkpoint_directory(const fs::path& path) {
 
 Error write_file_atomic(const std::string& path, const std::string& text,
                         const std::function<void()>& before_rename) {
-    static std::atomic<unsigned> counter{0};
     const fs::path target = fs::u8path(path);
     std::error_code ec;
     if (touches_protected_file(path))
         return Error(caliper_codes::kSessionProtectedFile,
                      "The file is, or leads to, a protected settings file, so it was not written.", path);
     fs::create_directories(target.parent_path(), ec);
-#ifdef _WIN32
-    const long pid = static_cast<long>(_getpid());
-#else
-    const long pid = static_cast<long>(::getpid());
-#endif
-    const fs::path temp = target.parent_path() / fs::u8path("." + target.filename().u8string() + ".tmp-" +
-                                                            std::to_string(pid) + "-" + std::to_string(counter++));
-    // A name that is already there, such as a link, is removed, not written through.
-    fs::remove(temp, ec);
-    if (touches_protected_file(temp.u8string()))
-        return Error(caliper_codes::kSessionProtectedFile,
-                     "The file is, or leads to, a protected settings file, so it was not written.", path);
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out) return Error(caliper_codes::kSessionIo, "The file could not be written.", path);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.flush();
-        if (!out) {
-            out.close();
-            fs::remove(temp, ec);
-            return Error(caliper_codes::kSessionIo, "The file could not be written.", path);
-        }
-    }
-#ifdef _WIN32
-    const int fd = _wopen(temp.c_str(), _O_WRONLY | _O_BINARY);
-    if (fd < 0) return Error(caliper_codes::kSessionIo, "The checkpoint could not open for sync.", path);
-    const int status = _commit(fd);
-    _close(fd);
-    if (status != 0) return Error(caliper_codes::kSessionIo, "The checkpoint could not sync.", path);
-#else
-    sync_checkpoint_entry(temp, 0);
-#endif
-    if (before_rename) before_rename();
-#ifdef _WIN32
-    if (!MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        ec.assign(static_cast<int>(GetLastError()), std::system_category());
-#else
-    fs::rename(temp, target, ec);
-#endif
-    if (ec) {
-        fs::remove(temp, ec);
-        return Error(caliper_codes::kSessionIo, "The file could not be put in place.", path);
-    }
+    auto fill = [&](std::FILE* out) {
+        if (std::fwrite(text.data(), 1, text.size(), out) != text.size() || std::fflush(out) != 0) return false;
+        if (before_rename) before_rename();
+        return true;
+    };
+    // The checkpoint is the work of the person that the next session restores,
+    // thus disk durability.
+    ec = caliper::write_whole_file(target, fill, caliper::FileDurability::disk);
+    if (ec) return Error(caliper_codes::kSessionIo, "The file could not be written: " + ec.message(), path);
     return {};
 }
 

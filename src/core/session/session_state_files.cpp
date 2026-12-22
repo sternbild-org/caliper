@@ -58,11 +58,13 @@ void consume(std::size_t& left, std::size_t bytes) {
     left -= bytes;
 }
 
-// write_file_atomic leaves its sibling temporary file behind if the process dies before rename.
+// The file helper leaves its new file .<name>.<16 hexadecimal digits>.tmp behind
+// when the process dies before the rename. The sweep runs after the write of the
+// one state writer of the session, as it did for the earlier temporary names.
 template<typename References>
 void collect_unused(const fs::path& folder, const References& referenced) {
-    static const std::regex manifest_temp(R"(^\.state\.json\.tmp-[0-9]+-[0-9]+$)");
-    static const std::regex blob_temp(R"(^\.[0-9a-f]{64}\.tmp-[0-9]+-[0-9]+$)");
+    static const std::regex manifest_temp(R"(^\.state\.json\.[0-9a-f]{16}\.tmp$)");
+    static const std::regex blob_temp(R"(^\.[0-9a-f]{64}\.[0-9a-f]{16}\.tmp$)");
     const auto blobs = folder / "blobs";
     for (const auto& dir : {folder, blobs}) {
         regular_path(dir);
@@ -107,12 +109,12 @@ void publish_state(const fs::path& folder, json manifest,
     }, nodes);
     const std::string text = manifest.dump();
     consume(left, text.size());
-    // Persist the blob names and the session directory before replacing the manifest.
-    sync_checkpoint_directory(blobs);
+    // Each blob write synced the blobs folder. Persist the entries of the blobs
+    // folder and of the session folder before the manifest names them. The write
+    // of the manifest syncs its own folder entry.
     sync_checkpoint_directory(folder);
     sync_checkpoint_directory(folder.parent_path());
     write(folder / "state.json", text, before_rename);
-    sync_checkpoint_directory(folder);
     collect_unused(folder, used);
 }
 
