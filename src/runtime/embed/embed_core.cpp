@@ -45,11 +45,6 @@
 
 #include <cstdlib>
 #include <filesystem>
-#ifdef _WIN32
-#  define WIN32_LEAN_AND_MEAN
-#  define NOMINMAX
-#  include <windows.h>
-#endif
 
 using namespace caliper_host;
 
