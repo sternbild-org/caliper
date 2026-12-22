@@ -18,7 +18,7 @@ jobs:
       # The merge tree can differ from either parent. Use the event's base.
       BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
     steps:
-      # The include and platform checks need the event base. Full history
+      # The platform check needs the event base. Full history
       # keeps that base available even for a merge group.
       - uses: actions/checkout@v7
         with:
@@ -31,7 +31,7 @@ jobs:
       - name: Install Chromium checkdeps
         run: sh tools/boundaries/includes/install.sh
       - name: Check Includes
-        run: python -m tools.boundaries.check includes --base "${BASE:?}"
+        run: python -m tools.boundaries.check includes
       - name: Check Caliper Py Imports
         run: |
           python -m pip install -r tools/boundaries/python/requirements.txt

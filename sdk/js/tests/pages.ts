@@ -4,7 +4,7 @@
 
 import { type Browser, type Page } from '@playwright/test';
 
-export type Dbg = Record<string, unknown> & {
+type Dbg = Record<string, unknown> & {
   status: string; area: { x: number; y: number; w: number; h: number }; window: { x0: number; x1: number; y0: number; y1: number };
   linked: { space: string; axis: string; items: number[] } | null; details: string | null; run: string | null; selected?: number;
 };
@@ -24,7 +24,7 @@ export async function open(page: Page, url: string, views: number) {
   await connected(page, views);
 }
 
-export async function connected(page: Page, views: number) {
+async function connected(page: Page, views: number) {
   await page.waitForFunction((n) => {
     const els = [...document.querySelectorAll('caliper-view')] as (HTMLElement & { debugState(): Record<string, unknown> })[];
     return els.length === n && els.every((e) => e.debugState().status === 'connected');

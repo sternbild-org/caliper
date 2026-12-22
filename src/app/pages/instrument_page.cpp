@@ -49,7 +49,7 @@ InstrumentPage::Result InstrumentPage::draw(InstrumentLoader& loader, int instru
     // status bar while it is open, unless the page is chromeless
     // (CALIPER_CHROMELESS=1), which promises the instrument the whole window.
     if (!chromeless) {
-        draw_bars(loader, instrument, renderer_name, r);
+        draw_bars(loader, instrument, renderer_name, tray ? tray->running_count() : 0, r);
         if (tray) tray->draw();
     }
 
@@ -90,7 +90,7 @@ InstrumentPage::Result InstrumentPage::draw(InstrumentLoader& loader, int instru
 // The instrument page's chrome: the page bar over the work area and the status
 // bar under it.
 void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
-                               const char* renderer_name, Result& result) {
+                               const char* renderer_name, int running, Result& result) {
     // The instrument bar shows Home, the instrument's name and any watchdog warning.
     if (begin_page_bar()) {
         result.home = sternbild::key_button("", "Home");
@@ -115,8 +115,6 @@ void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
     sternbild::status_bar_begin();
     ::draw_host_status_items(renderer_name);
     {
-        int running = 0;
-        for (const auto& v : host_job_system().views()) running += v.running ? 1 : 0;
         char jobs[48];
         if (running == 0)
             std::snprintf(jobs, sizeof jobs, "no jobs");
@@ -147,9 +145,12 @@ void JobsTray::note_failures(const std::vector<JobSystem::JobView>& views,
 
 void JobsTray::begin_frame(std::vector<JobSystem::JobView> views, double now) {
     views_ = std::move(views);
-    bool wanted = !failed_.empty();
-    for (const auto& v : views_) wanted |= v.running;
-    presence_.update(now, wanted);
+    presence_.update(now, !failed_.empty() || running_count());
+}
+
+int JobsTray::running_count() const {
+    // Status bars and the tray must show the same frame even if a job just ended.
+    return static_cast<int>(std::count_if(views_.begin(), views_.end(), [](const auto& v) { return v.running; }));
 }
 
 void JobsTray::clear_finished() {
@@ -157,9 +158,7 @@ void JobsTray::clear_finished() {
     failed_.clear();
     // The user asked for the space back: with nothing running, the strip
     // closes now rather than after the close delay.
-    bool running = false;
-    for (const auto& v : views_) running |= v.running;
-    if (!running) presence_.close();
+    if (!running_count()) presence_.close();
 }
 
 namespace {

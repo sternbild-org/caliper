@@ -1,12 +1,12 @@
 """Run each published checker on independent, temporary source trees."""
 
 from collections import Counter
-from contextlib import chdir
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.boundaries.check import base_findings, compare, git
+from tools import git_base
 from tools.boundaries.includes import check as includes
 from tools.boundaries.platform import check as platform
 from tools.boundaries.python import check as python_imports
@@ -35,43 +35,112 @@ class SourceCases:
         self.assertIn(self.source, {path for path, detail in self.findings()})
 
 
-class BoundaryCases(SourceCases):
+class PlatformConditions(SourceCases, unittest.TestCase):
+    tool = platform
+    source = "src/core/session/probe.cpp"
+    good = "#if defined(__clang__)\n#endif\n"
+    bad = "#ifdef _WIN32\n#endif\n"
+    other = "#if CALIPER_HAVE_VULKAN\n#endif\n"
+    support = {}
 
-    def test_listed_dependency_passes(self):
-        self.write(self.source, self.bad)
-        findings = self.findings()
-        self.assertEqual(list(compare(findings, [self.source], findings)), [])
+    def findings(self):
+        now = platform.count(git_base.tree_texts(self.root, platform.shared))
+        return Counter({(path, condition): uses for condition, files in now.items() for path, uses in files.items()})
 
-    def test_second_dependency_in_listed_file_fails(self):
-        self.write(self.source, self.bad)
-        previous = self.findings()
-        self.write(self.source, self.bad + self.other)
-        self.assertIn("grew", next(compare(self.findings(), [self.source], previous)))
+    def test_only_implementation_paths_are_exempt(self):
+        for path in ("src/core/platform/mac.mm", "src/app/platform/win.cpp",
+                     "src/compute/device/metal/memory.mm", "src/compute/device/host/probe.cpp",
+                     "src/compute/device/cuda/kernel.cu", "src/compute/gfx/webgpu_backend.cpp"):
+            self.write(path, self.bad)
+        self.assertFalse(self.findings())
 
-    def test_stale_entry_fails(self):
-        self.assertIn("stale", next(compare(self.findings(), [self.source], Counter())))
+    def test_device_registry_is_shared(self):
+        self.write("src/compute/device/registry.cpp", self.other)
+        self.assertIn(("src/compute/device/registry.cpp", "if CALIPER_HAVE_VULKAN"), self.findings())
 
-    def test_split_can_transfer_violations_to_new_paths(self):
-        self.write(self.source, self.bad + self.other)
-        previous = self.findings()
-        self.write(self.source, self.good)
-        paths = [self.source + suffix for suffix in (".a.cpp", ".b.cpp")]
-        self.write(paths[0], self.bad)
-        self.write(paths[1], self.other)
-        self.assertEqual(list(compare(self.findings(), paths, previous)), [])
+    def test_continuation_in_an_elif_counts_once(self):
+        self.write(self.source, "#if X\n# elif X || \\\n defined(__linux__) || defined(__APPLE__)\n#endif\n")
+        self.assertEqual(self.findings().total(), 1)
 
-    def test_transfer_requires_the_new_path(self):
-        self.write(self.source, self.bad)
-        findings = self.findings()
-        self.assertIn("missing", next(compare(findings, [], findings)))
+    def test_text_outside_a_condition_is_ignored(self):
+        self.write(self.source, '/*\n#ifdef _WIN32\n*/\nR"cpp(\n#if CUDA\n)cpp"\n#if X // __APPLE__\n#endif')
+        self.assertFalse(self.findings())
+
+    def test_cuda_header_probe_in_a_test_counts(self):
+        self.write("tests/commands/probe.cuh", "#if __has_include(<cuda_runtime_api.h>)\n#endif")
+        self.assertEqual(self.findings().total(), 1)
 
 
-class Includes(BoundaryCases, unittest.TestCase):
+class PlatformGrowth(unittest.TestCase):
+    """Compare a working tree with the commit that a branch started from."""
+
+    windows = "#ifdef _WIN32\n#endif\n"
+    linux = "#ifdef __linux__\n#endif\n"
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.git("init", "-q", "-b", "main")
+        self.write("src/core/a.cpp", self.windows * 2)
+        self.write("src/core/b.cpp", self.linux)
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def git(self, *args):
+        # The settings of the machine must not reach the fixture, and a commit needs a name.
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "Case")
+
+    def write(self, path, text):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+
+    def errors(self, base=None):
+        return platform.check(self.root, base)
+
+    def test_move_and_split_pass_with_no_other_edit(self):
+        (self.root / "src/core/a.cpp").unlink()
+        self.write("src/runtime/first.cpp", self.windows)
+        self.write("src/runtime/second.cpp", self.windows)
+        self.assertEqual(self.errors(), [])
+
+    def test_copy_fails(self):
+        self.write("src/runtime/copy.cpp", self.windows)
+        self.assertEqual(self.errors(), [
+            "#ifdef _WIN32: 3 uses, 2 at the base. More uses in: src/runtime/copy.cpp"])
+
+    def test_removed_condition_does_not_pay_for_a_new_one(self):
+        self.write("src/core/a.cpp", self.windows)
+        self.write("src/core/b.cpp", self.linux + "#if CALIPER_HAVE_VULKAN\n#endif\n")
+        self.assertEqual(self.errors(), [
+            "#if CALIPER_HAVE_VULKAN: 1 uses, 0 at the base. More uses in: src/core/b.cpp"])
+
+    def test_default_base_shows_a_committed_condition(self):
+        self.write("src/core/b.cpp", self.linux * 2)
+        self.commit()
+        self.assertEqual(len(self.errors()), 1)
+        self.assertEqual(self.errors("HEAD"), [])
+
+    def test_missing_base_tells_how_to_fetch_it(self):
+        missing = "0123456789abcdef0123456789abcdef01234567"
+        with self.assertRaisesRegex(ValueError, f"Run `git fetch origin {missing}`"):
+            self.errors(missing)
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        with self.assertRaisesRegex(ValueError, "Run `git fetch origin main`"):
+            self.errors()
+
+
+class Includes(SourceCases, unittest.TestCase):
     tool = includes
     source = "src/compute/tests/probe.cpp"
     good = '#include "protocol/base.h"\n'
     bad = '#include "app/window.h"\n'
-    other = "#include <core/commands.h>\n"
     support = {}
 
     def test_public_header_cannot_use_a_layer(self):
@@ -82,13 +151,21 @@ class Includes(BoundaryCases, unittest.TestCase):
         self.write(self.source, '#include "../../app/window.h"\n')
         self.assertIn((self.source, "app/window.h"), self.findings())
 
-    def test_app_can_use_the_public_interface_of_agent(self):
-        self.write("src/app/probe.cpp", '#include "agent/mcp/server.h"\n')
-        self.assertFalse(self.findings())
-
     def test_app_cannot_use_private_headers_from_agent(self):
-        self.write("src/app/probe.cpp", '#include "agent/mcp/codec.h"\n')
-        self.assertIn(("src/app/probe.cpp", "agent/mcp/codec.h"), self.findings())
+        self.write("src/app/probe.cpp", '#include "agent/mcp/codec.h"\n#include "agent/acp/acp_client.h"\n')
+        self.assertEqual(self.findings(), Counter([("src/app/probe.cpp", "agent/mcp/codec.h")]))
+
+    def test_module_tests_inherit_layer_and_module_rules(self):
+        source = "src/runtime/loading/tests/probe.cpp"
+        self.write(source, '#include "runtime/interface_engine/ui_imgui.h"\n'
+                           '#include "runtime/blueprint_runtime/blueprint_runtime.h"\n'
+                           '#include "app/pages/landing_screen.h"\n')
+        self.write("src/runtime/interface_engine/probe.cpp", '#include "runtime/loading/load_frame.h"\n')
+        self.assertEqual(self.findings(), Counter([
+            (source, "runtime/interface_engine/ui_imgui.h"),
+            (source, "runtime/blueprint_runtime/blueprint_runtime.h"),
+            (source, "app/pages/landing_screen.h"),
+        ]))
 
 
 class PythonImports(SourceCases, unittest.TestCase):
@@ -135,55 +212,7 @@ class WebImports(SourceCases, unittest.TestCase):
         self.write(source, "import type { Page } from '../../../web/src/page/viewer.js';")
         self.assertIn(source, {path for path, detail in self.findings()})
 
-    def test_syntax_error_is_never_a_baseline_entry(self):
+    def test_syntax_error_is_not_an_import_violation(self):
         self.write(self.source, "const broken: = ;")
         with self.assertRaisesRegex(ValueError, "Parsing error"):
             self.findings()
-
-
-class PlatformConditions(BoundaryCases, unittest.TestCase):
-    tool = platform
-    source = "src/core/session/probe.cpp"
-    good = "#if defined(__clang__)\n#endif\n"
-    bad = "#ifdef _WIN32\n#endif\n"
-    other = "#if CALIPER_HAVE_VULKAN\n#endif\n"
-    support = {}
-
-    def test_git_base_uses_only_listed_occurrences_from_the_archive(self):
-        baseline = Path("tools/boundaries/platform/baseline.txt")
-        self.write(baseline, self.source + "\n")
-        self.write(self.source, self.bad + self.bad)
-        for folder in self.tool.FOLDERS:
-            self.write(f"{folder}/other.cpp", self.other)
-        with chdir(self.root):
-            git("init", "-q")
-            git("add", ".")
-            base = git("write-tree").decode().strip()
-            self.write(self.source, self.good)
-            self.write(baseline, "")
-            previous = base_findings(self.tool, baseline, base)
-        self.assertEqual(previous, Counter({(self.source, "ifdef _WIN32"): 2}))
-
-    def test_only_implementation_paths_are_exempt(self):
-        for path in ("src/core/platform/mac.mm", "src/app/platform/win.cpp",
-                     "src/compute/device/metal/memory.mm", "src/compute/device/host/probe.cpp",
-                     "src/compute/device/new/kernels/probe.cpp",
-                     "src/compute/device/cuda/kernel.cu", "src/compute/gfx/webgpu_backend.cpp"):
-            self.write(path, self.bad)
-        self.assertFalse(self.findings())
-
-    def test_device_registry_is_shared(self):
-        self.write("src/compute/device/registry.cpp", self.other)
-        self.assertIn(("src/compute/device/registry.cpp", "if CALIPER_HAVE_VULKAN"), self.findings())
-
-    def test_continuation_in_an_elif_counts_once(self):
-        self.write(self.source, "#if X\n# elif X || \\\n defined(__linux__) || defined(__APPLE__)\n#endif\n")
-        self.assertEqual(self.findings().total(), 1)
-
-    def test_text_outside_a_condition_is_ignored(self):
-        self.write(self.source, '/*\n#ifdef _WIN32\n*/\nR"cpp(\n#if CUDA\n)cpp"\n#if X // __APPLE__\n#endif')
-        self.assertFalse(self.findings())
-
-    def test_cuda_header_probe_in_a_test_counts(self):
-        self.write("tests/commands/probe.cuh", "#if __has_include(<cuda_runtime_api.h>)\n#endif")
-        self.assertEqual(self.findings().total(), 1)

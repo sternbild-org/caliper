@@ -58,14 +58,14 @@ struct VulkanDevice {
     std::shared_ptr<std::atomic<unsigned>> validation_messages = std::make_shared<std::atomic<unsigned>>(0);
 
     bool allocate(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string* error);
-    bool import_host(VulkanBuffer& out, const ExternalBuffer& ext, std::string* error);
-    bool retain_buffer(VulkanBuffer& out, const ExternalBuffer& ext, std::string* error);
+    bool import_host(VulkanBuffer& out, const ExternalMemory& ext, std::string* error);
+    bool retain_buffer(VulkanBuffer& out, const ExternalMemory& ext, std::string* error);
 
 private:
     friend std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UUID_SIZE>&,
                                                             std::string*, bool, VulkanSurface*);
     bool make_buffer(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsageFlags usage,
-                     const ExternalBuffer* ext, std::string* error);
+                     const ExternalMemory* ext, std::string* error);
     VkPhysicalDeviceMemoryProperties memory_{};
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
     PFN_vkDestroyInstance destroy_instance_ = nullptr;

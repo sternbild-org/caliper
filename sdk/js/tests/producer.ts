@@ -10,7 +10,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { REPO, WEB, wireModule } from '../../../tests/support/browser/util.js';
 
-export const PYTHON = process.env[CALIPER_PYTHON] ?? path.join(REPO, '.venv', 'bin', 'python');
+const PYTHON = process.env[CALIPER_PYTHON] ?? path.join(REPO, '.venv', 'bin', 'python');
 // The WebAssembly views' three files: CALIPER_WASM_DIR, else the package's
 // _web folder, where tools/build_wasm.py and tools/fetch_wasm.py put them.
 export const WASM = process.env[CALIPER_WASM_DIR] ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');

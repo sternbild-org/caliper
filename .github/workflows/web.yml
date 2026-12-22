@@ -68,14 +68,8 @@ jobs:
             result=native=true
           else
             set -eo pipefail
-            # Keep both base paths until Move Completion.
-            new_base_script="$(git ls-tree --name-only "$BASE_SHA" -- tools/sanitizer_expectations.py)"
-            if [ -n "$new_base_script" ]; then
-              base_script=tools/sanitizer_expectations.py
-            else
-              base_script=scripts/sanitizer_expectations.py
-            fi
-            result="$(git show "$BASE_SHA:$base_script" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+            # An empty revision would read the proposed index instead of the event base.
+            result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
           fi
           case "$result" in
             native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;

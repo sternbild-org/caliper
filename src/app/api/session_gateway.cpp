@@ -60,7 +60,13 @@ private:
 // A command in the session's queue.
 class QueuedCommand final : public PendingCommand {
 public:
-    explicit QueuedCommand(std::future<CommandResult> f) : f_(std::move(f)) {}
+    explicit QueuedCommand(std::future<CommandResult> f, std::function<void()> cancel = {})
+        : f_(std::move(f)), cancel_(std::move(cancel)) {}
+    ~QueuedCommand() override {
+        // A delivered answer consumes the future. Only an abandoned request
+        // still needs to interrupt its wait.
+        if (cancel_ && f_.valid()) cancel_();
+    }
     bool ready() override {
         return f_.valid() && f_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
@@ -75,6 +81,7 @@ public:
 
 private:
     std::future<CommandResult> f_;
+    std::function<void()> cancel_;
 };
 
 std::string refused(const std::string& id, const char* code, const char* message, const char* where) {
@@ -146,18 +153,21 @@ std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& sessio
     auto done = std::make_shared<std::promise<CommandResult>>();
     std::future<CommandResult> result = done->get_future();
     auto hold = std::make_unique<caliper_builder::EventWaitHold>(session.events());
-    std::thread([done, hold = std::move(hold), queue = &session.queue(), ring = &session.events(),
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    std::thread([done, cancelled, hold = std::move(hold), queue = &session.queue(), ring = &session.events(),
                  inv = std::move(invocation)]() mutable {
         const std::string id = inv.id;
         CommandResult r = CommandResult::failure(id, Error(caliper_codes::kCommandHandlerFailed, "events.wait failed.", ""));
         try {
-            r = caliper_builder::wait_for_events(*queue, *ring, std::move(inv));
+            r = caliper_builder::wait_for_events(*queue, *ring, std::move(inv), cancelled.get());
         } catch (...) {
         }
         hold.reset();   // the session may close from here on
         done->set_value(std::move(r));
     }).detach();
-    return queued_command(std::move(result));
+    return std::make_unique<QueuedCommand>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
+        if (auto events = ring.lock()) events->cancel_wait(*cancelled);
+    });
 }
 
 std::shared_ptr<CommandGateway> make_session_gateway(caliper_builder::Session& session) {

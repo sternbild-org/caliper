@@ -13,8 +13,6 @@ namespace blueprint { struct Blueprint; }
 
 namespace caliper_host {
 
-class BlueprintRuntime;
-struct BlueprintLook;
 struct RunReadout;
 
 struct InstrumentGuide {
@@ -64,15 +62,6 @@ public:
     static bool live_sources(const caliper_builder::blueprint::Blueprint& blueprint);
     static void cover(const ImRect& area, const LoadSurface& surface, const InstrumentGuide* guide = nullptr);
     static void strip(ImRect& area, const LoadSurface* status, const RunReadout* run, const char* hint = nullptr);
-    // One frame of an open instrument with the loading surfaces of the app's blueprint page, whose
-    // draw_blueprint() takes the same steps with its own between them: the run's status strip over the
-    // top of `area` while `status` holds one, the runtime below it, and one cover over the whole
-    // instrument while it loads. Caliper Web's page and the app's parity tools draw with it. The caller
-    // sets LoadingRun over its run first.
-    enum class InstrumentDraw { instrument, loading_cover, terminal_cover };
-    InstrumentDraw draw_instrument(BlueprintRuntime& runtime, ImRect area, const BlueprintLook& look,
-                         const std::optional<LoadSurface>& status, const LoadFacts& facts,
-                         bool group_panel_loading = false);
 
 private:
     std::filesystem::path file_;

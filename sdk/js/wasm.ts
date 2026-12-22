@@ -68,7 +68,7 @@ interface Loader {
 export const LOADER_FILE = 'caliper-views-loader.js';
 
 /** http://host:port/ for ws://host:port/..., or null. */
-export function assetBase(src: string): string | null {
+function assetBase(src: string): string | null {
   try {
     const u = new URL(src);
     if (u.protocol !== 'ws:' && u.protocol !== 'wss:') return null;

@@ -13,11 +13,11 @@
 # agent-client-protocol; the loaders module's tests of the same variable also
 # need numpy and pyarrow), for example a local venv installed with the agent
 # and test packages from the root pyproject.toml:
-#   uv venv --python 3.12 src/builder/agent/.venv
-#   uv pip install --python src/builder/agent/.venv/bin/python \
+#   uv venv --python 3.12 src/agent/sidecar/.venv
+#   uv pip install --python src/agent/sidecar/.venv/bin/python \
 #     "pydantic-ai-slim[anthropic]>=2.68,<3" "anthropic>=2.8,<3" "openai>=3.51,<4" \
 #     "pytest>=8" "agent-client-protocol>=1.0,<2" numpy pyarrow
-#   cmake ... -DCALIPER_BUILDER_TEST_PYTHON=src/builder/agent/.venv/bin/python
+#   cmake ... -DCALIPER_BUILDER_TEST_PYTHON=src/agent/sidecar/.venv/bin/python
 # Without it the test reports that it was skipped.
 
 # The Linux Secret Service store needs the libsecret headers to build, and it
@@ -43,6 +43,8 @@ target_include_directories(caliper_builder_agent
     PRIVATE "${_caliper_repo_root}/src")
 target_link_libraries(caliper_builder_agent PUBLIC caliper_builder_acp)
 target_compile_features(caliper_builder_agent PUBLIC cxx_std_17)
+# The layers above include only these headers (tools/boundaries/includes/deps.py).
+set_target_properties(caliper_builder_agent PROPERTIES PUBLIC_HEADER "key_store.h")
 # The provider presets, which caliper-agent reads at start, embedded in the key
 # store (key_store.cpp) so that both know the same ids and key variables; the
 # SHA-256 of a Custom entry's base URL comes from the commands library.

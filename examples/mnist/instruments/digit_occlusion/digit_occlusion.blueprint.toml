@@ -223,7 +223,7 @@ title = "Scores And Measures"
 [[program]]
 id = "probe_scores_ui"
 panel = "probe_scores"
-piece = { from = "workspace", name = "mnist_probe_scores", version = 3, hash = "sha256:7755975d3f7ca6ce1de32b9dc781467b6e959b2fb9e7453ca39187d0f1cdaed5" }
+piece = { from = "workspace", name = "occlusion_probe_scores", version = 1, hash = "sha256:73ba021824c4adbd98972fd7af000e646205d8d9187085dd13013dc1a29c29ac" }
 
 [[program]]
 id = "probe_images_0"

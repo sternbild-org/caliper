@@ -12,9 +12,7 @@
     "test:browser": "playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.0",
     "@types/node": "24.19.2",
-    "@webgpu/types": "0.1.74",
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
   }
