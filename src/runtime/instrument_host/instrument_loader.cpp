@@ -52,13 +52,6 @@ void* lib_open(const char* path) {
     return dlopen(path, RTLD_NOW | RTLD_LOCAL);
 #endif
 }
-void lib_close(void* h) {
-#ifdef _WIN32
-    FreeLibrary((HMODULE)h);
-#else
-    dlclose(h);
-#endif
-}
 void* lib_sym(void* h, const char* name) {
 #ifdef _WIN32
     return (void*)GetProcAddress((HMODULE)h, name);

@@ -59,10 +59,6 @@ int line_of(const std::string& text, const std::string& needle, int n = 0) {
     return -1;
 }
 
-std::string two_choices(const std::string& k1, const std::string& k2) {
-    return "choices = [{ value = \"norm\", key = \"" + k1 + "\" }, { value = \"mean\", key = \"" + k2 + "\" }]";
-}
-
 }  // namespace
 
 // A full instrument with states and the three active control kinds passes.

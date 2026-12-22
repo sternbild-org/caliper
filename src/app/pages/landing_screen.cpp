@@ -517,28 +517,6 @@ void draw_demo_questions(const BuiltInDemo& demo) {
     }
 }
 
-// A ruled fill-in line (SPEC §6.4): no box, no fill, only a 1 px rule under
-// the text that turns teal while editing. Returns true on Enter.
-bool ruled_input(const char* id, const char* hint, std::string* text, float width, bool* active) {
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
-    ImGui::SetNextItemWidth(width);
-    const bool entered = ImGui::InputTextWithHint(id, hint, text->data(), text->capacity() + 1,
-                                                  ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-                                                  grow_string, text);
-    *active = ImGui::IsItemActive();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(3);
-    const ImVec2 mn = ImGui::GetItemRectMin();
-    const ImVec2 mx = ImGui::GetItemRectMax();
-    sternbild::rule_h(ImGui::GetWindowDrawList(), std::floor(mn.x), std::floor(mx.x), std::floor(mx.y) - 1.0f,
-                      *active ? col::focus_indicator : col::rule);
-    return entered;
-}
-
 // Text cut with an ellipsis at `max_w` from the cursor, in one face and colour.
 void clipped_text(const char* text, ImFont* face, float size, ImU32 colour, float max_w) {
     ImGui::PushFont(face, size);

@@ -26,10 +26,6 @@ constexpr int kMaxCurveDepth = 10;
 constexpr std::size_t kBatchVerticesMax = vector_limits::kVectorBatchTrianglesMax * 3;
 static_assert(kBatchVerticesMax < 65536, "kBatchVerticesMax must stay within 16-bit ImDrawIdx");
 
-inline float cross2(ImVec2 a, ImVec2 b, ImVec2 c) {
-    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-
 inline double cross2d(ImVec2 a, ImVec2 b, ImVec2 c) {
     return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
            (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
@@ -37,12 +33,6 @@ inline double cross2d(ImVec2 a, ImVec2 b, ImVec2 c) {
 
 inline float dot2(ImVec2 a, ImVec2 b) {
     return a.x * b.x + a.y * b.y;
-}
-
-inline float dist_sq(ImVec2 a, ImVec2 b) {
-    const float dx = b.x - a.x;
-    const float dy = b.y - a.y;
-    return dx * dx + dy * dy;
 }
 
 inline double dist_sq_d(ImVec2 a, ImVec2 b) {

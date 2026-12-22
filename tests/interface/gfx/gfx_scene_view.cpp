@@ -1025,11 +1025,6 @@ void capture_shapes(const std::string& name, const std::vector<uint8_t>& piece, 
     capture_png(("scene-pieces-" + name + "-diff.png").c_str(), diff, S, S);
 }
 
-std::string hit_text(const SceneView& v, const caliper_scene::Hit& h) {
-    return v.tree().path(h.entity) + " " + caliper_scene::primitive_name(h.primitive) + " " + std::to_string(h.item) +
-           (h.has_pixel ? " px " + std::to_string(h.pixel[0]) + "," + std::to_string(h.pixel[1]) : std::string());
-}
-
 // One fixture drawn twice, by the pieces and by the reference: the pictures under the rules above,
 // the counts of the shapes, and the picks at interior pixels of the pieces' IDs on a grid, which
 // give the same entity, primitive, item and pixel in both views.
