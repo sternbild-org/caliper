@@ -1,9 +1,9 @@
-"""Generate Chromium include rules from Layers and the Mechanical Move."""
+"""Generate Chromium include rules from the layer tables and the public headers of the CMake targets."""
 
 import re
 from pathlib import Path
 
-from tools import move_layers
+PUBLIC_HEADER = re.compile(r"^\s*set_target_properties\(\w+ PROPERTIES PUBLIC_HEADER \"([^\"]*)\"\)", re.M)
 
 
 def table(header):
@@ -17,21 +17,27 @@ def rows(heading):
             re.findall(r"^\| `([\w/]+)` \| .* \| (.*) \|$", body, re.M)}
 
 
+def public_headers():
+    """Return the headers that the CMake targets of the layers declare in their PUBLIC_HEADER property.
+
+    The target owns its interface, thus a header changes its status or its
+    path in the build file that it already belongs to.
+    """
+    headers = []
+    for build in sorted(Path("src").rglob("CMakeLists.txt")):
+        for names in PUBLIC_HEADER.findall(build.read_text()):
+            for name in names.split(";"):
+                header = build.parent / name
+                if not header.is_file():
+                    raise ValueError(f"{build}: PUBLIC_HEADER names no file {name}")
+                headers.append(header.relative_to("src").as_posix())
+    return sorted(headers)
+
+
 def rules():
     layers = rows("Layer")
     folders = rows("Folder")
-    mapping = dict(line.split("\t") for line in Path(move_layers.MAP).read_text().splitlines())
-    # Reuse the exact placement and rename logic, including collision checks.
-    if move_layers.expand(dict.fromkeys(mapping, ""), move_layers.read_rules()) != mapping:
-        raise ValueError("Move rules and path map disagree")
-    moved = {path.split("/")[1] for path in mapping.values() if path.startswith("src/")}
-    if moved != layers.keys():
-        raise ValueError("Layers and Move destinations disagree")
-
-    # The Move flattened the old public include tree. Its headers retain
-    # their public status. A module's other headers remain private.
-    public = sorted(new.removeprefix("src/") for old, new in mapping.items()
-                    if "/include/" in old and new.startswith("src/"))
+    public = public_headers()
     for layer, use in layers.items():
         yield Path("src", layer), layer, use, layers, public
     for folder in ("sdk", "web", "examples"):
@@ -80,7 +86,7 @@ def generate():
             entries.append(("+" if name in allowed - restricted else "-") + name)
             if name in restricted:
                 entries.extend("+" + path for path in public if path.startswith(name + "/"))
-        yield deps_file(folder, entries, "System Architecture and the Move")
+        yield deps_file(folder, entries, "Layers and the PUBLIC_HEADER properties")
 
     # Chromium inherits the layer policy. Only the reverse edge needs a rule.
     for folder, entries in module_rules().items():
