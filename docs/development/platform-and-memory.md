@@ -53,7 +53,7 @@ The first rung gives CUDA direct write access to the Vulkan image. Each texture 
 
 #### Buffer Path and CPU Staging
 
-The second rung operates on buffers. Each texture owns a shared `VkBuffer` created with `VkExportMemoryAllocateInfo` and an opaque Win32 handle, imported into CUDA through `cuImportExternalMemory`. The adapter checks the tensor extent and address range. A separate source needs a device copy. The pipelined path uses `cuMemcpyDtoDAsync` and the synchronous path uses `cuMemcpyDtoD`. A Vulkan pass then runs a colormap compute shader (`compute`) or `vkCmdCopyBufferToImage` (`blit`).
+The second rung operates on buffers. Each texture owns a shared `VkBuffer` created with `VkExportMemoryAllocateInfo` and an opaque Win32 handle, imported into CUDA through `cuImportExternalMemory`. The adapter checks the tensor extent and address range. A separate source needs a device copy. The adapter uses `cuMemcpyDtoDAsync` with a non-null stream and `cuMemcpyDtoD` without one. A Vulkan pass then runs a colormap compute shader (`compute`) or `vkCmdCopyBufferToImage` (`blit`).
 
 Because CUDA never touches an optimally tiled image here, the buffer path avoids image tiling and alignment limits. The buffer path needs one Vulkan pass. It skips the VRAM copy when the source already occupies the shared buffer. When no device path applies, or for CPU tensors, the tensor bridge converts on the CPU and uploads once.
 
@@ -211,7 +211,7 @@ The control segment and view segments carry these append-only structs:
 
 ### Lock-Free Slot Synchronization
 
-The viewer updates a heartbeat in the control table on each poll. `caliper_live_client_attached` checks that heartbeat, and with no attached viewer the client skips snapshots completely. A GPU tensor snapshot copies data into a free slot on the PyTorch stream. CPU tensors and series use separate paths. The viewer samples at its own frame rate.
+The viewer updates a heartbeat in the control table on each poll. `caliper_live_client_attached` checks that heartbeat, and with no attached viewer the client skips snapshots completely. A GPU snapshot can copy tensor data or compute a result directly in a free slot. For example, a histogram accumulates counts in the slot. CPU tensors and series use separate paths. The viewer samples at its own frame rate.
 
 Publish and claim operations are lock-free through `seq_cst` atomic stores on shared memory. The viewer holds at most two claims per view: `viewer_reading_slot` (the current applied snapshot) and `viewer_prev_slot` (the previous snapshot until its GPU read retires). After a snapshot that the viewer did not adopt, `viewer_prev_slot` can hold the same slot as `viewer_reading_slot`. The client writes only a slot that is not `published_slot`, not claimed, and not in flight. If no slot is free, the client drops the new snapshot and increments `dropped_client`.
 
