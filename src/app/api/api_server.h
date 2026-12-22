@@ -81,8 +81,8 @@
 // The read-only link's page asks with the viewer token, which gets
 // {"origin": "viewer"} and nothing else, so that it reads as before.
 // The session token has the origin ui of the app's own UI. It comes only in
-// the Authorization header, never in a query, so the page keeps it in memory
-// and never puts it in an address. It runs the commands of kSessionCommands
+// the Authorization header, never in a query, so the page keeps it in the
+// session storage of its tab and never puts it in an address. It runs the commands of kSessionCommands
 // only, reads GET /v0/approvals/{id} and the page, and ends its session with
 // DELETE /v0/session; every other endpoint and command is 403, and the stream
 // refuses it. The asset token opens the three files of kBlueprintAssets only,
@@ -92,7 +92,9 @@
 // at most: a new launch code, end_session() (the page comes back to the app,
 // which only the hidden app's test driver asks for until the app has a
 // control for it) and stop() (quit) revoke its tokens and any unused code,
-// and DELETE /v0/session ends it when the page unloads for good. Its commands
+// and DELETE /v0/session ends it. The page sends no DELETE when it unloads,
+// because it cannot tell a reload from a close, and a reload of its tab
+// keeps the session (web/src/blueprint/client.ts). Its commands
 // carry the client "browser" and the session's number (CommandSource::session),
 // by which approval.decide decides only that session's own run starts and
 // forks. A command of a session that ended while it waited for the frame

@@ -120,17 +120,17 @@ Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses a
 The browser session has three tokens, and the app holds one browser session at most:
 
 - The launch code of the Open in browser link opens `GET /v0/blueprint`, which does not use it up, and `POST /v0/session`, which uses it up.
-- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header. Thus the page keeps it in its memory and never puts it in an address. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands, listed below. It also reads `GET /v0/approvals/{id}` and the page, and it ends its session with `DELETE /v0/session`.
+- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header, and the page never puts it in an address. The page keeps it in the session storage of its tab, as MSAL.js and oidc-client-ts keep a token by default. The browser keeps that storage across a reload of the tab and clears it when the tab closes. A page of another origin cannot read it, and the browser does not send it by itself, as it sends a cookie. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands, listed below. It also reads `GET /v0/approvals/{id}` and the page, and it ends its session with `DELETE /v0/session`.
 - The asset token opens only the three view files, in the query of their addresses.
 
 Every other route and command is refused with 403, and the stream refuses all three tokens. When a request with one of them carries an `Origin` header, it must be the server itself (`http://127.0.0.1:<port>` or `http://localhost:<port>`), not another loopback page. The session ends, and its tokens answer 401 on every route at once, in these cases:
 
 - You open a new link with Open in browser.
 - You quit the app.
-- The page unloads for good, a reload included, and sends `DELETE /v0/session`. A page that the browser keeps in its back-forward cache keeps the session.
+- A client sends `DELETE /v0/session`.
 - The code of its link comes to `POST /v0/session` a second time within the code's 60 seconds. After that time, the code is only refused, thus an old link in a browser history ends no session.
 
-A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. A reloaded page shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
+A command that waited for the frame thread when the session ended is refused with 401. The page does not end its session when it unloads, because at that moment it cannot tell a reload from a close. Jupyter Server and the VS Code server also end nothing when a tab closes. A reload of the tab keeps the session, because the page reads the token from the storage of its tab. A closed tab keeps the session until one of the cases above, but the token left with the tab. A page whose token the app refuses forgets it, shows Access refused, and says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
 
 The browser session token runs these commands, which match what the app's own UI writes or reads:
 
@@ -347,7 +347,7 @@ An id must have 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, and
 {"asset_token":"<asset token>","origin":"ui","token":"<browser session token>"}
 ```
 
-A code that is used, older than 60 seconds or replaced by a newer link answers 401. A second exchange of the code that opened the live session, within the code's 60 seconds, also ends that session, as RFC 6749 (section 4.1.2) asks for a code used twice. After that time, the code is only refused, and the session continues. The viewer token gets `{"origin":"viewer"}` and opens no session, thus the page of the read-only link learns that it reads as before. Any other token answers 403. The page keeps the session token in its memory and removes the code from its address. When the page unloads for good, it sends `DELETE /v0/session` with the session token. That request ends the session and answers `{"ended":true}`.
+A code that is used, older than 60 seconds or replaced by a newer link answers 401. A second exchange of the code that opened the live session, within the code's 60 seconds, also ends that session, as RFC 6749 (section 4.1.2) asks for a code used twice. After that time, the code is only refused, and the session continues. The viewer token gets `{"origin":"viewer"}` and opens no session, thus the page of the read-only link learns that it reads as before. Any other token answers 403. The page keeps the session token in the session storage of its tab and removes the code from its address ([Browser Session](#browser-session)). `DELETE /v0/session` with the session token ends the session and answers `{"ended":true}`. The page itself does not send it.
 
 ### `GET /v0/blueprint`
 

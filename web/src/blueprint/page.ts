@@ -100,8 +100,9 @@ export class BlueprintPage {
   private publishInfo = false;
   private readonly connection: SessionConnection;
 
+  /** `sessionRefused` runs when the app refuses the browser session's token: the tab forgets it. */
   constructor(private readonly parts: PageParts, private readonly base: URL, private readonly credentials: PageCredentials,
-              private readonly instrument: string) {
+              private readonly instrument: string, private readonly sessionRefused: () => void = () => {}) {
     this.connection = new SessionConnection(base, credentials, () => this.reads.signal);
     parts.reload.addEventListener('click', () => { void this.reloadView(); });
   }
@@ -512,6 +513,7 @@ export class BlueprintPage {
     this.setStatus('connected');
     this.disposeAudio();
     if (code === 'http.401' || code === 'http.403') {
+      if (this.credentials.origin === 'ui') this.sessionRefused();
       this.stop();
       this.releaseMount();
       this.showNotice('Access refused', ENDED_DETAIL);

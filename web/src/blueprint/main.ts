@@ -1,10 +1,11 @@
 // The blueprint page's entry, served by Caliper API at
 // /v0/blueprint?token=<token>&instrument=<id>: it reads the token and the
 // instrument's id from its address for a viewer link. Open in Browser exchanges
-// the launch code for a session that follows the app's open instrument.
+// the launch code for a session that follows the app's open instrument, and a
+// reload of its tab reads the session from the tab's storage (client.ts).
 
 import { BlueprintPage, type PageCredentials } from './page.js';
-import { exchangeLinkToken, holdSession } from './client.js';
+import { exchangeLinkToken, forgetSession, holdSession } from './client.js';
 
 const params = new URLSearchParams(location.search);
 const byId = (id: string) => document.getElementById(id) as HTMLElement;
@@ -14,7 +15,7 @@ const link = params.get('token') ?? '';
 const credentials: PageCredentials = { token: '', assetToken: '', origin: 'viewer', audio: false };
 const parts = { drawing: byId('drawing'), disconnect: byId('disconnect'), notice: byId('notice'), heading: byId('heading'), detail: byId('detail'),
   reload: byId('reload') as HTMLButtonElement, status: byId('status'), list: byId('list') };
-const page = new BlueprintPage(parts, base, credentials, params.get('instrument') ?? '');
+const page = new BlueprintPage(parts, base, credentials, params.get('instrument') ?? '', forgetSession);
 Object.assign(window, { caliperBlueprint: {
   debugState: () => page.debugState(),
   refresh: () => page.refresh(),
@@ -31,6 +32,6 @@ addEventListener('pagehide', (event) => {
 
 void exchangeLinkToken(base, link).then((exchanged) => {
   Object.assign(credentials, exchanged);
-  if (credentials.origin === 'ui') holdSession(base, credentials);
+  if (credentials.origin === 'ui') holdSession();
   page.start();
 });
