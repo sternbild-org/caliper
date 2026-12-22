@@ -129,10 +129,12 @@ The sanitizer build keeps the factor of four for old waits until Old Test Conver
 
 The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The merge lane excludes the nightly, manual, acceptance, slow and soak labels.
 
-On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. Set `PYTHON` to the Python executable with the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
+On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. Set `PYTHON` to the Python executable with Torch and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
 
 ```sh
-CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build -DCALIPER_BUILDER_TEST_PYTHON="$PYTHON"
+CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build \
+    -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF \
+    -DCALIPER_BUILDER_TEST_PYTHON="$PYTHON"
 tools/sanitize.sh "$PWD" asan test-cpu
 ```
 

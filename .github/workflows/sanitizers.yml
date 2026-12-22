@@ -225,8 +225,18 @@ jobs:
           version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
           python3 -m pip install "uv==${version:?}"
       - uses: ./.github/actions/agent-python
+      # The runner starts CPU model and interpretation scripts. Both import
+      # torch in the child, even though the native build needs no LibTorch.
+      - name: Model Runner Python
+        run: |
+          python="$RUNNER_TEMP/agent-py/bin/python"
+          "$python" -m pip install "torch==$ACCEPTANCE_TORCH_VERSION"
+          "$python" -c "import torch, caliper.interp._memory"
       - id: sccache
         uses: ./.github/actions/compiler-cache
+      # The sanitizer runtime must observe allocations and frees. DuckDB's
+      # bundled jemalloc reuses blocks internally (run 50931961275). The
+      # separate linux job tests its release build and GNOME keyring service.
       - id: build
         name: Headless Build
         env:
@@ -236,6 +246,7 @@ jobs:
         run: >-
           tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
           -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/agent-py/bin/python"
       - uses: ./.github/actions/save-compiler-cache
         with:
