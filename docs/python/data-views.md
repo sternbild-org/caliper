@@ -33,7 +33,9 @@ The table lists common view calls and the views they produce. One call can produ
 | `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, meshes, boxes, cameras, and images | Model graphs, spatial geometry, camera rigs |
 | `caliper.watch()` | Model Watch | Optional `loss` and `lr` series, `model` scene, and grouped tensor views | Whole-model training and inference monitoring |
 
-Heatmaps and images share the `caliper.show()` entry point. For three dimensions, `show` treats a final axis of size 3 or 4 as color if the dtype is `uint8` or the first axis has a size other than 1, 3, or 4. Otherwise a first axis of size 3 or 4 selects a channel-first image. For other three-dimensional inputs, `show` draws a single channel as a heatmap and multiple channels as a mosaic unless a data view selects another layout.
+Heatmaps and images share the `caliper.show()` entry point. Without `dims` or `data_view`, `show` checks the shape of a three-dimensional tensor. It treats a final axis of size 3 or 4 as color if the dtype is `uint8` or the first axis has a size other than 1, 3, or 4. Otherwise a first axis of size 3 or 4 selects a channel-first image. For other three-dimensional inputs, `show` draws a single channel as a heatmap and multiple channels as a mosaic.
+
+With `dims` or `data_view`, `show` selects a heatmap if every axis has a dimension name. Without `dims`, it supplies a name for every axis. For an image, omit the color axis from `dims`.
 
 A `caliper.watch(model, optimizer)` call builds composite views automatically. It publishes the `loss` and `lr` series and draws each watched module as a box inside the `model` scene. It also creates optional grouped `weights`, `activations`, and `gradients` views that switch layers through source pickers.
 
