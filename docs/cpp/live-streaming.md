@@ -61,7 +61,7 @@ When a write fails after its first GPU operation, the view call throws. The send
 
 ## Rate Limits and Non-Wait Behavior
 
-Snapshot views default to `kDefaultRateHz` (`60.0` Hz). Local series publication has no default rate limit. A rate check can return `false` before conversion. A concurrent call can also trigger a second refusal after conversion. Set `rate_hz` to `0.0` to snapshot on every call when a slot is free, or set a positive frequency to throttle one view.
+New heatmaps, images, point clouds and histograms default to `kDefaultRateHz` (`60.0` Hz). Audio and local series publication have no default rate limit. A rate check can return `false` before conversion. A concurrent call can also trigger a second refusal after conversion. Set `rate_hz` to `0.0` to snapshot on every call when a slot is free, or set a positive frequency to throttle one view.
 
 A series call records every value on open transports and uses `rate_hz` only to pace local shared-memory publication. For views registered with `offer()`, `update_source()` and `trigger_source()` skip the copy when no local default or network subscription selects that source.
 
@@ -75,6 +75,6 @@ Local shared-memory sessions target single-machine inspection on macOS and Linux
 | Viewers per Local Session | 1 at a time |
 | Views per Local Session | 64 (`1` to `63` byte names) |
 | Slots per View | 3, or 1 for a series (`4096` local float capacity) |
-| Default Rate Limit | `60.0` Hz (`kDefaultRateHz`) for snapshots. Local series publication defaults to `0.0`. |
+| Default Rate Limit | `60.0` Hz (`kDefaultRateHz`) for heatmaps, images, point clouds and histograms. Audio and local series publication default to `0.0`. |
 
 Every shared-memory segment and session file uses POSIX mode `0600`, which restricts access to the same local user. A local session opens no network socket. Use [Network Streaming](network-streaming.md) when multiple viewers attach at once or when your program runs on Windows.
