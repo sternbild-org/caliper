@@ -106,7 +106,7 @@ def test_shared_colors_cli_passes_and_detects_drift(tmp_path):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / rel, dst)
 
-    drifted = tmp_path / "web/src/render/colormaps.gen.ts"
+    drifted = tmp_path / "sdk/js/colors/colormaps.gen.ts"
     drifted.write_text(drifted.read_text(encoding="utf-8") + "// drift\n", encoding="utf-8")
 
     bad = subprocess.run(
@@ -115,4 +115,4 @@ def test_shared_colors_cli_passes_and_detects_drift(tmp_path):
         text=True,
     )
     assert bad.returncode == 1
-    assert "web/src/render/colormaps.gen.ts" in bad.stderr
+    assert "sdk/js/colors/colormaps.gen.ts" in bad.stderr

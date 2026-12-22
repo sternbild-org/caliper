@@ -6,9 +6,10 @@ from pathlib import Path
 
 import torch
 
+from .._machine_budget import CleanStop
+
 
 def _admit_load(memory, required, stage):
-    from ._memory import CleanStop
     memory.check(stage)
     if memory.peak + required > memory.limit:
         raise CleanStop("model allocation exceeds the process memory limit")
@@ -60,9 +61,3 @@ def _admit_model_load(snapshot, memory, device):
     # The reserve covers loader metadata, tokenizer data, and allocator overhead.
     _admit_load(memory, copies * loaded + stored + largest + 512_000_000, "model load admission")
     return loaded, largest
-
-
-def _admit_model_transfer(memory, estimate, device):
-    loaded, largest = estimate
-    required = 0 if torch.device(device).type == "cpu" else loaded + largest
-    _admit_load(memory, required + 512_000_000, "model device admission")

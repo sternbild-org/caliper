@@ -243,7 +243,7 @@ The C++ example can use the MNIST data cache from the Python example. From the c
 
 ```sh
 ./cmake-build-mnist/mnist_train --mode app --device cuda \
-  --steps 80 --probe-every 5 --pace 0.05 --assets "$PWD/python/caliper/_web"
+  --steps 80 --probe-every 5 --pace 0.05 --assets "$PWD/sdk/python/caliper/_web"
 ```
 
 Open the private stream link in the local browser. Apply the same `embedding` payload check and confirm that the trainer prints `done`. Both senders complete the copies of the CUDA embedding points and labels to host memory before they send the snapshot.
@@ -253,6 +253,9 @@ Open the private stream link in the local browser. Apply the same `embedding` pa
 Caliper JS assets and graphics-layer shaders use dedicated generator scripts so standard C++ and Python builds need neither Node.js nor Emscripten.
 
 ### Caliper JS Bundles
+
+The browser build combines the Caliper JS entry points in `sdk/js/` with the Caliper Web pages in `web/src/`.
+The WebAssembly module has a separate build in `web/wasm/`.
 
 `tools/build_web.py` runs `npm ci` and `npm run build` (`node build.mjs` with `esbuild`) inside `web/`. It then copies `caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html` into `sdk/python/caliper/_web/`. Those five bundles stay committed so Python users need no Node.js, and CMake embeds `sdk/python/caliper/_web/blueprint.html` into `caliper_blueprint_page`.
 
@@ -296,12 +299,12 @@ Use the Python environment of the checkout. Install the pinned tools and run the
 
 ```sh
 uv pip install --group unused
-git ls-files -z '*.py' | xargs -0 python -m vulture
+python tools/check_unused_python.py
 npm --prefix web ci
 npm --prefix web run unused
 ```
 
-For the full Vulture report, add `--min-confidence 60` to the Vulture command.
+For the full Vulture report, run `git ls-files -z '*.py' | xargs -0 python -m vulture`.
 The `coverage` dependency group supplies coverage.py for Python runs.
 
 To export a target list, request the CMake codemodel before you configure the build.

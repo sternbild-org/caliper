@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { hasAudioQueryFlag } from '../../sdk/js/client/audio.js';
 import {
   AudioBufferLruCache,
   DEFAULT_MAX_BYTES,
@@ -7,7 +8,6 @@ import {
   WebAudioPlayer,
   audioCacheKey,
   deinterleaveFloat32Pcm,
-  hasAudioQueryFlag,
   isBrowserAudioEnabled,
   readOutputClock,
   type AudioSourceMeta,

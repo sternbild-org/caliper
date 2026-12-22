@@ -27,7 +27,10 @@ Follow these steps to add a model family or dictionary adapter:
 
 ## Memory Admission and Guards
 
-`sdk/python/caliper/interp/_admission.py` bounds local checkpoint loads before weight tensors enter memory. `_admit_model_load()` reads headers from 1 to 64 local `.safetensors` shards (max 4 MiB per header and 4,096 tensor entries). It verifies byte offsets against file sizes, computes float32 and device copy budgets plus a 512 MB reserve, and checks `MemoryGuard`. `_admit_model_transfer()` runs a second headroom check before it moves weights off CPU.
+The tests in `tests/commands/interp/test_admission.py` call `_admit_model_load()` in `sdk/python/caliper/interp/_admission.py`.
+This helper checks local checkpoint headers and byte offsets before it estimates memory use.
+The estimate includes float32 weights, source pages, conversion work and a device copy for a non-CPU device.
+The helper checks the estimate against `MemoryGuard`. The hosted loader does not call this helper.
 
 `sdk/python/caliper/interp/_memory.py` enforces process and host memory limits through `MemoryGuard`, `BudgetMemory`, and `StopControl`. `MemoryGuard` caps total process memory at `MAX_PROCESS_GB = 40` via macOS `proc_pid_rusage` physical footprint or `rss + driver`. It also enforces `HOST_RESERVE_BYTES = 8_000_000_000` (8 GB host reserve, capped at 20 percent of RAM under default checks). On MPS, initialization calls `torch.mps.set_per_process_memory_fraction(min(1.0, 0.85 * limit / recommended))`. Checks read macOS `memory_pressure` and raise `CleanStop` when free percentage falls below 15 or stays below 20 twice in a row.
 
@@ -73,7 +76,15 @@ When no on-disk index exists, `LiveFeatureIndex` backs `show()`, `examples()`, a
 
 The service answers `trace.status` synchronously and queues up to 32 deferred requests (`interpret.busy` when full or while a trace runs). `submit()` returns `queued` immediately on the network thread, and `step()` runs queued work on the model thread at the next checkpoint. Publication methods execute inside `_publication_scope()` watch leases so watch replacements abort stale writes with `interpret.watch_changed`. Any `CleanStop` latches failure across every queued reply.
 
-Hosted local inference runs span `sdk/python/caliper/interp/_hosted.py` (`HostedInference`), `_hosted_resources.py` (`load_resources()`, `fixture_resources()`, `checkpoint_metadata()`), `_hosted_service.py` (`HostedService`), and `_entry.py`. `HostedInference.start()` registers `HostedService` and enables early program capabilities before deferred weight setup so viewers receive progress via `output.status` and `output.progress`. It registers interactive parameters (`prompt`, `selected_node`, `clamp`, `retrace`, `show_more`) and actions (`run`, `generate`, `reset`, `apply_clamp`). It persists `.json` checkpoints (`CHECKPOINT_FORMAT = "caliper.inference"`, max 4 MiB) and refreshes traces, output bars, examples, and 24-token generations at each step boundary.
+The entry point `sdk/python/caliper/interp/_entry.py` starts `HostedInference` from `_hosted.py`.
+`_hosted_resources.py` supplies `load_resources()` and `fixture_resources()`.
+`HostedInference.start()` registers `HostedService` from `_hosted_service.py` before the weights load.
+Thus viewers receive progress through `output.status` and `output.progress`.
+The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`, `show_more`) and actions (`run`, `generate`, `reset`, `apply_clamp`).
+
+Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/caliper/_inference_checkpoint.py` to check the same JSON format.
+The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
+At each step boundary, the run updates traces, output bars, examples and generated text.
 
 The deterministic CPU fixture suite in `tests/commands/interp/` (19 test files, zero network downloads) covers model families and interpretability. This command runs it:
 

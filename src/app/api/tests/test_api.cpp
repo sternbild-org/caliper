@@ -11,6 +11,7 @@
 #include "app/api/window_captures.h"
 #include "caliper/abi.h"
 #include "caliper/live_net.h"
+#include "protocol/env_gen.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
@@ -888,7 +889,7 @@ const std::vector<std::string> kPersonUiCommands = {
     "cursor.get", "cursor.set", "cursor.step", "run.state", "run.pause", "run.set_param", "run.action",
     "state.get", "state.set", "control.set", "selection.get", "selection.set", "blueprint.get", "panel.data",
     "run.eval", "run.list", "run.start", "run.fork", "run.stop", "instrument.list", "instrument.open",
-    "approval.decide"};
+    "approval.decide", "events.wait"};
 
 const std::string kUsed = "api_used_launch_code-0123456789abcd";  // the code the live session came from
 
@@ -995,7 +996,7 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
                              "instrument.save", "instrument.remove", "loader.run", "data.import", "data.query",
                              "catalog.sample", "piece.save", "history.undo", "history.list", "intervene.set",
                              "trace.run", "patch.sweep", "capture.frame", "app.launch", "app.stop_instrument",
-                             "events.wait", "review.status", "camera.set", "provenance.approve"}) {
+                             "review.status", "camera.set", "provenance.approve"}) {
         CAPTURE(name);
         CHECK(check(req("POST", std::string("/v0/commands/") + name, {as_session, json, len}), t, true).status == 403);
     }
@@ -1709,7 +1710,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     // The native viewer (caliper-viewer --headless, the app's NetSource)
     // attaches through /v3/stream on the API port, unchanged, to a session that
     // a fake producer streams into the app.
-    if (const char* viewer = std::getenv("CALIPER_TEST_VIEWER_EXE"); viewer && *viewer) {
+    if (const char* viewer = std::getenv(caliper_env::kTestViewerExe); viewer && *viewer) {
         TinyProducer prod;
         REQUIRE(prod.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person));
         while (!prod.welcomed && !prod.closed) prod.pump(10);
@@ -1826,7 +1827,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(p.start(exe, {"--hidden", "--instruments", instruments, "--instruments", fixtures,
                           "--api", "--api-port", "0"},
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
-                     "CALIPER_WINDOW_SIZE=640x400", "CALIPER_THROWING_WHERE=frame"}));
+                     "CALIPER_WINDOW_SIZE=640x400", std::string(caliper_env::kThrowingWhere) + "=frame"}));
     while (p.text.find("[api] Caliper API on ") == std::string::npos && !p.eof && !p.exited()) {
         p.read_some(20);
     }

@@ -63,7 +63,6 @@
 #include <implot3d.h>
 
 #include "dlpack.h"
-#include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal, in-tree)
 #include "protocol/env_gen.h"
 
 #include <pthread.h>
@@ -771,12 +770,13 @@ public:
         CaliperViewInfo info{};
         info.struct_size = sizeof info;
         std::string path, err;
-        caliper_stats::ViewCopies copies{};
+        CaliperViewCopies copies{};
+        copies.struct_size = sizeof(copies);
         const int ok = on_render_thread([&] {
             const int r = caliper_core_view_info(core_, name.c_str(), &info);
             if (r) path = info.path ? info.path : "";   // valid until the next core call
             else err = core_error("view_info", name);
-            if (r) caliper_stats::view_copies(core_, name.c_str(), &copies);
+            if (r) caliper_core_view_copies(core_, name.c_str(), &copies);
             return r;
         });
         if (!ok) throw std::runtime_error(err);
@@ -955,12 +955,13 @@ public:
         CaliperLiveViewInfo info{};
         info.struct_size = sizeof info;
         std::string path, err;
-        caliper_stats::ViewCopies copies{};
+        CaliperViewCopies copies{};
+        copies.struct_size = sizeof(copies);
         const int ok = on_render_thread([&] {
             const int r = caliper_core_live_view_info(core_, name.c_str(), &info);
             if (r) path = info.path ? info.path : "";
             else err = core_error("live_view_info", name);
-            if (r) caliper_stats::view_copies(core_, name.c_str(), &copies);
+            if (r) caliper_core_view_copies(core_, name.c_str(), &copies);
             return r;
         });
         if (!ok) throw std::runtime_error(err);
@@ -983,36 +984,36 @@ public:
         return d;
     }
 
-    // The copy counters of a view (embed/render_stats.h): since it appeared,
-    // and in its last update.
-    static void put_copies(nb::dict& d, const caliper_stats::ViewCopies& c) {
-        d["copies"] = c.total.copies;
-        d["copy_bytes"] = c.total.bytes;
-        d["last_copies"] = c.last.copies;
-        d["last_copy_bytes"] = c.last.bytes;
+    static void put_copies(nb::dict& d, const CaliperViewCopies& c) {
+        d["copies"] = c.copies;
+        d["copy_bytes"] = c.copy_bytes;
+        d["last_copies"] = c.last_copies;
+        d["last_copy_bytes"] = c.last_copy_bytes;
     }
 
     // The core's copies per frame and the renderer's frame statistics
     // (CALIPER_METAL_STATS) over the window since the last reset.
     nb::dict frame_stats(bool reset) {
         check_live();
-        caliper_stats::FrameCopies fc{};
-        caliper_host::HostRenderer::FrameStats fs;
-        bool have_fs = false;
+        CaliperFrameStats fs{};
+        fs.struct_size = sizeof(fs);
+        // The render thread has no GIL. Copy the borrowed paths before it returns.
+        using Updates = std::vector<std::pair<std::string, uint64_t>>;
+        Updates updates;
         on_render_thread([&] {
-            caliper_stats::frame_copies(core_, &fc, reset);
-            have_fs = caliper_stats::frame_stats(core_, &fs, reset);
-            return 1;
+            return caliper_core_frame_stats(core_, &fs, reset, [](void* data, const char* path, uint64_t count) {
+                static_cast<Updates*>(data)->emplace_back(path, count);
+            }, &updates);
         });
         nb::dict d;
-        d["frames"] = fc.frames;
-        d["last_frame_copies"] = fc.last_frame.copies;
-        d["last_frame_copy_bytes"] = fc.last_frame.bytes;
-        d["window_frames"] = fc.window_frames;
-        d["copies"] = fc.window.copies;
-        d["copy_bytes"] = fc.window.bytes;
-        d["recorded"] = have_fs;
-        if (have_fs) {
+        d["frames"] = fs.frames;
+        d["last_frame_copies"] = fs.last_frame_copies;
+        d["last_frame_copy_bytes"] = fs.last_frame_copy_bytes;
+        d["window_frames"] = fs.window_frames;
+        d["copies"] = fs.copies;
+        d["copy_bytes"] = fs.copy_bytes;
+        d["recorded"] = fs.recorded != 0;
+        if (fs.recorded) {
             d["frame_ms_p50"] = fs.frame_ms_p50;
             d["frame_ms_p99"] = fs.frame_ms_p99;
             d["frame_ms_max"] = fs.frame_ms_max;
@@ -1026,7 +1027,7 @@ public:
             d["gpu_frame_ms_p99"] = fs.frame_gpu_ms_p99;
             d["gpu_frame_n"] = fs.frame_gpu_n;
             nb::dict upd;
-            for (const auto& kv : fs.updates) upd[kv.first.c_str()] = kv.second;
+            for (const auto& kv : updates) upd[kv.first.c_str()] = kv.second;
             d["updates"] = upd;
         }
         return d;
