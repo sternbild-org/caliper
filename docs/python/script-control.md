@@ -56,11 +56,11 @@ def request_stop():
     return "stopping after checkpoint"
 ```
 
-At a checkpoint, the training thread applies pending parameters and interventions before it runs queued actions. Evaluation can also precede those actions. Check `if stop_requested: break` after `caliper.step()` to exit a custom loop cleanly. In managed runs started by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch()` registers `caliper.checkpoint` and `caliper.stop` automatically. Invoking `caliper.stop` exits cleanly with `SystemExit(0)` at the next checkpoint.
+At a checkpoint, the training thread applies pending parameters and updates interventions for that step before it runs queued actions. Evaluation can also precede those actions. Check `if stop_requested: break` after `caliper.step()` to exit a custom loop cleanly. In managed runs started by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch()` registers `caliper.checkpoint` and `caliper.stop` automatically. Invoking `caliper.stop` exits cleanly with `SystemExit(0)` at the next checkpoint.
 
 ## Checkpoints and Pausing
 
-Call `caliper.step(step_idx)` once per batch on the training thread. A pause holds the run at a checkpoint. A step request advances the requested number of steps before the run pauses again. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
+Call `caliper.step(step_idx)` once per batch on the training thread. A pause holds the run at a checkpoint. A step request sets the number of steps before the next pause. Another control request or the end of the run can interrupt that count. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
 
 `caliper.watch(model, optimizer)` calls `caliper.step()` before each optimizer step. If you use `caliper.watch(model, optimizer)`, omit the manual call to `caliper.step()`.
 
