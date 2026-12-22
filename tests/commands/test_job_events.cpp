@@ -276,19 +276,20 @@ TEST_CASE("only the submitting connection and the person cancel a command job") 
 
 TEST_CASE("the label of a command job names its argument only to the submitter and the person") {
     Bench bench("job-label");
-    const auto owner = Bench::reader(CommandOrigin::mcp, {}, "first");
+    // A loader run of an agent waits for a card, and one of a browser page does not.
+    const auto owner = Bench::reader(CommandOrigin::ui, "browser", "first");
     const auto receipt = bench.start(owner, "loader.run", {{"id", "private_name"}});
     bench.session->follow_job(receipt);
     auto labels = [&](const CommandInvocation& reader) {
         std::vector<std::string> out;
-        for (const auto& event : bench.read({{"job", receipt.result.at("job")}}, reader).at("events"))
-            out.push_back(event.at("label"));
+        const json page = bench.read({{"job", receipt.result.at("job")}, {"cursor", 0}}, reader);
+        for (const auto& event : page.at("events")) out.push_back(event.at("label"));
         REQUIRE_FALSE(out.empty());
         return out;
     };
     for (const auto& label : labels(owner)) CHECK(label == "loader.run private_name");
     for (const auto& label : labels(Bench::reader(CommandOrigin::ui))) CHECK(label == "loader.run private_name");
-    for (const auto& label : labels(Bench::reader(CommandOrigin::mcp, {}, "second"))) CHECK(label == "loader.run");
+    for (const auto& label : labels(Bench::reader(CommandOrigin::ui, "browser", "second"))) CHECK(label == "loader.run");
 }
 
 TEST_CASE("each job descriptor starts a job for its example") {
