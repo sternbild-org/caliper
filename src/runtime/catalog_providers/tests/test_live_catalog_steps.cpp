@@ -822,20 +822,20 @@ TEST_CASE("overlapping stamped series correct earlier values without rewinding o
     CHECK(f.history.window("quiet", 6, 6).size() == 1);
 }
 
-TEST_CASE("an unchanged stamped series does not refill history after a run rewind") {
+TEST_CASE("a late stamp keeps later steps in both the active series and an unchanged series") {
     Fixture f("history = 64\n[[source]]\nid = 'quiet'\ncatalog = 'live:quiet'\nhistory = 64\n");
     const std::vector<float> initial{10, 15}, quiet_values{1, 2};
     const auto quiet = stamped_series("quiet", 1, quiet_values, {0, 8});
     f.catalog->apply(true, "s1", {stamped_series("act", 1, initial, {0, 5}), quiet});
     CHECK(f.history.window("quiet", 8, 8).size() == 1);
 
-    const std::vector<float> reset_values{10, 15, 31};
-    const auto reset = stamped_series("act", 2, reset_values, {0, 5, 1});
-    f.catalog->apply(true, "s1", {reset, quiet});
-    f.catalog->apply(true, "s1", {reset, quiet});
-    CHECK(f.history.window("quiet", 8, 8).empty());
-    CHECK(f.history.window("live:quiet", 8, 8).empty());
-    CHECK(f.history.window("act", 5, 5).empty());
+    const std::vector<float> late_values{10, 15, 31};
+    const auto late = stamped_series("act", 2, late_values, {0, 5, 1});
+    f.catalog->apply(true, "s1", {late, quiet});
+    f.catalog->apply(true, "s1", {late, quiet});
+    CHECK(f.history.window("quiet", 8, 8).size() == 1);
+    CHECK(f.history.window("live:quiet", 8, 8).size() == 1);
+    CHECK(f.history.window("act", 5, 5).size() == 1);
     const auto current = f.history.window("act", 1, 1);
     REQUIRE(current.size() == 1);
     CHECK(current.front().second.element(0) == 31);

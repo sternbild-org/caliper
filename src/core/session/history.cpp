@@ -1168,8 +1168,7 @@ void StepHistory::configure(const blueprint::Blueprint& blueprint, const std::st
         bool seed = !evaluation && raw != next.end() && (!series || plan->declared);
         if (old != impl_->rings.end() && matches(old->second)) {
             ring = std::move(old->second);   // the same chain keeps its steps
-            // Replay covers only the current epoch. A deeper series also needs the
-            // shared steps that the raw ring kept through the restart.
+            // A deeper series also needs the earlier steps in the raw ring.
             seed = seed && series && plan->requested > ring.plan.requested;
         } else if (saved != restored.end() && matches(saved->second)) {
             ring = std::move(saved->second);
