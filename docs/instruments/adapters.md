@@ -30,11 +30,11 @@ The caller repairs the tensor in instrument code, for example with an explicit `
 
 An MPS tensor must also have `storage_offset() == 0`. The frozen `CaliperTensor` has no storage-offset channel, and the bridge casts `storage().mutable_data()` straight to an `id<MTLBuffer>`. A view with a nonzero offset would start the buffer at the wrong address and silently address the wrong texels. The adapter rejects such a view. The caller then clones it with `.clone()`, or with `.contiguous()` of a materialized tensor, so the buffer starts at offset 0.
 
-A per-kernel `select()` slice of an `(8,1,3,3)` weight has this problem. The worker takes an owned clone of each `(3,3)` filter, which also decouples the snapshot from the live weight.
+A per-kernel `select()` slice of an `(8,1,3,3)` weight has this problem. In the MNIST instrument the worker detaches the whole filter tensor and prepares a contiguous CPU copy for the mosaic.
 
 ### Windows CUDA Tensors
 
-A CUDA tensor maps to `CALIPER_DEV_CUDA`, with `data` set to the device pointer. The Vulkan backend imports it through external-memory interop (see [Zero-copy](../python/zero-copy-tensors.md)). The adapter compiles the CUDA branch under this guard:
+A CUDA tensor maps to `CALIPER_DEV_CUDA`, with `data` set to the device pointer. The Vulkan renderer can use a CUDA kernel to write the image or transfer the data to a shared buffer (see [Zero-copy](../python/zero-copy-tensors.md)). The adapter compiles the CUDA branch under this guard:
 
 ```cpp
 #if !defined(__APPLE__) && __has_include(<c10/cuda/CUDAStream.h>) && \
@@ -82,7 +82,7 @@ Every call takes one mutex, so any thread may use a registry. `ExportablePool` o
 
 The class has the same public surface on every platform, and three implementations behind it:
 
-- **CUDA** (not macOS, with the c10 and CUDA runtime headers present). The pool is a `CUDAPluggableAllocator` in a `c10::cuda::MemPool`. It creates each block with a shareable handle type and registers the block in the `AllocRegistry`. It needs no CUDA toolkit link, and torch owns the CUDA context.
+- **CUDA** (not macOS, with the c10 and CUDA runtime headers present). The pool uses a `CUDAPluggableAllocator` with `at::cuda::MemPool` when the ATen pool header is available. Otherwise it uses `c10::cuda::MemPool`. It creates each block with a shareable handle type and registers the block in the `AllocRegistry`. It needs no CUDA toolkit link, and torch owns the CUDA context.
 - **MPS** (macOS). Unified memory means that the storage of every MPS tensor already is an `id<MTLBuffer>`, so `use()` does nothing and `to_bridge` imports the storage buffer of the tensor. A tensor passed to `to_bridge` must stay alive until the pool is destroyed or the import is released. Otherwise the MPS caching allocator can hand the same buffer to an unrelated tensor while Caliper App still renders from it. The `storage_offset` of a tensor travels in the returned `offset`.
 - **Neither.** Instrument code still compiles, but `ok()` is `false`, `use()` does nothing and `to_bridge` declines.
 
@@ -97,13 +97,13 @@ The members an instrument uses:
 
 The returned `BridgeRef` goes to the `*_from_alloc` calls of [`caliper.tensor_bridge.v1_2`](services/caliper-tensor-bridge-v1.md). Release and import calls belong to the frame thread, and the destructor of the pool releases the imports it made. Torch may free a block from any thread. Thus the pool queues the release of the import of that block and drains the queue on the frame thread, in `to_bridge` and in the destructor.
 
-An ML instrument such as [MNIST Example](mnist-example.md#live-views) uses `caliper::adapters::to_tensor` for texture uploads, and allocates zero-copy GPU buffers with `ExportablePool`. The platform differences are in [Torch per Platform](torch-per-platform.md).
+[MNIST Example](mnist-example.md#live-views) passes CPU mosaics to `caliper::adapters::to_tensor` for texture updates. Other instruments can use `ExportablePool` to share GPU allocations. The platform differences are in [Torch per Platform](torch-per-platform.md).
 
 ## `obj.hpp`
 
 `caliper::obj` is a small Wavefront OBJ loader, with no dependency beyond the standard library.
 
-- `load(std::istream&, Mesh&, std::string* error)` and `load_file(path, Mesh&, std::string* error)` return `true` on success. On failure they return `false`, leave the output empty and write a message of the form `OBJ line N: reason`. They reject malformed positions, texture coordinates, normals and face indices, out-of-range or relative indices, faces with fewer than three vertices and a file with no faces.
+- `load(std::istream&, Mesh&, std::string* error)` and `load_file(path, Mesh&, std::string* error)` return `true` on success. On failure the loaders return `false` and clear the output. If you supply an error string, parse errors include the line number. An open failure identifies the file. They reject malformed positions, texture coordinates, normals and face indices, out-of-range indices, faces with fewer than three vertices and a file with no faces.
 - `Mesh` holds `positions` (vertex count by 3), `normals` (by 3), `uvs` (by 2) and triangulated `indices`, plus `has_normals` and `has_uvs`. The loader deduplicates vertices on their position, texture and normal index triple, so a mesh with hard edges or seams has more vertices than the file has positions. A missing normal or UV reads as zero, and the flags say whether the whole mesh had them. The loader fan-triangulates polygons.
 
 The loader does only OBJ. glTF and other asset formats are not supported.

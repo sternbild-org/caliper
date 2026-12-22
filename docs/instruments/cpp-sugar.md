@@ -36,7 +36,7 @@ The fields are C++20 designated initializers on `caliper::InstrumentMeta`. **The
 5. `.tag`: a category label.
 6. `.services`: a brace-list of required service-id macros, for example `{CALIPER_LOG_V1}`.
 
-`.services` is a `const char*[15]`. The compiler zero-initializes unused slots, so Caliper App always sees a **NULL-terminated** array. Fifteen slots is the fixed capacity. List only the services that your instrument requires. Negotiation refuses to load an instrument when the app cannot vend a required service.
+`.services` is a `const char*[15]`. The compiler initializes unused slots to null. Leave one slot for the required null terminator. Fifteen slots is the fixed capacity. List only the services that your instrument requires. Negotiation refuses to load an instrument when the app cannot vend a required service.
 
 ### Generated Code
 
@@ -44,10 +44,10 @@ The macro generates these items:
 
 - One `static const caliper::InstrumentMeta kMeta` that holds the six fields.
 - A `Holder` struct that pairs your class instance with a `caliper::Host`.
-- Five exception-safe `extern "C"` bridge functions: `create`, `destroy`, `initialize`, `frame` and `cleanup`.
+- Five static C++ bridge functions for creation, destruction, initialization, frames and cleanup. The descriptor export has C linkage.
 - The single exported symbol `caliper_instrument_descriptor()`, which returns a `static const CaliperInstrumentDescriptor` wired to `kMeta` and the five bridges.
 
-The bridges own the `try/catch`, so **no C++ exception crosses the C boundary**. A bridge catches a throw, logs it with `host.log_error("unhandled exception in on_<phase>")` and swallows it. `create` returns `nullptr` when `new` fails. The `initialize` bridge calls `caliper::ui::connect(host)` before `on_init`, so the ImGui and ImPlot contexts are live when your code runs.
+The bridges own the `try/catch`, so **no C++ exception crosses the C boundary**. The initialization, frame and cleanup functions log exceptions with `host.log_error`. The creation and destruction functions catch exceptions without that log call. `create` returns `nullptr` when `new` fails. The `initialize` bridge calls `caliper::ui::connect(host)` before `on_init`. The connection requires the UI service.
 
 ### One Macro per Library
 
@@ -65,7 +65,7 @@ The macro calls `connect` inside `initialize`, so most instruments never call it
 
 ## Service Wrappers
 
-`caliper::Host` wraps the raw `CaliperHost`. `service(id)` calls `get_service`, `data_dir()` returns the data folder of the instrument, and `log_info` and `log_error` write through `caliper.log.v1`. The header also defines one typed wrapper for each service. Each wrapper takes a `Host` and evaluates to `false` when Caliper App does not vend the service. When you call a wrapper on a host without the service, it does nothing and returns 0, `false`, an empty string or `nullptr`. No wrapper exists for `caliper.feed.v1`, so call that table through `Host::service`.
+`caliper::Host` wraps the raw `CaliperHost`. `service(id)` calls `get_service`, `data_dir()` returns the data folder of the instrument, and `log_info` and `log_error` write through `caliper.log.v1`. The header provides typed wrappers for several services. Most wrappers take a `Host` and evaluate to `false` if the service is absent. The device and UI helpers use separate calls. A missing service can give an empty result. For example, `Device::query` returns a CPU record if the device service is absent. No wrapper exists for `caliper.feed.v1`, so call that table through `Host::service`.
 
 | Wrapper | Service | What it gives you |
 |---|---|---|
