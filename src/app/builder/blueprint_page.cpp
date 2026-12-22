@@ -255,6 +255,33 @@ struct BlueprintPage::Impl {
         }
     }
 
+    // A command that a control of the page sent, until the queue completes its result.
+    struct ControlCommand {
+        std::string control, name;
+        std::uint64_t generation = 0;
+        std::future<cb::CommandResult> result;
+    };
+    std::vector<ControlCommand> control_commands;
+    // The queue of the session is the one command path. A result arrives at a later drain, and a
+    // refusal shows on the control that the person used.
+    void send_control_commands(cb::Session& session) {
+        for (auto& command : runtime->take_control_commands()) {
+            ControlCommand sent{command.source_panel, command.name, runtime->blueprint_generation(), {}};
+            sent.result = session.queue().submit(std::move(command));
+            control_commands.push_back(std::move(sent));
+        }
+    }
+    void note_control_commands() {
+        for (auto it = control_commands.begin(); it != control_commands.end();) {
+            if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            runtime->note_command_result(it->control, it->name, it->result.get(), it->generation);
+            it = control_commands.erase(it);
+        }
+    }
+
     uint64_t opens_taken = 0;               // AppSession::blueprints_opened() at the last take_open()
     uint64_t agent_opens_taken = 0;         // AppSession::agent_blueprints_opened() then
     bool opened_by_agent = false;           // every open the last take_open() took was an agent's
@@ -716,7 +743,7 @@ struct BlueprintPage::Impl {
         // The instruments of blueprint version 1 (blueprint_live_host.h): the
         // session's event ring and the app's run control, which acts on the
         // attached script.
-        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control(), s ? &s->queue() : nullptr);
+        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control());
         // The values that references read and the kept steps (design/instrument-interface.md).
         runtime->set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr);
         if (s == bound) return;
@@ -735,6 +762,7 @@ struct BlueprintPage::Impl {
         }
         piece_commands.erase(std::remove_if(piece_commands.begin(), piece_commands.end(),
             [](const auto& command) { return command.combined; }), piece_commands.end());
+        control_commands.clear();   // The controls of the next session did not send them.
         bound = s;
         source = s ? std::make_unique<PageSource>(*s) : nullptr;
         runtime->set_source(source.get());
@@ -1131,7 +1159,7 @@ struct BlueprintPage::Impl {
                 notices_session = ses;
             }
             if (ses) {
-                runtime->set_instruments(&ses->events(), ses->run_control(), &ses->queue());
+                runtime->set_instruments(&ses->events(), ses->run_control());
                 runtime->set_instrument_state(&ses->values(), &ses->history());
             } else {
                 runtime->set_instruments(nullptr, nullptr);
@@ -1169,6 +1197,7 @@ struct BlueprintPage::Impl {
             ViewLoading loading(!building(), page_cover);
             ImGui::BeginDisabled(recovering);
             if (ses && !from_file) note_piece_commands(*ses, true);
+            note_control_commands();
             if (widget) widget->frame(look, focused, /*keys=*/false);
             if (building()) {
                 // The builder's regions; it draws the runtime on its canvas,
@@ -1193,6 +1222,7 @@ struct BlueprintPage::Impl {
                 // during runtime->draw(); flush_ui_state_writes() is an idempotent fallback and
                 // never submits state.set through CommandQueue.
                 runtime->flush_ui_state_writes();
+                send_control_commands(*ses);
                 if (!from_file) {
                     for (auto& uc : runtime->take_ui_commands()) {
                         cb::CommandInvocation inv;
