@@ -31,6 +31,7 @@ endif()
 add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
+    ${_pane_dir}/builder_graph.cpp
     ${_pane_dir}/builder_pane_pieces.cpp
     ${_pane_dir}/builder_pane_edits.cpp
     ${_pane_dir}/builder_pane_layout.cpp

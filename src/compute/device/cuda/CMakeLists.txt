@@ -14,7 +14,12 @@ if(WIN32)
     # The driver accepts PTX source as a null-terminated string.
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmap_direct_ptx.h" CONTENT
         "static const unsigned char kCmapDirectPtx[] = {${bytes}0x00};\n")
-    target_sources(${device_target} PRIVATE platform/interop_win.cpp platform/host_pages_win.cpp platform/driver_win.cpp)
+    # The offline build compiles this source to the PTX above. The host
+    # target lists it as an input without a CUDA compiler.
+    set_source_files_properties(kernels/cmap_direct.cu TARGET_DIRECTORY ${device_target}
+        PROPERTIES HEADER_FILE_ONLY TRUE)
+    target_sources(${device_target} PRIVATE platform/interop_win.cpp platform/host_pages_win.cpp platform/driver_win.cpp
+        kernels/cmap_direct.cu)
     target_include_directories(${device_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 else()
     target_sources(${device_target} PRIVATE platform/interop_linux.cpp platform/host_pages_linux.cpp platform/driver_linux.cpp)

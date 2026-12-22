@@ -19,7 +19,7 @@
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
-#include "runtime/live/camera_drag.h"   // a right click on a camera's picture is a click as the camera decides it
+#include "runtime/scene/camera_defaults.h"
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
 #include "core/stores/export_service.h"     // export_encode_png
 #include "runtime/loading/loading_run.h"
@@ -625,7 +625,7 @@ struct BlueprintPage::Impl {
             const float dx = io.MousePos.x - press.x, dy = io.MousePos.y - press.y;
             const bool camera = runtime && runtime->camera_area(f.id, press.x, press.y);
             const bool click =
-                camera ? caliper_live_views::camera_press_is_click(
+                camera ? caliper_scene::camera_press_is_click(
                              std::max(io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right], dx * dx + dy * dy))
                        : !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Right) &&
                              dx * dx + dy * dy <= io.MouseDragThreshold * io.MouseDragThreshold;
@@ -2043,11 +2043,10 @@ bool BlueprintPage::facts(const std::string& blueprint_path, BlueprintInstrument
 }
 
 void BlueprintPage::shutdown() {
-    // The app has closed the builder session by now (main.cpp closes it
-    // before the renderer, and the page's textures need the renderer gone
-    // first): the inline surface forgets its preview without a command,
-    // since a command into the closed session crashed the app on quitting
-    // with a prompt open; then it goes, before the runtime it is attached to.
+    // CaliperApp::cleanup() in application/application.cpp closes the session
+    // before the renderer. The page releases its textures after renderer shutdown.
+    // The inline surface must discard the preview without a command because
+    // the session is closed. The surface must go before its runtime.
     if (impl_->app) impl_->app->set_camera_seam(nullptr);   // camera.get and camera.set end with the page
     // page.snapshot stops reading the runtime's refusals before the runtime goes.
     if (impl_->notices_session && impl_->app && impl_->app->session() == impl_->notices_session)

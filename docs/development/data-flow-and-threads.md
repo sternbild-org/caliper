@@ -7,7 +7,7 @@ This page describes the processes of Caliper, its three runtime pipelines and th
 ```mermaid
 flowchart TB
     subgraph desktop["Caliper App Process"]
-        host["Caliper App (src/app/main.cpp, src/runtime/)"]
+        host["Caliper App (src/app/application/, src/runtime/)"]
         embed["Caliper C++ View Part (sdk/c/include/caliper/, src/runtime/embed/)"]
         builder["Headless Builder (src/core/)"]
         runner["ModelRunner (src/core/runner/)"]
@@ -32,7 +32,7 @@ flowchart TB
     end
 
     subgraph browser["Browser Process"]
-        web["Caliper JS and WebAssembly (web/src/, web/wasm/)"]
+        web["Caliper JS and WebAssembly (sdk/js/, web/wasm/)"]
     end
 
     acp -->|"ACP v1 stdio"| host
@@ -77,7 +77,7 @@ On the viewer side, frames travel either directly from the producer or through `
 
 Each source supplies a `Snapshot` with an `ExternalMemory` description and the tensor device. The viewer passes the payload and label offsets separately because both regions share the same allocation. The CPU address gives the catalog and audio views access to the same bytes. The source keeps the slot until the viewer releases its claim.
 
-On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `SceneTree`, and `ScenePieces` (`src/runtime/draw/scene_pieces.h`) maps scene batches and overrides to library pieces. `DrawRuntime` (`src/runtime/draw/draw_runtime.h`) then composes and submits WGSL passes, and `caliper_gfx::Backend` (`src/compute/gfx/gfx.h`) renders Metal pixels. Caliper JS decodes the same wire protocol (version 3.2) stream in `web/wasm/` (`caliper_wire`, `caliper_view_layer`) for WebGPU or in `web/src/protocol/` for Canvas 2D views.
+On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `SceneTree`, and `ScenePieces` (`src/runtime/draw/scene_pieces.h`) maps scene batches and overrides to library pieces. `DrawRuntime` (`src/runtime/draw/draw_runtime.h`) then composes and submits WGSL passes, and `caliper_gfx::Backend` (`src/compute/gfx/gfx.h`) renders Metal pixels. Caliper JS decodes the same wire protocol (version 3.2) stream in `web/wasm/` (`caliper_wire`, `caliper_view_layer`) for WebGPU or in `sdk/js/protocol/` for Canvas 2D views.
 
 ## Command and Blueprint Pipeline
 
@@ -127,11 +127,13 @@ Before publication, the service opens `_publication_scope` (`sdk/python/caliper/
 
 [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the ownership rules for every thread. This section gives the objects, locks and queues of each thread.
 
-The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/main.cpp`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread. When `worker_busy()` reports an active `JobSystem` loader task, the frame thread skips session access completely.
+The frame loop in `src/app/application/frame_loop.cpp` runs on the desktop frame thread. The methods in each source file share one `CaliperApp` instance. The frame loop submits the frame and processes capture before it handles Home or Detach. The methods in `src/app/application/instruments.cpp` close instrument and blueprint pages. The methods in `src/app/application/live.cpp` close the live page or detach the live session.
+
+The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/application/application.h`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread. When `worker_busy()` reports an active `JobSystem` loader task, the frame thread skips session access completely.
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
 
-Background host threads stay isolated behind narrow mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop, and `ApiServer` adds one PNG encoder thread so `capture.frame` never delays the hub or frame loop. `ModelRunner` runs one poll thread and guards its run table with one mutex. Each `RunConnection` belongs exclusively to the runner thread except for thread-safe `wake()`.
+Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` uses a separate PNG encoder thread to keep `capture.frame` off the hub and frame loops. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
 
 Other host subsystems use small dedicated threads for I/O and DuckDB summaries. `AcpClient` runs dedicated JSON-RPC reader, writer, and stderr threads that push `AcpEvent` values into a bounded queue polled on the frame thread. `MetricsCatalog` refreshes DuckDB series summaries on its own thread every 250 ms by default. `NetSource` copies wire snapshots into its four-slot Metal buffer ring on a network thread and takes its slot mutex only across index swaps.
 
@@ -141,7 +143,7 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 
 | Thread | Owner | Responsibility | Synchronization |
 |---|---|---|---|
-| Desktop frame thread | `CaliperApp` (`src/app/main.cpp`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Single-thread owner, skips session while `worker_busy()` |
+| Desktop frame thread | `CaliperApp` (`src/app/application/application.h`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Single-thread owner, skips session while `worker_busy()` |
 | Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
 | Browser page thread | Caliper Web | Browser events, Luau slices, and WebGPU replay | Keeps each private context across slices |
 | Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | `data.import`, `data.query`, `loader.run`, instrument `caliper.jobs.v1` tasks | One queued loader job at a time, future delivers result |

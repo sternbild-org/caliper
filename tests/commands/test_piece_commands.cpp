@@ -959,52 +959,23 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         return j;
     };
 
-    // 1. The exemplar pieces pass piece.check with ok == true and zero warnings.
-    struct GoodPiece {
-        const char* name;
-        int version;
-    };
-    const GoodPiece kGoodPieces[] = {
-        {"mnist_class_axes", 1},
-        {"mnist_class_axes", 4},
-        {"mnist_class_axes", 5},
-        {"mnist_class_axes", 7},
-        {"mnist_class_axes", 8},
-        {"mnist_digit_inspector", 1},
-        {"mnist_digit_inspector", 4},
-        {"mnist_digit_inspector", 5},
-        {"digit_draw_pad", 1},
-        {"conv_layer_maps", 1},
-        {"pool_and_channel_detail", 1},
-        {"dense_layer_response", 1},
-        {"morph_boundary_stage", 3},
-        {"morph_boundary_stage", 4},
-        {"morph_boundary_stage", 5},
-        {"morph_digit_selector", 2},
-        {"morph_digit_selector", 3},
-        {"digit_draw_pad", 4},
-        {"conv_layer_maps", 2},
-        {"pool_and_channel_detail", 2},
-        {"dense_layer_response", 2},
-        {"mnist_transform_probe", 4},
-        {"mnist_transform_probe", 5},
-        {"mnist_transform_probe", 6},
-        {"mnist_transform_probe", 7},
-        {"mnist_transform_probe", 8},
-        {"mnist_probe_scores", 1},
-        {"mnist_probe_scores", 2},
-        {"mnist_probe_scores", 3},
-        {"mnist_probe_scores", 4},
-        {"spatial_robustness", 1},
-        {"spatial_robustness", 2},
-        {"robustness_chart", 1},
-        {"stroke_evidence", 1},
-    };
-    for (const GoodPiece& piece : kGoodPieces) {
-        CAPTURE(piece.name);
-        CAPTURE(piece.version);
-        const json r = check_piece_json(caliper_ui::luau_checks(),
-            load_piece_json(mnist_ws / "pieces" / piece.name / std::to_string(piece.version)), false, nullptr);
+    // 1. Every exemplar piece passes piece.check with ok == true and zero warnings. Each piece folder holds one
+    // version.
+    std::vector<fs::path> piece_dirs;
+    for (const fs::directory_entry& piece : fs::directory_iterator(mnist_ws / "pieces"))
+        for (const fs::directory_entry& version : fs::directory_iterator(piece.path())) piece_dirs.push_back(version.path());
+    REQUIRE_FALSE(piece_dirs.empty());
+    for (const fs::path& dir : piece_dirs) {
+        CAPTURE(dir.string());
+        const json r = check_piece_json(caliper_ui::luau_checks(), load_piece_json(dir), false, nullptr);
+        // pool_and_channel_detail 4 declares a tensor input, but it has no derive or draw half to read one, and
+        // piece.check refuses that manifest. The test states the refusal, thus a corrected version fails it here.
+        if (dir.parent_path().filename() == "pool_and_channel_detail" && dir.filename() == "4") {
+            CHECK(r["ok"] == false);
+            REQUIRE(r["messages"].size() == 1);
+            CHECK(r["messages"][0]["where"] == "inputs[0].kind");
+            continue;
+        }
         CHECK_MESSAGE(r["ok"] == true, r["messages"].dump());
         CHECK_MESSAGE(r["messages"].empty(), r["messages"].dump());
     }

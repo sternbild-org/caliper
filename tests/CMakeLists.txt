@@ -120,6 +120,20 @@ endif()
 set_target_properties(caliper_loader_noblueprint_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_loader_noblueprint COMMAND caliper_loader_noblueprint_tests)
 set_tests_properties(caliper_loader_noblueprint PROPERTIES TIMEOUT 0)
+# Job publications cross the host and the command layer. A headless session
+# can prove them without an app, a network listener or a graphics backend.
+if(CALIPER_WITH_BUILDER)
+    add_executable(caliper_job_events_tests commands/test_job_events.cpp)
+    target_include_directories(caliper_job_events_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(caliper_job_events_tests PRIVATE caliper_builder_test_main caliper_jobs
+        caliper_builder_session caliper_net caliper_test_run_marker)
+    target_compile_definitions(caliper_job_events_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-job-events")
+    add_test(NAME caliper_job_events COMMAND caliper_job_events_tests)
+    # A test waits for the publication itself. Its workspace and data stay private.
+    set_tests_properties(caliper_job_events PROPERTIES TIMEOUT 0 ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_job_events")
+endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
 if(CALIPER_WITH_BUILDER AND NOT WIN32)
@@ -162,7 +176,7 @@ add_executable(caliper_scene_tests
     ../src/runtime/scene/tests/test_scene_pick.cpp
     ../src/runtime/scene/tests/test_scene_scale_bar.cpp
     ../src/runtime/scene/tests/test_scene_surface.cpp
-    ../src/runtime/scene/tests/test_camera_press.cpp
+    ../src/runtime/live/tests/test_camera_press.cpp
 )
 target_link_libraries(caliper_scene_tests PRIVATE doctest::doctest caliper_scene)
 set_target_properties(caliper_scene_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -584,6 +598,7 @@ endif()
 # GPU.
 add_executable(caliper_gfx_tests
     support/gfx/gfx_main.cpp
+    interface/gfx/gfx_tensor_bridge.cpp
 )
 target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(caliper_gfx_tests PRIVATE
@@ -597,9 +612,9 @@ set_target_properties(caliper_gfx_tests PROPERTIES
 # blit textures back for verification.
 if(APPLE)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_background caliper_metal_backend)
-    set_source_files_properties(support/gfx/gfx_main.cpp PROPERTIES
+    set_source_files_properties(interface/gfx/gfx_tensor_bridge.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    # The graphics layer's rows on Metal (src/host/gfx), on the same renderer's device.
+    # The graphics layer's rows on Metal (src/compute/gfx), on the same renderer's device.
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_layer.cpp)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_gfx)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
@@ -733,7 +748,7 @@ add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_chec
 # own link interface is self-sufficient.
 target_link_libraries(caliper_embed_tests PRIVATE
     doctest::doctest libcaliper caliper::sdk caliper_test_run_marker)
-# src/host on the include path for the §7 host-axis case: it reaches the process
+# The include path starts at src/ because the host case needs the process
 # bridge + renderer (white-box) to byte-compare the tensor->texture upload the
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).

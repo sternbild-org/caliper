@@ -14,7 +14,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `acp.*` | ACP Transport and Sessions | `src/agent/acp/acp_client.cpp` | Caliper App emits these codes for ACP subprocess, session, turn, and permission failures. |
 | `agent.*` | Caliper AI Runtime | `sdk/python/caliper/agent/loop.py` | Caliper AI emits these codes for provider authentication, model API, scope, and offline refusals. |
 | `annotation.*` | Annotation Commands | `src/core/session/annotation_commands.cpp` | The session layer emits this code when an annotation command cannot find the target annotation. |
-| `app.*` | Application Launch | `src/app/main.cpp` | Caliper App and Caliper API emit these codes when instrument lookup or launch fails. |
+| `app.*` | Application Launch | `src/app/application/instruments.cpp` | Caliper App and Caliper API emit these codes when instrument lookup or launch fails. |
 | `blueprint.*` | Blueprint Format and Validation | `src/core/blueprint/validate.cpp` | The blueprint validator and session layer emit these codes for parse, schema, reference, and layout diagnostics. |
 | `builder.*` | Builder Pane Gestures | `src/app/builder/builder_pane.cpp` | The builder pane emits these codes when drafts, active jobs, or absent selections block gestures. |
 | `bundle.*` | Widget Context Bundles | `src/core/session/context_bundle.cpp` | The session layer emits these codes when scope rules or targets fail during context bundle assembly. |
@@ -24,7 +24,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `catalog.*` | Data Catalog Providers | `src/core/catalog/catalog.cpp` | The data catalog emits these codes for provider registration, identifier syntax, lookup, and sample errors. |
 | `chat.*` | Side Chat Startup | `src/app/builder/side_chat_agents.cpp` | Caliper App emits these codes when side chat lacks a workspace, agent, MCP binary, or HTTP API. |
 | `command.*` | Command Layer Dispatch | `src/core/commands/registry.cpp` | The command registry emits these codes for envelope, schema, permission, approval, queue, and handler failures. |
-| `conformance.*` | Agent Conformance Harness | `src/agent/sidecar/conformance/conformance_main.cpp` | The conformance harness emits these codes when a tested agent exits early or misses a deadline. |
+| `conformance.*` | Agent Conformance Harness | `tests/commands/conformance_main.cpp` | The conformance harness emits these codes when a tested agent exits early or misses a deadline. |
 | `control.*` | Interactive Controls | `src/core/session/control_edit.cpp` | The session layer and Caliper Web emit these codes for control edits, removal, lookup, and value refusals. |
 | `cursor.*` | Time Cursor Navigation | `src/core/session/cursor_commands.cpp` | The session layer emits this code when no source keeps step history for time cursor motion. |
 | `data.*` | Workspace Data Queries | `src/core/session/session_catalog.cpp` | The session layer emits these codes for workspace DuckDB SQL validation, timeout, and query failures. |
@@ -129,13 +129,13 @@ Codes under `annotation.*` originate from `src/core/session/annotation_commands.
 
 ### Application Launch
 
-Codes under `app.*` originate from `src/app/main.cpp`.
+Codes under `app.*` originate from `src/app/application/instruments.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `app.instrument_not_found` | `src/app/main.cpp` | No instrument in the search folders of Caliper App matches the requested manifest ID. |
-| `app.launch_failed` | `src/app/main.cpp` | Caliper App fails to validate or start the requested instrument at launch. |
-| `app.launch_refused` | `src/app/main.cpp` | The instrument status prevents launch, or the previous host for this instrument still needs cleanup. |
+| `app.instrument_not_found` | `src/app/application/instruments.cpp` | No instrument in the search folders of Caliper App matches the requested manifest ID. |
+| `app.launch_failed` | `src/app/application/instruments.cpp` | Caliper App fails to validate or start the requested instrument at launch. |
+| `app.launch_refused` | `src/app/application/instruments.cpp` | The instrument status prevents launch, or the previous host for this instrument still needs cleanup. |
 | `app.instrument_process_result_limit` | `src/core/stores/arrow_budget.h` | A table result exceeds the instrument service byte budget. |
 | `app.instrument_process_service` | `src/runtime/instrument_process/surface.mm` | The library requires a service that the instrument process cannot supply. |
 
@@ -323,12 +323,12 @@ Codes under `command.*` originate from `src/core/commands/registry.cpp`.
 
 ### Agent Conformance Harness
 
-Codes under `conformance.*` originate from `src/agent/sidecar/conformance/conformance_main.cpp`.
+Codes under `conformance.*` originate from `tests/commands/conformance_main.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `conformance.agent_ended` | `src/agent/sidecar/conformance/conformance_main.cpp` | The tested agent exits or stops before the conformance task completes. |
-| `conformance.timeout` | `src/agent/sidecar/conformance/conformance_main.cpp` | The tested agent does not complete the conformance task within the configured timeout. |
+| `conformance.agent_ended` | `tests/commands/conformance_main.cpp` | The tested agent exits or stops before the conformance task completes. |
+| `conformance.timeout` | `tests/commands/conformance_main.cpp` | The tested agent does not complete the conformance task within the configured timeout. |
 
 ### Interactive Controls
 

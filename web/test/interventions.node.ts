@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { canonicalJson, decode, encode, encodeFrame, HEADER_BYTES, MessageError } from '../src/protocol/codec.js';
-import { INTERVENTION_LIMITS, MAX_INTERVENTIONS, MAX_POINTS_LISTED, MSG, type InterventionSpec, type Message } from '../src/protocol/messages.js';
+import { canonicalJson, decode, encode, encodeFrame, HEADER_BYTES, MessageError } from '../../sdk/js/protocol/codec.js';
+import { INTERVENTION_LIMITS, MAX_INTERVENTIONS, MAX_POINTS_LISTED, MSG, type InterventionSpec, type Message } from '../../sdk/js/protocol/messages.js';
 
 const fixtures = process.env.CALIPER_WIRE_FIXTURES ?? fileURLToPath(new URL('../../tests/support/fixtures/wire_v3/', import.meta.url));
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));

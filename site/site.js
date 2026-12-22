@@ -1,9 +1,28 @@
 // Scripts that every Caliper page shares.
-//
-// site.css zooms the shared product header on screens wider than 1440 px. The header places an open menu panel
-// at its button with screen pixels from getBoundingClientRect, but inside the zoomed header a pixel offset is
-// zoomed again. This converts the panel's offset and height limit back into the header's own pixels.
+
 customElements.whenDefined('sternbild-product-header').then(() => {
+  // The shared header exposes no CSS parts for its row or navigation. Keep the desktop labels at
+  // 17 px and vary the space between them from the menu breakpoint (900 px) to desktop (1120 px).
+  // The menu's 12 px gap and 16 px inset leave room for both player buttons at 901 px.
+  const landingHeader = document.querySelector('sternbild-product-header.cal-head')?.shadowRoot;
+  if (landingHeader) {
+    const style = document.createElement('style');
+    style.textContent = `
+      @media (900px < width <= 1120px) {
+        .wrap {
+          --header-step: calc((100vw - 900px) / (1120 - 900));
+          padding-inline: calc(16px + 16 * var(--header-step));
+          gap: calc(12px + 32 * var(--header-step));
+        }
+        .nav { gap: calc(12px + 16 * var(--header-step)); font-size: 17px; }
+        ::slotted([data-style]) { padding-inline: calc(10px + 4 * var(--header-step)); }
+      }`;
+    landingHeader.append(style);
+  }
+
+  // The catalog pages zoom the product header above 1440 px. The header places an open menu panel
+  // at its button with screen pixels from getBoundingClientRect, but inside the zoomed header a pixel offset is
+  // zoomed again. This converts the panel's offset and height limit back into the header's own pixels.
   const proto = customElements.get('sternbild-product-header').prototype;
   const place = proto._positionPanel;
   if (typeof place !== 'function') return;

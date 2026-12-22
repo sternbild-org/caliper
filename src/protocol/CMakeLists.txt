@@ -1,4 +1,4 @@
-# Shared libraries use the same paths, digest as the executables.
+# Shared libraries use the same paths and digest as the executables.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(platform/services.cmake)
 add_library(caliper_app_paths STATIC base/app_paths.cpp platform/paths_${CALIPER_OS}.cpp)

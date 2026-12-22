@@ -8,7 +8,8 @@ import pytest
 from caliper import _controls
 from caliper.interp import Tracer
 from caliper.interp._backend import make_tiny_backend
-from caliper.interp._service import InterpretationService, Refused, register_service, unregister_service
+from caliper._interpret_protocol import Refused
+from caliper.interp._service import InterpretationService, register_service, unregister_service
 from .test_service import Transport, call
 
 

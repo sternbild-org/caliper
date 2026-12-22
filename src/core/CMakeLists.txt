@@ -107,7 +107,7 @@ endfunction()
 set(CALIPER_BUILDER_INCLUDE_ROOT "${_caliper_repo_root}/src")
 
 # One Python interpreter for the Python loader, session scope-parity and
-# caliper-agent tests across src/core/ and src/host/builder/. When empty,
+# caliper-agent tests across src/core/ and src/app/builder/. When empty,
 # auto-select a local venv (or CALIPER_ACCEPTANCE_PYTHON) that already has the
 # builder and agent test dependencies. When set explicitly, verify those
 # dependencies at configure time so test_context_bundle and builder_agent_py
@@ -232,6 +232,11 @@ target_include_directories(caliper_subprocess PUBLIC "${CALIPER_BUILDER_INCLUDE_
 target_link_libraries(caliper_subprocess PUBLIC Threads::Threads nlohmann_json::nlohmann_json)
 if(BUILD_TESTS)
     add_executable(caliper_acp_test_child ../../tests/support/builder/test_child.cpp)
+    if(WIN32)
+        target_sources(caliper_acp_test_child PRIVATE ../../tests/support/platform/child_win.cpp)
+    else()
+        target_sources(caliper_acp_test_child PRIVATE ../../tests/support/platform/child_posix.cpp)
+    endif()
     # The fixture uses POSIX signals and file descriptors.
     if(NOT WIN32)
         caliper_builder_add_tests(subprocess SOURCES platform/tests/test_subprocess.cpp LIBS caliper_subprocess)

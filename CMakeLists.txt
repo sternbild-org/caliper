@@ -437,8 +437,9 @@ if(WIN32)
     endfunction()
 
     caliper_compile_shader(colormap_spv.h    colormap.comp kColormapSpv)
-    add_custom_target(caliper_shaders DEPENDS
-        "${CALIPER_SPV_DIR}/colormap_spv.h")
+    add_custom_target(caliper_shaders
+        DEPENDS "${CALIPER_SPV_DIR}/colormap_spv.h"
+        SOURCES src/runtime/renderer/shaders/colormap.comp)
 
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/vulkan_renderer.cpp
@@ -782,6 +783,17 @@ set(CALIPER_LANDING_SOURCES
 set(CALIPER_APP_SESSION_SOURCE src/app/builder/app_session.cpp)
 add_executable(caliper
     src/app/main.cpp
+    src/app/application/api.cpp
+    src/app/application/application.cpp
+    src/app/application/application.h
+    src/app/application/demo_feature_probe.h
+    src/app/application/demos.cpp
+    src/app/application/frame_loop.cpp
+    src/app/application/instruments.cpp
+    src/app/application/live.cpp
+    src/app/application/ui_drivers.cpp
+    src/app/application/window_input.h
+    src/app/application/workspace.cpp
     ${CALIPER_LANDING_SOURCES}
     src/app/pages/instrument_actions.cpp
     src/runtime/loading/workspace_loading.cpp
@@ -1148,6 +1160,9 @@ endif()
 if(TARGET caliper-instrument-host)
     target_link_libraries(caliper PRIVATE caliper_surface)
     add_dependencies(caliper caliper-instrument-host)
+else()
+    # Hosts without a shared surface load instruments in process.
+    target_sources(caliper PRIVATE src/runtime/instrument_process/surface_unsupported.cpp)
 endif()
 if(APPLE)
     include(cmake/CaliperBundle.cmake)

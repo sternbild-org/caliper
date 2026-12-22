@@ -2,7 +2,7 @@
 # design/builder-session.md): the live views of the attached session or stream,
 # the channels of caliper.feed.v1 and the metrics of caliper.metrics.v1 as
 # catalog sources, and their data for the session's resolve. Added by the root
-# CMakeLists.txt only with CALIPER_WITH_BUILDER, after src/builder.
+# CMakeLists.txt only with CALIPER_WITH_BUILDER, after src/core.
 if(NOT TARGET caliper_builder_session)
     message(STATUS "catalog providers: the builder's session module is not built; skipped")
     return()
