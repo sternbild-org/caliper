@@ -24,7 +24,7 @@ namespace caliper_builder {
 // The panel kinds whose draw reads ShownPanel. Each other kind reads the resolved data of
 // PageFrame::panels and decides its phase in its draw, until its own move (the design gives the order).
 inline constexpr bool shown_by_snapshot(blueprint::Primitive kind) {
-    return kind == blueprint::Primitive::heatmap;
+    return kind == blueprint::Primitive::heatmap || kind == blueprint::Primitive::image;
 }
 
 // What a panel waits for, as the session knows it. The stages of the GPU of one client (upload, first

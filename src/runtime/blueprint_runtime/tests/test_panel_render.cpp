@@ -15,6 +15,7 @@
 #include "../../../../tests/support/interface_engine/test_clock.h"
 
 #include <compute/programs/pieces.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/panel_data.h>
 #include <core/blueprint/format.h>
 
@@ -290,7 +291,41 @@ private:
     caliper_builder::Session* session_ = nullptr;
 };
 
+// Leave the panel source detached. Only the published frame can supply a ready view.
+const PreparedPanel& prepared_from_frame(BlueprintRuntime& runtime, caliper_builder::Session& session,
+                                         const std::string& id) {
+    const auto frame = session.publish_frame();
+    REQUIRE(frame);
+    REQUIRE(frame->blueprint);
+    REQUIRE(frame->page);
+    const auto* shown = caliper_builder::shown_panel(*frame->page, id);
+    REQUIRE(shown);
+    REQUIRE(shown->phase() == caliper_builder::ShownPanel::Phase::settled);
+    runtime.set_blueprint(frame->blueprint->resolved);
+    runtime.set_frame_snapshot(frame->blueprint, frame->page);
+    runtime.update();
+    const auto* prepared = runtime.prepared(id);
+    REQUIRE(prepared);
+    REQUIRE_MESSAGE(prepared->state.ready(), prepared->state.detail);
+    return *prepared;
+}
+
 }  // namespace
+
+TEST_CASE("the runtime prepares the image from the published tensor") {
+    const std::string root = fresh_dir("frame-image");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", {{"id", "picture"}, {"primitive", "image"}, {"bind", {{"values", "attn"}}}});
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& image = prepared_from_frame(runtime, *session, "picture");
+    CHECK(image.grid.rows == 8);
+    CHECK(image.grid.cols == 8);
+    REQUIRE(image.grid.values.size() == 64);
+    // The dashboard tensor has a bright diagonal after normalization.
+    CHECK(image.grid.values[0] == 1.0f);
+    CHECK(image.grid.values[1] == 0.0f);
+}
 
 TEST_CASE("panel.render: base64 and the command's result form") {
     CHECK(blueprint_base64("") == "");
