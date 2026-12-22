@@ -28,7 +28,7 @@ A new revision cancels earlier checks of the same pull request. Independent manu
 
 GitHub checks identity, layout, boundaries, unused code and native scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and Docs because links cross both sites.
 
-Build and Sanitizers check each draft revision. A change of review state does not require a second build. A merge group checks the combined revision.
+A draft starts no native job on a Mac or a Windows runner in Build, Sanitizers, the Caliper JS workflow, WGSL Library and Interpretability, because all pull requests share the hosted runners. The `linux` job of Build and Unused Code check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job compares three results of one run. A merge group checks the combined revision.
 
 Build, Sanitizers and the Caliper JS workflow use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A missing base or script stops the check. A failed Git comparison selects the native jobs. A failed action or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change. Push events use the separate path filters in the workflow files.
 
@@ -44,7 +44,7 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
-Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `windows`, `linux` and `identity`. Each required job has a fixed name. GitHub counts a job that skips a documentation change as successful. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+Branch protection on `main` requires the eight checks `macos`, `asan`, `tsan`, `windows`, `linux`, `identity`, `boundaries` and `layout`. GitHub counts a job that skips a documentation change as successful. It also counts a job that a draft skips as successful. Thus the required check `tsan` gets no result on a draft, and a pull request cannot merge before the checks of the ready revision end. The native checks fail if the scope check fails. A cancelled run has no result to combine. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
 
 ## Layout Checks
 
@@ -138,7 +138,7 @@ The Build workflow builds Caliper on GitHub's hosted Linux aarch64 runner (`ubun
 
 ## Sanitizer Workflow
 
-The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft receives the same checks as any other pull request. The `asan` job runs AddressSanitizer and UndefinedBehaviorSanitizer. It reports its own result. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
+The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft runs only `scope`. The `asan` job runs AddressSanitizer and UndefinedBehaviorSanitizer. It reports its own result. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
 
 ThreadSanitizer took 3948 seconds and AddressSanitizer took 2587 seconds in the median of eight runs. Thus two jobs share the ThreadSanitizer suites. The `tsan-blueprint` job runs serial `blueprint_runtime` tests. The `tsan-main` job runs the CPU tests and the other GPU tests. The required `tsan` job checks both results unless the run ends by cancellation.
 
@@ -175,13 +175,13 @@ python3 tools/sanitize-summary.py cmake-build-asan/sanitizer-reports-test-cpu
 
 ## WGSL Library Workflow
 
-`.github/workflows/wgsl.yml` builds the `caliper_wgsl` static library (`tools/shaders/caliper-wgsl`) for `macos-15` (`macos-arm64`) and `windows-latest` (`windows-x64`). Both platforms check pull requests, including drafts. Each matrix job runs `tools/shaders/caliper-wgsl/build_library.py --out wgsl-out --archive` and `cargo test --locked`. It then configures `cmake --preset release-notorch -DCALIPER_WITH_BUILDER=OFF` with `CALIPER_WGSL_LIBRARY` set to the archive and runs `caliper_wgsl_tests` (`ctest -L wgsl --no-tests=error`). Each job uploads its `.tar.gz` archive and `.sha256` checksum as artifacts.
+`.github/workflows/wgsl.yml` builds the `caliper_wgsl` static library (`tools/shaders/caliper-wgsl`) for `macos-15` (`macos-arm64`) and `windows-latest` (`windows-x64`). Both platforms check each pull request that is ready for review. Each matrix job runs `tools/shaders/caliper-wgsl/build_library.py --out wgsl-out --archive` and `cargo test --locked`. It then configures `cmake --preset release-notorch -DCALIPER_WITH_BUILDER=OFF` with `CALIPER_WGSL_LIBRARY` set to the archive and runs `caliper_wgsl_tests` (`ctest -L wgsl --no-tests=error`). Each job uploads its `.tar.gz` archive and `.sha256` checksum as artifacts.
 
 On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu job downloads both archives, writes `SHA256SUMS`, and publishes release `caliper-wgsl-<version>`. The job refuses to overwrite an existing release tag.
 
 ## Interpretability Workflow
 
-`.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). Both platforms run on pull requests. The job installs the dependencies and test extra from `pyproject.toml`. It runs the following command.
+`.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). Both platforms run on each pull request that is ready for review. The job installs the dependencies and test extra from `pyproject.toml`. It runs the following command.
 
 ```sh
 python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers

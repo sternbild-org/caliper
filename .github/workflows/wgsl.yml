@@ -7,6 +7,8 @@ on:
     paths: &wgsl-inputs ['tools/shaders/caliper-wgsl/**', 'cmake/CaliperWgsl.cmake', 'src/compute/programs/tests/**',
             'src/gpu/shaders/generated/**', '.github/workflows/wgsl.yml']
   pull_request:
+    # A draft starts no job here. The change to ready starts them on the same revision.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: *wgsl-inputs
   workflow_dispatch:
     inputs:
@@ -23,6 +25,7 @@ concurrency:
 jobs:
   # The prebuilt C interface ships two archives. Check both, even if one fails.
   build:
+    if: github.event.pull_request.draft != true
     strategy:
       fail-fast: false
       matrix:
