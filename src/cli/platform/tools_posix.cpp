@@ -843,7 +843,6 @@ std::string fallback_git() {
     return {};
 }
 
-const char* home_variable() { return "HOME"; }
 const ToolRunner* tool_runner() {
     static const PosixTools tools;
     return &tools;

@@ -13,7 +13,6 @@ bool is_program(const std::filesystem::path& path) {
     return std::filesystem::is_regular_file(path, ec);
 }
 
-const char* home_variable() { return "USERPROFILE"; }
 void locate_package_cli(SetupEnvironmentState&, const std::string&) {}
 std::string fallback_git() { return {}; }
 std::vector<std::string> default_cmake_fallbacks() { return {}; }

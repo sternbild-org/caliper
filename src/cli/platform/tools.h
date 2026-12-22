@@ -10,7 +10,6 @@
 namespace caliper_host {
 bool is_program(const std::filesystem::path& file);
 std::string program_name(const char* command);
-const char* home_variable();
 void locate_package_cli(SetupEnvironmentState& state, const std::string& override_home_dir);
 std::string fallback_git();
 bool demo_cancelled(const DemoInstallOptions& options);

@@ -88,7 +88,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_actions.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
-        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
+        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_shortcuts caliper_blueprint_page_layout caliper_api_session)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)

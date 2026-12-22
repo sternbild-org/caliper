@@ -1,4 +1,5 @@
 #include "protocol/base/machine_budget.h"
+#include <sys/sysinfo.h>
 #include <unistd.h>
 
 namespace caliper_host::machine_budget_detail {
@@ -14,4 +15,9 @@ std::optional<uint64_t> system_ram() {
     return linux_ram_capacity(host_ram, read_small_file);
 }
 
+uint64_t physical_memory_bytes() {
+    struct sysinfo info {};
+    if (::sysinfo(&info) != 0) return 0;
+    return static_cast<uint64_t>(info.totalram) * info.mem_unit;
+}
 }  // namespace caliper_host::machine_budget_detail

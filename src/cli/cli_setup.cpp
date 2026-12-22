@@ -101,7 +101,7 @@ SetupEnvironmentState resolve_setup_state(const std::string& override_runtime_di
     if (!override_home_dir.empty()) {
         state.home_dir = override_home_dir;
     } else {
-        const char* home = std::getenv(home_variable());
+        const char* home = std::getenv(caliper::platform::home_variable());
         if (home && *home) state.home_dir = home;
     }
 

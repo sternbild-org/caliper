@@ -1112,6 +1112,7 @@ add_executable(caliper_demo_workspace_tests
     support/test_main.cpp
     commands/test_demo_workspace.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
+    ../src/app/pages/platform/tests/test_recent_${_recent_api}.cpp
     ../src/app/pages/tests/test_event_log.cpp
     ${CALIPER_LANDING_SOURCES}
 )
@@ -1121,7 +1122,7 @@ if(UNIX)
     target_sources(caliper_demo_workspace_tests PRIVATE ../src/app/shell/platform/tests/test_demo_posix.cpp)
 endif()
 target_link_libraries(caliper_demo_workspace_tests PRIVATE
-    doctest::doctest caliper_demo_workspace caliper_desktop_settings libcaliper caliper_test_run_marker)
+    doctest::doctest caliper_shortcuts caliper_demo_workspace caliper_desktop_settings libcaliper caliper_test_run_marker)
 target_compile_definitions(caliper_demo_workspace_tests PRIVATE
     CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 set_target_properties(caliper_demo_workspace_tests PROPERTIES

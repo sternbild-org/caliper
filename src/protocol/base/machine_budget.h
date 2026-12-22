@@ -206,6 +206,9 @@ inline std::optional<uint64_t> linux_available_memory_bytes(const Read& read) {
     return available;
 }
 
+// Installed RAM for the hardware label. A zero means that the OS did not
+// report it. The allocation budget below also applies process limits.
+uint64_t physical_memory_bytes();
 std::optional<uint64_t> system_ram();
 
 // Total usable physical RAM in bytes (capped by cgroup v2 memory.max on

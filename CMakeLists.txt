@@ -819,9 +819,25 @@ endif()
 add_library(caliper_process_start STATIC src/app/api/process_start.cpp)
 target_link_libraries(caliper_process_start PUBLIC caliper_host_lib caliper_net)
 
+
+if(WIN32)
+    set(_recent_api win)
+else()
+    set(_recent_api posix)
+endif()
+if(APPLE)
+    set(_shortcuts mac)
+else()
+    set(_shortcuts desktop)
+endif()
+add_library(caliper_shortcuts STATIC "src/app/platform/shortcuts_${_shortcuts}.cpp")
+target_include_directories(caliper_shortcuts PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(caliper_shortcuts PUBLIC caliper_sternbild_ui)
+target_compile_features(caliper_shortcuts PUBLIC cxx_std_17)
 # The app draws workspace loading controls. The landing tests compile
 # the same sources without a session or a loading UI.
 set(CALIPER_LANDING_SOURCES
+    ${PROJECT_SOURCE_DIR}/src/app/pages/platform/recent_lock_${_recent_api}.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
@@ -885,7 +901,7 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # The host links the platform core (libcaliper, which PUBLIC-propagates
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
-target_link_libraries(caliper PRIVATE caliper_desktop_settings caliper_demo_workspace caliper_process_start
+target_link_libraries(caliper PRIVATE caliper_shortcuts caliper_desktop_settings caliper_demo_workspace caliper_process_start
     libcaliper caliper_api caliper_cli caliper_blueprint_page caliper_audio_engine ${CALIPER_WINDOW_LIBS})
 if(WIN32)
     target_sources(caliper PRIVATE src/app/api/platform/startup_win.cpp)
