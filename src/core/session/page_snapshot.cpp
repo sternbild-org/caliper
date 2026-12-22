@@ -105,6 +105,12 @@ json frame_json(const PageFrame& f) {
               {"load", {{"state", f.load_state},
                         {"shaders", f.load_shaders ? json::array({f.load_shaders->done, f.load_shaders->total}) : json()}}},
               {"notices", std::move(notices)}};
+    if (!f.shown.empty()) {
+        json shown = json::array();
+        for (const auto& s : f.shown)
+            if (s) shown.push_back(shown_panel_json(*s, f.panels));
+        o["shown"] = std::move(shown);
+    }
     if (!f.workspace_generation.empty()) o["workspace_generation"] = f.workspace_generation;
     if (f.page_step) o["page_step"] = *f.page_step;
     else if (f.page_live) o["page_step"] = nullptr;
@@ -240,6 +246,16 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             return r.fail(path + ".load.shaders", "not a pair of integers");
         f->load_shaders = caliper::LoadUnits{(*shaders)[0].get<std::int64_t>(), (*shaders)[1].get<std::int64_t>()};
     }
+    if (const auto shown = o.find("shown"); shown != o.end() && !shown->is_null()) {
+        if (!shown->is_array()) return r.fail(path + ".shown", "not an array");
+        for (std::size_t i = 0; i < shown->size(); ++i) {
+            ShownPanel panel;
+            std::string why;
+            if (!shown_panel_from_json((*shown)[i], f->panels, &panel, &why))
+                return r.fail(path + ".shown[" + std::to_string(i) + "]", why);
+            f->shown.push_back(std::make_shared<const ShownPanel>(std::move(panel)));
+        }
+    }
     const json* notices = r.object(o, "notices", path);
     if (!notices) return false;
     for (auto it = notices->begin(); it != notices->end(); ++it) {
@@ -255,6 +271,12 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
 }
 
 }  // namespace
+
+const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel) {
+    for (const auto& s : frame.shown)
+        if (s && s->panel() == panel) return s.get();
+    return nullptr;
+}
 
 json pick_snapshot_json(const PickFields& p) {
     json o = {{"entity", p.entity}};

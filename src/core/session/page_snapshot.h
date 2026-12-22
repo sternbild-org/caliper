@@ -14,7 +14,7 @@
 //
 //   {"instrument", "open_in_app", "blueprint_version", "frame_version",
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
-//    "frame"?: {"catalog_revision", "panels": [panel], "states": {id: value}, "controls": {id: value},
+//    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
 //               "kept_steps": [[first, stride, count]],
 //               "resources": [{"key", "first", "last", "versions", "keep", "stride", "bytes",
@@ -30,6 +30,7 @@
 #include <core/session/panel_data.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
+#include <core/session/shown_panel.h>
 #include <core/session/values.h>
 
 #include <nlohmann/json.hpp>
@@ -39,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -79,6 +81,10 @@ struct PageFrame {
     // Every panel of the blueprint, in its order. Shared, because the session keeps the data of a
     // panel whose generation did not change for the next snapshot.
     std::vector<std::shared_ptr<const PanelData>> panels;
+    // The panels of the kinds that shown_by_snapshot() names, each in its form of the frame
+    // (shown_panel.h), in the order of the blueprint. Empty in a reading that is not the publication
+    // of the session: a page with its own cursor, and a saved instrument that is not open.
+    std::vector<std::shared_ptr<const ShownPanel>> shown;
     // The decoded UI audio descriptions, by panel and slot. The corresponding tensor has no samples.
     std::map<std::string, PanelAudioSources> audio_sources;
     std::map<std::string, nlohmann::json> states;     // each state variable's value
@@ -104,6 +110,9 @@ struct PageFrame {
     std::optional<caliper::LoadUnits> load_shaders;
     std::map<std::string, SnapshotNotice> notices;
 };
+
+// The shown panel `panel` of the frame, or null when the frame has none for it.
+const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel);
 
 struct PageSnapshot {
     std::string instrument;
