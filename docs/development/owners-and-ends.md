@@ -20,11 +20,11 @@ The session sequence is the thread that drains the command queue: the frame thre
 
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
-| Session | `AppSession` in Caliper App (`src/app/builder/app_session.cpp`), or the main function of a headless host | None. The queue answers `command.shutdown` to each later command, and no event marks the close. | A reader of `events.wait` learns of the close from the failure of its next command. The close runs as direct calls of `detach` and `Session::close`, in an order that each call site chose. |
-| Command queue | `Session` (`src/core/commands/queue.cpp`) | `shutdown` sets the closing state, and each item that waits gets `command.shutdown`. | `shutdown` runs to its end inside one call on the session sequence. In Caliper App that call is on the frame thread. |
-| Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled`, a code and a reason text | A job that the close of the session cancels has the same code and text as a job that a person cancelled. A job past its commit point runs its remaining file work on the session sequence during the close, and that work does not wait for the workspace lock. |
+| Session | `AppSession` in Caliper App (`src/app/builder/app_session.cpp`), or the main function of a headless session | The `session` event with the end reason, as the last event of the session. The command `session.close` starts the close as a queue item, and the event follows the end of the last job. | Caliper App does not submit `session.close` yet. Its paths call `detach` and `Session::close` directly, in an order that each call site chose. |
+| Command queue | `Session` (`src/core/commands/queue.cpp`) | The close steps of the queue: admission closes, each job gets its end request, the drain applies the replies, and each item that waited gets `command.shutdown`. No step waits on the session sequence. | The form `shutdown` runs the same steps and waits between replies. It is for an owner with no frame to draw. Caliper App still calls it on the frame thread. |
+| Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled` and the field `end`: `normal`, `error`, `cancelled` for a request of a client, or `shutdown` for the close of the session | None |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
-| Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function | `cancel_all_and_join` ends a worker that did not return in 5,000 ms. It polls each 1 ms, detaches the thread, keeps its record for the life of the process and publishes the end as failed. Thirteen call sites use it, and eleven of them ignore its result. |
+| Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function, with the field `end` | `cancel_all_and_join` ends a worker that did not return in 5,000 ms. It polls each 1 ms, detaches the thread, keeps its record for the life of the process and publishes the end as failed. Thirteen call sites use it, and eleven of them ignore its result. |
 | Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | `detach` writes a line after 500 ms and then waits with no bound on the frame thread. A cancel of each host job does not reach this job, because its function does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
 
@@ -34,7 +34,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 | Worker | Owner | End Request and Observation | End From a Loss or From Time |
 |---|---|---|---|
-| Command worker | `CommandJobs` | A stop flag under the job list mutex, then a join | The join waits for the leg that runs, on the session sequence, with no bound. |
+| Command worker | `CommandJobs` | A stop flag under the job list mutex after the last job end, then a join of the idle thread | None |
 | Headless drain thread | `CommandQueue` | The closing state, then a join in the destructor | None |
 | Session state writer | `SessionStateWriter` (`src/core/session/session_state.cpp`) | A closed flag, one last write, then a join | None |
 | Snapshot encoder | The gateway of `AppSession` (`src/app/api/snapshot_encoder.cpp`) | A stop flag, the answer `shut_down` for each write that waits, then a join | None |
@@ -84,7 +84,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Stream in shared memory | The script | The removal of its row from the control table and of its segment name | A killed script removes nothing. The next session list removes the names when the owner is proved dead. |
 | Stream discovery record | The script (`StreamFile` in `sdk/python/caliper/_net.py`) | The removal of the file | A reader lists a record only while its owner lives: by the owner lock on Linux, by the process ID and the start time on macOS. |
 | Viewer attachment to a run | The app window, through `live_.detach()` in `src/app/main.cpp` | BYE `normal` with 1000 from the network source | A direct call on the frame thread, outside the command path. The destructor of the source joins its thread. |
-| Event stream of a session | The session | None | The ring wakes each waiter at the close, and the waiter then reads `command.shutdown` from the queue. |
+| Event stream of a session | The session | The `session` event. A reader that waited before the close reads each job end and this event. A read after it answers `command.shutdown`. | None |
 
 ## Connections
 
@@ -110,7 +110,7 @@ Each path below runs as direct calls on the frame thread. The order differs betw
 | Quit (`cleanup` in `src/app/main.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, services, renderer, blueprint page, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, the join of the command worker, the workspace open job, 5,000 ms for each host job that does not return, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
 | Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | 5,000 ms for each host job that does not return. The cleanup of a library instrument runs with no bound. |
-| Stand-in host at a signal | Queue, server, session | The main thread waits for the drain thread. |
+| Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
 | Shot mode | Caliper API, session, host jobs, instruments, services, renderer | The same joins as the quit |
 
 A quit waits for the instrument processes in the frame loop with no deadline, and it draws frames while it waits. No other step of a teardown has this form today.
@@ -123,12 +123,13 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 
 | Object | Creator and Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
-| Control segment of a shared memory run, a named POSIX segment | The script (`src/compute/live/live_client.cpp`, and `sdk/cpp/src/local_shm.cpp` for Caliper C++) | `shm_unlink` in the close of the client, from the exit handler of Caliper Py or a destructor | Yes | The name and its pages stay until the next session list proves the owner dead and removes them. No sweep runs at the start of a script or of the app. |
+| Control segment of a shared memory run, a named POSIX segment | The script (`src/compute/live/live_client.cpp`, and `sdk/cpp/src/local_shm.cpp` for Caliper C++) | `shm_unlink` in the close of the client, from the exit handler of Caliper Py or a destructor | Yes | The name and its pages stay until the next session list proves the owner dead and removes them. No sweep runs at the start of a script or of the app. The list finds a name only through the session record file. When that file is deleted first, as with a temporary data folder of a test, no code can find the name again, and the pages stay until a restart. |
 | Stream segment of a shared memory run, wrapped as a Metal buffer with `newBufferWithBytesNoCopy` | The script. Each tensor capsule holds a reference. | `shm_unlink` at the removal of the stream or at the close. The last reference unmaps the pages on the thread that frees the tensor. | Yes | The name and its pages stay, as for the control segment. |
 | Viewer mapping of a segment and its Metal buffer | The viewer (`src/compute/live/live_run.cpp`) | The detach of the source (`src/runtime/live/live_core.cpp`) | Yes | Nothing. The kernel unmaps the pages of a dead viewer. A living viewer keeps the mapping of a dead script until a person detaches, because the death only changes the shown state. |
 | Slot claim words in a stream segment | The viewer writes them, and the script reads them | The destructor of the viewer source resets them | Yes | The claims stay set. The script then skips the claimed slots and can drop each snapshot until a new viewer maps the segment. |
 | Session record file | The script | The close of the client, only after each name is removed | Yes | The file stays until the next session list. |
 | Linux control and stream segments in `/dev/shm`, with a kernel lock on the control | The script | The close of the client removes the names. The kernel releases the lock. | Yes for the names | The names stay until a lister finds the lock free. The lock is a statement of the kernel. |
+| Drawable surfaces of a window, as IOSurfaces of a `CAMetalLayer` (`src/runtime/renderer/metal_renderer.mm`, `src/runtime/live/viewer_main.mm`) | The process that owns the window. WindowServer gets a reference to each shown drawable. | The close of the window and the release of the layer | Yes | WindowServer and the driver must release their references when the connection of the dead process closes. This is the only path on which a surface of Caliper reaches a system service. An audit of the build machine found about 37,700 surfaces of dead processes. It names killed processes with a window as the probable trigger, and no measurement proves it yet. A hidden window of Caliper App also has a layer. |
 | IOSurface of an instrument process | The instrument child (`src/runtime/instrument_process/shared_surface.mm`). The app looks it up from a Mach port and makes a texture. | The child replaces it at a new size. The app holds its texture until it destroys `MetalSession`, after it reaped the child. | No name exists | The kernel drops the references of the dead child. The app texture keeps the surface alive until the frame that reaps the child. A killed app leaves the child, which ends at the exit event of its parent. |
 | Mach receive port for surfaces | The app (`Receiver` in `shared_surface.mm`), under a bootstrap name | The destructor of `Receiver` | Yes | Not verified: the read did not determine if the bootstrap name goes with the receive right. |
 | Vulkan image memory of an instrument process on Linux, sent as a file descriptor | The instrument child (`src/runtime/instrument_process/shared_surface_linux.cpp`) | The destructor of the slot. The app imports the descriptor and releases its image after a fence wait. | No name exists | The kernel closes the descriptors of the dead process. |
@@ -148,7 +149,23 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | CUDA host storage and CUDA and Vulkan pool segments of a script (`src/compute/producer/cuda_storage.cpp`, `src/compute/producer/cuda_pool.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the segment. | Yes | The driver frees the registered memory of the dead process. |
 | Instrument child renderer | The instrument child | `canvas_shutdown`. A fault calls `_exit` and runs no destructor. | Yes | Each object goes to the driver. |
 
-Three facts of these tables bear on driver allocations that no living process owns. Each test process that ends by a signal releases its Metal objects only through the driver, with command buffers in flight. A killed script leaves named segments whose pages stay until a lister runs. A living viewer keeps the Metal buffer over the segment of a dead script until a person detaches.
+Three facts of these tables bear on memory that no living process owns. A process with a window that ends by SIGKILL leaves its drawable surfaces to WindowServer and the driver, and no code of Caliper can release them after that. A killed script leaves named segments, and their pages are not GPU memory, but they stay until a lister finds the session record. The objects of one process alone, such as Metal buffers, textures and command buffers, go back to the kernel at the end of the process, also after a kill.
+
+### First Step of a Process End
+
+A process that gets SIGKILL as the first step runs no release of its own. The table gives the first step that each owner sends today, and what the process does with it.
+
+| Process | First Step of the Owner | Reaction of the Process |
+|---|---|---|
+| Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | Caliper Py has no handler for SIGTERM. The default action ends Python and runs no exit handler, thus the segment names and the session record of a shared memory run stay. |
+| Managed run script at the close of the app | SIGTERM with no stop action | The same |
+| Instrument process, page close | A half close of the frame socket (`src/runtime/instrument_process/surface.mm`) | The child leaves its loop and runs its cleanup. |
+| Instrument process, `app.stop_instrument` | SIGKILL | None. The child has no window and no layer. |
+| Viewer process that Caliper Py starts | None. `sdk/python/caliper/live.py` starts the viewer in its own session and never ends it. | The viewer turns SIGTERM and SIGINT into a close of its window. |
+| Caliper App | SIGTERM sets a stop flag, and the frame loop then runs the quit path (`src/app/main.cpp`). | A SIGTERM before the handler is installed gets the default action. |
+| Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |
+| Settings probe at quit, login shell probe | SIGKILL to the process group | None. These processes hold no shared object. |
+| Processes that a test or a tool starts | About half of the stop helpers send SIGTERM first. The cleanup sweeps of the acceptance drivers and several crash tests send SIGKILL first, to Caliper App, to a viewer and to scripts. | As the rows above. Twelve C++ test files and 22 Python drivers start Caliper App with a hidden window, which has a layer. |
 
 ### Autorelease Pools
 
