@@ -6,8 +6,8 @@
 // draw_plot_annotations() draws a 2-D panel's thresholds, bands, markers and
 // labels in data units inside its ImPlot plot; draw_panel_overlays() draws
 // what lies over a whole panel after it: its legend and the placed labels
-// (label_layout.h). A scene panel's thresholds and bands go to its
-// BlueprintScene as overlay batches (blueprint_entities.h). Defined in
+// (label_layout.h). A scene panel's thresholds and bands reach its scene
+// through apply_annotation_marks() (blueprint_prepare.h). Defined in
 // blueprint_annotations.cpp.
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 
