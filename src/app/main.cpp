@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
         ctx.instrument_path_env = std::getenv(caliper_env::kInstrumentPath);
         if (cl.command == Command::List)   // the blueprint-based instruments the app would list
             ctx.workspace_dir =
-                caliper_host::workspace_choice(cl, std::getenv(caliper_env::kWorkspace), caliper::default_workspace_dir()).dir;
+                caliper_host::workspace_choice(cl, caliper::default_workspace_dir()).dir;
         ctx.exe_dir = caliper::executable_dir();   // build: the SDK may be installed beside it
         ctx.input = &std::cin;
 #ifdef _WIN32

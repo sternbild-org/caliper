@@ -3,11 +3,9 @@
 #include "app/shell/stderr_line.h"
 #include "cli/cli.h"
 #include "protocol/base/app_paths.h"
-#include "protocol/env_gen.h"
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 
 #if CALIPER_WITH_BUILDER
@@ -20,7 +18,7 @@
 namespace caliper_host {
 
 std::string landing_workspace(const CommandLine& cl) {
-    const auto choice = workspace_choice(cl, std::getenv(caliper_env::kWorkspace), caliper::default_workspace_dir());
+    const auto choice = workspace_choice(cl, caliper::default_workspace_dir());
 #if CALIPER_WITH_BUILDER
     // Only a normal launch without a workspace can restore the last demo.
     if (choice.chosen || cl.command != CommandLine::Command::Run) return choice.dir;

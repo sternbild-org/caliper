@@ -168,7 +168,7 @@ int run_shot(const CommandLine& cl) {
     // The instrument, found as the app finds it, the workspace's blueprint-based
     // instruments included. Scanning reads manifests only and creates nothing.
     const std::string workspace =
-        workspace_choice(cl, std::getenv(caliper_env::kWorkspace), (data_root / "workspace").string()).dir;
+        workspace_choice(cl, (data_root / "workspace").string()).dir;
     s.loader = std::make_unique<InstrumentLoader>(host_caps(), (data_root / "data").string());
     InstrumentLoader& loader = *s.loader;
     loader.set_workspace(workspace);

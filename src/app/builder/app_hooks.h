@@ -34,8 +34,7 @@ namespace caliper_host {
 // whole, reads neither variable, and says why in `refused`.
 inline AppSession::Options app_session_options(const CommandLine& cl, bool scripts_allowed = false,
                                                std::string* refused = nullptr) {
-    const WorkspaceChoice w =
-        workspace_choice(cl, std::getenv(caliper_env::kWorkspace), caliper::default_workspace_dir());
+    const WorkspaceChoice w = workspace_choice(cl, caliper::default_workspace_dir());
     AppSession::Options o;
     o.workspace = w.dir;
     o.chosen = w.chosen;

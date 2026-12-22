@@ -89,6 +89,7 @@
 #include "core/names_gen.h"
 #include "runtime/instrument_host/negotiation.h"
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <istream>
 #include <ostream>
@@ -690,6 +691,12 @@ inline WorkspaceChoice workspace_choice(const CommandLine& cl, const char* env,
     if (!abs.has_filename() && abs.has_relative_path()) abs = abs.parent_path();
     w.dir = abs.string();
     return w;
+}
+
+// The choice of this process, for each caller in the app. The form above
+// takes the variable as an argument, for a test.
+inline WorkspaceChoice workspace_choice(const CommandLine& cl, const std::string& default_dir) {
+    return workspace_choice(cl, std::getenv(caliper_env::kWorkspace), default_dir);
 }
 
 // What the subcommands read from the host. main() fills it with the
