@@ -295,8 +295,9 @@ TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees t
     for (const auto& c : body["commands"]) {
         const auto* descriptor = cb::find_command_descriptor(c.at("name").get<std::string>());
         REQUIRE(descriptor);
-        // The eleven common fields below plus the job schema or the frame barrier.
-        CHECK(c.size() == 11 + !descriptor->job_result.is_null() + descriptor->barrier);
+        // The eleven common fields below and the tool declaration, plus the job schema or the frame barrier.
+        CHECK(c.size() == 12 + !descriptor->job_result.is_null() + descriptor->barrier);
+        CHECK(c.at("tool_args") == descriptor->tool_args);
         CHECK(c.value("barrier", false) == (descriptor->name == "capture.frame"));
         if (!descriptor->job_result.is_null()) {
             CHECK(c.at("job_result") == descriptor->job_result);
