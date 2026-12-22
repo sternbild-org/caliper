@@ -67,6 +67,7 @@ from .._codes_gen import (
 from .._env_gen import CALIPER_DATA_DIR
 from .._names_gen import PRODUCT_TITLES
 from .._versions_gen import HTTP_API_PREFIX
+from . import _commands_gen as commands
 from .keyguard import SCRUBBER, describe_exception
 
 MAX_API_FILE_BYTES = 64 << 10
@@ -306,15 +307,15 @@ async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
     if not isinstance(receipt, dict) or set(receipt) != {"job"}:
         return output
     job = receipt["job"]
-    query = {"job": job, "snapshot": True}
+    query = commands.events_wait(job=job, snapshot=True)
     while True:
-        page = await api.call("events.wait", query)
+        page = await api.call(query.name, query.args)
         if not page.ok:
             return page
         if page.result["lost"]:
-            query = {"job": job, "snapshot": True}
+            query = commands.events_wait(job=job, snapshot=True)
             continue
-        events = page.result["events"]
+        events: list[commands.CommandEvent] = page.result["events"]
         for event in events:
             if event["state"] == "done":
                 result = event["result"]
@@ -325,7 +326,7 @@ async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
                 return _error(event["code"], event["reason"], event["where"])
         if not events or events[-1]["state"] == "removed":
             return _error(COMMAND_FAILED, f"Job {job} left the tray before its result arrived.")
-        query = {"job": job, "cursor": page.result["cursor"], "follow": True}
+        query = commands.events_wait(job=job, cursor=page.result["cursor"], follow=True)
 
 
 class CaliperApi:
@@ -484,14 +485,16 @@ class CaliperApi:
         """The open blueprint's canonical TOML and its path (relative to the workspace),
         or that of a preview, or None when no blueprint is open or the app cannot say.
         Used for diffs only."""
-        out = await self.call("blueprint.get", {}, preview=preview)
+        request = commands.blueprint_get()
+        out = await self.call(request.name, request.args, preview=preview)
         if not out.ok or not isinstance(out.result, dict):
             return None
-        text = out.result.get("text")
+        result: commands.BlueprintGetResult = out.result
+        text = result.get("text")
         if not isinstance(text, str):
             return None
-        path = out.result.get("path")
-        blueprint_id = out.result.get("id")
+        path = result.get("path")
+        blueprint_id = result.get("id")
         if not isinstance(path, str) or not path:
             path = f"instruments/{blueprint_id}/{blueprint_id}.blueprint.toml" if isinstance(blueprint_id, str) and blueprint_id else "open.blueprint.toml"
         return text, path

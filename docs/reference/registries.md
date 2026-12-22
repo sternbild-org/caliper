@@ -28,7 +28,7 @@ The generator writes these bound code files:
 - From `registry/codes.toml`, `tools/registry.py` generates `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, and `web/src/codes.gen.ts`.
 - From `registry/demos.toml`, `tools/registry.py` generates `src/cli/demos_gen.h`, `src/cli/demos.gen.json`, and `sdk/python/caliper/_demos_gen.py`.
 - From `registry/events.toml`, `tools/registry.py` generates `src/core/events_gen.h` and `src/core/events_json.gen.h`.
-- From `registry/commands.toml`, `tools/registry.py` generates `src/core/commands/command_table.json` and `src/core/commands/command_rows.gen.h`.
+- From `registry/commands.toml`, `tools/registry.py` generates `src/core/commands/command_table.json`, `src/core/commands/command_rows.gen.h`, and `sdk/python/caliper/agent/_commands_gen.py`.
 
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.
 In check mode, `tools/registry.py` renders every full generated file, every marked Markdown block, and this index page in memory.

@@ -147,11 +147,12 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
     )
 
 try:
+    import registry_command_bindings
     import registry_command_docs
     import registry_commands
     import registry_events
 except ImportError:
-    from tools import registry_command_docs, registry_commands, registry_events
+    from tools import registry_command_bindings, registry_command_docs, registry_commands, registry_events
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
@@ -2858,6 +2859,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
             FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
             FullTarget(rel=registry_command_docs.REFERENCE_REL, render=registry_command_docs.render_reference),
+            FullTarget(rel=registry_command_bindings.PYTHON_REL, render=registry_command_bindings.render_python),
         ),
     ),
     "offerings": RegistryHandler(

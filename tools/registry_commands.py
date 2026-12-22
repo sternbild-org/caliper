@@ -351,18 +351,29 @@ def validate(data: dict[str, Any]) -> None:
                 _fail(where, "a former name has a name and the wire version that gave the command its new name")
 
 
-def build(data: dict[str, Any]) -> list[Command]:
-    """The complete commands in table order.
-
-    Agents get their strict tools by table order (docs/development/command-addition.md).
-    Thus the order of the rows is a fact of the table.
-    """
+def _fragments(data: dict[str, Any]) -> dict[str, Any]:
     fragments = {name: _parse_json(_references(text, data, f"fragment {name}"), f"fragment {name}")
                  for name, text in data["fragments"].items()}
     clash = sorted(set(fragments) & set(_event_fragments(data["_events"])))
     if clash:
         _fail("fragments", f"registry/events.toml owns {', '.join(clash)}")
     fragments.update(_event_fragments(data["_events"]))
+    return fragments
+
+
+def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
+    """Each fragment as a complete schema, by its name."""
+    fragments = _fragments(data)
+    return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
+
+
+def build(data: dict[str, Any]) -> list[Command]:
+    """The complete commands in table order.
+
+    Agents get their strict tools by table order (docs/development/command-addition.md).
+    Thus the order of the rows is a fact of the table.
+    """
+    fragments = _fragments(data)
     texts = data["texts"]
     codes = set(data["_codes"]["entries"])
     current_wire = str(data["_versions"]["entries"]["wire_protocol"]["value"])
