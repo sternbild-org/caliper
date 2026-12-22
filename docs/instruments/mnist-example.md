@@ -104,7 +104,7 @@ When [`caliper.metrics.v1`](services/caliper-metrics-v1.md) is present, `train_j
 
 ### Worker and Texture Lifetime
 
-The host requests cancellation and joins the worker before it calls `on_cleanup()`. The instrument then releases both GPU textures on the frame thread.
+Caliper App requests cancellation and joins the worker before it calls `on_cleanup()`. The instrument then releases both GPU textures on the frame thread.
 
 ```cpp title="examples/mnist/mnist.cpp (cleanup)"
 --8<-- "examples/mnist/mnist.cpp:cleanup"

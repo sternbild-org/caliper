@@ -3289,7 +3289,7 @@ struct HostFrame {
 
 TEST_CASE("live/net: a lost link cannot publish an exit while the producer reconnects") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
     using Event = caliper_live::Attachment::Event;
     std::promise<void> hello, resume, exited;
     auto retention = std::make_shared<caliper_live::Retention>();
