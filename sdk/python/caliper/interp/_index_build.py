@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
+import tempfile
 from pathlib import Path
 import shutil
 
 import numpy as np
 import torch
 
+from .._whole_file import publish_new_directory
 from .._autorelease_mac import autorelease_scope as _device_scope
 
 INDEX_VERSION = 1
@@ -186,10 +187,7 @@ def build_index(
     out_dir = root / "index"
     if out_dir.exists():
         raise ValueError("the dictionary already has an index folder")
-    staging = root / "index.tmp"
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir(parents=True)
+    root.mkdir(parents=True, exist_ok=True)
 
     vocab = _vocab_size(model)
     n_layers = int(dictionary.metadata["layers"])
@@ -199,6 +197,8 @@ def build_index(
     doc_records = []
     total_tokens = 0
 
+    # Each builder owns its stage. A lost index costs another build.
+    staging = Path(tempfile.mkdtemp(prefix=".index.", dir=root))
     try:
         with _TopTable(staging, n_layers, n_latents) as top, (staging / "tokens.bin").open("wb") as tok_out:
             for item in documents:
@@ -267,7 +267,7 @@ def build_index(
             "index_hash": index_hash,
         }
         (staging / "index.json").write_text(_json(manifest) + "\n", encoding="utf-8")
-        os.replace(staging, out_dir)
+        publish_new_directory(staging, out_dir)
         return manifest
     except BaseException:
         if staging.exists():

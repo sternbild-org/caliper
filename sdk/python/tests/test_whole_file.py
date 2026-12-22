@@ -103,3 +103,18 @@ def test_exclusive_publication_preserves_another_record(tmp_path):
         staged.publish_new()
     assert target.read_bytes() == b"first"
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_folder_publication_preserves_an_empty_destination(tmp_path):
+    stage = tmp_path / "stage"
+    target = tmp_path / "index"
+    stage.mkdir()
+    (stage / "index.json").write_text("{}")
+    target.mkdir()
+    with pytest.raises(FileExistsError):
+        _whole_file.publish_new_directory(stage, target)
+    assert not list(target.iterdir())
+    target.rmdir()
+    _whole_file.publish_new_directory(stage, target)
+    assert (target / "index.json").read_text() == "{}"
+    assert not stage.exists()

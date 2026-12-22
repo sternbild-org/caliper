@@ -29,7 +29,7 @@ A crash between the creation and the rename leaves the hidden new file in the fo
 
 In C++, a writer can use `WholeFile` to separate the write from the rename. The writer fills the stream, then calls `finish` to close the file before a store commit. The call to `publish` replaces the target. The call to `publish_new` refuses an existing target. The destructor removes an unpublished file. The function `publish_new_entry` also accepts a staged folder.
 
-In Caliper Py, the context of `WholeFile` removes an unpublished file. The writer can keep a lock on its file descriptor across publication. On POSIX, `publish_new` links the new file to an unused name. Windows uses a rename that refuses an existing name.
+In Caliper Py, the context of `WholeFile` removes an unpublished file. The writer can keep a lock on its file descriptor across publication. On POSIX, `publish_new` links the new file to an unused name. Windows uses a rename that refuses an existing name. The function `publish_new_directory` refuses an existing folder, even if the folder is empty.
 
 The C++ function `read_whole_file` reads through one handle and refuses data above the limit of the caller. It serves the API and run files, settings, permissions, recent workspaces, demo receipts, workspace documents and loader files. The workspace reader also checks the size before it opens the file. It refuses a replacement with a different size. On Windows, the handle permits a rename while the reader has the old file open.
 
@@ -60,7 +60,7 @@ The table lists each kind of file that one process writes and another process re
 | Torch verification stamp | `mark_torch_verified` (`sdk/python/caliper/_load_stages.py`) | The next run | Private new file and rename |
 | Run record | `src/compute/live/live_shm.h`, the producer | The live client, the session list | Private new file. The first write is a link that does not replace, and later writes rename. A file lock proves the owner. |
 | Stream record | `StreamFile` (`sdk/python/caliper/_net.py`) | The session list | The same form as the run record, in Python |
-| Feature index | `sdk/python/caliper/interp/_index_build.py` | `sdk/python/caliper/interp/_index.py` | A staged folder and a rename of the folder |
+| Feature index | `sdk/python/caliper/interp/_index_build.py` | `sdk/python/caliper/interp/_index.py` | The helper publishes a private folder and refuses an existing index. |
 
 Some files need no rename, because their reader starts after the writer ends or reads only whole lines:
 

@@ -162,3 +162,27 @@ def _sync_folder(folder: str) -> None:
         _sync(fd)
     finally:
         os.close(fd)
+
+
+def publish_new_directory(stage, target) -> None:
+    """Publish a complete folder without replacing even an empty folder."""
+    # Windows rename refuses an existing entry. POSIX rename can remove an
+    # empty directory, so request the exclusive variant of the native call.
+    if os.name == "nt":
+        os.rename(stage, target)
+        return
+
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    source = os.fsencode(stage)
+    destination = os.fsencode(target)
+    if hasattr(libc, "renamex_np"):
+        # Darwin stdio.h, RENAME_EXCL.
+        result = libc.renamex_np(source, destination, 0x00000004)
+    else:
+        # Linux fcntl.h, AT_FDCWD and RENAME_NOREPLACE.
+        result = libc.renameat2(-100, source, -100, destination, 1)
+    if result:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), target)
