@@ -20,19 +20,15 @@ if(WIN32)
     # The driver accepts PTX source as a null-terminated string.
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmap_direct_ptx.h" CONTENT
         "static const unsigned char kCmapDirectPtx[] = {${bytes}0x00};\n")
-    target_sources(${device_target} PRIVATE interop_win.cpp)
+    # The offline build compiles this source to the PTX above. The host
+    # target lists it as an input without a CUDA compiler.
+    set_source_files_properties(kernels/cmap_direct.cu TARGET_DIRECTORY ${device_target}
+        PROPERTIES HEADER_FILE_ONLY TRUE)
+    target_sources(${device_target} PRIVATE interop_win.cpp kernels/cmap_direct.cu)
     target_include_directories(${device_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
-# Linux builds can use the toolkit declarations. The Windows package
-# includes no toolkit. Both platforms resolve driver symbols at runtime.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_path(nvml_include nvml.h HINTS ${CUDAToolkit_INCLUDE_DIRS})
-    if(nvml_include)
-        target_include_directories(${device_target} PRIVATE "${nvml_include}")
-    endif()
-endif()
-if(WIN32 OR nvml_include)
-    target_sources(${device_target} PRIVATE sensors.cpp)
-    target_compile_definitions(${device_target} PRIVATE CALIPER_NVML)
-endif()
+# The driver on the target can omit NVML even when CUDA works. Resolve its
+# entry points at runtime. The source declares the ABI that it uses.
+target_sources(${device_target} PRIVATE sensors.cpp)
+target_compile_definitions(${device_target} PRIVATE CALIPER_NVML)

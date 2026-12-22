@@ -293,16 +293,12 @@ if(APPLE)
         "-framework Metal" "-framework Foundation" "-framework IOKit")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(caliper_host_lib PRIVATE src/core/platform/feed_provider_linux.cpp)
-else()
-    if(WIN32)
-        target_sources(caliper_host_lib PRIVATE
-            src/core/platform/feed_provider_win.cpp)   # caliper.feed.v1 Windows sensor provider (§6.2)
-        # powrprof backs CallNtPowerInformation (sys.power.battery). PUBLIC so
-        # consumers of the static lib (the exe, the test binary) link it too.
-        target_link_libraries(caliper_host_lib PUBLIC powrprof)
-    else()
-        target_sources(caliper_host_lib PRIVATE src/core/platform/feed_provider_none.cpp)
-    endif()
+elseif(WIN32)
+    target_sources(caliper_host_lib PRIVATE
+        src/core/platform/feed_provider_win.cpp)   # caliper.feed.v1 Windows sensor provider (§6.2)
+    # powrprof backs CallNtPowerInformation (sys.power.battery). PUBLIC so
+    # consumers of the static lib (the exe, the test binary) link it too.
+    target_link_libraries(caliper_host_lib PUBLIC powrprof)
 endif()
 set_target_properties(caliper_host_lib PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
@@ -542,8 +538,9 @@ if(WIN32)
     endfunction()
 
     caliper_compile_shader(colormap_spv.h    colormap.comp kColormapSpv)
-    add_custom_target(caliper_shaders DEPENDS
-        "${CALIPER_SPV_DIR}/colormap_spv.h")
+    add_custom_target(caliper_shaders
+        DEPENDS "${CALIPER_SPV_DIR}/colormap_spv.h"
+        SOURCES src/runtime/renderer/shaders/colormap.comp)
 
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/vulkan_renderer.cpp
@@ -756,6 +753,17 @@ include(cmake/CaliperAudio.cmake)
 
 add_executable(caliper
     src/app/main.cpp
+    src/app/application/api.cpp
+    src/app/application/application.cpp
+    src/app/application/application.h
+    src/app/application/demo_feature_probe.h
+    src/app/application/demos.cpp
+    src/app/application/frame_loop.cpp
+    src/app/application/instruments.cpp
+    src/app/application/live.cpp
+    src/app/application/ui_drivers.cpp
+    src/app/application/window_input.h
+    src/app/application/workspace.cpp
     src/app/api/process_start.cpp
     # The landing screen, drawn with ImGui on every renderer backend, with its
     # recent projects and the Caliper icon of its rail.

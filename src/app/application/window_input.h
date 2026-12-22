@@ -1,0 +1,22 @@
+// The frame thread keeps pointer positions in window points between polls.
+// WindowPointer preserves the ImGui sentinel for an absent pointer.
+#pragma once
+
+#include <cfloat>
+#include <imgui.h>
+
+namespace caliper_app {
+
+// GLFW reports window points. ImGui uses logical positions for all hit
+// tests. Keep the original point between polls, even if the pointer stays
+// still through several zoom changes. ImGui floors its copy each frame.
+struct WindowPointer {
+    ImVec2 native = ImVec2(-FLT_MAX, -FLT_MAX);
+    ImVec2 units = ImVec2(1.0f, 1.0f);
+    ImU32 next_event = 0;
+    void before_poll(ImGuiIO& io);
+    void before_frame(ImGuiContext& ctx, ImVec2 next);
+    void after_frame(ImGuiContext& ctx);
+};
+
+} // namespace caliper_app

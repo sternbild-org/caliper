@@ -471,7 +471,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `py_net_max_control_per_conn` | `256` | None | Maximum inbound peer messages queued for Python processing per native connection. | Matches `CALIPER_NET_MAX_QUEUED_EVENTS` (`256`) in the Caliper Net wire protocol. |
 | `py_net_script_name_max` | `127` | None | Maximum character length of the reported script name in Caliper Py stream sessions. | Matches the fixed script field size in `sdk/python/caliper/_net.py`. |
 | `py_net_scene_backlog` | `2` | None | Maximum scene frames queued simultaneously per native sender link. | Bounds per-link scene queue to two 64 MiB frames in `sdk/python/caliper/_net_scene.py` and `sdk/python/src/_netio.cpp`. |
-| `py_dataview_request_bytes` | `64 KiB` | None | Maximum JSON text size accepted by `parse_request` for one data view. | Input parser bound in `sdk/python/caliper/_dataview.py`. |
+| `py_dataview_request_bytes` | `64 KiB` | None | Maximum JSON text size accepted by `parse_request` for one data view. | Input parser bound in `sdk/python/caliper/_dataview_request.py`. |
 | `py_dataview_pending_limit` | `64` | None | Maximum pending data view requests stored for views that do not exist yet. | Bounds pending registry memory in `sdk/python/caliper/_dataview.py`. |
 | `py_managed_max_interventions` | `16` | None | Maximum initial interventions accepted in `CALIPER_RUN_INTERVENTIONS` for a forked run. | Matches the 16-intervention fork bound in `sdk/python/caliper/_managed.py` and `docs/agents/managed-runs.md`. |
 | `py_controls_lifecycle_headroom_bytes` | `1280` | None | Metadata byte reserve per live intervention in the controls budget check. | Reserves space for ended intervention records inside the 1 MiB controls metadata limit in `sdk/python/caliper/_controls_types.py`. |
@@ -493,7 +493,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `py_interp_safetensors_max_entries` | `4096` | None | Maximum tensor header entries accepted inside one safetensors shard. | Header entry check in `sdk/python/caliper/interp/_admission.py`. |
 | `py_interp_checkpoint_bytes` | `4 MiB` | None | Maximum JSON metadata size for a hosted inference checkpoint in Caliper Py. | Bounds checkpoint metadata reads in `sdk/python/caliper/interp/_hosted_resources.py`. |
 | `py_interp_checkpoint_values` | `262144` | None | Maximum JSON values visited in hosted inference checkpoint metadata. | Bounds metadata tree traversal in `sdk/python/caliper/interp/_hosted_resources.py`. |
-| `py_interp_index_max_tokens` | `2000000` | None | Maximum corpus tokens accepted when building an interpretability feature index. | Index build bound in `sdk/python/caliper/interp/_index.py`. |
+| `py_interp_index_max_tokens` | `2000000` | None | Maximum corpus tokens accepted when building an interpretability feature index. | Index build bound in `sdk/python/caliper/interp/_index_build.py`. |
 | `py_loader_host_max_outputs` | `10000` | None | Maximum tensor and table outputs a Python loader script can emit. | Matches `docs/builder/workspace.md` output cap in `sdk/python/caliper/loader_host.py`. |
 | `py_loader_host_max_columns` | `10000` | None | Maximum columns allowed in one table emitted by a Python loader script. | Matches `docs/builder/workspace.md` column cap in `sdk/python/caliper/loader_host.py`. |
 | `py_loader_host_max_depth` | `32` | None | Maximum nesting depth when walking Python loader checkpoint structures. | Recursion guard in `sdk/python/caliper/loader_host.py`. |

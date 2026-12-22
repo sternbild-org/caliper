@@ -66,6 +66,11 @@ def publish_frame(caliper, session, reader, name, tensor, options):
     return segment, slot
 
 
+def open_producer(caliper):
+    """Open the local producer that a hidden viewer attaches to by its token."""
+    return caliper.session(auto_launch=False)
+
+
 def trained_output(device):
     import torch
     from caliper.examples import mnist
@@ -146,7 +151,7 @@ def run(executable):
         ("ramp", reverse, {"cmap": "magma"}),
         ("image", image, {}),
     )
-    session = caliper.session(auto_launch=False)
+    session = open_producer(caliper)
     try:
         exercise_reader(executable, caliper, session, device, frames, mnist_digest)
     except BaseException:

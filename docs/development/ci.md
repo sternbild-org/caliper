@@ -1,14 +1,15 @@
 # CI
 
-Caliper builds and checks code on GitHub Actions. Thirteen workflows validate native binaries, sanitizer builds, Linux builds, Caliper JS, shaders, the WGSL library, interpretability fixtures, packaged releases, the landing site, and documentation.
+Caliper builds and checks code on GitHub Actions. The table gives the scope of each workflow.
 
 ## Workflows
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
+| Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Build | `.github/workflows/build.yml` | Every pull request, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, runs no native job on draft or docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
-| Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data. |
+| Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data, and checks that no retired word gains uses. |
 | Linux | `.github/workflows/linux.yml` | Every pull request with drafts, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds the app and the builder without Torch and CUDA on a hosted Linux aarch64 runner and runs the tests that need no GPU ([Linux Workflow](#linux-workflow)). |
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `web/`, WebAssembly sources, or packaging scripts, plus manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
 | Nightly Tests | `.github/workflows/nightly.yml` | Daily at 09:23 UTC and manual runs | Runs native tests with the `nightly` label on macOS and Windows, browser bounds, pixel parity, and packaged install on macOS, plus the TSan stress job. |
@@ -31,6 +32,8 @@ Sanitizers runs its scope job on every pull request, and Build on every pull req
 Build, Linux, Sanitizers and the web workflow read the scope checker from the event base. They look for `sanitizer_expectations.py` in `tools/` first. They use the copy in `tools/` only if the first path is absent. A checker failure ends the scope job.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
+
+The `identity` job also runs `tools/registry.py --check-retired` with the event base: the base commit of the pull request, or the base commit of the merge group. The check counts the uses of each retired word in rename at that commit and in the checked-out tree, and it fails when a count rises. It fails too when the checkout does not hold the base commit. [Naming](code-conventions.md#naming) in Code Conventions gives the rule.
 
 The job rejects absolute contributor home paths in commit messages, tracked text, the built site and the built docs. It checks each path on the line. The job fails if it cannot read the range, build the pages or check the output.
 
@@ -164,6 +167,30 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 ```sh
 python -m pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
+
+## Unused Code
+
+The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-code) applies to source files and tests.
+The workflow reads the CMake File API after configuration on macOS, Windows and Linux.
+It also reads the separate WebAssembly project on macOS.
+The `unused` job combines the four lists because each build selects different platform files.
+
+Each native translation unit under `src/` must belong to a target.
+Headers can belong to a target directly, through a compile definition or through includes from a target source.
+An isolated group of headers fails the check even if the headers include each other.
+The device target names the CUDA source because the Windows build embeds its precompiled PTX.
+
+Vulture checks tracked Python files for unused imports, unused arguments and unreachable code.
+Vulture assigns those categories a confidence of 90 or 100.
+Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
+Use the full report with coverage data before you remove a function.
+
+Knip starts at the bundle and test entry points of Caliper JS.
+The registry generates a complete set of constants for each language.
+Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
+The device table in `web/src/devices.gen.ts` has no web reader.
+[Device Adapter Follow-Ups](https://github.com/sternbild-org/caliper/pull/100) changes its generator and reference tables.
+Remove the file exception when the device work removes the TypeScript output or adds a web reader.
 
 ## Site Checks
 

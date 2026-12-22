@@ -38,7 +38,7 @@ Each provider registers readable channels at host start and samples them at a no
 The CPU channel uses the difference between two sets of counters. Its first sample needs two reads.
 The GPU channels use the device adapter for the first visible device, as the app does.
 The CUDA adapter uses the device UUID to select the same device in NVML.
-These channels require NVML headers at build time and a driver with the applicable counters at run time.
+These channels need a driver with the applicable counters at run time. The build needs no NVML header.
 
 | Channel id | Name | Units | Source |
 |---|---|---|---|

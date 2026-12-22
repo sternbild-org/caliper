@@ -104,6 +104,11 @@ CaliperLiveViewDesc points(int64_t count) {
     return d;
 }
 
+CaliperLiveSegment* add_points(CaliperLiveClient* client, int64_t count) {
+    const auto d = points(count);
+    return caliper_live_client_add_view(client, &d);
+}
+
 CaliperLiveSegmentInfo info(CaliperLiveSegment* segment) {
     CaliperLiveSegmentInfo i{};
     i.struct_size = sizeof i;
@@ -736,8 +741,7 @@ TEST_CASE("live/posix: a publication before the reader waits cancels its wait") 
     REQUIRE(word);
     arm_publication(word);
     REQUIRE(load_acquire(word) != 0);
-    auto d = points(1);
-    auto* segment = caliper_live_client_add_view(client.get(), &d);
+    auto* segment = add_points(client.get(), 1);
     REQUIRE(segment);
     CHECK(load_acquire(word) == 0);
     arm_publication(word);
@@ -1203,8 +1207,7 @@ TEST_CASE("live/posix: discovery agrees with Linux reader admission") {
     Session test;
     auto client = open_client(test.root.c_str(), test.token.c_str());
     REQUIRE(client);
-    auto d = points(2);
-    auto* segment = caliper_live_client_add_view(client.get(), &d);
+    auto* segment = add_points(client.get(), 2);
     REQUIRE(segment);
     REQUIRE(publish(segment, 1));
     auto attach = [&] {

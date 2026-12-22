@@ -5,9 +5,12 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
-// The Windows package has no toolkit. Only these NVML driver ABI types
-// cross the DLL boundary. The entry points use the C calling convention.
+// The build needs no toolkit header. Only these NVML driver ABI types cross
+// the library boundary. The entry points use the C calling convention.
 struct nvmlDevice_st;
 using nvmlDevice_t = nvmlDevice_st*;
 struct nvmlUtilization_t { unsigned gpu, memory; };
@@ -22,10 +25,6 @@ int nvmlDeviceGetPowerUsage(nvmlDevice_t, unsigned*);
 int nvmlDeviceGetTemperature(nvmlDevice_t, int, unsigned*);
 int nvmlDeviceGetEnforcedPowerLimit(nvmlDevice_t, unsigned*);
 }
-#else
-#include <dlfcn.h>
-#include <nvml.h>
-#endif
 
 namespace caliper::device {
 namespace {

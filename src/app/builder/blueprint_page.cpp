@@ -2043,11 +2043,10 @@ bool BlueprintPage::facts(const std::string& blueprint_path, BlueprintInstrument
 }
 
 void BlueprintPage::shutdown() {
-    // The app has closed the builder session by now (main.cpp closes it
-    // before the renderer, and the page's textures need the renderer gone
-    // first): the inline surface forgets its preview without a command,
-    // since a command into the closed session crashed the app on quitting
-    // with a prompt open; then it goes, before the runtime it is attached to.
+    // CaliperApp::cleanup() in application/application.cpp closes the session
+    // before the renderer. The page releases its textures after renderer shutdown.
+    // The inline surface must discard the preview without a command because
+    // the session is closed. The surface must go before its runtime.
     if (impl_->app) impl_->app->set_camera_seam(nullptr);   // camera.get and camera.set end with the page
     // page.snapshot stops reading the runtime's refusals before the runtime goes.
     if (impl_->notices_session && impl_->app && impl_->app->session() == impl_->notices_session)

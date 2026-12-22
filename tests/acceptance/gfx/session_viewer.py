@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from vulkan_slot import require, trained_output
+from vulkan_slot import open_producer, require, trained_output
 
 
 def receive(lines, prefix):
@@ -69,7 +69,7 @@ def main():
         # The ring can discard a publication under pressure. This case requires both.
         os.environ[ENV_PRESSURE_OVERRIDE] = PressureLevel.NORMAL.label
         output = trained_output(torch.accelerator.current_accelerator())
-        session = caliper.session(auto_launch=False)
+        session = open_producer(caliper)
         try:
             exercise(Path(directory), args.viewer.resolve(), session, output)
         finally:
