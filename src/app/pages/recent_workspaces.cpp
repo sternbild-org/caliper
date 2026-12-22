@@ -1,5 +1,7 @@
 #include "app/pages/recent_workspaces.h"
 
+#include "protocol/platform/whole_file.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -377,21 +379,14 @@ bool RecentProjects::save(std::string* why) const {
         text += ", \"opened_unix_ms\": " + std::to_string(list_[i].opened_unix_ms) + "}";
     }
     text += list_.empty() ? "]\n}\n" : "\n  ]\n}\n";
-    // Written beside itself and renamed over, so a reader never sees half a file.
     std::error_code ec;
     fs::create_directories(fs::path(file_).parent_path(), ec);
-    const std::string tmp = file_ + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!(out << text) || !out.flush()) {
-            if (why) *why = "cannot write " + fs::path(file_).filename().string();
-            return false;
-        }
-    }
-    fs::rename(tmp, file_, ec);
+    // The list is the memory of the person's workspaces and must stay after a crash of the
+    // machine, thus disk durability. The caller holds RecentLock, thus the read, the change and
+    // this write are one step for each other app.
+    ec = caliper::write_whole_file(fs::path(file_), text, caliper::FileDurability::disk);
     if (ec) {
-        if (why) *why = ec.message();
-        fs::remove(tmp, ec);
+        if (why) *why = "cannot write " + fs::path(file_).filename().string() + ": " + ec.message();
         return false;
     }
     return true;

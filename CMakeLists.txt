@@ -837,6 +837,7 @@ target_include_directories(caliper PRIVATE ${THIRD_PARTY_DIR}/stb)
 # caliper_host_lib + ui_stack + the per-OS renderer backend) plus the UI/platform
 # libs it uses directly (imgui/glfw/implot chrome).
 target_link_libraries(caliper PRIVATE libcaliper caliper::sdk caliper_api caliper_cli_setup caliper_blueprint_page caliper_new_template caliper_sternbild_ui caliper_audio_engine ${CALIPER_DEPENDENCY_LIBS})
+target_link_libraries(caliper PRIVATE caliper_whole_file)
 if(APPLE)
     target_sources(caliper PRIVATE src/app/platform/desktop_menu_mac.mm)
     set_source_files_properties(src/app/platform/desktop_menu_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

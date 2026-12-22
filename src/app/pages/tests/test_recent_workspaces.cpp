@@ -66,6 +66,15 @@ std::string read_file(const fs::path& p) {
     return s.str();
 }
 
+// The new files of the file helper that stay in the folder of `file`
+// (protocol/platform/whole_file.h names them .<name>.<digits>.tmp).
+int new_files_beside(const std::string& file) {
+    int n = 0;
+    for (const auto& e : fs::directory_iterator(fs::path(file).parent_path()))
+        if (e.path().extension() == ".tmp") ++n;
+    return n;
+}
+
 std::vector<std::string> paths_of(const RecentProjects& list) {
     std::vector<std::string> out;
     for (const RecentProject& p : list.projects()) out.push_back(p.path);
@@ -94,7 +103,7 @@ TEST_CASE("recent projects: an opened folder goes first, once, and the list read
     CHECK(again.projects()[1].opened_unix_ms == 2000);
     // One file, in the shape the header documents.
     CHECK(read_file(file).find("\"opened_unix_ms\": 3000") != std::string::npos);
-    CHECK_FALSE(fs::exists(file + ".tmp"));
+    CHECK(new_files_beside(file) == 0);
 }
 
 TEST_CASE("recent projects: Remove from Recent Projects takes the project off the list and leaves its folder") {
@@ -128,7 +137,7 @@ TEST_CASE("recent projects: stale instances preserve additions and removals") {
     RecentProjects result(file);
     REQUIRE(result.load());
     CHECK(paths_of(result) == std::vector<std::string>{t.str("gamma"), t.str("alpha")});
-    CHECK_FALSE(fs::exists(file + ".tmp"));
+    CHECK(new_files_beside(file) == 0);
 }
 
 TEST_CASE("recent projects: simultaneous writers keep both entries") {

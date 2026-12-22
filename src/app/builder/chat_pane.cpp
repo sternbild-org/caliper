@@ -5,6 +5,7 @@
 
 #if CALIPER_WITH_BUILDER
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/platform/whole_file.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "core/names_gen.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -88,18 +89,10 @@ bool write_chat_settings(const std::string& path, const ChatPaneSettings& s, std
                     {"open", s.open}};
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
-    const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << j.dump(2) << "\n";
-        if (!out) {
-            if (why) *why = "cannot write " + tmp;
-            return false;
-        }
-    }
-    fs::rename(tmp, path, ec);
+    // A choice of the person must stay after a crash of the machine, thus disk durability.
+    ec = caliper::write_whole_file(fs::path(path), j.dump(2) + "\n", caliper::FileDurability::disk);
     if (ec) {
-        if (why) *why = "cannot replace " + path + ": " + ec.message();
+        if (why) *why = "cannot write " + path + ": " + ec.message();
         return false;
     }
     return true;

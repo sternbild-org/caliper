@@ -5,6 +5,7 @@
 #include "app/shell/desktop_settings.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/env_gen.h"
+#include "protocol/platform/whole_file.h"
 #include "core/names_gen.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -126,22 +127,14 @@ std::string read_file(const std::string& path, size_t limit) {
     return s;
 }
 
-bool write_atomic(const std::string& path, const std::string& text, std::string* why) {
+bool write_settings_file(const std::string& path, const std::string& text, std::string* why) {
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
-    const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!(out << text)) {
-            if (why) *why = "cannot write " + fs::path(path).filename().string();
-            return false;
-        }
-    }
-    fs::rename(tmp, path, ec);
+    // A choice of the person must stay after a crash of the machine, thus disk durability.
+    ec = caliper::write_whole_file(fs::path(path), text, caliper::FileDurability::disk);
     if (ec) {
-        if (why) *why = ec.message();
-        fs::remove(tmp, ec);
+        if (why) *why = "cannot write " + fs::path(path).filename().string() + ": " + ec.message();
         return false;
     }
     return true;
@@ -227,7 +220,7 @@ bool read_agent_settings(const std::string& path, AgentSettingsData* out, std::s
 }
 
 bool write_agent_settings(const std::string& path, const AgentSettingsData& d, std::string* why) {
-    return write_atomic(path, agent_settings_to_json(d).dump(1) + "\n", why);
+    return write_settings_file(path, agent_settings_to_json(d).dump(1) + "\n", why);
 }
 
 // ---- the choice ---------------------------------------------------------------------------
@@ -1294,7 +1287,7 @@ bool read_first_launch_state(const std::string& path, bool* cli_skipped, bool* p
 bool write_first_launch_state(const std::string& path, bool cli_skipped, bool python_skipped, std::string* why) {
     if (path.empty()) return true;
     const json j = {{"cli_skipped", cli_skipped}, {"python_skipped", python_skipped}};
-    return write_atomic(path, j.dump(1) + "\n", why);
+    return write_settings_file(path, j.dump(1) + "\n", why);
 }
 
 }  // namespace

@@ -1240,7 +1240,7 @@ add_executable(caliper_demo_workspace_tests
 )
 target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
 target_link_libraries(caliper_demo_workspace_tests PRIVATE
-    doctest::doctest libcaliper caliper_sternbild_ui caliper::sdk caliper_test_run_marker)
+    doctest::doctest libcaliper caliper_sternbild_ui caliper::sdk caliper_test_run_marker caliper_whole_file)
 target_compile_definitions(caliper_demo_workspace_tests PRIVATE
     CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 set_target_properties(caliper_demo_workspace_tests PROPERTIES

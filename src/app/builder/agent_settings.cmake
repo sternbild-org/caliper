@@ -30,6 +30,7 @@ add_library(caliper_agent_settings STATIC ${_settings_dir}/agent_settings.cpp)
 target_include_directories(caliper_agent_settings PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_agent_settings PUBLIC caliper_blueprint_runtime caliper_builder_session caliper_builder_acp
     caliper_builder_agent caliper_builder_mcp caliper_cli_setup)
+target_link_libraries(caliper_agent_settings PRIVATE caliper_whole_file)
 set_target_properties(caliper_agent_settings PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
     target_compile_options(caliper_agent_settings PRIVATE -Wall -Wextra)
