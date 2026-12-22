@@ -795,6 +795,7 @@ std::future<CommandResult> Session::submit_window_action(WindowAction action, st
             case WindowAction::run_again: entry.name = "window.run_again"; break;
             case WindowAction::home: entry.name = "window.home"; break;
             case WindowAction::show: entry.name = "window.show"; break;
+            case WindowAction::clear_jobs: entry.name = "window.clear_jobs"; break;
             case WindowAction::attach:
                 entry.name = "window.attach";
                 if (!detail.empty()) {
@@ -843,7 +844,12 @@ std::optional<CommandResult> Session::job_end(std::uint64_t job) {
     if (!records.back().end) return std::nullopt;
     return *records.back().end;
 }
-void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
+void Session::request_clear_finished_jobs() {
+    submit_window_action(WindowAction::clear_jobs, [this] {
+        impl_->jobs->clear_finished();
+        return Error{};
+    });
+}
 
 void Session::set_run_control(RunControl* control) {
     impl_->queue->check_sequence();

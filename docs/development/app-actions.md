@@ -83,6 +83,9 @@ The following table lists the intended replacements for direct calls. A name in 
 | Add a rule | `approval_cards.cpp`, `SessionApprovals` | `window.add_rule` |
 | Remove a rule | `workspace.cpp` and `app_session.cpp` | `window.remove_rule` |
 
+The Jobs tray submits `window.clear_jobs` for finished command jobs. Each removed job keeps its own `removed` event.
+The drain then records the request and sends a `window` event. Active jobs stay in the tray.
+
 ## Permissions
 
 Only a person can set a [lasting permission](code-conventions.md#limits-behaviors-and-permissions).

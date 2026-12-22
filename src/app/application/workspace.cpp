@@ -132,7 +132,7 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         }
     };
     jobs_tray_.clear_commands = [this] {
-        if (auto* s = session_->session()) s->clear_finished_jobs();
+        if (auto* s = session_->session()) s->request_clear_finished_jobs();
     };
     // The library's and the workspace's pieces that the programs pin. The
     // host checks the hash against the pin itself, thus the lookup takes

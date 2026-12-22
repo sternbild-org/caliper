@@ -362,7 +362,7 @@ public:
 
     CommandRegistry& registry();
     CommandQueue& queue();
-    enum class WindowAction { set_mode, add_rule, remove_rule, run_again, attach, home, show };
+    enum class WindowAction { set_mode, add_rule, remove_rule, run_again, attach, home, show, clear_jobs };
     // A local window supplies the work itself. A caller with a command name cannot invoke it.
     // A rule carries its approval ID. A stream carries the link only in memory.
     std::future<CommandResult> submit_window_action(WindowAction action, std::function<Error()> apply,
@@ -383,7 +383,8 @@ public:
     // runs. A pane of the local window reads it in each frame in place of a
     // wait. The pane acts for the person, who reads each answer (CommandOwner).
     std::optional<CommandResult> job_end(std::uint64_t job);
-    void clear_finished_jobs();
+    // Queue the Jobs tray request. Active jobs keep their records.
+    void request_clear_finished_jobs();
 
     // Attach and detach hosts on the session thread. Setup precedes the first drain.
     // Binds app.info, app.instruments, app.launch, panel.render and capture.frame
