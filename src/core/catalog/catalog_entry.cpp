@@ -219,12 +219,6 @@ CatalogIdParse parse_catalog_id(std::string_view id) {
     return out;
 }
 
-Error check_catalog_name(std::string_view text, std::string_view where) {
-    const std::string fault = name_fault(text);
-    if (fault.empty()) return {};
-    return invalid("The text " + fault + ".", std::string(where));
-}
-
 bool is_utc_timestamp(std::string_view t) {
     // YYYY-MM-DDTHH:MM:SS[.f+]Z
     if (t.size() < 20 || t.size() > 32) return false;
