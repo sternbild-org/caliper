@@ -26,7 +26,6 @@
 #include <mutex>
 #include <sstream>
 #include <string>
-#include <thread>
 
 #ifndef _WIN32
 #include <csignal>
@@ -1619,12 +1618,12 @@ void AgentSettings::start(Options o) {
         ollama_detect_ = shared;
         const std::string url = options_.ollama_detect_url;
         const int timeout_ms = options_.ollama_detect_timeout_ms;
-        std::thread([shared, url, timeout_ms] {
+        workers_.start([shared, url, timeout_ms] {
             LocalOllamaOffer found = probe_local_ollama(url, timeout_ms, &shared->cancel);
             std::lock_guard<std::mutex> lock(shared->m);
             if (!shared->cancel.load()) shared->offer = std::move(found);
             shared->done = true;
-        }).detach();
+        });
     }
     if (has_demos_source()) {
         refresh_features();
@@ -1800,7 +1799,7 @@ void AgentSettings::refresh_features() {
     const std::string installer_script = options_.installer_script;
     const std::string home_dir = options_.setup_home_dir;
     const std::string demo_catalog_path = options_.demo_catalog_path;
-    std::thread([shared, probe_setup, runtime_dir, installer_script, home_dir, demo_catalog_path] {
+    workers_.start([shared, probe_setup, runtime_dir, installer_script, home_dir, demo_catalog_path] {
         if (shared->cancel.load()) {
             std::lock_guard<std::mutex> lock(shared->m);
             shared->done = true;
@@ -1828,7 +1827,7 @@ void AgentSettings::refresh_features() {
             shared->demo_error = std::move(demo_err);
         }
         shared->done = true;
-    }).detach();
+    });
 }
 
 void AgentSettings::refresh_demos() { refresh_features(); }
@@ -1877,9 +1876,9 @@ bool AgentSettings::install_cli() {
     shared->kind = FeatureInstallShared::Kind::cli;
     shared->feature_title = "caliper command";
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -1931,9 +1930,9 @@ bool AgentSettings::install_runtime() {
     shared->from_first_launch = from_first_launch;
     shared->feature_title = "Python environment";
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -1985,9 +1984,9 @@ bool AgentSettings::install_feature(const std::string& id) {
     shared->feature_id = target->id;
     shared->feature_title = target->title;
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -2039,9 +2038,9 @@ bool AgentSettings::remove_feature(const std::string& id) {
     shared->feature_id = target->id;
     shared->feature_title = target->title;
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -2115,9 +2114,9 @@ bool AgentSettings::start_demo_action(const DemoStatus& target, int kind_code, c
     shared->demo_title = target.spec.title;
     shared->progress = initial_progress;
     demo_action_ = shared;
-    std::thread([shared, runtime_dir, installer_script, home_override, demo_catalog_path, probe_setup] {
+    workers_.start([shared, runtime_dir, installer_script, home_override, demo_catalog_path, probe_setup] {
         DemoActionShared::run(shared, runtime_dir, installer_script, home_override, demo_catalog_path, probe_setup);
-    }).detach();
+    });
     return true;
 }
 
@@ -2369,7 +2368,7 @@ void AgentSettings::run_probe(std::vector<std::string> extra, bool list_only) {
     runner_->list_key = list_key(c);
     runner_->for_key = probe_key(c);
     const int timeout = options_.probe_timeout_ms;
-    std::thread([shared = runner_->shared, spawn, timeout] { run_probe_child(shared, spawn, timeout); }).detach();
+    workers_.start([shared = runner_->shared, spawn, timeout] { run_probe_child(shared, spawn, timeout); });
 }
 
 void AgentSettings::list_models() {
@@ -2982,12 +2981,13 @@ void AgentSettings::shutdown() {
     demo_progress_.clear();
     if (runner_ && runner_->shared) {
         // A probe still running: its child, which may hold the key in its
-        // environment, ends now; its thread reaps it. Nothing here waits.
+        // environment, ends now. Its worker needs the mutex to report exit.
         std::lock_guard<std::mutex> lock(runner_->shared->m);
         runner_->shared->cancel = true;
         end_child(runner_->shared->pid);
     }
     runner_.reset();
+    workers_.join();
 }
 
 // ---- the ImGui side -----------------------------------------------------------------------

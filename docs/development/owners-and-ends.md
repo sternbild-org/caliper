@@ -49,7 +49,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Agent reader, writer and error output threads | `JsonRpcPeer` and `AcpClient` (`src/agent/acp/`) | A stop flag, then joins | The reader and the writer check the flag each 25 ms. The end of the agent output closes the peer. |
 | Side chat start threads | `SideChat` (`src/app/builder/side_chat.cpp`) | An abandoned flag, then joins in the destructor | The destructor waits for each agent stop, on the frame thread. |
 | Inline chat worker | `AcpWidgetAgent` (`src/app/builder/inline_chat_acp.cpp`) | A stop flag, then a join in the destructor | The join waits for the task that runs. |
-| Settings probe threads | None. Eight start sites detach their thread (`src/app/builder/agent_settings.cpp`). | A cancel flag, and SIGKILL for the process group of the child | The frame polls a done flag. No party joins the thread. A probe ends after 30 s of silence, and an install after 30 minutes. |
+| Settings probe threads | `AgentSettings` | The owner cancels the probes and joins the workers after they collect the child exit status. | A probe ends after 30 s of silence, and an install after 30 minutes. |
 | Demo probe threads | `DemoFeatureProbe` in `src/app/application/demos.cpp` | A cancel flag, then a join on the frame thread | A probe ends after 8 s. |
 | Recent workspaces worker | `RecentUpdates` in `src/app/application/workspace.cpp` | A stop flag, then a join in the destructor | None |
 | UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | A cancel of its service channel | A thread that ended is collected only when the next panel retires. The others are joined in a static destructor at process exit. |
@@ -57,7 +57,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Query watchdog | The caller of the query (`src/core/loaders/db.cpp`) | A done flag, then a join | The watchdog interrupts a query after a time with no progress. |
 | Memory pressure monitor | `MemoryPressureMonitor` (`src/protocol/base/memory_pressure.h`) | A cancel of the dispatch source, or a stop flag and a join | The poll thread of Linux and Windows wakes each 500 ms. |
 | Feed provider thread | `src/core/platform/feed_provider_mac.mm` | A stop flag, then a join | The thread sleeps in slices of 20 ms. |
-| URL reaper | None. The thread is detached (`src/app/platform/open_url.cpp`). | None | The thread ends when the opener process ends. |
+| URL reaper | The app process | The worker collects the exit status with `waitpid`. The app joins the worker at exit. | None. |
 | Renderer trace writes | `MetalRenderer`, as a dispatch group | None | `shutdown` waits for the group with no bound. |
 
 ## Runs
