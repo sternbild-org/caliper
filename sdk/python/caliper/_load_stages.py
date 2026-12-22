@@ -238,18 +238,21 @@ def mark_torch_verified(stamp_path: str | os.PathLike[str] | None = None) -> boo
     assert isinstance(entries, dict)
     entries[sys.prefix] = identity
 
-    tmp = dest.parent / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+    # A launcher can load this module by path before it imports Caliper Py.
+    # Load only its standard-library helper in that case.
+    if __package__:
+        from . import _whole_file as files
+    else:
+        spec = importlib.util.spec_from_file_location("_whole_file", Path(__file__).with_name("_whole_file.py"))
+        files = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(files)
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, dest)
+        body = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        # A lost stamp costs one probe on the next launch.
+        files.write_whole_file(dest, body, files.Durability.PROCESS)
         return True
     except OSError:
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except OSError:
-            pass
         return False
 
 
