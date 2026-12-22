@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
 """Build caliper._netio, the native sender of caliper.serve(), on its own.
 
-It needs a C++17 compiler, CMake, Ninja (or make) and nanobind in the Python
-that runs this script, and nothing else of the project: it compiles
-sdk/python/src/_netio.cpp and src/protocol/net in a few seconds and copies the module
-into sdk/python/caliper/, where ``PYTHONPATH=sdk/python`` finds it (git ignores it),
-and into the caliper package that this Python has installed, if any (a wheel
-in a virtual environment). Run it with the Python of the training script:
+Use a C++17 compiler, CMake, Ninja (or make) and nanobind for this Python.
+The wheel and the standalone build share the sender and its platform probe.
+On Linux the probe also uses the device adapters. The script copies the module
+into sdk/python/caliper/ and into the installed caliper package, if present.
+Run it with the Python of the training script:
 
     .venv/bin/python tools/build_netio.py            # Release
     .venv/bin/python tools/build_netio.py --asan     # AddressSanitizer, plus the caliper_net tests
 
-Reinstalling the wheel replaces the installed package; run it again after.
+Run the script again after you reinstall the wheel.
 On macOS the module is built for macOS 14 (Sonoma) or later, as
 sdk/python/netio/CMakeLists.txt sets (cmake/CaliperMacOSTarget.cmake).
-The wheel's own build of the module (sdk/python/CMakeLists.txt) is not tested yet.
 """
 from __future__ import annotations
 
