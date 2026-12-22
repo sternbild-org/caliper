@@ -1,12 +1,6 @@
 #include "core/platform/feed_provider_win.h"
 #include "core/stores/feed_store.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <windows.h>
 #include <powerbase.h>
 

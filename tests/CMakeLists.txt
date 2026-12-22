@@ -45,6 +45,11 @@ endfunction()
 # versions of the throwing instrument.
 caliper_module_tests(crash_guard SOURCES commands/test_crash_guard.cpp
     LIBS caliper_process_start caliper::sdk_testing caliper_test_run_marker)
+if(WIN32)
+    target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
+else()
+    target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_posix.cpp)
+endif()
 caliper_instrument_fixture(caliper_crash_guard_tests throwing_instrument)
 if(TARGET rebuilt_throwing_instrument)
     add_dependencies(caliper_crash_guard_tests rebuilt_throwing_instrument)

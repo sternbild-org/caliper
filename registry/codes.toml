@@ -3602,26 +3602,26 @@ copies = [
 
 [entries."process.not_found"]
 summary = "The subprocess runner finds no requested executable on disk or on `PATH`."
-source = "src/core/platform/subprocess.cpp"
+source = "src/core/platform/subprocess_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/platform/subprocess.cpp", pattern = '\bcaliper_codes::kProcessNotFound\b' },
+    { file = "src/core/platform/subprocess_posix.cpp", pattern = '\bcaliper_codes::kProcessNotFound\b' },
 ]
 
 [entries."process.spawn_failed"]
 summary = "The OS fails to create pipes or spawn the child process."
-source = "src/core/platform/subprocess.cpp"
+source = "src/core/platform/subprocess_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/core/platform/subprocess.cpp", pattern = '\bcaliper_codes::kProcessSpawnFailed\b' },
+    { file = "src/core/platform/subprocess_posix.cpp", pattern = '\bcaliper_codes::kProcessSpawnFailed\b' },
 ]
 
 [entries."process.unsupported"]
 summary = "This platform build omits subprocess launch or pipe support."
-source = "src/core/platform/subprocess.cpp"
+source = "src/core/platform/subprocess_win.cpp"
 status = "active"
 copies = [
-    { file = "src/core/platform/subprocess.cpp", pattern = '\bcaliper_codes::kProcessUnsupported\b' },
+    { file = "src/core/platform/subprocess_win.cpp", pattern = '\bcaliper_codes::kProcessUnsupported\b' },
 ]
 
 # --- program.* ---

@@ -1,6 +1,5 @@
 #include "core/platform/fd_io.h"
 
-#ifndef _WIN32
 
 #include <cerrno>
 #include <csignal>
@@ -30,19 +29,6 @@ void set_nosigpipe(int fd) {
 #endif
 }
 
-bool make_pipe(int fds[2]) {
-#if defined(__linux__)
-    return pipe2(fds, O_CLOEXEC) == 0;
-#else
-    if (pipe(fds) != 0) return false;
-    if (!set_cloexec(fds[0]) || !set_cloexec(fds[1])) {
-        close(fds[0]);
-        close(fds[1]);
-        return false;
-    }
-    return true;
-#endif
-}
 
 namespace {
 
@@ -134,5 +120,3 @@ IoStatus write_fd_all(int fd, const char* data, std::size_t size, int timeout_ms
 }
 
 }  // namespace caliper_builder::acp::detail
-
-#endif  // _WIN32

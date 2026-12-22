@@ -3,7 +3,6 @@
 #include "protocol/platform/paths.h"
 #include "protocol/base/app_paths.h"
 
-#include <crt_externs.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
 #include <cstdlib>
@@ -12,7 +11,6 @@
 namespace fs = std::filesystem;
 namespace caliper {
 namespace platform {
-char** environment() { return *_NSGetEnviron(); }
 
 fs::path app_data_dir() {
     // Use a temporary root when a process has no home directory.

@@ -35,6 +35,7 @@ option(CALIPER_WEB_CLOSURE "Run the Closure compiler over the JavaScript glue (R
 # ImPlot. live_unsupported.cpp is the existing
 # stand-in for the shared-memory attach, which a browser does not have.
 add_library(caliper_view_layer STATIC
+    ${CALIPER_ROOT}/src/core/platform/mouse_latency_unsupported.cpp
     ${CALIPER_VIEW_SOURCES}
     ${CALIPER_ROOT}/src/runtime/live/live_unsupported.cpp
     ${CALIPER_ROOT}/src/runtime/embed/embed_views.cpp

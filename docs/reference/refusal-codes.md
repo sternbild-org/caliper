@@ -694,9 +694,9 @@ Codes under `process.*` originate from `src/core/platform/subprocess.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `process.bad_argument` | `src/core/platform/subprocess.cpp` | Subprocess launch receives an empty argument list, invalid environment entry, or bad option. |
-| `process.not_found` | `src/core/platform/subprocess.cpp` | The subprocess runner finds no requested executable on disk or on `PATH`. |
-| `process.spawn_failed` | `src/core/platform/subprocess.cpp` | The OS fails to create pipes or spawn the child process. |
-| `process.unsupported` | `src/core/platform/subprocess.cpp` | This platform build omits subprocess launch or pipe support. |
+| `process.not_found` | `src/core/platform/subprocess_posix.cpp` | The subprocess runner finds no requested executable on disk or on `PATH`. |
+| `process.spawn_failed` | `src/core/platform/subprocess_posix.cpp` | The OS fails to create pipes or spawn the child process. |
+| `process.unsupported` | `src/core/platform/subprocess_win.cpp` | This platform build omits subprocess launch or pipe support. |
 
 ### GPU Programs
 

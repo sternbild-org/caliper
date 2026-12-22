@@ -9,7 +9,6 @@
 namespace fs = std::filesystem;
 namespace caliper {
 namespace platform {
-char** environment() { return environ; }
 
 fs::path app_data_dir() {
     // XDG Base Directory specifies .local/share when XDG_DATA_HOME is empty.

@@ -37,6 +37,8 @@ else()
         target_sources(caliper_system PRIVATE ${_platform}/process_win.cpp)
     else()
         target_sources(caliper_system PRIVATE ${_platform}/process_posix.cpp)
+        # Both child launchers need a copy of the native environment.
+        target_sources(caliper_system PRIVATE ${_platform}/environment_${CALIPER_OS}.cpp)
     endif()
     if(NOT APPLE)
         # Device queries also serve the standalone sender without the renderer.

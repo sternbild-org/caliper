@@ -2,6 +2,11 @@
 # archives through the embed interface, so each needs relocatable code.
 include(src/core/workspace/target.cmake)
 add_library(caliper_crash_guard STATIC src/core/platform/crash_guard.cpp)
+if(WIN32)
+    target_sources(caliper_crash_guard PRIVATE src/core/platform/crash_guard_win.cpp)
+else()
+    target_sources(caliper_crash_guard PRIVATE src/core/platform/crash_guard_posix.cpp)
+endif()
 add_library(caliper_jobs STATIC src/core/jobs/job_system.cpp)
 add_library(caliper_stores STATIC
     src/core/stores/metrics_store.cpp src/core/stores/feed_store.cpp
@@ -20,10 +25,13 @@ target_link_libraries(caliper_stores PUBLIC caliper::sdk
 
 # The model runner and the instrument host start children through the
 # native process API. Neither needs the other's session or rendering code.
+include(src/core/platform/spawn.cmake)
 if(WIN32)
     add_library(caliper_child_process STATIC src/core/platform/child_process_win.cpp)
+    target_compile_definitions(caliper_child_process PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 else()
     add_library(caliper_child_process STATIC src/core/platform/child_process_posix.cpp)
+    target_link_libraries(caliper_child_process PRIVATE caliper_spawn)
 endif()
 target_include_directories(caliper_child_process PUBLIC ${PROJECT_SOURCE_DIR}/src)
 
@@ -53,11 +61,17 @@ if(APPLE)
         "-framework Metal" "-framework Foundation" "-framework IOKit")
 else()
     add_library(caliper_platform STATIC src/core/platform/device_query_cuda.cpp)
+    # Only the Cocoa event tap can identify the native time of an input.
+    target_sources(caliper_platform PRIVATE src/core/platform/mouse_latency_unsupported.cpp)
     target_link_libraries(caliper_platform PUBLIC caliper_cuda_driver)
     if(WIN32)
         # CallNtPowerInformation supplies the battery level.
-        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp)
+        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp
+            src/core/platform/device_probe_win.cpp)
+        target_compile_definitions(caliper_platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
         target_link_libraries(caliper_platform PRIVATE caliper_stores powrprof)
+    else()
+        target_sources(caliper_platform PRIVATE src/core/platform/device_probe_linux.cpp)
     endif()
 endif()
 target_include_directories(caliper_platform PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -71,7 +85,25 @@ if(BUILD_TESTS)
     # The cancellation cases measure elapsed time and belong in the nightly lane.
     caliper_nightly_cases(caliper_jobs_tests)
     caliper_module_tests(platform SOURCES src/core/platform/tests/test_device.cpp
-        src/core/platform/tests/test_feed_provider.cpp LIBS caliper_platform caliper_stores)
+        LIBS caliper_platform caliper_stores)
+    if(APPLE)
+        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_device_mac.cpp)
+    else()
+        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_device_cuda.cpp)
+    endif()
+    if(APPLE OR WIN32)
+        # Each provider guarantees a different set of live sensor channels.
+        if(APPLE)
+            set(_feed_os mac)
+        else()
+            set(_feed_os win)
+        endif()
+        configure_file(src/core/platform/tests/feed_${_feed_os}.h feed_channels.h COPYONLY)
+        target_include_directories(caliper_platform_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_provider.cpp)
+    else()
+        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_linux.cpp)
+    endif()
     caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
