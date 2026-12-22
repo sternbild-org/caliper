@@ -21,7 +21,7 @@ Follow these steps to add a model family or dictionary adapter:
 
 1. Add a load path in `load_backend()` (`sdk/python/caliper/interp/_backend.py`) with staged CPU load and `MemoryGuard` checks.
 2. Wrap the new dictionary in `DictionaryView` with `metadata`, `encode()`, `encoder_matrix()`, and lazy `decoder_vectors()`.
-3. Register semantic probe names and intervention delta paths in `sdk/python/caliper/_ablate.py` and `Backend.intervene_logits()`.
+3. Add each new semantic probe name to `[probes]` in `registry/commands.toml`. Give it the hook of the model in `sdk/python/caliper/_ablate.py`, and add its intervention delta path to `Backend.intervene_logits()`.
 4. Add an offline CPU fixture beside `make_tiny_backend()` and `make_tiny_sae_backend()` in `sdk/python/caliper/interp/_backend.py`.
 5. Add CPU tests under `tests/commands/interp/` that follow the [Test Rules](testing.md#test-rules).
 

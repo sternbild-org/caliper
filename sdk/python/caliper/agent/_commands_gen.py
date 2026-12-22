@@ -2260,7 +2260,7 @@ class InterventionPoint(TypedDict):
     head: int | None
     type: str
     shape: list[int] | None
-    probe: NotRequired[Literal['resid_pre', 'mlp_in', 'mlp_out', 'attn_pattern']]
+    probe: NotRequired[Literal['resid_pre', 'attn_out', 'attn_pattern', 'mlp_in', 'mlp_out']]
     layer: NotRequired[int]
     pattern: NotRequired[Literal['softmax'] | None]
 

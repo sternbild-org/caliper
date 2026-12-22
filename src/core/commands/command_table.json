@@ -23425,9 +23425,10 @@
                   "description": "The optional semantic form. attn_pattern is read-only.",
                   "enum": [
                     "resid_pre",
+                    "attn_out",
+                    "attn_pattern",
                     "mlp_in",
-                    "mlp_out",
-                    "attn_pattern"
+                    "mlp_out"
                   ],
                   "type": "string"
                 },

@@ -57,6 +57,7 @@ KEYWORD_TYPES = {
 }
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$")
+PROBE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 REFERENCE_RE = re.compile(r"\$\{([a-z_]+)\.([a-z0-9_]+)\}")
 NO_ARGS = {"type": "object", "additionalProperties": False, "required": [], "properties": {}}
 
@@ -157,15 +158,17 @@ def _references(text: str, data: dict[str, Any], where: str) -> str:
     return REFERENCE_RE.sub(value, text)
 
 
-def _event_fragments(events: dict[str, Any]) -> dict[str, Any]:
-    """The fragments that registry/events.toml owns.
+def _derived_fragments(data: dict[str, Any]) -> dict[str, Any]:
+    """The fragments that come from a list of names: the probes and the event kinds.
 
     A filter can name every registered kind, because a reader must be able to
     request any kind.
     """
+    events = data["_events"]
     kinds = list(events["kinds"])
     kind = {"type": "string", "enum": kinds}
     return {
+        "probe": {"type": "string", "enum": list(data["probes"])},
         "event": {"type": "object", "additionalProperties": False, "required": list(events["envelope"]),
                   "properties": {**events["envelope"], **registry_events.public_fields(events)}},
         "event_kind": kind,
@@ -283,6 +286,11 @@ def validate(data: dict[str, Any]) -> None:
     """Check the form of the table. `build` checks the schemas."""
     if not isinstance(data.get("fragments"), dict):
         _fail("fragments", "must be a table of JSON texts")
+    probes = data.get("probes")
+    if not isinstance(probes, dict) or not probes or any(
+        not PROBE_RE.match(name) or not isinstance(text, str) or not text.strip() for name, text in probes.items()
+    ):
+        _fail("probes", "must give each probe a snake case name and a description")
     texts = data.get("texts")
     if not isinstance(texts, dict) or sorted(texts) != sorted(TEXT_KEYS):
         _fail("texts", f"must hold exactly {', '.join(TEXT_KEYS)}")
@@ -334,11 +342,11 @@ def validate(data: dict[str, Any]) -> None:
 def _fragments(data: dict[str, Any]) -> dict[str, Any]:
     fragments = {name: _parse_json(_references(text, data, f"fragment {name}"), f"fragment {name}")
                  for name, text in data["fragments"].items()}
-    clash = sorted(set(fragments) & set(_event_fragments(data["_events"])))
+    derived = _derived_fragments(data)
+    clash = sorted(set(fragments) & set(derived))
     if clash:
-        _fail("fragments", f"registry/events.toml owns {', '.join(clash)}")
-    fragments.update(_event_fragments(data["_events"]))
-    return fragments
+        _fail("fragments", f"the generator makes {', '.join(clash)} from a list of names")
+    return fragments | derived
 
 
 def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:

@@ -22,6 +22,7 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
 
 PYTHON_REL = "sdk/python/caliper/agent/_commands_gen.py"
 TYPESCRIPT_REL = "sdk/js/commands.gen.ts"
+PROBES_REL = "sdk/python/caliper/_probes_gen.py"
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # `Event` is a global type of a browser, thus the event record takes another name in each binding.
@@ -145,6 +146,15 @@ def render_python(data: dict[str, Any]) -> str:
             "",
         ]
     return "\n".join(lines)
+
+
+def render_probes(data: dict[str, Any]) -> str:
+    """The probe names for the producer of the intervention points."""
+    lines = [f"# {registry_commands.BANNER}", ""]
+    for name, text in data["probes"].items():
+        lines += [f"# {text}", f"{name.upper()} = {json.dumps(name)}"]
+    return "\n".join([*lines, "", "# In the order in which a model lists them.",
+                      f"PROBES = ({', '.join(name.upper() for name in data['probes'])})", ""])
 
 
 def render_typescript(data: dict[str, Any]) -> str:

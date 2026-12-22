@@ -35,6 +35,7 @@ from ._intervention_protocol import (
     InterventionError,
     internal_forward,
 )
+from ._probes_gen import ATTN_OUT, ATTN_PATTERN, MLP_IN, MLP_OUT, PROBES, RESID_PRE
 
 __all__ = [
     "points",
@@ -60,13 +61,14 @@ MAX_SOURCE_ENTRIES = 64
 _HEAD_COUNTS = ("num_heads", "n_heads", "n_head")
 _PROJECTIONS = ("out_proj", "o_proj", "c_proj", "proj")
 _MAX_CHANNELS = 256
-_TL_PROBES = (
-    ("resid_pre", "hook_resid_pre"),
-    ("attn_out", "hook_attn_out"),
-    ("attn_pattern", "attn.hook_pattern"),
-    ("mlp_in", "hook_mlp_in"),
-    ("mlp_out", "hook_mlp_out"),
-)
+# The hook module of each probe in a block of a TransformerLens model.
+_TL_HOOKS = {
+    RESID_PRE: "hook_resid_pre",
+    ATTN_OUT: "hook_attn_out",
+    ATTN_PATTERN: "attn.hook_pattern",
+    MLP_IN: "hook_mlp_in",
+    MLP_OUT: "hook_mlp_out",
+}
 
 _shapes: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 _SUSPENDED = ContextVar("caliper_interventions_suspended", default=frozenset())
@@ -220,12 +222,12 @@ def _tl_semantic_map(model) -> dict[str, tuple[str, int, str]]:
     use_mlp_in = bool(getattr(cfg, "use_hook_mlp_in", False))
     out: dict[str, tuple[str, int, str]] = {}
     for layer in range(n_layers):
-        for short, suffix in _TL_PROBES:
-            if short == "mlp_in" and not use_mlp_in:
+        for probe in PROBES:
+            if probe == MLP_IN and not use_mlp_in:
                 continue
-            target = f"blocks.{layer}.{suffix}"
+            target = f"blocks.{layer}.{_TL_HOOKS[probe]}"
             if target in hook_dict:
-                out[f"layers.{layer}.{short}"] = (target, layer, short)
+                out[f"layers.{layer}.{probe}"] = (target, layer, probe)
     return out
 
 
@@ -236,7 +238,7 @@ def points(model) -> list:
     tl_map = _tl_semantic_map(model)
     if tl_map:
         mods = dict(model.named_modules())
-        for point, (target, _layer, _short) in tl_map.items():
+        for point, (target, layer, probe) in tl_map.items():
             mod = mods.get(target)
             if mod is None:
                 continue
@@ -248,6 +250,9 @@ def points(model) -> list:
                 "head": None,
                 "type": _type_name(mod),
                 "shape": list(shape) if shape is not None else None,
+                "probe": probe,
+                "layer": layer,
+                "pattern": "softmax" if probe == ATTN_PATTERN else None,
             })
     out = []
     for name, mod in model.named_modules():
@@ -274,8 +279,8 @@ def _find(model, point: str):
         raise KeyError(point)
     tl_map = _tl_semantic_map(model)
     if point in tl_map:
-        target, _layer, short = tl_map[point]
-        if short == "attn_pattern":
+        target, _layer, probe = tl_map[point]
+        if probe == ATTN_PATTERN:
             raise ValueError("attention patterns are read-only points")
         return dict(model.named_modules())[target], None
     name, sep, head = point.rpartition(HEAD_SEPARATOR)
@@ -285,7 +290,7 @@ def _find(model, point: str):
     if mod is None:
         raise KeyError(point)
     if head is None:
-        if name.endswith(".hook_pattern") or name.endswith(".attn_pattern"):
+        if name.endswith(".hook_pattern") or name.endswith(f".{ATTN_PATTERN}"):
             raise ValueError("attention patterns are read-only points")
         return mod, None
     if not head.isdigit() or (len(head) > 1 and head[0] == "0"):
@@ -713,12 +718,12 @@ class InterventionExecutor:
     def _target(self, point: str):
         tl_map = _tl_semantic_map(self.model)
         if point in tl_map:
-            target_name, layer, short = tl_map[point]
-            if short == "attn_pattern":
+            target_name, layer, probe = tl_map[point]
+            if probe == ATTN_PATTERN:
                 raise InterventionError("attention patterns are read-only points")
             module = dict(self.model.named_modules())[target_name]
             width = int(self.model.cfg.d_model)
-            return module, width, (layer, short)
+            return module, width, (layer, probe)
         try:
             module, head_spec = _find(self.model, point)
         except ValueError as error:
@@ -803,7 +808,7 @@ class InterventionExecutor:
                 names = frozenset(p["point"] for p in listed)
             if point not in names:
                 raise InterventionError("unknown intervention point", INTERVENE_UNKNOWN_POINT)
-            if point.endswith(".attn_pattern") or point.endswith(".hook_pattern"):
+            if point.endswith(f".{ATTN_PATTERN}") or point.endswith(".hook_pattern"):
                 raise InterventionError("attention patterns are read-only points")
             return spec
         module, width, semantic = self._target(point)

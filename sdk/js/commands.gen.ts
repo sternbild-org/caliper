@@ -2216,7 +2216,7 @@ export interface InterventionPoint {
   head: number | null;
   type: string;
   shape: number[] | null;
-  probe?: "resid_pre" | "mlp_in" | "mlp_out" | "attn_pattern";
+  probe?: "resid_pre" | "attn_out" | "attn_pattern" | "mlp_in" | "mlp_out";
   layer?: number;
   pattern?: "softmax" | null;
 }

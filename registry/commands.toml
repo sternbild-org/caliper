@@ -80,7 +80,18 @@ history = { title = "History Commands", summary = "History commands inspect undo
 page = { title = "Page Snapshot Commands", summary = "Page commands read the snapshot that the instrument page of Caliper Web draws." }
 session = { title = "Session Commands", summary = "The session command closes the session of the open workspace." }
 
-# Shared pieces of the schemas. registry/events.toml owns event, event_kind and event_filter.
+# The semantic probes of a decoder layer, in the order in which a model lists them. The names make
+# the fragment probe of the schemas and the constants of Caliper Py. The producer in Caliper Py
+# (sdk/python/caliper/_ablate.py) gives each probe the hook of the model that it reads.
+[probes]
+resid_pre = "The residual stream before the layer."
+attn_out = "The output of the attention."
+attn_pattern = "The attention pattern after the softmax. No intervention can change it."
+mlp_in = "The input of the MLP."
+mlp_out = "The output of the MLP."
+
+# Shared pieces of the schemas. The generator adds the fragment probe from [probes], and
+# event, event_kind and event_filter from registry/events.toml.
 [fragments]
 id = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64}'''
 catalog_id = '''
@@ -562,7 +573,7 @@ intervention_point = '''
     "head": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The head's index, or null for a module."},
     "type": {"type": "string", "description": "The module's class name, such as Linear or MultiheadAttention."},
     "shape": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}], "description": "The shape of the module's last output, or null before the first step."},
-    "probe": {"type": "string", "enum": ["resid_pre", "mlp_in", "mlp_out", "attn_pattern"], "description": "The optional semantic form. attn_pattern is read-only."},
+    "probe": {"$use": "probe", "description": "The optional semantic form. attn_pattern is read-only."},
     "layer": {"type": "integer", "minimum": 0, "description": "The optional decoder layer index, from zero."},
     "pattern": {"anyOf": [{"type": "string", "enum": ["softmax"]}, {"type": "null"}], "description": "The optional attention pattern form, or null for another semantic probe."}}}'''
 guard_entry = '''

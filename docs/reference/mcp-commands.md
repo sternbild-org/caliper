@@ -5407,7 +5407,7 @@ The reply supplies the result directly.
 | `$.points[*].head` | Required | integer or null | The head's index, or null for a module. |
 | `$.points[*].type` | Required | string | The module's class name, such as Linear or MultiheadAttention. |
 | `$.points[*].shape` | Required | list of integer or null | The shape of the module's last output, or null before the first step. |
-| `$.points[*].probe` | Optional | one of `"resid_pre"`, `"mlp_in"`, `"mlp_out"`, `"attn_pattern"` | The optional semantic form. attn_pattern is read-only. |
+| `$.points[*].probe` | Optional | one of `"resid_pre"`, `"attn_out"`, `"attn_pattern"`, `"mlp_in"`, `"mlp_out"` | The optional semantic form. attn_pattern is read-only. |
 | `$.points[*].layer` | Optional | integer, minimum `0` | The optional decoder layer index, from zero. |
 | `$.points[*].pattern` | Optional | one of `"softmax"` or null | The optional attention pattern form, or null for another semantic probe. |
 | `$.step` | Required | integer or null | The script's step, or null before the first. |
