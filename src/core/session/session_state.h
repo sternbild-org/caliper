@@ -5,7 +5,6 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <vector>
 
 namespace caliper_builder {
 
@@ -24,9 +23,6 @@ private:
     std::condition_variable wake_;
     std::function<void()> pending_;
     std::function<void()> failed_;
-    // Only the drain releases snapshots. A shared pointer's use_count() cannot
-    // establish that a writer on another thread finished its last read.
-    std::vector<std::function<void()>> finished_;
     bool closed_ = false;
     std::thread worker_;
 };

@@ -210,6 +210,18 @@ CommandOutput Session::Impl::instrument_open(const CommandContext& ctx) {
     return open_loaded(std::move(loaded), std::move(result));
 }
 
+// A command with no preview can inspect an empty workspace. A named
+// preview needs the matching document in the same publication.
+Error Session::Impl::command_view(const std::string& id, std::shared_ptr<const Document>& document,
+                                  std::shared_ptr<const Preview>& view) {
+    if (id.empty()) {
+        document = current_document();
+        return {};
+    }
+    Error error = read_preview(id, view, document);
+    return document ? error : no_open_blueprint().error;
+}
+
 // The blueprint that the read-only commands of the browser's blueprint page read: a
 // saved instrument's, read from its files without opening it, or else the
 // open blueprint or the preview the invocation names.
@@ -220,15 +232,11 @@ Error Session::Impl::view_blueprint(const std::string& instrument, const std::st
         *out = evaluation_blueprint(std::move(loaded.blueprint), instrument, 0);
         return {};
     }
-    std::lock_guard<std::mutex> lock(doc_mutex);
-    if (!doc) return no_open_blueprint().error;
-    *out = doc->blueprint;
-    Preview* p = nullptr;
-    if (!preview.empty()) {
-        if (Error e = use_preview(preview, "preview", &p)) return e;
-        *out = p->shadow;
-    }
-    *out = evaluation_blueprint(std::move(*out), doc->instrument_id, doc->id);
+    std::shared_ptr<const Document> document;
+    std::shared_ptr<const Preview> p;
+    if (Error e = command_view(preview, document, p)) return e;
+    if (!document) return no_open_blueprint().error;
+    *out = evaluation_blueprint(p ? p->shadow : document->blueprint, document->instrument_id, document->id);
     return {};
 }
 
@@ -239,11 +247,8 @@ CommandOutput Session::Impl::blueprint_get(const CommandContext& ctx) {
         if (loaded.error) return fail(loaded.error.code, loaded.error.message, "args.instrument");
         // Whether the app has this instrument open: only then do its live sources, the session's
         // values and the kept steps reach panel.data (the browser's viewer says so when not).
-        bool shown = false;
-        {
-            std::lock_guard<std::mutex> lock(doc_mutex);
-            shown = doc && doc->instrument_id == instrument;
-        }
+        const auto document = current_document();
+        const bool shown = document && document->instrument_id == instrument;
         json out = {{"open", true},
                     {"id", instrument},
                     {"path", loaded.path},
@@ -259,24 +264,20 @@ CommandOutput Session::Impl::blueprint_get(const CommandContext& ctx) {
         }
         return CommandOutput::ok(std::move(out));
     }
-    std::lock_guard<std::mutex> lock(doc_mutex);
     // No blueprint open: a first look, answered as a read, not as a failure
     // (a preview needs an open blueprint, so naming one still fails).
-    if (!doc && ctx.invocation.preview.empty()) return CommandOutput::ok({{"open", false}});
-    if (!doc) return no_open_blueprint();
-    const blueprint::Blueprint* s = &doc->blueprint;
-    if (!ctx.invocation.preview.empty()) {
-        Preview* p = nullptr;
-        if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
-        s = &p->shadow;
-    }
-    const std::string text = blueprint::to_toml(*s);
+    std::shared_ptr<const Document> document;
+    std::shared_ptr<const Preview> p;
+    if (Error e = command_view(ctx.invocation.preview, document, p)) return CommandOutput::fail(e);
+    if (!document) return CommandOutput::ok({{"open", false}});
+    const auto& s = p ? p->shadow : document->blueprint;
+    const std::string text = blueprint::to_toml(s);
     return CommandOutput::ok({{"open", true},
-                              {"id", doc->instrument_id ? json(*doc->instrument_id) : json(nullptr)},
-                              {"path", doc->path ? json(*doc->path) : json(nullptr)},
-                              {"dirty", doc->saved_file_changed || !doc->path || text != doc->saved_text},
+                              {"id", document->instrument_id ? json(*document->instrument_id) : json(nullptr)},
+                              {"path", document->path ? json(*document->path) : json(nullptr)},
+                              {"dirty", document->saved_file_changed || !document->path || text != document->saved_text},
                               {"text", text},
-                              {"json", blueprint::to_json(*s)}});
+                              {"json", blueprint::to_json(s)}});
 }
 
 CommandOutput Session::Impl::blueprint_validate(const CommandContext& ctx) {
@@ -294,16 +295,13 @@ CommandOutput Session::Impl::blueprint_validate(const CommandContext& ctx) {
         diagnostics = std::move(checked.diagnostics);
         cameras(checked.blueprint);  // an empty blueprint when the text does not parse
     } else {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (!doc) return no_open_blueprint();
-        const blueprint::Blueprint* s = &doc->blueprint;
-        if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
-            if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
-            s = &p->shadow;
-        }
-        diagnostics = blueprint::validate(*s, resolver()).diagnostics;
-        cameras(*s);
+        std::shared_ptr<const Document> document;
+        std::shared_ptr<const Preview> p;
+        if (Error e = command_view(ctx.invocation.preview, document, p)) return CommandOutput::fail(e);
+        if (!document) return no_open_blueprint();
+        const auto& s = p ? p->shadow : document->blueprint;
+        diagnostics = blueprint::validate(s, resolver()).diagnostics;
+        cameras(s);
     }
     json errors = json::array();
     for (const auto& d : diagnostics)
@@ -335,19 +333,17 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         schema_valid = !checked.error;
         if (schema_valid) s = std::move(checked.blueprint);
     } else {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (!doc) return no_open_blueprint();
-        if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
-            if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
-            s = p->shadow;
-        } else {
-            s = doc->blueprint;
+        std::shared_ptr<const Document> document;
+        std::shared_ptr<const Preview> p;
+        if (Error e = command_view(ctx.invocation.preview, document, p)) return CommandOutput::fail(e);
+        if (!document) return no_open_blueprint();
+        s = p ? p->shadow : document->blueprint;
+        if (!p) {
             checking_open = true;
-            checked_doc_id = doc->id;
+            checked_doc_id = document->id;
             checked_toml = blueprint::to_toml(s);
         }
-        s = evaluation_blueprint(std::move(s), doc->instrument_id, doc->id);
+        s = evaluation_blueprint(std::move(s), document->instrument_id, document->id);
         static_diags = blueprint::validate(s, resolver()).diagnostics;
         for (const auto& d : static_diags) {
             if (d.is_error()) schema_valid = false;
@@ -385,8 +381,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     }
 
     auto current_staged = [&]() -> bool {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        return doc && doc->staged;
+        const auto document = current_document();
+        return document && document->staged;
     };
 
     if (!schema_valid || s.panels.empty()) {
@@ -645,12 +641,10 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         std::lock_guard<std::mutex> lock(doc_mutex);
         if (checking_open && ok && reveal && doc && doc->id == checked_doc_id && doc->staged &&
             blueprint::to_toml(doc->blueprint) == checked_toml) {
-            edit_document();
-            doc->staged = false;
-            doc->displayed_blueprint = doc->blueprint;
-            doc->displayed_instrument_id = doc->instrument_id;
-            doc->displayed_path = doc->path;
-            doc->displayed_saved_text = doc->saved_text;
+            auto next = std::make_shared<Document>(*doc);
+            next->staged = false;
+            next->display_working();
+            doc = std::move(next);
             revealed = true;
             state_changed();
             if (doc->staged_origin == CommandOrigin::agent || doc->staged_origin == CommandOrigin::mcp) {
@@ -747,7 +741,7 @@ CommandOutput Session::Impl::blueprint_edit(const CommandContext& ctx) {
                     "The open blueprint changed after the person was shown this change, and the change it would make "
                     "now differs from the one they approved, so it was not applied; read the open blueprint and send "
                     "the edit again.");
-    const std::string label = blueprint_label();
+    const std::string label = doc->blueprint_label();
     json result = std::move(e.result);
     result["warnings"] = warnings_json(e.warnings);
     result["diff"] = unified_line_diff(before_text, after_text, "a/" + label, "b/" + label);
@@ -832,13 +826,13 @@ std::future<CommandResult> Session::submit_approve_foreign_piece(const std::stri
 // ---- instruments and panel data --------------------------------------------
 
 CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
-    std::lock_guard<std::mutex> lock(doc_mutex);
-    if (!doc) return no_open_blueprint();
+    const auto document = current_document();
+    if (!document) return no_open_blueprint();
     const json& a = ctx.invocation.args;
     const auto& title = ctx.invocation.instrument_save_title;
-    if (!title.empty() && (ctx.invocation.origin != CommandOrigin::ui || !a.contains("id") || doc->instrument_id))
+    if (!title.empty() && (ctx.invocation.origin != CommandOrigin::ui || !a.contains("id") || document->instrument_id))
         return fail(caliper_codes::kCommandInvalidArgs, "The save dialog can name only a new instrument with an id.");
-    if (a.contains("document_id") && a.at("document_id").get<std::uint64_t>() != doc->id)
+    if (a.contains("document_id") && a.at("document_id").get<std::uint64_t>() != document->id)
         return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
     const std::string requested = str_arg(a, "id");
     // Only an explicit overwrite can replace an existing instrument.
@@ -849,9 +843,9 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request,
                      std::uint64_t document, bool overwrite) {
         const auto& inv = request.invocation;
-        std::lock_guard<std::mutex> lock(owner.doc_mutex);
         // Follow a rename of this document, but never save a replacement document.
-        auto draft = owner.doc && owner.doc->id == document ? std::make_shared<const Document>(*owner.doc) : nullptr;
+        auto draft = owner.current_document();
+        if (draft && draft->id != document) draft.reset();
         auto saved = draft ? draft->blueprint : blueprint::Blueprint{};
         if (!inv.instrument_save_title.empty()) saved.instrument.title = inv.instrument_save_title;
         // Live sources belong to the drain. The worker receives their validation result.
@@ -929,28 +923,28 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
             // edit keeps its working text but compares against the saved bytes.
             if (doc && doc->id == draft->id && doc->instrument_id == draft->instrument_id &&
                 (!doc->instrument_id || id == *doc->instrument_id)) {
-                owner.edit_document();
-                if (doc->blueprint.instrument.title == draft->blueprint.instrument.title)
-                    doc->blueprint.instrument.title = title;
-                doc->instrument_id = id;
-                doc->path = path;
-                doc->saved_text = text;
-                doc->saved_file_changed = false;
+                auto next = std::make_shared<Document>(*doc);
+                if (next->blueprint.instrument.title == draft->blueprint.instrument.title)
+                    next->blueprint.instrument.title = title;
+                next->instrument_id = id;
+                next->path = path;
+                next->saved_text = text;
+                next->saved_file_changed = false;
+                if (!next->staged) next->display_working();
+                owner.publish_document(std::move(next));
                 owner.state_changed();
-                if (!doc->staged) doc->display_working();
             }
             owner.history.retain_depths(std::move(depths));
             if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
         };
         return out;
-    }, doc->id, overwrite);
+    }, document->id, overwrite);
 }
 
 CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
     auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
-        std::lock_guard<std::mutex> lock(owner.doc_mutex);
         // Occupied IDs serve the save dialog. Other callers need only the list.
-        return std::make_tuple(owner.ws(), owner.doc ? std::make_shared<const Document>(*owner.doc) : nullptr,
+        return std::make_tuple(owner.ws(), owner.current_document(),
                                bool_arg(request.invocation.args, "include_occupied", false));
     };
     return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
@@ -1010,13 +1004,11 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
     ViewerInputs in;
     in.library = &PieceLibrary::builtin();
     in.workspace = workspace;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        const std::string instrument = str_arg(args, "instrument");
-        if (doc && (instrument.empty() || doc->instrument_id == instrument)) {
-            in.values = &values;
-            in.history = &history;
-        }
+    const auto document = current_document();
+    const std::string instrument = str_arg(args, "instrument");
+    if (document && (instrument.empty() || document->instrument_id == instrument)) {
+        in.values = &values;
+        in.history = &history;
     }
     CursorState cursor = in.cursor();
     if (const auto step = args.find("cursor_step"); step != args.end()) {

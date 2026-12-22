@@ -48,8 +48,8 @@ BlueprintEdit apply_camera_edit(const blueprint::Blueprint& blueprint, std::stri
 BlueprintEdit apply_annotation_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                                const blueprint::SourceResolver& resolver);
 
-// What the session commands read and change. `blueprint` is a copy of the open
-// blueprint taken under the document's lock; it is empty when no blueprint is open.
+// The command borrows the published blueprint for its call. It gets an
+// empty blueprint when no document is open.
 struct InteractiveContext {
     const blueprint::Blueprint& blueprint;
     bool blueprint_open = false;

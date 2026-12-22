@@ -155,19 +155,20 @@ void Session::Impl::bind_document_undo() {
     registry->bind_undo(kDocumentReplace, valid_document_replace, [this](json& fields, bool undo) -> Error {
         std::lock_guard<std::mutex> lock(doc_mutex);
         const json& previous = fields.at("previous");
+        std::shared_ptr<Document> restored;
         if (undo) {
             if (!doc || doc->id != fields.at("current_id"))
                 return session_internal::conflict("restoring the blueprint open before");
-            auto restored = read_document(previous);
+            restored = read_document(previous);
             // A save after the open changes the document that redo must restore.
             fields["redo"] = document_fields(*doc);
-            doc = std::move(restored);
         } else {
             const bool same = previous.is_null() ? !doc : (doc && doc->id == previous.at("id"));
             if (!same || fields.at("redo").is_null()) return session_internal::conflict("opening the blueprint again");
-            doc = read_document(fields.at("redo"));
+            restored = read_document(fields.at("redo"));
         }
-        if (doc) check_saved_file(*doc);
+        if (restored) check_saved_file(*restored);
+        publish_document(std::move(restored));
         return {};
     });
 
@@ -181,7 +182,7 @@ void Session::Impl::bind_document_undo() {
         restored.blueprint = read_blueprint(fields.at(undo ? "before" : "after"));
         if (restored.staged) read_stage(restored, fields.at(undo ? "before_stage" : "after_stage"));
         else restored.display_working();
-        doc = std::make_shared<Document>(std::move(restored));
+        publish_document(std::make_shared<Document>(std::move(restored)));
         return {};
     });
 }
@@ -189,7 +190,7 @@ void Session::Impl::bind_document_undo() {
 UndoRecord Session::Impl::replace_document(Document next) {
     UndoRecord record{kDocumentReplace, {{"previous", doc ? document_fields(*doc) : json(nullptr)},
                                         {"current_id", next.id}, {"redo", document_fields(next)}}};
-    doc = std::make_shared<Document>(std::move(next));
+    publish_document(std::make_shared<Document>(std::move(next)));
     refuse_unresolved_pins(doc->blueprint);
     return record;
 }
@@ -198,19 +199,20 @@ UndoRecord Session::Impl::change_blueprint(blueprint::Blueprint after, bool merg
                                            std::optional<bool> set_staged, CommandOrigin stage_origin) {
     json fields{{"document_id", doc->id}, {"merging", merging}, {"before", blueprint::to_snapshot_text(doc->blueprint)},
                 {"before_stage", stage_fields(*doc)}, {"after", blueprint::to_snapshot_text(after)}};
-    edit_document();
+    auto next = std::make_shared<Document>(*doc);
     if (set_staged.has_value()) {
-        if (*set_staged && !doc->staged) {
-            doc->display_working();
-            doc->staged = true;
-            doc->staged_origin = stage_origin;
+        if (*set_staged && !next->staged) {
+            next->display_working();
+            next->staged = true;
+            next->staged_origin = stage_origin;
         } else if (!*set_staged) {
-            doc->staged = false;
+            next->staged = false;
         }
     }
-    doc->blueprint = std::move(after);
-    if (!doc->staged) doc->display_working();
-    fields["after_stage"] = stage_fields(*doc);
+    next->blueprint = std::move(after);
+    if (!next->staged) next->display_working();
+    fields["after_stage"] = stage_fields(*next);
+    publish_document(std::move(next));
     return {UndoRecord::kBlueprintChange, std::move(fields)};
 }
 

@@ -33,7 +33,6 @@ bool Session::Impl::replaces_document(const std::string& name) {
 
 Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
     Content out;
-    std::lock_guard<std::mutex> lock(doc_mutex);
     if (manages_instrument(inv.name)) {
         const bool copy = inv.name == "instrument.copy";
         const auto source = str_arg(inv.args, copy ? "from" : "id");
@@ -64,6 +63,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
         out.review["diff"] = std::move(diff);
         return out;
     }
+    const auto doc = current_document();
     if (!doc) return out;
     std::string before;
     std::string after;
@@ -113,7 +113,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
         }
         before = blueprint::to_toml(doc->blueprint);
         after = blueprint::to_toml(next);
-        before_label = blueprint_label();
+        before_label = doc->blueprint_label();
         after_label = next_label;
         out.digest = command_sha256_hex(before + std::string(1, '\0') + after);
     } else {
@@ -462,8 +462,7 @@ ApprovalDecision Session::Impl::base_policy(const CommandDescriptor& d, const Co
         if (!bool_arg(inv.args, "overwrite", false)) return ApprovalDecision::allow;
         std::string id = str_arg(inv.args, "id");
         if (id.empty()) {
-            std::lock_guard<std::mutex> lock(doc_mutex);
-            if (doc) id = default_save_id(ws(), *doc);
+            if (const auto document = current_document()) id = default_save_id(ws(), *document);
         }
         if (!instrument_saved(ws(), id)) return ApprovalDecision::allow;
         bind_content(inv);  // the card shows the file as it would be written

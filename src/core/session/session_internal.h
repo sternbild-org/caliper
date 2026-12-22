@@ -134,6 +134,7 @@ struct Document {
     std::string displayed_saved_text;
 
     bool saved_file_changed = false;
+    std::string blueprint_label() const;
     bool dirty() const { return saved_file_changed || !path || blueprint::to_toml(blueprint) != saved_text; }
     void display_working() {
         displayed_blueprint = blueprint;
@@ -168,7 +169,15 @@ struct Preview {
     std::size_t bytes = 0;                 // their arguments as JSON text
     std::string panel;                     // the scope: a panel or a source, or neither
     std::string source;
-    std::chrono::steady_clock::time_point used;
+};
+
+// The drain publishes the preview and the result of its last refresh together.
+// Access times are input to the idle check. They stay outside the version
+// because a draw counts as use and must not change the object it reads.
+struct PreviewSlot {
+    std::shared_ptr<const Preview> version;
+    std::chrono::steady_clock::time_point last_access;
+    Error conflict;
 };
 
 struct PageSnapshotCache;   // session_page_snapshot.cpp
@@ -209,16 +218,20 @@ struct Session::Impl {
     std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for
     std::uint64_t instrumented_doc_id = 0;
 
+    // The mutex protects publication. A reader can keep a version after
+    // unlock, and a pointer count cannot order its last read before an edit.
     mutable std::mutex doc_mutex;
-    std::shared_ptr<Document> doc;
-    void edit_document() {
-        if (doc.use_count() != 1) doc = std::make_shared<Document>(*doc);
+    std::shared_ptr<const Document> doc;
+    std::shared_ptr<const Document> current_document() const {
+        std::lock_guard<std::mutex> lock(doc_mutex);
+        return doc;
     }
+    void publish_document(std::shared_ptr<const Document> next);
     bool history_pins_piece(const std::string& name, std::uint32_t version) const;
     std::uint64_t next_doc = 1;
     // The stacked previews, under doc_mutex, and the ids of the last ones that
     // expired, so that a late call learns why its preview is gone.
-    std::map<std::string, std::shared_ptr<Preview>> previews;
+    std::map<std::string, PreviewSlot> previews;
     std::deque<std::string> expired;
     std::uint64_t next_preview = 1;
     std::unique_ptr<SessionStateWriter> state_writer;
@@ -307,7 +320,6 @@ struct Session::Impl {
     blueprint::SourceResolver resolver() const;
     std::string rel(const std::filesystem::path& p) const;
     std::filesystem::path ws() const;
-    std::string blueprint_label() const;
     LoadedBlueprint load_blueprint_file(const std::string& rel_path, const blueprint::SourceResolver& res,
                                         std::string* raw_digest = nullptr) const;
     LoadedBlueprint load_instrument(const std::string& id, const blueprint::SourceResolver& res) const;
@@ -401,13 +413,15 @@ struct Session::Impl {
     CommandOutput approval_result(const CommandContext& ctx);
     CommandOutput approval_decide(const CommandContext& ctx);
     std::chrono::steady_clock::time_point preview_now() const;
-    // Take references to the document and preview and publish any expiry or rebase.
+    // Take both versions in one lock. Only the drain refreshes or drops a preview.
     Error read_preview(std::string_view id, std::shared_ptr<const Preview>& view,
                        std::shared_ptr<const Document>& document);
+    Error command_view(const std::string& id, std::shared_ptr<const Document>& document,
+                       std::shared_ptr<const Preview>& view);
     void sweep_previews();
-    Error find_preview(const std::string& id, const std::string& where, Preview** out);
+    Error find_preview(const std::string& id, const std::string& where, const PreviewSlot*& slot);
     Error refresh_preview(Preview& p);
-    Error use_preview(const std::string& id, const std::string& where, Preview** out);
+    Error use_preview(const std::string& id, const std::string& where, std::shared_ptr<const Preview>& out);
     Error check_scope(const Preview& p, const std::string& name, const nlohmann::json& args) const;
     CommandOutput preview_edit(const CommandContext& ctx, bool dry);
     static nlohmann::json scope_json(const std::string& id);

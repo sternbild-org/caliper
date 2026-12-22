@@ -82,9 +82,9 @@ std::string Session::Impl::rel(const fs::path& p) const {
 
 fs::path Session::Impl::ws() const { return fs::u8path(workspace); }
 
-std::string Session::Impl::blueprint_label() const {
-    if (doc && doc->path) return *doc->path;
-    if (doc && doc->instrument_id) return *doc->instrument_id + ".blueprint.toml";
+std::string Document::blueprint_label() const {
+    if (path) return *path;
+    if (instrument_id) return *instrument_id + ".blueprint.toml";
     return "blueprint.toml";
 }
 
@@ -237,17 +237,7 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
     std::shared_ptr<SessionHost> h = current_host();
     if (!h) return fail(caliper_codes::kCommandNotBound, "panel.render needs the app.");
     blueprint::Blueprint s;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (!doc) return no_open_blueprint();
-        s = doc->blueprint;
-        if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
-            if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
-            s = p->shadow;
-        }
-        s = evaluation_blueprint(std::move(s), doc->instrument_id, doc->id);
-    }
+    if (Error e = view_blueprint({}, ctx.invocation.preview, &s)) return CommandOutput::fail(e);
     const std::string id = str_arg(ctx.invocation.args, "id");
     if (!s.find_panel(id))
         return fail(caliper_codes::kPanelNotFound,
@@ -302,8 +292,8 @@ CommandOutput Session::Impl::chat_cmd(const CommandContext& ctx) {
 }
 
 blueprint::Blueprint Session::Impl::open_copy() const {
-    std::lock_guard<std::mutex> lock(doc_mutex);
-    return doc ? doc->blueprint : blueprint::Blueprint{};
+    const auto document = current_document();
+    return document ? document->blueprint : blueprint::Blueprint{};
 }
 
 CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
@@ -353,29 +343,16 @@ CommandOutput Session::Impl::resource_cmd(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::program_cmd(const CommandContext& ctx) {
-    blueprint::Blueprint open;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (doc) open = doc->blueprint;
-    }
-    return program_command(ctx, open, program_host.load(), draw_host.load(), workspace);
+    return program_command(ctx, open_copy(), program_host.load(), draw_host.load(), workspace);
 }
 
 // The commands of design/instrument-interface.md that change or read
-// session state (interactive_commands.h). They run on a copy of the open
-// blueprint, without the document's lock.
+// session state (interactive_commands.h). The document outlives the call.
 CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
-    blueprint::Blueprint open;
-    bool is_open = false;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (doc) {
-            open = doc->blueprint;
-            is_open = true;
-        }
-    }
-    InteractiveContext ic{open, is_open, values, history, events.get(), store.get(), &sources, options.resolve,
-                          workspace};
+    const auto document = current_document();
+    const blueprint::Blueprint empty;
+    InteractiveContext ic{document ? document->blueprint : empty, bool(document), values, history, events.get(),
+                          store.get(), &sources, options.resolve, workspace};
     const std::string& n = ctx.invocation.name;
     if (n == "state.set" || n == "state.get" || n == "control.set") return state_command(ctx, ic);
     if (n == "selection.set" || n == "selection.get") return selection_command(ctx, ic);
@@ -402,13 +379,10 @@ void Session::Impl::reset_instruments() {
     blueprint::Blueprint now;
     std::uint64_t doc_id = 0;
     std::string instrument_id;
-    {
-        std::lock_guard<std::mutex> doc_lock(doc_mutex);
-        if (doc) {
-            now = evaluation_blueprint(doc->blueprint, doc->instrument_id, doc->id);
-            doc_id = doc->id;
-            instrument_id = doc->instrument_id.value_or("");
-        }
+    if (const auto document = current_document()) {
+        now = evaluation_blueprint(document->blueprint, document->instrument_id, document->id);
+        doc_id = document->id;
+        instrument_id = document->instrument_id.value_or("");
     }
     if (instrumented && *instrumented == now && instrumented_doc_id == doc_id &&
         instrumented->evaluation_owner == now.evaluation_owner) return;
@@ -429,14 +403,8 @@ CommandOutput Session::Impl::interpretation_cmd(const CommandContext& ctx) {
     if (!ctx.invocation.evaluation_owner.empty() && ctx.invocation.args.contains("request_id"))
         return interpretation_command(ctx, control, nullptr);
     blueprint::Blueprint open;
-    bool is_open = false;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (doc) {
-            open = evaluation_blueprint(doc->blueprint, doc->instrument_id, doc->id);
-            is_open = true;
-        }
-    }
+    const auto document = current_document();
+    if (document) open = evaluation_blueprint(document->blueprint, document->instrument_id, document->id);
     const auto arg_values = ctx.invocation.args.find("values");
     const bool has_source = ctx.invocation.args.contains("source") ||
                             (arg_values != ctx.invocation.args.end() && arg_values->contains("source"));
@@ -449,29 +417,21 @@ CommandOutput Session::Impl::interpretation_cmd(const CommandContext& ctx) {
         open.evaluation_owner != ctx.invocation.evaluation_owner)
         return fail(caliper_codes::kInterpretRefused, "The source instrument is no longer open.");
     const ChainContext chain = chain_context();
-    CommandSourceContext src{is_open ? &open : nullptr, store.get(), &sources, &chain, options.resolve};
+    CommandSourceContext src{document ? &open : nullptr, store.get(), &sources, &chain, options.resolve};
     return interpretation_command(ctx, control, &src);
 }
 
 CommandOutput Session::Impl::intervene_cmd(const CommandContext& ctx) {
-    blueprint::Blueprint open;
-    bool is_open = false;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (doc) {
-            open = doc->blueprint;
-            is_open = true;
-        }
-    }
+    const auto document = current_document();
     const ChainContext chain = chain_context();
-    CommandSourceContext src{is_open ? &open : nullptr, store.get(), &sources, &chain, options.resolve};
+    CommandSourceContext src{document ? &document->blueprint : nullptr, store.get(), &sources, &chain, options.resolve};
     return intervene_command(ctx, run_control.load(), &src);
 }
 
 // The instrument id of the open blueprint, for the blueprint events of the journal.
 std::string Session::Impl::open_instrument_id() const {
-    std::lock_guard<std::mutex> lock(doc_mutex);
-    return doc && doc->instrument_id ? *doc->instrument_id : std::string();
+    const auto document = current_document();
+    return document && document->instrument_id ? *document->instrument_id : std::string();
 }
 
 // Makes the host of GPU programs run what the open blueprint holds
@@ -484,11 +444,7 @@ void Session::Impl::reconcile_hosts() {
     reset_instruments();
     ProgramHost* programs = program_host.load();
     if (!programs && !reconciled) return;
-    blueprint::Blueprint now;
-    {
-        std::lock_guard<std::mutex> doc_lock(doc_mutex);
-        if (doc) now = doc->blueprint;
-    }
+    auto now = open_copy();
     const bool changed = !reconciled || !(*reconciled == now);
     const bool new_hosts = programs != reconciled_program_host;
     if (!changed && !new_hosts) return;
@@ -904,22 +860,22 @@ void Session::set_host(std::shared_ptr<SessionHost> host) {
 }
 
 std::optional<OpenBlueprint> Session::open_blueprint() const {
-    std::lock_guard<std::mutex> lock(impl_->doc_mutex);
-    if (!impl_->doc) return std::nullopt;
-    const Document& d = *impl_->doc;
+    const auto document = impl_->current_document();
+    if (!document) return std::nullopt;
+    const Document& d = *document;
     return OpenBlueprint{impl_->evaluation_blueprint(d.blueprint, d.instrument_id, d.id),
                          d.instrument_id, d.path, d.dirty(), blueprint::to_toml(d.blueprint), d.id};
 }
 
 bool Session::open_blueprint_staged() const {
-    std::lock_guard<std::mutex> lock(impl_->doc_mutex);
-    return impl_->doc && impl_->doc->staged;
+    const auto document = impl_->current_document();
+    return document && document->staged;
 }
 
 std::optional<OpenBlueprint> Session::displayed_open_blueprint() const {
-    std::lock_guard<std::mutex> lock(impl_->doc_mutex);
-    if (!impl_->doc) return std::nullopt;
-    const Document& d = *impl_->doc;
+    const auto document = impl_->current_document();
+    if (!document) return std::nullopt;
+    const Document& d = *document;
     if (!d.staged) {
         return OpenBlueprint{impl_->evaluation_blueprint(d.blueprint, d.instrument_id, d.id),
                              d.instrument_id, d.path, d.dirty(), blueprint::to_toml(d.blueprint), d.id};
@@ -942,8 +898,7 @@ PanelData Session::resolve(std::string_view panel_id, std::string_view preview) 
         out.error = impl_->read_preview(preview, view, document);
         if (out.error) return out;
     } else {
-        std::lock_guard<std::mutex> lock(impl_->doc_mutex);
-        document = impl_->doc;
+        document = impl_->current_document();
         if (!document) {
             out.error = Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.");
             return out;
@@ -958,14 +913,14 @@ PanelData Session::resolve(std::string_view panel_id, std::string_view preview) 
 PanelData Session::resolve_displayed(std::string_view panel_id) const {
     blueprint::Blueprint s;
     {
-        std::lock_guard<std::mutex> lock(impl_->doc_mutex);
+        const auto document = impl_->current_document();
         PanelData out;
         out.panel = std::string(panel_id);
-        if (!impl_->doc) {
+        if (!document) {
             out.error = Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.");
             return out;
         }
-        const Document& d = *impl_->doc;
+        const Document& d = *document;
         if (d.staged) {
             if (!d.displayed_blueprint) {
                 out.error = Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.");
@@ -982,16 +937,10 @@ PanelData Session::resolve_displayed(std::string_view panel_id) const {
 
 Error Session::Impl::read_preview(std::string_view id, std::shared_ptr<const Preview>& view,
                                   std::shared_ptr<const Document>& document) {
-    Error error;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        document = doc;
-        if (!doc) return Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.");
-        Preview* p = nullptr;
-        error = use_preview(std::string(id), "preview", &p);
-        if (!error) view = previews.at(p->id);
-    }
-    return error;
+    std::lock_guard<std::mutex> lock(doc_mutex);
+    document = doc;
+    if (!document) return Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.");
+    return use_preview(std::string(id), "preview", view);
 }
 
 PreviewState Session::preview(std::string_view id) const {

@@ -272,7 +272,7 @@ private:
 // the data of each panel with the key it was resolved under, so that a panel whose sources, cursor
 // and references did not change is not resolved again. Frame thread only.
 struct PageSnapshotCache {
-    std::shared_ptr<const Document> doc;   // held, so that its address is never reused while kept
+    std::shared_ptr<const Document> doc;   // A new document version invalidates the cache.
     bool staged = false;
     std::string text;
     std::string version;
@@ -351,11 +351,7 @@ CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
 
 CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const json& args = ctx.invocation.args;
-    std::shared_ptr<const Document> d;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        d = doc;
-    }
+    const auto d = current_document();
     PageSnapshot snap;
     const std::string wanted = str_arg(args, "instrument");
     // The blueprint that the app's window shows: the open one, or while a staged one waits for its
