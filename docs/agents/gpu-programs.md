@@ -32,7 +32,7 @@ A program has one compute pass with one dispatch. Its declaration holds the WGSL
 | `workgroups` | Dispatch counts `[x, y, z]` for the compute pass |
 | `limits` | `time_ms`, `memory_mb` and `every`, each optional |
 
-An input names a tensor of the script. The name is a parameter name of `model.named_parameters()`, such as `0.weight`. A parameter name with `.grad` added is its gradient, and a module name with `.act` added is the last output of the module. Script tensors published with `caliper._publish` also bind through `live:<name>`. Script-only tensors stay inside the script process and do not appear in `catalog_list` or `catalog_describe` until a `tensor` or `pixels` program publishes `live:program.<id>`. The program declares each input at `@group(0)` in order as `var<storage, read>`, and missing inputs keep the state `waiting`.
+An input names a tensor of the script. The name is a parameter name of `model.named_parameters()`, such as `0.weight`, or a buffer name of `model.named_buffers()`. A parameter name with `.grad` added is its gradient, and a module name with `.act` added is the last output of the module. Script tensors published with `caliper._publish` also bind through `live:<name>`. Script-only tensors stay inside the script process and do not appear in `catalog_list` or `catalog_describe` until a `tensor` or `pixels` program publishes `live:program.<id>`. The program declares each input at `@group(0)` in order as `var<storage, read>`. An input that has no tensor yet keeps the state `waiting`, and a name that the script does not have gets `program.unknown_input`.
 
 A geometry output draws as one entity of a scene panel. It has the keys `panel`, `entity` (`programs/<id>` when absent), `part` (`points` or `lines`), `max_count` (at most 1,000,000), `arrays` and an optional `style` with `colormap`, `vmin` and `vmax`. The program declares each array of `arrays` as `var<storage, read_write>`, and also a counter `count: atomic<u32>`. The runtime sets the counter to zero before each pass, and the first `count` items of each array are valid after it. The array `positions` is necessary, with three floats for each item. The arrays `colors` (one packed RGBA8 value for each item), `values` (one float for each item) and `radii` (points only) are optional.
 
@@ -75,7 +75,7 @@ Each error has a code and one plain sentence. A message that comes from the comp
 
 [GPU Programs](../reference/refusal-codes.md#gpu-programs) in Refusal Codes lists the codes.
 
-Without the compiler library, `program.create` applies the edit with the warning `program.not_checked`, and no program runs. A host reports these codes in the status item and in a `program` event: `program.unknown_input`, `program.import_refused`, `program.over_memory`, `program.layer_refused`, `program.over_budget`, `program.slow_pass`, `program.pass_failed`, `program.device_lost` and `program.unavailable`.
+Without the compiler library, `program.create` applies the edit with the warning `program.not_checked`, and no program runs. A host reports its codes in the status item and in a `program` event. The common codes are `program.unknown_input`, `program.import_refused`, `program.over_memory`, `program.layer_refused`, `program.over_budget`, `program.slow_pass`, `program.pass_failed`, `program.device_lost` and `program.unavailable`.
 
 ## Program Status
 
@@ -85,7 +85,7 @@ A program from a [foreign blueprint](pieces.md#foreign-blueprints) stays in `rev
 
 ## Program Events
 
-The tool `events_wait` takes the kind `program`. The event names the program and says what changed. The change `compiled` means that a host compiled the program. The change `warned` means that a program went over a budget such as `program.over_budget`, `program.slow_pass` or `program.draw_over_time` while it keeps running. The change `failed` means that the GPU ended a pass of the program with an error. The program continues to run, and its status has the error `program.pass_failed` until its next good pass. The change `refused` means that a check refused it, and the change `stopped` means that the memory budget or a lost device stopped it. An agent waits for the event instead of a fixed time.
+The tool `events_wait` takes the kind `program`. The event names the program and says what changed. The change `compiled` means that a host compiled the program. The change `warned` means that a program went over a budget such as `program.over_budget`, `program.slow_pass` or `program.draw_over_time` while it keeps running. The change `failed` means that the GPU ended a pass of the program with an error, or that the device was lost. After an error of a pass, the program continues to run, and its status has the error `program.pass_failed` until its next good pass. The change `refused` means that a check refused it, and the change `stopped` means that a host stopped it. The code of the event gives the reason. An agent waits for the event instead of a fixed time.
 
 ## Cadence
 

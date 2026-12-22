@@ -219,7 +219,7 @@ A blueprint from outside the workspace carries a `provenance` table with `foreig
 
 In Caliper App, a foreign piece in the `review` state displays a Foreign Piece Review Card inside its panel. The card lists the blueprint origin, the piece pin and hash, the active resource limits, and a source preview. When a person clicks the `Approve piece` button, Caliper App writes the target and hash into `provenance.reviewed` as an undoable edit. That approval covers only the exact reviewed hash, and `history.undo` reverts the piece to the `review` state.
 
-No agent, MCP tool, or API caller can approve a foreign piece. Any agent or MCP call to `provenance.approve` fails with `command.not_allowed`. In Caliper Web, `panel.data` withholds the piece source while the piece stays in `review`, and the page shows a read-only review notice. A blueprint from the person's own workspace has no `provenance` table, and its pieces run at once.
+No agent, MCP tool, or API caller can approve a foreign piece. Caliper MCP has no tool for `provenance.approve`, and the command layer refuses the command to an agent with `command.not_allowed`. In Caliper Web, `panel.data` withholds the piece source while the piece stays in `review`, and the page shows a read-only review notice. A blueprint from the person's own workspace has no `provenance` table, and its pieces run at once.
 
 ## Piece Sources
 
@@ -446,7 +446,7 @@ The command checks the new piece and its program bindings before it writes the v
 All matching programs in the open copy take the new version and hash in one undo step.
 Undo restores their previous pins. The new version stays in the workspace.
 
-`piece.remove` is destructive and asks for the card of the person when an agent sends it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
+`piece.remove` is destructive. When an agent sends it, it asks for the card of the person unless a [mode or a rule](http-api.md#command-origin) permits it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
 
 `program.create`, `program.patch` and `program.remove` also work on the instance of a piece. `program.create` can add a whole piece to the inline pieces of the blueprint in the same undo step.
 
@@ -456,7 +456,7 @@ Undo restores their previous pins. The new version stays in the workspace.
 
 `program.status` gives an instance the kind `piece` and its pin. The derive half reports as for any program. An instance that draws also has a `draw` object with the state, the frame time, the memory and the last error of the draw half in the viewer. `draws` is the number of draw records that the last encode call of the draw half gave. `instances` is the sum of their instance counts. Both are 0 when that call drew nothing. Both `error.where` and `warning.where` name the pass, such as `draw.passes[1]`.
 
-The event `program` carries the keys `half` (`derive` or `draw`) and `pass`, the index of the pass or null. An agent waits for the event `compiled` of both halves of an instance before it reads. The changes `warned`, `stopped` and `refused` carry the codes of this page. The event `pick` carries the keys of the next section. [Run Control and Events](run-control-and-events.md) lists all events.
+The event `program` carries the keys `half` (`derive` or `draw`) and `pass`, the index of the pass or null. The event of a pin that does not resolve has neither key. An agent waits for the event `compiled` of both halves of an instance before it reads. The changes `warned`, `stopped` and `refused` carry the codes of this page. The event `pick` carries the keys of [Selection and Picking](#selection-and-picking). [Run Control and Events](run-control-and-events.md) lists all events.
 
 ## Resources and Step History
 
@@ -489,7 +489,6 @@ The item is the index of an element of the resource that the item map names. The
 |---|---|
 | `program` | The id of the program |
 | `item` | The element index |
-| `step` | The step of the version |
 | `fields` | The fields of the item map for this element, by name, as numbers |
 | `index` | The first four integer fields as tensor indices, and -1 where there are fewer |
 
@@ -583,7 +582,7 @@ The `draw` object of the status stays `running` with `warning` set for a frame-b
 
 ## Refusals
 
-The editor, the script and the viewer refuse a piece with a stable code before anything runs. The codes of pieces and instances are in this table. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
+The editor, the script and the viewer refuse a piece with a stable code before anything runs. The table gives the main codes of pieces and instances, and [Refusal Codes](../reference/refusal-codes.md) lists every code. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
 
 | Code | Cause |
 |---|---|
@@ -611,7 +610,7 @@ The editor, the script and the viewer refuse a piece with a stable code before a
 | `program.binding_not_allowed` | A file declares a binding, or a pass writes a tensor input |
 | `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
 | `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` |
-| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, or a vertex entry reads a vertex attribute |
+| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
 | `program.over_web_limits` | A pass goes over a default limit of WebGPU, such as a derive pass that binds more than 8 storage buffers |
 | `program.workgroup_memory` | An entry point of a compute pass uses `var<workgroup>` |
 | `program.resources_unavailable` | The attached script takes no pieces |
@@ -636,7 +635,7 @@ The row menu has Show Source and Fork. A workspace row also permits New Version 
 Show Source displays each file as read-only text. Fork asks for the new workspace name.
 New Version accepts source text from the clipboard and moves the matching pins in the open instrument.
 
-A person drags a piece row onto the middle of a scene panel, or focuses a scene panel and uses Add. The pane then sends `program.create` with the pin of the piece and that panel. The pane binds no input. A piece with inputs is refused with `piece.bad_binding`, and the message says that the program must be written in the blueprint text or by the agent. A drop that would make a new panel is refused with `program.bad_target`, because a piece makes no panel. A piece that only publishes needs no panel.
+A person drags a piece row onto the middle of a scene panel, or focuses a scene panel and uses Add. The pane then sends `program.create` with the pin of the piece and that panel. The pane binds no input. A piece with inputs is refused with `piece.bad_binding`, and the message says that the program must be written in the blueprint text. A drop that would make a new panel is refused with `program.bad_target`, because a piece makes no panel. A piece that only publishes needs no panel.
 
 ## MNIST Probe Instrument
 

@@ -59,4 +59,4 @@ The annotation is a table with an `id`, a `kind` and the keys of that [kind](../
 
 ## Events
 
-The tools make the events that [Run Control and Events](run-control-and-events.md#events) describes. A wait with `events_wait` on the kinds `pick`, `state`, `control` and `cursor` is the way to know that a change reached the instrument. An agent reads `panel_data` after the event, because the version of the data changes when its inputs change.
+The tools make the events that [Run Control and Events](run-control-and-events.md#events) describes. A wait with `events_wait` on the kinds `pick`, `select`, `state`, `control`, `cursor` and `blueprint` is the way to know that a change reached the instrument. An agent reads `panel_data` after the event, because the version of the data changes when its inputs change.
