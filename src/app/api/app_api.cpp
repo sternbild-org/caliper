@@ -128,8 +128,14 @@ bool AppApi::start(const CommandLine& cl, const std::string& capture_unavailable
     else out << " with the session token from " << cl.api_token_file;
     if (!file_.empty()) out << " (agents read " << file_ << ", whose commands are reviewed)";
     out << std::endl;
-    if (!caliper_api::blueprint_page_html().empty())
-        out << "[api] Instruments in a browser at " << server_->blueprint_url() << "&instrument=<id>" << std::endl;
+    // The page's link carries the viewer token. The output of a headless session is a service or a
+    // container log, which other users can sometimes read, so its line names the API file instead.
+    if (!caliper_api::blueprint_page_html().empty()) {
+        if (!cl.headless)
+            out << "[api] Instruments in a browser at " << server_->blueprint_url() << "&instrument=<id>" << std::endl;
+        else if (!file_.empty())
+            out << "[api] Instruments in a browser at the blueprint_url of " << file_ << std::endl;
+    }
     return true;
 }
 

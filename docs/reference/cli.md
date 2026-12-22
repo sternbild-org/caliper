@@ -126,6 +126,7 @@ The session differs from the app in these points:
 - The canvas is 1280 by 800 pixels at a scale of 1, unless `CALIPER_WINDOW_SIZE` sets another size. `capture.frame` and `GET /v0/capture.png` return the frame that the session draws after the call.
 - The frame loop draws at most 60 frames a second, as the live page does, because no display paces it.
 - The app reads and writes no `imgui.ini`.
+- The second start line of Caliper API names the connection file `api.json` and not the link of the blueprint page. The link carries the viewer token, and the output of a headless session is a log. With `--api-token-file`, the output thus holds no token.
 - SIGINT and SIGTERM end the session in its normal order: Caliper API stops, the managed runs end, the session saves its checkpoint, and the app removes `api.json`.
 - The session ignores `CALIPER_HIDDEN`, and the test variables of the hidden window do not apply.
 

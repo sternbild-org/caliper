@@ -2025,6 +2025,11 @@ TEST_CASE("api: the headless app serves every endpoint from its canvas and stops
     uint64_t port64 = 0;
     REQUIRE(api.find("port")->get_u64(&port64));
     const uint16_t port = (uint16_t)port64;
+    const std::string agent = api.find("token")->as_string();
+    const std::string page_link = api.find("blueprint_url")->as_string();
+    const std::string viewer = page_link.substr(page_link.find("?token=") + 7);
+    REQUIRE(caliper_net::valid_token(agent));
+    REQUIRE(caliper_net::valid_token(viewer));
 
     Response info = http(port, "GET", "/v0/info", bearer(person));
     REQUIRE(info.status == 200);
@@ -2077,7 +2082,10 @@ TEST_CASE("api: the headless app serves every endpoint from its canvas and stops
     CHECK_FALSE(fs::exists(api_file));
     CHECK_FALSE(fs::exists(fs::path(data) / "imgui.ini"));
     CHECK(open_socket(port) == (api_sock)-1);
+    // The output of a headless session is a log, thus it holds no token.
     CHECK(p.text.find(person) == std::string::npos);
+    CHECK(p.text.find(agent) == std::string::npos);
+    CHECK(p.text.find(viewer) == std::string::npos);
 }
 
 // A relative --api-token-file names a file in the folder that the command

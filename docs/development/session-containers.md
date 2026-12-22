@@ -16,7 +16,7 @@ The build argument `JOBS` sets the number of compile jobs. On a shared machine, 
 
 ## Session Start
 
-A session needs a data folder and a token file on the host. The data folder holds everything that the session keeps: the stores, `api.json`, the workspace and the folders of the managed runs. The token file holds the access token on one line, and it must belong to you with mode `0600`. This command starts one session:
+A session needs a data folder and a token file on the Linux machine. The data folder holds everything that the session keeps: the stores, `api.json`, the workspace and the folders of the managed runs. The token file holds the access token on one line, and it must belong to you with mode `0600`. This command starts one session:
 
 ```sh
 docker run -d --name <name> \
@@ -30,10 +30,10 @@ docker run -d --name <name> \
 These options have these effects:
 
 - `--gpus all` gives the container the GPU through the NVIDIA Container Toolkit. The image asks for the `compute`, `utility` and `graphics` capabilities. The `graphics` capability adds the Vulkan driver, which the renderer needs beside CUDA.
-- `--network host` puts the session on the network of the host. The app listens only on `127.0.0.1:<port>`, as it does without a container. Thus the port is on the loopback interface of the host, and no other machine can connect to it.
+- `--network host` puts the session on the network of the Linux machine. The app listens only on `127.0.0.1:<port>`, as it does without a container. Thus the port is on the loopback interface of that machine, and no other machine can connect to it.
 - `--user` runs the session with your user id. The files in the data folder then belong to you, and the session can read your token file.
 - `--memory` and `--memory-swap` with the same value set the memory limit of the container and stop the use of swap past it. [Memory](#memory) gives the measured use of one session.
-- The token file goes in read-only, and the app reads it with `--api-token-file`. Thus the token is not in the process list, the image, the environment or the container log.
+- The token file goes in read-only, and the app reads it with `--api-token-file`. Thus the token is not in the process list, the image, the environment or the container log. The container log holds no other token either. It names `api.json`, which holds the token for agents and the link of the blueprint page.
 - `--api-port` sets the port. Two sessions on one machine need two ports. With `--api-port 0`, the app takes a free port and writes it to `api.json`.
 
 The entry point is `tini`, which passes signals to the app and reaps orphan processes. The entry script sets the umask to `077`, thus each file of the session is private to you. Then it starts `caliper --headless --api` with the token file and the arguments of `docker run`.
@@ -65,9 +65,9 @@ A managed run never outlives its session. The model runner ends each run by its 
 
 The design assumes one Docker daemon for the machine. A member of the `docker` group can start a container with any host folder mounted, thus Docker documents that membership as equal to root access. As a result, containers on one daemon separate the faults and the resources of sessions, but not their users. People who share the daemon must trust each other.
 
-Each container has its own process list, mounts and shared memory, thus one session cannot see the processes or the files of another. All sessions share the loopback interface of the host, thus only the access token keeps one session from the commands of another. All sessions also share the GPU and its memory.
+Each container has its own process list, mounts and shared memory, thus one session cannot see the processes or the files of another. All sessions share the loopback interface of the Linux machine, thus only the access token keeps one session from the commands of another. All sessions also share the GPU and its memory.
 
-For sessions of separate users, run one Docker daemon for each user in rootless mode. A rootless daemon gives the GPU to a container through a CDI specification that `nvidia-ctk cdi generate` writes. It applies memory limits when systemd delegates the memory controller of cgroup v2 to the user. The image stays the same.
+For sessions of separate users, run one Docker daemon for each user in rootless mode. A rootless daemon gives the GPU to a container through a CDI specification that `nvidia-ctk cdi generate` writes. It applies memory limits when systemd delegates the memory controller of cgroup v2 to the user. The image stays the same. The start command changes, because a rootless daemon has its own network namespace. There, `--network host` does not give the loopback interface of the Linux machine. No test of this page ran with a rootless daemon.
 
 ## Memory
 

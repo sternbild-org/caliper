@@ -19,7 +19,8 @@
 // in no file. blueprint_url is the browser viewer of blueprint-based instruments with the
 // viewer token (api_server.h, THE BLUEPRINT PAGE), which only reads; a saved
 // instrument opens at blueprint_url + "&instrument=<id>", and start() prints
-// that line too. Open in Browser gives a link of its own (browser_link()).
+// that line too (a headless session names the API file in its place, because
+// its output is a log). Open in Browser gives a link of its own (browser_link()).
 //
 // An agent the app starts (the side chat's agent, the widget agent's
 // sidecar) gets a token of its own, origin agent, in an API file of its own
