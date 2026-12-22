@@ -284,6 +284,7 @@ cb::EventSink& BlueprintMirror::events() { return parts_->events; }
 void BlueprintMirror::set_person_window(bool person) { parts_->run.person = person; }
 std::optional<std::int64_t> BlueprintMirror::page_step() const { return parts_->history.page_step(); }
 bool BlueprintMirror::page_live() const { return parts_->history.page_live(); }
+void BlueprintMirror::follow_app_cursor() { parts_->history.clear_override(); }
 
 void BlueprintMirror::note_local_changes() {
     for (const auto& [key, version] : values_.version_snapshot()) {

@@ -186,6 +186,8 @@ int g_last_ticket = 0;
 // sends them to the app, one at a time and in this order (web/src/blueprint/connection.ts).
 void send_commands(Page& p) {
     for (cb::CommandInvocation& inv : p.runtime.take_control_commands()) {
+        // The person moved the session's one cursor: the page shows it again, not a step of its own.
+        if (inv.name.rfind("cursor.", 0) == 0) p.mirror.follow_app_cursor();
         // A ticket is free again once its answer came. INT_MAX commands are never open at once.
         g_last_ticket = g_last_ticket == std::numeric_limits<int>::max() ? 1 : g_last_ticket + 1;
         const int ticket = g_last_ticket;

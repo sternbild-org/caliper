@@ -15,10 +15,12 @@
 //   - pieces(): the workspace pieces that the blueprint pins, as their folders hold them.
 //
 // The person's own window (set_person_window()) shows the run's controls as the app shows them, and
-// the page sends their commands to the app. A viewer's page shows them as read-only.
+// the page sends their commands and the transport's cursor commands to the app (blueprint_live_host.h,
+// blueprint_transport.cpp): the session has one cursor, and the mirror shows it. A viewer's page shows
+// the run's controls as read-only, and its transport moves the mirror's own cursor.
 //
-// Local first. A pick, a state, a control's value or a cursor move that the person makes in the browser
-// applies to the mirror at once and is sent nowhere. The key it changed keeps the browser's value over
+// Local first. A pick, a state, a control's value or a cursor move of a UI piece that the person makes
+// in the browser applies to the mirror at once and is sent nowhere. The key it changed keeps the browser's value over
 // later snapshots, and a request reads the frame at the browser's own cursor when it overrides
 // the app cursor. A new blueprint starts the mirror over. A saved instrument that the app does not have
 // open comes with its panels' data only, as panel.data reads it. Frame thread only. Nothing here throws.
@@ -72,6 +74,9 @@ public:
     // Explicit live sends null. With neither override, the request follows the app cursor.
     std::optional<std::int64_t> page_step() const;
     bool page_live() const;
+    // Drops the browser's cursor override, so that the next request follows the app cursor: the person's
+    // window sent a move of the session's one cursor.
+    void follow_app_cursor();
     // The refusals that the app's panels show, by panel, from the last frame.
     const std::map<std::string, caliper_builder::SnapshotNotice>& notices() const { return notices_; }
     // What the loading surfaces of the app's page read besides the run, from the last frame

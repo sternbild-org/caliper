@@ -162,6 +162,11 @@ TEST_CASE("mirror: playback ends at the live edge while the app cursor stays hel
     want.step = 26;
     CHECK(h.set_cursor(want).step == 30);   // the nearest kept step
     CHECK(m.page_step() == std::optional<std::int64_t>(30));
+    // A move of the session's one cursor from the person's window shows the app cursor again.
+    m.follow_app_cursor();
+    CHECK_FALSE(m.page_step());
+    CHECK(h.cursor().step == 20);
+    CHECK(h.set_cursor(want).step == 30);
     CHECK(h.step_cursor(-2).step == 10);
     CHECK(h.step_cursor(-1).step == 10);
     // Playback advances at the requested speed and goes live at the newest step.

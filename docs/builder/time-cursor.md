@@ -104,7 +104,7 @@ Each panel shows, for each timed source, the newest kept value at or before the 
 
 An evaluation source (`live:eval.*`) with no `history` or `history = 0` keeps no steps and shows its newest reply at any cursor step. It contributes no step to the source gate and sets `live_only` in its data at a held cursor. While a new live evaluation runs, a panel holds its previous complete frame without blanking, as in Stroke Evidence. In `sdk/python/caliper/_watch_eval.py`, cached `run.eval` replies preserve the step at which the model evaluated the input. Thus a later subscriber or a held cursor receives the true evaluated step rather than a later live step. A UI piece can request a new evaluation when its result is absent at that step.
 
-Caliper Web sends its local cursor step with `panel.data`. Caliper App resolves sources and resources at that step. The app cursor stays in place.
+The session has one cursor. The transport of the app window and the transport of your own browser window move it with `cursor.set` and `cursor.step`, and both windows show it. When the two windows move the cursor at the same time, the session applies the commands in the order that they arrive, and the later command sets the cursor. Each command states the cursor that you want, never a toggle, thus two equal requests give the same cursor. The page of a read-only viewer link keeps a local cursor and sends its step with `page.snapshot`. Caliper App resolves sources and resources at that step, and the app cursor stays in place.
 
 | Panel | At the cursor |
 |---|---|
