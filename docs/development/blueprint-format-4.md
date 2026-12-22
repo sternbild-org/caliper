@@ -192,3 +192,60 @@ The reader keeps these keys, the validator checks them and the writers write the
 - The axis of a highlight (`EntityStyle::highlight_along`), which `entity_style` computes from the option `highlight`.
 - The transport option `keys`. The command `control.get` returns it, but the key handling of a transport does not read it.
 - Each `x` table, except `x.node_editor` of the root, which holds the node positions of the node editor, and the `x` of a transform, which makes the node editor refuse an edit of that source.
+
+## Conversion to Format 5
+
+Format 5 uses the words of the [Glossary](../reference/glossary.md) in each key, and it says each fact in one way. Caliper reads a format 4 document through one conversion to format 5, and the rest of the product knows only format 5. This section gives each change, its reason, the keys that stay and the rules of the conversion.
+
+### Renamed Keys
+
+| Format 4 | Format 5 | Place | Reason |
+|---|---|---|---|
+| `caliper_blueprint = 4` | `caliper_blueprint = 5` | Root | The keys change, thus an older reader must refuse the document. |
+| `primitive` | `kind` | Panel | The Glossary names the value a panel kind. Controls, annotations and program outputs already use the key `kind` for the same fact. |
+| `view_camera` | `camera` | Options of a scene panel | The Glossary retires "view" for a viewpoint of a scene and names it a camera. |
+| `views` | `cameras` | Options of a scene panel | The saved viewpoints are cameras. The key of each camera (`name`, `target`, `distance`, `azimuth` and `elevation`) stays. |
+| `draw` | `part` | Entity | The Glossary names scene geometry a part. A geometry output of a program already uses `part` for the same fact, and `draw` also names the draw program of a piece. |
+| `ratio` | `shares` | Split of the layout | Two keys gave the proportion of a split. `shares` also gives the proportion of a split with more than two children, thus it stays. |
+
+The values of each renamed key stay the same. The WGSL names of the view matrix stay, because a change of a WGSL name changes the hash of each piece that uses it.
+
+### Removed Forms
+
+Format 5 has no array `stage` and no reviewed target `stage:`. Pieces replaced stages, and the format 4 reader only gave a warning for them. The conversion keeps that behavior: it removes each stage with the warning `blueprint.stage_replaced`, and it removes each reviewed target that starts with `stage:`.
+
+### Kept Keys
+
+These keys stay in format 5, each one for its reason:
+
+- `source` stays, because no Glossary word replaces it. The Glossary does not say whether a blueprint source is a data view.
+- The key `panel` of a layout leaf stays, although a leaf can also name a control. The Glossary has no word for a panel or a control in a layout.
+- `sha256` of a reviewed item stays a bare hex digest, while the `hash` of a pin has the prefix `sha256:`. The reviewed item is the argument shape of the command `provenance.approve`, and a change of it is a change of a command.
+- The option `text` of a text panel and the bound text `format` with `fields` stay apart. A static text holds at most 16,384 characters on many lines, and a bound text holds at most 1,024 characters.
+- The fields that no part of the product uses stay, because a removal deletes data from the files of a person. Each one is a product fault to fix in its reader.
+- The tables of an inline piece stay, because the piece hash covers them.
+
+### Conversion Rules
+
+The conversion changes the JSON tree of a format 4 document into the tree of a format 5 document. It reads only the tree, with no clock, file, environment or locale, thus the same document gives the same tree on each machine. The canonical text of a converted document is the text that the format 5 writer gives for that tree.
+
+A split with `ratio` and no `shares` gets two shares in percent: `shares = [100 r, 100 - 100 r]`. The conversion computes the two numbers in decimal arithmetic from the shortest decimal text of `r`, thus `ratio = 0.62` gives `shares = [62.0, 38.0]` and no rounding error. The layout gives the same sizes for both forms, except that a size can differ by one pixel where the two computations round to different sides of a half pixel. The conversion refuses a ratio that format 4 refused: a ratio that is not a number from 0.05 to 0.95, a split with a ratio and other than two children, and a split with both a ratio and shares. It gives `blueprint.bad_layout` for each of them.
+
+When `parse_toml` converts a document, it moves the position of each renamed key to the new key. Thus a diagnostic on `panel[0].kind` names the line of `primitive` in the format 4 text.
+
+### Identity and Hashes
+
+No hash covers the key names of a blueprint, except a digest of the canonical text:
+
+- The hash of a piece covers its manifest and its files, and the pin of a program holds that hash. The conversion changes neither, thus each pin stays valid.
+- The review hash of a program covers its WGSL or its piece hash, and its target `program:<id>` does not change.
+- A digest of the raw bytes, such as the bundled file list of a demo or the approval digest of an instrument, covers the file on disk. The reader does not change the file, thus the digest stays valid until a save.
+- A digest of the canonical text, such as the refresh proof of a demo or the approval digest of a save, covers the format 5 text of the converted document.
+
+### Files on Disk
+
+The reader does not write a file. A format 4 file opens with no unsaved changes, and it stays format 4 on disk until a write that exists for every format, such as Save. That write gives format 5.
+
+### Saved Session State
+
+The session state of a workspace holds blueprint snapshots, the canonical text of the saved file and the arguments of the edit commands in the undo history and in the previews. Session state version 2 holds them in format 5. When the session restores a state of version 1, it converts the snapshots through the reader, gives the saved text again in the canonical text of format 5, and converts the panels and entities in the arguments of `panel.create`, `panel.patch` and `entity.set`.
