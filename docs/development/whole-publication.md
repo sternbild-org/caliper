@@ -36,7 +36,7 @@ The table lists each kind of file that one process writes and another process re
 | Stand-in `api.json` | `write_api_file` (`src/core/session/platform/command_server_posix.cpp`) | As the Caliper API file | Helper, process durability, owner access |
 | Run link file `link.txt` | Caliper C++ (`sdk/cpp/src/run_impl.cpp`), Caliper Py (`sdk/python/caliper/_managed.py`) | `ModelRunner` | Helper, process durability, owner access |
 | Model checkpoints | `sdk/python/caliper/_managed.py` | The next run, `ModelRunner` | Helper, disk durability, owner access |
-| Widget agent settings, first launch state, side chat settings, recent workspaces | `src/app/builder/agent_settings.cpp`, `src/app/builder/chat_pane.cpp`, `src/app/pages/recent_workspaces.cpp` | The same files in the next app | Helper, disk durability. The recent list holds its lock file around the write. |
+| Inline chat settings, first launch state, side chat settings, recent workspaces | `src/app/builder/agent_settings.cpp`, `src/app/builder/chat_pane.cpp`, `src/app/pages/recent_workspaces.cpp` | The same files in the next app | Helper, disk durability. The recent list holds its lock file around the write. |
 | Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Helper, process durability, owner access, under the lock file. Readers compare a stamp of the file. |
 | Desktop settings | `DesktopSettings` (`src/app/shell/desktop_settings.cpp`) | A second app, an editor of the person | A rename that does not replace for a new file, and a write in place through the handle of the read for an existing file. Readers compare a revision before and after each read. |
 | Session checkpoint and its blobs | `write_file_atomic` (`src/core/session/util.cpp`) | The next session of the workspace | Helper, disk durability. The next publication removes a new file that a crash left. |
@@ -50,8 +50,8 @@ The table lists each kind of file that one process writes and another process re
 | Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Helper, process durability. The `.json` file comes last and names the update that the other file holds. |
 | Model capability cache | `ProbeCache` (`sdk/python/caliper/agent/capabilities.py`) | The next agent sidecar | Helper, process durability, owner access |
 | Torch verification stamp | `mark_torch_verified` (`sdk/python/caliper/_load_stages.py`) | The next run | Private new file and rename |
-| Live session record | `src/compute/live/live_shm.h`, the producer | The live client, the session list | Private new file. The first write is a link that does not replace, and later writes rename. A file lock proves the owner. |
-| Stream record | `StreamFile` (`sdk/python/caliper/_net.py`) | The session list | The same form as the live session record, in Python |
+| Run record | `src/compute/live/live_shm.h`, the producer | The live client, the session list | Private new file. The first write is a link that does not replace, and later writes rename. A file lock proves the owner. |
+| Stream record | `StreamFile` (`sdk/python/caliper/_net.py`) | The session list | The same form as the run record, in Python |
 | Feature index | `sdk/python/caliper/interp/_index_build.py` | `sdk/python/caliper/interp/_index.py` | A staged folder and a rename of the folder |
 
 Some files need no rename, because their reader starts after the writer ends or reads only whole lines:
