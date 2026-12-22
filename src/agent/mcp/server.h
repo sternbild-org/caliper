@@ -98,8 +98,6 @@ public:
 
     // True once the sink has reported that the output is closed.
     bool output_closed() const;
-    // Requests running on worker threads now.
-    std::size_t in_flight() const;
 
     struct Impl;
 

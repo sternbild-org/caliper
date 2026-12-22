@@ -17,20 +17,6 @@ namespace caliper_host {
 namespace blueprint = caliper_builder::blueprint;
 using nlohmann::json;
 
-const char* node_category_label(NodeCategory category) {
-    switch (category) {
-        case NodeCategory::catalog: return "Catalog";
-        case NodeCategory::source: return "Source";
-        case NodeCategory::state: return "State";
-        case NodeCategory::control: return "Control";
-        case NodeCategory::program: return "GPU Program";
-        case NodeCategory::piece: return "Piece";
-        case NodeCategory::panel: return "Panel";
-        case NodeCategory::entity: return "Scene Entity";
-    }
-    return "Node";
-}
-
 const char* node_category_badge(NodeCategory category) {
     switch (category) {
         case NodeCategory::catalog: return "CATALOG";

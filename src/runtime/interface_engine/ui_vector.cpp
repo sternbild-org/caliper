@@ -1240,10 +1240,6 @@ void restore_draw_list_cursors(
 
 // ---- Affine2D ---------------------------------------------------------------
 
-Affine2D Affine2D::identity() {
-    return Affine2D{};
-}
-
 Affine2D Affine2D::translation(float dx, float dy) {
     return Affine2D{1.0f, 0.0f, 0.0f, 1.0f, dx, dy};
 }
@@ -1271,10 +1267,6 @@ Affine2D Affine2D::multiply(const Affine2D& rhs) const {
 
 ImVec2 Affine2D::apply(float lx, float ly) const {
     return ImVec2(a * lx + c * ly + tx, b * lx + d * ly + ty);
-}
-
-float Affine2D::determinant() const {
-    return a * d - b * c;
 }
 
 bool Affine2D::invert(Affine2D* out) const {
