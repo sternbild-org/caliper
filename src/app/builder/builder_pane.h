@@ -589,7 +589,7 @@ private:
     bool refuse(caliper_builder::Error e);
     bool blocked();
     void reread();
-    void refresh_catalog(uint64_t revision);
+    void refresh_catalog();
     // catalog.list of one kind into catalog_; for metrics, a list that is cut
     // at the limit is listed again by the next digit of the name.
     void list_kind(const std::string& kind, const std::string& prefix, int depth);
@@ -633,7 +633,7 @@ private:
 
     std::optional<caliper_builder::OpenBlueprint> open_;
     uint64_t seen_version_ = ~uint64_t(0);
-    std::optional<uint64_t> seen_catalog_; // Only a complete read can mark a revision as visible.
+    uint64_t seen_catalog_ = ~uint64_t(0);
     uint64_t seen_piece_files_ = ~uint64_t(0);
     nlohmann::json catalog_ = nlohmann::json::array();   // catalog.list's entries
     bool pieces_dirty_ = true, piece_removed_ = false;

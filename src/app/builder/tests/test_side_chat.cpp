@@ -93,7 +93,7 @@ using K = ChatItem::Kind;
 
 }  // namespace
 
-TEST_CASE("a failed history job leaves the chat edit in place and shows its error") {
+TEST_CASE("a refused undo or a failed history job leaves the chat edit in place and shows its error") {
     Fixture f("chat-undo-failure");
     SideChat::Hooks hooks;
     hooks.set_turn = [](bool open) { return open ? "edit" : ""; };
@@ -104,9 +104,10 @@ TEST_CASE("a failed history job leaves the chat edit in place and shows its erro
         step.seqs = {1};
         return step;
     };
-    hooks.undo_step = [](std::uint64_t id, std::uint64_t* job) {
+    caliper_builder::Error refusal("command.busy", "An earlier edit waits.");
+    hooks.undo_step = [&](std::uint64_t id, std::uint64_t* job) {
         *job = id;
-        return true;
+        return refusal;
     };
     std::optional<caliper_builder::Error> reply;
     hooks.undo_end = [&](std::uint64_t) { return reply; };
@@ -118,6 +119,12 @@ TEST_CASE("a failed history job leaves the chat edit in place and shows its erro
         REQUIRE(chat.state() != ChatState::exited);
     }
     chat.applied(1, "instrument.copy", "session_rule");
+    CHECK_FALSE(chat.undo_turn(1));
+    CHECK(find(chat, K::applied)->answer.empty());
+    REQUIRE(chat.items().back().kind == K::notice);
+    CHECK(chat.items().back().detail == refusal.code);
+    CHECK(chat.items().back().lines == std::vector<std::string>{refusal.message});
+    refusal = {};
     REQUIRE(chat.undo_turn(1));
     chat.update();
     CHECK_FALSE(chat.undo_turn(1));
