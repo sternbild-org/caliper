@@ -227,6 +227,10 @@ if(CALIPER_WITH_TORCH)
 else()
     target_compile_definitions(caliper_tests PRIVATE CALIPER_TESTS_NO_TORCH_INSTRUMENTS=1)
 endif()
+if(NOT CALIPER_WITH_BUILDER)
+    # The app that the process cases of Caliper API start has no command layer in this build.
+    target_compile_definitions(caliper_tests PRIVATE CALIPER_TESTS_NO_BUILDER=1)
+endif()
 target_compile_definitions(caliper_tests PRIVATE
     CALIPER_TEST_INSTRUMENTS_DIR="${CMAKE_BINARY_DIR}/instruments"
     CALIPER_TEST_FIXTURES_DIR="${CMAKE_BINARY_DIR}/test-instruments"

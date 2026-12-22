@@ -1639,6 +1639,14 @@ void allow_mcp_launches(const std::string& data) {
     fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
 }
 
+#ifdef CALIPER_TESTS_NO_BUILDER
+// The launch route runs the command app.launch, thus an app without a command layer refuses it.
+static void check_launch_without_commands(const Response& r) {
+    CHECK(r.status == 404);
+    CHECK_MESSAGE(r.body.find("this app has no command layer") != std::string::npos, r.body);
+}
+#endif
+
 TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops on SIGTERM") {
     const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
     const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
@@ -1744,7 +1752,10 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     capture();
 
     // launch: another instrument, the same one again, an unknown one.
-#ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
+#ifdef CALIPER_TESTS_NO_BUILDER
+    check_launch_without_commands(http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token)));
+    CHECK(status_of("ai.caliperapp.hello-world") == "ACTIVE");
+#elif !defined(CALIPER_TESTS_NO_TORCH_INSTRUMENTS)
     Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.mnist/launch", bearer(token));
     REQUIRE_MESSAGE(launched.status == 200, launched.body);
     const Json lj = parse_json(launched.body);
@@ -1753,11 +1764,11 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     CHECK(status_of("ai.caliperapp.mnist") == "ACTIVE");
     CHECK(status_of("ai.caliperapp.hello-world") == "READY");
     Response again = http(port, "POST", "/v0/instruments/ai.caliperapp.mnist/launch", bearer(token));
-    CHECK(again.status == 200);
+    REQUIRE_MESSAGE(again.status == 200, again.body);
     CHECK(parse_json(again.body).find("already_open")->as_bool());
 #else
     Response again = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token));
-    CHECK(again.status == 200);
+    REQUIRE_MESSAGE(again.status == 200, again.body);
     CHECK(parse_json(again.body).find("already_open")->as_bool());
 #endif
     CHECK(http(port, "POST", "/v0/instruments/dev.example.nowhere/launch", bearer(token)).status == 404);
@@ -1832,7 +1843,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     // shows and leaves neither the API file nor a listening socket.
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK(p.wait() == 0);
-#ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
+#if !defined(CALIPER_TESTS_NO_TORCH_INSTRUMENTS) && !defined(CALIPER_TESTS_NO_BUILDER)
     const std::string expected_shot_id = "ai.caliperapp.mnist";
 #else
     const std::string expected_shot_id = "ai.caliperapp.hello-world";
@@ -1957,9 +1968,13 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         }
         CHECK(colours.size() > 1);
     };
-    std::vector<uint8_t> landing, page;
+    std::vector<uint8_t> landing;
     capture(&landing);
 
+#ifdef CALIPER_TESTS_NO_BUILDER
+    check_launch_without_commands(http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token)));
+    CHECK(status_of("ai.caliperapp.hello-world") == "READY");
+#else
     // Launch the hello_world fixture: the window then shows its page.
     Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token));
     REQUIRE_MESSAGE(launched.status == 200, launched.body);
@@ -1987,9 +2002,11 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         });
     };
     REQUIRE(reaches("ai.caliperapp.hello-world", "ACTIVE"));
+    std::vector<uint8_t> page;
     capture(&page);
     CHECK(page.size() == landing.size());
     CHECK(page != landing);
+#endif
 
     // The stream's handshake on the protocol's path, with the person's token
     // from the start line and with the API file's, which watches it.
@@ -2005,7 +2022,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_MESSAGE(viewer_handshake("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token, &role, &why),
                   why);
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(CALIPER_TESTS_NO_BUILDER)
     // A library fault ends its process. The API reports the fault and accepts a new launch.
     const std::string throwing = "ai.caliperapp.test.throwing";
     const auto launch = [&](const std::string& id) {
