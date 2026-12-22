@@ -3,6 +3,14 @@
 Each configure job exports paths relative to the checkout. The final job checks
 their union. The script reads the CMake File API and tracked files only. It
 prints missing paths and fails on a missing source or an invalid reply.
+
+The include search reads every include line, also one in a false #if branch.
+A header that only such a branch names passes, thus the check errs toward
+passing.
+
+A .cu file is outside the check. No target compiles the kernel source: a
+developer translates it by hand with the command in its header, and the build
+embeds the PTX file.
 """
 import argparse
 import json
@@ -12,7 +20,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-UNITS = {".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".cu"}
+UNITS = {".c", ".cc", ".cpp", ".cxx", ".m", ".mm"}
 HEADERS = {".h", ".hh", ".hpp", ".hxx", ".cuh", ".inc", ".inl"}
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*["<]([^">]+)[">]', re.MULTILINE)
 

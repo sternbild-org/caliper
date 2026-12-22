@@ -178,7 +178,8 @@ The `unused` job combines the four lists because each build selects different pl
 Each native translation unit under `src/` must belong to a target.
 Headers can belong to a target directly, through a compile definition or through includes from a target source.
 An isolated group of headers fails the check even if the headers include each other.
-The device target names the CUDA source because the Windows build embeds its precompiled PTX.
+The search ignores preprocessor conditions, thus it can miss an unused header.
+The check leaves out CUDA kernel sources, because the build embeds their precompiled PTX and compiles no `.cu` file.
 
 Ruff checks Python files for unused imports (F401) and unused local variables (F841).
 `tools/check_unused_python.py` runs Vulture over all tracked Python files and reports each function, method, class and property that no Python file names.
