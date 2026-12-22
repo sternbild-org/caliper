@@ -35,6 +35,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace cb = caliper_builder;
@@ -113,12 +114,13 @@ blueprint::Control make(const std::string& id, blueprint::ControlKind kind, cons
 struct Ui {
     ImGuiContext* ctx;
     std::unique_ptr<cb::Session> session;
+    std::vector<cb::CommandInvocation> outbox;  // the runtime's outbox of control commands
     void attach(BlueprintLiveHost& host) {
         auto opened = cb::Session::open(blueprint_test::fresh_dir("run-controls"));
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         session->set_run_control(host.run);
-        host.commands = &session->queue();
+        host.commands = &outbox;
         host.events = &session->events();
     }
     std::vector<cb::Event> controls() {
@@ -146,6 +148,9 @@ struct Ui {
         inside();
         ImGui::End();
         ImGui::Render();
+        // The app takes the outbox after the draw and submits it to the session.
+        if (session)
+            for (auto& inv : std::exchange(outbox, {})) session->queue().submit(std::move(inv));
     }
     int click(float x, float y, const std::function<bool()>& draw) {
         ImGui::SetCurrentContext(ctx);

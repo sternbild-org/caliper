@@ -13,6 +13,11 @@
 //
 // Threads: everything here runs on the frame thread, as the runtime does.
 //
+// A control does not submit its command itself. It appends the command to the
+// runtime's outbox, because the runtime has no connection to the session: the
+// app's frame submits to its CommandQueue, and the browser page sends the
+// command to the app. The receipt comes back through note_command_result().
+//
 // The blueprint runtime and its layout call these functions, and blueprint_controls.cpp
 // defines them.
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -23,11 +28,13 @@
 #include <core/session/run_control.h>
 #include <core/session/values.h>
 #include <core/blueprint/control.h>
+#include <core/commands/command.h>
 
 #include <imgui.h>
 #include <imgui_internal.h>   // ImRect
 
 #include <string>
+#include <vector>
 
 namespace caliper_host {
 
@@ -47,7 +54,11 @@ struct BlueprintLiveHost {
     // The newest evaluation fields already drawn for this instrument and cursor.
     BoundEvaluationFields* bound_evaluations = nullptr;
     bool hold_evaluations = false;
-    caliper_builder::CommandQueue* commands = nullptr; // A mirror has no session command queue.
+    // The runtime's outbox of the person's control commands. The host that owns
+    // the connection to the session takes it after the draw and submits each
+    // command (BlueprintRuntime::take_control_commands()). Null when the host
+    // submits nothing, as a replay or the read-only page.
+    std::vector<caliper_builder::CommandInvocation>* commands = nullptr;
 };
 
 // Records a pick of a scene panel in the session's values (the panel's last

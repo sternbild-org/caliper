@@ -72,7 +72,6 @@ namespace caliper_builder {
 class Session;
 class EventSink;
 class RunControl;
-class CommandQueue;
 struct Event;
 class ValueStore;
 class StepHistorySource;
@@ -413,9 +412,11 @@ public:
     // Instruments (blueprint version 1, design/instruments.md). The runtime pushes
     // the picks and selections of its scene panels to `events` with the
     // panel's id, and hands both to the control leaves (blueprint_live_host.h).
-    // Either may be null; neither is owned.
+    // Either may be null; neither is owned. `takes_commands` says that the host
+    // takes the person's control commands after each draw and submits them to
+    // the session; without it, a control bound to the script submits nothing.
     void set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run,
-                         caliper_builder::CommandQueue* commands = nullptr);
+                         bool takes_commands = false);
     // The session's values and kept steps (design/instrument-interface.md),
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.
@@ -576,6 +577,13 @@ public:
     std::vector<UiPanelPickWrite> take_ui_pick_writes();
     // Drains outbound cmd.run calls emitted by UI piece scripts during the last draw().
     std::vector<UiPanelCommand> take_ui_commands();
+    // Drains the person's control commands of the last draw(), in click order
+    // (blueprint_live_host.h). Each has the origin ui and the control's id as
+    // source_panel. The host submits each on its own path to the session and
+    // gives the receipt to note_command_result() under that id. They are apart
+    // from the calls of UI pieces, because those run as the origin agent and
+    // the browser page sends none of them.
+    std::vector<caliper_builder::CommandInvocation> take_control_commands();
     // A new generation invalidates old panel notices. A catalog refresh can keep live evaluations.
     std::uint64_t blueprint_generation() const;
     // The result of a command that a piece of `panel_id` sent, on the frame thread: a refusal shows
@@ -669,7 +677,7 @@ private:
     std::function<float(const BlueprintPanelFrame&)> header_right_;
     caliper_builder::EventSink* events_ = nullptr;
     caliper_builder::RunControl* run_ = nullptr;
-    caliper_builder::CommandQueue* commands_ = nullptr; // A replay has state but no writable session.
+    bool takes_commands_ = false; // A replay has state but no session to submit to.
     caliper_builder::ValueStore* values_ = nullptr;
     caliper_builder::StepHistorySource* history_ = nullptr;
     mutable BoundEvaluationFields bound_evaluations_;

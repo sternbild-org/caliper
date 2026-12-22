@@ -2892,6 +2892,7 @@ struct BlueprintRuntime::UiPanelStates {
     std::vector<UiPanelPickWrite> pending_picks;
     std::vector<caliper_ui::UiCursorWrite> pending_cursor_writes;
     std::vector<UiPanelCommand> pending_commands;
+    std::vector<caliper_builder::CommandInvocation> control_commands;  // take_control_commands()
 #ifndef __EMSCRIPTEN__
     std::optional<stroke::Controller> stroke;
     bool checked_stroke = false;
@@ -3233,10 +3234,10 @@ bool BlueprintRuntime::points_turn(const std::string& panel_id, double q[4]) con
 }
 
 void BlueprintRuntime::set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run,
-                                       caliper_builder::CommandQueue* commands) {
+                                       bool takes_commands) {
     events_ = events;
     run_ = run;
-    commands_ = commands;
+    takes_commands_ = takes_commands;
     ProgramHost& ph = ui_states_->active_program_host();
     if (events) ph.host.set_events(events);       // the programs' draw events
     if (events && !ui_states_->isolated_host) ph.events_owner = this;
@@ -3303,7 +3304,7 @@ BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* 
     BlueprintLiveHost h;
     h.events = events_;
     h.run = run_;
-    h.commands = commands_;
+    h.commands = takes_commands_ ? &ui_states_->control_commands : nullptr;
     h.values = values_;
     h.history = history_;
     h.blueprint = shown;
@@ -3614,6 +3615,7 @@ void BlueprintRuntime::clear_blueprint() {
     ui_states_->pending_picks.clear();
     ui_states_->pending_cursor_writes.clear();
     ui_states_->pending_commands.clear();
+    ui_states_->control_commands.clear();
     ui_states_->pending_foreign_approvals.clear();
     ui_states_->command_refusals.clear();
     ui_states_->drawn_notices.clear();
@@ -3973,6 +3975,12 @@ std::vector<BlueprintRuntime::UiPanelCommand> BlueprintRuntime::take_ui_commands
     return out;
 }
 
+std::vector<caliper_builder::CommandInvocation> BlueprintRuntime::take_control_commands() {
+    std::vector<caliper_builder::CommandInvocation> out;
+    out.swap(ui_states_->control_commands);
+    return out;
+}
+
 std::uint64_t BlueprintRuntime::blueprint_generation() const { return ui_states_->blueprint_gen; }
 
 #ifndef __EMSCRIPTEN__
@@ -4271,6 +4279,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     ui_states_->pending_picks.clear();
     ui_states_->pending_cursor_writes.clear();
     ui_states_->pending_commands.clear();
+    ui_states_->control_commands.clear();
     ui_states_->pending_foreign_approvals.clear();
     ui_states_->foreign_approve_rects.clear();
     ui_states_->last_draw_links = DrawLinkEvents{};

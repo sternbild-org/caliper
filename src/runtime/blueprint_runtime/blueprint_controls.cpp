@@ -16,8 +16,9 @@
 // the script has no such parameter or action.
 //
 // RunControl supplies the current values and requests that await a reply.
-// The session queue receives the person's commands. The session records
-// a slider edit on release and an action on each click.
+// The person's commands go to the runtime's outbox, and the host submits
+// them on its own path to the session (blueprint_live_host.h). The session
+// records a slider edit on release and an action on each click.
 //
 // A control bound to `value` or to a state writes the session's ValueStore
 // (values.h) at once, so that references read each new value at the next
@@ -29,7 +30,6 @@
 #include "runtime/blueprint_runtime/component_kit.h"
 
 #include <core/blueprint/state.h>
-#include <core/commands/queue.h>
 
 #include <algorithm>
 #include <array>
@@ -48,7 +48,7 @@ using nlohmann::json;
 
 bool submit(BlueprintLiveHost& host, const blueprint::Control& c, const std::string& command, json args,
             bool drag = false) {
-    if (!host.commands || !host.run) return false; // A mirror can only display the producer's state.
+    if (!host.commands || !host.run) return false; // A replay and the read-only page submit nothing.
     cb::CommandInvocation inv;
     inv.origin = cb::CommandOrigin::ui;
     inv.source_panel = c.id;
@@ -56,7 +56,7 @@ bool submit(BlueprintLiveHost& host, const blueprint::Control& c, const std::str
     inv.control_attachment = host.run->control_session();
     inv.name = command;
     inv.args = std::move(args);
-    host.commands->submit(std::move(inv));
+    host.commands->push_back(std::move(inv));
     return true;
 }
 

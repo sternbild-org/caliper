@@ -255,6 +255,36 @@ struct BlueprintPage::Impl {
         }
     }
 
+    // The person's control commands that wait for their receipt, which the
+    // control's notice shows (BlueprintRuntime::take_control_commands()). Each
+    // is immediate, thus its result is ready after the next drain.
+    struct ControlCommand {
+        std::string control, name;
+        std::uint64_t generation = 0;
+        std::future<cb::CommandResult> result;
+    };
+    std::vector<ControlCommand> control_commands;
+    void submit_control_commands(cb::Session& session) {
+        for (auto& inv : runtime->take_control_commands()) {
+            ControlCommand pending;
+            pending.control = inv.source_panel;
+            pending.name = inv.name;
+            pending.generation = runtime->blueprint_generation();
+            pending.result = session.queue().submit(std::move(inv));
+            control_commands.push_back(std::move(pending));
+        }
+    }
+    void note_control_commands() {
+        for (auto it = control_commands.begin(); it != control_commands.end();) {
+            if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            runtime->note_command_result(it->control, it->name, it->result.get(), it->generation);
+            it = control_commands.erase(it);
+        }
+    }
+
     uint64_t opens_taken = 0;               // AppSession::blueprints_opened() at the last take_open()
     uint64_t agent_opens_taken = 0;         // AppSession::agent_blueprints_opened() then
     bool opened_by_agent = false;           // every open the last take_open() took was an agent's
@@ -716,7 +746,7 @@ struct BlueprintPage::Impl {
         // The instruments of blueprint version 1 (blueprint_live_host.h): the
         // session's event ring and the app's run control, which acts on the
         // attached script.
-        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control(), s ? &s->queue() : nullptr);
+        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control(), s != nullptr);
         // The values that references read and the kept steps (design/instrument-interface.md).
         runtime->set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr);
         if (s == bound) return;
@@ -1131,7 +1161,7 @@ struct BlueprintPage::Impl {
                 notices_session = ses;
             }
             if (ses) {
-                runtime->set_instruments(&ses->events(), ses->run_control(), &ses->queue());
+                runtime->set_instruments(&ses->events(), ses->run_control(), true);
                 runtime->set_instrument_state(&ses->values(), &ses->history());
             } else {
                 runtime->set_instruments(nullptr, nullptr);
@@ -1273,11 +1303,14 @@ struct BlueprintPage::Impl {
                         piece_commands.push_back(std::move(pending));
                     }
                     note_piece_commands(*ses);
+                    submit_control_commands(*ses);
+                    note_control_commands();
                     for (auto& fa : runtime->take_foreign_piece_approvals()) {
                         ses->submit_approve_foreign_piece(fa.target, fa.sha256);
                     }
                 } else {
                     (void)runtime->take_ui_commands();
+                    (void)runtime->take_control_commands();
                     (void)runtime->take_foreign_piece_approvals();
                 }
             }
