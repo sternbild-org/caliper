@@ -20,7 +20,6 @@
 #include "runtime/ui/sternbild_theme.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
-#include <backends/imgui_impl_glfw.h>
 #include <caliper/abi.h>
 #include <cstdint>
 #include <cstdio>
@@ -38,7 +37,6 @@
 #include "core/blueprint/blueprint.h"
 #include "core/error.h"
 #include "core/platform/device_query.h"
-#include "core/session/event.h"
 #include "core/session/runner_commands.h"
 #include "core/session/session.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -79,7 +77,35 @@ static void zoom_shortcuts(sternbild::DesktopZoom& zoom) {
         zoom.half_steps = std::max(zoom.minimum, zoom.half_steps - 1);
 }
 
-void CaliperApp::run() {
+// The settings window covers every page. The first launch offer appears
+// only on the landing page. Both take Escape before the page below them.
+bool CaliperApp::agent_settings_open() const {
+#if CALIPER_WITH_BUILDER
+    return agent_settings_.is_open() ||
+           (page_ == AppPage::Landing && agent_settings_.has_first_launch_offer());
+#else
+    return false;
+#endif
+}
+
+// One run owns the timing samples and the previous row of the frame log.
+// A negative start time marks the first row. A negative CPU time means
+// that the platform supplied no measurement.
+struct CaliperApp::FrameTrace {
+    struct FrameTimes {
+        double top = 0.0, wait_ms = 0.0, poll_ms = 0.0;
+        const char* wait = "none";
+        std::int64_t input_ns = 0, cpu_us = -1;
+        std::string phase, image, pen;
+    } current;
+    double previous_top = -1.0;
+    unsigned long long number = 0;
+    std::string panel;
+    std::uint64_t scene_frames = 0;
+};
+
+void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
+    FrameTrace trace;
 #ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;
     if (!hidden_) {
@@ -99,7 +125,7 @@ void CaliperApp::run() {
     while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
-        if (g_app_stop) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.
@@ -109,14 +135,14 @@ void CaliperApp::run() {
             }
         }
         if (frame_log_.on()) {
-            frame_times_ = FrameTimes{};
-            frame_times_.top = frame_log_.now_ms();
+            trace.current = FrameTrace::FrameTimes{};
+            trace.current.top = frame_log_.now_ms();
         }
         if (page_ == AppPage::Live) {
             wait_for_live_frame();
             if (frame_log_.on()) {
-                frame_times_.wait_ms = frame_log_.now_ms() - frame_times_.top;
-                frame_times_.wait = "live_page_tick";
+                trace.current.wait_ms = frame_log_.now_ms() - trace.current.top;
+                trace.current.wait = "live_page_tick";
             }
         }
         // An attached session: claim and apply the newest completed
@@ -143,8 +169,8 @@ void CaliperApp::run() {
             pending_stream_.reset();
             attach_stream(std::move(request));
         }
-        for (auto& [_, probe] : demo_feature_probes_) probe.frame();
-        if (!builtin_demos_.empty() && agent_settings_.revision() != demo_agent_revision_) {
+        for (auto& [_, probe] : demo_python_.probes) probe.frame();
+        if (!builtin_demos_.empty() && agent_settings_.revision() != demo_python_.revision) {
             refresh_demo_python_state();
         }
         if (page_ == AppPage::Landing && glfwGetTime() >= demo_refresh_at_) {
@@ -238,9 +264,9 @@ void CaliperApp::run() {
         note_blueprint_instruments();
         note_drops();
         if (frame_log_.on() && !pen_dir_.empty() && blueprint_ui_ && !blueprint_ui_->pen_phase().empty()) {
-            frame_times_.phase = blueprint_ui_->pen_phase();
-            frame_times_.image = "pen-" + std::to_string(frame_no_ + 1) + ".bgra";
-            renderer_->trace_window_frame(frame_no_ + 1, (pen_dir_ / frame_times_.image).string());
+            trace.current.phase = blueprint_ui_->pen_phase();
+            trace.current.image = "pen-" + std::to_string(trace.number + 1) + ".bgra";
+            renderer_->trace_window_frame(trace.number + 1, (pen_dir_ / trace.current.image).string());
         }
         captures_.before_frame(*renderer_, [this](uint64_t t, int status, const std::string& why) {
             capture_error(t, status, why);
@@ -251,18 +277,18 @@ void CaliperApp::run() {
             const double poll0 = frame_log_.on() ? frame_log_.now_ms() : 0.0;
             if (!hidden_) pointer_.before_poll(ImGui::GetIO());
             glfwPollEvents();
-            if (frame_log_.on()) frame_times_.poll_ms = frame_log_.now_ms() - poll0;
+            if (frame_log_.on()) trace.current.poll_ms = frame_log_.now_ms() - poll0;
 #ifdef __APPLE__
             if (menu) menu->dispatch();
 #endif
             // Hidden tests supply input at the same point as native callbacks.
 #ifdef __APPLE__
-            if (frame_log_.on() && !frame_times_.phase.empty()) {
+            if (frame_log_.on() && !trace.current.phase.empty()) {
                 struct rusage cpu{};
                 if (getrusage(RUSAGE_SELF, &cpu) == 0)
-                    frame_times_.cpu_us = (cpu.ru_utime.tv_sec + cpu.ru_stime.tv_sec) * 1000000LL +
+                    trace.current.cpu_us = (cpu.ru_utime.tv_sec + cpu.ru_stime.tv_sec) * 1000000LL +
                                           cpu.ru_utime.tv_usec + cpu.ru_stime.tv_usec;
-                frame_times_.input_ns = caliper_load::now();
+                trace.current.input_ns = caliper_load::now();
             }
 #endif
             if (ui_driver_ && (page_ == AppPage::Live || (page_ == AppPage::Blueprint && ui_driver_->blueprint_step())))
@@ -569,17 +595,17 @@ void CaliperApp::run() {
 #endif
 
 #if CALIPER_WITH_BUILDER
-        // The widget agent's settings, over whatever page is shown, in the
-        // work area; ⌘, opens them anywhere.
+        // Draw the same settings surface that takes input on this page.
         agent_settings_.frame();
-        if (agent_settings_.is_open()) {
+        if (agent_settings_open()) {
             const ImGuiViewport* vp = ImGui::GetMainViewport();
-            agent_settings_.draw(vp->WorkPos.x, vp->WorkPos.y, vp->WorkSize.x, vp->WorkSize.y,
-                                 caliper_host::house_blueprint_look());
-        } else if (page_ == AppPage::Landing && agent_settings_.has_first_launch_offer()) {
-            const ImGuiViewport* vp = ImGui::GetMainViewport();
-            agent_settings_.draw_first_launch(vp->WorkPos.x, vp->WorkPos.y, vp->WorkSize.x, vp->WorkSize.y,
-                                              caliper_host::house_blueprint_look());
+            if (agent_settings_.is_open()) {
+                agent_settings_.draw(vp->WorkPos.x, vp->WorkPos.y, vp->WorkSize.x, vp->WorkSize.y,
+                                     caliper_host::house_blueprint_look());
+            } else {
+                agent_settings_.draw_first_launch(vp->WorkPos.x, vp->WorkPos.y, vp->WorkSize.x, vp->WorkSize.y,
+                                                  caliper_host::house_blueprint_look());
+            }
         }
         if (active_demo_ && runner_ && session_->session() && !session_->worker_busy()) {
             session_->session()->history().retain_programs(demo_capture_.programs);
@@ -630,8 +656,8 @@ void CaliperApp::run() {
 
         renderer_->render(dw, dh);
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
-        if (frame_log_.on() && !frame_times_.phase.empty())
-            frame_times_.pen = pen_frame(dw, dh, caliper_load::now());
+        if (frame_log_.on() && !trace.current.phase.empty())
+            trace.current.pen = pen_frame(trace, dw, dh, caliper_load::now());
 #endif
         // The live camera can consume deferred motion during the draw.
         if (!hidden_) pointer_.after_frame(*ImGui::GetCurrentContext());
@@ -674,19 +700,19 @@ void CaliperApp::run() {
             pending_home_ = -1;
             leave_instrument_page(idx);
         }
-        log_frame();
+        log_frame(trace);
     }
 }
 
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
 // Only the input of an installed replay identifies what this draw used.
 // The worker and the catalog can already contain a different evaluation.
-std::string CaliperApp::pen_frame(int width, int height, std::int64_t submit_ns) {
+std::string CaliperApp::pen_frame(const FrameTrace& trace, int width, int height, std::int64_t submit_ns) {
     using nlohmann::json;
     const auto scale = ImGui::GetIO().DisplayFramebufferScale;
-    json row = {{"phase", frame_times_.phase}, {"image", frame_times_.image}, {"size", {width, height}},
-                {"scale", {scale.x, scale.y}}, {"input_ns", frame_times_.input_ns}, {"submit_ns", submit_ns},
-                {"cpu_us", frame_times_.cpu_us}, {"events", json::array()}, {"panels", json::object()}};
+    json row = {{"phase", trace.current.phase}, {"image", trace.current.image}, {"size", {width, height}},
+                {"scale", {scale.x, scale.y}}, {"input_ns", trace.current.input_ns}, {"submit_ns", submit_ns},
+                {"cpu_us", trace.current.cpu_us}, {"events", json::array()}, {"panels", json::object()}};
     for (const ImGuiInputEvent& event : ImGui::GetCurrentContext()->InputEventsTrail) {
         if (event.Type == ImGuiInputEventType_MousePos)
             row["events"].push_back({"move", event.MousePos.PosX, event.MousePos.PosY});
@@ -758,13 +784,49 @@ std::string CaliperApp::pen_frame(int width, int height, std::int64_t submit_ns)
 }
 #endif
 
-void CaliperApp::log_frame() {
+void CaliperApp::start_frame_log() {
+    // CALIPER_FRAME_LOG: the columns of each frame's line (kFrameLogHeader), after the frame is
+    // rendered. Times are milliseconds of the monotonic clock; frame_ms is the time since the
+    // last frame began, work_ms the time this frame took after its start, wait_ms the live page's
+    // wait for its 60 Hz tick (wait names it), poll_ms the time in glfwPollEvents, drawable_ms the
+    // renderer's wait for the window's drawable and drawable 0 a frame that got none. moves,
+    // buttons, wheel and other count the input events that ImGui handled in this frame, and popup
+    // is 1 while a popup is open, which takes the press that would start a drag elsewhere. The
+    // panel columns describe the blueprint page's scene panel that holds a drag, else the one under
+    // the pointer: whether it holds a drag, whether a pick waits for its readback, its scene
+    // view's frame count, whether it redrew since the last line, its programs' frame count, the
+    // newest step of the resources they drew, whether its last frame drew the camera it has now,
+    // and that camera. The last column gives the scene height in window points.
+    // "-" stands for a value that does not apply.
+    static constexpr const char* kFrameLogHeader =
+        "frame\tt_ms\tframe_ms\twork_ms\twait_ms\twait\tpoll_ms\tdrawable_ms\tdrawable\tpage\tfocused\toccluded\t"
+        "moves\tbuttons\twheel\tother\tmouse_x\tmouse_y\tmouse_down\tpopup\tpanel\tpanel_down\tpick_pending\t"
+        "scene_frames\tredrew\tprogram_frames\tstep\tdrawn_is_now\tcamera\tsources\tscene_height";
+    // CALIPER_FRAME_LOG=<file>: one line per frame of the visible or hidden app
+    // (shell/frame_log.h, log_frame()), for a person who records a stall.
+    if (const char* fl = std::getenv(caliper_env::kFrameLog); fl && *fl) {
+        std::string header = kFrameLogHeader;
+#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+        const char* shots = std::getenv(caliper_env::kTestBlueprintUiShots);
+        if (blueprint_ui_ && blueprint_ui_->records_pen() && shots && *shots) {
+            pen_dir_ = shots;
+            header += "\tpen";
+            // Avoid a framebuffer-only drawable at the first recorded frame.
+            renderer_->trace_window_frame(0, {});
+        }
+#endif
+        if (frame_log_.open(fl, header.c_str())) caliper_host::StderrLine() << "[frame log] " << fl;
+        else caliper_host::StderrLine() << "[frame log] cannot open " << fl;
+    }
+}
+
+void CaliperApp::log_frame(FrameTrace& trace) {
     if (!frame_log_.on()) return;
     // Unattended training can outlast the frame log. For a pen script,
     // count every draw but spend the log's rows only on labeled frames.
-    ++frame_no_;
-    if (!pen_dir_.empty() && frame_times_.phase.empty()) {
-        last_frame_top_ = frame_times_.top;
+    ++trace.number;
+    if (!pen_dir_.empty() && trace.current.phase.empty()) {
+        trace.previous_top = trace.current.top;
         return;
     }
     const double end = frame_log_.now_ms();
@@ -785,36 +847,36 @@ void CaliperApp::log_frame() {
     char head[512];
     std::snprintf(head, sizeof head,
                   "%llu\t%.3f\t%.3f\t%.3f\t%.3f\t%s\t%.3f\t%.3f\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%.1f\t%.1f\t%u\t%d",
-                  frame_no_, frame_times_.top,
-                  last_frame_top_ < 0 ? 0.0 : frame_times_.top - last_frame_top_, end - frame_times_.top,
-                  frame_times_.wait_ms, frame_times_.wait, frame_times_.poll_ms, w.drawable_ms,
+                  trace.number, trace.current.top,
+                  trace.previous_top < 0 ? 0.0 : trace.current.top - trace.previous_top, end - trace.current.top,
+                  trace.current.wait_ms, trace.current.wait, trace.current.poll_ms, w.drawable_ms,
                   w.drawable ? 1 : 0, page, glfwGetWindowAttrib(window_, GLFW_FOCUSED), w.occluded, moves, buttons,
                   wheel, other, ImGui::IsMousePosValid() ? io.MousePos.x : -1.0f,
                   ImGui::IsMousePosValid() ? io.MousePos.y : -1.0f, down,
                   ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) ? 1 : 0);
-    last_frame_top_ = frame_times_.top;
+    trace.previous_top = trace.current.top;
     std::string line = head;
     caliper_host::BlueprintPage::ScenePanelProbe p;
     const std::string panel =
         page_ == AppPage::Blueprint ? blueprint_page_->scene_panel_at(io.MousePos.x, io.MousePos.y) : std::string();
     if (!panel.empty() && blueprint_page_->scene_probe(panel, &p)) {
         const std::string now = p.camera.substr(0, p.camera.find(" target_px"));
-        const bool redrew = panel == log_panel_ && p.scene_frames != log_scene_frames_;
+        const bool redrew = panel == trace.panel && p.scene_frames != trace.scene_frames;
         line += "\t" + panel + "\t" + (p.down ? "1" : "0") + "\t" + (p.pick_pending ? "1" : "0") + "\t" +
-                std::to_string(p.scene_frames) + "\t" + (panel == log_panel_ ? (redrew ? "1" : "0") : "-") +
+                std::to_string(p.scene_frames) + "\t" + (panel == trace.panel ? (redrew ? "1" : "0") : "-") +
                 "\t" + std::to_string(p.program_frames) + "\t" + std::to_string(p.step) + "\t" +
                 (p.drawn == now ? "1" : "0") + "\t" + p.drawn;
-        log_panel_ = panel;
-        log_scene_frames_ = p.scene_frames;
+        trace.panel = panel;
+        trace.scene_frames = p.scene_frames;
     } else {
         line += "\t-\t-\t-\t-\t-\t-\t-\t-\t-";
-        log_panel_.clear();
+        trace.panel.clear();
     }
     line += "\t" + (page_ == AppPage::Blueprint ? blueprint_page_->source_frame_json() : "{}");
     line += '\t';
     line += p.rect[3] > 0.0f ? std::to_string(p.rect[3]) : "-";
-    if (!pen_dir_.empty()) line += "\t" + frame_times_.pen;
-    frame_log_.line(line, !frame_times_.pen.empty());
+    if (!pen_dir_.empty()) line += "\t" + trace.current.pen;
+    frame_log_.line(line, !trace.current.pen.empty());
 }
 
 void CaliperApp::sync_alive_host() {
@@ -956,103 +1018,6 @@ void CaliperApp::note_failed_jobs(const std::vector<caliper_host::JobSystem::Job
     jobs_tray_.note_failures(views, [this](const caliper_host::JobsTray::Failure& f) {
         landing_.log("job failed", f.label, f.reason);
     });
-}
-
-// The UI drivers' presses as the platform delivers them (CALIPER_TEST_UI's and
-// CALIPER_TEST_BLUEPRINT_UI's `stale` drags): through ImGui's GLFW callback, which runs the app's
-// callback above, with (x, y) as the pointer's place in the window, since a hidden window's
-// real cursor is the person's and is not read here.
-void CaliperApp::platform_button(int button, bool down, float x, float y) {
-    press_at_valid_ = true;
-    press_at_[0] = x;
-    press_at_[1] = y;
-    ImGui_ImplGlfw_MouseButtonCallback(window_, button, down ? GLFW_PRESS : GLFW_RELEASE, 0);
-    press_at_valid_ = false;
-}
-
-void CaliperApp::feed_blueprint_ui() {
-    blueprint_ui_->set_page(page_ == AppPage::Blueprint         ? "blueprint"
-                       : page_ == AppPage::Landing    ? "landing"
-                       : page_ == AppPage::Instrument ? "instrument"
-                                                      : "live");
-    blueprint_ui_->set_drop([this](std::vector<std::string> paths) { on_drop(std::move(paths)); });
-    blueprint_ui_->set_choose_folder([this](const std::string& folder) { return landing_.choose_folder(folder); });
-    blueprint_ui_->set_command_line(landing_.command_text());
-    blueprint_ui_->set_cards([this] { return approvals_->shown_waiting(); });
-    blueprint_ui_->set_platform_button([this](int b, bool down, float x, float y) { platform_button(b, down, x, y); });
-    {
-        const int sel = landing_.selected_index();
-        blueprint_ui_->set_landing(landing_, sel >= 0 && sel < loader_->count() ? loader_->at(sel).manifest.id : std::string());
-    }
-    blueprint_ui_->set_save_prompt(&save_prompt_);
-    blueprint_ui_->set_browser_back([this] { take_back_from_browser(); });
-    blueprint_ui_->set_close([this] { request_window_close(); });
-#if CALIPER_WITH_BUILDER
-    blueprint_ui_->set_agent_settings(&agent_settings_);
-#endif
-    blueprint_ui_->feed(*blueprint_page_, *session_, chat_.get(), jobs_tray_.layout_pending());
-    blueprint_ui_->clear_page_items();
-    if (blueprint_ui_->take_shot_request()) captures_.add(caliper_host::BlueprintUiDriver::kShotTicket);
-    for (const std::string& line : blueprint_ui_->take_log()) caliper_host::StderrLine() << "[ui] " << line;
-    if (blueprint_ui_->quit()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
-    if (blueprint_ui_->done() && blueprint_ui_->released()) {   // a last click is released first
-        caliper_host::StderrLine() << "[ui] " << (blueprint_ui_->error().empty() ? "done" : "stopped: " + blueprint_ui_->error());
-        blueprint_ui_.reset();
-    }
-}
-
-// CALIPER_TEST_UI's steps on the blueprint page (live_ui_driver.h): a scene
-// panel of the open blueprint that draws its live scene, a pick or a drag in
-// it, and a long poll of events.wait that waits on the event ring.
-void CaliperApp::give_ui_driver_blueprint_hooks() {
-#if CALIPER_WITH_BUILDER
-    caliper_live::UiDriver::BlueprintHooks h;
-    h.scene_ready = [this](const std::string& id) { return scene_panel_ready(id); };
-    h.scene_pick = [this](const std::string& id, float u, float v) {
-        return scene_panel_ready(id) && blueprint_page_->pick_scene(id, u, v);
-    };
-    h.scene_probe = [this](const std::string& id, float rect[4], std::string* probe) {
-        caliper_host::BlueprintPage::ScenePanelProbe p;
-        if (!scene_panel_ready(id) || !blueprint_page_->scene_probe(id, &p)) return false;
-        for (int i = 0; i < 4; ++i) rect[i] = p.rect[i];
-        *probe = "scene " + std::to_string(p.scene_frames) + " programs " + std::to_string(p.program_frames) +
-                 " step " + std::to_string(p.step) + " down " + (p.down ? "1" : "0") + " pick " +
-                 (p.pick_pending ? "1" : "0") + " camera " + p.camera + " drawn " + p.drawn;
-        return true;
-    };
-    h.platform_button = [this](int b, bool down, float x, float y) { platform_button(b, down, x, y); };
-    h.long_poll_held = [this](const std::string& kind) {
-        caliper_builder::Session* s = session_->session();
-        if (!s) return false;
-        if (kind.empty()) return s->events().waiting() > 0;
-        const std::optional<caliper_builder::EventKind> k = caliper_builder::event_kind_from_name(kind);
-        return k && s->events().waiting(k) > 0;
-    };
-    ui_driver_->set_blueprint_hooks(std::move(h));
-#endif
-}
-
-#if CALIPER_WITH_BUILDER
-bool CaliperApp::scene_panel_ready(const std::string& id) {
-    namespace blueprint = caliper_builder::blueprint;
-    caliper_builder::Session* s = session_->session();
-    CaliperCore* core = live_.core();
-    if (page_ != AppPage::Blueprint || !s || !core) return false;
-    const std::optional<caliper_builder::OpenBlueprint> open = s->open_blueprint();
-    const blueprint::Panel* p = open ? open->blueprint.find_panel(id) : nullptr;
-    if (!p || p->primitive != blueprint::Primitive::scene) return false;
-    // A panel of entities draws its own scene, and another one the live scene that it binds.
-    return blueprint_page_->scene_ready(id);
-}
-#endif
-
-void CaliperApp::feed_ui_driver() {
-    ui_driver_->feed(live_.core(), live_.controls());
-    for (const std::string& line : ui_driver_->take_log()) caliper_host::StderrLine() << "[ui] " << line;
-    if (ui_driver_->done()) {
-        caliper_host::StderrLine() << "[ui] " << (ui_driver_->error().empty() ? "done" : "stopped");
-        ui_driver_.reset();
-    }
 }
 
 } // namespace caliper_app

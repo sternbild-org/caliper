@@ -12,7 +12,7 @@ import { drawAxes, fitCanvas, Plot2D } from './plot.js';
 import { C, fmt } from './theme.js';
 
 /** Values by absolute append index; keeps the newest `cap`. */
-export class Ring {
+class Ring {
   readonly buf: Float32Array;
   /** Index after the newest value. */
   end = 0;

@@ -552,16 +552,6 @@ void CaliperApp::note_agent_blueprint() {
                                     "; the instrument's page stays (go Home, then open the project)");
 }
 
-// The widget agent's settings take Escape while they are open.
-bool CaliperApp::agent_settings_open() const {
-#if CALIPER_WITH_BUILDER
-    return agent_settings_.is_open() ||
-           (page_ == AppPage::Landing && agent_settings_.has_first_launch_offer());
-#else
-    return false;
-#endif
-}
-
 // Text editing and popups take Escape before the blueprint selection.
 // ImGui can close a popup in NewFrame, so also check the previous frame.
 bool CaliperApp::blueprint_escape_pressed() const {
