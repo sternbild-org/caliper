@@ -105,13 +105,12 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
 
     std::string digest = sha256_hex(bytes, static_cast<size_t>(len));
 
-    // Dedup: the blob file is written only if this content is new. The file
-    // helper publishes it whole, thus no half blob can claim a valid digest. The
-    // index row below names the blob, thus the blob goes to the disk before it.
+    // Publish before the index row. A job can regenerate the blob, and
+    // the frame thread must not wait for a disk sync.
     fs::path blob = impl_->blob_dir / digest;
     if (!fs::exists(blob) &&
         caliper::write_whole_file(blob, std::string_view(static_cast<const char*>(bytes), static_cast<size_t>(len)),
-                                  caliper::FileDurability::disk))
+                                  caliper::FileDurability::process))
         return false;
 
     // Every put records an index row: names are history, newest wins.
