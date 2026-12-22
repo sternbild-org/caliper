@@ -29,7 +29,6 @@ enum class NodeCategory {
     entity,
 };
 
-const char* node_category_label(NodeCategory category);
 const char* node_category_badge(NodeCategory category);
 
 enum class PinDirection {
