@@ -27,7 +27,7 @@ Specialized commands require hooks beyond the minimal workflow. This applies to 
 |---|---|---|
 | Blueprint edits | `src/core/session/blueprint_edit.cpp`, `src/core/session/session.cpp` | Set `CommandEffect::edit` and bind via `Impl::blueprint_edit` for dry runs, previews, and undo steps |
 | Widget-scoped commands | `src/core/commands/inline_chat_scopes.json`, `src/core/session/session_preview.cpp`, `src/core/session/session_permissions.cpp` | List under `targets`, require boolean `dry_run` for edits, and check scope in `Session::Impl::check_scope()` |
-| Host-bound commands | `src/core/session/session.h`, `src/core/session/session.cpp`, `src/app/builder/app_session.cpp`, `src/app/builder/approval_cards.cpp` | Add a `SessionHost` method, bind in `Session::set_host()`, and format card text in `approval_what()` |
+| Host-bound commands | `src/core/session/session.h`, `src/core/session/session.cpp`, `src/app/builder/app_session.cpp`, `src/core/session/approval_card.cpp` | Add a `SessionHost` method, bind in `Session::set_host()`, and format card text in `approval_what()` |
 | Worker commands | `src/core/session/command_jobs.h` | Prepare a job for slow I/O because the frame thread must remain available to draw. |
 | Frame barriers | `src/core/commands/command_table.cpp` | Mark a command that needs [frame readback](data-flow-and-threads.md) with `barrier`. |
 | Deferred interpretation RPC | `src/core/session/intervene_commands.cpp`, `src/core/session/run_control.h` | Submit via `interpretation_command()` and `RunControl::interpret()`, then poll with `request_id` only |

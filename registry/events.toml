@@ -15,7 +15,7 @@ select = ["entities", "truncated"]
 control = ["control", "bind", "value", "key"]
 run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"]
 blueprint = ["command", "event", "instrument"]
-approval = ["approval", "command", "state", "target", "reason", "replacement"]
+approval = ["approval", "command", "state", "target", "reason", "replacement", "card"]
 program = ["program", "change", "host", "half", "pass", "code", "message", "line", "column"]
 state = ["state", "value", "previous", "writer"]
 cursor = ["change", "step", "first", "latest", "playing", "speed"]
@@ -43,6 +43,7 @@ app = "The page, instrument, workspace or attachment changes"
 # Command fields extend the common job record only for command jobs.
 # The host also reports instrument jobs without a JSON library.
 [extensions]
+approval = ["card"]
 job = ["command", "result", "code", "where"]
 
 [records]
@@ -125,6 +126,42 @@ replacement = { type = "string", description = "New approval ID after a change t
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }
 attachment = { type = "string", description = "Attachment ID, or an empty string when absent." }
+
+[fields.card]
+type = "object"
+description = "The review card at the request. Only the windows of the person receive this field."
+additionalProperties = false
+required = ["name", "origin", "who", "what", "loss", "detail", "body_lines", "review", "diff", "full_diff", "warnings", "panels", "rules", "rule"]
+
+[fields.card.properties]
+name = { type = "string", description = "The command name." }
+origin = { type = "string", description = "The origin of the command." }
+who = { type = "string", description = "The name on the origin badge." }
+what = { type = "string", description = "The command and its target." }
+loss = { type = "string", description = "What the command would remove or replace." }
+detail = { type = "string", description = "The complete command details." }
+body_lines = { type = "array", items = { type = "string" }, description = "The lines of the command summary." }
+review = { type = "boolean", description = "The card shows a diff." }
+full_diff = { type = "string", description = "The unified diff of the blueprint." }
+warnings = { type = "array", items = { type = "string" }, description = "The validation warnings." }
+panels = { type = "array", items = { type = "string" }, description = "The panels that the edit changes or removes." }
+rules = { type = "boolean", description = "The command can have a permission rule." }
+rule = { type = "string", description = "The key of that rule." }
+
+[fields.card.properties.diff]
+type = "array"
+description = "The compact changes by key."
+
+[fields.card.properties.diff.items]
+type = "object"
+additionalProperties = false
+required = ["kind", "key", "before", "after"]
+
+[fields.card.properties.diff.items.properties]
+kind = { type = "integer", description = "The type of change. Zero means changed, one means added and two means removed." }
+key = { type = "string", description = "The key that changed." }
+before = { type = "string", description = "The previous value." }
+after = { type = "string", description = "The proposed value." }
 
 # Picks and selections use the same wire names for the entity and its scene part.
 [fields.entity]

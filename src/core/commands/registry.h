@@ -186,7 +186,8 @@ public:
     virtual void finish(ApprovalState state, const CommandResult& result) = 0;
 };
 using ApprovalRecord = std::unique_ptr<ApprovalPublication>;
-using ApprovalObserver = std::function<ApprovalRecord(const std::string&, const CommandInvocation&)>;
+using ApprovalObserver = std::function<ApprovalRecord(const std::string&, const CommandInvocation&,
+                                                       std::shared_ptr<const nlohmann::json>)>;
 
 class CommandRegistry {
 public:

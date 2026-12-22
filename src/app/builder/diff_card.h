@@ -17,6 +17,7 @@
 // Built only with CALIPER_WITH_BUILDER. The drawing runs on the frame thread
 // inside an ImGui frame; widget_compact_diff() needs no window.
 // ============================================================================
+#include "core/session/approval_card.h"
 #include <core/blueprint/blueprint.h>
 
 #include <nlohmann/json.hpp>
@@ -32,31 +33,6 @@ namespace caliper_host {
 
 struct BlueprintLook;   // blueprint_runtime/blueprint_runtime.h
 
-// One changed key between two versions of a blueprint: a key of the target panel
-// relative to it (options without their "options." prefix: y_log, title,
-// bind.y), or of another item ("panel rows", "source metrics.catalog",
-// "layout").
-struct WidgetDiffLine {
-    enum class Kind { changed, added, removed };
-    Kind kind = Kind::changed;
-    std::string key;
-    std::string before;   // the old value, compact; empty when added
-    std::string after;    // the new value, compact; empty when removed
-};
-
-// The changed keys of `panel` and of the rest of the blueprint, the panel's first.
-// Values are compact JSON, cut at `max_value` characters. With `panel` empty
-// or in neither blueprint, each changed key carries its item's name
-// ("panel curves.options.y_log").
-std::vector<WidgetDiffLine> widget_compact_diff(const caliper_builder::blueprint::Blueprint& before,
-                                                const caliper_builder::blueprint::Blueprint& after, const std::string& panel,
-                                                size_t max_value = 40);
-
-// The keys of one new item, such as the panel of panel.create, as added
-// lines: every key of its canonical JSON but its id, objects flattened to
-// dotted keys, primitive and title first, then the rest in order (bind.rows,
-// options.x_label).
-std::vector<WidgetDiffLine> widget_item_lines(const nlohmann::json& item, size_t max_value = 40);
 
 // Text in a card's faces: its extent, the text cut with an ellipsis to fit
 // `width` (empty when not even the ellipsis fits), and the text drawn on whole

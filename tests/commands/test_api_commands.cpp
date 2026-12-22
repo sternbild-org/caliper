@@ -16,6 +16,7 @@
 #include "../support/test_temp.h"
 
 #include "core/commands/tests/agent_exposure.h"
+#include "core/names_gen.h"
 #include "mcp_child.h"
 
 #include <core/commands/command_table.h>
@@ -1125,6 +1126,23 @@ TEST_CASE("api commands: with review on, an agent's blueprint edit is held with 
     REQUIRE(look["review"].is_object());
     CHECK(look["review"]["diff"].get<std::string>().find("+id = \"note\"") != std::string::npos);
     CHECK(look["review"]["warnings"].is_array());
+    CHECK_FALSE(look.contains("card"));
+    open_browser_session(app);
+    const json query = {{"snapshot", true}, {"kinds", {"approval"}}};
+    const json other = command(port, "events.wait", query, "api").at("result").at("events");
+    REQUIRE(other.size() == 1);
+    CHECK_FALSE(other.front().contains("card"));
+    const json window = command(port, "events.wait", query, "ui").at("result").at("events");
+    REQUIRE(window.size() == 1);
+    const json state = read_response(send_request(port, "GET", "/v0/approvals/" + id, bearer("ui"))).value();
+    REQUIRE(state.contains("card"));
+    const auto& card = state.at("card");
+    CHECK(window.front().at("card") == card);
+    CHECK(card.at("full_diff") == look.at("review").at("diff"));
+    CHECK(card.at("review") == true);
+    CHECK_FALSE(card.at("diff").empty());
+    CHECK(card.at("who") == std::string(caliper_names::kProductMcpTitle));
+    CHECK_FALSE(card.contains("invocation"));
     // The open blueprint is unchanged while the edit waits.
     CHECK(command(port, "blueprint.get", json::object(), "api")["result"]["json"].value("panel", json::array()).empty());
     CHECK(app.session->queue().approve(id).get().ok);

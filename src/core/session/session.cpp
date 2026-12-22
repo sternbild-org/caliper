@@ -4,6 +4,7 @@
 // session_permissions.cpp.
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
+#include "core/session/approval_card.h"
 #include "core/session/piece_usage.h"
 #include "core/session/run_control.h"
 #include "core/workspace/workspace_files.h"
@@ -716,14 +717,19 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.registry->set_approval_policy(
             [raw](const CommandDescriptor& d, const CommandInvocation& inv) { return raw->policy(d, inv); });
         im.registry->set_approval_review(
-            [raw](const CommandDescriptor&, const CommandInvocation& inv) { return raw->parked_review(inv); });
+            [raw, session = s.get()](const CommandDescriptor&, const CommandInvocation& inv) {
+                auto content = raw->parked_review(inv);
+                content.card = std::make_shared<const json>(caliper_host::approval_card_content(*session, inv, content.review));
+                return content;
+            });
         im.registry->set_approval_notes(
             [raw](const CommandDescriptor&, const CommandInvocation& inv) { return raw->note_of(inv); });
         im.registry->set_approval_observer(
-            [raw](const std::string& id, const CommandInvocation& inv) {
+            [raw](const std::string& id, const CommandInvocation& inv, std::shared_ptr<const json> card) {
                 std::string target;
                 if (inv.name == "run.set_param" || inv.name == "run.action") target = str_arg(inv.args, "name");
-                return raw->events->request_approval({id, inv.name, ApprovalState::Requested, target, {}, {}}, inv.origin);
+                return raw->events->request_approval({id, inv.name, ApprovalState::Requested, target, {}, {}},
+                                                     inv.origin, std::move(card));
             });
         if (!im.options.permissions_file.empty()) im.load_perms();
         for (CommandOrigin o : {CommandOrigin::ui, CommandOrigin::builder, CommandOrigin::agent, CommandOrigin::mcp,

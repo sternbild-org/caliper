@@ -210,6 +210,7 @@ public:
         if (!record_.seq) return;
         if (auto ring = ring_.lock()) {
             Event end = record_;
+            end.card.reset();
             if (state != ApprovalState::Cancelled) end.origin = command_origin_name(CommandOrigin::ui);
             end.fields["state"] = state;
             end.fields["replacement"] = result.approval;
@@ -231,12 +232,14 @@ private:
     Event record_;
 };
 
-ApprovalRecord EventRing::request_approval(ApprovalEvent request, CommandOrigin origin) {
+ApprovalRecord EventRing::request_approval(ApprovalEvent request, CommandOrigin origin,
+                                            std::shared_ptr<const json> card) {
     auto record = std::make_unique<CardRecord>(weak_from_this());
     Event event;
     event.kind = EventKind::approval;
     event.origin = command_origin_name(origin);
     event.fields = request;
+    event.card = std::move(card);
     record->request(std::move(event));
     return record;
 }

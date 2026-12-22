@@ -25,6 +25,7 @@ add_library(caliper_builder_session STATIC
     session_instrument_files.cpp
     context_bundle.cpp
     control_edit.cpp
+    approval_card.cpp
     event.cpp
     event_ring.cpp
     command_jobs.cpp

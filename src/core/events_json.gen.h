@@ -13,7 +13,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"control", "bind", "value", "key"},
         {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"},
         {"command", "event", "instrument"},
-        {"approval", "command", "state", "target", "reason", "replacement"},
+        {"approval", "command", "state", "target", "reason", "replacement", "card"},
         {"program", "change", "host", "half", "pass", "code", "message", "line", "column"},
         {"state", "value", "previous", "writer"},
         {"change", "step", "first", "latest", "playing", "speed"},
@@ -415,6 +415,122 @@ inline constexpr char kEventSchema[] = R"json(
     "attachment": {
       "type": "string",
       "description": "Attachment ID, or an empty string when absent."
+    },
+    "card": {
+      "type": "object",
+      "description": "The review card at the request. Only the windows of the person receive this field.",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "origin",
+        "who",
+        "what",
+        "loss",
+        "detail",
+        "body_lines",
+        "review",
+        "diff",
+        "full_diff",
+        "warnings",
+        "panels",
+        "rules",
+        "rule"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The command name."
+        },
+        "origin": {
+          "type": "string",
+          "description": "The origin of the command."
+        },
+        "who": {
+          "type": "string",
+          "description": "The name on the origin badge."
+        },
+        "what": {
+          "type": "string",
+          "description": "The command and its target."
+        },
+        "loss": {
+          "type": "string",
+          "description": "What the command would remove or replace."
+        },
+        "detail": {
+          "type": "string",
+          "description": "The complete command details."
+        },
+        "body_lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The lines of the command summary."
+        },
+        "review": {
+          "type": "boolean",
+          "description": "The card shows a diff."
+        },
+        "full_diff": {
+          "type": "string",
+          "description": "The unified diff of the blueprint."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The validation warnings."
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The panels that the edit changes or removes."
+        },
+        "rules": {
+          "type": "boolean",
+          "description": "The command can have a permission rule."
+        },
+        "rule": {
+          "type": "string",
+          "description": "The key of that rule."
+        },
+        "diff": {
+          "type": "array",
+          "description": "The compact changes by key.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "key",
+              "before",
+              "after"
+            ],
+            "properties": {
+              "kind": {
+                "type": "integer",
+                "description": "The type of change. Zero means changed, one means added and two means removed."
+              },
+              "key": {
+                "type": "string",
+                "description": "The key that changed."
+              },
+              "before": {
+                "type": "string",
+                "description": "The previous value."
+              },
+              "after": {
+                "type": "string",
+                "description": "The proposed value."
+              }
+            }
+          }
+        }
+      }
     },
     "entity": {
       "type": "string",

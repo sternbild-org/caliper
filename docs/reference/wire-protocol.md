@@ -79,6 +79,7 @@ The workspace name excludes the local path because every command client can read
 | `approval` | `target` | approval of a run command: the parameter or the action it names. |
 | `approval` | `reason` | Cause of denial or cancellation. Empty for consent. |
 | `approval` | `replacement` | New approval ID after a change to the reviewed content. Empty without a replacement. |
+| `approval` | `card` | The review card at the request. Only the windows of the person receive this field. |
 | `job` | `job` | Job ID. Caliper App reserves zero for submissions without an ID. |
 | `job` | `label` | Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command. |
 | `job` | `state` | Phase of this job. Values are `accepted`, `started`, `progress`, `done`, `failed`, `cancelled`, `removed`. |

@@ -375,7 +375,7 @@ std::vector<PendingApproval> CommandRegistry::pending_approvals() const {
         const auto it = commands_.find(p.invocation.name);
         out.push_back(PendingApproval{p.approval, p.invocation,
                                       it != commands_.end() ? it->second.descriptor.summary : std::string(),
-                                      p.requested_at, p.content.review});
+                                      p.requested_at, p.content.review, p.content.card});
     }
     return out;
 }
@@ -657,7 +657,7 @@ CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& e
                       inv.name + " needs the person's approval. Read the approval event with events.wait for the decision."));
     r.approval = parked.approval;
     pending_.push_back(std::move(parked));
-    if (observer_) pending_.back().publication = observer_(r.approval, inv);
+    if (observer_) pending_.back().publication = observer_(r.approval, inv, pending_.back().content.card);
     return r;
 }
 

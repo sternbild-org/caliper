@@ -75,7 +75,8 @@ public:
     // Publish after the command drain and all deferred actions for this frame.
     void publish_frame(const AppEvent& app);
     // The pending command owns its record until the decision or withdrawal.
-    ApprovalRecord request_approval(ApprovalEvent request, CommandOrigin origin);
+    ApprovalRecord request_approval(ApprovalEvent request, CommandOrigin origin,
+                                    std::shared_ptr<const nlohmann::json> card = {});
     // State and cursor share one lock. Reads after this cursor cannot miss
     // an update that arrived while the client received its snapshot.
     EventRead snapshot(const EventFilter& filter = {}) const;

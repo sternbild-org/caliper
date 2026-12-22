@@ -6,7 +6,7 @@
 // destructive, and asks for a destructive command from agent, mcp and api.
 //
 // On ask, the registry parks the invocation under an approval id and answers
-// "command.needs_approval"; only the app's own UI decides, through
+// "command.needs_approval"; only the windows of the person decide, through
 // CommandRegistry::approve() and deny() (or the queue's), so an agent cannot
 // approve its own request. A policy that throws is treated as a deny.
 //
@@ -33,6 +33,7 @@ struct ApprovalContent {
     nlohmann::json review;
     std::function<bool()> validate;
     std::optional<std::string> digest;
+    std::shared_ptr<const nlohmann::json> card;
 
     ApprovalContent(nlohmann::json value = nullptr, std::function<bool()> check = {})
         : review(std::move(value)), validate(std::move(check)) {}
@@ -67,6 +68,7 @@ struct PendingApproval {
     std::string summary;  // the command's summary
     std::string requested_at;  // UTC
     nlohmann::json review;     // what the ApprovalReview gave, such as a blueprint edit's diff; null when none
+    std::shared_ptr<const nlohmann::json> card;  // Only the windows of the person receive the card.
 };
 
 // {"approval", "invocation", "summary", "requested_at", "review"}.

@@ -36,6 +36,8 @@ struct Event {
     // The party that submitted the command of a command job (CommandOwner).
     // Null for an event that holds no answer of a command.
     std::shared_ptr<const CommandOwner> owner;
+    // The card belongs to both windows of the person. Other readers get only the event.
+    std::shared_ptr<const nlohmann::json> card;
 };
 
 // The event in the command table's form: seq, time, kind, panel, view and

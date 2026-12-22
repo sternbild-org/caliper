@@ -14543,6 +14543,122 @@
                   "description": "control: the control's target, such as param:lr.",
                   "type": "string"
                 },
+                "card": {
+                  "additionalProperties": false,
+                  "description": "The review card at the request. Only the windows of the person receive this field.",
+                  "properties": {
+                    "body_lines": {
+                      "description": "The lines of the command summary.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "detail": {
+                      "description": "The complete command details.",
+                      "type": "string"
+                    },
+                    "diff": {
+                      "description": "The compact changes by key.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "after": {
+                            "description": "The proposed value.",
+                            "type": "string"
+                          },
+                          "before": {
+                            "description": "The previous value.",
+                            "type": "string"
+                          },
+                          "key": {
+                            "description": "The key that changed.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "description": "The type of change. Zero means changed, one means added and two means removed.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "key",
+                          "before",
+                          "after"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "full_diff": {
+                      "description": "The unified diff of the blueprint.",
+                      "type": "string"
+                    },
+                    "loss": {
+                      "description": "What the command would remove or replace.",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "The command name.",
+                      "type": "string"
+                    },
+                    "origin": {
+                      "description": "The origin of the command.",
+                      "type": "string"
+                    },
+                    "panels": {
+                      "description": "The panels that the edit changes or removes.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "review": {
+                      "description": "The card shows a diff.",
+                      "type": "boolean"
+                    },
+                    "rule": {
+                      "description": "The key of that rule.",
+                      "type": "string"
+                    },
+                    "rules": {
+                      "description": "The command can have a permission rule.",
+                      "type": "boolean"
+                    },
+                    "warnings": {
+                      "description": "The validation warnings.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "what": {
+                      "description": "The command and its target.",
+                      "type": "string"
+                    },
+                    "who": {
+                      "description": "The name on the origin badge.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "origin",
+                    "who",
+                    "what",
+                    "loss",
+                    "detail",
+                    "body_lines",
+                    "review",
+                    "diff",
+                    "full_diff",
+                    "warnings",
+                    "panels",
+                    "rules",
+                    "rule"
+                  ],
+                  "type": "object"
+                },
                 "change": {
                   "description": "Change to the time cursor, run or program.",
                   "enum": [
