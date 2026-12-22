@@ -298,6 +298,9 @@ struct SessionOptions {
     std::function<void(const Error&)> on_state_problem;
     // Called after the manifest temporary file closes and before its atomic rename.
     std::function<void()> before_checkpoint_publish;
+    // The host can start jobs before it opens the workspace. Adopt that
+    // workspace's ring so those events and later commands share a sequence.
+    std::shared_ptr<EventRing> events;
 };
 
 // A rule's reach when the person answers a card: this session, or saved.

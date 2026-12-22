@@ -89,9 +89,11 @@ CommandInvocation wait_call(json args) {
 }  // namespace
 
 TEST_CASE("the event kinds have stable names and the ring keeps 1024 events") {
-    for (EventKind k : {EventKind::pick, EventKind::select, EventKind::control, EventKind::run, EventKind::blueprint,
-                        EventKind::approval, EventKind::program, EventKind::state, EventKind::cursor, EventKind::chat})
-        CHECK(event_kind_from_name(event_kind_name(k)) == k);
+    for (const char* name : kEventKinds) {
+        const auto kind = event_kind_from_name(name);
+        REQUIRE(kind);
+        CHECK(std::string(event_kind_name(*kind)) == name);
+    }
     CHECK_FALSE(event_kind_from_name("hover"));
     CHECK(EventRing::kCapacity == 1024);
 }
@@ -151,17 +153,16 @@ TEST_CASE("events: the ring numbers events from 1, stamps their time and gives t
 
 TEST_CASE("events: the ring keeps the newest events and reports the events it dropped after a cursor") {
     EventRing ring;
-    for (int i = 0; i < 1030; ++i) ring.push(make(i % 2 ? EventKind::pick : EventKind::run));
-    EventRead r = ring.read(0, {}, 2000);
-    CHECK(r.events.size() == 1024);
-    CHECK(r.events.front().seq == 7);
-    CHECK(r.lost == 6);
-    CHECK(r.cursor == 1030);
-    CHECK(ring.read(3, {}, 1).lost == 3);
-    CHECK(ring.read(6, {}, 1).lost == 0);
-    CHECK(ring.read(1000, {}, 64).lost == 0);
-    // Lost counts dropped events of every kind, whatever the filter.
-    CHECK(ring.read(0, EventFilter{{EventKind::control}, {}}, 64).lost == 6);
+    const auto first = ring.push(make(EventKind::run));
+    // One extra pick forces one eviction. The run keeps its own history.
+    for (std::size_t i = 0; i <= EventRing::kCapacity; ++i) ring.push(make(EventKind::pick));
+    auto r = ring.read(0, {}, EventRing::kCapacity + 1);
+    REQUIRE(r.events.size() == EventRing::kCapacity + 1);
+    CHECK(r.events.front().seq == first);
+    CHECK(r.lost == first + 1);
+    CHECK(ring.read(first, {}, 1).lost == 1);
+    CHECK(ring.read(first + 1, {}, 1).lost == 0);
+    CHECK(ring.read(0, EventFilter{{EventKind::run}, {}}, 1).lost == 0);
 
     EventRing small(4);
     for (int i = 0; i < 6; ++i) small.push(make(EventKind::pick));

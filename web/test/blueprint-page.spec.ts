@@ -7,7 +7,7 @@ import {
   waitForBlueprintDraw, type Json, type MockApp,
 } from './blueprint-mock.js';
 import { REPO, shotPath } from './util.js';
-import { HOUSE_PIGMENTS, TOKENS } from '../src/render/palette.gen.js';
+import { HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
 
 const DASHBOARD = {
   caliper_blueprint: 4,

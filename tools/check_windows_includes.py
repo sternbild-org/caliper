@@ -115,9 +115,6 @@ OFF_ON_WINDOWS = (
 
 
 def off_on_windows(rel: str) -> bool:
-    # The WGSL tests build without the builder.
-    if rel == "src/compute/programs/tests/wgsl_tests.cpp":
-        return False
     # The host also uses these workspace file operations when the builder is off.
     if rel in {"src/core/workspace/workspace_files.cpp", "src/app/builder/demo_files.cpp"}:
         return False

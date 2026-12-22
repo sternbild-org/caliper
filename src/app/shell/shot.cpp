@@ -11,6 +11,7 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #endif
 #include "app/builder/app_hooks.h"
+#include "app/builder/workspace_events.h"
 #include "app/builder/blueprint_page.h"
 #include "runtime/embed/core_lifecycle.h"
 #include "protocol/env_gen.h"
@@ -239,6 +240,8 @@ int run_shot(const CommandLine& cl) {
     s.page = std::make_unique<InstrumentPage>();
     InstrumentPage& page = *s.page;
     services_init();
+    WorkspaceEvents workspace_events;
+    workspace_events.start();
     s.services = true;
     set_dock_hint_sink(
         [](void* layout, const char* title, uint32_t role) {
@@ -324,7 +327,12 @@ int run_shot(const CommandLine& cl) {
         h.instruments_json = [&] { return instruments_json(loader); };
         h.launch = [&launch](const std::string& id, const caliper_api::CommandSource&) { return launch(id); };
         h.request_capture = [&] { capture_wanted = true; };
-        s.session->start(app_session_options(cl, /*scripts_allowed=*/true), std::move(h));   // no window
+        auto options = app_session_options(cl, /*scripts_allowed=*/true);
+#if CALIPER_WITH_BUILDER
+        // A headless capture can serve the same event requests as the window.
+        options.events = workspace_events.ring;
+#endif
+        s.session->start(std::move(options), std::move(h));
 #if CALIPER_WITH_BUILDER
         // Scene and UI pieces pinned to the workspace resolve against the
         // session's workspace, or an external blueprint instrument's folder
@@ -463,7 +471,14 @@ int run_shot(const CommandLine& cl) {
         fi.delta_sec = dt;
 
         s.renderer->canvas_new_frame();
-        auto views = host_job_system().views();
+#if CALIPER_WITH_BUILDER
+        // A capture has an instrument page but no live attachment.
+        workspace_events.ring->publish_frame(caliper_builder::AppEvent{
+            on_blueprint ? caliper_builder::AppPage::Blueprint : caliper_builder::AppPage::Instrument,
+            fs::path(s.session->workspace()).filename().string(),
+            on_blueprint ? blueprint_page.instrument_id() : loader.at(current).manifest.id, false, {}, {}});
+#endif
+        auto views = workspace_events.jobs();
         tray.note_failures(views);
         tray.begin_frame(std::move(views), now);
         if (on_blueprint) {

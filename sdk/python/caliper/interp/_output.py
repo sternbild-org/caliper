@@ -7,7 +7,7 @@ import torch
 
 from .._intervention_protocol import internal_forward, is_internal_forward
 from ._labels import display_text, token_label
-from ._memory import autorelease_scope
+from .._autorelease_mac import autorelease_scope
 from ._prompt import prompt_inputs
 
 
