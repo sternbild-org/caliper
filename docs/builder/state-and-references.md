@@ -69,14 +69,14 @@ A retarget state whose choices are not all source ids is `blueprint.reference_ty
 Exactly one of the keys `control`, `selection` and `state` names the input.
 
 ```text
-{ control = "<control id>" [, field = "lo" | "hi"] [, default = <literal>] }
-{ selection = "<panel id>", field = "<pick field>" [, entity = "<entity path>"] [, default = <literal>] }
+{ control = "<control id>" [, default = <literal>] }
+{ selection = "<panel id>" [, field = "<pick field>"] [, entity = "<entity path>"] [, default = <literal>] }
 { state = "<state id>" [, field = "<field>"] [, default = <literal>] }
 ```
 
 | Form | Reads |
 |---|---|
-| `control` | The current value of a control. A control bound to `param:<name>` gives the last value that the script reported. |
+| `control` | The current value of a control. A parameter control supplies the pending value if one exists, then the value from the script. |
 | `selection` | One field of the last pick in the panel, as [Pick Fields](scene-entities.md#pick-fields) lists them. With `entity`, only a pick on that entity counts. |
 | `state` | The current value of a state variable. A range state takes `field` with `lo` or `hi`. The built-in state `cursor` takes the fields of the [time cursor](time-cursor.md#cursor). |
 

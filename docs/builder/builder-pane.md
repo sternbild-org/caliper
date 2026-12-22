@@ -24,7 +24,7 @@ While a long command runs on the app's worker, such as an agent's query or impor
 
 ## Session Recovery
 
-Caliper App starts on the landing screen. When the builder opens a workspace, it restores the open blueprint, its unsaved edits, and both history stacks. Undo and Redo use the same groups as before.
+At startup the app can reopen a recent project or demo. Otherwise it shows the landing screen. When the builder opens a workspace, it restores the open blueprint, its unsaved edits, and both history stacks. Undo and Redo use the same groups as before.
 
 Each stacked preview keeps its edits and scope. The preview can open before its run attaches. Its panels read live data when their providers attach. If the saved edits no longer apply, Activity identifies the discarded preview.
 
@@ -57,12 +57,12 @@ Metrics are grouped by run, newest first. Each run is one line with its name, it
 
 A click selects a row or a column and shows it in Properties. A drag of a row or a column onto the canvas makes a panel there. The primitive suits the data:
 
-- **Series:** a column, or a table with numeric columns.
-- **Heatmap:** a rank-2 tensor.
-- **Points:** `[n, 2]` and `[n, 3]`.
+- **Series** for a column, a rank-1 tensor, or a table with a numeric column after the first.
+- **Heatmap** for rank-2 tensors outside the points rule.
+- **Points** for `[n, 2]` and `[n, 3]` when `n` is at least 16.
 - **Image:** `[H, W, 3]` and `[H, W, 4]`.
 - **Table:** other tables.
-- **Histogram:** everything else.
+- **Text** for a remaining tensor with one element. **Histogram** for other known shapes. An unknown shape without a selected column gives a table.
 
 A drop on a panel binds the source to one of that panel's slots instead. ⏎ Add in the header, Enter in the list or a double click makes the same panel without a drag.
 
