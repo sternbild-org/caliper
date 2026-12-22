@@ -83,7 +83,7 @@ if (!session.wait_connected(5000)) {
 }
 ```
 
-`connect()` accepts either `http://` or `ws://` URLs and appends `/v3/stream` and `?token=` when absent. The call returns immediately and reconnects in the background if the hub restarts. Call `session.disconnect()` to detach from the hub while local views stay active, or call `session.close()` at program exit.
+`connect()` adds `/v3/stream` to an HTTP or WebSocket URL with an empty or root path. It adds a nonempty token unless a query field starts with the literal text `token=`. The connection and retries run in the background. The call first waits for a previous upstream thread to exit. Call `session.disconnect()` to detach from the hub while local views stay active, or call `session.close()` at program exit.
 
 ## Local Shared Memory
 

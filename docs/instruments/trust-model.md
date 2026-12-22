@@ -16,11 +16,11 @@ Caliper App checks the manifest before it starts the instrument host. The instru
 
 An instrument library remains trusted code. Its process has the privileges of the person who runs Caliper App. The process boundary protects the app address space, but it does not sandbox the instrument. An instrument written as a blueprint has no library and stays in the app process. See [Blueprint-Based Instruments](#blueprint-based-instruments).
 
-`caliper shot`, Caliper App on Windows, and embed hosts load libraries in their own processes. The crash guard remains their fault boundary. The fixture host also uses in-process loading.
+`caliper shot`, Caliper App on Windows, and embed hosts load libraries in their own processes. The crash guard remains their fault boundary. The test calls the instrument descriptor that it links. The fixture host supplies the service tables.
 
 ## Pre-Flight Checks
 
-The first line of defense runs before any instrument code does. Each instrument ships a manifest (`<stem>.caliper.toml`) that declares the Instrument ABI epoch of its build, the minimum host version, and the services it requires. Caliper App checks the manifest before the `dlopen`. An instrument built for another Instrument ABI epoch, or one that needs a service the instrument host cannot supply, never loads. The landing screen lists it as `REFUSED`, and the Inspector gives the reason.
+The first line of defense runs before any instrument code does. A library manifest declares the ABI epoch and can specify a minimum host version and required services. Caliper App checks the manifest before the `dlopen`. Caliper App refuses an incompatible manifest before it opens a library. It checks services from the binary descriptor after it opens the library. The landing screen lists it as `REFUSED`, and the Inspector gives the reason.
 
 The macOS app serves every published service to the instrument host. An unknown required service returns `app.instrument_process_service`. The message names the service. [Refusal Messages](../reference/refusal-messages.md) gives the remedy.
 
@@ -86,12 +86,12 @@ The limits of best-effort containment apply with more force on an in-process wor
 Follow these rules in every host:
 
 - Keep job code as careful as any code that runs without protection.
-- Poll `cancelled()`, thus the instrument host can stop the job within the ≤ 100 ms contract. An in-process host waits at most 5 s on Home or quit, then detaches the worker. On macOS, the instrument host allows 15 s for service and job cleanup. Incomplete cleanup then faults the instrument host and ends its process.
+- Poll `cancelled()` frequently. The job system sets a flag and the worker determines when it can stop. An in-process host waits at most 5 s on Home or quit, then detaches the worker. On macOS, the instrument host allows 15 s for service and job cleanup. Incomplete cleanup then faults the instrument host and ends its process.
 - Make the object that you pass as `user` outlive the job. Cancel it and wait for it, with a bound, in `on_cleanup`.
 
 ## Blueprint-Based Instruments
 
-An [instrument written as a blueprint](manifest.md#blueprint-based-instruments) is a folder with a manifest and a blueprint. The blueprint is a text file of sources, panels, controls, state and a layout. The folder has no library. The loader lists the instrument and never maps or executes anything for it. There is no `dlopen`, no descriptor call and no instrument entry point. Thus the crash guard and the frame watchdog have nothing to guard, and Caliper App never quarantines an instrument written as a blueprint. The app draws it as a page with its own code, from the data that the blueprint names.
+An [instrument written as a blueprint](manifest.md#blueprint-based-instruments) is a folder with a manifest and a blueprint. The blueprint is a text file of sources, panels, controls, state and a layout. The folder has no library. The loader lists the instrument without a native library. Blueprint pieces can run WGSL and Luau code. There is no `dlopen`, no descriptor call and no instrument entry point. Thus the crash guard and the frame watchdog have nothing to guard, and Caliper App never quarantines an instrument written as a blueprint. The app draws it as a page with its own code, from the data that the blueprint names.
 
 The loader checks that the data stays in place and stays small. The manifest names the blueprint by a plain file name, so the blueprint is a file in the folder of the instrument. It must be a regular file and not a symbolic link, wherever the link points. It may hold at most 512 KiB. The loader reads only the first lines of the blueprint, for its format version, when it lists the instrument. The blueprint library of the builder parses and validates the whole blueprint, and it bounds its own work on hostile text.
 

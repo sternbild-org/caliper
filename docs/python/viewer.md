@@ -52,11 +52,11 @@ The live page of Caliper App has four parts.
 
 The state in the bar is a filled, breathing diamond and `live` while the script runs. It is `waiting for the session to start` before that, and an outlined diamond and `SESSION ENDED` after the script stops. The grid fills the page and lays itself out again when the page narrows. The layout of the windows that you move, resize or dock is kept in `imgui.ini`.
 
-The window title is `Caliper - <script> (pid <pid>)`, with ` - session ended` added after the script stops. The page draws at up to 60 fps, as Caliper Viewer does, for each display refresh rate. Activity on the landing screen logs `attached`, `session ended` and `detached` with the script and its pid. It logs `attach failed` with the reason when a session refuses the app, because one more viewer holds it, it closed, or the renderer is not Metal.
+For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A stream can supply a session name or address in place of the script name. The app adds ` - session ended` after the script stops. The page draws at up to 60 fps, as Caliper Viewer does, for each display refresh rate. Activity on the landing screen logs `attached`, `session ended` and `detached` with the script and its pid. It logs `attach failed` with the reason when a session refuses the app, because one more viewer holds it, it closed, or the renderer is not Metal.
 
 ### Status Window
 
-The window title of Caliper Viewer is `caliper: <script> (<pid>)` while attached, with ` - starting` or ` - session ended` added when that applies. One window for each view shows the live data. A status window in the bottom-right corner has these lines.
+The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while attached, with ` - starting` or ` - session ended` added when that applies. If the script name is empty, the title uses the session name. One window for each view shows the live data. A status window in the bottom-right corner has these lines.
 
 | Line | Content |
 |---|---|
@@ -69,7 +69,7 @@ The window title of Caliper Viewer is `caliper: <script> (<pid>)` while attached
 | Controls | For a stream: the run bar and the details of the selection |
 | Buttons | **Detach** and **Pause** or **Resume** |
 
-The value `dropped@client` counts the snapshots that the script dropped because it had no free slot. The **Pause** button freezes the display only. The snapshots continue to come and the viewer drops them, and thus the training does not slow down. To hold the training loop, use Pause in the run bar.
+For shared memory, `dropped@client` includes producer drops due to busy slots or memory pressure. For a network stream, it can count gaps in producer sequence numbers. The **Pause** button freezes the display only. During a display pause, the local viewer can skip the snapshot poll while the producer continues. To hold the training loop, use Pause in the run bar.
 
 ### Session Timing
 
@@ -85,13 +85,13 @@ Each view has its own window on a grid that fills the page. The windows come in 
 
 The header of a window shows the name of the view on the left and a short summary on the right. The summaries are `64×32  -0.53 … 0.57` for a heatmap, `64 points  2-D  values` for points, `457 steps  last 0.0263` for a series and `32 bins  -0.53 … 0.57  n 2048` for a histogram. The header also has tools: `pause` for all views, `log` for a series or a histogram, `follow` for a series and `rotate` for 3-D points. A dot shows the state of the stream. It is bronze while the stream is live and the view has data, an outline while the view waits for its first data, and grey after the script stops.
 
-With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostics of the view. The line has the size, the renderer path, the sequence number, the update count, and the number of snapshots skipped during a pause. For shared memory, it also shows the step-to-screen latency.
+With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostics of the view. The line shows the size, renderer path, sequence number, update count and the drop count for that view in the viewer. For shared memory, it also shows the step-to-screen latency.
 
 | View | Display | Input | Hover |
 |---|---|---|---|
 | Heatmap | Fills its plot area, with a colorbar beside it | Drag pans, wheel zooms, double click fits | Row, column and value |
 | Image | Keeps equal aspect | Same as a heatmap | Row, column and RGBA value |
-| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left or right drag orbits. Middle drag or shift+drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Nearest point: index, position and label |
+| Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
 | Points, 2-D | Points on a plane | Drag pans. Wheel zooms about the cursor. | Same as 3-D |
 | Series | A line over the append index, with the latest value printed | None | Step and value |
 | Histogram | Bars at the bin centers | None | Bin range and count |
@@ -106,7 +106,7 @@ A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and C
 
 | Input | Effect |
 |---|---|
-| Drag | Orbits around the target |
+| Drag | Rotates an orbit camera or pans a planar view |
 | Right, middle, alt or ctrl drag | Pans |
 | Wheel | Zooms |
 | F, or a double click | Frames the scene again, at the angles that the camera has |
@@ -115,7 +115,7 @@ A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and C
 
 The switch changes only the camera, and the script is told nothing. A third segment shows the own axis of the scene when it is neither y nor z. The scale bar in the bottom-right corner of the picture reads a round length in the `units` of the scene, such as "0.5 m at target". In 3-D it holds at the target of the orbit, the center of the picture. The window keeps its mode and its scale bar option when the scene goes and comes back.
 
-The header says how many entities hold batches, how many items they hold (points, line segments and triangles), the bytes that the latest updates copied and the GPU time of the latest frame, for example `4 entities  3,242 items  copied 64.5 KB  gpu 0.21 ms`. Each array arrives as bytes on the stream and is copied once into a GPU buffer, and thus the header says `copied`. The drawing reads that buffer in place. A part that this viewer does not build, such as arrows or boxes, is ignored, and a line under the header says so. The scene is drawn again only when the scene, the camera or the size of the window changes.
+The header says how many entities hold batches, how many items they hold (points, line segments and triangles), the bytes that the latest updates copied and the GPU time of the latest frame, for example `4 entities  3,242 items  copied 64.5 KB  gpu 0.21 ms`. Each array arrives as bytes on the stream and is copied once into a GPU buffer, and thus the header says `copied`. The drawing reads that buffer in place. The viewer supports arrows and boxes. A notice can identify unsupported scene parts. The scene is drawn again only when the scene, the camera or the size of the window changes.
 
 A viewer that attaches late receives the state of the scene: its static items and the newest batch of each other entity part that the script still holds. Pause holds the messages of a scene until Resume, and the scene then shows the newest state.
 
@@ -135,16 +135,16 @@ The run bar is under the page bar and above the views.
 
 | Part | Shows and does |
 |---|---|
-| Run state | `running`, `pausing`, `paused at step N`, `stepping, N left`, `finished at step N` or `no checkpoint yet` |
+| Run state | `running`, `Waiting for data before pause.`, `paused at step N`, `stepping, N left`, `finished at step N` or `no checkpoint yet` |
 | Pause, Resume | Pause holds the training loop at its next checkpoint, and Resume releases it |
 | Step | Runs one step and pauses again |
 | Parameters | One control for each registered parameter, by its type |
 | Actions | One button for each registered action, then `queued` or `running`, and the result for 15 s after it ends, or `FAILED:` and the reason |
 | Right edge | The last refused request and its reason for 10 s, or the reason why the controls are off |
 
-Paused and finished runs name their current step. The script sends its run state when the state changes, not at each step, and thus the bar does not know the current step of a running loop. A parameter with a number or an integer with a range is a slider, on a log scale if the script asks for one, with a field beside it that shows and takes the exact value. A parameter without a range is a field, a boolean is a box and a choice is a menu.
+The script sends state changes and periodic reports during a run. For a paused or finished run, the bar shows the step if the script supplies one. A parameter with a number or an integer with a range is a slider, on a log scale if the script asks for one, with a field beside it that shows and takes the exact value. A parameter without a range is a field, a boolean is a box and a choice is a menu.
 
-A value that you set shows at once with the mark `pending`. The script reads a new value at its next checkpoint. The mark stays until a CONTROLS message that the script sent after its reply carries the value. A value out of range comes back clamped. A refused value returns to the value of the script, with the reason at the right edge. While you drag a slider, at most 30 values each second go to the script, and the value where the drag stops always goes last.
+A value that you set shows at once with the mark `pending`. Before the first checkpoint, the script can accept a value immediately. During a run it applies a pending value at a checkpoint. The viewer clears the local edit when a newer `CONTROLS` revision arrives after the reply and no unsent edit remains. The mark stays if the script still reports a pending value. A value out of range comes back clamped. A refused value returns to the value of the script, with the reason at the right edge. While a request is active, the viewer can combine slider edits at 30 updates per second. With no active request, it can send a change immediately. It can omit the final update if the value did not change.
 
 The page logs each change to standard error, one `[live]` line each, in Caliper Viewer as well as in the app:
 
@@ -179,4 +179,4 @@ The run bar shows the run state, the parameters and the actions to all viewers. 
 - The script takes controls, because it announced them.
 - The session is live. The controls of an ended session stay visible and are off.
 
-Before the first checkpoint of the script, Pause, Step and the actions are off with `the script has called no checkpoint yet`. A parameter can already change, and the script reads it at once. The stream carries only these requests and never a command to the app or the computer.
+Before the first checkpoint of the script, Pause, Step and the actions are off with `the script has called no checkpoint yet`. A parameter can already change, and the script reads it at once. The stream also carries view data, events and program requests.

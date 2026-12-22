@@ -117,7 +117,7 @@ Configure the external project with `-DCMAKE_PREFIX_PATH=<prefix>`. See [Package
 
 macOS, Linux, and Windows locate shared libraries through different mechanisms:
 
-- **macOS deployment target:** Caliper requires macOS 14.0 (Sonoma) or later. Both `CaliperConfig.cmake` and `caliper-embed-config.cmake` set `CALIPER_MACOS_MIN` to `14.0` and apply it to `CMAKE_OSX_DEPLOYMENT_TARGET` when unset.
+- **macOS deployment target:** Caliper requires macOS 14.0 (Sonoma) or later. Both package configurations record the build deployment target in `CALIPER_MACOS_MIN`. They apply it if neither CMake nor the environment specifies a deployment target.
 - **macOS and Linux rpath:** CMake adds build-tree rpaths automatically, and `caliper_cpp` sets `@loader_path` on macOS and `$ORIGIN` on Linux. Set `-DCMAKE_INSTALL_RPATH=<prefix>/lib` on installed binaries to locate `libcaliper_cpp` and `libcaliper_embed`, and keep `libcaliper_producer.dylib` beside `libcaliper_cpp.dylib` on macOS.
 - **Windows DLL placement:** Copy `caliper_cpp.dll` (and `caliper_embed.dll` for `Caliper::Embed` or `caliper::embed`) beside your executable or add `<prefix>/bin` to `PATH`.
 
