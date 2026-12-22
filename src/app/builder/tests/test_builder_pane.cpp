@@ -28,7 +28,6 @@
 #include <memory>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace caliper_host;
@@ -1102,15 +1101,12 @@ TEST_CASE("builder pane: an edit applies while a command of another client waits
     p.select("table:run42_metrics");
     auto& queue = r.s->queue();
     queue.bind_to_current_thread([] { return true; });
-    // An agent sends a read between the drain of the frame and the drop of the person.
-    std::future<cb::CommandResult> read;
-    std::thread agent([&] {
-        cb::CommandInvocation inv;
-        inv.name = "blueprint.get";
-        inv.origin = cb::CommandOrigin::mcp;
-        read = queue.submit(std::move(inv));
-    });
-    agent.join();
+    // The server submits the edit of an agent on the frame thread, and a capture can hold it there.
+    cb::CommandInvocation inv;
+    inv.name = "panel.create";
+    inv.args = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Note"}}}};
+    inv.origin = cb::CommandOrigin::mcp;
+    auto agent = queue.submit(std::move(inv));
     const size_t steps = r.steps();
     REQUIRE_MESSAGE(p.add_primitive(blueprint::Primitive::series), p.error().code, ": ", p.error().message);
     CHECK(r.steps() == steps + 1);
@@ -1120,7 +1116,7 @@ TEST_CASE("builder pane: an edit applies while a command of another client waits
     CHECK_FALSE(p.add_primitive(blueprint::Primitive::table));
     CHECK(p.error().code == "command.busy");
     CHECK(queue.drain() == 2);
-    CHECK(read.get().ok);
+    CHECK(agent.get().error.code == "command.needs_approval");
     CHECK(r.steps() == steps);
     p.update();
     p.select("table:run42_metrics");  // The undo took the source of the first panel.
