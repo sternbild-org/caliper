@@ -38,7 +38,7 @@ The services `caliper.ui.v1` and `caliper.ui.v1_1` expose the UI toolkit. Every 
 
 Instruments written as blueprints and WGSL [Pieces](../agents/pieces.md) depend on neither Instrument ABI nor native host headers. The builder validates each blueprint and checks every WGSL piece in the sandbox before pipeline compilation.
 
-The `caliper` target depends on no instrument. A build with tests or `CALIPER_BUILD_INSTRUMENTS` also builds example instruments. External C++ instruments use `find_package(caliper-sdk)` and `caliper_add_instrument()`. The examples can also use the Caliper SDK targets in the source tree. [Caliper SDK Package](../instruments/sdk-package.md) lists the build options for in-tree instruments.
+The `caliper` target depends on no instrument. A build with tests or `CALIPER_BUILD_INSTRUMENTS` includes the Hello World instrument. The MNIST instrument also requires `CALIPER_WITH_TORCH`. External C++ instruments use `find_package(caliper-sdk)` and `caliper_add_instrument()`. The examples can also use the Caliper SDK targets in the source tree. [Caliper SDK Package](../instruments/sdk-package.md) lists the build options for in-tree instruments.
 
 ## Frame Loop
 
