@@ -1333,8 +1333,7 @@ bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
     // Unload: release the old instance as teardown() would have, had the
     // exception not stopped it — cleanup() only if initialize() had
     // succeeded (as launch() does for an initialize() that returns false),
-    // then destroy(), both guarded. Its jobs were joined when the host went
-    // Home after the quarantine.
+    // then destroy(), both guarded. The host joined its jobs after the fault.
     // A fault quarantines the entry again with the new reason. After a throw
     // from cleanup() a later restart() still calls destroy().
     if (a.stale_instance && !release_stale(a, "crashed while restarting: ")) return false;

@@ -279,6 +279,7 @@ public:
     void teardown(int idx);
     // The end of each instance of this loader: teardown() for a running one,
     // the same guarded release for one that an exception left for restart().
+    // The host joins the jobs of these instances first, as for teardown().
     void close_all();
     // Instances of closed loaders that a signal abandoned in this process.
     static std::size_t abandoned_count();

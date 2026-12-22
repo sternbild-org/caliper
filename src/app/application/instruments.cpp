@@ -293,6 +293,9 @@ void CaliperApp::launch_instrument(int idx) {
         enter_instrument(idx);
     } else {
         ui_checkpoint.recover();
+        // A throw from initialize() leaves the instance for Restart or for the
+        // close of the loader, and a job that it started can still use it.
+        if (loader_->at(idx).stale_instance) join_workers();
         // The loader marked the entry Failed with the reason; say it in
         // Activity too, so the attempt is not silent.
         landing_.log("launch failed", name, loader_->at(idx).status_text);
@@ -311,6 +314,7 @@ void CaliperApp::restart_instrument(int idx) {
         enter_instrument(idx);
     } else {
         ui_checkpoint.recover();
+        if (loader_->at(idx).stale_instance) join_workers();   // as after a failed launch
         landing_.log("restart failed", name, loader_->at(idx).status_text);
     }
 }
@@ -563,6 +567,13 @@ bool CaliperApp::blueprint_escape_pressed() const {
     return ImGui::IsKeyPressed(ImGuiKey_Escape, false) && esc_free;
 }
 
+// Joining drops every job entry, failed ones included, so a failure since the
+// tray last looked is recorded first.
+void CaliperApp::join_workers() {
+    note_failed_jobs(workspace_events_.jobs());
+    caliper_host::host_job_system().cancel_all_and_join();
+}
+
 // The instrument page's teardown, run only after the frame that drew the
 // instrument has been rendered. Order: hard-join workers (they reference
 // instrument state and the instrument's own cleanup wait is a timeout,
@@ -570,10 +581,7 @@ bool CaliperApp::blueprint_escape_pressed() const {
 // (it reads statuses live, so nothing to refresh).
 void CaliperApp::leave_instrument_page(int idx) {
     const std::string left = loader_->at(idx).manifest.name;
-    // Joining drops every job entry, failed ones included, so a
-    // failure since the tray last looked is recorded first.
-    note_failed_jobs(workspace_events_.jobs());
-    caliper_host::host_job_system().cancel_all_and_join();
+    join_workers();
     loader_->teardown(idx);
     active_instrument_ = -1;
     agent_blueprint_note_.clear();

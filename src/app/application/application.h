@@ -177,6 +177,7 @@ private:
     void note_agent_blueprint();
     bool agent_settings_open() const;
     bool blueprint_escape_pressed() const;
+    void join_workers();
     void leave_instrument_page(int idx);
     void leave_blueprint_page();
 
