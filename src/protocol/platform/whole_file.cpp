@@ -9,6 +9,21 @@
 namespace caliper {
 namespace fs = std::filesystem;
 
+fs::path settings_destination(const fs::path& path, std::error_code& ec) {
+    // Let the file system check the full chain for cycles. For a dangling
+    // link, follow its relative target before the first publication.
+    auto target = fs::canonical(path, ec);
+    if (ec != std::errc::no_such_file_or_directory) return target;
+    target = path;
+    while (fs::is_symlink(fs::symlink_status(target, ec))) {
+        const auto linked = fs::read_symlink(target, ec);
+        if (ec) return {};
+        target = target.parent_path() / linked;
+    }
+    if (ec == std::errc::no_such_file_or_directory) ec.clear();
+    return target;
+}
+
 WholeFile::WholeFile() = default;
 WholeFile::~WholeFile() = default;
 WholeFile::WholeFile(WholeFile&&) noexcept = default;

@@ -68,6 +68,10 @@ private:
                                                 FileDurability, FileAccess);
 };
 
+// Only a setting that a person edits follows a link at its final name.
+// Keep the lock beside the original name and publish beside the destination.
+std::filesystem::path settings_destination(const std::filesystem::path& path, std::error_code& error);
+
 // Publish a complete stage without replacing another writer's entry.
 std::error_code publish_new_entry(const std::filesystem::path& stage, const std::filesystem::path& target);
 
@@ -84,8 +88,7 @@ std::error_code read_whole_file(const std::filesystem::path& path, std::size_t m
 //
 // The new file has the name `.<target name>.<16 hexadecimal digits>.tmp`. A crash
 // of the process between its creation and the rename leaves it in the folder.
-// The helper does not remove such a file later, because it cannot tell it from
-// the new file of a writer that still runs.
+// The caller can remove old stages when it opens a folder that it owns.
 std::error_code write_whole_file(const std::filesystem::path& target, std::string_view bytes,
                                  FileDurability durability, FileAccess access = FileAccess::everyone);
 std::error_code write_whole_file(const std::filesystem::path& target, const FileFill& fill,

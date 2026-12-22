@@ -40,7 +40,6 @@ private:
     std::string text_, note_;
     sternbild::DesktopZoom zoom_;
     bool readable_ = true;
-    bool retry_read_ = false;
 };
 
 }  // namespace caliper_host

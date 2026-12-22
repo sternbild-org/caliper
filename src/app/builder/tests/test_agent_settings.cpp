@@ -1000,10 +1000,13 @@ TEST_CASE("desktop settings: a save preserves permissions and truncates shorter 
     const auto backup = dir / "backup";
     fs::rename(path, backup);
     fs::create_symlink(backup.filename(), path);
+    desktop.refresh();
+    REQUIRE(desktop.zoom_editable());
     desktop.set_zoom({sternbild::DesktopZoom::maximum});
-    CHECK_FALSE(desktop.zoom_editable());
     CHECK(fs::is_symlink(path));
-    CHECK(read_text(backup.string()) == "{\"future\":true,\"interface_size\":83}\n");
+    CHECK(desktop.zoom().half_steps == sternbild::DesktopZoom::maximum);
+    CHECK(read_text(backup.string()) == "{\"future\":true,\"interface_size\":" +
+                                      std::to_string(desktop.zoom().percent()) + "}\n");
 }
 
 TEST_CASE("desktop settings: out-of-range numbers never lose their original values") {
