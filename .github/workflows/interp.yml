@@ -7,6 +7,8 @@ on:
                             'src/compute/programs/library/pieces/**', 'pyproject.toml',
                             '.github/actions/pip-cache/**', '.github/workflows/interp.yml']
   pull_request:
+    # A draft starts no job here. The change to ready starts them on the same revision.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: *fixture-inputs
   workflow_dispatch:
 permissions:
@@ -18,6 +20,7 @@ concurrency:
 
 jobs:
   fixture:
+    if: github.event.pull_request.draft != true
     # Both supported desktop systems need independent results for offline CPU fixtures.
     strategy:
       fail-fast: false
