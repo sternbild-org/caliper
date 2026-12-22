@@ -171,6 +171,16 @@ struct Preview {
 };
 
 struct PageSnapshotCache;   // session_page_snapshot.cpp
+struct PageCursor;
+struct PageRead;
+
+// The blueprint that the window of the app shows: the open one, or while a staged one waits for its
+// check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
+struct ShownDocument {
+    std::shared_ptr<const Document> doc;
+    const blueprint::Blueprint* blueprint = nullptr;
+    std::optional<std::string> instrument;
+};
 
 struct Session::Impl {
     // Declared first, so that it outlives the journal that feeds it.
@@ -325,6 +335,8 @@ struct Session::Impl {
     // panel notices (Session::set_page_notices).
     CommandOutput page_snapshot(const CommandContext& ctx);
     CommandOutput saved_page_snapshot(const CommandContext& ctx);
+    ShownDocument shown_document();
+    PageRead read_page(PageSnapshotCache& cache, const ShownDocument& shown, const PageCursor& page);
     std::shared_ptr<PageSnapshotCache> page_snapshots;
     std::function<std::map<std::string, SnapshotNotice>()> page_notices;
     CommandOutput run_cmd(const CommandContext& ctx);

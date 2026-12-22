@@ -9,6 +9,7 @@
 #include <core/blueprint/control.h>
 #include <compute/programs/pieces.h>
 #include <core/session/evaluation_scope.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/panel_data.h>
 #include <core/session/piece_commands.h>
@@ -163,15 +164,23 @@ void finish_snapshot_resources(PageSnapshot& snap, const blueprint::Blueprint& b
 // app's folder form.
 class PageSnapshotWrite final : public DeferredResult {
 public:
-    PageSnapshotWrite(PageSnapshot snapshot, std::string workspace, std::shared_ptr<const blueprint::Blueprint> pinned_blueprint,
-                      std::string known_blueprint, std::string known_frame)
-        : snapshot_(std::move(snapshot)), workspace_(std::move(workspace)), pinned_blueprint_(std::move(pinned_blueprint)),
-          known_blueprint_(std::move(known_blueprint)), known_frame_(std::move(known_frame)) {}
+    // `shared_frame` is the frame part when the session keeps the frame for its next answers, and
+    // `snapshot` then has none of its own.
+    PageSnapshotWrite(PageSnapshot snapshot, std::shared_ptr<const PageFrame> shared_frame, std::string workspace,
+                      std::shared_ptr<const blueprint::Blueprint> pinned_blueprint, std::string known_blueprint,
+                      std::string known_frame)
+        : snapshot_(std::move(snapshot)), shared_frame_(std::move(shared_frame)), workspace_(std::move(workspace)),
+          pinned_blueprint_(std::move(pinned_blueprint)), known_blueprint_(std::move(known_blueprint)),
+          known_frame_(std::move(known_frame)) {}
 
     json write() const override {
-        const bool has_text_values = snapshot_.frame && !snapshot_.frame->kept_values.empty();
-        if (!pinned_blueprint_ && !has_text_values) return page_snapshot_json(snapshot_);
+        const PageFrame* frame = shared_frame_ ? shared_frame_.get() : snapshot_.frame ? &*snapshot_.frame : nullptr;
+        const bool has_text_values = frame && !frame->kept_values.empty();
+        if (!pinned_blueprint_ && !has_text_values) return page_snapshot_json(snapshot_, frame);
         PageSnapshot snapshot = snapshot_;
+        // The values of a shared frame are copied here, off the frame thread, because the steps below
+        // change the answer. The panel data, the tensors and the resource bytes stay shared.
+        if (shared_frame_) snapshot.frame = *shared_frame_;
         if (pinned_blueprint_) finish_programs(snapshot);
         // History can replace a bound text value at the same step without a panel change.
         // Hash the bytes of the captured tensors off the frame thread, before the final comparison.
@@ -260,6 +269,7 @@ private:
     }
 
     const PageSnapshot snapshot_;
+    const std::shared_ptr<const PageFrame> shared_frame_;
     const std::string workspace_;
     const std::shared_ptr<const blueprint::Blueprint> pinned_blueprint_;
     const std::string known_blueprint_;
@@ -268,22 +278,35 @@ private:
 
 }  // namespace
 
-// What the handler keeps between snapshots: the blueprint part of the document it last wrote, and
-// the data of each panel with the key it was resolved under, so that a panel whose sources, cursor
-// and references did not change is not resolved again. Frame thread only.
+// What one reading of the shown instrument keeps between frames: the blueprint part of the document
+// that it last read, the data of each panel with the key it was resolved under, so that a panel whose
+// sources, cursor and references did not change is not resolved again, and the last frame with the
+// identity of everything in it, so that a frame in which nothing changed is the same object.
+// Session sequence only.
 struct PageSnapshotCache {
     std::shared_ptr<const Document> doc;   // held, so that its address is never reused while kept
     bool staged = false;
-    std::string text;
-    std::string version;
-    blueprint::Blueprint resolved_blueprint;
-    bool has_workspace_pins = false;
-    std::map<std::string, std::string> program_pins;
-    std::vector<std::string> text_sources;
+    std::shared_ptr<const PageBlueprint> blueprint;
     std::map<std::string, std::pair<std::uint64_t, std::shared_ptr<const PanelData>>> panels;
     // The runner's last list: a frame never waits on the runner, thus while a start holds its lock the last
     // list stands, as on the app's page (ProjectLoading::run_status()).
     std::vector<RunEntry> run_entries;
+    std::uint64_t identity = 0;
+    std::shared_ptr<const PageFrame> frame;
+    std::string frame_version;
+};
+
+// The cursor of one reading: the cursor of the session, or the own cursor of a page, which holds a
+// step or follows the newest step.
+struct PageCursor {
+    bool own = false;
+    std::optional<std::int64_t> step;   // with `own`: the held step, or none for live
+};
+
+struct PageRead {
+    std::shared_ptr<const PageBlueprint> blueprint;
+    std::shared_ptr<const PageFrame> frame;
+    std::string frame_version;
 };
 
 // A saved instrument that the app does not have open, with the same reach as panel.data: its saved
@@ -344,65 +367,58 @@ CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
     std::shared_ptr<const blueprint::Blueprint> pinned_blueprint;
     if (pinned) pinned_blueprint = std::make_shared<const blueprint::Blueprint>(std::move(saved));
     CommandOutput out = CommandOutput::ok(json::object());
-    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), workspace, std::move(pinned_blueprint),
+    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), nullptr, workspace, std::move(pinned_blueprint),
                                                        known_blueprint, known_frame);
     return out;
 }
 
-CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
-    const json& args = ctx.invocation.args;
-    std::shared_ptr<const Document> d;
+ShownDocument Session::Impl::shown_document() {
+    ShownDocument out;
     {
         std::lock_guard<std::mutex> lock(doc_mutex);
-        d = doc;
+        out.doc = doc;
     }
-    PageSnapshot snap;
-    const std::string wanted = str_arg(args, "instrument");
-    // The blueprint that the app's window shows: the open one, or while a staged one waits for its
-    // check, the one shown before it.
-    const blueprint::Blueprint* bp = nullptr;
-    std::optional<std::string> instrument;
-    if (d) {
-        bp = !d->staged ? &d->blueprint : (d->displayed_blueprint ? &*d->displayed_blueprint : nullptr);
-        instrument = !d->staged ? d->instrument_id : d->displayed_instrument_id;
+    if (const Document* d = out.doc.get()) {
+        out.blueprint = !d->staged ? &d->blueprint : (d->displayed_blueprint ? &*d->displayed_blueprint : nullptr);
+        out.instrument = !d->staged ? d->instrument_id : d->displayed_instrument_id;
     }
-    snap.instrument = instrument.value_or(std::string());
-    if (!wanted.empty() && (!bp || wanted != snap.instrument)) return saved_page_snapshot(ctx);
-    if (!bp) return CommandOutput::ok(page_snapshot_json(snap));
-    snap.open_in_app = true;
+    return out;
+}
 
-    if (!page_snapshots) page_snapshots = std::make_shared<PageSnapshotCache>();
-    PageSnapshotCache& c = *page_snapshots;
+// One reading of the instrument that the window shows, at `page`. A reading in which nothing changed
+// since the last one of `c` gives the frame of that one, the same object.
+PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& shown, const PageCursor& page) {
+    const std::shared_ptr<const Document>& d = shown.doc;
+    const blueprint::Blueprint* bp = shown.blueprint;
     if (c.doc != d || c.staged != d->staged) {
+        auto b = std::make_shared<PageBlueprint>();
+        b->instrument = shown.instrument.value_or(std::string());
+        b->document = d->id;
+        b->blueprint = std::shared_ptr<const blueprint::Blueprint>(d, bp);
+        b->resolved = evaluation_blueprint(*bp, shown.instrument, d->id);
+        b->text = blueprint::to_snapshot_text(*bp);
+        Mix m;
+        m.str(b->text);
+        b->version = m.hex();
+        b->has_workspace_pins = has_workspace_pins(*bp);
+        for (const blueprint::Program& program : bp->programs)
+            if (program.piece && !program.piece->hash.empty()) b->program_pins.emplace(program.id, program.piece->hash);
+        b->text_sources = bound_text_sources(*bp);
         c.doc = d;
         c.staged = d->staged;
-        c.resolved_blueprint = evaluation_blueprint(*bp, instrument, d->id);
-        c.text = blueprint::to_snapshot_text(*bp);
-        Mix m;
-        m.str(c.text);
-        c.version = m.hex();
-        c.has_workspace_pins = has_workspace_pins(*bp);
-        c.program_pins.clear();
-        for (const blueprint::Program& program : bp->programs)
-            if (program.piece && !program.piece->hash.empty()) c.program_pins.emplace(program.id, program.piece->hash);
-        c.text_sources = bound_text_sources(*bp);
+        c.blueprint = std::move(b);
         c.panels.clear();
+        c.frame.reset();
     }
-    snap.blueprint_version = c.version;
-    const std::string known_blueprint = str_arg(args, "known_blueprint");
-    if (c.has_workspace_pins || known_blueprint != c.version) snap.blueprint_text = c.text;
+    const PageBlueprint& pb = *c.blueprint;
 
     // The frame's version: everything that the frame holds, read without resolving anything.
-    const blueprint::Blueprint& resolved = c.resolved_blueprint;
+    const blueprint::Blueprint& resolved = pb.resolved;
     const CursorState cursor = history.cursor();
     std::vector<std::int64_t> kept = history.kept_steps();
-    const auto requested_step = args.find("cursor_step");
-    const bool page_live = requested_step != args.end() && requested_step->is_null();
+    const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
-    if (requested_step != args.end() && requested_step->is_number_integer()) {
-        const auto step = requested_step->get<std::int64_t>();
-        page_step = kept.empty() ? step : std::clamp(step, cursor.first, cursor.latest);
-    }
+    if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
     const ChainContext chain{&values, &history, page_step.value_or(page_live ? cursor.latest : cursor.step),
                              page_live || (!page_step && cursor.live)};
     const std::int64_t at_step = chain.cursor_live ? std::numeric_limits<std::int64_t>::max() : chain.cursor_step;
@@ -423,9 +439,9 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         }
     }
     Mix m;
-    m.str(c.version);
+    m.str(pb.version);
     m.str(workspace_generation);
-    m.str(snap.instrument);
+    m.str(pb.instrument);
     m.u64(d->id);
     m.u64(revision);
     m.u64(retained.h);
@@ -447,11 +463,10 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const std::string run = history.run();
     m.str(run);
     std::vector<SnapshotResource> resources;
-    for (auto& [kept, version] : history.resources_at(c.program_pins, at_step))
+    for (auto& [kept, version] : history.resources_at(pb.program_pins, at_step))
         resources.push_back({std::move(kept), std::move(version)});
-    const bool has_resources = !resources.empty();
     std::vector<SnapshotKeptValue> text_values;
-    for (const std::string& source : c.text_sources)
+    for (const std::string& source : pb.text_sources)
         if (auto v = history.at(source, chain.cursor_step); v && v->second.sample_rate_hz() == 0)
             text_values.push_back({source, v->first, std::move(v->second)});
     RunControl* control = run_control.load();
@@ -511,17 +526,30 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         m.str(n.error.message);
         m.str(n.error.where);
     }
-    Mix probe = m;
+    // The identity of the frame: the small values above, the generation of each panel, and the address
+    // of each payload that can change with none of them. The frame that the cache holds keeps those
+    // payloads alive, thus an equal address is the same payload.
+    Mix identity = m;
     std::vector<std::uint64_t> generations;
     for (const blueprint::Panel& p : bp->panels) {
         generations.push_back(panel_generation(resolved, p.id, sources, &chain));
-        probe.u64(generations.back());
+        identity.u64(generations.back());
     }
-    snap.frame_version = probe.hex();
-    const std::string known_frame = str_arg(args, "known_frame");
-    if (!has_resources && text_values.empty() && known_frame == snap.frame_version) {
-        if (!snap.blueprint_text) return CommandOutput::ok(page_snapshot_json(snap));
-    } else {
+    for (const SnapshotResource& resource : resources) {
+        identity.str(resource.kept.key);
+        identity.i64(resource.kept.first);
+        identity.i64(resource.kept.last);
+        identity.i64(resource.kept.versions);
+        identity.u64(resource.at ? resource.at->serial : 0);
+        identity.u64(resource.at ? reinterpret_cast<std::uintptr_t>(resource.at->bytes.get()) : 0);
+    }
+    for (const SnapshotKeptValue& value : text_values) {
+        identity.str(value.source);
+        identity.i64(value.step);
+        identity.u64(reinterpret_cast<std::uintptr_t>(value.value.storage_owner().get()));
+    }
+    if (c.frame && c.identity == identity.h) return {c.blueprint, c.frame, c.frame_version};
+    {
         PageFrame f;
         f.workspace_generation = workspace_generation;
         f.catalog_revision = revision;
@@ -559,7 +587,6 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
             }))
             for (const auto i : reused) f.panels[i] = resolve(bp->panels[i].id);
         for (const auto& data : f.panels) m.u64(data->generation);
-        snap.frame_version = m.hex();
         for (const blueprint::StateVar& sv : bp->states) {
             blueprint::Reference ref;
             ref.kind = blueprint::Reference::Kind::state;
@@ -582,13 +609,46 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         f.load_state = std::move(load_state);
         f.load_shaders = load_shaders;
         f.notices = std::move(notices);
-        snap.frame = std::move(f);
+        c.frame_version = m.hex();
+        c.frame = std::make_shared<const PageFrame>(std::move(f));
+        c.identity = identity.h;
     }
+    return {c.blueprint, c.frame, c.frame_version};
+}
+
+CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
+    const json& args = ctx.invocation.args;
+    const ShownDocument shown = shown_document();
+    PageSnapshot snap;
+    const std::string wanted = str_arg(args, "instrument");
+    snap.instrument = shown.instrument.value_or(std::string());
+    if (!wanted.empty() && (!shown.blueprint || wanted != snap.instrument)) return saved_page_snapshot(ctx);
+    if (!shown.blueprint) return CommandOutput::ok(page_snapshot_json(snap));
+    snap.open_in_app = true;
+
+    PageCursor page;
+    if (const auto requested_step = args.find("cursor_step"); requested_step != args.end()) {
+        page.own = requested_step->is_null() || requested_step->is_number_integer();
+        if (requested_step->is_number_integer()) page.step = requested_step->get<std::int64_t>();
+    }
+    if (!page_snapshots) page_snapshots = std::make_shared<PageSnapshotCache>();
+    const PageRead read = read_page(*page_snapshots, shown, page);
+    const PageBlueprint& pb = *read.blueprint;
+    snap.blueprint_version = pb.version;
+    const std::string known_blueprint = str_arg(args, "known_blueprint");
+    if (pb.has_workspace_pins || known_blueprint != pb.version) snap.blueprint_text = pb.text;
+    snap.frame_version = read.frame_version;
+    const std::string known_frame = str_arg(args, "known_frame");
+    const bool has_resources = !read.frame->resources.empty();
+    // The writer adds the resources and the kept values to the version, thus only a frame without
+    // them is known by this version alone.
+    const bool known = !has_resources && read.frame->kept_values.empty() && known_frame == snap.frame_version;
+    if (known && !snap.blueprint_text) return CommandOutput::ok(page_snapshot_json(snap));
     std::shared_ptr<const blueprint::Blueprint> pinned_blueprint;
-    if (c.has_workspace_pins || has_resources) pinned_blueprint = std::shared_ptr<const blueprint::Blueprint>(d, bp);
+    if (pb.has_workspace_pins || has_resources) pinned_blueprint = pb.blueprint;
     CommandOutput out = CommandOutput::ok(json::object());
-    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), workspace, std::move(pinned_blueprint),
-                                                       known_blueprint, known_frame);
+    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), known ? nullptr : read.frame, workspace,
+                                                       std::move(pinned_blueprint), known_blueprint, known_frame);
     return out;
 }
 

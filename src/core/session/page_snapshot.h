@@ -127,6 +127,9 @@ struct PageSnapshot {
 };
 
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);
+// The same form with `frame` as the frame part, or without one for null. A frame that several
+// snapshots share is written from where it is, with no copy.
+nlohmann::json page_snapshot_json(const PageSnapshot& snapshot, const PageFrame* frame);
 
 // The PageSnapshot that page_snapshot_json() wrote; `why` names the first field that does not decode.
 struct PageSnapshotDecode {

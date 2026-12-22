@@ -449,13 +449,15 @@ json snapshot_pieces_json(const std::vector<SnapshotPiece>& pieces) {
     return out;
 }
 
-json page_snapshot_json(const PageSnapshot& s) {
+json page_snapshot_json(const PageSnapshot& s) { return page_snapshot_json(s, s.frame ? &*s.frame : nullptr); }
+
+json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame) {
     json o = {{"instrument", s.instrument},
               {"open_in_app", s.open_in_app},
               {"blueprint_version", s.blueprint_version},
               {"frame_version", s.frame_version}};
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
-    if (s.frame) o["frame"] = frame_json(*s.frame);
+    if (frame) o["frame"] = frame_json(*frame);
     return o;
 }
 
