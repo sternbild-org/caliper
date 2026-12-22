@@ -293,13 +293,31 @@ python3 tools/shaders/generate.py --check
 
 Pass `--check` to verify byte-exact agreement with committed files, or `--driver <exe>` to reuse a prebuilt `caliper-naga-driver`. Because generated shader headers stay committed, standard C++ builds need no Rust for built-in shaders.
 
-## Language Servers
+## Code Navigation
 
 Configure the `release` preset before you start clangd. The root `.clangd` file points clangd to the compilation database at `cmake-build-release/compile_commands.json`. The server stores its index in `cmake-build-release/.cache/clangd/index/`. To use another preset, pass `--compile-commands-dir=<build-folder>` to your local clangd.
 
 Use the repository root as the workspace root for `pyright-langserver --stdio`. Pyright reads `[tool.pyright]` in `pyproject.toml` there. It finds Caliper Py in `sdk/python/` and its dependencies in `.venv/`.
 
 From the repository root, start the TypeScript 7 server with `web/node_modules/.bin/tsc --lsp --stdio`. Set the workspace root to `web/`. Open a TypeScript file under `web/src/` first to load `web/tsconfig.json`. This project includes `sdk/js/` and `web/test/`.
+
+Run `python3 tools/code_lookup.py index` before the first C++ lookup and after large source changes. The index uses six threads by default. Set `--threads` to change the count. A C++ lookup uses two threads.
+
+The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one. The file extension selects the server. Each result gives the path, line, column and source text. Use `refs` for all references because `callers` can omit calls outside functions. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
+
+```sh
+python3 tools/code_lookup.py refs src/protocol/base/app_paths.h 43 13
+```
+
+Use the [documentation environment](#reference-generation-and-documentation-preview) for `tools/module_map.py`. The command accepts a path or a unique module name. It lists the layer, targets, test commands and documentation pages that name paths in the module. The compilation database identifies targets that compile files in the module.
+
+The map lists CTest entries by registration site, test executable or script. A shared executable can include tests for other modules. The map also lists Python tests and Playwright specs by folder. Without a configured build, the layer, pages, Python tests and Playwright specs remain available.
+
+```sh
+.docs-venv/bin/python tools/module_map.py show src/core/session
+```
+
+Add `--json` to either command for use in a script. Use `all --json` in place of `show PATH` for all modules. Without a compilation database, `targets` is `null` and the list of tests excludes CTest entries.
 
 ## Unused Code Checks
 
