@@ -103,6 +103,7 @@ In this mode the app starts as the test binaries that open hidden windows do ([T
 
 - On macOS the process has no Dock icon and no menu bar, and the system never activates it.
 - The window is created invisible and unfocused. If anything makes it visible, the app hides it again at once and says so on standard error.
+- On macOS the app draws its frames in a texture of its renderer and presents nothing to the window server.
 - The window is 1280 by 800 in screen coordinates on every display, unless `CALIPER_WINDOW_SIZE` sets another size. Thus captures have the same size everywhere, and the framebuffer is that size times the display's scale.
 - The app reads and writes no `imgui.ini`, so every run shows the layout of a first run and the saved layout stays as it is.
 - The app needs `CALIPER_DATA_DIR` because a hidden app never uses your own app-data folder. Without the variable it stops before it creates anything, prints `caliper: the hidden app (--hidden) has no data folder of its own ...` on standard error and exits with 1 ([App-Data Folder](folders-and-environment.md#app-data-folder)).

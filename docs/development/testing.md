@@ -300,9 +300,17 @@ Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwr
 
 ### Hidden Windows
 
-`caliper_gfx_tests` opens its window hidden and never shows or focuses it. On macOS the test process also shows no Dock icon and no menu bar. The suite starts GLFW through `tests/support/glfw_background.h`, which sets `GLFW_COCOA_MENUBAR` to false and sets the activation policy to `NSApplicationActivationPolicyProhibited` around `glfwInit()` (`src/app/platform/background_process.h`). One case in the suite checks that the policy still holds.
+`caliper_gfx_tests` and `caliper_export_tests` open their windows hidden and never show or focus them. The suites start GLFW through `tests/support/glfw_background.h`. On macOS this file selects the null platform of GLFW, whose windows are plain memory. The process then makes no window in the window server, shows no Dock icon and needs no login at the screen. One case in each suite checks the platform.
 
-Caliper App uses the same mechanism with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). The ctest entry `caliper_cli_app_hidden` (`src/app/api/tests/test_api.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. Without a Metal device the entry is skipped.
+The Metal renderer makes no `CAMetalLayer` for a window that is hidden when the renderer starts. It draws the frames in its own texture and presents nothing. The same rule applies to Caliper App with `--hidden`. Thus these runs do not test the presentation of a frame.
+
+These tests need a native window, because it is what they test:
+
+- `sdk/python/tests/test_window_real.py` presents frames in a visible window. The variable `CALIPER_TEST_NO_WINDOW=1` skips it.
+- `caliper_cpp_embed_tests` presents frames in the view of a host window, which is the window mode of the Caliper C++ view part.
+- `caliper_mouse_latency_tests` sends native mouse events to a hidden window. It sets the activation policy to `NSApplicationActivationPolicyProhibited` around `glfwInit()` (`src/app/platform/background_process.h`), thus it has no Dock icon and no menu bar.
+
+Caliper App also uses the background activation policy with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). Its hidden window is a native window. On macOS the app needs a login at the screen, and without one it stops at once with a message. The ctest entry `caliper_cli_app_hidden` (`src/app/api/tests/test_api.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. Without a Metal device the entry is skipped.
 
 ## Caliper C++ View Part and Live Streaming
 

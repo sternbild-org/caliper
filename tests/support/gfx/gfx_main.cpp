@@ -1,8 +1,8 @@
 // caliper_gfx_tests — windowed, pixel-exact proof of the tensor->texture path
 // (docs/development/testing.md). NOT part of the headless ctest default; registered under
-// the "gfx" label and requires a GUI session. If glfwInit() fails (headless
-// CI), every case is reported skipped — counted, and the binary exits with the
-// skip code so ctest shows "Skipped", not "Passed" (gpu_skip.h). With
+// the "gfx" label. On macOS it needs no login at the screen. If glfwInit() fails,
+// every case is reported skipped — counted, and the binary exits with the skip
+// code so ctest shows "Skipped", not "Passed" (gpu_skip.h). With
 // CALIPER_REQUIRE_GPU=1 those skips are failures.
 //
 // This runs the SAME §16 matrix on the platform's backend: Metal on Apple
@@ -60,9 +60,8 @@ namespace {
 // envs come up — each env owns only its window + ImGui context. A function-local
 // guard is initialized by the first env that constructs, so it tears down after
 // every env (reverse static-destruction order), avoiding a double-terminate.
-// GLFW starts without a menu bar and the process keeps the background
-// activation policy, so no Dock icon appears while the suite runs
-// (glfw_background.h).
+// On macOS GLFW starts on its null platform, so no Dock icon appears while the
+// suite runs (glfw_background.h).
 struct GlfwGuard {
     bool ok;
     GlfwGuard() : ok(!caliper_test::force_no_gpu() && caliper_test::glfw_init_in_background()) {}
@@ -1757,20 +1756,17 @@ TEST_CASE("gfx/Vulkan+CUDA: imported window exceeding the allocation is rejected
 #endif  // CALIPER_HAVE_VULKAN
 
 // ---------------------------------------------------------------------------
-// The suite's hidden windows give the test process no Dock icon or menu bar:
-// after GLFW is up and the platform renderer's hidden window exists, the
-// activation policy is still the background one (on macOS; elsewhere there is
-// nothing to show).
+// The suite's hidden windows give the test process no Dock icon or menu bar: on
+// macOS they are windows of the null platform of GLFW, which starts no AppKit
+// application (elsewhere there is nothing to show).
 // ---------------------------------------------------------------------------
 TEST_CASE("gfx: the test process has no Dock icon or menu bar") {
 #if defined(CALIPER_HAVE_METAL)
     if (!metal_env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
-#elif defined(CALIPER_HAVE_VULKAN)
-    if (!vk_env().ok) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
+    CHECK(glfwGetPlatform() == GLFW_PLATFORM_NULL);
 #else
-    CALIPER_SKIP_NOT_APPLICABLE("no renderer on this platform");
+    CALIPER_SKIP_NOT_APPLICABLE("only macOS has a Dock icon to suppress");
 #endif
-    CHECK(caliper_host::background_activation_policy_active());
 }
 
 CALIPER_GPU_TEST_MAIN()
