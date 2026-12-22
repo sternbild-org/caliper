@@ -112,9 +112,9 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
                 CHECK(dp == json::object());
             }
         }
-        // Annotations follow the flags; app.launch changes what the app shows.
+        // Annotations follow the table.
         const json& ann = tool["annotations"];
-        CHECK(ann["readOnlyHint"] == (!d.mutates && d.name != "app.launch" && d.effect != caliper_builder::CommandEffect::run));
+        CHECK(ann["readOnlyHint"] == (d.effect == caliper_builder::CommandEffect::read));
         CHECK(ann["destructiveHint"] == d.destructive);
         CHECK(ann["openWorldHint"] == false);
         // The output schema is the result schema, without a PNG's bytes.

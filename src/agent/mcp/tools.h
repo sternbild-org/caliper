@@ -8,9 +8,8 @@
 // - the input schema is the top-level relaxation of the command's `args`;
 // - the output schema is the command's `result`, without `png_base64` when the
 //   result carries a PNG, since the PNG travels as image content;
-// - the annotations follow the flags: readOnlyHint when the command does not
-//   mutate (except app.launch, which changes what the app shows),
-//   destructiveHint from `destructive`, and openWorldHint false, since every
+// - the annotations follow the table: readOnlyHint when the effect of the
+//   command is `read`, destructiveHint from `destructive`, and openWorldHint false, since every
 //   tool acts on the local app only.
 //
 // A table comes either from the app (GET /v0/commands) or from the descriptor
