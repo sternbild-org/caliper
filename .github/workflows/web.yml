@@ -38,6 +38,9 @@ jobs:
     name: web-scope
     # The views job runs only after this job succeeds.
     if: github.event.pull_request.draft != true
+    permissions:
+      contents: read
+      actions: read  # Find the merge group run of a pushed commit.
     runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
     outputs:
       native: ${{ steps.decide.outputs.native }}
@@ -55,9 +58,11 @@ jobs:
   # Chromium on SwiftShader, which needs no GPU, and uploads them as the
   # artifact caliper-views, which tools/fetch_wasm.py downloads and the wheel
   # job below packs. The files are not checked in.
+  # After a merge, the push run builds the module for the artifact and the wheel. It leaves out the steps
+  # that test, because the merge group tested the commit.
   views:
     needs: scope
-    if: needs.scope.outputs.native == 'true'
+    if: needs.scope.outputs.native == 'true' || github.event_name == 'push'
     # macOS, as in the Build workflow: the headless checks' flags
     # (web/wasm/README.md, "Checking") are verified on macOS.
     runs-on: macos-15
@@ -101,7 +106,7 @@ jobs:
       - run: python tools/build_wasm.py
       # The module on its own, in Playwright's Chromium headless shell on SwiftShader.
       - name: Check the module
-        if: ${{ !inputs.nightly }}
+        if: needs.scope.outputs.native == 'true' && !inputs.nightly
         working-directory: web/wasm/test
         run: |
           npm ci
@@ -147,6 +152,7 @@ jobs:
       # The colormap's boundary cases from the C++ (tests/support/shaders/colormap_cases_tool.cpp),
       # which the browser rows of the colormap by keys and the Canvas 2D colormap compare with.
       - name: Write the colormap's cases
+        if: needs.scope.outputs.native == 'true'
         run: |
           c++ -std=c++17 -Isrc -Isdk/instrument/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
               src/runtime/tensor_bridge/tensor_bridge.cpp -o "$RUNNER_TEMP/caliper_colormap_cases"
@@ -156,7 +162,7 @@ jobs:
       # After a test failure, install it only if setup supplied Node and CALIPER_PYTHON.
       - name: Install web dependencies
         id: web-deps
-        if: ${{ !cancelled() && steps.test-python.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.scope.outputs.native == 'true' && steps.test-python.outcome == 'success' }}
         run: npm ci
       # The element with the fresh module from sdk/python/caliper/_web/, and without it
       # (fallback.spec.ts). The webgpu project needs a GPU and is left out. The
@@ -169,6 +175,7 @@ jobs:
       # (uploaded below); the report never opens a browser.
       - name: Build the web package for its tests
         id: web-build
+        if: needs.scope.outputs.native == 'true'
         run: |
           npx playwright install chromium-headless-shell
           "$CALIPER_PYTHON" tools/shared_colors.py --check
@@ -176,6 +183,7 @@ jobs:
           npm run build:test
           npm test
       - name: Test the web package on SwiftShader
+        if: needs.scope.outputs.native == 'true'
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/swiftshader
@@ -197,6 +205,7 @@ jobs:
       - if: ${{ !cancelled() && steps.web-deps.outcome == 'success' }}
         run: '"$CALIPER_PYTHON" tools/build_web.py --check --no-install'
       - run: '"$CALIPER_PYTHON" -m pytest -p conftest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py'
+        if: needs.scope.outputs.native == 'true'
         env:
           PYTHONPATH: sdk/python
       - uses: actions/upload-artifact@v7
@@ -220,9 +229,6 @@ jobs:
             web/playwright-report
             web/test-results
           if-no-files-found: ignore
-      - uses: ./.github/actions/source-cache
-        with:
-          mode: save
 
   # The wheel, with the views the job above built, as a release would build
   # it: the artifact goes into sdk/python/caliper/_web/ first, and the wheel build
@@ -276,6 +282,3 @@ jobs:
           name: caliper-wheel
           path: ${{ runner.temp }}/dist/*.whl
           if-no-files-found: error
-      - uses: ./.github/actions/native-sources
-        with:
-          mode: save

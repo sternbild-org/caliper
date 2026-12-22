@@ -11,7 +11,8 @@ runs:
   using: composite
   steps:
     # The jobs of one system share a cache, because a configure of the release preset fetches each archive that
-    # another configure on that system needs. The run in the key lets a larger set replace a smaller one.
+    # another configure on that system needs. Thus only the cache jobs of Build save. The run in the key lets a
+    # complete set replace an incomplete one.
     - id: scope
       if: inputs.mode == 'restore'
       shell: bash

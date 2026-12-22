@@ -36,6 +36,9 @@ env:
 jobs:
   scope:
     name: scope
+    permissions:
+      contents: read
+      actions: read  # Find the merge group run of a pushed commit.
     runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
     outputs:
       native: ${{ steps.decide.outputs.native }}
@@ -68,24 +71,31 @@ jobs:
     steps: &sanitizer-steps
       - if: needs.scope.result != 'success'
         run: exit 1
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/native-sources
+      - &checkout
+        uses: actions/checkout@v7
+      - &sources
+        uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - run: brew install ninja uv
-      - uses: ./.github/actions/main-cache
+      - &brew
+        run: brew install ninja uv
+      - &libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
-      - id: sccache
+      - &objects
+        id: sccache
         uses: ./.github/actions/compiler-cache
         with:
           configuration: ${{ env.OBJECTS }}
-      - uses: ./.github/actions/test-python
+      - &test-python
+        uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
-      - uses: ./.github/actions/main-cache
+      - &wgsl
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -94,18 +104,14 @@ jobs:
           key: caliper-wgsl-source-macos-arm64-${{ env.SANITIZER }}-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
       # The machine's part of the configure passes the compiler launcher and test Python, as the local
       # gate does.
-      - id: build
+      - &build
+        id: build
         name: Build
         run: >-
           tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
-      # Save after compilation because later test failures leave valid objects. One job of each kind saves.
-      - if: env.SUITES == 'cpu' || env.SUITES == 'cpu-builder'
-        uses: ./.github/actions/save-compiler-cache
-        with:
-          key: ${{ steps.sccache.outputs.save-key }}
       # sanitize.sh exits with the status of ctest, which is non-zero when a test fails. The check after it
       # verifies the exit status, JUnit results, and sanitizer report directory, and decides the result.
       # The suites with a GPU label run on the runner's Metal device (Apple Paravirtual device). --require-gpu
@@ -178,9 +184,6 @@ jobs:
       - name: Warn about a failed diagnostic upload
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         run: echo "::warning title=Sanitizer artifacts::Upload failed for sanitizer-$SANITIZER-$SUITES. See the job log and summary."
-      - uses: ./.github/actions/native-sources
-        with:
-          mode: save
 
   tsan-suites:
     name: tsan-${{ matrix.suites }}
@@ -208,6 +211,36 @@ jobs:
       OBJECTS: tsan-main
       SUITES: stress
     steps: *sanitizer-steps
+
+  # A merge moves main to a commit that the merge group tested. Then these jobs build each sanitizer once
+  # and save its archive, and the suites do not run. A manual run makes the same builds and saves nothing.
+  cache:
+    name: cache-${{ matrix.sanitizer }}
+    if: ${{ !inputs.stress && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: asan
+            objects: asan-all
+          - sanitizer: tsan
+            objects: tsan-main
+    runs-on: macos-15
+    env:
+      SANITIZER: ${{ matrix.sanitizer }}
+      OBJECTS: ${{ matrix.objects }}
+    steps:
+      - *checkout
+      - *sources
+      - *brew
+      - *libtorch
+      - *objects
+      - *test-python
+      - *wgsl
+      - *build
+      - uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
 
   # The jobs of one sanitizer supply one required check. A matrix has the result success only if each of
   # its jobs has it. Report failed or missing jobs, but never turn a superseded run into a failure.

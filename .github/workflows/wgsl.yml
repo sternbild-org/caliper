@@ -90,9 +90,6 @@ jobs:
             wgsl-out/*.tar.gz
             wgsl-out/*.sha256
           if-no-files-found: error
-      - uses: ./.github/actions/native-sources
-        with:
-          mode: save
 
   # On a manual run from main with publish set, the archives become the assets of the release
   # caliper-wgsl-<version>, with their hashes, which go into tools/shaders/caliper-wgsl/prebuilt.cmake.

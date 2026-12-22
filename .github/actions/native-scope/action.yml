@@ -1,8 +1,8 @@
 name: Native scope
-description: Exclude documentation and site changes with the path rules of the event base.
+description: Exclude documentation and site changes, and pushed commits that a merge group tested.
 outputs:
   native:
-    description: True when the change needs native checks.
+    description: True when this run must do the native checks.
     value: ${{ steps.check.outputs.native }}
 runs:
   using: composite
@@ -11,13 +11,25 @@ runs:
       shell: bash
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        GH_TOKEN: ${{ github.token }}  # The job of the caller needs the permission actions: read.
       run: |
-        # Manual, push and scheduled runs have no review diff. Their callers select the lane.
+        # Manual and scheduled runs have no review diff. Their callers select the lane.
         case "$GITHUB_EVENT_NAME" in
           pull_request|merge_group)
             # The base defines the exclusions. Isolated Python ignores modules in the checkout.
             result=$(git show "${BASE_SHA:?}:tools/sanitizer_expectations.py" |
               python3 -I - --check-pr-paths "$BASE_SHA" HEAD)
+            ;;
+          push)
+            # The merge queue moves main to the head commit of a merge group. The run of the calling
+            # workflow for that group thus tested the pushed commit. The queue merges when the required
+            # checks pass, so another job of that run can still be active and reports on the same commit.
+            # A push without such a run did not come from the queue. It needs the checks, also when the
+            # query fails.
+            workflow=${GITHUB_WORKFLOW_REF%@*}
+            tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow##*/}/runs?event=merge_group&head_sha=$GITHUB_SHA" \
+              --jq 'any(.workflow_runs[]; .conclusion == "success" or .status != "completed")') || tested=
+            if [ "$tested" = true ]; then result=native=false; else result=native=true; fi
             ;;
           *) result=native=true ;;
         esac

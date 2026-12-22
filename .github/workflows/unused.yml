@@ -16,9 +16,12 @@ concurrency:
 
 jobs:
   # A docs-only change cannot change which target holds a source file, thus it
-  # needs no native runner. The checker that Build also calls holds the path rule.
+  # needs no native runner. The same action decides for Build.
   scope:
     name: unused-scope
+    permissions:
+      contents: read
+      actions: read  # Find the merge group run of a pushed commit.
     runs-on: ubuntu-latest
     outputs:
       native: ${{ steps.decide.outputs.native }}
@@ -26,19 +29,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # The decision compares the checkout with the event base.
+          persist-credentials: false
       - id: decide
-        name: Decide native build scope
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: |
-          # The checker comes from the event base, thus a change cannot select its own jobs.
-          # An empty revision would read the checker of the change from the index.
-          result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
-          case "$result" in
-            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::Invalid result from the path check."; exit 1 ;;
-          esac
+        uses: ./.github/actions/native-scope
 
   # The native platforms select different sources. The File API reports
   # target members after CMake resolves paths, variables and conditions.
@@ -110,9 +103,6 @@ jobs:
           retention-days: 1  # Only the membership job of this run reads the lists.
           path: ${{ runner.os }}.txt
           if-no-files-found: error
-      - uses: ./.github/actions/native-sources
-        with:
-          mode: save
 
   # GitHub skips this job when it skips the sources job.
   membership:

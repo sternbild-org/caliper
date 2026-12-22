@@ -44,6 +44,3 @@ runs:
         python3 tests/install/acceptance_packaged_install.py
         --dist-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/accept"
         --mnist-data-dir "$HOME/.cache/caliper/mnist"
-    - uses: ./.github/actions/native-sources
-      with:
-        mode: save

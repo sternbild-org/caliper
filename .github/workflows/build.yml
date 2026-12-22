@@ -29,7 +29,8 @@ concurrency:
 # so a version bump misses stale archives instead of reusing them.
 #
 # Each job restores the sccache archive of its build kind from main. The compiler, flags and
-# preprocessed source determine whether sccache can reuse each object.
+# preprocessed source determine whether sccache can reuse each object. The cache jobs save the archives
+# after a merge, and no job that tests saves one.
 env:
   LIBTORCH_VERSION: 2.5.1
   # The Python torch of the acceptance tests. GPU programs import the script's MPS tensors through
@@ -40,6 +41,9 @@ env:
 jobs:
   scope:
     name: build-scope
+    permissions:
+      contents: read
+      actions: read  # Find the merge group run of a pushed commit.
     runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
     outputs:
       native: ${{ steps.decide.outputs.native }}
@@ -187,10 +191,6 @@ jobs:
           path: ${{ runner.temp }}/${{ github.job }}.json
           if-no-files-found: error
           retention-days: 1  # Consumed within this run.
-      - &save-sources
-        uses: ./.github/actions/native-sources
-        with:
-          mode: save
 
 
   # The agent suites, the Python modules and their suites, the acceptance suites, and the browser
@@ -239,7 +239,8 @@ jobs:
       - *build-release
       # The agent and parity group. Its CTest run comes before the Python modules go into sdk/python/caliper.
       # Both lanes need native interpretation fixtures for their browser cases.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - &agent-targets
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Build Agent or Parity Targets
         id: agent-parity
         run: |
@@ -276,7 +277,8 @@ jobs:
           if-no-files-found: ignore
       # The Python group. The native sender and the three extension modules go into sdk/python/caliper here,
       # after builder_agent_py ran without them.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly }}
+      - &native-sender
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly }}
         name: Build the native sender
         id: netio
         env:
@@ -290,7 +292,8 @@ jobs:
       # the producer sandbox, and copies all three extensions into sdk/python/caliper beside caliper._netio.
       # _native and _live allow test_import.py, test_live_run.py (CPU tests) and test_routing.py
       # to run in CI alongside the GPU programs acceptance tests.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.netio.outcome == 'success' }}
+      - &python-modules
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.netio.outcome == 'success' }}
         name: Build and place the Python modules
         id: pymods
         run: |
@@ -311,14 +314,6 @@ jobs:
             cp "$built" sdk/python/caliper/
           done
           PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
-      # The Python modules add the last objects of the release kind. The nightly lane ends compilation with the parity targets.
-      # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.
-      - uses: ./.github/actions/save-compiler-cache
-        if: >-
-          ${{ !cancelled() &&
-              ((inputs.nightly && steps.agent-parity.outcome == 'success') || steps.pymods.outcome == 'success') }}
-        with:
-          key: ${{ steps.sccache.outputs.save-key }}
       # Cache the torchvision MNIST dataset across runs before the example and acceptance suites so CI
       # does not depend on a live mirror more than once.
       - if: &python-ready ${{ !cancelled() && steps.pymods.outcome == 'success' }}
@@ -727,7 +722,6 @@ jobs:
           CALIPER_TEST_NO_WINDOW: '1'
         run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/check_reach.py record cmake-build-release'
       - *inventory
-      - *save-sources
 
   # Arrow adds -Werror by default only in Debug, thus a debug build finds warnings that no release build
   # reports. No test runs these binaries.
@@ -741,12 +735,14 @@ jobs:
       - *sources
       - *brew
       - *mac-libtorch
-      - id: sccache
+      - &debug-objects
+        id: sccache
         uses: ./.github/actions/compiler-cache
         with:
           configuration: macos-debug
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
-      - uses: ./.github/actions/main-cache
+      - &debug-wgsl
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -754,16 +750,13 @@ jobs:
             cmake-build-debug/caliper-wgsl/source/cargo-target
           key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
       # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
-      - name: Build Debug Preset
+      - &build-debug
+        name: Build Debug Preset
         run: |
           cmake --preset debug \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
             -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           cmake --build --preset debug
-      - uses: ./.github/actions/save-compiler-cache
-        with:
-          key: ${{ steps.sccache.outputs.save-key }}
-      - *save-sources
 
   # The required check macos reports the three Mac jobs. A docs-only change skips them.
   # Report failed or missing jobs, but never turn a superseded run into a failure.
@@ -784,6 +777,46 @@ jobs:
             success/true/success/success/success|success/false/skipped/skipped/skipped) ;;
             *) exit 1 ;;
           esac
+
+  # A merge moves main to a commit that the merge group tested. Then the four cache jobs build each kind
+  # once and save its archive, and the test jobs do not run. The release kind includes the Python modules
+  # and the targets that the preset leaves out. A manual run makes the same builds and saves nothing.
+  cache-release:
+    if: &cache-check ${{ !inputs.nightly && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: macos-15
+    steps:
+      - *checkout
+      - *sources
+      - *brew
+      - *mac-libtorch
+      - *release-objects
+      - *test-python
+      - *release-wgsl
+      - *configure-release
+      - *build-release
+      - *agent-targets
+      - *native-sender
+      - *python-modules
+      - &save-objects
+        uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: save
+
+  cache-debug:
+    if: *cache-check
+    runs-on: macos-15
+    steps:
+      - *checkout
+      - *sources
+      - *brew
+      - *mac-libtorch
+      - *debug-objects
+      - *debug-wgsl
+      - *build-debug
+      - *save-objects
 
   # Clean-prefix installation needs a separate machine from the developer build.
   macos-package:
@@ -815,20 +848,21 @@ jobs:
       run:
         shell: bash
     steps:
-      - if: needs.scope.result != 'success'
-        run: exit 1
+      - *scope-guard
       # Test the merge commit on both platforms.
-      - uses: actions/checkout@v7
-      - uses: ilammy/msvc-dev-cmd@v1
-      - run: choco install ninja -y --no-progress
-      - uses: ./.github/actions/native-sources
-        with:
-          mode: restore
-      - uses: ./.github/actions/main-cache
+      - *checkout
+      - &msvc
+        uses: ilammy/msvc-dev-cmd@v1
+      - &windows-ninja
+        run: choco install ninja -y --no-progress
+      - *sources
+      - &windows-libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-win-x64-cpu-release-${{ env.LIBTORCH_VERSION }}
-      - id: sccache
+      - &windows-objects
+        id: sccache
         uses: ./.github/actions/compiler-cache
         with:
           configuration: windows
@@ -837,15 +871,15 @@ jobs:
       # It cannot cache precompiled-header compiles (/Yc, /Yu /Fp) either; glslang's
       # MachineIndependent target is the only one using them, so PCH is switched off here.
       # The SDK and embed install tests work outside the checkout, as on macOS.
-      - run: >-
+      - &configure-windows
+        run: >-
           cmake --preset release
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           -DCALIPER_SDK_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/cpp-probe"
-      - run: cmake --build --preset release --parallel
-        id: build
+      - *build-release
       - name: Run CTest Lane
         env: *lane-env
         run: |
@@ -861,14 +895,7 @@ jobs:
           path: cmake-build-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
       - uses: ./.github/actions/sdk-instruments
-        id: starter
         if: ${{ !inputs.nightly }}
-      # The starter project adds the last objects. The nightly lane builds only the release targets.
-      # Check cancellation explicitly because a nightly test failure leaves the release objects valid.
-      - uses: ./.github/actions/save-compiler-cache
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (inputs.nightly || steps.starter.outcome == 'success') }}
-        with:
-          key: ${{ steps.sccache.outputs.save-key }}
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
         run: python tools/ctest_summary.py "$(cygpath -m "$RUNNER_TEMP")/ctest-junit"
@@ -884,7 +911,25 @@ jobs:
           path: ${{ runner.temp }}/${{ github.job }}.json
           if-no-files-found: error
           retention-days: 1  # Consumed within this run.
-      - uses: ./.github/actions/native-sources
+
+  cache-windows:
+    if: *cache-check
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *msvc
+      - *windows-ninja
+      - *sources
+      - *windows-libtorch
+      - *windows-objects
+      - *configure-windows
+      - *build-release
+      - *save-objects
+      - &save-archives
+        uses: ./.github/actions/source-cache
         with:
           mode: save
 
@@ -894,17 +939,15 @@ jobs:
     if: ${{ !cancelled() && !inputs.nightly && needs.scope.outputs.native != 'false' }}
     # Match the aarch64 package ABI. Hosted runners have no CUDA or Vulkan device.
     runs-on: ubuntu-24.04-arm
-    env:
+    env: &linux-env
       BUILD_DIR: build/linux
     steps:
-      - if: needs.scope.result != 'success'
-        run: exit 1
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/native-sources
-        with:
-          mode: restore
+      - *scope-guard
+      - *checkout
+      - *sources
       # The packages of the Linux build guide (docs/development/setup-and-build.md).
-      - name: Install the build packages
+      - &linux-packages
+        name: Install the build packages
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build git pkg-config \
@@ -913,14 +956,17 @@ jobs:
             libwayland-dev wayland-protocols libxkbcommon-dev \
             libsecret-1-dev gnome-keyring
       # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
-      - name: Fetch the crates of the WGSL compiler
+      - &linux-crates
+        name: Fetch the crates of the WGSL compiler
         run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
-      - id: sccache
+      - &linux-objects
+        id: sccache
         uses: ./.github/actions/compiler-cache
         with:
           configuration: linux-build  # The archives of main have this name.
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.
-      - name: Configure
+      - &configure-linux
+        name: Configure
         env: &offline
           CARGO_NET_OFFLINE: "true"
         run: |
@@ -928,16 +974,13 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
       # The app link, the fast unit suite, and the builder and Caliper C++ test binaries of the selections below.
-      - name: Build
+      - &build-linux
+        name: Build
         env: *offline
         run: >-
           cmake --build "$BUILD_DIR" --target caliper caliper_tests
           caliper_builder_acp_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests
-      # Save after compilation because later test failures leave valid objects.
-      - uses: ./.github/actions/save-compiler-cache
-        with:
-          key: ${{ steps.sccache.outputs.save-key }}
       # These parser, metrics, subprocess, wire, controls and keyring cases need no
       # GPU or display. Isolate files and disable network access to the model service.
       - name: CPU tests
@@ -960,9 +1003,6 @@ jobs:
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/cli.xml" -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml" -R '^builder_agent_secret_service$'
           python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
-      - uses: ./.github/actions/native-sources
-        with:
-          mode: save
       # Only merge runs supply the joint inventory. Keep the native job
       # name in the file so all platforms can share one artifact directory.
       - if: ${{ !inputs.nightly }}
@@ -975,6 +1015,21 @@ jobs:
           path: ${{ runner.temp }}/${{ github.job }}.json
           if-no-files-found: error
           retention-days: 1  # Consumed within this run.
+
+  cache-linux:
+    if: *cache-check
+    runs-on: ubuntu-24.04-arm
+    env: *linux-env
+    steps:
+      - *checkout
+      - *sources
+      - *linux-packages
+      - *linux-crates
+      - *linux-objects
+      - *configure-linux
+      - *build-linux
+      - *save-objects
+      - *save-archives
 
   reach:
     # A shared run ties all three CTest inventories to the same revision.
