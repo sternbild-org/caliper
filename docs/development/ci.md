@@ -13,7 +13,7 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, plus merge groups, manual runs and Nightly Tests | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
 | Nightly Tests | `.github/workflows/nightly.yml` | Daily at 00:30 UTC and manual runs | Runs native tests with the `nightly` label on macOS and Windows, browser bounds, pixel parity, and packaged install on macOS, plus the TSan stress job. |
 | Shaders | `.github/workflows/shaders.yml` | Pull requests and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
-| Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) on the merge tree. |
+| Boundaries | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) in the checkout. |
 | Layout | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
 | WGSL Library | `.github/workflows/wgsl.yml` | Pull requests and pushes to `main` that change `tools/shaders/caliper-wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
 | Interpretability | `.github/workflows/interp.yml` | Pull requests and pushes to `main` that change `sdk/python/`, `tools/interp/`, `tests/commands/interp/`, library pieces, or `pyproject.toml`, plus manual runs | Runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. |
@@ -233,7 +233,7 @@ The `site-build` action prepares the generated pages. Deploy Pages uses the same
 
 ## Source Boundaries
 
-The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request and merge group.
+The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request, merge group and push to `main`.
 It checks the proposed tree because two changes can introduce a violation together.
 Run the commands from the repository root in a Python environment.
 
@@ -243,6 +243,11 @@ Run the commands from the repository root in a Python environment.
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
+
+The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
+The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
+After a push to `main`, the job saves the unpacked Python files in the cache for pull requests and merge groups.
+The installer verifies the checksum on every run, even when the cache supplies the files.
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
 The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the [public interface](system-architecture.md#layers) of each module.
