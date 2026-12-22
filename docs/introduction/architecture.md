@@ -32,13 +32,13 @@ Caliper App consists of the `caliper` executable and the Caliper C++ view part, 
 
 ## Dependency Rule
 
-Instruments written in C++ depend on Caliper SDK and the UI stack, while Caliper App implements Caliper SDK. Caliper SDK depends on nothing else in Caliper. Torch and DuckDB types stay out of every Caliper SDK header. `CaliperTensor` and Arrow C streams carry data across the boundary ([Compatibility and Epochs](../development/compatibility-and-epochs.md)).
+Instruments written in C++ depend on Caliper SDK and the UI stack, while Caliper App implements Caliper SDK. Caliper SDK depends on nothing else in Caliper. Instrument ABI excludes Torch and DuckDB types. The optional C++ adapter uses Torch types. `CaliperTensor` and Arrow C streams carry data across the boundary ([Compatibility and Epochs](../development/compatibility-and-epochs.md)).
 
-Only `caliper.ui.v1` knows the UI toolkit or the renderer. Every other service describes data, such as tensors, tables, and files, and never an ImGui, Metal, or Vulkan type. A host with a different toolkit can thus reuse these services. Instrument ABI never names a graphics backend, and instruments written in C++ render only through ImGui and ImPlot. Textures cross the boundary as an opaque `CaliperTextureId`, and thus a renderer change causes no epoch bump ([Rendering](../instruments/rendering.md)). [`caliper.ui.v1`](../instruments/services/caliper-ui-v1.md) supplies the ImGui, ImPlot, and ImPlot3D contexts.
+The services `caliper.ui.v1` and `caliper.ui.v1_1` expose the UI toolkit. Every other service describes data, such as tensors, tables, and files, and never an ImGui, Metal, or Vulkan type. A host with a different toolkit can thus reuse these services. Instrument ABI never names a graphics backend, and instruments written in C++ render only through ImGui and ImPlot. Textures cross the boundary as an opaque `CaliperTextureId`, and thus a renderer change causes no epoch bump ([Rendering](../instruments/rendering.md)). [`caliper.ui.v1`](../instruments/services/caliper-ui-v1.md) supplies the ImGui, ImPlot, and ImPlot3D contexts.
 
 Instruments written as blueprints and WGSL [Pieces](../agents/pieces.md) depend on neither Instrument ABI nor native host headers. The builder validates each blueprint and checks every WGSL piece in the sandbox before pipeline compilation.
 
-The repository holds all layers, but the core build compiles no instrument, and the `caliper` target depends on none. Each instrument written in C++ builds against the installed Caliper SDK with `find_package(caliper-sdk)` and `caliper_add_instrument()`, just as an external instrument does. [Caliper SDK Package](../instruments/sdk-package.md) lists the build options for in-tree instruments.
+The `caliper` target depends on no instrument. A build with tests or `CALIPER_BUILD_INSTRUMENTS` also builds example instruments. External C++ instruments use `find_package(caliper-sdk)` and `caliper_add_instrument()`. The examples can also use the Caliper SDK targets in the source tree. [Caliper SDK Package](../instruments/sdk-package.md) lists the build options for in-tree instruments.
 
 ## Frame Loop
 
@@ -46,7 +46,7 @@ Caliper App owns the GLFW window, rendering backend, ImGui, ImPlot, and ImPlot3D
 
 The frame thread performs no I/O, as [Threads and Data Flow](../development/system-architecture.md#threads-and-data-flow) states. The cost of I/O changes with the machine and grows with session age. Thus a call that runs fast on one machine freezes the window on another.
 
-[State Changes and Threads](../development/code-conventions.md#state-changes-and-threads) gives the rule for work that the frame thread does not do. A `caliper.jobs.v1` job runs work that a user watches or cancels, while an instrument thread keeps internal state. A table that an instrument rebuilds several times each second for live display belongs in a DuckDB `TEMP` table. The persistent store holds data that a user saves on purpose and reads back. The frame watchdog in Caliper App flags any instrument that stalls the frame loop ([Trust Model](../instruments/trust-model.md)).
+[State Changes and Threads](../development/code-conventions.md#state-changes-and-threads) gives the rule for work that the frame thread does not do. A `caliper.jobs.v1` job runs work that a user watches or cancels, while an instrument thread keeps internal state. A table that an instrument rebuilds several times each second for live display belongs in a DuckDB `TEMP` table. The persistent store holds data that a user saves on purpose and reads back. The frame watchdog flags a library instrument after consecutive frames exceed its time budget ([Trust Model](../instruments/trust-model.md)).
 
 ## Caliper C++ View Part
 

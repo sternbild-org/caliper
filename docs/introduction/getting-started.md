@@ -4,7 +4,7 @@ kind: procedure
 
 # Getting Started
 
-This guide walks a developer from a fresh install through a live Python run, a first custom instrument, and the full documentation map. Caliper renders live model tensors directly from GPU memory into Caliper App on the desktop and Caliper Web in a browser. A Python or C++ training script calls lightweight view functions while the training loop stays at full speed.
+This guide walks a developer from a fresh install through a live Python run, a first custom instrument, and the full documentation map. Caliper App can read tensors directly from GPU memory. Caliper Web receives snapshots over a network connection. A Python or C++ script calls view functions during training. A copy from CUDA to host memory can delay a view call.
 
 ## Installation
 
@@ -21,7 +21,7 @@ With a native build, install Caliper Py with the `examples` extra in your own vi
 
 ## First Live Run
 
-A PyTorch script publishes live views with `caliper.show()` for tensor heatmaps and `caliper.series()` for scalar curves. Save the short script below as `first_run.py`. It selects Apple Silicon MPS, CUDA, or CPU automatically and updates two views on every step.
+A PyTorch script publishes live views with `caliper.show()` for tensor heatmaps and `caliper.series()` for scalar curves. Save the short script below as `first_run.py`. It selects Apple Silicon MPS, CUDA, or CPU automatically and calls two view functions at each step.
 
 ```python
 import time
@@ -63,7 +63,7 @@ Use `caliper new` to create a starter C++ instrument from the `examples/hello_wo
 
 ```sh
 caliper new my-viewer
-caliper build my_viewer
+caliper build my_viewer  # macOS and Linux
 caliper check my_viewer/build/instruments
 caliper dev my_viewer/build/instruments
 ```
@@ -72,7 +72,7 @@ caliper dev my_viewer/build/instruments
 
 ## Documentation Map
 
-The documentation organizes guides by role: language SDKs, worked examples, custom instruments, visual builder tools, agent interfaces, reference manuals, and contributor internals. Start with [First Look](first-look.md) to play a recorded MNIST epoch in a browser. Read [Architecture](architecture.md) for layer boundaries and the frame loop. Choose a language guide to stream tensors from Python, C++, or JavaScript. Then use the instrument, builder, agent, reference, and development sections to extend Caliper or contribute code.
+The documentation organizes guides by role: language SDKs, worked examples, custom instruments, visual builder tools, agent interfaces, reference manuals, and contributor internals. Start with [First Look](first-look.md) to play a recorded MNIST epoch in a browser. Read [Architecture](architecture.md) for layer boundaries and the frame loop. Choose Python or C++ to publish tensors. Use the JavaScript guide to display streams and replays. Then use the instrument, builder, agent, reference, and development sections to extend Caliper or contribute code.
 
 | Section | Focus |
 |---|---|

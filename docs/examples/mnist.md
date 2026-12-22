@@ -8,7 +8,7 @@ This demo answers three concrete questions during a live run. First, how do firs
 
 The model, optimizer, schedule, and pixel normalization follow the PyTorch MNIST example (`pytorch/examples/mnist/main.py`). `Net` stacks two `3x3` convolutions (`conv1` with 32 filters and `conv2` with 64 filters), max pooling, and dropout. Two linear layers follow: a 128-unit `fc1` layer and a 10-class `fc2` output. Training runs for 14 epochs with Adadelta (`lr=1.0`), `StepLR` (`gamma=0.7`), and normalization constants `0.1307` and `0.3081`.
 
-The script uses one fixed probe batch of 512 test digits. It evaluates the untrained model at step `0`, then updates the probe at step `1`, every `--probe-every` steps (default `10`), and at the final step if you set `--steps`. Class Separation uses the offered views below. The GPU programs in the other MNIST instruments use the script's published probe tensors. Probe digit `0` drives the `conv1.act` mosaic. An orthonormal `(128, 3)` matrix projects the `fc1` activations into `embedding`. Pass `--watch-activations` for filter interventions. Pass `--lr 0.1 --probe-every 2` for gradual class separation.
+The script uses one fixed probe batch of 512 test digits. It evaluates the untrained model at step `0`, then updates the probe at step `1`, every `--probe-every` steps (default `10`), and at the final step if you set `--steps`. Class Separation uses the offered views below. The GPU programs in the other MNIST instruments use the script's published probe tensors. Probe digit `0` drives the `conv1.act` mosaic. An orthonormal `(128, 3)` matrix projects the `fc1` activations into `embedding`. Pass `--watch-activations` to publish activation views. Filter interventions also work without this flag. Pass `--lr 0.1 --probe-every 2` for gradual class separation.
 
 ## Recorded Run
 
@@ -83,7 +83,7 @@ During live updates or playback, the plot can blend between probe frames for up 
 
 The instrument binds to three views that `sdk/python/caliper/examples/mnist.py` offers:
 
-- `probe_logits` binds to `live:probe.class_separation.logits` (`[512, 10]` `f32` log probabilities). The wire sample limit and the StepHistory source budget set its retained depth.
+- `probe_logits` binds to `live:probe.class_separation.logits` (`[512, 10]` `f32` log probabilities). The producer history and the StepHistory source budget limit the retained depth. The wire sample limit applies to one message.
 - `probe_labels` binds to `live:probe.class_separation.labels` (`[1, 512]` class indices `0..9`). It takes the first row and uses `history = 0`.
 - `probe_images` binds to `live:probe.class_separation.images` (`[512, 784]` `f32` pixels in `[0, 1]`). It uses `history = 0`.
 
@@ -234,7 +234,7 @@ Run `python -m caliper.examples.mnist` in `--mode app` to wait for Caliper App t
 python -m caliper.examples.mnist --mode app
 ```
 
-Start the `caliper` desktop executable, click **Attach Session**, and open the script row. Use `--mode attach` when you want the script to launch Caliper Viewer (`caliper-viewer`) automatically through `caliper.session(auto_launch=True)`. Use `--mode window` (the default) for an in-process window, or `--mode none` for a headless throughput check.
+Start the `caliper` desktop executable, click **Attach Session**, and open the script row. Use `--mode attach` when you want the script to launch Caliper Viewer (`caliper-viewer`) automatically through `caliper.session(auto_launch=True)`. Use `--mode window` for an in-process window or `--mode none` for a headless throughput check. The default is `window` for a standalone script and `none` when `CALIPER_RUN_DIR` is set.
 
 ```sh
 python -m caliper.examples.mnist --mode attach --steps 200
@@ -244,7 +244,7 @@ python -m caliper.examples.mnist --mode none --steps 50
 
 ### Caliper Web
 
-Start the local hub with the web assets bundled inside the repository to view runs in a browser tab:
+On macOS or Linux, start the local hub with the web assets in the repository.
 
 ```sh
 caliper serve --assets sdk/python/caliper/_web
@@ -293,7 +293,7 @@ The script launches a hidden Caliper App instance and starts `sdk/python/caliper
 3. A live `accuracy` chart of training batches in a `series` panel.
 4. A toggle control bound to the `conv1#3` intervention point on a first-layer filter from `caliper.watch`.
 
-After 80 training steps, the script pauses the run and captures the baseline instrument. It then ablates `conv1#3` (or the next active candidate filter), confirms that per-digit accuracy and misclassified tiles change, and captures the second frame. Finally, it clears the intervention and verifies that per-digit accuracy recovers toward baseline.
+After 80 training steps, the script pauses the run and captures the baseline instrument. It then ablates `conv1#3` or another candidate filter, checks that per-digit accuracy changes, records misclassified tiles, and captures the second frame. Finally, it clears the intervention and verifies that per-digit accuracy recovers toward baseline.
 
 ## Visual Signals
 
