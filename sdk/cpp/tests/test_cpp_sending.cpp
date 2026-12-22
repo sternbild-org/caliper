@@ -1738,13 +1738,18 @@ TEST_CASE("regression: ControlsState::step() periodically broadcasts run.step an
         REQUIRE(viewer.wait_for_any(&frame));
         if (const auto* ctl = std::get_if<wire::Controls>(&frame.msg)) check_step(*ctl, 18);
         if (const auto* bye = std::get_if<wire::Bye>(&frame.msg)) {
-            CHECK(bye->reason == CALIPER_NET_BYE_SHUTDOWN);
+            CHECK(bye->reason == CALIPER_NET_BYE_NORMAL);
             break;
         }
     }
     CHECK(last_step == 18);
     viewer.close();
     CHECK(close_done.get() == 18);
+    const auto end = sess.last_close();
+    REQUIRE(end);
+    CHECK(end->reason == CALIPER_NET_BYE_NORMAL);
+    CHECK(end->delivered);
+    CHECK(end->unsent_bytes == 0);
 }
 #endif
 

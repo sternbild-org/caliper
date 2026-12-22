@@ -54,7 +54,6 @@
 #include <core/commands/queue.h>
 #include <core/error.h>
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -75,8 +74,6 @@ struct CommandServerOptions {
     int head_timeout_ms = 60000;   // the complete request head
     int body_timeout_ms = 60000;   // between reads that transfer bytes
     int write_timeout_ms = 60000;  // between writes that transfer bytes
-    // How long a request waits for its command once it is queued; then 504.
-    std::chrono::milliseconds max_command_wait{600000};
 };
 
 class CommandServer {

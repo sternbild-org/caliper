@@ -17,6 +17,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <utility>
 // With the builder, the full validation of a kind = "blueprint" instrument's blueprint
 // (check_blueprint) uses the blueprint library through instrument_blueprint.h; the build defines
 // CALIPER_HOST_BLUEPRINT_RUNTIME for this library only then (CMakeLists.txt).
@@ -42,8 +43,38 @@
 
 namespace fs = std::filesystem;
 
+bool caliper_surface::Session::stop(caliper_host::InstrumentEntry& entry) {
+    if (!running()) return false;
+    // A separate Stop during cleanup asks to end a child that did not exit.
+    if (close_requested_) kill_child();
+    else close_page();
+    entry.status = caliper_host::InstrumentStatus::Quarantined;
+    entry.process_fault = true;
+    entry.status_text = "The instrument process was stopped.";
+    return true;
+}
+
 namespace caliper_host {
 namespace {
+
+constexpr char kDuringTeardown[] = "crashed during teardown: ";
+
+// The entries of abandoned instances whose loader closed. Threads of such an
+// instance can still run and read their CaliperHost, which the entry holds.
+// Nothing destroys the list, so the entries live until the process ends.
+struct AbandonedEntries {
+    std::mutex mutex;  // Loaders of one process can close on different threads.
+    std::vector<std::unique_ptr<InstrumentEntry>> entries;
+};
+AbandonedEntries& abandoned_entries() {
+    static auto& kept = *new AbandonedEntries;
+    return kept;
+}
+void keep_abandoned(std::unique_ptr<InstrumentEntry> entry) {
+    auto& kept = abandoned_entries();
+    std::lock_guard<std::mutex> lock(kept.mutex);
+    kept.entries.push_back(std::move(entry));
+}
 
 void* lib_open(const char* path) {
 #ifdef _WIN32
@@ -692,8 +723,8 @@ ManifestResult read_bounded_manifest(const fs::path& path, const fs::path& root)
 }
 } // namespace
 
-InstrumentLoader::InstrumentLoader(HostCaps caps, std::string data_root)
-    : caps_(std::move(caps)), data_root_(std::move(data_root)) {}
+InstrumentLoader::InstrumentLoader(HostCaps caps, std::string data_root, JobSystem* jobs)
+    : jobs_(jobs), caps_(std::move(caps)), data_root_(std::move(data_root)) {}
 
 void InstrumentLoader::set_workspace(const std::string& workspace_dir) {
     workspace_dir_ = workspace_dir;
@@ -1126,8 +1157,10 @@ bool InstrumentLoader::launch(int idx, CaliperHost host_proto) {
         return false;
     }
     if (!init_ok) {
-        guarded_call([&] { d->api.destroy(instance); });
-        return fail("initialize() returned false");
+        fail("initialize() returned false");
+        a.stale_instance = instance;
+        finish_stale(a);
+        return false;
     }
 
     a.instance = instance;
@@ -1157,12 +1190,7 @@ bool InstrumentLoader::probe(int idx) {
         a.status_text = "create() returned null";
         return false;
     }
-    auto de = guarded_call([&] { d->api.destroy(instance); });
-    if (!de.ok) {
-        quarantine(a, "crashed during teardown: " + de.fault, de.kind, nullptr, false);
-        return false;
-    }
-    return true;
+    return release(a, instance, false, kDuringTeardown);
 }
 
 void InstrumentLoader::quarantine(InstrumentEntry& a, const std::string& why,
@@ -1174,6 +1202,29 @@ void InstrumentLoader::quarantine(InstrumentEntry& a, const std::string& why,
     const bool keep = kind == FaultKind::Exception && instance != nullptr;
     a.stale_instance = keep ? instance : nullptr;
     a.stale_initialized = keep && initialized;
+    if (!keep && instance) a.abandoned_instance = instance;
+}
+
+bool InstrumentLoader::release(InstrumentEntry& a, void* instance, bool initialized,
+                               const char* when) {
+    JobOwnerScope jobs_scope(a.jobs);
+    if (initialized) {
+        auto cl = guarded_call([&] { a.desc->api.cleanup(instance); });
+        if (!cl.ok) {
+            // destroy() is still owed after a throw from cleanup().
+            quarantine(a, when + cl.fault, cl.kind, instance, false);
+            return false;
+        }
+    }
+    auto de = guarded_call([&] { a.desc->api.destroy(instance); });
+    if (!de.ok) {
+        // A throw from destroy() leaves nothing to release. A signal leaves the
+        // instance in an unknown state, so it is abandoned.
+        quarantine(a, when + de.fault, de.kind,
+                   de.kind == FaultKind::Signal ? instance : nullptr, false);
+        return false;
+    }
+    return true;
 }
 
 // A guarded job the instance submitted faulted on its worker. The job ran its
@@ -1201,7 +1252,32 @@ bool InstrumentLoader::stop_process(const std::string& id) {
     return entry.process && entry.process->stop(entry);
 }
 
+bool InstrumentLoader::jobs_returned(InstrumentEntry& a) {
+    return !jobs_ || jobs_->close_owner(a.jobs);
+}
+
+bool InstrumentLoader::finish_stale(InstrumentEntry& a) {
+    if (!a.stale_instance) return true;
+    if (!jobs_returned(a)) return false;
+    // A throw from cleanup() leaves destroy(), so a second pass can follow the first.
+    while (a.stale_instance) release_stale(a, kDuringTeardown);
+    return true;
+}
+
+void InstrumentLoader::finish_retained() {
+    for (auto& entry : retained_) {
+        if (!finish_stale(*entry)) continue;
+        if (entry->abandoned_instance) keep_abandoned(std::move(entry));
+        else entry.reset();
+    }
+    retained_.erase(std::remove(retained_.begin(), retained_.end(), nullptr), retained_.end());
+}
+
 void InstrumentLoader::poll_processes() {
+    // An instance in quarantine waits for restart(). A refused one waits only for its jobs.
+    for (auto& entry : entries_)
+        if (entry->status == InstrumentStatus::Failed) finish_stale(*entry);
+    finish_retained();
     closing_catalog_entries_.erase(std::remove_if(closing_catalog_entries_.begin(), closing_catalog_entries_.end(),
         [](const auto& entry) { return entry->process->reaped(); }), closing_catalog_entries_.end());
     if (!process_factory_) return;
@@ -1271,23 +1347,8 @@ void InstrumentLoader::teardown(int idx) {
     if (a.status != InstrumentStatus::Active || !a.instance) return;
     if (quarantine_if_job_faulted(a)) return;
 
-    JobOwnerScope jobs_scope(a.jobs);
-    void* const instance = a.instance;
-    auto cl = guarded_call([&] { a.desc->api.cleanup(instance); });
-    if (!cl.ok) {
-        // destroy() is still owed after a throw from cleanup(): restart()
-        // pays it. A signal abandons the instance as usual.
-        quarantine(a, "crashed during teardown: " + cl.fault, cl.kind, instance,
-                   false);
-        return;
-    }
-    auto de = guarded_call([&] { a.desc->api.destroy(instance); });
+    if (!release(a, a.instance, true, kDuringTeardown)) return;
     a.instance = nullptr;
-    if (!de.ok) {
-        quarantine(a, "crashed during teardown: " + de.fault, de.kind, nullptr,
-                   false);
-        return;
-    }
     a.status = InstrumentStatus::Ready;
     resolve_duplicates();
 }
@@ -1299,9 +1360,18 @@ bool InstrumentLoader::restartable(int idx) const {
            ((a.process_fault && (!a.process || a.process->reaped())) || a.fault_kind == FaultKind::Exception);
 }
 
+bool InstrumentLoader::release_stale(InstrumentEntry& a, const char* when) {
+    void* const instance = std::exchange(a.stale_instance, nullptr);
+    return release(a, instance, std::exchange(a.stale_initialized, false), when);
+}
+
 bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
     if (!restartable(idx)) return false;
     InstrumentEntry& a = at(idx);
+    if (a.stale_instance && !jobs_returned(a)) {
+        a.status_text = "A job of the previous instance still runs.";
+        return false;
+    }
 
     a.process.reset();
     a.process_fault = false;
@@ -1310,29 +1380,10 @@ bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
     // Unload: release the old instance as teardown() would have, had the
     // exception not stopped it — cleanup() only if initialize() had
     // succeeded (as launch() does for an initialize() that returns false),
-    // then destroy(), both guarded. Its jobs were joined when the host went
-    // Home after the quarantine.
-    if (void* const old = a.stale_instance) {
-        const bool initialized = a.stale_initialized;
-        a.stale_instance = nullptr;
-        a.stale_initialized = false;
-        JobOwnerScope jobs_scope(a.jobs);
-        GuardResult r;
-        bool cleaned = !initialized;
-        if (initialized) {
-            r = guarded_call([&] { a.desc->api.cleanup(old); });
-            cleaned = r.ok;
-        }
-        if (cleaned) r = guarded_call([&] { a.desc->api.destroy(old); });
-        if (!r.ok) {
-            // Quarantined again with the new reason. After a throw from
-            // cleanup() the old instance still awaits destroy(), so a later
-            // restart() tries that; after destroy() nothing is left.
-            quarantine(a, "crashed while restarting: " + r.fault, r.kind,
-                       cleaned ? nullptr : old, false);
-            return false;
-        }
-    }
+    // then destroy(), both guarded. Its jobs returned above.
+    // A fault quarantines the entry again with the new reason. After a throw
+    // from cleanup() a later restart() still calls destroy().
+    if (a.stale_instance && !release_stale(a, "crashed while restarting: ")) return false;
 
     a.status = InstrumentStatus::Ready;
     a.status_text.clear();
@@ -1342,23 +1393,38 @@ bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
 
 void InstrumentLoader::close_all() {
     for (int i = 0; i < count(); i++) teardown(i);
+    finish_retained();
     for (auto& entry : entries_) {
         auto& a = *entry;
+        // The loader owns each instance that an exception left for restart(),
+        // and its close is their end.
+        if (!finish_stale(a)) {
+            // A catalog refresh must preserve the host and data directory
+            // addresses that initialize handed to the worker.
+            retained_.push_back(std::move(entry));
+            continue;
+        }
         // In-process libraries stay mapped across catalog changes and shutdown.
         // dlclose runs the image's static destructors, and
         // heavyweight instrument deps (libtorch above all) are not unload-safe —
         // their global thread pools and allocator state can abort in malloc
         // at teardown. Same policy every mature plugin host converges on.
         // (Quarantined images were already exempt: running destructors in a
-        // corrupted image is worse still. A stale instance kept for restart()
-        // is left with its image.)
+        // corrupted image is worse still.)
         a.handle = nullptr;
         a.desc = nullptr;
         if (a.process && !a.process->reaped()) closing_catalog_entries_.push_back(std::move(entry));
+        else if (a.abandoned_instance) keep_abandoned(std::move(entry));
     }
     next_rank_ = 0;
     workspace_rank_ = -1;
     entries_.clear();
+}
+
+std::size_t InstrumentLoader::abandoned_count() {
+    auto& kept = abandoned_entries();
+    std::lock_guard<std::mutex> lock(kept.mutex);
+    return kept.entries.size();
 }
 
 } // namespace caliper_host

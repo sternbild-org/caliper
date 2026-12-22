@@ -1,6 +1,8 @@
 """Per-step execution, inference readiness, and storage rebinding for GPU programs."""
 from __future__ import annotations
 
+from . import _device
+
 from contextlib import ExitStack
 from time import perf_counter
 
@@ -262,6 +264,17 @@ def _at_step(step: int, *, control_work: bool = False, capture: bool = False) ->
     _mod._notify(items)
 
 
+def _apply_runtime_stop(p: _Program, status: dict) -> bool:
+    """Record the stop and return True when the runtime reports a stopped program."""
+    if status.get("state") != "stopped":
+        return False
+    code = status.get("stop_code") or PROGRAM_UNAVAILABLE
+    p.state = "stopped"
+    p.error = {"code": code, "message": _STOP_TEXT.get(code, code), "line": None, "column": None}
+    p.warning = None
+    return True
+
+
 def _run_programs(due, step, now, immediate, changed, *, can_run=None):
     """Run the selected programs under the program lock and collect their output for publication."""
     from . import _programs as _mod
@@ -288,13 +301,13 @@ def _run_programs(due, step, now, immediate, changed, *, can_run=None):
                 _mod._load_log.record("run.warmup", p.id, p.trace_warm_ns, step)
             every = 1 if immediate else _mod._CAD.period(_mod._program_every(p))
             try:
-                guard = _synchronize_cuda_inputs(tensors)
+                guard = _synchronize_stream_inputs(tensors)
                 if can_run is not None and not can_run():
                     break
                 p.last_attempt = int(step)
                 p.output_valid = False
                 res = _mod._STATE["rt"].run([p.handle], int(step), _mod._clock() - p.t0, every)
-                _check_cuda_inputs(guard)
+                _check_stream_inputs(guard)
             except _Refused as r:
                 p.output_valid = False
                 p.state, p.error, p.warning = "refused", r.error, None
@@ -314,6 +327,10 @@ def _run_programs(due, step, now, immediate, changed, *, can_run=None):
                 p.gpu_failure({"code": PROGRAM_PASS_FAILED, "message": _clamp_text(text), "line": None, "column": None})
                 p.state = "running"
                 changed.append(p)
+            elif _apply_runtime_stop(p, _mod._STATE["rt"].status(p.handle)):
+                # The runtime stopped the program in place of a pass, because the graphics layer
+                # refused its submit. The runtime skips a stopped program at each later pass.
+                changed.append(p)
     except RuntimeError as e:                # a lost device
         r = _mod._refusal(e)
         if r.error["code"] == PROGRAM_DEVICE_LOST:
@@ -328,12 +345,7 @@ def _run_programs(due, step, now, immediate, changed, *, can_run=None):
         p.last_step = int(step)
         p.last_pass_ms = st.get("last_pass_ms")
         _mod._note_pass_time(p)
-        if st.get("state") == "stopped":
-            code = st.get("stop_code") or PROGRAM_UNAVAILABLE
-            p.state = "stopped"
-            p.error = {"code": code, "message": _STOP_TEXT.get(code, code), "line": None,
-                       "column": None}
-            p.warning = None
+        if _apply_runtime_stop(p, st):
             changed.append(p)
         else:
             skipped = p.skipped
@@ -492,28 +504,26 @@ def _tensor_version(tensor):
         return None
 
 
-def _check_cuda_inputs(guard):
-    """Refuse a CUDA writer that changes an input during the excluded read interval."""
+def _check_stream_inputs(guard):
+    """Refuse a stream writer that changes an input during the excluded read interval."""
     from . import _programs as _mod
 
     for tensor, key, version in guard:
         if _mod._storage_key(tensor) != key or (version is not None and _tensor_version(tensor) != version):
             raise _Refused(PROGRAM_IMPORT_REFUSED,
-                           "A CUDA input changed during the producer read. Its writer must wait for the checkpoint.")
+                           "A stream input changed during the producer read. Its writer must wait for the checkpoint.")
 
 
-def _synchronize_cuda_inputs(tensors):
+def _synchronize_stream_inputs(tensors):
     """Complete every writer stream after resolution and retain those exact input views."""
     from . import _programs as _mod
 
     device = _mod._input_device(tensors)
     if device is None:
         return ()
-    import torch
-
     guard = [(tensor, _mod._storage_key(tensor), _tensor_version(tensor)) for tensor in tensors.values()]
-    torch.cuda.synchronize(device)
-    _check_cuda_inputs(guard)
+    _device.backend(device).synchronize(device)
+    _check_stream_inputs(guard)
     return guard
 
 

@@ -27,9 +27,9 @@ public:
     explicit StubRenderer(const char* backend_name) : name_(backend_name) {}
 
     bool init(GLFWwindow*) override { return true; }
-    void new_frame() override {}
-    void render(int, int) override {}
-    void shutdown() override {}
+    void new_frame() override { begin_texture_frame(); }
+    void render(int, int) override { FrameEnd end{*this}; }
+    void shutdown() override { end_texture_frame(); }
     const char* name() const override { return name_; }
     // Mirror the real backends' name->interop-device mapping so a stub named
     // "metal"/"vulkan" activates the device path (the bridge reads this, not
@@ -59,7 +59,7 @@ public:
         ++upload_count;
         return true;
     }
-    void tex_release(uint64_t tex) override { created_.erase(tex); ++release_count; }
+    void retire_texture(uint64_t tex) override { created_.erase(tex); ++release_count; }
     uint64_t tex_imtexture_id(uint64_t tex) override { return tex; }
 
     bool tex_update_from_device(uint64_t tex, const CaliperTensor&,
@@ -366,6 +366,18 @@ TEST_CASE("copy counters: a CPU upload counts one copy, a device update none, a 
     }
 }
 
+TEST_CASE("a texture survives release until the renderer consumes the frame") {
+    StubRenderer renderer("staged");
+    renderer.new_frame();
+    const auto tex = renderer.tex_create_rgba8(1, 1);
+    renderer.tex_release(tex);
+    CHECK(renderer.release_count == 0);
+    renderer.render(1, 1);
+    CHECK(renderer.release_count == 1);
+    renderer.shutdown();
+    CHECK(renderer.release_count == 1);
+}
+
 TEST_CASE("release_texture / update_texture lifecycle") {
     StubRenderer staged("staged");
     TensorBridge b(staged);
@@ -454,7 +466,7 @@ struct ImportStub : StubRenderer {
         if (size == 0) return 0;
         return next_id++;
     }
-    void release_external_allocation(uint64_t id) override { released.push_back(id); }
+    void retire_allocation(uint64_t id) override { released.push_back(id); }
     bool tex_update_from_imported(uint64_t tex, uint64_t alloc, uint64_t off,
                                   const CaliperTensor&, int32_t, float, float) override {
         updates.push_back({tex, alloc, off});
@@ -484,7 +496,10 @@ TEST_CASE("import_allocation: id lifecycle, invalid args, double release") {
     CHECK(b.import_allocation(&dummy, 0,
                               CALIPER_ALLOC_HANDLE_OPAQUE_WIN32) == 0);   // zero size
     CHECK(b.import_allocation(&dummy, 4096, 99u) == 0);                   // bad type
+    imp.new_frame();
     b.release_allocation(a);
+    CHECK(imp.released.empty());
+    imp.render(1, 1);
     CHECK(imp.released.size() == 1);
     b.release_allocation(a);              // double release: no-op, no crash
     CHECK(imp.released.size() == 1);

@@ -268,10 +268,14 @@ def _truncate(text: str) -> str:
     return text[:MAX_RESULT_TEXT] + f"\n[The result was cut at {MAX_RESULT_TEXT} characters.]"
 
 
-def _error(code: str, message: str, where: str = "") -> ToolOutput:
-    body = {"code": code, "message": message}
+def _error(code: str, message: str, where: str = "", *, approval: str | None = None, job: int | None = None) -> ToolOutput:
+    body: dict[str, Any] = {"code": code, "message": message}
     if where:
         body["where"] = where
+    if approval is not None:
+        body["approval"] = approval
+    if job is not None:
+        body["job"] = job
     return ToolOutput(ok=False, text=json.dumps({"error": body}, ensure_ascii=False), error_code=code)
 
 
@@ -301,10 +305,9 @@ def output_from_envelope(envelope: Any) -> ToolOutput:
         code = err.get("code") if isinstance(err.get("code"), str) else COMMAND_FAILED
         message = err.get("message") if isinstance(err.get("message"), str) else "The command failed."
         where = err.get("where") if isinstance(err.get("where"), str) else ""
-        out = _error(code, message, where)
-        if isinstance(err.get("approval"), str):
-            out.text = json.dumps({"error": {**json.loads(out.text)["error"], "approval": err["approval"]}})
-        return out
+        approval = err.get("approval") if isinstance(err.get("approval"), str) else None
+        job = err.get("job") if type(err.get("job")) is int else None
+        return _error(code, message, where, approval=approval, job=job)
     result = envelope.get("result")
     if isinstance(result, dict) and isinstance(result.get("png_base64"), str):
         try:
@@ -335,13 +338,17 @@ async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
             continue
         events = page.result["events"]
         for event in events:
+            # Other connections see the end state without the owner's result or error.
             if event["state"] == "done":
+                if "result" not in event:
+                    return _error(COMMAND_FAILED, f"The result of job {job} is unavailable to this connection.")
                 result = event["result"]
                 if response is not None:
                     result = {**output.result, "response": {**response, "result": result}}
                 return output_from_envelope({"ok": True, "result": result})
             if event["state"] in ("failed", "cancelled"):
-                return _error(event["code"], event["reason"], event["where"])
+                return _error(event.get("code", COMMAND_FAILED), event.get("reason") or f"Job {job} {event['state']}.",
+                              event.get("where", ""))
         if not events or events[-1]["state"] == "removed":
             return _error(COMMAND_FAILED, f"Job {job} left the tray before its result arrived.")
         query = {"job": job, "cursor": page.result["cursor"], "follow": True}

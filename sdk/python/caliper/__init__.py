@@ -24,17 +24,18 @@ ONE set of calls, routed by context (training code never changes):
   near no-op.
 
 A snapshot is a few queued torch ops into a slot on the tensor's own device
-(rate limited per view, default 60 Hz): MPS tensors are never read back to the
+(rate limited per view, default 60 Hz): Shared buffers are never read back to the
 host, nothing synchronizes, the training loop never waits for the GPU or the
 viewer.
 
-Importing this package does not touch GLFW, AppKit, Metal or torch; the native
+Importing this package does not touch GLFW, AppKit, graphics drivers or torch; the native
 extension loads on first use.
 """
 from __future__ import annotations
 
 import atexit
 import os
+import signal
 import sys
 import threading
 import time
@@ -164,6 +165,20 @@ _extra_routes: list = []     # _attach_transport() (tests, custom transports)
 _auto_tried = False
 
 
+def _terminate(signum, frame) -> None:
+    # Unwind the interrupted operation before the exit handler takes its locks.
+    # The shell convention for an exit due to a signal is 128 + its number.
+    server = getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+    if server is not None:
+        if server._end_reason is not None:
+            # A signal can interrupt the thread that submits the last batch.
+            # Wake the drain without waiting for this same thread to finish.
+            server._request_abort()
+            return
+        server._interrupted = True
+    raise SystemExit(128 + signum)
+
+
 def _set_routes() -> None:
     global _routes
     rs = []
@@ -174,6 +189,21 @@ def _set_routes() -> None:
     rs.extend(r for r in _extra_routes if not r.closed)
     _publisher.rings = [r.ring for r in rs if not r.sync]
     _routes = tuple(rs)
+    _update_sigterm()
+
+
+def _update_sigterm() -> None:
+    # Only the main thread can install a Python signal handler. A script
+    # with its own handler (including SIG_IGN) owns the shutdown decision.
+    if os.name == "posix" and threading.current_thread() is threading.main_thread():
+        handler = signal.getsignal(signal.SIGTERM)
+        # The network route stays alive through the drain after close()
+        # clears the route list. A second stop must still reach it.
+        active = _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+        if active and handler == signal.SIG_DFL:
+            signal.signal(signal.SIGTERM, _terminate)
+        elif not active and handler is _terminate:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
 def _auto_routes() -> tuple:
@@ -329,14 +359,14 @@ def _dispatch(name, rate, make, a, b, c, d, e, *, named=False):
             iv = ring.default_interval if rate is None else rate_interval(rate)
             if not ring.due(name, iv, now):
                 continue
-            device = r.transport._cuda_source_device(a) if r is _session_route else None
-            if device is not None and not r.transport._supports_cuda(device):
+            device = r.transport._stream_source_device(a) if r is _session_route else None
+            if device is not None and not r.transport._supports_stream(device):
                 continue
             if named and call is None:
                 call = make(*args)
             if device is not None:
-                ok = (ring._take_cuda(name, device, now, _dv_call_plan, (call,)) if named
-                      else ring._take_cuda(name, device, now, make, args))
+                ok = (ring._take_stream(name, device, now, _dv_call_plan, (call,)) if named
+                      else ring._take_stream(name, device, now, make, args))
             else:
                 if plan is None:
                     plan = _dv_call_plan(call) if named else make(*args)
@@ -373,9 +403,9 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
          dims=None, data_view=None, items=None, _raw: bool = False):
     """Show or update view `name` with tensor `t` as a heatmap or an RGBA image.
 
-    When a snapshot is due, a local session on a supported Linux CUDA device keeps a CUDA tensor
-    on the device ([Linux CUDA Session](zero-copy-tensors.md#linux-cuda-session)). Other routes
-    copy a CUDA tensor to the CPU, and this copy can delay the call. With `dims` or `data_view`,
+    A [local session](zero-copy-tensors.md#linux-cuda-session) can write a snapshot
+    directly into a shared slot on the source device.
+    A route that needs a host copy can delay the call. With `dims` or `data_view`,
     the view shows a data view of `t` instead of the layouts below
     ([Data Views](data-view-calls.md#data-views)).
 
@@ -442,8 +472,8 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
     return _dispatch(name, rate, *args, named=named)
 
 
-def _points_plan(z, labels, classes, cm, rng, *, cuda=False):
-    return plan_points(z, labels, classes, cm, rng[0], rng[1], cuda=cuda)
+def _points_plan(z, labels, classes, cm, rng, *, stream=False):
+    return plan_points(z, labels, classes, cm, rng[0], rng[1], stream=stream)
 
 
 def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", vmin=None,
@@ -452,10 +482,9 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
 
     `z` is `(N, 2)` (pan and zoom) or `(N, 3)` (orbit). N must be at least 1.
     The snapshot plan casts the data to float32 and computes the bounding box for auto-fit.
-    A local session on a supported Linux CUDA device keeps CUDA points on the device
-    ([Linux CUDA Session](zero-copy-tensors.md#linux-cuda-session)). Other routes first copy
-    CUDA points to the CPU. With `dims`
-    or `data_view`, `z` is a source of data views and `labels` follows its kept dimension. Above
+    A [local session](zero-copy-tensors.md#linux-cuda-session) keeps the points on the
+    device when it can write shared slots. Other routes can require a host copy.
+    With `dims` or `data_view`, `z` is a source of data views and `labels` follows its kept dimension. Above
     the point budget, points and labels are sampled with a stride. See
     [Data Views](data-view-calls.md#data-views).
 
@@ -463,12 +492,9 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
         z (torch.Tensor): The points, `(N, 2)` or `(N, 3)`. With `dims`, one more leading
             dimension per name.
         labels (torch.Tensor | None): Per-point labels or values, shape `(N,)`, on the device of `z`
-            or on the CPU, also with `dims` or `data_view`. CPU labels for MPS points, or for CUDA
-            points in a local session on a supported Linux device, are copied to the device
-            without waiting for its queue, from a private copy. The caller may reuse its CPU
-            tensor at once. Labels on the same CUDA device stay with the points. They stay on the
-            device in that local session and go to the CPU on other routes. `None` draws one flat
-            color.
+            or on the host, also with `dims` or `data_view`. An asynchronous upload uses a
+            private copy of host labels. The caller can reuse the original tensor immediately.
+            Labels on the same device follow the points. `None` draws one flat color.
         name (str): View id. The same name updates the view in place.
         classes (int | None): K categorical labels 0..K-1, drawn with a fixed 16-color palette
             (label L gets color L mod 16). Needs `labels`.
@@ -510,8 +536,8 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
     return _dispatch(name, rate, *args, named=named)
 
 
-def _hist_plan(t, bins, _c, _d, _e, *, cuda=False):
-    return plan_histogram(t, bins, cuda=cuda)
+def _hist_plan(t, bins, _c, _d, _e, *, stream=False):
+    return plan_histogram(t, bins, stream=stream)
 
 
 def histogram(t, name: str = "histogram", bins: int = 64, rate=None, *, dims=None,
@@ -522,7 +548,7 @@ def histogram(t, name: str = "histogram", bins: int = 64, rate=None, *, dims=Non
     from a GPU `aminmax`. Constant data uses [v - 1, v + 1] as `torch.histc` does, and NaN values
     fall into bin 0.
 
-    MPS and local Linux CUDA slots use `index_add_` on the device. On the CPU the plan uses
+    Accelerator slots use `index_add_` on the device. On the CPU the plan uses
     `torch.histc`. With `dims` or
     `data_view`, the histogram bins the data view of `t`. See
     [Data Views](data-view-calls.md#data-views).
@@ -966,8 +992,8 @@ def _dv_options(kind, options):
     return o
 
 
-def _dv_call_plan(call, *, cuda=False):
-    return _dataview.REGISTRY.default_plan(call, cuda=cuda)
+def _dv_call_plan(call, *, stream=False):
+    return _dataview.REGISTRY.default_plan(call, stream=stream)
 
 
 def _dv_show_call(t, cm, vmin, vmax, extra):
@@ -1036,9 +1062,9 @@ def _dv_dispatch(entry, source, tensor=None):
                 continue
             if call is None:
                 call = _dataview.DataCall(entry, source, tensor, entry.options)
-            device = r.transport._cuda_source_device(call.original()) if r is _session_route else None
+            device = r.transport._stream_source_device(call.original()) if r is _session_route else None
             if device is not None:
-                ok = r.transport._supports_cuda(device) and ring._take_cuda(
+                ok = r.transport._supports_stream(device) and ring._take_stream(
                     name, device, now, _dv_call_plan, (call,))
             elif take_call is None:
                 if plan is None:
@@ -1309,6 +1335,8 @@ def close() -> None:
     """Close every route: the window, the offscreen canvas and the session.
 
     The next view call opens a new session. The call also runs at interpreter exit.
+    On POSIX, a route on the main thread installs a SIGTERM handler if the script uses
+    the default action. SIGTERM requests shutdown and exits through this cleanup.
     """
     global _window, _session_route, _auto_tried
     with LOCK:
@@ -1449,7 +1477,7 @@ def read_pixels():
 def view_info(name: str) -> dict:
     """Return the state of a heatmap or image view.
 
-    The result has `path`, `width`, `height`, `device` (`"metal"` or `"cpu"`), `updates`,
+    The result has `path`, `width`, `height`, `device` (the storage kind), `updates`,
     `last_update_ms`, `imported` and `creates`.
 
     Args:
@@ -1606,7 +1634,15 @@ def _native_core():
     return w.core if w is not None and not w.closed else None
 
 
-atexit.register(close)
+def _exit() -> None:
+    # An uncaught exception unwinds the stack before atexit runs.
+    server = getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+    if server is not None:
+        server._exiting = True
+    close()
+
+
+atexit.register(_exit)
 
 
 # ---------------------------------------------------------------------------
@@ -1671,8 +1707,8 @@ def serve(port: int = 0, *, control: bool = True):
 
     The server is one more route. Every view call is offered to it. A view takes a snapshot for
     it only while a viewer subscribes to that view, once for each data view that its
-    subscriptions ask for. For MPS tensors, the route computes the snapshot on the device and
-    queues a non-blocking copy into pinned host memory. For CUDA tensors, the Python snapshot
+    subscriptions ask for. For shared buffers, the route computes the snapshot on the device and
+    queues a non-blocking copy into pinned host memory. For other device pointers, the Python snapshot
     plan copies the tensor to the CPU before it prepares the snapshot. This copy can delay the
     view call.
 
@@ -1797,7 +1833,7 @@ def finish() -> None:
     """Hold a managed model at its final step until the app stops it.
 
     Call this after the last update and before explicit watch or stream cleanup.
-    In a standalone script, mark the current direct stream complete and return immediately.
+    In a standalone script, return immediately.
     The next close sends the final data before a normal goodbye.
 
     A viewer gets the data of the final step before the finished state. A view of a value that the
@@ -1809,11 +1845,6 @@ def finish() -> None:
     managed = _managed.current()
     if managed is not None:
         managed.finish()
-    else:
-        # Cleanup also runs after errors. Only the script knows it reached its last update.
-        with LOCK:
-            if _server is not None:
-                _server._finished = True
 
 
 def pause() -> bool:

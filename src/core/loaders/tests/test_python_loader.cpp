@@ -6,6 +6,7 @@
 // spawning.
 #include <core/platform/subprocess.h>
 #include <core/loaders/python_loader.h>
+#include <core/jobs/job_control.h>
 #include <core/loaders/store.h>
 
 #include <doctest/doctest.h>
@@ -21,6 +22,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
+#include <sys/stat.h>
 #include <sstream>
 #include <thread>
 
@@ -686,6 +689,44 @@ TEST_CASE("a real torch checkpoint loads weights-only when torch is installed") 
     CHECK(*w.source("tensor:m_h").dtype == DType::f32);
 }
 
+TEST_CASE("a loader job can interrupt a script before output publication") {
+    REQUIRE(have_python());
+    Workspace w("cancel-script");
+    w.file("data/in.bin", "data");
+    w.file("wait.py", R"PY(import os
+import signal
+
+def load(path, out):
+    with open(str(path) + ".ready", "w") as ready:
+        print(os.getpid(), file=ready)
+    signal.pause()
+)PY");
+    REQUIRE(w.loader("wait", "data/in.bin", "wait.py", "[[output]]\nname = \"w\"\ntensor = \"w\"\n").ok());
+    // The child announces its own PID only after the script enters load().
+    const auto ready = w.ws + "/data/in.bin.ready";
+    REQUIRE(::mkfifo(ready.c_str(), S_IRUSR | S_IWUSR) == 0);
+    JobControl control;
+    RunOptions opts;
+    opts.allow_python = true;
+    opts.control = &control;
+    auto run = std::async(std::launch::async, [&] {
+        auto result = w.writer->run("wait", opts);
+        // Also wake the reader if the interpreter cannot start.
+        std::ofstream(ready) << 0 << '\n';
+        return result;
+    });
+    std::ifstream channel(ready);
+    pid_t child = 0;
+    channel >> child;
+    REQUIRE(child > 0);
+    const bool accepted = control.cancel();
+    if (!accepted) ::kill(child, SIGTERM);
+    CHECK(accepted);
+    CHECK_FALSE(run.get().error);
+    CHECK(control.cancelled());
+    CHECK(w.store->get("wait").record.last_status != "error");
+}
+
 TEST_CASE("a script that fails, hangs or prints a lot is contained") {
     if (!have_python()) return;
     Workspace w("failures");
@@ -746,7 +787,7 @@ def load(path, out):
         if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     CHECK_MESSAGE(gone, "the script's child process outlived the time limit");
-    if (!gone) kill(child, SIGKILL);
+    if (!gone) kill(child, SIGTERM);   // a sleep ends at the request, so that no process is left
     CHECK(fs::is_empty(w.ws + "/loader-outputs/hang"));
 
     // A script that prints megabytes to both streams still loads.

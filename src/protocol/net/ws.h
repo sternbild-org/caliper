@@ -68,6 +68,7 @@
 #include "protocol/base/machine_budget.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -186,6 +187,13 @@ struct WsUrl {
 };
 bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err);
 
+struct CloseRequest {
+    uint16_t code;
+    std::string reason;
+};
+
+enum class Delivery { Lost, Delivered };
+
 struct Event {
     enum class Type {
         Request,    // server: a complete HTTP request head. Answer it with accept()
@@ -210,6 +218,9 @@ struct Event {
     int http_status = 0;        // Closed (client): the status of a refused upgrade
                                 // (403, ...), 0 when the upgrade was not refused
     bool initiated_here = false;   // Closed: this side started the close
+    std::optional<CloseRequest> requested;  // First local decision, even after a socket error.
+    Delivery delivery = Delivery::Lost;     // Local write result, without a peer acknowledgment.
+    size_t unsent_bytes = 0;
 };
 
 class Conn;   // ws.cpp
@@ -263,7 +274,11 @@ public:
     // ends the HTTP exchange. The peer close timeout starts after the close
     // frame leaves the queue. Blocked writes use write_timeout_ms.
     // Event::Closed follows the reply, a peer timeout or EOF.
-    void close(ConnId c, uint16_t code = kCloseNormal, const std::string& reason = {});
+    void close(ConnId c, uint16_t code = kCloseNormal, const std::string& reason = {}, SharedBytes bye = {});
+    // Discard unstarted output and attempt the final frames without a wait.
+    void abort(ConnId c, uint16_t code, const std::string& reason, SharedBytes bye = {});
+    // Thread-safe. Interrupt a current or subsequent shutdown drain.
+    void abort_shutdown();
 
     // Back-pressure: bytes still to be written (0 when the id is unknown).
     size_t queued_bytes(ConnId c) const;
@@ -288,6 +303,7 @@ private:
     std::unique_ptr<Waker> waker_;
     std::map<ConnId, std::unique_ptr<Conn>> conns_;
     ConnId next_id_ = 1;
+    std::atomic<bool> abort_shutdown_{false};
     std::vector<Event> pending_;   // events of calls between polls, reported by the next poll
 };
 
@@ -319,7 +335,8 @@ public:
     bool send(SharedBytes msg, bool binary = true);
     bool send(SharedBytes msg, const std::shared_ptr<SendReceipt>& receipt);
     bool ping(const std::string& payload = {});
-    void close(uint16_t code = kCloseNormal, const std::string& reason = {});
+    void close(uint16_t code = kCloseNormal, const std::string& reason = {}, SharedBytes bye = {});
+    void abort(uint16_t code, const std::string& reason, SharedBytes bye = {});
     size_t queued_bytes() const;
     uint64_t last_input_ms() const;
     std::shared_ptr<const InputReceipt> snapshot_input();

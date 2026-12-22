@@ -229,9 +229,9 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         };
         h.set_permission_mode = [this](const std::string& name) {
             const auto mode = caliper_builder::agent_mode_from_name(name);
-            if (!session || !mode) return;
+            if (!session || !mode) return std::future<caliper_builder::CommandResult>();
             namespace cb = caliper_builder;
-            session->submit_window_action(cb::Session::WindowAction::set_mode, [s = session, mode = *mode, log = hooks.log] {
+            return session->submit_window_action(cb::Session::WindowAction::set_mode, [s = session, mode = *mode, log = hooks.log] {
                 const auto e = s->set_agent_mode(cb::AgentPrincipal::chat, mode);
                 if (log) log(e ? "mode not set" : "side chat mode", cb::agent_mode_label(mode), e.code);
                 return e;
@@ -275,14 +275,15 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             return end->error;
         };
         h.undo_step = [this](std::uint64_t id, std::uint64_t* job) {
-            if (!id || top_step().id != id) return false;
+            if (!id || top_step().id != id)
+                return caliper_builder::Error(caliper_codes::kHistoryConflict, "The change is no longer the last one.");
             caliper_builder::CommandInvocation inv;
             inv.name = "history.undo";
             inv.origin = caliper_builder::CommandOrigin::ui;
             const auto r = session->invoke(std::move(inv));
             if (!r.ok) log("undo failed", "history.undo", r.error.code);
             if (r.ok && r.result.contains("job")) *job = r.result.at("job").get<std::uint64_t>();
-            return r.ok;
+            return r.error;
         };
         h.before_start = [this](ChatEnvironment* env) -> caliper_builder::Error {
             if (!hooks.start_api)

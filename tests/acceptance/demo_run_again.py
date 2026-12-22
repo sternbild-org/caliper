@@ -31,7 +31,6 @@ import argparse
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -54,8 +53,8 @@ from class_separation_instrument import (
     find_built,
     inspect_png_rgba,
     pids_of,
-    stop_proc,
 )
+from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -83,8 +82,6 @@ from caliper._env_gen import (  # noqa: E402
 # Named bounds from existing acceptance suites and demo manifests (examples/mnist/demo.toml --steps 400).
 SKIP_CODE = 77                  # tests/CMakeLists.txt SKIP_RETURN_CODE 77
 SUITE_LIMIT_S = 240.0           # tests/acceptance/class_separation_instrument.py --limit-s 240
-APP_SHUTDOWN_WAIT_S = 20.0      # src/app/api/tests/test_api.cpp p.wait(20000) and tests/acceptance/m17_demo.py
-CHILD_EXIT_WAIT_S = 10.0        # tests/acceptance/class_separation_instrument.py post-shutdown child reap
 DEMO_STEPS = 400                # examples/mnist/demo.toml --steps 400
 
 
@@ -229,7 +226,7 @@ def drive(args: argparse.Namespace) -> dict:
             raise Skip(f"{label} binary is not built")
 
     if args.browser:
-        if not shutil.which("node") or not (ROOT / "web/node_modules/@playwright/test").exists():
+        if not shutil.which("node") or not (ROOT / "node_modules/@playwright/test").exists():
             raise Skip("the browser session requires Node and the web Playwright dependencies")
         sys.path.insert(0, str(ROOT / "tests/acceptance/programmable_graphics"))
         import viewer_driver as viewer
@@ -555,11 +552,7 @@ def drive(args: argparse.Namespace) -> dict:
         wait_marker(work / "run2_captured", app, app_log, "run2_captured", suite_deadline)
 
         (work / "end").touch()
-        try:
-            rc = app.wait(timeout=APP_SHUTDOWN_WAIT_S)
-        except subprocess.TimeoutExpired:
-            stop_proc(app)
-            raise Fail(f"app did not exit cleanly after quit:\n{app_log.read_text()[-1600:]}")
+        rc = app.wait()
         if rc != 0:
             raise Fail(f"app exited with code {rc}:\n{app_log.read_text()[-1600:]}")
 
@@ -611,14 +604,9 @@ def drive(args: argparse.Namespace) -> dict:
             if args.browser:
                 mcp.p.wait()
             else:
-                stop_proc(mcp.p)
+                end_processes(mcp.p)
         (work / "end").touch()
-        if args.browser:
-            if app is not None and app.poll() is None:
-                app.terminate()
-                app.wait()
-        else:
-            stop_proc(app)
+        end_processes(app)
         if api_reader:
             api_reader.join()
         if log_reader:
@@ -631,15 +619,8 @@ def drive(args: argparse.Namespace) -> dict:
         except Exception:
             pass
         if not args.browser:
-            deadline = time.monotonic() + CHILD_EXIT_WAIT_S
-            while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-                time.sleep(0.1)
             left = [pid for pid in pids if alive(pid)]
-            for pid in left:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            end_processes(*left)
             if left and primary_exc is None:
                 raise Fail(f"MNIST child process survived shutdown: {left}")
 

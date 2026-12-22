@@ -95,7 +95,8 @@ public:
         return data;
     }
 
-    bool poll(std::int64_t* exit_code) override { return wait(0, exit_code); }
+    bool poll(std::int64_t* exit_code) override { return collect(0, exit_code); }
+    bool wait(std::int64_t* exit_code) override { return collect(INFINITE, exit_code); }
 
     void terminate() override { kill(); }
 
@@ -108,13 +109,13 @@ public:
         if (!poll(&code)) TerminateProcess(process_, 1);
     }
 
-    bool wait(int timeout_ms, std::int64_t* exit_code) override {
+private:
+    bool collect(DWORD timeout_ms, std::int64_t* exit_code) {
         if (ended_) {
             *exit_code = code_;
             return true;
         }
-        if (WaitForSingleObject(process_, static_cast<DWORD>(timeout_ms < 0 ? 0 : timeout_ms)) != WAIT_OBJECT_0)
-            return false;
+        if (WaitForSingleObject(process_, timeout_ms) != WAIT_OBJECT_0) return false;
         DWORD code = 0;
         GetExitCodeProcess(process_, &code);
         code_ = static_cast<std::int64_t>(code);
@@ -123,7 +124,6 @@ public:
         return true;
     }
 
-private:
     HANDLE process_ = nullptr;
     HANDLE job_ = nullptr;
     DWORD pid_ = 0;

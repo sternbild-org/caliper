@@ -122,6 +122,11 @@ bool CaliperApp::initialize() {
     // process has no Dock icon, takes no menu bar and is never activated.
     // The window is created invisible and unfocused (create_window_and_init)
     // and nothing shows it later; run() hides it again should anything do.
+    if (!caliper_host::has_window_server()) {
+        caliper_host::StderrLine() << "caliper: this process has no macOS desktop session, so it cannot open a "
+                                      "window. Log in at the screen of this computer, then start Caliper again.";
+        return false;
+    }
     if (hidden_) {
         caliper_host::use_background_activation_policy();
         glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE);
@@ -466,15 +471,13 @@ void CaliperApp::cleanup() {
     // while the renderer is still live); THEN drop the renderer from the
     // bridge before renderer teardown, so no bridge thunk touches a
     // destroyed renderer.
+    blueprint_page_->shutdown();
     caliper_host::services_set_renderer(nullptr);
     // Close the DuckDB stores NOW — leaving them to static destructors
     // races DuckDB's globals and aborts in malloc at exit.
     caliper_host::services_shutdown();
     caliper_host::mouse_latency_stop();
     renderer_->shutdown();
-    // The blueprint page's textures were the renderer's to destroy; their
-    // records go while the UI context still exists.
-    blueprint_page_->shutdown();
     caliper_host::core_destroy_ui_context();
     if (window_) glfwDestroyWindow(window_);
     glfwTerminate();

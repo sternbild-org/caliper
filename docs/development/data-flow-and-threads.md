@@ -63,7 +63,7 @@ On macOS, `src/runtime/instrument_process/` runs every C++ library instrument in
 
 No managed child outlives the app. On POSIX, `child_process_posix.cpp` spawns each child in its own process group, and `sdk/python/caliper/_managed.py` runs a parent-watch thread that exits when `CALIPER_RUN_APP_PID` disappears. On Windows, `child_process_win.cpp` assigns each child to a job object that terminates the tree when the app closes. `run.fork` refuses with `run.fork_unavailable`, but both runners keep their fork paths. Training forks restore `.pt` model and optimizer states. Inference forks restore `.json` metadata checkpoints with equal resource bindings, prompt text, feature selection, and active interventions.
 
-Agent processes stay isolated from both the app UI and the Python model. Caliper MCP (`caliper-mcp`) runs as a thin stdio server that forwards tool calls to loopback `ApiServer` under the `mcp` token. External ACP chat agents and Caliper AI (`caliper-agent`) speak ACP v1 over stdio to `AcpClient`. External ACP chat agents use their own logins, thus Caliper handles no keys for them. Caliper AI reads provider keys from the OS credential store through child environment variables only. Destructive commands, managed run launches, and reviewed blueprint edits require user approval in the app regardless of which agent process sent them.
+Agent processes stay isolated from both the app UI and the Python model. Caliper MCP (`caliper-mcp`) runs as a thin stdio server that forwards tool calls to loopback `ApiServer`. An outside agent uses the `mcp` token, and the side chat gives its agent a token with the origin `agent`. External ACP chat agents and Caliper AI (`caliper-agent`) speak ACP v1 over stdio to `AcpClient`. External ACP chat agents use their own logins, thus Caliper handles no keys for them. Caliper AI reads provider keys from the OS credential store through child environment variables only. The [mode](../agents/side-chat.md#modes) of the agent and your saved rules decide which of its commands wait for your approval in the app.
 
 ## Live View, Scene, and Piece Pipeline
 
@@ -81,7 +81,7 @@ On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `Scen
 
 ## Command and Blueprint Pipeline
 
-Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. Four clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, and direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`). Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, or `viewer`) and ignores any client-supplied origin header. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and returns an approval ID for each command that needs review.
+Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. These clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`), the browser session page, and programs that call Caliper API. Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, `ui`, or `viewer`). A client-supplied origin header never changes that origin. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and returns an approval ID for each command that needs review.
 
 Caliper API, interface controls and scripts submit commands to `CommandQueue` (`src/core/commands/queue.h`).
 Only the frame thread drains the queue because it owns the renderer and the session.
@@ -89,15 +89,34 @@ A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
 Only a headless caller can wait for the queue.
-The frame can make an immediate call if the queue is empty and the command needs no readback.
+The frame can make an immediate call if the command needs no readback.
+Such a call takes the next turn and leaves the waiting work of the other clients to the drain, because two clients have no common order.
+Thus a command of an agent cannot stop an edit of the person.
+The edits of the person keep their order: while an earlier workspace change from the window waits, an immediate one gets `command.busy`.
 Other calls on the frame must submit the command and return to the renderer.
 
 The drain gives handlers and reply functions a token that identifies its turn.
 The memory pressure monitor posts a request to the queue.
 After each change, the drain gives the state writer one snapshot of the document, previews and history.
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
-The writer returns completed snapshots to the drain. Only the drain can release one and reuse its data for an edit.
-When another thread requests shutdown, the owner ends all accepted jobs before it releases the session.
+The writer can release a snapshot after it writes the data.
+The drain creates new history stacks for each edit and copies the records of each step that changes.
+An earlier reader can release the last shared reference before the edit. The reference count alone cannot order the read and the edit.
+Each document or preview edit creates a new version. The drain applies the preview edits to the new document before it releases the document lock.
+If an edit no longer applies, the preview reports a conflict. An undo can restore its base.
+The preview reader and the panel resolver take both versions under the same lock. They can then read the data on another thread.
+A read updates only the time of last use. The drain removes expired previews.
+The close of a session is a queue item, the command `session.close`, thus it has one position in the queue order.
+Caliper App requests a normal end for a workspace change and a shutdown for quit.
+If the workspace still opens, the frame thread submits the command when it adopts the session.
+The drain then closes admission and requests the end of each open command job.
+A job that no worker took ends in that turn, and a job on a worker ends with its reply in a later turn.
+A job past its commit point keeps its worker legs, because the drain does no file access.
+The drain that finds no open job joins the idle worker, answers `command.shutdown` to each item that waited and adds the `session` event.
+The event seals the ring. The app draws frames until that event, then it releases the workspace.
+The next workspace opens its files only after the previous session releases its lock.
+A thread outside the session sequence submits the close and waits for the owner.
+[Owners and Ends](owners-and-ends.md) lists each owner and its end statement.
 
 The command table marks `capture.frame` as a barrier.
 The drain stops at the barrier because the renderer needs the state after all earlier commands.
@@ -156,6 +175,12 @@ The owner allows the same connection and the local window of the person. An empt
 Every other client follows the same job states without the answer, live and in a snapshot alike.
 [Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
 
+Only the owner of a headless queue can call `Session::follow_job` between drain turns.
+The worker publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
+The drain publishes the end before the follower reads the result.
+If cancellation withdraws the job before pickup, the drain publishes the end itself.
+After pickup, only the worker reply can end the job. Other threads can subscribe with `submit_following`.
+
 The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
 The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.
 Each other use of the store gets a read connection, and the type of that connection has no write function.
@@ -204,7 +229,7 @@ Rendered instruments read resolved data from `Session` on two display paths. In 
 
 ## Hosted Runs and Interpretability RPC
 
-`ModelRunner` and `RunConnection` (`src/core/runner/`) manage out-of-process training scripts and hosted inference runs (`sdk/python/caliper/interp/_hosted.py`). When `run.start` or `run.stop` runs on the frame thread, `ModelRunner` spawns or signals the child process without a wait on process I/O. The handler returns immediately in `starting` or `stopping` state. The background runner thread watches for `<run dir>/link.txt` and opens a dedicated `RunConnection` WebSocket with capability `controls`. It subscribes to series views for `run:<id>/<view>` catalog sources and asks the app to attach on the next frame.
+`ModelRunner` and `RunConnection` (`src/core/runner/`) manage out-of-process training scripts and hosted inference runs (`sdk/python/caliper/interp/_hosted.py`). When `run.start` or `run.stop` runs on the frame thread, `ModelRunner` spawns or signals the child process without a wait on process I/O. The handler returns immediately. The run then has the state `starting`, or its field `stopping` is true. The background runner thread watches for `<run dir>/link.txt` and opens a dedicated `RunConnection` WebSocket with capability `controls`. It subscribes to series views for `run:<id>/<view>` catalog sources and asks the app to attach on the next frame.
 
 ```mermaid
 sequenceDiagram
@@ -230,11 +255,11 @@ sequenceDiagram
     Link-->>Session: "Deliver final command output"
 ```
 
-Interpretability and intervention commands travel over the same run link as ordinary controls without a second socket. Interpretability commands (`feature.dictionary`, `feature.show`, `feature.examples`, `trace.run`, `trace.status`, `trace.read`, `trace.validate`, `patch.sweep`) and intervention commands (`intervene.points`, `intervene.set`, `intervene.clear`, `intervene.list`) enter `Session`. `Session` delegates each call to `RunControl` (`AppRunControl` for the attached script or `ModelRunner::control_of()` for a managed run). That control handle sends `CONTROL` frames over the wire protocol through `RunConnection` or `NetSource` and `Hub`.
+Interpretability and intervention commands travel over the same run link as ordinary controls without a second socket. Interpretability commands (`run.eval` and the `feature`, `trace` and `patch` groups of the [MCP Command Reference](../reference/mcp-commands.md)) and intervention commands (the `intervene` group) enter `Session`. `Session` delegates each call to `RunControl` (`AppRunControl` for the attached script or `ModelRunner::control_of()` for a managed run). That control handle sends `CONTROL` frames over the wire protocol through `RunConnection` or `NetSource` and `Hub`.
 
 Interpretation calls use op `interpret` under capability `interpretation` with a 256 KiB (`262,144` byte) JSON payload cap (`CALIPER_NET_INTERPRET_MAX_BYTES`). `sdk/python/caliper/_interpret_protocol.py` also enforces strict limits on string length, list length, depth, and value count. Interventions use op `intervene` under capability `interventions`, while free-text parameters travel under capability `text_params` with a 4,096 UTF-8 byte limit (`CALIPER_NET_PARAM_TEXT_MAX`).
 
-Inside Python, `Controls` (`sdk/python/caliper/_controls.py`) routes inbound `interpret` requests to `InterpretationService` (`sdk/python/caliper/interp/_service.py`) or `HostedService` (`sdk/python/caliper/interp/_hosted_service.py`). `trace.status` returns `ok` immediately from cached state. Every other request enters a bounded 32-slot queue (`interpret.busy` when full) and triggers an immediate `CONTROL_REPLY` with status `queued`. That immediate reply prevents recursive re-entry and keeps model code off network threads. At the next `caliper.step()` checkpoint in training or `HostedInference.boundary()` in hosted inference, `InterpretationService.step()` drains queued items on the run thread.
+Inside Python, `Controls` (`sdk/python/caliper/_controls.py`) routes inbound `interpret` requests to `InterpretationService` (`sdk/python/caliper/interp/_service.py`) or `HostedService` (`sdk/python/caliper/interp/_hosted_service.py`). A `run.eval` request goes to the evaluation service (`sdk/python/caliper/_watch_eval.py`) instead. In the other services, `trace.status` returns `ok` immediately from cached state. Every other request enters a bounded 32-slot queue (`interpret.busy` when full) and triggers an immediate `CONTROL_REPLY` with status `queued`. That immediate reply prevents recursive re-entry and keeps model code off network threads. At the next `caliper.step()` checkpoint in training or `HostedInference.boundary()` in hosted inference, `InterpretationService.step()` drains queued items on the run thread.
 
 Before publication, the service opens `_publication_scope` (`sdk/python/caliper/interp/_publish.py`), which captures a `_WatchLease` with the active `_programs._WATCH_EPOCH` and model identity. Model computation runs unlocked so long attribution passes or patch sweeps never stall wire threads. When tensors finish, `_publish_many` acquires `_programs._LOCK` briefly and rechecks the watch lease. If the watch changed, `_publish_many` refuses the write with `interpret.watch_changed`. Otherwise it replaces the full tensor group (`live:trace.*`, `live:examples.*`, `live:output.*`, or `live:patch.grid`) atomically. After publication finishes, the service sends one deferred `CONTROL_REPLY` (`ok` or `error`) with the original `request_id`.
 
@@ -252,7 +277,9 @@ Background host threads use small mutexes or thread-safe queues. `Hub` runs one 
 
 Other host subsystems use small dedicated threads for I/O and DuckDB summaries. `AcpClient` runs dedicated JSON-RPC reader, writer, and stderr threads that push `AcpEvent` values into a bounded queue polled on the frame thread. `MetricsCatalog` refreshes DuckDB series summaries on its own thread every 250 ms by default. `NetSource` copies wire snapshots into its four-slot Metal buffer ring on a network thread and takes its slot mutex only across index swaps.
 
-Python streaming separates model execution from network transport to protect throughput and prevent lock inversion. The model run thread executes training steps, `caliper_producer` GPU compute, and `InterpretationService.step()`. The `caliper.net` pump thread waits in `_netio` with the GIL released and wakes briefly to poll `torch.mps.Event` completion and dispatch control messages. The C++ `_netio` thread handles sockets, upgrades, latest-wins frame output, and sends completely without the GIL under one C++ mutex.
+Python streaming separates model execution from network transport to protect throughput and prevent lock inversion. The model run thread executes training steps, `caliper_producer` GPU compute, and `InterpretationService.step()`. With the native sender, the `caliper.net` pump thread releases the GIL while it waits in `_netio`. It wakes to poll `torch.mps.Event` completion and dispatch control messages. The C++ `_netio` thread handles sockets, upgrades, latest-wins frame output, and sends completely without the GIL under one C++ mutex.
+
+With the Python sender, the pump shares an event loop with each connection's reader and writer. When a change arrives during a pass, the pump gives ready tasks a turn before the next pass. Thus the writer can send a snapshot even if the producer queues another snapshot on every pass. The pump stays active during this turn and processes new changes on the next pass. If the view list changes, the pump announces the new list before it enters the idle wait.
 
 Additional daemon threads handle shared-memory publication (`caliper.publish`), control heartbeats (`caliper.controls`), selection detail queries (`caliper.details`), program relays (`caliper.programs`), and POSIX parent-process watch (`sdk/python/caliper/_managed.py`). Neither model computation nor WGSL shader compilation (`caliper._producer.prepare`, which releases the GIL) ever holds `_programs._LOCK`. Python acquires `_programs._LOCK` only for brief metadata updates, watch lease checks, and atomic tensor swaps. As a result, the run thread never stalls on network handlers or shader compilation.
 
@@ -270,6 +297,6 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 | ACP I/O threads | `AcpClient` (`src/agent/acp/jsonrpc.cpp`, `acp_client.cpp`) | Agent stdio reader, writer, and stderr capture | Bounded thread-safe `AcpEvent` queue polled on frame thread |
 | Metrics summary thread | `MetricsCatalog` (`src/runtime/catalog_providers/metrics_catalog.cpp`) | Periodic DuckDB `GROUP BY` summary refresh (250 ms default) | Short summary mutex, frame thread never queries DuckDB |
 | Python run thread | User script or `HostedInference` | Training loop, `caliper.step()`, `caliper_producer` passes, `InterpretationService.step()` | Unlocked during model compute, brief `_programs._LOCK` on publish |
-| Python pump thread | `caliper.net` (`_net_native.py` or `_net.py`) | Polls MPS completion events, feeds `_netio`, dispatches inbound `CONTROL` frames | Waits in `_netio` without GIL, queues `interpret` via `RLock` |
+| Python pump thread | `caliper.net` (`_net_native.py` or `_net.py`) | Polls MPS completion events, publishes data, dispatches inbound `CONTROL` frames | Waits in `_netio` without the GIL or shares the Python event loop with readers and writers. Queues `interpret` via `RLock`. |
 | Native sender thread | `caliper._netio` (`sdk/python/src/_netio.cpp`) | Socket accept, HTTP assets, wire frames, latest-wins snapshot and series sends | GIL-free C++ thread, one mutex per poll round |
 | Python helper threads | `_ring.py`, `_controls.py`, `_controls_selection.py`, `_net_programs.py`, `_managed.py` | Shared-memory publish, control heartbeat, selection details, program relay, PID watch | Dedicated locks or queues, never run model forward passes |

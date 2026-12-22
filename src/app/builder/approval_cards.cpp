@@ -426,7 +426,11 @@ void ApprovalCards::sync_source(ApprovalSource* s, bool busy, double now) {
         if (it != decisions_made_.end() && it->second.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
             const auto result = it->second.get();
             decisions_made_.erase(it);
-            if (!result.ok) c.state = ApprovalState::waiting;
+            if (result.ok) continue;
+            c.state = ApprovalState::waiting;
+            // The card still waits for the person, thus it states why the click had no effect.
+            const std::string why = result.error.code + ": " + result.error.message;
+            if (std::find(c.warnings.begin(), c.warnings.end(), why) == c.warnings.end()) c.warnings.push_back(why);
         }
     }
     apply_decisions();

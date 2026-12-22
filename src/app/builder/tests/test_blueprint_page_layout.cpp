@@ -32,6 +32,7 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 // BlueprintPage::draw_bars() writes the host status bar via draw_host_status_items() (normally in landing_screen.cpp).
@@ -1103,10 +1104,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     cb::CommandInvocation edit;
     edit.name = "blueprint.set_text";
     edit.args = {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Meter Copy'\ndescription = 'Unsaved'\n"}};
-    // The open can leave catalog requests ahead of this edit. Preserve their order.
-    auto edited = session.queue().submit(std::move(edit));
-    session.queue().drain();
-    REQUIRE(edited.get().ok);
+    REQUIRE(session.invoke(std::move(edit)).ok);
     REQUIRE(SavePrompt::state(app) == SavePrompt::Unsaved::yes);
 
     bool home = false;
@@ -1150,6 +1148,78 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     CHECK(page.item_rect("selected-tab:meter_copy", rect));
     CHECK_FALSE(page.item_rect("selected-tab:meter", rect));
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
+}
+
+TEST_CASE("blueprint page: a click that leaves a field keeps its edit while an agent reads") {
+    namespace cb = caliper_builder;
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-field-click");
+    write_instrument(ws, "meter", "Meter");
+    write_instrument(ws, "board", "Board");
+    const auto file = ws / "instruments/board/board.blueprint.toml";
+    std::ofstream(file, std::ios::app)
+        << "[[panel]]\nid = 'note'\nprimitive = 'text'\noptions = { text = 'Note' }\n";
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    auto& page = fixture.page;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((std::filesystem::path(app.workspace()) / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    page.builder()->set_build_mode(true);
+    page.focus_panel("note");
+    const auto draw = [&] {
+        app.frame();
+        prompt.frame(app);
+        std::thread([&] {  // The read of an agent waits during each draw.
+            cb::CommandInvocation read;
+            read.name = "blueprint.get";
+            read.origin = cb::CommandOrigin::mcp;
+            app.session()->queue().submit(std::move(read));
+        }).join();
+        ui.frame([&] {
+            page.draw(app, "headless", nullptr, false, &prompt);
+            page.finish_tab_input(app, prompt);
+        });
+    };
+    const auto play = [&](const std::string& script) {
+        BlueprintUiDriver driver(script, "");
+        driver.set_save_prompt(&prompt);
+        driver.set_page("blueprint");
+        while (!driver.done() || !driver.released()) {
+            driver.feed(page, app);
+            driver.clear_page_items();
+            draw();
+        }
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        app.frame();
+        fixture.finish_jobs();
+        draw();
+    };
+    const auto has = [&](const char* id) { return app.session()->open_blueprint()->blueprint.find_panel(id) != nullptr; };
+    draw();
+    draw();
+    play("click prop:id;type card");
+    REQUIRE(has("note"));
+    SUBCASE("Undo takes back the edit of the field") {
+        play("click bar:undo");
+        CHECK(has("note"));
+        CHECK(app.session()->registry().history_state(1).redo.size() == 1);
+    }
+    SUBCASE("Save writes the edit of the field") {
+        play("click bar:save");
+        CHECK(has("card"));
+        CHECK(SavePrompt::state(app) == SavePrompt::Unsaved::no);
+    }
+    SUBCASE("A project tab asks about the edit of the field") {
+        play("click tab:meter");
+        while (prompt.waiting() && !prompt.is_open()) draw();
+        CHECK(prompt.is_open());
+        CHECK(has("card"));
+    }
+    CHECK_MESSAGE(page.builder()->error().code.empty(), page.builder()->error().code);
 }
 
 TEST_CASE("blueprint page: overflow popups keep their keys and leave room for typed commands") {

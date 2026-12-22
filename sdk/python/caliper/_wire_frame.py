@@ -136,8 +136,11 @@ CLOSE_IDLE_TIMEOUT = 4004
 CLOSE_SERVER_FULL = 4005
 
 ROLE_VIEWER, ROLE_PRODUCER, ROLE_HUB = "viewer", "producer", "hub"
-SESSION_LIVE, SESSION_ENDED = "live", "ended"
+RUN_LIVE, RUN_ENDED, RUN_LOST = "live", "ended", "lost"
+SESSION_LIVE, SESSION_ENDED = RUN_LIVE, RUN_ENDED
+CAP_SESSION_ENDS = "session_ends"
 BYE_NORMAL, BYE_SHUTDOWN, BYE_REPLACED, BYE_ERROR = "normal", "shutdown", "replaced", "error"
+BYE_CANCELLED = "cancelled"
 ERR_BAD_REQUEST = "bad_request"
 ERR_UNKNOWN_SESSION = "unknown_session"
 ERR_UNKNOWN_VIEW = "unknown_view"
@@ -462,10 +465,6 @@ def _is_num(v) -> bool:
 
 def _bad(msg: str):
     raise MessageError(ERR_BAD_REQUEST, msg)
-
-
-def _unsupported(msg: str):
-    raise MessageError(ERR_UNSUPPORTED, msg)
 
 
 def _req(meta: dict, key: str, check, what: str):

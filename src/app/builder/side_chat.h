@@ -99,7 +99,7 @@
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
-#include "app/builder/chat_conversation.h"
+#include "app/chat/chat_conversation.h"
 #include "app/builder/chat_display.h"
 #include "app/builder/inline_chat_surface.h"
 
@@ -116,6 +116,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -289,7 +290,7 @@ nlohmann::json chat_opening_block();
 // FAILED for a turn that ended in an error.
 std::string chat_stop_word(const std::string& stop_reason, const caliper_builder::Error& error);
 
-class SideChat {
+class SideChat : public ChatReadout {
 public:
     struct Options {
         ChatEnvironment env;
@@ -336,8 +337,9 @@ public:
         // "Accept edits", "Read only", "Allow all"); "" or none hides it.
         std::function<std::string()> permission_mode;
         // Sets it: "ask", "accept_edits", "read_only", or "allow_all" from
-        // its own menu item only.
-        std::function<void(const std::string& mode)> set_permission_mode;
+        // its own menu item only. The session drain applies it, thus the answer
+        // comes later and holds the error of a failed save.
+        std::function<std::future<caliper_builder::CommandResult>(const std::string& mode)> set_permission_mode;
         // While the saved file still holds Allow all after a failed save of
         // another mode, what the banner says instead ("" or none otherwise);
         // the banner then stays, and End saves the chosen mode again.
@@ -351,11 +353,11 @@ public:
         // The HTTP server binds the open turn to this chat's token.
         std::function<std::string(bool open)> set_turn;
         std::function<caliper_builder::HistoryStepSummary()> top_step;
-        // Starts the undo of the top step. False means a refusal. A step with
+        // Starts the undo of the top step, or gives the refusal. A step with
         // a loader change or a saved instrument change runs as a job, and
         // `*job` then gets its ID. undo_end gives the end of that job: nothing
         // while it runs, then its error, which is empty after a success.
-        std::function<bool(std::uint64_t step_id, std::uint64_t* job)> undo_step;
+        std::function<caliper_builder::Error(std::uint64_t step_id, std::uint64_t* job)> undo_step;
         std::function<std::optional<caliper_builder::Error>(std::uint64_t job)> undo_end;
     };
 
@@ -430,7 +432,7 @@ public:
     // ---- what is shown
     ChatState state() const { return state_; }
     // The header as data (chat_conversation.h).
-    ChatHeader header() const;
+    ChatHeader header() const override;
     // The conversation's change stamps (chat_conversation.h): the newest
     // change, the last trim of the oldest items (0 for none), and the newest
     // change that the app's chat event reports: an item added, the status of
@@ -441,7 +443,7 @@ public:
     std::uint64_t trim_stamp() const { return trimmed_; }
     std::uint64_t event_stamp() const { return event_stamp_; }
     bool stalled() const { return stalled_; }
-    const std::vector<ChatItem>& items() const { return items_; }
+    const std::vector<ChatItem>& items() const override { return items_; }
     const std::vector<ChatAgent>& agents() const { return agents_; }
     const ChatAgent* agent() const;          // the chosen agent, or null
     const ChatSettings& settings() const { return options_.settings; }
@@ -508,6 +510,7 @@ private:
     ChatItem* find_tool(const std::string& id);
     ChatItem* last_of(ChatItem::Kind kind);
     void notice(const std::string& tag, const caliper_builder::Error& error, std::vector<std::string> lines = {});
+    void set_permission_mode(const std::string& mode);
     void refresh_agents();
 
     Options options_;
@@ -515,6 +518,7 @@ private:
     // An undo that runs as a job, and the commands of its step. The items
     // show "undone" only after the end of the job.
     std::uint64_t undo_job_ = 0;
+    std::future<caliper_builder::CommandResult> mode_change_;   // the newest one that waits for its answer
     std::vector<std::uint64_t> undo_seqs_;
     void mark_undone(const std::vector<std::uint64_t>& seqs);
     std::vector<ChatAgent> agents_;

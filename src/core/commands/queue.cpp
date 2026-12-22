@@ -43,7 +43,7 @@ CommandQueue::CommandQueue(CommandRegistry& registry, Options options) : registr
 }
 
 CommandQueue::~CommandQueue() {
-    shutdown();
+    shutdown(End(EndReason::shutdown, "The owner of the command queue released it."));
     if (headless_.joinable()) headless_.join();
     registry_.queue_ = nullptr;
 }
@@ -105,10 +105,13 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         end_stream_control(control, result);
         return ready(std::move(result));
     };
-    if (item.kind == Kind::invoke) {
-        const auto* descriptor = find_command_descriptor(item.invocation.name);
-        item.barrier = descriptor && descriptor->barrier;
-    }
+    const auto* descriptor = item.kind == Kind::invoke ? find_command_descriptor(item.invocation.name) : nullptr;
+    item.barrier = descriptor && descriptor->barrier;
+    // The server submits on the frame thread too, thus the sender names the window and not the thread.
+    const auto& sender = item.invocation;
+    item.window_edit = (!descriptor || descriptor->mutates) && sender.client.empty() && sender.connection.empty() &&
+                       (sender.origin == CommandOrigin::ui || sender.origin == CommandOrigin::builder);
+    bool next = false;
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = item.kind == Kind::invoke ? item.invocation.id : std::string();
     if (closing_) return refuse(shutdown_result(id));
@@ -120,23 +123,32 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         if (draining_)
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandReentrant,
                 "A handler cannot drain its own queue.")));
-        // Only a headless owner may pump earlier work. A frame may take one
-        // immediately available turn, never a backlog or its own readback.
-        if (frame_ready_ && item.barrier)
+        // Only a headless owner may pump earlier work. Two clients have no common order,
+        // thus a frame takes the next turn and leaves the work of the others to its drain.
+        next = static_cast<bool>(frame_ready_);
+        if (next && item.barrier)
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
                 "Submit the capture asynchronously because the frame must draw.")));
-        if (frame_ready_ && !items_.empty())
+        // The edits of one person have an order. A new panel cannot overtake an undo.
+        if (next && item.window_edit &&
+            std::any_of(items_.begin(), items_.end(), [](const Item& waiting) { return waiting.window_edit; }))
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
-                "Submit the command asynchronously while the frame has pending work.")));
+                "An earlier edit of the window waits for the next frame. Try again after it.")));
     }
-    if (items_.size() >= options_.max_waiting)
+    // Reserve a place for the owner's close. A full queue must still let
+    // the frame request shutdown behind a capture that needs another draw.
+    const auto owner_close = [](const Item& i) {
+        return i.kind == Kind::invoke && i.invocation.name == "session.close" && i.invocation.local_window();
+    };
+    if (!next && items_.size() >= options_.max_waiting &&
+        (!owner_close(item) || std::any_of(items_.begin(), items_.end(), owner_close)))
         return refuse(CommandResult::failure(
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));
     std::future<CommandResult> f = item.promise.get_future();
-    items_.push_back(std::move(item));
+    items_.insert(next ? items_.begin() : items_.end(), std::move(item));
     if (position && local) {
         owner_ = std::this_thread::get_id();
-        *position = items_.size();  // Stop at this call even if another client submits during the drain.
+        *position = next ? 1 : items_.size();  // Stop at this call even if another client submits during the drain.
     }
     changed_.notify_one();
     return f;
@@ -190,7 +202,8 @@ void CommandQueue::post_reply(std::function<void()> reply) {
 
 void CommandQueue::wait_for_work() {
     std::unique_lock<std::mutex> lock(mutex_);
-    changed_.wait(lock, [&] { return closing_ || !items_.empty(); });
+    // A close in progress is not work. Its next step is a reply or the end.
+    changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
 }
 
 void CommandQueue::job_ended(std::uint64_t job, const CommandResult& result) {
@@ -236,13 +249,13 @@ std::size_t CommandQueue::drain(std::size_t max) {
         Item item;
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            if (closing_ || items_.empty()) break;
+            // After the start of a close only replies and close requests wait here.
+            if (items_.empty()) break;
             if (items_.front().barrier && frame_ready_) {
                 // A renderer callback can submit work. Only this drain can remove the front.
                 lock.unlock();
                 if (!frame_ready_()) break;
                 lock.lock();
-                if (closing_) break;
             }
             item = std::move(items_.front());
             items_.pop_front();
@@ -273,54 +286,112 @@ std::size_t CommandQueue::drain(std::size_t max) {
             break;
         }
         case Kind::deny: item.promise.set_value(registry_.dispatch_denial(item.approval)); break;
+        case Kind::close: start_close(std::move(*item.end)); break;
         }
         if (applied_) applied_(token_);
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!closing_) return ran;
+        // A reply that still waits can belong to an open job. The next drain takes it.
+        if (!closing_ || !items_.empty()) return ran;
     }
-    finish_shutdown();
+    // Each accepted job owes its end. The close completes in the drain that finds none open.
+    if (steps_.open && steps_.open()) return ran;
+    finish_close();
     return ran;
 }
 
-void CommandQueue::shutdown() {
+bool CommandQueue::close(const DrainToken&, End end) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (closing_) return false;
+    }
+    start_close(std::move(end));
+    return true;
+}
+
+void CommandQueue::start_close(End end) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (closing_) return;  // The first statement stands.
+        closing_ = end;
+        // A reply belongs to an accepted job, thus it stays. Each other item
+        // ends with command.shutdown after the last job end.
+        std::deque<Item> replies;
+        for (auto& item : items_) (item.kind == Kind::reply ? replies : refused_).push_back(std::move(item));
+        items_.swap(replies);
+        changed_.notify_all();
+    }
+    if (steps_.cancel) steps_.cancel(token_, end);
+}
+
+void CommandQueue::shutdown(End end) {
     {
         std::unique_lock<std::mutex> lock(mutex_);
         if (shut_) return;
-        closing_ = true;
-        changed_.notify_all();
-        if (owner_ != std::thread::id{} && owner_ != std::this_thread::get_id()) {
-            // A foreign caller requests the close. The owner still owes every job its end.
+        const bool owner = owner_ == std::thread::id{} || owner_ == std::this_thread::get_id();
+        if (owner && draining_) {
+            // A queue item closes its own queue. The drain that runs it and
+            // the later drains complete the close.
+            lock.unlock();
+            start_close(std::move(end));
+            return;
+        }
+        if (!closing_) {
+            // The close goes before each item that waits, because the caller
+            // asks for the end now. Only the owner runs it.
+            Item item;
+            item.kind = Kind::close;
+            item.end = std::move(end);
+            items_.push_front(std::move(item));
+            changed_.notify_all();
+        }
+        if (!owner) {
             changed_.wait(lock, [&] { return shut_ && !draining_; });
             return;
         }
-        if (draining_) return; // This drain finishes the close when its handler returns.
     }
-    drain();
+    for (;;) {
+        drain();
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (shut_) return;
+        // The next step is the reply of a worker.
+        changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
+    }
 }
 
-void CommandQueue::finish_shutdown() {
-    std::deque<Item> items;
-    // Admission is closed. Keep the history observer until the last job commits.
-    if (stop_) stop_();
-    {
+void CommandQueue::finish_close() {
+    if (steps_.join) steps_.join();
+    std::deque<Item> replies, refused;
+    std::map<std::uint64_t, std::promise<CommandResult>> followers;
+    End end = [&] {
         std::lock_guard<std::mutex> lock(mutex_);
-        items.swap(items_);
-    }
-    for (auto& item : items) {
+        replies.swap(items_);
+        refused.swap(refused_);
+        return *closing_;
+    }();
+    // A reply with no job, such as a memory pressure report, can arrive after the last check.
+    for (auto& item : replies)
         if (item.reply) item.reply();
-        else {
-            auto result = shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string());
-            end_stream_control(item.invocation.stream_control, result);
-            item.promise.set_value(std::move(result));
-        }
+    for (auto& item : refused) {
+        if (item.kind == Kind::close) continue;
+        auto result = shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string());
+        end_stream_control(item.invocation.stream_control, result);
+        item.promise.set_value(std::move(result));
     }
+    followers.swap(followers_);
+    for (auto& follower : followers) follower.second.set_value(shutdown_result({}));
     if (applied_) applied_(token_);
     registry_.stop_commands();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        shut_ = true;
+    }
+    // The statement follows the last job end. A reader that it wakes finds
+    // the queue shut down, thus no reader waits for an event after this one.
+    if (steps_.ended) steps_.ended(token_, end);
     std::lock_guard<std::mutex> lock(mutex_);
     owner_ = {};
-    shut_ = true;
 }
 
 std::optional<QueuedItem> CommandQueue::peek() const {
@@ -332,6 +403,16 @@ std::optional<QueuedItem> CommandQueue::peek() const {
     if (front.kind == Kind::invoke) out.invocation = front.invocation;
     out.approval = front.approval;
     return out;
+}
+
+bool CommandQueue::is_closing() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return closing_.has_value() && !shut_;
+}
+
+std::optional<End> CommandQueue::end() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return closing_;
 }
 
 bool CommandQueue::is_shut_down() const {

@@ -211,7 +211,7 @@ void CaliperApp::attach_session_now(const std::string& token) {
     const auto& st = live_.status();
     live_script_ = st.script.empty() ? script : st.script;
     live_pid_ = st.pid ? st.pid : (e ? e->pid : 0);
-    live_frame_t_ = 0.0;
+    frame_tick_t_ = 0.0;
     page_ = AppPage::Live;
     set_live_title();
     note_live_events();   // "attached"
@@ -311,7 +311,7 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
 #if CALIPER_WITH_BUILDER
     stream_demo_ = request.intent == caliper_host::StreamAttachIntent::Demo;
 #endif
-    live_frame_t_ = 0.0;
+    frame_tick_t_ = 0.0;
     if (!keep_page) page_ = AppPage::Live;
     if (page_ == AppPage::Live) set_live_title();
     note_live_events();   // "attached"
@@ -338,7 +338,7 @@ void CaliperApp::show_live_page() {
     // F5, the current row and its stream link all show the same attachment.
     session_->request_page(AppPage::Live, [this] {
         if (!live_.attached() || page_ != AppPage::Landing) return;
-        live_frame_t_ = 0.0;
+        frame_tick_t_ = 0.0;
         page_ = AppPage::Live;
         set_live_title();
     });
@@ -364,15 +364,16 @@ void CaliperApp::set_live_title() {
 // The live page draws at up to 60 fps, like caliper-viewer's 60 Hz timer:
 // instead of drawing at the display's rate (120 Hz on ProMotion), the loop
 // waits out the rest of each 1/60 s for events, so attaching costs the
-// training script's GPU no more than the standalone viewer does.
-void CaliperApp::wait_for_live_frame() {
+// training script's GPU no more than the standalone viewer does. A hidden
+// window waits the same way on every page.
+void CaliperApp::wait_for_frame_tick() {
     constexpr double kFrame = 1.0 / 60.0;
-    const double next = live_frame_t_ + kFrame;
+    const double next = frame_tick_t_ + kFrame;
     // glfwWaitEventsTimeout dispatches callbacks during the wait. Leave events queued
     // until the renderer finishes its display wait and can consume them immediately.
     for (double t = glfwGetTime(); t < next; t = glfwGetTime())
         std::this_thread::sleep_for(std::chrono::duration<double>(next - t));
-    live_frame_t_ = glfwGetTime();
+    frame_tick_t_ = glfwGetTime();
 }
 
 // The live page: the session's views as windows on a docked desktop like
@@ -665,11 +666,11 @@ void CaliperApp::close_runner() {
         runner_session_->catalog().remove_provider("runs");
         runner_session_->data_sources().set(caliper_builder::CatalogKind::run, nullptr);
     }
+    runner_->shutdown();
     runner_->set_event_sink(nullptr);
     runner_session_ = nullptr;
     session_->set_model_runner(nullptr);
     runner_->set_app_control(nullptr);
-    runner_->shutdown();
     runner_.reset();
 }
 #endif

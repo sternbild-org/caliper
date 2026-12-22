@@ -68,30 +68,42 @@ enum class DeviceType : uint8_t {
     // END generated device types
 };
 
+namespace detail {
+// The installed sender can inspect a tensor before it loads the optional producer.
+struct DeviceDescriptor {
+    DeviceType type;
+    const char* torch;
+    int dlpack;
+    bool object;
+};
+inline constexpr DeviceDescriptor devices[] = {
+    // BEGIN generated device descriptors
+    {DeviceType::CPU, "cpu", 1, false},
+    {DeviceType::CUDA, "cuda", 2, false},
+    {DeviceType::Metal, "mps", 8, true},
+    // END generated device descriptors
+};
+}  // namespace detail
+
 struct Device {
+    // BEGIN generated device accessors
     DeviceType type = DeviceType::CPU;
     int index = 0;
 
     static Device cpu() noexcept { return Device{DeviceType::CPU, 0}; }
-    static Device metal(int idx = 0) noexcept { return Device{DeviceType::Metal, idx}; }
     static Device cuda(int idx = 0) noexcept { return Device{DeviceType::CUDA, idx}; }
+    static Device metal(int idx = 0) noexcept { return Device{DeviceType::Metal, idx}; }
 
     bool is_cpu() const noexcept { return type == DeviceType::CPU; }
-    bool is_metal() const noexcept { return type == DeviceType::Metal; }
     bool is_cuda() const noexcept { return type == DeviceType::CUDA; }
+    bool is_metal() const noexcept { return type == DeviceType::Metal; }
+    // END generated device accessors
 
-    // The sender can inspect a tensor before the optional producer library loads.
+    bool is_host() const noexcept { return type == Device{}.type; }
+
     bool uses_buffer_object() const noexcept {
-        struct Row { DeviceType kind; bool object; };
-        constexpr Row rows[] = {
-            // BEGIN generated buffer representation
-            {DeviceType::CPU, false},
-            {DeviceType::CUDA, false},
-            {DeviceType::Metal, true},
-            // END generated buffer representation
-        };
-        for (const auto& row : rows)
-            if (row.kind == type) return row.object;
+        for (const auto& row : detail::devices)
+            if (row.type == type) return row.object;
         return false;  // an unknown device cannot supply an object to the producer
     }
 
@@ -106,7 +118,7 @@ struct TensorView {
     DType dtype = DType::F32;
     std::vector<int64_t> shape;
     std::vector<int64_t> strides;            // in elements; empty means C-contiguous
-    Device device = Device::cpu();
+    Device device;
     std::shared_ptr<const void> owner;       // keeps backing storage alive
     std::function<TensorView()> to_cpu;      // optional lazy CPU staging callback for GPU tensors
 
@@ -147,17 +159,17 @@ struct TensorView {
         tv.dtype = dt;
         tv.shape = std::move(shape);
         tv.strides = std::move(strides);
-        tv.device = Device::cpu();
         tv.owner = std::move(owner);
         return tv;
     }
 
-    static TensorView from_metal(void* mtl_buffer, uint64_t byte_offset, DType dt,
+    // BEGIN generated buffer factories
+    static TensorView from_metal(void* buffer, uint64_t byte_offset, DType dt,
                                  std::vector<int64_t> shape, std::vector<int64_t> strides = {},
                                  std::shared_ptr<const void> owner = {},
                                  std::function<TensorView()> to_cpu = {}) {
         TensorView tv;
-        tv.native_handle = mtl_buffer;
+        tv.native_handle = buffer;
         tv.byte_offset = byte_offset;
         tv.dtype = dt;
         tv.shape = std::move(shape);
@@ -167,6 +179,7 @@ struct TensorView {
         tv.to_cpu = std::move(to_cpu);
         return tv;
     }
+    // END generated buffer factories
 
     static TensorView from_vector(const std::vector<float>& v, std::vector<int64_t> shape = {}) {
         if (shape.empty()) shape = {static_cast<int64_t>(v.size())};
@@ -539,6 +552,13 @@ private:
 
 // ---- Session ----------------------------------------------------------------
 
+struct ConnectionEnd {
+    uint64_t connection = 0;
+    std::string reason;
+    bool delivered = false;
+    size_t unsent_bytes = 0;
+};
+
 class CALIPER_CPP_API Session {
 public:
     Session();
@@ -561,6 +581,8 @@ public:
     void connect(const std::string& hub_url, const ConnectOptions& opts = {});
     void disconnect();
     void close();
+    void abort();
+    std::optional<ConnectionEnd> last_close() const;
 
     bool serving() const;
     uint16_t port() const;
@@ -722,101 +744,103 @@ extern template class CALIPER_CPP_EXTERN_TEMPLATE_API ParamHandle<std::string>;
 // ---- Process default session convenience functions --------------------------
 
 CALIPER_CPP_API Session& default_session();
+inline Session& default_run() { return default_session(); }
 
-inline void open_local(const LocalOptions& opts = {}) { default_session().open_local(opts); }
-inline void close_local() { default_session().close_local(); }
-inline void serve(const ServeOptions& opts = {}) { default_session().serve(opts); }
+inline void open_local(const LocalOptions& opts = {}) { default_run().open_local(opts); }
+inline void close_local() { default_run().close_local(); }
+inline void serve(const ServeOptions& opts = {}) { default_run().serve(opts); }
 inline void connect(const std::string& hub_url, const ConnectOptions& opts = {}) {
-    default_session().connect(hub_url, opts);
+    default_run().connect(hub_url, opts);
 }
-inline void disconnect() { default_session().disconnect(); }
-inline void close() { default_session().close(); }
+inline void disconnect() { default_run().disconnect(); }
+inline void close() { default_run().close(); }
+inline void abort() { default_run().abort(); }
 
 inline bool show(const TensorView& tensor, const std::string& name, const ShowOptions& opts = {}) {
-    return default_session().show(tensor, name, opts);
+    return default_run().show(tensor, name, opts);
 }
 inline bool points(const TensorView& xyz, const std::string& name, const PointsOptions& opts = {}) {
-    return default_session().points(xyz, name, opts);
+    return default_run().points(xyz, name, opts);
 }
 inline bool points(const TensorView& xyz, const TensorView& aux_or_labels, const std::string& name,
                    const PointsOptions& opts = {}) {
-    return default_session().points(xyz, aux_or_labels, name, opts);
+    return default_run().points(xyz, aux_or_labels, name, opts);
 }
 inline bool series(double value, const std::string& name, const SeriesOptions& opts = {}) {
-    return default_session().series(value, name, opts);
+    return default_run().series(value, name, opts);
 }
 inline bool series(const float* values, size_t count, const std::string& name,
                    const SeriesOptions& opts = {}) {
-    return default_session().series(values, count, name, opts);
+    return default_run().series(values, count, name, opts);
 }
 inline bool series(const TensorView& values, const std::string& name, const SeriesOptions& opts = {}) {
-    return default_session().series(values, name, opts);
+    return default_run().series(values, name, opts);
 }
 inline bool histogram(const TensorView& values, const std::string& name,
                       const HistogramOptions& opts = {}) {
-    return default_session().histogram(values, name, opts);
+    return default_run().histogram(values, name, opts);
 }
 inline bool audio(const std::string& name, const float* samples, size_t frames, int channels,
                   int sample_rate, const AudioOptions& opts = {}) {
-    return default_session().audio(name, samples, frames, channels, sample_rate, opts);
+    return default_run().audio(name, samples, frames, channels, sample_rate, opts);
 }
 inline bool audio(const std::string& name, const TensorView& samples, int sample_rate,
                   const AudioOptions& opts = {}) {
-    return default_session().audio(name, samples, sample_rate, opts);
+    return default_run().audio(name, samples, sample_rate, opts);
 }
 inline void offer(const std::string& view_name, const std::vector<OfferSource>& sources,
                   const OfferOptions& opts = {}) {
-    default_session().offer(view_name, sources, opts);
+    default_run().offer(view_name, sources, opts);
 }
 inline void set_data_view(const std::string& view_name, const std::string& data_view_json) {
-    default_session().set_data_view(view_name, data_view_json);
+    default_run().set_data_view(view_name, data_view_json);
 }
 inline std::string data_view(const std::string& view_name) {
-    return default_session().data_view(view_name);
+    return default_run().data_view(view_name);
 }
-inline void remove(const std::string& name) { default_session().remove(name); }
+inline void remove(const std::string& name) { default_run().remove(name); }
 
 inline void publish(const std::string& name, const TensorView& tensor) {
-    default_session().publish(name, tensor);
+    default_run().publish(name, tensor);
 }
-inline void unpublish(const std::string& name) { default_session().unpublish(name); }
-inline bool producer_loaded() { return default_session().producer_loaded(); }
+inline void unpublish(const std::string& name) { default_run().unpublish(name); }
+inline bool producer_loaded() { return default_run().producer_loaded(); }
 
 inline Scene scene(const std::string& name = "scene", const SceneOptions& opts = {}) {
-    return default_session().scene(name, opts);
+    return default_run().scene(name, opts);
 }
-inline Scene scene(const std::string& name, bool is_3d) { return default_session().scene(name, is_3d); }
+inline Scene scene(const std::string& name, bool is_3d) { return default_run().scene(name, is_3d); }
 
 inline ParamHandle<double> param(const std::string& name, double value, const ParamOptions& opts = {}) {
-    return default_session().param(name, value, opts);
+    return default_run().param(name, value, opts);
 }
 inline ParamHandle<int64_t> param(const std::string& name, int64_t value, const ParamOptions& opts = {}) {
-    return default_session().param(name, value, opts);
+    return default_run().param(name, value, opts);
 }
 inline ParamHandle<bool> param(const std::string& name, bool value, const ParamOptions& opts = {}) {
-    return default_session().param(name, value, opts);
+    return default_run().param(name, value, opts);
 }
 inline ParamHandle<std::string> param(const std::string& name, const std::string& value,
                                       const ParamOptions& opts = {}) {
-    return default_session().param(name, value, opts);
+    return default_run().param(name, value, opts);
 }
 inline ParamHandle<std::string> param(const std::string& name, const char* value,
                                       const ParamOptions& opts = {}) {
-    return default_session().param(name, value, opts);
+    return default_run().param(name, value, opts);
 }
 template <typename Fn,
           typename R = std::invoke_result_t<Fn&>,
           typename = std::enable_if_t<std::is_void_v<R> || std::is_convertible_v<R, std::string>>>
 inline ActionHandle action(const std::string& name, Fn&& fn, const ActionOptions& opts = {}) {
-    return default_session().action(name, std::forward<Fn>(fn), opts);
+    return default_run().action(name, std::forward<Fn>(fn), opts);
 }
 inline ItemSpace items(const std::string& name, const ItemSpaceOptions& opts = {}) {
-    return default_session().items(name, opts);
+    return default_run().items(name, opts);
 }
-inline bool pause() { return default_session().pause(); }
-inline void resume() { default_session().resume(); }
-inline bool paused() { return default_session().paused(); }
-inline int64_t current_step() { return default_session().current_step(); }
-inline void step(std::optional<int64_t> step_number = std::nullopt) { default_session().step(step_number); }
+inline bool pause() { return default_run().pause(); }
+inline void resume() { default_run().resume(); }
+inline bool paused() { return default_run().paused(); }
+inline int64_t current_step() { return default_run().current_step(); }
+inline void step(std::optional<int64_t> step_number = std::nullopt) { default_run().step(step_number); }
 
 }  // namespace caliper

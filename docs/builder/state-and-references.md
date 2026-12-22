@@ -44,7 +44,7 @@ Three things write a state variable:
 
 Two controls that write one state variable give the warning `blueprint.state_writers`. A pick and a control may write one variable, because every view shows the same selection.
 
-Each change of a value adds an event of the kind `state` with the keys `state`, `value`, `previous` and `writer`. The writer is a control id, a panel id or the command name.
+A control preview sends no event. The final write sends a `state` event if the value differs from the value before the preview. [Events](../agents/run-control-and-events.md#events) lists its keys. The writer is a control id, a panel id or the command name.
 
 ## State Readers
 
@@ -69,14 +69,14 @@ A retarget state whose choices are not all source ids is `blueprint.reference_ty
 Exactly one of the keys `control`, `selection` and `state` names the input.
 
 ```text
-{ control = "<control id>" [, field = "lo" | "hi"] [, default = <literal>] }
-{ selection = "<panel id>", field = "<pick field>" [, entity = "<entity path>"] [, default = <literal>] }
+{ control = "<control id>" [, default = <literal>] }
+{ selection = "<panel id>" [, field = "<pick field>"] [, entity = "<entity path>"] [, default = <literal>] }
 { state = "<state id>" [, field = "<field>"] [, default = <literal>] }
 ```
 
 | Form | Reads |
 |---|---|
-| `control` | The current value of a control. A control bound to `param:<name>` gives the last value that the script reported. |
+| `control` | The current value of a control. For a parameter control, the session reads the last value from the script. A blueprint annotation uses the pending value first if one exists. |
 | `selection` | One field of the last pick in the panel, as [Pick Fields](scene-entities.md#pick-fields) lists them. With `entity`, only a pick on that entity counts. |
 | `state` | The current value of a state variable. A range state takes `field` with `lo` or `hi`. The built-in state `cursor` takes the fields of the [time cursor](time-cursor.md#cursor). |
 

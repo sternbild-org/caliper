@@ -11,7 +11,7 @@ The pieces, from the training loop outwards:
 
 * :class:`caliper._net_ring.NetRing` (training thread): reduces each snapshot
   of a subscribed view on its device, queues a non-blocking copy into pinned
-  host memory and records a ``torch.mps.Event``. It never waits for the GPU.
+  host memory and records a framework event. It never waits for the GPU.
 * :class:`NetTransport`: the route's ``Transport`` (caliper/_ring.py).
   ``attached()`` is True while a viewer is attached; with none, a view call
   returns after that check, as with the other routes.
@@ -30,6 +30,8 @@ The pieces, from the training loop outwards:
 * :class:`NetServer`: what ``caliper.serve()`` returns.
 """
 from __future__ import annotations
+
+from . import _device
 
 import asyncio
 import collections
@@ -118,7 +120,6 @@ _NOT_BUILT = (b"<!doctype html><meta charset=utf-8><title>Caliper</title>"
 MAX_CONTROL_FRAMES = 65536
 MAX_CONTROL_BYTES = control_queue_bytes()
 CLOSE_OVERFLOW = 1008                # as the hub closes an overflowing send queue
-FINAL_S = 0.5                        # close(): what the controls held back goes out within this
 
 
 class _Fatal(Exception):
@@ -210,7 +211,7 @@ def _full_occlusion_id(name, args) -> str | None:
     if not name.startswith(_OWNED_SINGLE_PREFIX) or args is None:
         return None
     frame = args[0]
-    if (getattr(getattr(frame, "device", None), "type", None) != "cpu"
+    if (not _device.tensor(frame).host
             or str(frame.dtype) != "torch.float32" or frame.ndim != 2 or not frame.is_contiguous()):
         return None
     flat = frame.view(-1)
@@ -481,9 +482,6 @@ class _Wake:
     def clear(self) -> None:
         self._flag = False
 
-    def is_set(self) -> bool:
-        return self._flag
-
     async def wait(self, timeout: float | None = None) -> None:
         if self._flag:
             return
@@ -582,6 +580,7 @@ class Link:
         self.control_bytes = 0                   # the bytes of the frames in control
         self.overflow = False                    # past the limits below: closed with 1008
         self.pong: int | None = None             # the PONG to send, to the latest PING only
+        self.ending = False
         self._pending_ping: _PendingPing | None = None
         self.subs: dict[int, Sub] = {}
         self.attached = False
@@ -681,16 +680,6 @@ class Link:
         if _VIEWS not in self.control and not self.overflow:
             self.control.append(_VIEWS)
         self.wake.set()
-
-    def start_upstream(self) -> None:
-        """After a hub's WELCOME on an outbound producer connection (not built
-        yet): the hub is this session's one viewer, so the link is attached and
-        sends VIEWS; everything else is the same as for a viewer."""
-        self.follows_default = False
-        if not self.attached:
-            self.attached = True
-            self.p.attached_changed(+1)
-        self.queue_views()
 
     def start(self, capabilities: list) -> None:
         """After WELCOME: the session list and the server's default attachment."""
@@ -912,7 +901,7 @@ class Link:
             h = self.p.history(s.series)
             if h is None or s.next >= h.total:
                 continue
-            due = s.last_sent + s.interval - now
+            due = 0 if self.ending else s.last_sent + s.interval - now
             if due > 0:
                 wait = due if wait is None else min(wait, due)
                 continue
@@ -938,7 +927,7 @@ class Link:
         for s in self.subs.values():
             if s.snap is None:
                 continue
-            due = s.last_sent + s.interval - now
+            due = 0 if self.ending else s.last_sent + s.interval - now
             if due > 0:
                 wait = due if wait is None else min(wait, due)
                 continue
@@ -1014,7 +1003,7 @@ class _Producer:
     def sessions_msg(self, capabilities: list) -> _wire.Sessions:
         with self.ring.lock:
             n = len(self.ring.views)
-        return _wire.Sessions([dict(self.identity, state=_wire.SESSION_LIVE, views=n,
+        return _wire.Sessions([dict(self.identity, state=_wire.RUN_LIVE, views=n,
                                     capabilities=capabilities)])
 
     def capabilities(self, allow_full_occlusion: bool) -> list:
@@ -1424,7 +1413,7 @@ class NetTransport:
 
     def alloc(self, name, spec, slot, role, shape, dtype):
         import torch
-        return torch.empty(shape, dtype=dtype, pin_memory=spec.device.type != "cpu")
+        return torch.empty(shape, dtype=dtype, pin_memory=not _device.of(spec.device).host)
 
     def reading_slot(self, name: str) -> int:
         return -1
@@ -1537,7 +1526,7 @@ class _Listener:
             compression=None, ping_interval=None, ping_timeout=None,
             max_size=_wire.MAX_FRAME_BYTES, max_queue=16, write_limit=WRITE_LIMIT,
             server_header=None, open_timeout=_wire.HANDSHAKE_TIMEOUT_MS / 1000,
-            close_timeout=2, logger=_log)
+            close_timeout=None, logger=_log)
         self.port = self.ws_server.sockets[0].getsockname()[1]
 
     def process_request(self, connection, request):
@@ -1573,6 +1562,12 @@ class _Listener:
         self.conns[ws] = None
         link = None
         try:
+            if s._aborting.is_set():
+                ws.transport.abort()
+                return
+            if s._ending.is_set():
+                await ws.close(_wire.CLOSE_GOING_AWAY, s._end_reason)
+                return
             if len(self.conns) > MAX_CONNECTIONS:
                 await ws.close(_wire.CLOSE_SERVER_FULL, "server full")
                 return
@@ -1644,7 +1639,7 @@ class _Listener:
                 s.counters["handler_errors"] += 1
                 _log.debug("connection failed", exc_info=True)
         finally:
-            del self.conns[ws]
+            self.conns.pop(ws, None)
             if link is not None:
                 s.producer.links.discard(link)
                 link.close()
@@ -1673,14 +1668,10 @@ class _Listener:
             if isinstance(exc, _Fatal):
                 if exc.error and exc.code != _wire.CLOSE_NORMAL:
                     try:
-                        await asyncio.wait_for(
-                            ws.send(_wire.encode(_wire.Error(_wire.ERR_BAD_REQUEST, exc.error, True))), 1.0)
+                        await ws.send(_wire.encode(_wire.Error(_wire.ERR_BAD_REQUEST, exc.error, True)))
                     except Exception:
                         pass
-                try:                                 # a peer that reads nothing cannot take the close
-                    await asyncio.wait_for(ws.close(exc.code, exc.reason[:120]), 3.0)
-                except asyncio.TimeoutError:
-                    ws.transport.abort()
+                await ws.close(exc.code, exc.reason[:120])
             elif exc is not None:
                 raise exc
         await ws.close()
@@ -1726,6 +1717,9 @@ class _Listener:
                 link.wake.clear()
                 frame, wait = link.next_frame(mono())
                 if frame is None:
+                    if link.ending and wait is None:
+                        await self.goodbye(ws, link)
+                        return
                     await link.wake.wait(wait)
                     continue
             eval_id = link._sending_eval
@@ -1759,33 +1753,58 @@ class _Listener:
             link.stats["frames_out"] += 1
             link.stats["bytes_out"] += n
 
+    def record(self, link, unsent, sent):
+        self.s._last_close = {
+            "id": link.id, "requested_reason": self.s._end_reason,
+            "delivery": "delivered" if sent and not unsent else "lost", "unsent_bytes": unsent,
+        }
+
+    async def goodbye(self, ws, link):
+        reason = self.s._end_reason
+        if reason == _wire.BYE_NORMAL and link.delivery_failed:
+            reason = _wire.BYE_ERROR
+        code = _wire.CLOSE_NORMAL if reason == _wire.BYE_NORMAL else _wire.CLOSE_GOING_AWAY
+        try:
+            await ws.send(_wire.encode(_wire.Bye(reason, self.s._end_message)))
+            await ws.close(code, reason)
+        finally:
+            if not self.s._aborting.is_set():
+                self.record(link, ws.transport.get_write_buffer_size(), ws.protocol.close_sent is not None)
+
+    def abort(self):
+        from websockets.protocol import State
+        # The direct wake and the pump can both call abort. Take each socket
+        # once, before transport.abort() clears the unsent bytes.
+        while self.conns:
+            ws, link = self.conns.popitem()
+            transport = ws.transport
+            unsent = transport.get_write_buffer_size()
+            # An incomplete frame precludes a goodbye. Otherwise let the
+            # nonblocking transport try both frames in this same loop turn.
+            if not unsent and ws.protocol.state is State.OPEN and not transport.is_closing():
+                reason = self.s._end_reason
+                ws.protocol.send_binary(_wire.encode(_wire.Bye(reason, self.s._end_message)))
+                ws.protocol.send_close(_wire.CLOSE_NORMAL if reason == _wire.BYE_NORMAL
+                                       else _wire.CLOSE_GOING_AWAY, reason)
+                ws.send_data()
+                unsent = transport.get_write_buffer_size()
+            if link is not None:
+                self.record(link, unsent + link.control_bytes, ws.protocol.close_sent is not None)
+            transport.abort()
+
     async def shutdown(self) -> None:
-        async def close_one(ws, link):
-            # Only an attached viewer can receive the end of this run. Caliper Net
-            # pairs BYE normal with 1000 and BYE shutdown with 1001.
-            finished = (self.s._finished and link is not None and link.attached and not link.overflow
-                        and not link._required_failed and not link.delivery_failed
-                        and not self.s.counters["pump_errors"])
-            reason = _wire.BYE_NORMAL if finished else _wire.BYE_SHUTDOWN
-            bye = _wire.encode(_wire.Bye(reason, "the producer is closing"))
-            try:
-                await asyncio.wait_for(ws.send(bye), 1.0)
-            except Exception:
-                finished = False
-            try:
-                if finished:
-                    await ws.close(_wire.CLOSE_NORMAL, reason)
-                    return
-                await asyncio.wait_for(ws.close(_wire.CLOSE_GOING_AWAY, "shutdown"), 2.0)
-            except Exception:
-                pass
-        await asyncio.gather(*(close_one(ws, link) for ws, link in self.conns.items()), return_exceptions=True)
-        if self.ws_server is not None:
-            self.ws_server.close()
-            try:
-                await asyncio.wait_for(self.ws_server.wait_closed(), 3.0)
-            except asyncio.TimeoutError:
-                pass
+        self.ws_server.close(close_connections=False)
+        if self.s._aborting.is_set():
+            self.abort()
+        else:
+            # Only the writer knows when its last send completes.
+            for ws, link in list(self.conns.items()):
+                if link is None:
+                    await ws.close(_wire.CLOSE_GOING_AWAY, self.s._end_reason)
+                else:
+                    link.ending = True
+                    link.wake.set()
+        await self.ws_server.wait_closed()
 
 
 # ===========================================================================
@@ -1805,7 +1824,15 @@ class NetServer:
     """
 
     _stream_file = None                 # serve()'s StreamFile while it listens
-    _finished = False                   # Only an explicit finish marks this run complete.
+    def _init_end(self) -> None:
+        self.closed = False
+        self._end_lock = threading.RLock()
+        self._end_reason = None
+        self._end_message = ""
+        self._ending = threading.Event()
+        self._aborting = threading.Event()
+        self._ended = threading.Event()
+        self._last_close = None
 
     def __init__(self, port: int = 0, *, engine=None, control: bool = True):
         port = int(port)
@@ -1813,7 +1840,7 @@ class NetServer:
             raise ValueError(f"port must be in 0..65535, got {port}")
         self.token = secrets.token_urlsafe(24)
         self.counters = collections.Counter()
-        self.closed = False
+        self._init_end()
         pid = os.getpid()
         self.identity = {"id": f"clp-{pid}-{secrets.token_hex(3)}", "script": _script_name(),
                          "pid": pid, "start_unix_ms": int(time.time() * 1000)}
@@ -1823,7 +1850,7 @@ class NetServer:
         self.transport.server = self
         self._loop = asyncio.new_event_loop()
         self._pump_wake: _Wake | None = None
-        self._pump_idle = True
+        self._pump_idle = False
         self.ring = _DeliveryRing(engine, wake=self._wake)
         self.transport.ring = self.ring
         self.producer = _Producer(self.ring, self.identity, self.transport)
@@ -1873,11 +1900,13 @@ class NetServer:
                 for t in left:
                     t.cancel()
                 if left:
-                    self._loop.run_until_complete(asyncio.wait(left, timeout=2.0))
+                    self._loop.run_until_complete(asyncio.wait(left))
                 self._loop.run_until_complete(self._loop.shutdown_asyncgens())
             except Exception:
                 pass
             self._loop.close()
+            if self._ending.is_set():
+                self._complete_end()
 
     async def _start(self, port: int) -> None:
         self._pump_wake = _Wake()
@@ -1895,7 +1924,15 @@ class NetServer:
 
     async def _pump(self) -> None:
         p = self.producer
+
+        def pending() -> bool:
+            sc = self.ring.__dict__.get("scenes")
+            return bool(self.ring.pending or self.ring.views_version != p.views_version
+                        or (sc is not None and sc.pending)
+                        or any(st.watched and st.q for st in list(self.ring.series.values())))
+
         while True:
+            ending = self._ending.is_set()
             t0 = time.thread_time()
             try:
                 busy = p.pump_once()
@@ -1904,21 +1941,32 @@ class NetServer:
                 _log.debug("pump failed", exc_info=True)
                 busy = False
             self.ring.publish_s += time.thread_time() - t0   # the sender's share of the cadence
-            if busy or any(st.watched and st.q for st in list(self.ring.series.values())):
+            if ending and self._handed_over(busy):
+                try:
+                    await self._listener.shutdown()
+                finally:
+                    self._loop.stop()
+                return
+            if busy or self._ending.is_set() or any(st.watched and st.q for st in list(self.ring.series.values())):
                 await asyncio.sleep(POLL_S)
                 continue
-            self._pump_idle = True
-            self._pump_wake.clear()
-            # A wake does nothing while the pump runs (_wake). Thus every change that a wake
-            # signals is checked again once the pump is idle, so that a change made during the
-            # pass above does not wait for the idle poll.
-            sc = self.ring.__dict__.get("scenes")
-            if (self.ring.pending or self.ring.views_version != p.views_version
-                    or (sc is not None and sc.pending)
-                    or any(st.watched and st.q for st in list(self.ring.series.values()))):
-                continue
-            await self._pump_wake.wait(IDLE_S)
-            self._pump_idle = False
+            if not pending():
+                # _wake ignores changes while the pump runs. Check again after we
+                # enable wakes to catch a change between the first check and the flag.
+                self._pump_wake.clear()
+                self._pump_idle = True
+                try:
+                    if not pending():
+                        await self._pump_wake.wait(IDLE_S)
+                        continue
+                finally:
+                    self._pump_idle = False
+
+            # Give ready readers and writers a turn even if every pass finds more work.
+            # The next pass also picks up changes during the turn without a wake.
+            turn = self._loop.create_future()
+            self._loop.call_soon(_resolve, turn)
+            await turn
 
     # -- events --------------------------------------------------------------------
     def on_event(self, fn: Callable[[dict], Any]) -> Callable[[dict], Any]:
@@ -2017,84 +2065,92 @@ class NetServer:
                      for n, v in self.ring.views.items()}
         return {"url": self.url, "port": self.port, "session": self.session,
                 "closed": self.closed, "attached": self.transport.n_attached,
-                "connections": links, "views": views, "ring": dict(self.ring.counters),
+                "connections": links, "last_close": self._last_close, "views": views, "ring": dict(self.ring.counters),
                 "server": dict(self.counters), "producer": dict(p.counters),
                 "series": {st.name: self.producer.hist[st].total
                            for st in list(self.producer.hist)}}
 
     # -- lifetime -------------------------------------------------------------------
     def close(self) -> None:
-        """Deliver what is pending for about a second, end every connection and stop the server.
-
-        The call may be made more than once. It also runs at `caliper.close()` and at interpreter
-        exit, and it removes the stream file.
-        """
-        if self.closed:
-            return
-        if self._stream_file is not None:
-            self._stream_file.remove()          # the app stops listing it before it goes
-        if self._loop.is_running() and threading.current_thread() is not self._thread:
-            try:
-                # gathered series values (moved only if this thread gathered
-                # them) and queued snapshots
-                self.ring.flush(timeout=1.0)
-                asyncio.run_coroutine_threadsafe(self._drain(1.0), self._loop).result(3)
-            except Exception:
-                self._finished = False
+        """Send queued output and BYE in order. Call abort() to interrupt a blocked close."""
+        exc = sys.exception()
+        if exc is None and getattr(self, "_exiting", False):
+            exc = getattr(sys, "last_exc", None)
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            self._end(_wire.BYE_CANCELLED)
+        elif exc is not None:
+            self._end(_wire.BYE_ERROR, str(exc))
+        elif getattr(self, "_interrupted", False):
+            self._end(_wire.BYE_CANCELLED)
         else:
-            self._finished = False
-        if sys.exception() is not None:  # Cleanup during an exception is a shutdown.
-            self._finished = False
-        self.closed = True
-        self.ring.close()
-        self.transport.n_attached = 0
-        _unroute(self)
-        if self._loop.is_running():
-            fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
-            try:
-                fut.result(10)
-            except Exception:
-                pass
-        self._stop_loop()
-        q = self.producer._event_q
-        if q is not None:
-            q.put(None)
+            self._end(_wire.BYE_NORMAL)
 
-    async def _drain(self, timeout: float) -> None:
-        """Publish what completed, hand over the replies and the run state that the controls
-        stored, and let the writers send it all. A run state that waits for its data goes out
-        when the data went, or at ``timeout`` with FINAL_S more for the writers to send it."""
-        end = time.monotonic() + timeout
-        ctl = self.producer.controls
-        final = False
-        while True:
-            busy = self.producer.pump_once()
-            if ctl is not None:
-                ctl.flush(final=final)
-            links = list(self.producer.links)
-            if not busy and not self.ring.pending and (ctl is None or not ctl.pending()) and all(
-                    not ln.control and all(s.snap is None and (s.series is None or s.next >= (
-                        self.producer.history(s.series).total)) for s in ln.subs.values())
-                    for ln in links):
+    def abort(self) -> None:
+        """End without a write wait. Keep the reason of a close already in progress."""
+        self._end(_wire.BYE_SHUTDOWN, abort=True)
+
+    def _end(self, reason, message="", *, abort=False):
+        with self._end_lock:
+            if self.closed:
                 return
-            now = time.monotonic()
-            if now >= end:
-                if final:
-                    self._finished = False  # A writer still has data or replies.
-                    return
-                final, end = True, now + FINAL_S
-            await asyncio.sleep(0.005)
+            first = self._end_reason is None
+            if first:
+                self._end_reason, self._end_message = reason, message
+                if self._stream_file is not None:
+                    self._stream_file.remove()
+                if not abort:
+                    try:
+                        self.ring.submit_pending()
+                    except Exception as exc:
+                        # The pump must still close every peer if the device fails.
+                        if reason == _wire.BYE_NORMAL:
+                            self._end_reason, self._end_message = _wire.BYE_ERROR, str(exc)
+                        _log.exception("could not submit the last batch")
+                self._ending.set()
+            if abort:
+                self._request_abort()
+            elif first:
+                self._wake_end()
+        if threading.current_thread() is not self._thread:
+            self._ended.wait()
+            self._thread.join()
+            import caliper
+            caliper._update_sigterm()
 
-    async def _shutdown(self) -> None:
-        if self._pump_task is not None:
-            self._pump_task.cancel()
-        await self._listener.shutdown()
+    def _request_abort(self):
+        self._aborting.set()
+        if self._ending.is_set() and not self.closed:
+            self._wake_end()
+
+    def _wake_end(self):
+        if self._aborting.is_set():
+            self._loop.call_soon_threadsafe(self._listener.abort)
+        self._loop.call_soon_threadsafe(self._pump_wake.set)
+
+    def _handed_over(self, busy):
+        if self._aborting.is_set():
+            return True
+        ctl = self.producer.controls
+        if ctl is not None:
+            ctl.flush(final=True)
+        return not busy and not (ctl and ctl.pending())
+
+    def _complete_end(self):
+        try:
+            self.closed = True
+            self.ring.close()
+            _unroute(self)
+            q = self.producer._event_q
+            if q is not None:
+                q.put(None)
+        finally:
+            self._ended.set()
 
     def _stop_loop(self) -> None:
         if self._loop.is_running():
             self._loop.call_soon_threadsafe(self._loop.stop)
         if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(5)
+            self._thread.join()
 
     def __enter__(self):
         return self

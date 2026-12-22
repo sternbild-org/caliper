@@ -5,7 +5,6 @@
 #include "app/api/blueprint_page.h"
 #include "compute/live/audio_gate.h"
 #include "protocol/base/app_paths.h"   // executable_dir, for the blueprint page's views
-#include "app/platform/open_url.h"
 
 #include "protocol/env_gen.h"
 #include "core/stores/export_service.h"
@@ -197,6 +196,15 @@ void AppApi::revoke_agent_file(const std::string& path) {
     }
 }
 
+// The workspace's rule for an instrument id, the blueprint format's. An id that
+// it takes needs no escape in a link and is never "." or "..".
+static bool viewer_instrument_id(const std::string& id) {
+    if (id.empty() || id.size() > 64 || id[0] < 'a' || id[0] > 'z') return false;
+    for (const char c : id)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+    return true;
+}
+
 bool AppApi::viewer_link_possible(const std::string& instrument, std::string* why) {
     auto refuse = [&](const std::string& reason) {
         if (why) *why = reason;
@@ -204,18 +212,20 @@ bool AppApi::viewer_link_possible(const std::string& instrument, std::string* wh
     };
     if (caliper_api::blueprint_page_html().empty())
         return refuse(std::string("this build has no ") + std::string(caliper_names::kProductWebTitle));
-    // A workspace id, as instrument.save names the folder: nothing to escape,
-    // and never "." or "..".
     if (!viewer_instrument_id(instrument)) return refuse("the instrument's id cannot be a link");
     return true;
 }
 
-std::string AppApi::browser_link(const std::string& instrument, std::string* why) {
+BrowserLink::BrowserLink(uint16_t port, const std::string& code, const std::string& instrument, bool sound)
+    : url_("http://127.0.0.1:" + std::to_string(port) + caliper_api::kBlueprintPagePath + "?" + CALIPER_NET_TOKEN_PARAM +
+           "=" + code + "&instrument=" + instrument + (sound ? "&audio=1" : "")) {}
+
+std::optional<BrowserLink> AppApi::browser_link(const std::string& instrument, std::string* why) {
     auto refuse = [&](const std::string& reason) {
         if (why) *why = reason;
-        return std::string();
+        return std::nullopt;
     };
-    if (!viewer_link_possible(instrument, why)) return {};
+    if (!viewer_link_possible(instrument, why)) return std::nullopt;
     if (!server_) return refuse(std::string(caliper_names::kProductHttpApiTitle) + " is not running");
     // A single-use launch code, which the page exchanges for the browser
     // session token; the link is easily copied and kept in a browser's
@@ -223,10 +233,7 @@ std::string AppApi::browser_link(const std::string& instrument, std::string* why
     const std::string code = server_->issue_launch_code();
     if (code.empty() || code == server_->token() || code == server_->mcp_token())
         return refuse("the link would carry a token that opens more than the browser session");
-    std::string link = "http://127.0.0.1:" + std::to_string(server_->port()) + caliper_api::kBlueprintPagePath + "?" +
-                       CALIPER_NET_TOKEN_PARAM + "=" + code + "&instrument=" + instrument;
-    if (caliper_audio::enabled()) link += "&audio=1";
-    return link;
+    return BrowserLink(server_->port(), code, instrument, caliper_audio::enabled());
 }
 
 void AppApi::stop() {

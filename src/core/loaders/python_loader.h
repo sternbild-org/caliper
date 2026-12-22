@@ -56,6 +56,8 @@
 
 namespace caliper_builder {
 
+class JobControl;
+
 constexpr int kPythonDefaultTimeoutS = 120;
 constexpr int kPythonMaxTimeoutS = 3600;
 
@@ -164,6 +166,7 @@ struct PythonScriptRun {
     std::string input;        // canonical
     std::string output_dir;   // an empty folder
     int timeout_s = kPythonDefaultTimeoutS;
+    JobControl* control = nullptr;
 };
 
 struct PythonScriptResult {

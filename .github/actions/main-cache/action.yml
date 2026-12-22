@@ -9,12 +9,12 @@ inputs:
     required: true
   restore-keys:
     description: Fallback prefixes in order of preference.
-    required: false
-    default: ''
 # Call this action directly from a workflow. A nested post-job save loses the path input.
 runs:
   using: composite
   steps:
+    # GitHub lets other branches restore the default branch cache. Only trusted
+    # runs can supply those archives. v6 provides the matching read-only restore.
     - if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
       uses: actions/cache@v6
       with:

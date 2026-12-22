@@ -20,7 +20,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -29,8 +28,9 @@ import time
 import numpy as np
 
 from agent_instrument import Fail, Mcp, ROOT, Session, Skip
-from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built, stop_proc
+from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
 from mnist_exemplars import decode_values
+from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -53,7 +53,6 @@ from caliper._env_gen import (  # noqa: E402
 )
 
 SKIP_CODE = 77
-CHILD_EXIT_WAIT_S = 10.0  # The same child shutdown guard as demo_run_again.py.
 # Run 1 has more robustness probes (441) than kDefaultLiveDepth (64) and more batch steps than
 # the 4,096 kept cursor steps of panel.data. It is shorter than the default run of 13,132 steps.
 LONG_RUN_STEPS = 4400
@@ -223,26 +222,14 @@ class AppHarness:
                 owned = app_descendants(self.app.pid)
         finally:
             try:
-                if self.mcp is not None:
-                    stop_proc(self.mcp.p)
+                end_processes(self.mcp.p if self.mcp is not None else None, self.app)
             finally:
-                try:
-                    stop_proc(self.app)
-                finally:
-                    self.app_fh.close()
+                self.app_fh.close()
 
         if not owned:
             return
-        deadline = time.monotonic() + CHILD_EXIT_WAIT_S
         left = running_children(owned)
-        while left and time.monotonic() < deadline:
-            time.sleep(0.1)
-            left = running_children(owned)
-        for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        end_processes(*left)
         if left:
             raise Fail(f"app {self.root.name} left child processes after shutdown: {left}")
 

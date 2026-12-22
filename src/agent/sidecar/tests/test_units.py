@@ -55,11 +55,11 @@ def test_commands_not_for_agents_are_offered_in_no_session_and_never_sent(calipe
 
     commands = load_command_table(COMMAND_TABLE)
     by_name = {c.name: c for c in commands}
-    # The table closes undo, redo, approval decisions, side chat, and the
-    # browser page snapshot to agents.
+    # The table closes undo, redo, approval decisions, side chat, the
+    # browser page snapshot and the approval of a foreign piece to agents.
     closed = not_for_agents(commands)
     assert closed == {"history.undo", "history.redo", "approval.decide", "chat.get", "chat.send", "chat.cancel",
-                      "chat.answer", "page.snapshot"}
+                      "chat.answer", "page.snapshot", "provenance.approve"}
     assert not offered_to_the_model(by_name["history.undo"]) and offered_to_the_model(by_name["history.list"])
     assert not offered_to_the_model(by_name["approval.decide"])
     # A general session, one narrowed to the history group, and a widget whose
@@ -387,6 +387,8 @@ def test_envelopes_and_images():
     out = output_from_envelope({"ok": False, "error": {"code": "command.needs_approval", "message": "Ask.",
                                                        "where": "", "approval": "a-1"}})
     assert json.loads(out.text)["error"]["approval"] == "a-1"
+    out = output_from_envelope({"ok": False, "error": {"code": "command.busy", "message": "Busy.", "job": 7}})
+    assert json.loads(out.text)["error"]["job"] == 7
     import base64
     png = tiny_png(6, 4)
     out = output_from_envelope({"ok": True, "result": {"png_base64": base64.b64encode(png).decode(), "width": 6,
@@ -579,9 +581,20 @@ def test_a_blank_string_on_an_optional_argument_is_dropped_as_the_command_layer_
     assert n == 2 and patched == {"id": "loss", "patch": {"options": {"x_label": ""}}} and validate(patched, patch) is None
 
 
-def test_approved_command_follows_the_job_before_the_next_tool():
-    import asyncio
+@pytest.mark.parametrize("state", ["done", "failed", "cancelled"])
+def test_job_end_without_private_fields_returns_an_error(state):
+    class Reader:
+        async def call(self, name, query):
+            assert query == {"job": 7, "snapshot": True}
+            event = {"state": state, "kind": "job", "job": 7}
+            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0, "more": False}})
 
+    receipt = output_from_envelope({"ok": True, "result": {"job": 7}})
+    out = asyncio.run(follow_job(Reader(), receipt))
+    assert not out.ok and out.error_code == "command.failed"
+
+
+def test_approved_command_follows_the_job_before_the_next_tool():
     class Reader:
         async def call(self, name, query):
             assert name == "events.wait"
@@ -591,7 +604,7 @@ def test_approved_command_follows_the_job_before_the_next_tool():
             else:
                 assert query == {"job": 7, "cursor": 12, "follow": True}
                 event = {"state": "done", "result": {"id": "points", "outputs": []}}
-            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0}})
+            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0, "more": False}})
 
     response = {"ok": True, "id": "c-1", "result": {"job": 7}}
     receipt = output_from_envelope({"ok": True, "result": {"response": response}})

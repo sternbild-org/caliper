@@ -37,6 +37,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -93,6 +94,9 @@ public:
                                      const CommandQueue* queue = nullptr) const;
     // A disconnected caller no longer owns a wait slot.
     void cancel_wait(std::atomic<bool>& cancelled);
+    // The ring owns the worker even if the client drops the result.
+    std::future<CommandResult> read_async(CommandQueue& queue, CommandInvocation invocation,
+                                          std::shared_ptr<std::atomic<bool>> cancelled);
     // The seq of the newest event; 0 before the first.
     std::uint64_t latest() const;
     // The callers that wait() holds now, such as a long poll of events.wait;
@@ -113,11 +117,14 @@ private:
     std::unique_ptr<State> state_;
 };
 
-// Only a follow of future events waits without a transport deadline.
+// A follow waits for a future event or a disconnect.
 bool is_event_follow(const nlohmann::json& args);
 
 // The handler of events.wait: reads the ring at once, never waits.
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring);
+
+// The one event that states the end of a session to the readers of its ring.
+Event session_end_event(const End& end);
 
 // Each held call takes one command slot until it returns or disconnects.
 // Eight waits leave 24 of the 32 default Caliper API slots for commands

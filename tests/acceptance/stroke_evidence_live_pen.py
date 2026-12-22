@@ -471,7 +471,8 @@ def verify(captures, trace, bounds, scrub, *, stock_return=False):
 
 def drive(args):
     from PIL import Image  # noqa: F401  The verifier requires Pillow before the app starts.
-    from agent_instrument import Fail, Mcp, Session, Skip, stop_proc
+    from agent_instrument import Fail, Mcp, Session, Skip
+    from process_end import end_processes
 
     app_path, mcp_path, wheel, tabs = staged_paths(args.staged, args.comparison)
     data_dir = args.data_dir.expanduser().resolve()
@@ -541,9 +542,7 @@ def drive(args):
     finally:
         if trace is not None:
             trace.close()
-        if mcp is not None:
-            stop_proc(mcp.p)
-        stop_proc(app)
+        end_processes(mcp.p if mcp is not None else None, app)
 
 
 def main():

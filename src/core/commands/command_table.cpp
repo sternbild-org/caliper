@@ -651,6 +651,17 @@ const Row kRows[] = {
         "note": {"type": "string", "description": "Describes what a pending launch needs. For a blueprint, blueprint.get names the open blueprint."}}})json",
      R"json({"id": "com.example.my-viewer"})json"},
 
+    {"app.detach", false, false, true,
+     "Ends the app's attachment to a script.",
+     "Detaches the app from the script. The script continues and its run stays in the history. Only the app window and "
+     "the browser session can detach. The optional attachment ID protects a new attachment from a late request.",
+     R"json({"type":"object","additionalProperties":false,"required":[],
+      "properties":{"attachment":{"type":"string","minLength":1,"description":"The attachment ID from the app event."}}})json",
+     R"json({"type":"object","additionalProperties":false,"required":["detached","end"],"properties":{
+       "detached":{"type":"boolean","description":"True after the app releases the attachment."},
+       "end":{"type":"string","enum":["normal"],"description":"The end reason of the attachment."}}})json",
+     R"json({})json", false},
+
     {"app.stop_instrument", false, false, true,
      "Stops a named instrument process without undo.",
      "Stops the named instrument process. If its page is open, the app shows its fault card. "
@@ -1678,6 +1689,7 @@ const Row kRows[] = {
                 "code": {"type": "string", "description": "Refusal code."},
                 "message": {"type": "string", "description": "Reason for the failure."},
                 "where": {"type": "string", "description": "Location of the fault."},
+                "job": {"type": "integer", "minimum": 1, "description": "ID of the job that holds the resource for a busy command."},
                 "approval": {"type": "string", "description": "Replacement ID if the content changed."}}}}}}})json",
      R"json({"approval": "ap-1"})json"},
 
@@ -2599,6 +2611,24 @@ const Row kRows[] = {
         "item": {"type": "integer", "minimum": 1, "description": "The serial of the item answered."},
         "answer": {"type": "string", "description": "The name of the option chosen, as the item's status now says."}}})json",
      R"json({"item": 12, "option": "allow"})json", false},
+    // The person's review of a program from outside the workspace. Only the review card of
+    // Caliper App sends it (origin ui, session_blueprint.cpp). Agents are not shown it.
+    {"provenance.approve", true, false, false,
+     "Approves a reviewed piece or program hash in a foreign blueprint.",
+     "Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its "
+     "review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while "
+     "its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. "
+     "Only the person's own UI sends it.",
+     R"json({"type": "object", "additionalProperties": false, "required": ["target", "sha256"],
+      "properties": {
+        "target": {"type": "string", "pattern": "^program:[a-z][a-z0-9_-]{0,63}$", "description": "The reviewed program target as program:<id>."},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program."}}})json",
+     R"json({"type": "object", "additionalProperties": false, "required": ["approved", "target", "sha256"],
+      "properties": {
+        "approved": {"type": "boolean", "description": "Whether the target hash is approved."},
+        "target": {"type": "string", "description": "The approved program target."},
+        "sha256": {"type": "string", "description": "The approved SHA-256 hash."}}})json",
+     R"json({"target": "program:demo", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})json", false},
 };
 
 // Turns an object schema into the schema of its merge patch: nothing is
@@ -2693,6 +2723,7 @@ const Effect kEffects[] = {
     {"app.info", E::read},
     {"app.instruments", E::read},
     {"app.launch", E::change},  // changes the page the app shows, and may replace the open blueprint
+    {"app.detach", E::change, false},  // Only the person can release the attachment.
     {"app.stop_instrument", E::run},
     {"catalog.list", E::read},
     {"catalog.describe", E::read},
@@ -2768,6 +2799,7 @@ const Effect kEffects[] = {
     {"run.logs", E::read},
     {"run.eval", E::read},
     {"job.cancel", E::change},
+    {"session.close", E::change, false},  // the person or the owner decides it, thus no card asks again
     {"events.wait", E::read},
     {"program.create", E::edit},
     {"program.patch", E::edit},
@@ -2801,6 +2833,7 @@ const Effect kEffects[] = {
     {"chat.send", E::change},    // the conversation and the agent's turn; no journal entry
     {"chat.cancel", E::change},
     {"chat.answer", E::change},  // the agent's own permission request
+    {"provenance.approve", E::edit},  // the review entries of the open blueprint
     {"page.snapshot", E::read},
 };
 
@@ -2894,6 +2927,34 @@ CommandDescriptor page_snapshot_descriptor() {
     return d;
 }
 
+// The close of the session as a queue item. The app window and the host of a
+// headless session submit it. An agent or a remote client cannot, because the
+// person or the host decides when the workspace closes.
+CommandDescriptor session_close_descriptor() {
+    CommandDescriptor d;
+    d.name = "session.close";
+    d.brief = "Closes the session of the open workspace.";
+    d.summary =
+        "Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel "
+        "request and publishes its end with the end reason shutdown, or its real outcome if it was past its last "
+        "cancellation point. After the last job end the session publishes one session event with the end reason, "
+        "as its last event. Only the app window and the owner of the session can close it.";
+    d.args = json::parse(R"json({"type": "object", "additionalProperties": false, "required": [],
+      "properties": {
+        "end": {"type": "string", "enum": ["normal", "shutdown"], "default": "normal",
+                "description": "normal when the person closes the workspace. shutdown when the app or the owner of the session ends."},
+        "reason": {"type": "string", "description": "The owner's explanation for the session end event."}}})json");
+    d.result = json::parse(R"json({"type": "object", "additionalProperties": false, "required": ["closing"],
+      "properties": {
+        "closing": {"type": "boolean", "description": "True when this command started the close. False when a close was already in progress."}}})json");
+    d.examples = {json::object()};
+    d.mutates = false;
+    d.destructive = false;
+    d.frame_thread = false;
+    d.agents = false;
+    return d;
+}
+
 Table build() {
     Table t;
     try {
@@ -2923,6 +2984,7 @@ Table build() {
         t.commands.push_back(approval_decide_descriptor());
         for (auto& d : history_command_descriptors()) t.commands.push_back(std::move(d));
         t.commands.push_back(page_snapshot_descriptor());
+        t.commands.push_back(session_close_descriptor());
         for (auto& d : t.commands) {
             const auto* e = std::find_if(std::begin(kEffects), std::end(kEffects),
                                          [&](const auto& x) { return d.name == x.name; });

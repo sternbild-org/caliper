@@ -121,8 +121,7 @@
 // to the gateway on the frame thread, and from then on it is held, without a
 // thread of its own, until the command layer answers it; take() and the hub's
 // thread look for its answer without waiting. At most max_commands command
-// requests are held or waiting at once (503 beyond), and one the frame thread
-// took that has no answer within command_timeout_ms gets 504.
+// requests are held or waiting at once (503 beyond).
 // Host-internal C++17 on net/; no graphics dependency.
 // ============================================================================
 #include "protocol/caliper_versions.gen.h"
@@ -208,7 +207,7 @@ inline constexpr const char* kSessionCommands[] = {
     "cursor.get", "cursor.set", "cursor.step",
     // Run controls on the page: pause and resume, a parameter's slider and a
     // run action's button (blueprint_controls.cpp), and the run state they show.
-    "run.state", "run.pause", "run.set_param", "run.action",
+    "app.detach", "run.state", "run.pause", "run.set_param", "run.action",
     // Instrument state, controls and picks: a piece's state write, a
     // control's value and a pick (blueprint_runtime.cpp, blueprint_controls.cpp).
     "state.get", "state.set", "control.set", "selection.get", "selection.set",
@@ -362,7 +361,6 @@ struct Options {
     int frame_timeout_ms = 5000;       // a call waits this long for the frame thread (504)
     size_t max_pending = 8;            // calls waiting for the frame thread at once (503)
     // The command layer (set_command_gateway()).
-    int command_timeout_ms = 600000;         // a command the frame thread took answers within this (504)
     size_t max_commands = 32;                // command requests held or waiting at once (503)
     // The viewer token (caliper_net::valid_token, not the session token), or
     // "" for none; and the blueprint page that GET /v0/blueprint answers, "" for a 404.

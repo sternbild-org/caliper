@@ -21,11 +21,13 @@
 #include "app/platform/folder_picker.h"
 #include "app/shell/desktop_settings.h"
 #include "app/shell/frame_log.h"
+#include "app/shell/stop_request.h"
 #include "app/shell/stream_attach.h"
 #include "cli/cli.h"
 #include "core/jobs/job_system.h"
 #include "protocol/base/app_paths.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_host/negotiation.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
@@ -33,10 +35,10 @@
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
 #include <condition_variable>
-#include <csignal>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -79,7 +81,7 @@ public:
     void start_session(const caliper_host::CommandLine& cl);
     void start_api(const caliper_host::CommandLine& cl);
     void attach_at_start(const std::string& link);
-    void run(const volatile std::sig_atomic_t& stop_requested);
+    void run(const caliper_host::StopRequest& stop);
     void cleanup();
 
 private:
@@ -127,6 +129,7 @@ private:
     void show_open_workspace();
     void resume_project_instrument();
     void open_first_instrument();
+    void after_workspace_close(std::function<void()> open);
     void switch_workspace(const std::string& new_workspace, const std::string& from);
     std::string workspace_relative(const std::string& path) const;
     static std::string home_relative(const std::string& path);
@@ -180,7 +183,9 @@ private:
     void note_agent_blueprint();
     bool agent_settings_open() const;
     bool blueprint_escape_pressed() const;
-    void leave_instrument_page(int idx);
+    bool end_jobs(int idx);
+    bool leave_instrument_page();
+    void launch_after_home(std::string id, caliper_api::CommandSource source);
     void leave_blueprint_page();
 
 #if CALIPER_WITH_BUILDER
@@ -198,6 +203,7 @@ private:
 #endif
     void launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument = {},
                                  const std::string& stream = {}, bool mnist_script = false);
+    void open_demo_tab(const std::string& instrument, const std::string& stream, bool mnist_script);
 #else
     void launch_builtin_demo_now(const std::string&, const std::string&, const std::string&, bool);
 #endif
@@ -216,7 +222,7 @@ private:
     void show_live_page();
     void leave_live_page();
     void set_live_title();
-    void wait_for_live_frame();
+    void wait_for_frame_tick();
     void draw_live_page();
     std::string live_display_text(const std::string& text, const std::string& fallback) const;
     void note_control_lines();
@@ -250,9 +256,11 @@ private:
     LandingScreen landing_;
     std::unique_ptr<caliper_host::InstrumentLoader> loader_ =
         std::make_unique<caliper_host::InstrumentLoader>(caliper_host::host_caps(),
-                                                         caliper::app_data_path("data"));
+                                                         caliper::app_data_path("data"),
+                                                         &caliper_host::host_job_system());
     int active_instrument_ = -1;
-    int pending_home_ = -1;   // instrument idx awaiting post-render teardown (Home)
+    bool pending_home_ = false;
+    std::function<void()> after_home_;  // An open that needs the previous callbacks to return.
     double last_frame_time_ = 0.0;
     caliper_host::WorkspaceEvents workspace_events_;
     caliper_host::JobsTray jobs_tray_;      // every page; failures kept until cleared
@@ -324,6 +332,7 @@ private:
 #endif
     std::string pending_project_;
     std::string pending_project_from_;
+    std::function<void()> next_workspace_;
     bool demo_open_inflight_ = false;                       // demo instrument.open is queued or awaiting take_open()
     caliper_host::CommandLine cl_;          // for starting Caliper API later, for the chat
     bool api_started_here_ = false;         // the app started the API without --api (api_for())
@@ -351,7 +360,7 @@ private:
     caliper_host::WindowCaptures captures_;   // the API's and the session's captures of the window's frame
     std::unique_ptr<caliper_host::AppSession> session_ =
         std::make_unique<caliper_host::AppSession>();       // the builder session of the workspace
-    double live_frame_t_ = 0.0;       // start of the live page's current frame
+    double frame_tick_t_ = 0.0;       // start of the current frame that waited for the 60 Hz tick
     bool press_at_valid_ = false;     // a UI driver's press gives the pointer's place (platform_button())
     double press_at_[2] = {0.0, 0.0};
     // The log stays open through teardown. The frame loop owns its samples.

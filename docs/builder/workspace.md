@@ -10,15 +10,15 @@ Caliper App, `caliper dev`, and `caliper shot` hold one builder session for a wo
 
 ## Session Lifecycle
 
-The session costs nothing at start-up. The app opens a workspace that `--workspace` or `CALIPER_WORKSPACE` names on a worker thread, once it has drawn its first frame. It creates the folder and its layout when they are missing. The default workspace opens only when something first needs it, such as a command through Caliper API. An app started without either option thus creates nothing there. When the workspace is open, standard error says so with the time it took, and the Activity pane shows a `workspace` line:
+The session costs nothing at start-up. The app opens a workspace that `--workspace` or `CALIPER_WORKSPACE` names on a worker thread, once it has drawn its first frame. It creates the folder and its layout when they are missing. The default workspace opens only when something first needs it, such as a command through Caliper API. Without either option the app can still reopen a recent project or demo. When the workspace is open, standard error says so with the time it took, and the Activity pane shows a `workspace` line:
 
 ```text
 [session] workspace /home/me/work/ws (--workspace) opened in 6 ms
 ```
 
-A workspace that cannot be opened, such as a path that names a file, leaves the app running without the builder. Standard error and the Event Log say why, in a `workspace not opened` line.
+A workspace that cannot be opened, such as a path that names a file, leaves the app running without the builder. Standard error and the Event Log say why, in a `workspace not opened` line. A refusal is not final. The next action or command that needs the workspace tries the open again, for example after another Caliper App released the workspace. The app does not try again by itself. Detach and the Stop of an instrument also work while the workspace is refused.
 
-Each command that changes the workspace adds a line to the Event Log. The event column shows the command's origin (`ui command`, `agent command`, `mcp command` or `api command`), and the object is the command's name. When the command failed or was denied, the detail is its error code. The command also adds a `[session] command <name> (<origin>)` line to standard error. When the app closes, the session answers the commands still waiting with `command.shutdown` and waits for a running loader to finish. Then it closes the journal and the workspace's database before the process exits.
+Each command that changes the workspace adds a line to the Event Log. The event column shows the command's origin (`ui command`, `agent command`, `mcp command` or `api command`), and the object is the command's name. When the command failed or was denied, the detail is its error code. The command also adds a `[session] command <name> (<origin>)` line to standard error. When the app closes, the session cancels each running job, waits for its end, and answers the commands that still wait with `command.shutdown`. Then it closes the journal and the workspace's database before the process exits.
 
 ## Saved Instruments
 

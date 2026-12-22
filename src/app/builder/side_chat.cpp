@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -629,7 +630,10 @@ bool SideChat::undo_turn(int turn) {
         undo_job_)
         return false;
     std::uint64_t job = 0;
-    if (!hooks_.undo_step(top.id, &job)) return false;
+    if (const Error refused = hooks_.undo_step(top.id, &job)) {
+        notice("UNDO FAILED", refused);
+        return false;
+    }
     if (job && hooks_.undo_end) {
         undo_job_ = job;
         undo_seqs_ = top.seqs;
@@ -661,22 +665,24 @@ std::string SideChat::permission_word() const { return hooks_.permission_mode ? 
 
 std::string SideChat::permission_note() const { return hooks_.permission_note ? hooks_.permission_note() : std::string(); }
 
+void SideChat::set_permission_mode(const std::string& mode) {
+    if (hooks_.set_permission_mode) mode_change_ = hooks_.set_permission_mode(mode);
+}
+
 void SideChat::cycle_permission_mode() {
-    if (!hooks_.set_permission_mode) return;
     const std::string now = permission_word();
-    hooks_.set_permission_mode(now == "Ask" ? "accept_edits" : now == "Accept edits" ? "read_only" : "ask");
+    set_permission_mode(now == "Ask" ? "accept_edits" : now == "Accept edits" ? "read_only" : "ask");
 }
 
 void SideChat::set_allow_all(bool on) {
-    if (!hooks_.set_permission_mode) return;
     const std::string word = permission_word();
     if (on) {
-        hooks_.set_permission_mode("allow_all");
+        set_permission_mode("allow_all");
     } else if (word == "Allow all") {
-        hooks_.set_permission_mode("ask");
+        set_permission_mode("ask");
     } else if (!permission_note().empty()) {
         // After a failed save: save the mode the person chose again, never a looser one.
-        hooks_.set_permission_mode(word == "Read only" ? "read_only" : word == "Accept edits" ? "accept_edits" : "ask");
+        set_permission_mode(word == "Read only" ? "read_only" : word == "Accept edits" ? "accept_edits" : "ask");
     }
 }
 
@@ -823,6 +829,8 @@ Error SideChat::answer_item(std::uint64_t serial, const std::string& option_id, 
 
 void SideChat::update() {
     finish_start();
+    if (mode_change_.valid() && mode_change_.wait_for(std::chrono::seconds::zero()) == std::future_status::ready)
+        if (const auto change = mode_change_.get(); !change.ok) notice("MODE NOT SAVED", change.error);
     if (undo_job_)
         if (const auto end = hooks_.undo_end(undo_job_)) {
             undo_job_ = 0;
@@ -1110,9 +1118,7 @@ public:
     }
     void clear_draft() override { chat_.clear_draft(); }
     void undo_turn(int turn) override { chat_.undo_turn(turn); }
-    void set_permission_mode(const std::string& mode) override {
-        if (chat_.hooks_.set_permission_mode) chat_.hooks_.set_permission_mode(mode);
-    }
+    void set_permission_mode(const std::string& mode) override { chat_.set_permission_mode(mode); }
     void cycle_permission_mode() override { chat_.cycle_permission_mode(); }
     void set_allow_all(bool on) override { chat_.set_allow_all(on); }
     void permission_notice_act(std::size_t line, const std::string& text) override {

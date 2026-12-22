@@ -15,6 +15,7 @@
 namespace caliper_host {
 
 class JobOwner;   // ../../core/jobs/job_system.h
+class JobSystem;
 
 enum class InstrumentStatus {
     Ready,        // negotiated, will dlopen on launch
@@ -62,10 +63,14 @@ struct InstrumentEntry {
     // After an Exception quarantine the instance is still a sound object (the
     // stack unwound and its destructors ran), so it is kept here, never
     // called, for restart() to clean up and destroy before making a new one.
-    // Null after a Signal (abandoned: no cleanup/destroy, §15) or when the
-    // fault left nothing to release.
+    // A failed initialization also keeps its instance until the jobs return.
+    // close_all() releases it when no restart() came. Null after a Signal or
+    // when the fault left nothing to release.
     void* stale_instance = nullptr;
     bool stale_initialized = false;   // initialize() had succeeded: cleanup first
+    // The instance that a Signal abandoned (no cleanup/destroy, §15). Its entry
+    // stays until the process ends, also after the loader closes.
+    void* abandoned_instance = nullptr;
 };
 
 // The data-schema stamp (docs/development/compatibility-and-epochs.md): a small TOML
@@ -202,7 +207,9 @@ std::string format_blueprint_diagnostic(const std::string& file, const Blueprint
 // is not replaced by the next one until the host scans again.
 class InstrumentLoader {
 public:
-    InstrumentLoader(HostCaps caps, std::string data_root);
+    // A host that offers jobs supplies the same system it joins before
+    // loader destruction. A manifest scanner has no workers.
+    InstrumentLoader(HostCaps caps, std::string data_root, JobSystem* jobs = nullptr);
     ~InstrumentLoader() { close_all(); }
 
     void set_process_factory(caliper_surface::Factory factory) { process_factory_ = std::move(factory); }
@@ -274,7 +281,13 @@ public:
     bool probe(int idx);
     bool frame(int idx, const CaliperFrameInfo& info);  // false => just quarantined
     void teardown(int idx);
+    // The end of each instance of this loader: teardown() for a running one,
+    // the same guarded release for one that an exception left for restart().
+    // The host joins the jobs of a running instance first, as for teardown().
+    // Another one stays until its jobs returned (poll_processes()).
     void close_all();
+    // Instances of closed loaders that a signal abandoned in this process.
+    static std::size_t abandoned_count();
 
     // A Quarantined entry whose fault was a C++ exception (fault_kind). Never
     // one that faulted by a signal: a fresh instance in a process whose
@@ -283,7 +296,8 @@ public:
     // Unloads a restartable entry's stale instance (guarded cleanup() if
     // initialize() had succeeded, then destroy(); the image stays mapped, as
     // it always does, see close_all) and launches a fresh one. Returns false,
-    // changing nothing, when the entry is not restartable; false with the
+    // changing nothing, when the entry is not restartable; false with a new
+    // status text while a job of the old instance still runs; false with the
     // entry Quarantined again when releasing the old instance faults; else
     // whatever launch() returns.
     bool restart(int idx, CaliperHost host_proto);
@@ -310,7 +324,20 @@ private:
     // it. `initialized`: initialize() had returned true for it.
     static void quarantine(InstrumentEntry& a, const std::string& why, FaultKind kind,
                            void* instance, bool initialized);
+    // Guarded cleanup() when `initialized`, then guarded destroy(). False when one
+    // of them faulted: Quarantined, with `when` before the guard's reason.
+    static bool release(InstrumentEntry& a, void* instance, bool initialized, const char* when);
+    // The same for the instance that an exception left for restart().
+    static bool release_stale(InstrumentEntry& a, const char* when);
 
+    // Requests the end of the entry's jobs. False while one of them still runs.
+    bool jobs_returned(InstrumentEntry& a);
+    // Releases the stale instance after its jobs returned. False while it must stay.
+    bool finish_stale(InstrumentEntry& a);
+    void finish_retained();
+    JobSystem* jobs_;
+    // Entries that left the catalog before the jobs of their instance returned.
+    std::vector<std::unique_ptr<InstrumentEntry>> retained_;
     caliper_surface::Factory process_factory_;
     std::function<bool(const char*)> service_check_;
     HostCaps caps_;

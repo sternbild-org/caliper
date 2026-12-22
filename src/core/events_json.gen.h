@@ -11,15 +11,16 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"},
         {"entities", "truncated"},
         {"control", "bind", "value", "key"},
-        {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"},
+        {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "end", "error", "point", "op"},
         {"command", "event", "instrument"},
         {"approval", "command", "state", "target", "reason", "replacement"},
         {"program", "change", "host", "half", "pass", "code", "message", "line", "column"},
         {"state", "value", "previous", "writer"},
         {"change", "step", "first", "latest", "playing", "speed"},
         {"state", "stamp"},
-        {"job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"},
+        {"job", "label", "state", "progress", "message", "reason", "end", "command", "result", "code", "where"},
         {"page", "workspace", "instrument", "attached", "attachment", "run"},
+        {"end", "reason"},
         {"command", "link"},
     };
     return keys[static_cast<unsigned>(kind)];
@@ -44,7 +45,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(JobState, {
     {JobState::Removed, "removed"},
 })
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(JobEvent, job, label, state, progress, message, reason)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(JobEvent, job, label, state, progress, message, reason, end)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(AppPage, {
     {AppPage::Landing, "landing"},
@@ -103,6 +104,7 @@ inline constexpr char kEventSchema[] = R"json(
         "agent",
         "mcp",
         "api",
+        "viewer",
         "script"
       ],
       "description": "Source of the event. The app reports host state as ui."
@@ -393,7 +395,20 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "reason": {
       "type": "string",
-      "description": "Cause of failure, denial or cancellation. Empty for other states."
+      "description": "Cause of failure, denial, cancellation or session end. Empty for other states."
+    },
+    "end": {
+      "type": "string",
+      "description": "Why the job, managed run or session ended. Empty before the end of a job.",
+      "enum": [
+        "",
+        "normal",
+        "cancelled",
+        "shutdown",
+        "replaced",
+        "error",
+        "lost"
+      ]
     },
     "replacement": {
       "type": "string",

@@ -10,6 +10,7 @@
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/stderr_line.h"
+#include "app/shell/stop_request.h"
 #include "core/jobs/job_system.h"
 #include "protocol/base/load_log.h"
 #include "protocol/env_gen.h"
@@ -102,7 +103,7 @@ struct CaliperApp::FrameTrace {
     std::uint64_t scene_frames = 0;
 };
 
-void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
+void CaliperApp::run(const caliper_host::StopRequest& stop) {
     FrameTrace trace;
 #ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;
@@ -120,10 +121,17 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         exit_after = std::atof(ea);
     const double t0 = glfwGetTime();
 
-    while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
+    for (;;) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
-        if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (stop.requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (glfwWindowShouldClose(window_)) {
+            session_->begin_close({caliper_builder::EndReason::shutdown, "Caliper App closed."});
+            if (session_->closed() && !loader_->close_processes_for_quit() && !recent_updates_pending()) break;
+        } else if (next_workspace_ && session_->closed()) {
+            auto open = std::exchange(next_workspace_, {});
+            open();
+        }
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.
@@ -136,11 +144,12 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             trace.current = FrameTrace::FrameTimes{};
             trace.current.top = frame_log_.now_ms();
         }
-        if (page_ == AppPage::Live) {
-            wait_for_live_frame();
+        // No display is certain to pace the frames of a hidden window.
+        if (page_ == AppPage::Live || hidden_) {
+            wait_for_frame_tick();
             if (frame_log_.on()) {
                 trace.current.wait_ms = frame_log_.now_ms() - trace.current.top;
-                trace.current.wait = "live_page_tick";
+                trace.current.wait = hidden_ ? "hidden_window_tick" : "live_page_tick";
             }
         }
         // An attached session: claim and apply the newest completed
@@ -590,7 +599,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             // (objc_retain on a freed MTLTexture). We only flag it here;
             // the instrument keeps drawing valid textures through this
             // frame's render.
-            if (go_back) pending_home_ = active_instrument_;
+            if (go_back) pending_home_ = true;
         }
 
         bool opening_project = !pending_demo_launch_id_.empty();
@@ -698,7 +707,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         }
         if (pending_detach_) {
             pending_detach_ = false;
-            detach_live();
+            session_->request_detach(live_.status().session);
         }
         // The blueprint page's textures go after the frame that drew them too.
         if (pending_blueprint_home_) {
@@ -710,10 +719,9 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         // list has been rendered, so no just-released bridge texture is
         // still referenced by the Metal pass (leave_instrument_page gives
         // the order).
-        if (pending_home_ >= 0) {
-            const int idx = pending_home_;
-            pending_home_ = -1;
-            leave_instrument_page(idx);
+        if (pending_home_ && leave_instrument_page()) {
+            auto next = std::exchange(after_home_, {});
+            if (next && !next_workspace_ && !glfwWindowShouldClose(window_)) next();
         }
         log_frame(trace);
     }
@@ -802,11 +810,12 @@ std::string CaliperApp::pen_frame(const FrameTrace& trace, int width, int height
 void CaliperApp::start_frame_log() {
     // CALIPER_FRAME_LOG: the columns of each frame's line (kFrameLogHeader), after the frame is
     // rendered. Times are milliseconds of the monotonic clock; frame_ms is the time since the
-    // last frame began, work_ms the time this frame took after its start, wait_ms the live page's
-    // wait for its 60 Hz tick (wait names it), poll_ms the time in glfwPollEvents, drawable_ms the
-    // renderer's wait for the window's drawable and drawable 0 a frame that got none. moves,
-    // buttons, wheel and other count the input events that ImGui handled in this frame, and popup
-    // is 1 while a popup is open, which takes the press that would start a drag elsewhere. The
+    // last frame began, work_ms the time this frame took after its start, wait_ms the wait of the
+    // live page or of a hidden window for the 60 Hz tick (wait names it), poll_ms the time in
+    // glfwPollEvents, drawable_ms the renderer's wait for the window's drawable and drawable 0 a
+    // frame that got none. moves, buttons, wheel and other count the input events that ImGui
+    // handled in this frame, and popup is 1 while a popup is open, which takes the press that
+    // would start a drag elsewhere. The
     // panel columns describe the blueprint page's scene panel that holds a drag, else the one under
     // the pointer: whether it holds a drag, whether a pick waits for its readback, its scene
     // view's frame count, whether it redrew since the last line, its programs' frame count, the

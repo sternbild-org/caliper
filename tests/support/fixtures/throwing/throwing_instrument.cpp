@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 
@@ -22,7 +23,10 @@ namespace {
 // writes through null in frame() itself. "frame-imgui" and
 // "frame-imgui-fault" fail in frame() the same two ways, but only after
 // opening a window, a plot and a pile of pushes on the host's UI contexts
-// (caliper.ui.v1), all left open. Any other value ("none") fails nowhere.
+// (caliper.ui.v1), all left open. "initialize-job" submits a job that runs
+// until its cancellation and then throws from initialize(). "refused-destroy"
+// returns false from initialize() and then throws from destroy(). Any other
+// value ("none") fails nowhere.
 bool throws_in(const char* where) {
     const char* w = std::getenv("CALIPER_THROWING_WHERE");
     return std::strcmp(w ? w : "frame", where) == 0;
@@ -86,6 +90,9 @@ void job_faults(void*, const CaliperJobControl*) {
     volatile int* p = nullptr;
     *p = 1;
 }
+void job_until_cancelled(void*, const CaliperJobControl* ctl) {
+    while (!ctl->cancelled(ctl)) std::this_thread::yield();
+}
 
 void* create(void) {
     if (throws_in("create")) throw std::runtime_error("throwing_instrument.create");
@@ -97,6 +104,7 @@ void destroy(void* self) {
     auto* inst = static_cast<Instance*>(self);
     say(inst, "throwing.destroy");
     delete inst;
+    if (throws_in("refused-destroy")) throw std::runtime_error("throwing_instrument.destroy");
 }
 bool initialize(void* self, const CaliperHost* host) {
     auto* inst = static_cast<Instance*>(self);
@@ -109,8 +117,18 @@ bool initialize(void* self, const CaliperHost* host) {
     }
     // After the lookups, so an instance whose initialize() threw can still
     // say when it is destroyed.
-    if (throws_in("initialize"))
+    const bool with_job = throws_in("initialize-job");
+    if (with_job && inst->jobs)
+        inst->jobs->submit("throwing_instrument: initialize-job", &job_until_cancelled, nullptr);
+    if (with_job || throws_in("initialize"))
         throw std::runtime_error("throwing_instrument.initialize");
+    if (throws_in("refused-job") && inst->jobs) {
+        inst->jobs->submit("initialization", [](void* user, const CaliperJobControl*) {
+            say(static_cast<Instance*>(user), "throwing.job");
+        }, inst);
+        return false;
+    }
+    if (throws_in("refused-destroy")) return false;
     say(inst, "throwing.initialize");
     return true;
 }

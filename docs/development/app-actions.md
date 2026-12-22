@@ -30,7 +30,7 @@ The table names the operation that needs a command in that case.
 | Attach from a row, a link or a managed run | `live.cpp`, `make_room_for`, `attach_stream` and `frame_runner` | `window.attach` for a first attachment with a session. Direct replacement of the previous source. | Window and model runner |
 | Show the attached run | `live.cpp`, `show_live_page` | `window.show` | Window |
 | Home | `frame_loop.cpp` calls `leave_live_page`, `leave_blueprint_page` or `leave_instrument_page` after the draw | `window.home` from Live. Direct release of the blueprint or library page. | Window |
-| Detach | `live.cpp`, `detach_live` | Direct release of the attachment | Window |
+| Detach | `live.cpp`, `detach_live` | `app.detach` | Window and the browser session |
 
 ## Session Results
 
@@ -74,7 +74,7 @@ The following table lists the intended replacements for direct calls. A name in 
 |---|---|---|
 | Start the built-in demo or Run Again | `frame_loop.cpp`, `start_demo_run` | `window.run_again` |
 | Attach a run or stream | `live.cpp`, row and stream handlers | `window.attach` |
-| Home or Detach | `live.cpp` and `frame_loop.cpp`, after the draw | `window.home` or `window.detach` |
+| Home | `live.cpp` and `frame_loop.cpp`, after the draw | `window.home` |
 | Select a page without a file read | `instruments.cpp` and `live.cpp` | `window.show` |
 | Open a workspace or demo | `workspace.cpp` and `demos.cpp` | `window.open_workspace` or `window.open_demo` |
 | Restart a library | `instruments.cpp`, `restart_instrument` | `window.restart` |

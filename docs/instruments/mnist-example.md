@@ -93,7 +93,7 @@ Before training starts, `select_torch_device()` executes a two-sample forward, `
 
 ### Snapshot Updates
 
-`train_job` keeps every LibTorch operation on the worker thread and honors cooperative cancellation within 100 ms. Before each training batch and each test batch, it polls `ctl->cancelled(ctl)` and returns at once when cancelled. While paused, the loop sleeps 20 ms per iteration and still polls `ctl->cancelled(ctl)`. Each step also updates the jobs tray of Caliper App through `ctl->progress(...)`.
+`train_job` keeps every LibTorch operation on the worker thread. A batch can delay cancellation until the next check. Before each training batch and each test batch, it polls `ctl->cancelled(ctl)` and returns at once when cancelled. While paused, the loop sleeps 20 ms per iteration and still polls `ctl->cancelled(ctl)`. Each step also updates the jobs tray of Caliper App through `ctl->progress(...)`.
 
 When [`caliper.metrics.v1`](services/caliper-metrics-v1.md) is present, `train_job` records hyperparameters with `hparams_json`, logs `train/loss`, `train/accuracy`, `test/loss`, and `test/accuracy` scalars, and records `fc1/weight` histograms. A `RunGuard` calls `end_run` on every exit path, even after cancellation or an exception.
 
@@ -102,9 +102,9 @@ When [`caliper.metrics.v1`](services/caliper-metrics-v1.md) is present, `train_j
 - **`filter_gen`:** Increments on every training step after `publish_step()` updates `loss_hist`, `acc_hist`, and `filter_mosaic`.
 - **`probe_gen`:** Increments at step 0, step 1, every 10 steps (`kProbeEvery = 10`), and at the end of each epoch after `publish_probe()` updates `act_mosaic`, `fc1_weights`, and the 512-digit 3-D embedding.
 
-### Bounded Teardown
+### Worker and Texture Lifetime
 
-In `on_cleanup()`, the instrument clears `paused`, cancels the active job, and waits up to 5 seconds for `is_running()` to turn false. Then it releases both GPU textures on the frame thread before destruction:
+Caliper App requests cancellation and joins the worker before it calls `on_cleanup()`. The instrument then releases both GPU textures on the frame thread.
 
 ```cpp title="examples/mnist/mnist.cpp (cleanup)"
 --8<-- "examples/mnist/mnist.cpp:cleanup"
@@ -124,7 +124,7 @@ In **MNIST: Features**, the left column plots 512 fixed test digits in `ImPlot3D
 
 The right column displays two tiled 2x5 mosaics through [`caliper.tensor_bridge.v1`](services/caliper-tensor-bridge-v1.md). `filter_mosaic` scales the 10 `5x5` `conv1` kernels by 8x with 4 px padding into an `(84, 216)` float32 tensor. It normalizes values to `[-1, 1]` and applies `CALIPER_CMAP_RDBU`. `act_mosaic` scales the 10 `24x24` `conv1` ReLU maps of test digit 0 by 2x with 4 px padding into a `(100, 256)` float32 tensor. It normalizes values to `[0, 1]` and applies `CALIPER_CMAP_VIRIDIS`.
 
-When `filter_gen` or `probe_gen` advances, `update_mapped_texture()` wraps the CPU float32 tensor with `caliper::adapters::to_tensor(cpu_f32)`. It creates each GPU texture once with `bridge.texture_from_tensor_mapped(&*ct, cmap, vmin, vmax)` and reuses it on later updates with `bridge.update_texture(tex, &*ct)`. Then `on_frame` draws each texture with `ImGui::Image(caliper::Bridge::imtex(tex), ...)`. If `caliper.tensor_bridge.v1` is absent, `draw_heatmap_fallback()` renders an ImPlot heatmap with a visible fallback notice instead. For zero-copy GPU-resident uploads directly from MPS or CUDA tensors, see [Adapters](adapters.md) and [Torch per Platform](torch-per-platform.md).
+When `filter_gen` or `probe_gen` advances, `update_mapped_texture()` wraps the CPU float32 tensor with `caliper::adapters::to_tensor(cpu_f32)`. It reuses each texture while `bridge.update_texture(tex, &*ct)` succeeds. If the update fails, it releases the texture and calls `bridge.texture_from_tensor_mapped(&*ct, cmap, vmin, vmax)` again. Then `on_frame` draws each texture with `ImGui::Image(caliper::Bridge::imtex(tex), ...)`. If `caliper.tensor_bridge.v1` is absent, `draw_heatmap_fallback()` renders an ImPlot heatmap with a visible fallback notice instead. For zero-copy GPU-resident uploads directly from MPS or CUDA tensors, see [Adapters](adapters.md) and [Torch per Platform](torch-per-platform.md).
 
 ## Instrument Source
 

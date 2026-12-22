@@ -8,9 +8,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "protocol/net/net_sender.h"
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-#include "compute/device/device_adapter.h"
-#endif
+#include "binding_device.h"
 
 namespace nb = nanobind;
 using caliper_net::ConnId;
@@ -53,16 +51,7 @@ nb::dict stats_to_dict(const NetSender::Stats& st) {
 }  // namespace
 
 NB_MODULE(_netio, m) {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-    m.def("_cuda_device_capabilities", [](int ordinal) {
-        auto* adapter = &caliper::device::require_adapter(caliper::device::Export::Stream);
-        if (adapter)
-            for (const auto& device : adapter->probe())
-                if (device.index == ordinal)
-                    return nb::make_tuple(adapter->capabilities(ordinal).shared_segments, device.unified_memory);
-        return nb::make_tuple(false, false);  // no device can own these pages
-    }, nb::arg("ordinal"));
-#endif
+    caliper_py::bind_devices(m);
     m.doc() = "The native sender of caliper.serve() (Caliper Net wire protocol v3); internal.";
     m.attr("MAX_CONTROL_PER_CONNECTION") = caliper_net::kMaxControlPerConn;
     m.attr("MAX_CONTROL_FRAMES") = caliper_net::kMaxControlFrames;
@@ -87,6 +76,7 @@ NB_MODULE(_netio, m) {
         .def("listen", &NetSender::listen, R())
         .def("connect_upstream", &NetSender::connect_upstream, R())
         .def("disconnect_upstream", &NetSender::disconnect_upstream, R())
+        .def("abort_upstream", &NetSender::abort_upstream, R())
         .def("upstream", [](NetSender& self) {
                  NetSender::UpState u;
                  {
@@ -104,7 +94,10 @@ NB_MODULE(_netio, m) {
                  return d;
              })
         .def("attached", &NetSender::attached)
-        .def("close", &NetSender::close, nb::arg("finished") = false, R())
+        .def("close", &NetSender::close, nb::arg("reason") = CALIPER_NET_BYE_NORMAL,
+             nb::arg("message") = "", R())
+        .def("abort", &NetSender::abort, nb::arg("reason") = CALIPER_NET_BYE_SHUTDOWN, R())
+        .def("request_abort", &NetSender::request_abort, R())
         .def("wake", &NetSender::wake, R())
         .def("control",
              [](NetSender& self, int timeout_ms) {

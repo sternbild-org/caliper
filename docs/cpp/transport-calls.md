@@ -17,13 +17,20 @@ public:
     Session(Session&&) noexcept;
     Session& operator=(Session&&) noexcept;
     void close();
+    void abort();
+    std::optional<ConnectionEnd> last_close() const;
 };
 
 Session& default_session();
 void close();
+void abort();
 ```
 
-`Session` is move-only and non-copyable. Its destructor calls `close()`, which joins the pump thread, wakes any paused `step()`, shuts down GPU programs, unlinks local shared-memory segments, and closes network sockets. `default_session()` returns a process-wide singleton `Session`.
+`Session` is move-only. Call `default_run()` to access the default run of the process. The earlier name `default_session()` returns the same object. Both `close()` and `abort()` end a pause, stop the pump and GPU programs, and remove local segments. A call from the pump thread detaches that thread and does not wait for it.
+
+Call `close()` to send queued data, BYE and the close frame in order. Call `abort()` from another thread to interrupt the wait. The destructor requests an abort with reason `shutdown` if the owner did not close the session.
+
+After a connection ends, `last_close()` returns its `connection` number, first `reason`, `delivered` flag and `unsent_bytes`. Before the first end it returns no value. The flag describes [socket output](../reference/wire-protocol.md#close-codes). A peer sends no receipt.
 
 ## Local Shared Memory Calls
 
@@ -71,7 +78,7 @@ int Session::attached() const;
 | `control` | `bool` | `true` | Allow connected loopback clients to issue run-control mutations |
 | `programs` | `bool` | `true` | Advertise GPU derive program support in `WELCOME` |
 | `audio` | `std::optional<bool>` | unset | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
-| `max_connections` | `int` | `64` | Maximum concurrent TCP connections (`kDefaultMaxConnections`) |
+| `max_connections` | `int` | `64` | Limit at viewer admission (`kDefaultMaxConnections`). This option applies only when `serve()` creates the sender |
 | `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, floor `4096`) |
 | `assets_dir` | `std::string` | empty | Optional folder of static Caliper Web files served over HTTP |
 
@@ -85,13 +92,13 @@ bool Session::connected() const;
 bool Session::wait_connected(int timeout_ms = kDefaultWaitConnectedMs) const;
 ```
 
-`connect()` starts a background upstream WebSocket connection to a `caliper serve` hub and returns immediately. It normalizes `http://` to `ws://`, appends `/v3/stream` if absent, and appends `?token=` when `opts.token` is set and absent from `hub_url`. It throws `std::invalid_argument` if `hub_url` lacks a scheme.
+`connect()` waits for any previous upstream thread to exit, then starts a background WebSocket connection to a `caliper serve` hub. It converts `http://` to `ws://` and adds `/v3/stream` for an empty or root path. It appends a nonempty `opts.token` unless a query field starts with `token=`. It uses `?token=` for an empty query and `&token=` otherwise. It throws `std::invalid_argument` if `hub_url` lacks a scheme.
 
 `connected()` reports whether the upstream session handshake is active. `wait_connected()` polls every 10 ms until `connected()` becomes `true` or `timeout_ms` expires. `disconnect()` closes the upstream link while any local `serve()` listener or local shared-memory session stays open.
 
 | Field in `ConnectOptions` | Type | Default | Purpose |
 |---|---|---|---|
-| `token` | `std::string` | empty | Hub token appended to `hub_url` when not already in the query string |
+| `token` | `std::string` | empty | Hub token for a URL without a literal `token=` field |
 | `script` | `std::string` | empty | Script label announced to the hub |
 | `session_id` | `std::string` | empty | Proposed session ID (hub appends `-2`, `-3` on live collision) |
 | `control` | `bool` | `true` | Accept run controls forwarded by a hub started with `--allow-control` |

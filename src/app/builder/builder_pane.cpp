@@ -269,13 +269,16 @@ void BuilderPane::update() {
                 refused_.push_back({f.value("path", ""), f.value("code", caliper_codes::kLoaderRefused), f.value("message", "")});
             if (!refused_.empty()) error_ = Error(refused_[0].code, refused_[0].message, refused_[0].path);
             else error_ = {};
-            seen_catalog_.reset(); // An import can replace an existing source.
+            refresh_catalog();
             if (!fresh_.empty()) select(fresh_.front());
         }
     }
     finish_piece_removal();
     const uint64_t rev = port_->catalog_revision();
-    if (rev != seen_catalog_) refresh_catalog(rev);
+    if (rev != seen_catalog_) {
+        seen_catalog_ = rev;
+        refresh_catalog();
+    }
     const uint64_t v = port_->version();
     if (v != seen_version_) {
         seen_version_ = v;
@@ -305,20 +308,11 @@ bool BuilderPane::open_file_prompt() {
     return true;
 }
 
-void BuilderPane::refresh_catalog(uint64_t revision) {
-    auto previous = std::move(catalog_);
-    seen_catalog_ = revision;
+void BuilderPane::refresh_catalog() {
     // One list per kind, so that hundreds of metrics never crowd the tables
     // and tensors out of one list cut at its limit.
     catalog_ = json::array();
-    for (const char* kind : {"table", "tensor", "live", "feed", "metric", "run"}) {
-        list_kind(kind, "", 0);
-        if (!seen_catalog_) {
-            // A queued reply can precede a read between kinds. Retain the last complete view.
-            catalog_ = std::move(previous);
-            return;
-        }
-    }
+    for (const char* kind : {"table", "tensor", "live", "feed", "metric", "run"}) list_kind(kind, "", 0);
     rebuild_rows();
     invalidate_caches();
 }
@@ -329,7 +323,6 @@ void BuilderPane::list_kind(const std::string& kind, const std::string& prefix, 
     auto query = invocation("catalog.list", std::move(args));
     query.view_refresh = true;
     const CommandResult r = port_->run(std::move(query));
-    if (r.error.code == caliper_codes::kCommandBusy) seen_catalog_.reset();
     if (!r.ok) return;
     // A metric's name is "<run id>/<tag>": a list cut at the limit is listed
     // again by the next character, a digit or the '/' that ends the run id,

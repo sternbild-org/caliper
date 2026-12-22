@@ -2,7 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApp, openBlueprint, pageState, panelData, snapshot, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece } from './ui-snapshot.js';
-import { shotPath } from './util.js';
+import { shotPath } from '../../tests/support/browser/util.js';
 
 const instrument = 'class_separation';
 const blueprint = {
@@ -72,8 +72,12 @@ test.describe('Browser Display Transitions', () => {
     expect((await pageState(page)).workspaceGeneration).toBe('b');
     expect((await pageState(page)).layoutLocked).toBe(false);
     expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
-    expect(mock.requests.filter((r) => !r.name.startsWith('GET ')).every((r) =>
-      r.name === 'page.snapshot' && r.args.instrument === undefined && r.headers['x-caliper-origin'] === 'ui')).toBe(true);
+    const calls = mock.requests.filter((r) => !r.name.startsWith('GET '));
+    expect(calls.every((r) => r.headers['x-caliper-origin'] === 'ui')).toBe(true);
+    // Detach needs the attachment of the script, thus the page follows it.
+    expect(calls.filter((r) => r.name === 'events.wait').map((r) => r.args)).toEqual([{ kinds: ['app'], snapshot: true }]);
+    expect(calls.filter((r) => r.name !== 'events.wait').every((r) =>
+      r.name === 'page.snapshot' && r.args.instrument === undefined)).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn'), timeout: 0 });
   });
 

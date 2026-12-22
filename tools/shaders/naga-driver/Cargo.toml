@@ -10,6 +10,3 @@ description = "Translates one assembled WGSL program to MSL and SPIR-V with Naga
 # Pinned exactly; Cargo.lock pins the rest. Changing the version changes every generated
 # output, so regenerate them in the same commit (tools/shaders/generate.py).
 naga = { version = "=30.0.2", default-features = false, features = ["wgsl-in", "msl-out", "spv-out"] }
-
-[profile.release]
-debug = false

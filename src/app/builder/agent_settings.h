@@ -56,9 +56,8 @@
 // placed only in its environment by the key store, which also removes every
 // key and endpoint variable of the app's own environment from it; when the
 // store cannot place the key the provider requires, the probe does not run.
-// shutdown() and the destructor end a probe's child at once, without waiting
-// for it (its thread reaps it), and an answer for a choice that is no longer
-// the current one is dropped.
+// shutdown() cancels the probes and joins their workers after they reap the
+// children. The frame drops an answer for a choice that is no longer current.
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
@@ -67,6 +66,7 @@
 #include "cli/cli_demo.h"
 #include "cli/cli_setup.h"
 #include "core/jobs/progress_watchdog.h"
+#include "core/jobs/background_tasks.h"
 
 #include <core/platform/subprocess.h>
 #include <agent/sidecar/key_store.h>
@@ -545,7 +545,7 @@ public:
     void draw(float x, float y, float w, float h, const BlueprintLook& look);
     // ⌘, (Ctrl+, elsewhere) opens it; inside a frame.
     void read_keys();
-    // Ends a probe's child at once and forgets the probe; never waits for it.
+    // Cancel each probe and join its worker before the next settings session.
     void shutdown();
 
     // The layout input of the surface as it is.
@@ -618,6 +618,7 @@ private:
     std::shared_ptr<DemoActionShared> demo_action_;
     struct Runner;
     std::unique_ptr<Runner> runner_;
+    caliper::BackgroundTasks workers_;
 };
 
 }  // namespace caliper_host

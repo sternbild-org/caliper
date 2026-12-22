@@ -1,6 +1,7 @@
 // The frame thread owns the instrument catalog and page resources.
 // Launch failures return to the caller or appear on the start screen.
 #include "app/application/application.h"
+#include "app/application/instrument_start.h"
 #include "app/api/app_api.h"
 #include "app/api/command_gateway.h"
 #include "app/api/process_start.h"
@@ -17,7 +18,6 @@
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/instrument_host/surface_session.h"
-#include "runtime/ui/ui_recovery.h"
 #include <GLFW/glfw3.h>
 #include <cstdint>
 #include <cstdlib>
@@ -233,6 +233,8 @@ void CaliperApp::launch_from_landing(int idx) {
 // `origin`: who asked, "ui" for the person (and CALIPER_AUTOLAUNCH, the
 // person's own setting), else the app.launch's or the API token's.
 caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, const caliper_api::CommandSource& source) {
+    if (pending_home_)
+        return {409, "The previous instrument is still closing.", caliper_codes::kAppLaunchRefused};
     refresh_workspace_instruments();
     const int i = loader_->find(id);
     if (i < 0)
@@ -259,6 +261,9 @@ caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, cons
         if (!launch_blueprint_instrument(i, &why, source))
             return {409, id + " failed to launch: " + why, caliper_codes::kAppLaunchFailed};
         const auto& b = loader_->at(loader_->find(id));
+        if (pending_home_)
+            return {200, caliper_host::launch_pending_json(b.manifest.id, b.manifest.version, "PENDING",
+                                                           "Waiting for instrument cleanup."), ""};
         if (review == caliper_host::BlueprintPage::OpenReview::waits)
             return {200,
                     caliper_host::launch_pending_json(
@@ -277,13 +282,25 @@ caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, cons
                     ""};
         return {200, caliper_host::launched_json(b.manifest.id, b.manifest.version, false), ""};
     }
-    return caliper_host::launch_library(*loader_, i, page_ == AppPage::Instrument && active_instrument_ == i, [&] {
-        if (page_ == AppPage::Instrument) leave_instrument_page(active_instrument_);
-        else if (page_ == AppPage::Live) leave_live_page();
+    const bool current = page_ == AppPage::Instrument && active_instrument_ == i;
+    return caliper_host::launch_library(*loader_, i, current, [&]() -> std::optional<bool> {
+        if (page_ == AppPage::Instrument && !leave_instrument_page()) {
+            launch_after_home(id, source);
+            return std::nullopt;
+        }
+        if (page_ == AppPage::Live) leave_live_page();
         else if (page_ == AppPage::Blueprint) leave_blueprint_page();
         launch_instrument(i);
         return page_ == AppPage::Instrument && active_instrument_ == i;
     });
+}
+
+void CaliperApp::launch_after_home(std::string id, caliper_api::CommandSource source) {
+    // A catalog refresh can move the target before the last worker returns.
+    after_home_ = [this, id = std::move(id), source = std::move(source)] {
+        auto answer = launch_by_id(id, source);
+        if (answer.status != 200) landing_.log("launch failed", id, answer.body);
+    };
 }
 
 void CaliperApp::launch_instrument(int idx) {
@@ -298,13 +315,11 @@ void CaliperApp::launch_instrument(int idx) {
     // Home returns to this row, however the launch came (a row, Enter,
     // CALIPER_AUTOLAUNCH), so a quarantine lands on its reason.
     landing_.select(idx);
-    // initialize() runs inside the landing's frame, after its windows
-    // have ended: checkpointed like frame(), in case it throws mid-UI.
-    const auto ui_checkpoint = caliper_host::UiCheckpoint::store();
-    if (loader_->launch(idx, caliper_host::instrument_host_proto())) {
+    if (caliper_host::start_instrument(
+            *loader_, idx, [&] { return loader_->launch(idx, caliper_host::instrument_host_proto()); },
+            [&] { end_jobs(idx); })) {
         enter_instrument(idx);
     } else {
-        ui_checkpoint.recover();
         // The loader marked the entry Failed with the reason; say it in
         // Activity too, so the attempt is not silent.
         landing_.log("launch failed", name, loader_->at(idx).status_text);
@@ -318,11 +333,11 @@ void CaliperApp::restart_instrument(int idx) {
     const std::string name = loader_->at(idx).manifest.name;
     landing_.log("restart", name);
     landing_.select(idx);
-    const auto ui_checkpoint = caliper_host::UiCheckpoint::store();
-    if (loader_->restart(idx, caliper_host::instrument_host_proto())) {
+    if (caliper_host::start_instrument(
+            *loader_, idx, [&] { return loader_->restart(idx, caliper_host::instrument_host_proto()); },
+            [&] { end_jobs(idx); })) {
         enter_instrument(idx);
     } else {
-        ui_checkpoint.recover();
         landing_.log("restart failed", name, loader_->at(idx).status_text);
     }
 }
@@ -369,13 +384,16 @@ bool CaliperApp::launch_blueprint_instrument(int idx, std::string* why, const ca
         landing_.log("launch failed", name, *why);
         return false;
     }
-    session_->ensure_open();
+    session_->open_for_action();
     const std::string ws_id = workspace_instrument_id(loader_->at(idx));
     if (!ws_id.empty()) {
         request_blueprint_open(ws_id, source);
         return true;
     }
-    if (page_ == AppPage::Instrument) leave_instrument_page(active_instrument_);
+    if (page_ == AppPage::Instrument && !leave_instrument_page()) {
+        launch_after_home(loader_->at(idx).manifest.id, source);
+        return true;
+    }
     if (!blueprint_page_->enter_file(*session_, loader_->at(idx).blueprint_path, why)) {
         landing_.log("launch failed", name, *why);
         return false;
@@ -427,7 +445,7 @@ void CaliperApp::note_blueprint_open_answers() {
 // the title; note_blueprint_instruments() shows the page in build mode when it
 // succeeds.
 void CaliperApp::new_blueprint(const std::string& title) {
-    session_->ensure_open();
+    session_->open_for_action();
     pending_new_title_ = title.empty() ? std::string("Untitled") : title;
     new_requested_ = true;
     landing_.log("new", pending_new_title_, "blueprint");
@@ -442,6 +460,8 @@ void CaliperApp::on_drop(std::vector<std::string> paths) {
                      "the builder is not in this build");
         return;
     }
+    // One drop makes one new try of a refused workspace. The frames that wait for it make none.
+    if (page_ != AppPage::Instrument) session_->open_for_action();
     pending_drops_.push_back(std::move(paths));
 }
 
@@ -466,6 +486,14 @@ void CaliperApp::note_drops() {
     const std::vector<std::string>& paths = pending_drops_.front();
     const std::string what = paths.size() == 1 ? std::filesystem::path(paths[0]).filename().string()
                                                 : std::to_string(paths.size()) + " files";
+    if (page_ != AppPage::Instrument) {
+        session_->ensure_open();
+        if (!session_->open_error().empty()) {
+            landing_.log("drop refused", what, session_->open_error());
+            pending_drops_.clear();
+            return;
+        }
+    }
     if (page_ == AppPage::Blueprint) {
         if (!session_->session() || blueprint_page_->importing()) return;   // wait
         std::string why;
@@ -476,12 +504,6 @@ void CaliperApp::note_drops() {
         return;
     }
     if (page_ == AppPage::Landing || page_ == AppPage::Live) {
-        session_->ensure_open();
-        if (!session_->open_error().empty()) {
-            landing_.log("drop refused", what, session_->open_error());
-            pending_drops_.clear();
-            return;
-        }
         if (!session_->session() || new_requested_ || new_pending_) return;   // wait
         // One new blueprint per drop: when its blueprint.new failed (said in
         // Activity), the drop goes instead of asking again every frame.
@@ -528,7 +550,10 @@ void CaliperApp::show_current_blueprint() {
 // shows only changes what it shows.
 void CaliperApp::open_blueprint_page() {
     demo_open_inflight_ = false;
-    if (page_ == AppPage::Instrument) leave_instrument_page(active_instrument_);
+    if (page_ == AppPage::Instrument && !leave_instrument_page()) {
+        after_home_ = [this] { open_blueprint_page(); };
+        return;
+    }
     blueprint_page_->enter(*session_);   // reads the open blueprint
     if (page_ != AppPage::Blueprint) landing_.log_own("open", blueprint_page_->title(), "blueprint");
     page_ = AppPage::Blueprint;
@@ -584,23 +609,31 @@ bool CaliperApp::blueprint_escape_pressed() const {
     return ImGui::IsKeyPressed(ImGuiKey_Escape, false) && esc_free;
 }
 
-// The instrument page's teardown, run only after the frame that drew the
-// instrument has been rendered. Order: hard-join workers (they reference
-// instrument state and the instrument's own cleanup wait is a timeout,
-// not a join), tear the instrument down, then return to the landing page
-// (it reads statuses live, so nothing to refresh).
-void CaliperApp::leave_instrument_page(int idx) {
-    const std::string left = loader_->at(idx).manifest.name;
-    // Joining drops every job entry, failed ones included, so a
-    // failure since the tray last looked is recorded first.
+// Closes admission for the instance and requests the end of its jobs. False
+// while one of them still runs. The end drops the job entries, failed ones
+// included, so a failure since the tray last looked is recorded first.
+bool CaliperApp::end_jobs(int idx) {
     note_failed_jobs(workspace_events_.jobs());
-    caliper_host::host_job_system().cancel_all_and_join();
+    return caliper_host::host_job_system().close_owner(loader_->at(idx).jobs);
+}
+
+// After the previous draw, close admission for this instance. Keep the
+// instance alive across frames until all of its callbacks return.
+bool CaliperApp::leave_instrument_page() {
+    const int idx = active_instrument_;
+    if (!end_jobs(idx)) {
+        pending_home_ = true;
+        return false;
+    }
+    pending_home_ = false;
+    const std::string left = loader_->at(idx).manifest.name;
     loader_->teardown(idx);
     active_instrument_ = -1;
     agent_blueprint_note_.clear();
     page_ = AppPage::Landing;
     glfwSetWindowTitle(window_, app_window_title().c_str());
     landing_.log_own("home", left);
+    return true;
 }
 
 // Home from the blueprint page, after the frame that drew it. An attached
