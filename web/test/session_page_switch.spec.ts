@@ -72,8 +72,10 @@ test.describe('Browser Display Transitions', () => {
     expect((await pageState(page)).workspaceGeneration).toBe('b');
     expect((await pageState(page)).layoutLocked).toBe(false);
     expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
-    expect(mock.requests.filter((r) => !r.name.startsWith('GET ')).every((r) =>
-      r.name === 'page.snapshot' && r.args.instrument === undefined && r.headers['x-caliper-origin'] === 'ui')).toBe(true);
+    const commands = mock.requests.filter((r) => !r.name.startsWith('GET '));
+    expect(commands.every((r) => r.args.instrument === undefined && r.headers['x-caliper-origin'] === 'ui')).toBe(true);
+    // The snapshot draws each display. The session also follows the attachment in the app events.
+    expect([...new Set(commands.map((r) => r.name))].sort()).toEqual(['events.wait', 'page.snapshot']);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn'), timeout: 0 });
   });
 
