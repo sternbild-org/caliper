@@ -693,6 +693,11 @@ struct AttachedRun final : caliper_builder::RunControl {
         s.attached = true;
         s.control = true;
         s.state = "running";
+        caliper_builder::RunParam lr;
+        lr.name = "lr";
+        lr.type = "number";
+        lr.value = 0.01;
+        s.params.push_back(lr);
         return s;
     }
     caliper_builder::Error set_param(const std::string& name, const json& value) override {
