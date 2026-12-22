@@ -191,25 +191,6 @@ copies = [
     { file = "src/compute/gfx/webgpu_backend.cpp", pattern = 'spare_pool_limit_\(std::min\(caps\.limits\.max_buffer_size,' },
 ]
 
-[limit.os_memory_pressure_monitor]
-summary = "Operating system memory-pressure monitor that drives cache shrink and critical job refusal."
-source = "Uses macOS dispatch pressure events, Linux PSI and cgroup events, and Windows low-memory notifications. On Linux, critical pressure follows the systemd-oomd 255 defaults with PSI full avg10 above 60 percent for 30 seconds. Gaps longer than the 10-second avg10 period require a cumulative stall rate above 60 percent. Caliper Py samples every 0.5 seconds during an interval of high pressure."
-status = "active"
-class = "memory_budget"
-derive = { rule = "memory_pressure" }
-env = "CALIPER_MEMORY_PRESSURE_OVERRIDE"
-copies = [
-    { file = "src/protocol/base/memory_pressure.h", pattern = 'std::getenv\(caliper_env::kMemoryPressureOverride\)' },
-    { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiLimit = 60\.0;' },
-    { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiDuration = 30\.0;' },
-    { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiAverageWindow = 10\.0;' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_FULL_LIMIT = 60\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_FULL_DURATION = 30\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_AVERAGE_WINDOW = 10\.0$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_POLL_INTERVAL = 0\.5$' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = 'ENV_PRESSURE_OVERRIDE = CALIPER_MEMORY_PRESSURE_OVERRIDE\b' },
-]
-
 # ---------------------------------------------------------------------------
 # Result Caps (Paging, Backpressure, and Retained Rings)
 # ---------------------------------------------------------------------------
@@ -5417,20 +5398,6 @@ copies = [
     { file = "sdk/python/caliper/_managed.py", pattern = '^KEEP_BYTES = keep_bytes\(\)$' },
 ]
 
-[limit.py_ring_pressure_shedding]
-summary = "OS memory-pressure shedding and cache shrinking policy in Caliper Py."
-source = "Reads macOS VM pressure, Linux PSI and cgroup events, or Windows memory notifications to shed snapshots and clear caches."
-status = "active"
-class = "memory_budget"
-derive = { rule = "memory_pressure", warning = "alternate_frame_shed_and_cache_shrink", critical = "drop_snapshots_and_stop_jobs" }
-env = "CALIPER_MEMORY_PRESSURE_OVERRIDE"
-copies = [
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_SHRINK_MIN_INTERVAL_S = 1\.0$' },
-    { file = "sdk/python/caliper/_ring.py", pattern = 'def drop_pending_for_pressure\(self\) -> int:' },
-    { file = "sdk/python/caliper/_dataview.py", pattern = '_register_warning_handler\(_clear_index_cache\)' },
-    { file = "sdk/python/caliper/interp/_memory.py", pattern = 'self\.pressure = sample_pressure if pressure is None else pressure' },
-]
-
 [limit.py_program_input_device_bound]
 summary = "Output tensor shape rule for GPU programs in Caliper Py."
 source = "Replaced fixed axis and element caps with positive shapes bounded by GPU adapter storage limits and declared program memory."
@@ -6856,7 +6823,7 @@ copies = [
 
 [limit.py_dataview_index_cache]
 summary = "Maximum device pooling and stride index tensors cached by `caliper._dataview`."
-source = "LRU cache size in `sdk/python/caliper/_dataview.py`, cleared automatically under OS memory-pressure warnings."
+source = "LRU cache size in `sdk/python/caliper/_dataview.py`."
 status = "active"
 class = "tuning"
 value = 64
@@ -6996,7 +6963,7 @@ copies = [
 
 [limit.py_interp_index_cache_features]
 summary = "Maximum feature example records kept in the in-memory LRU index cache."
-source = "Cache size in `sdk/python/caliper/interp/_index.py`, shrunk automatically on OS memory-pressure warnings."
+source = "Cache size in `sdk/python/caliper/interp/_index.py`."
 status = "active"
 class = "tuning"
 value = 256
@@ -7027,7 +6994,7 @@ copies = [
 
 [limit.py_interp_memory_check_interval_s]
 summary = "Default polling interval in seconds for non-forced `MemoryGuard` checks."
-source = "Periodic memory and pressure sample cadence in `sdk/python/caliper/interp/_memory.py`."
+source = "Periodic memory sample cadence in `sdk/python/caliper/interp/_memory.py`."
 status = "active"
 class = "tuning"
 value = 15
@@ -7286,7 +7253,7 @@ copies = []
 
 [limit.retired_interp_fixed_40gb_cap]
 summary = "Former fixed 40 GB ceiling, 8 GB reserve, and 20 percent free stop in MemoryGuard."
-source = "Replaced by GPU working-set queries, physical RAM share, and the OS memory-pressure monitor."
+source = "Replaced by GPU working-set queries and a physical RAM share."
 status = "retired"
 replaced_by = "py_interp_memory_budget"
 class = "memory_budget"

@@ -150,7 +150,6 @@ inline constexpr char kProgramOutputBytes[] = "CALIPER_PROGRAM_OUTPUT_BYTES";
 inline constexpr char kInterpMemoryBudget[] = "CALIPER_INTERP_MEMORY_BUDGET";
 inline constexpr char kMachineRamBytes[] = "CALIPER_MACHINE_RAM_BYTES";
 inline constexpr char kGpuMemoryBytes[] = "CALIPER_GPU_MEMORY_BYTES";
-inline constexpr char kMemoryPressureOverride[] = "CALIPER_MEMORY_PRESSURE_OVERRIDE";
 inline constexpr char kWatchdogSilenceMs[] = "CALIPER_WATCHDOG_SILENCE_MS";
 inline constexpr char kAcpSilenceMs[] = "CALIPER_ACP_SILENCE_MS";
 inline constexpr char kMcpSilenceMs[] = "CALIPER_MCP_SILENCE_MS";
