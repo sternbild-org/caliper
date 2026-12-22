@@ -76,9 +76,9 @@ Use `<port>:127.0.0.1:<port>` when the remote hub or `caliper.serve()` listens o
 
 `caliper serve` serves both static browser assets and the `/v3/stream` WebSocket through the same loopback HTTP door (`src/protocol/net/http_door.h`). Every request follows these checks:
 
-- The server binds to `127.0.0.1`. It accepts `127.0.0.1:<port>` or `localhost:<port>` in `Host`. Port 80 is optional. Other values cause HTTP 403.
+- The server binds to `127.0.0.1`. It compares `Host` with `127.0.0.1:<port>` and `localhost:<port>` without regard to letter case. Only a server on port 80 accepts a host without a port. Other values cause HTTP 403.
 - Static files accept `GET` requests without a token and return `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. They use fixed content types (`application/wasm` for `.wasm`, `text/javascript; charset=utf-8` for `.js`).
-- If a request for a static file carries an accepted loopback or `vscode-webview://` `Origin`, the server returns `Access-Control-Allow-Origin` for that origin with `Vary: Origin`.
+- When the server returns a static file for a request with an accepted `Origin`, it includes `Access-Control-Allow-Origin` for that origin and `Vary: Origin`.
 - Relative paths that leave `--assets`, hidden dotfiles, and symbolic links outside `--assets` return HTTP 404.
 
 ## Blueprint Viewing Through Caliper App
