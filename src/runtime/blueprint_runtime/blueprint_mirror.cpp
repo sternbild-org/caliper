@@ -231,13 +231,17 @@ public:
     cb::Error run_action(const std::string&) override { return refused(); }
     cb::Error pause(cb::RunPauseOp, std::int64_t) override { return refused(); }
     nlohmann::json progress_state() override { return progress_; }
+    // The attachment of the run that the frame shows (PageFrame::run_attachment).
+    std::string control_session() const override { return attachment_; }
 
     void set(const cb::PageFrame& f) {
         state_ = f.run_state;
+        attachment_ = f.run_attachment;
         progress_ = f.progress;
     }
     void clear() {
         state_.reset();
+        attachment_.clear();
         progress_ = nullptr;
     }
 
@@ -246,6 +250,7 @@ private:
         return cb::Error(caliper_codes::kCommandNotAvailable, "The browser page shows the run; the app controls it.", "");
     }
     std::optional<cb::RunState> state_;
+    std::string attachment_;
     nlohmann::json progress_;
 };
 

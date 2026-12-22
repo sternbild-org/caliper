@@ -226,14 +226,14 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
     f.load_state = "paused";
     f.load_shaders = caliper::LoadUnits{1, 3};
     f.notices = {{"digits", {"run.eval", Error("run.not_attached", "No script is attached.", "run")}}};
+    f.run_attachment = "train.py/17/42/1/2";
     s.frame = f;
 
     json encoded = page_snapshot_json(s);
     CHECK_FALSE(encoded["frame"]["run_state"].contains("script"));
-    CHECK_FALSE(encoded["frame"]["run_state"].contains("why_not"));
-    // A response from an older host can still contain these fields.
+    CHECK(encoded["frame"]["run_state"]["why_not"] == rs.why_not);
+    // A response from an older host can still contain the script.
     encoded["frame"]["run_state"]["script"] = rs.script;
-    encoded["frame"]["run_state"]["why_not"] = rs.why_not;
     const PageSnapshotDecode d = page_snapshot_from_json(json::parse(encoded.dump()));
     REQUIRE_MESSAGE(d.ok(), d.why);
     const PageSnapshot& b = d.snapshot;
@@ -280,7 +280,8 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
     CHECK(run_state_snapshot_json(*g.run_state) == run_state_snapshot_json(rs));
     CHECK(g.run_state->params[0].min == std::optional<double>(0.0));
     CHECK(g.run_state->script.empty());
-    CHECK(g.run_state->why_not.empty());
+    CHECK(g.run_state->why_not == rs.why_not);
+    CHECK(g.run_attachment == "train.py/17/42/1/2");
     CHECK(g.progress == f.progress);
     CHECK(g.load_state == "paused");
     REQUIRE(g.load_shaders);
@@ -633,6 +634,52 @@ bind = "action:save"
     CHECK(st.params[0].name == "lr");
     REQUIRE(st.actions.size() == 1);
     CHECK(st.actions[0].name == "save");
+}
+
+namespace {
+
+struct AttachedRun final : RunControl {
+    RunState st;
+    std::string attachment = "train.py/17/42/1/2";
+    RunState state() override { return st; }
+    Error set_param(const std::string&, const json&) override { return {}; }
+    Error run_action(const std::string&) override { return {}; }
+    Error pause(RunPauseOp, std::int64_t) override { return {}; }
+    std::string control_session() const override { return attachment; }
+};
+
+}  // namespace
+
+// A control of the person's browser window sends the attachment that it showed, and shows why it
+// cannot act as the app window does (PageFrame::run_attachment). A viewer gets neither, because both
+// are the host's: the attachment names the script's process.
+TEST_CASE("page.snapshot gives the run's attachment and refusal reason to the person's windows only") {
+    Fixture f("page_snapshot_attachment");
+    AttachedRun run;
+    run.st.attached = true;
+    run.st.state = "running";
+    run.st.why_not = "The script announced no control.";
+    f.s->set_run_control(&run);
+    const PageSnapshot person = f.snapshot(json::object());
+    REQUIRE(person.frame);
+    CHECK(person.frame->run_attachment == run.attachment);
+    REQUIRE(person.frame->run_state);
+    CHECK(person.frame->run_state->why_not == run.st.why_not);
+
+    const json raw = ok(*f.s, "page.snapshot", json::object(), CommandOrigin::viewer);
+    const PageSnapshotDecode viewer = page_snapshot_from_json(json::parse(raw.dump()));
+    REQUIRE_MESSAGE(viewer.ok(), viewer.why);
+    REQUIRE(viewer.snapshot.frame);
+    CHECK(viewer.snapshot.frame->run_attachment.empty());
+    REQUIRE(viewer.snapshot.frame->run_state);
+    CHECK(viewer.snapshot.frame->run_state->why_not.empty());
+
+    // A new attachment is a new frame, though the run state is the same.
+    run.attachment = "train.py/17/43/1/2";
+    const PageSnapshot next = f.snapshot({{"known_frame", person.frame_version}});
+    REQUIRE(next.frame);
+    CHECK(next.frame->run_attachment == run.attachment);
+    f.s->set_run_control(nullptr);
 }
 
 TEST_CASE("page.snapshot carries only the published resources of approved draw and UI programs") {

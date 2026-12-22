@@ -106,6 +106,7 @@ json frame_json(const PageFrame& f) {
                         {"shaders", f.load_shaders ? json::array({f.load_shaders->done, f.load_shaders->total}) : json()}}},
               {"notices", std::move(notices)}};
     if (!f.workspace_generation.empty()) o["workspace_generation"] = f.workspace_generation;
+    if (!f.run_attachment.empty()) o["run_attachment"] = f.run_attachment;
     if (f.page_step) o["page_step"] = *f.page_step;
     else if (f.page_live) o["page_step"] = nullptr;
     return o;
@@ -136,7 +137,8 @@ bool version_from(Reader& r, const json& o, const std::string& path, ResourceVer
 bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f) {
     if (!o.is_object()) return r.fail(path, "not an object");
     if (!r.integer(o, "catalog_revision", path, &f->catalog_revision) || !r.str(o, "run", path, &f->run) ||
-        !r.optional_str(o, "workspace_generation", path, &f->workspace_generation)) return false;
+        !r.optional_str(o, "workspace_generation", path, &f->workspace_generation) ||
+        !r.optional_str(o, "run_attachment", path, &f->run_attachment)) return false;
     const json* panels = r.array(o, "panels", path);
     if (!panels) return false;
     for (std::size_t i = 0; i < panels->size(); ++i) {
@@ -349,6 +351,9 @@ json run_state_snapshot_json(const RunState& s) {
               {"params", std::move(params)}, {"actions", std::move(actions)}};
     if (s.step) o["step"] = *s.step;
     if (s.steps_left) o["steps_left"] = *s.steps_left;
+    // Why the person cannot change the run, which a disabled control shows. The session
+    // gives it to the person's windows only (session_page_snapshot.cpp).
+    if (!s.why_not.empty()) o["why_not"] = s.why_not;
     return o;
 }
 
@@ -359,7 +364,8 @@ bool run_state_from_snapshot_json(const json& o, RunState* s, std::string* why) 
         r.fail(path, "not an object");
     } else if (r.boolean(o, "attached", path, &s->attached) && r.boolean(o, "control", path, &s->control) &&
                r.str(o, "state", path, &s->state) && r.optional_integer(o, "step", path, &s->step) &&
-               r.optional_integer(o, "steps_left", path, &s->steps_left)) {
+               r.optional_integer(o, "steps_left", path, &s->steps_left) &&
+               r.optional_str(o, "why_not", path, &s->why_not)) {
         if (const json* params = r.array(o, "params", path))
             for (std::size_t i = 0; i < params->size() && r.why.empty(); ++i) {
                 const std::string pp = path + ".params[" + std::to_string(i) + "]";

@@ -95,6 +95,11 @@ struct PageFrame {
     std::vector<SnapshotResource> resources;
     std::vector<SnapshotKeptValue> kept_values;
     std::optional<RunState> run_state;   // absent without a run control
+    // RunControl::control_session(): the attachment of the run that the frame shows. A control of
+    // the person's browser window sends it with its command, as the app window does, so that a
+    // value never reaches a run that the control did not show (session.cpp, run_cmd). Only the
+    // person's windows get it, because it names the script's process.
+    std::string run_attachment;
     nlohmann::json progress;             // RunControl::progress_state(), null when none
     // What the loading surfaces of the app's page read besides run_state (src/runtime/loading/workspace_loading.h):
     // the state of the run that the page waits for (the attached run's state, or without one the state of

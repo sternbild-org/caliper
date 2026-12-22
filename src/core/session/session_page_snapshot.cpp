@@ -461,8 +461,15 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     // compile units of the attached script's programs, as ProjectLoading::run_status() and report() read them.
     std::string load_state;
     std::optional<caliper::LoadUnits> load_shaders;
+    // Only the person's windows act on the run (PageFrame::run_attachment) and read why they cannot:
+    // the reason and the attachment are the host's, and a viewer gets neither.
+    const bool person = ctx.invocation.origin == CommandOrigin::ui;
+    std::string run_attachment;
     if (control) {
+        if (person) run_attachment = control->control_session();
+        m.str(run_attachment);
         run_state = control->state();
+        if (!person) run_state->why_not.clear();
         load_state = run_state->state;
         if (run_state->attached)
             if (ProgramHost* host = program_host.load()) load_shaders = program_compile_units(host->status(), *bp);
@@ -578,6 +585,7 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         f.resources = std::move(resources);
         f.kept_values = std::move(text_values);
         f.run_state = std::move(run_state);
+        f.run_attachment = std::move(run_attachment);
         f.progress = std::move(progress);
         f.load_state = std::move(load_state);
         f.load_shaders = load_shaders;
