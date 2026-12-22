@@ -200,18 +200,18 @@ bool interpretation_text(const Json& v, size_t limit, bool empty = true) {
 }
 
 bool interpretation_value(const Json& v, unsigned depth, size_t& count) {
-    if (depth > 8 || ++count > 16384) return false;
+    if (depth > caliper_limits::kWireInterpretMaxDepth || ++count > caliper_limits::kWireInterpretMaxValues) return false;
     if (v.is_null() || v.is_bool()) return true;
     if (v.is_string()) return interpretation_text(v, CALIPER_NET_INTERPRET_STRING_MAX);
     if (v.is_integer_token()) return is_int53(v) && std::abs(v.as_double()) <= double(kSafeInt);
     if (v.is_number()) return is_finite(v);
     if (v.is_array()) {
-        if (v.size() > 512) return false;
+        if (v.size() > caliper_limits::kWireInterpretMaxList) return false;
         for (const auto& x : v.items())
             if (!interpretation_value(x, depth + 1, count)) return false;
         return true;
     }
-    if (!v.is_object() || v.size() > 64) return false;
+    if (!v.is_object() || v.size() > caliper_limits::kWireInterpretMaxFields) return false;
     for (const auto& kv : v.members()) {
         if (!interpretation_text(Json(kv.first), 63, false) ||
             !interpretation_value(kv.second, depth + 1, count))

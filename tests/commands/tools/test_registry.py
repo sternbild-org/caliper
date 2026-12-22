@@ -3385,23 +3385,55 @@ status = "active"
 class = "input_safety"
 value = 4
 bindings = ["src/protocol/frame.h", "sdk/codec.py", "web/frame.ts",
-            {file = "examples/ui.luau", name = "HEADER_BYTES"}]
+            {file = "examples/client.py", name = "HEADER_BYTES"}]
 """)
         self._write(self.root, "src/protocol/frame.h", "auto size = caliper_limits::kHeaderBytes;")
         self._write(self.root, "sdk/codec.py", "size = _limits.HEADER_BYTES")
         self._write(self.root, "web/frame.ts", "const size = limits.HEADER_BYTES;")
-        self._write(self.root, "examples/ui.luau", "-- BEGIN generated limits\n-- END generated limits\n")
+        self._write(self.root, "examples/client.py", "# BEGIN generated limits\n# END generated limits\n")
         registry.write_registries(self.root, ["limits"])
         for file, text in (
             ("src/protocol/limits.gen.h", "kHeaderBytes = 4;"),
             ("sdk/python/caliper/_limits_gen.py", "HEADER_BYTES = 4"),
             ("web/src/limits.gen.ts", "HEADER_BYTES = 4;"),
-            ("examples/ui.luau", "local HEADER_BYTES = 4"),
+            ("examples/client.py", "HEADER_BYTES = 4"),
         ):
             self.assertIn(text, (self.root / file).read_text())
         self.assertEqual(registry.check_registries(self.root, ["limits"]), [])
         self._write(self.root, "sdk/codec.py", "size = 4")
         self.assertIn("missing limit reference", registry.check_registries(self.root, ["limits"])[0])
+
+    def test_removal_requires_a_plan_item_and_appears_in_its_list(self):
+        self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML.replace(
+            'source = "Measured against standard shader suites."',
+            'reason = "none"\nremoved_by = "Registered Limits"',
+        ))
+        self._write(self.root, "docs/roadmap/plan.md", "Registered Limits\n")
+        with self.assertRaisesRegex(ValueError, "unknown plan item"):
+            registry.load_registry(self.root, "limits")
+        self._write(self.root, "docs/roadmap/plan.md", "    1. **Registered Limits.** A value needs a source.\n")
+        doc = registry.render_limits_page(registry.load_registry(self.root, "limits"))
+        self.assertIn("No reason. [Registered Limits]", doc)
+        self.assertIn("### Registered Limits\n\n- `shader_cache_buckets`", doc)
+
+    def test_saved_piece_is_checked_without_a_rewrite(self):
+        self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML + """
+[limit.slider_max]
+summary = "Slider bound."
+source = "Fixed by the saved piece version."
+status = "active"
+class = "input_safety"
+value = 1000
+copies = [{file = "slider/1/ui.luau", pattern = 'local MAX = (?P<value>[0-9e]+)'}]
+""")
+        file = "slider/1/ui.luau"
+        self._write(self.root, file, "local MAX = 1e3\n")
+        registry.write_registries(self.root, ["limits"])
+        self.assertEqual(registry.check_registries(self.root, ["limits"]), [])
+        self._write(self.root, file, "local MAX = 2e3\n")
+        registry.write_registries(self.root, ["limits"])
+        self.assertIn("slider_max", registry.check_registries(self.root, ["limits"])[0])
+        self.assertEqual((self.root / file).read_text(), "local MAX = 2e3\n")
 
     def test_rendered_limits_page_sections_and_formatting(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "limits"])

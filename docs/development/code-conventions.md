@@ -125,11 +125,18 @@ Only a person grants a lasting permission. No command, Caliper API route, agent 
 ### Limit Tables
 
 Add a fixed duration or size limit to `registry/limits.toml`. Give its reason in `source`.
+For an existing value without a reason, omit `source` and set `reason = "none"`.
+Set `removed_by` to the name of the pull request item in the [Plan](../roadmap/plan.md).
+The [Product Limits](../reference/limits.md) page lists these values by item.
+A fixed contract explains why a value must stay compatible. It gives no evidence for the original choice.
+
 List each source file in `bindings`. A file path selects the shared table for that language.
 Native code uses `src/protocol/limits.gen.h`. The C++ SDK uses `sdk/cpp/include/caliper/limits.gen.hpp`.
 The Python and browser tables are `sdk/python/caliper/_limits_gen.py` and `web/src/limits.gen.ts`.
 A standalone source uses a table with `file` and `name` for a local constant.
 Use `section` to select a named block in a file with more than one table.
+A C macro can include its documentation in `comment`.
+List literals in saved pieces in `copies`. A change to a saved piece invalidates its hash.
 For a memory budget, use `file` and `field` to select `share`, `floor_bytes` or `floor_mb`.
 Use `floor_mb` when the consumer takes decimal megabytes.
 

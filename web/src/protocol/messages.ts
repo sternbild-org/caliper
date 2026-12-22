@@ -307,9 +307,14 @@ export type ParamValue = number | boolean | string;
 export type ControlOp = 'pause' | 'resume' | 'step' | 'set' | 'run' | 'intervene' | 'interpret';
 export const CONTROL_OPS: readonly ControlOp[] = ['pause', 'resume', 'step', 'set', 'run', 'intervene', 'interpret'];
 
-/** Structured metadata limits (sdk/python/caliper/_interpret_protocol.py). */
+/** Structured metadata limits for interpretation requests and results. */
 export const INTERPRET_LIMITS = {
-  maxBytes: limits.WIRE_INTERPRET_MAX_BYTES, maxString: limits.WIRE_INTERPRET_STRING_MAX, maxList: 512, maxFields: 64, maxDepth: 8, maxValues: 16384,
+  maxBytes: limits.WIRE_INTERPRET_MAX_BYTES,
+  maxString: limits.WIRE_INTERPRET_STRING_MAX,
+  maxList: limits.WIRE_INTERPRET_MAX_LIST,
+  maxFields: limits.WIRE_INTERPRET_MAX_FIELDS,
+  maxDepth: limits.WIRE_INTERPRET_MAX_DEPTH,
+  maxValues: limits.WIRE_INTERPRET_MAX_VALUES,
 } as const;
 export type InterpretationValue = null | boolean | number | string | InterpretationValue[] | InterpretationResult;
 export interface InterpretationResult { [key: string]: InterpretationValue }
