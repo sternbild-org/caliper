@@ -34,7 +34,10 @@ def checkout(path):
 
 def build_folder(root):
     # The checkout declares one explicit compilation database in CompileFlags.
-    for line in (root / ".clangd").read_text(encoding="utf-8").splitlines():
+    config = root / ".clangd"
+    if not config.is_file():
+        raise ValueError("Missing .clangd in this checkout. Please merge main after Language Server Settings lands.")
+    for line in config.read_text(encoding="utf-8").splitlines():
         key, _, value = line.partition(":")
         if key.strip() == "CompilationDatabase":
             return root / value.partition("#")[0].strip().strip("'\"")

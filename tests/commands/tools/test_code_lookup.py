@@ -24,6 +24,10 @@ class CodeLookupTest(unittest.TestCase):
         (self.root / ".git").touch()
         self.assertEqual(lookup.checkout(self.root / "src/core/session/session.cpp"), self.root)
 
+    def test_missing_clangd_names_the_settings_and_merge(self):
+        with self.assertRaisesRegex(ValueError, r"\.clangd.*merge main.*Language Server Settings"):
+            lookup.build_folder(self.root)
+
     def test_empty_index_names_the_command_before_startup(self):
         (self.root / ".clangd").write_text("CompileFlags:\n  CompilationDatabase: other\n")
         (self.root / "other/.cache/clangd/index").mkdir(parents=True)
