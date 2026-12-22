@@ -1,4 +1,5 @@
 #include "runtime/instrument_process/input.h"
+#include "runtime/instrument_process/parent_watch.h"
 #include "runtime/instrument_process/shared_surface.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/renderer/host_renderer.h"
@@ -14,7 +15,6 @@
 #include "runtime/ui/work_area.h"
 #include <backends/imgui_impl_metal.h>
 #include <servers/bootstrap.h>
-#include <sys/event.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <cmath>
@@ -25,25 +25,6 @@ using namespace caliper_host;
 
 namespace caliper_surface {
 namespace {
-
-// The model runner watches the parent in its Python child. Keep the native
-// watch independent of the instrument thread, including a hung frame().
-bool watch_parent(pid_t parent) {
-    const int queue = kqueue();
-    if (queue < 0) return false;
-    struct kevent event;
-    EV_SET(&event, parent, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
-    if (kevent(queue, &event, 1, nullptr, 0, nullptr) != 0 || getppid() != parent) {
-        close(queue);
-        return false;
-    }
-    std::thread([queue] {
-        struct kevent exit_event;
-        while (kevent(queue, nullptr, 0, &exit_event, 1, nullptr) < 0 && errno == EINTR) {}
-        _exit(0);
-    }).detach();
-    return true;
-}
 
 bool receive(Request& request) {
     auto* data = reinterpret_cast<char*>(&request);
@@ -90,7 +71,8 @@ int serve(char** argv) {
     int one = 1;
     if (setsockopt(STDIN_FILENO, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)))
         fault("Could not configure the instrument frame socket.");
-    if (!watch_parent(atoi(argv[1]))) fault("Could not watch the app process.");
+    ParentWatch owner(atoi(argv[1]));
+    if (!owner.running()) fault("Could not watch the app process.");
     mach_port_t receiver = MACH_PORT_NULL;
     if (bootstrap_look_up(bootstrap_port, argv[2], &receiver) != KERN_SUCCESS) return 2;
     core_create_ui_context();

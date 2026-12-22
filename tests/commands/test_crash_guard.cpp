@@ -25,6 +25,7 @@
 #define setenv(k, v, overwrite) _putenv_s(k, v)
 #define unsetenv(k) _putenv_s(k, "")
 #else
+#include "runtime/instrument_process/parent_watch.h"
 #include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -60,6 +61,15 @@ bool skip_deliberate_fault() {
 }
 
 #ifndef _WIN32
+TEST_CASE("loader: an instrument process can end its watch while its parent lives") {
+    const pid_t parent = getppid();
+    {
+        caliper_surface::ParentWatch watch(parent);
+        REQUIRE(watch.running());
+    }
+    CHECK(getppid() == parent);
+}
+
 static bool expected_termination_signal(int status) {
     const int signal = WTERMSIG(status);
     bool expected = signal == SIGSEGV || signal == SIGBUS;

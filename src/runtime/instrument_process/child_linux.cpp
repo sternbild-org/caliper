@@ -2,6 +2,7 @@
 // memory that goes to the app as an opaque descriptor with its ready reply
 // (shared_surface_linux.h).
 #include "runtime/instrument_process/input.h"
+#include "runtime/instrument_process/parent_watch.h"
 #include "runtime/instrument_process/shared_surface_linux.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/renderer/host_renderer.h"
@@ -19,7 +20,6 @@
 #include <backends/imgui_impl_vulkan.h>
 #include <poll.h>
 #include <sys/socket.h>
-#include <sys/syscall.h>
 #include <unistd.h>
 #include <cerrno>
 #include <chrono>
@@ -37,26 +37,6 @@ namespace {
 
 // The clear color of the Mac child.
 constexpr VkClearColorValue kClear{{0.05f, 0.05f, 0.08f, 1.0f}};
-
-// The model runner watches the parent in its Python child. Keep the native
-// watch independent of the instrument thread, including a hung frame().
-// pidfd_open(2) gives a descriptor that becomes readable when the app ends.
-// PR_SET_PDEATHSIG follows the thread that started the child (prctl(2)), thus
-// it does not apply.
-bool watch_parent(pid_t parent) {
-    const int process = static_cast<int>(syscall(SYS_pidfd_open, parent, 0));
-    if (process < 0) return false;
-    if (getppid() != parent) {
-        close(process);
-        return false;
-    }
-    std::thread([process] {
-        pollfd exit_event{process, POLLIN, 0};
-        while (poll(&exit_event, 1, -1) < 0 && errno == EINTR) {}
-        _exit(0);
-    }).detach();
-    return true;
-}
 
 enum class RequestRead { complete, closed, failed };
 
@@ -95,7 +75,8 @@ bool approve_service(const char* name, bool& startup_closed) {
 }
 
 int serve(char** argv) {
-    if (!watch_parent(atoi(argv[1]))) fault("Could not watch the app process.");
+    ParentWatch owner(atoi(argv[1]));
+    if (!owner.running()) fault("Could not watch the app process.");
     DeviceIds expected{};
     if (!parse_ids(argv[2], expected)) return 2;
     core_create_ui_context();

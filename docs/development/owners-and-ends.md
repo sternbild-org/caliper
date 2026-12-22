@@ -25,7 +25,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 | Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled` and the field `end`: `normal`, `error`, `cancelled` for a request of a client, or `shutdown` for the close of the session | None |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
 | Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function. If the worker observes cancellation, `end` identifies the first request. A client requests `cancelled` and a session close requests `shutdown`. | None. Caliper App waits for each worker to return and joins it before it releases the instrument. |
-| Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | A close during an open waits for adoption or failure. The worker does not read the cancel flag. |
+| Workspace open job | `AppSession`, through a host job or its own thread | The state `ready` or `failed` of `AppSession` under its mutex | A close during an open waits for adoption or failure. The worker does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
 
 ## Workers
@@ -53,6 +53,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Demo probe threads | `DemoFeatureProbe` in `src/app/application/demos.cpp` | A cancel flag, then a join on the frame thread | A probe ends after 8 s. |
 | Recent workspaces worker | `RecentUpdates` in `src/app/application/workspace.cpp` | A stop flag, then a join in the destructor | None |
 | Piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | A cancel of its service channel | A thread that ended is collected only when the next panel retires. The others are joined in a static destructor at process exit. |
+| Parent watch of an instrument process | `ParentWatch` | The kernel reports parent exit. A normal return from the child closes the watch and joins the thread. | None |
 | Instrument service lanes | `Server` (`src/runtime/instrument_process/service_server.cpp`) | A cancel and a disconnect of each lane, then a join in the destructor | A failed read ends a lane. A store call ends after 10,000 ms. |
 | Query watchdog | The caller of the query (`src/core/loaders/db.cpp`) | A done flag, then a join | The watchdog interrupts a query after a time with no progress. |
 | Memory pressure monitor | `MemoryPressureMonitor` (`src/protocol/base/memory_pressure.h`) | A cancel of the dispatch source, or a stop flag and a join | The poll thread of Linux and Windows wakes each 500 ms. |

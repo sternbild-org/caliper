@@ -618,6 +618,7 @@ struct AppSession::Impl {
     double open_ms = 0.0;
     bool failure_reported = false;
     int in_flight = 0;   // worker jobs that make or use the session
+    std::thread open_worker;   // The single workspace open without a host job system.
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
     std::vector<MemoryPressureLevel> opening_pressure;  // under m until adoption
@@ -758,13 +759,13 @@ struct AppSession::Impl {
 
     std::string run(const std::string& label, std::function<void()> fn) {
         if (hooks.run_job) return hooks.run_job(label, std::move(fn));
-        std::thread thread;
         try {
-            thread = std::thread(std::move(fn));
+            // The worker reports its return under m. Publish its handle first.
+            std::lock_guard<std::mutex> lock(m);
+            open_worker = std::thread(std::move(fn));
         } catch (const std::system_error&) {
             return "The job could not start a worker thread.";
         }
-        thread.detach();
         return {};
     }
 
@@ -1328,6 +1329,7 @@ struct AppSession::Impl {
             cv.wait(lock, [&] { return in_flight == 0; });
             if (!session && opened) session = std::move(opened);
         }
+        if (open_worker.joinable()) open_worker.join();
         if (session) {
             session->set_host(nullptr);
             session->set_run_control(nullptr);
