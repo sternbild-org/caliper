@@ -9,9 +9,7 @@
 #include <utility>
 
 namespace caliper::device {
-#ifdef CALIPER_NVML
 std::unique_ptr<Sensors> open_nvml(int index);
-#endif
 #ifdef _WIN32
 std::unique_ptr<Interop> pair_device(const uint8_t* uuid);
 #endif
@@ -87,9 +85,7 @@ public:
     // Only the Windows backend exports native image handles.
     std::unique_ptr<Interop> pair(const uint8_t* uuid) override { return pair_device(uuid); }
 #endif
-#ifdef CALIPER_NVML
     std::unique_ptr<Sensors> open_sensors(int index) const override { return open_nvml(index); }
-#endif
     std::vector<Info> probe() const override {
         const auto& driver = cu::host_api();
         int count = 0;
@@ -109,10 +105,8 @@ public:
         const auto p = cu::query_device(index);
         // Direct process mappings require both pageable access and host page tables.
         Capabilities caps{p.ats_access, p.found, p.found};
-#ifdef CALIPER_NVML
-        // A supported build must report a missing driver sample in conformance.
+        // Conformance must report a missing driver sample for a found device.
         caps.sensors = p.found;
-#endif
         caps.registered_storage = p.registered_storage;
         return caps;
     }

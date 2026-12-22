@@ -31,4 +31,3 @@ endif()
 # The driver on the target can omit NVML even when CUDA works. Resolve its
 # entry points at runtime. The source declares the ABI that it uses.
 target_sources(${device_target} PRIVATE sensors.cpp)
-target_compile_definitions(${device_target} PRIVATE CALIPER_NVML)
