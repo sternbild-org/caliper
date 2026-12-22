@@ -275,6 +275,10 @@ struct PreviewLimits {
 struct SessionOptions {
     // The host refuses allocation of new worker resources at critical pressure.
     std::function<bool()> critical_pressure;
+    // Runs the worker legs of the command jobs. Empty means the one worker
+    // thread of the session. A test gives a manual worker, so that it runs
+    // each leg at the point that its interleaving needs.
+    std::function<void(std::function<void()>)> job_worker;
     StoreOptions store;
     JournalOptions journal;
     RegistryOptions registry;
@@ -370,6 +374,12 @@ public:
     // while a script needs a job result for its next command.
     CommandResult follow_job(CommandResult receipt);
     bool has_command_jobs() const;
+    // True while an undo or a redo runs as a job. The history does not move
+    // for another caller until the end of that job.
+    bool history_job_open() const;
+    // The end of a command job from its event record: nothing while the job
+    // runs. A client on the frame thread reads it in each frame in place of a wait.
+    std::optional<CommandResult> job_end(std::uint64_t job);
     void clear_finished_jobs();
 
     // Binds app.info, app.instruments, app.launch, panel.render and capture.frame

@@ -287,7 +287,7 @@ blueprint::Blueprint Session::Impl::open_copy() const {
 
 CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
     const auto& args = ctx.invocation.args;
-    if (ctx.descriptor.job == CommandJob::files) {
+    if (ctx.descriptor.job == JobUse::always) {
         // The registry owns history on the drain. The worker reads a copy of
         // the open document and checks saved pins under the workspace lock.
         const bool retained = ctx.invocation.name == "piece.remove" &&
@@ -297,9 +297,6 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
             return piece_command({inv, *descriptor}, draft, root, PieceLibrary::builtin(), retained, &control);
         });
     }
-    // Copy and update publish a new version under the workspace lock.
-    if (ctx.descriptor.mutates)
-        if (Error e = jobs->conflict(CommandJob::files)) return CommandOutput::fail(std::move(e));
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
         return piece_command(ctx, open_copy(), workspace);
 
@@ -313,8 +310,6 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
 // piece.save writes the inline piece to the workspace and installs the
 // blueprint without it, its programs pinned to the copy, as one undo step.
 CommandOutput Session::Impl::piece_save(const CommandContext& ctx) {
-    // Saving an inline piece publishes the same workspace files as a copy.
-    if (Error e = jobs->conflict(CommandJob::files)) return CommandOutput::fail(std::move(e));
     std::lock_guard<std::mutex> lock(doc_mutex);
     const bool dry = bool_arg(ctx.invocation.args, "dry_run", false);
     auto quiet = [dry](CommandOutput out) {
@@ -715,15 +710,15 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.registry->set_history_observer([raw](bool changed) { raw->state_writer->schedule(changed); });
         if (repaired) im.state_changed();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
-        im.jobs = std::make_unique<CommandJobs>(*im.queue, *im.events, im.options.critical_pressure);
-        im.registry->set_history_guard([raw](const CommandDescriptor& command) -> Error {
-            // History replays the original write on the drain. Deletion is
-            // also a loader write, although its forward path has no job.
-            if (command.name == "loader.delete" || command.job == CommandJob::loaders)
-                return raw->jobs->conflict(CommandJob::loaders);
-            if (command.job == CommandJob::files) return raw->jobs->conflict(CommandJob::files);
-            return {};
-        });
+        im.jobs = std::make_unique<CommandJobs>(*im.queue, *im.events, im.options.critical_pressure,
+                                                im.options.job_worker, im.store->take_writer());
+        // The registry asks the claim table at admission and starts the
+        // history jobs through it.
+        im.registry->set_claim_gate({
+            [raw](const ResourceClaims& claims) { return raw->jobs->holder(claims); },
+            [raw](const CommandContext& ctx, const ResourceClaims& claims, JobPlan plan) {
+                return raw->jobs->prepare(ctx, claims, std::move(plan));
+            }});
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
             return CommandOutput::ok({{"requested", raw->jobs->cancel(ctx.invocation.args.at("job").get<std::uint64_t>())}});
         });
@@ -756,6 +751,19 @@ CommandResult Session::invoke(CommandInvocation invocation) {
 
 CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->follow(std::move(receipt)); }
 bool Session::has_command_jobs() const { return impl_->jobs->active(); }
+bool Session::history_job_open() const {
+    // A shared claim conflicts only with the exclusive claim of a history job.
+    return impl_->jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
+}
+std::optional<CommandResult> Session::job_end(std::uint64_t job) {
+    const auto records = impl_->events->snapshot({{EventKind::job}, {}, job}).events;
+    // The tray drops the record of a finished job when a client clears it.
+    if (records.empty())
+        return CommandResult::failure({}, Error(caliper_codes::kCommandFailed, "The record of the job is gone.",
+                                                "job " + std::to_string(job)));
+    if (!records.back().end) return std::nullopt;
+    return *records.back().end;
+}
 void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
 
 void Session::set_run_control(RunControl* control) { impl_->run_control.store(control); }

@@ -112,6 +112,10 @@ public:
     virtual caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) = 0;
     // The app drains the session queue and runs imports and piece usage scans on its worker.
     virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
+    // The end of a command job, or nothing while it runs. Only a session has jobs.
+    virtual std::optional<caliper_builder::CommandResult> job_end(std::uint64_t) {
+        return caliper_builder::CommandResult::failure({}, caliper_builder::Error(caliper_codes::kCommandFailed, "This port has no jobs."));
+    }
     virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
     virtual caliper_builder::blueprint::SourceResolver resolver() const = 0;
     virtual uint64_t catalog_revision() const = 0;
@@ -147,6 +151,7 @@ public:
     bool ready() const override;
     caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) override;
     std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
+    std::optional<caliper_builder::CommandResult> job_end(std::uint64_t job) override;
     std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
     caliper_builder::blueprint::SourceResolver resolver() const override;
     uint64_t catalog_revision() const override;
@@ -661,6 +666,10 @@ private:
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
     std::optional<std::future<caliper_builder::CommandResult>> save_;
+    // An undo or a redo that runs as a job. update() reads its end and shows
+    // the outcome in the error line, as for an immediate move.
+    std::optional<std::uint64_t> history_job_;
+    bool follow_history(const caliper_builder::CommandResult& receipt);
     std::vector<Refused> refused_;
 
     caliper_builder::Error error_;

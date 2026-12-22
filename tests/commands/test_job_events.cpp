@@ -165,7 +165,7 @@ TEST_CASE("each job descriptor starts a job for its example") {
     // Refuse work after admission to exercise every handler without writing example files.
     bench.critical = true;
     for (const auto& row : command_table()) {
-        if (row.job == CommandJob::none) continue;
+        if (row.job != JobUse::always) continue;
         CAPTURE(row.name);
         CommandInvocation inv;
         inv.name = row.name;
@@ -177,7 +177,7 @@ TEST_CASE("each job descriptor starts a job for its example") {
     }
 }
 
-TEST_CASE("frame writes report the job that reserves the resource without losing history") {
+TEST_CASE("an immediate write and a history move get command.busy and a job waits, without a loss of history") {
     Bench bench("job-reservations");
     Session& session = *bench.session;
     auto submit = [&](std::string name, json args = json::object()) {
@@ -208,15 +208,24 @@ TEST_CASE("frame writes report the job that reserves the resource without losing
         REQUIRE(bench.ring->wait(snapshot.cursor, {{EventKind::job}, {}, id}));
     const auto writer = submit("data.import", import);
     REQUIRE(writer.ok);
-    auto refused = [](const CommandResult& result, const CommandResult& holder) {
-        CHECK(result.error.code == "command.failed");
-        CHECK(result.error.where == "job." + holder.result.at("job").dump());
-    };
-    refused(submit("piece.copy", {{"as", "glow_points"}, {"name", "points"}}), scan);
-    refused(submit("history.undo"), scan);
-    refused(submit("loader.delete", {{"id", loader}}), writer);
-    refused(submit("history.redo"), writer);
-    REQUIRE(submit("job.cancel", writer.result).ok);
+    // An immediate write cannot wait. Its refusal names the job in its own field.
+    const auto copy = submit("piece.copy", {{"as", "glow_points"}, {"name", "points"}});
+    CHECK(copy.error.code == "command.busy");
+    CHECK(copy.error.job == id);
+    // The undo of the file copy needs the workspace files. A history move
+    // does not wait behind a job.
+    const auto undo = submit("history.undo");
+    CHECK(undo.error.code == "command.busy");
+    CHECK(undo.error.job == id);
+    // The deletion is a job, and it waits behind the import for the store writer.
+    const auto removal = submit("loader.delete", {{"id", loader}});
+    REQUIRE(removal.ok);
+    REQUIRE(removal.result.contains("job"));
+    // A job that waits for its claims ends in the turn of its cancellation.
+    for (const auto* waiting : {&removal, &writer}) {
+        REQUIRE(submit("job.cancel", waiting->result).ok);
+        CHECK(session.follow_job(*waiting).error.code == "command.cancelled");
+    }
     lock.reset();
     REQUIRE(session.follow_job(scan).ok);
     CHECK(session.registry().history_state().can_undo);

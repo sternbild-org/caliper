@@ -610,7 +610,8 @@ void SideChat::applied(std::uint64_t seq, const std::string& command, const std:
 }
 
 int SideChat::undoable_turn() const {
-    if (!hooks_.top_step) return 0;
+    // No second undo while one runs as a job.
+    if (!hooks_.top_step || undo_job_) return 0;
     const auto top = hooks_.top_step();
     if (top.agent_turn.empty()) return 0;
     for (const auto& item : items_)
@@ -625,13 +626,25 @@ bool SideChat::undo_turn(int turn) {
         return item.kind == ChatItem::Kind::person && item.turn == turn;
     });
     if (top.agent_turn.empty() || prompt == items_.end() || prompt->history_turn != top.agent_turn ||
-        !hooks_.undo_step(top.id)) return false;
+        undo_job_)
+        return false;
+    std::uint64_t job = 0;
+    if (!hooks_.undo_step(top.id, &job)) return false;
+    if (job && hooks_.undo_end) {
+        undo_job_ = job;
+        undo_seqs_ = top.seqs;
+        return true;
+    }
+    mark_undone(top.seqs);
+    return true;
+}
+
+void SideChat::mark_undone(const std::vector<std::uint64_t>& seqs) {
     for (auto& item : items_)
-        if (item.kind == ChatItem::Kind::applied && std::find(top.seqs.begin(), top.seqs.end(), item.seq) != top.seqs.end()) {
+        if (item.kind == ChatItem::Kind::applied && std::find(seqs.begin(), seqs.end(), item.seq) != seqs.end()) {
             item.answer = "undone";
             touch(item);
         }
-    return true;
 }
 
 bool SideChat::undo_applied(std::uint64_t serial) {
@@ -810,6 +823,13 @@ Error SideChat::answer_item(std::uint64_t serial, const std::string& option_id, 
 
 void SideChat::update() {
     finish_start();
+    if (undo_job_)
+        if (const auto end = hooks_.undo_end(undo_job_)) {
+            undo_job_ = 0;
+            // A failed undo leaves the items as they are, as a refusal does.
+            if (end->ok()) mark_undone(undo_seqs_);
+            undo_seqs_.clear();
+        }
     if (client_ && state_ != ChatState::starting) {
         acp::AcpEvent e;
         for (int n = 0; n < 1024 && client_ && client_->poll(&e); ++n) on_event(e);

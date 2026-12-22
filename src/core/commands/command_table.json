@@ -1846,9 +1846,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": true,
-      "name": "loader.delete",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -1869,7 +1867,23 @@
         ],
         "type": "object"
       },
-      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from loader.list."
+      "mutates": true,
+      "name": "loader.delete",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from loader.list."
     },
     {
       "agents": true,
@@ -22730,9 +22744,7 @@
         }
       ],
       "frame_thread": true,
-      "mutates": true,
-      "name": "history.undo",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "can_redo": {
@@ -22803,7 +22815,81 @@
         ],
         "type": "object"
       },
-      "summary": "Undoes the most recent change to the workspace, or the given number of steps. A step is one command, several commands sent with the same group, or a run of commands merged by a merge key, such as a slider drag. Undo restores the open blueprint and the saved loader recipes; it does not undo saving an instrument or running a loader. Undo is the person's tool: the app's UI, the builder and programs over Caliper API may undo, and an agent may not; an agent takes back a change with an edit. history.list shows the steps first."
+      "mutates": true,
+      "name": "history.undo",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "can_redo": {
+            "description": "Whether a step is left to redo. Absent when the command returns a job ID.",
+            "type": "boolean"
+          },
+          "can_undo": {
+            "description": "Whether a step is left to undo. Absent when the command returns a job ID.",
+            "type": "boolean"
+          },
+          "job": {
+            "description": "Positive ID of the accepted job. Present, as the only field, when a step holds a loader change or a saved instrument change. Use this ID to follow its events.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "steps": {
+            "description": "One summary for each step undone, in the order undone. Absent when the command returns a job ID.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "description": "The UTC time of the step's newest command, in ISO 8601.",
+                  "type": "string"
+                },
+                "count": {
+                  "description": "How many commands the step holds, merged ones included.",
+                  "type": "integer"
+                },
+                "group": {
+                  "description": "The group the step's commands were sent with, or null.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "The step's number; each new step gets a higher one.",
+                  "type": "integer"
+                },
+                "label": {
+                  "description": "The name of the step's first command, such as panel.patch.",
+                  "type": "string"
+                },
+                "origin": {
+                  "description": "Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API.",
+                  "enum": [
+                    "ui",
+                    "builder",
+                    "agent",
+                    "mcp",
+                    "api"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "count",
+                "group",
+                "origin",
+                "at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "summary": "Undoes the most recent change to the workspace, or the given number of steps. A step is one command, several commands sent with the same group, or a run of commands merged by a merge key, such as a slider drag. Undo restores the open blueprint and the saved loader recipes; it does not undo saving an instrument or running a loader. Undo is the person's tool: the app's UI, the builder and programs over Caliper API may undo, and an agent may not; an agent takes back a change with an edit. history.list shows the steps first. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy."
     },
     {
       "agents": false,
@@ -22830,9 +22916,7 @@
         }
       ],
       "frame_thread": true,
-      "mutates": true,
-      "name": "history.redo",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "can_redo": {
@@ -22903,7 +22987,81 @@
         ],
         "type": "object"
       },
-      "summary": "Redoes the step that was undone most recently, or the given number of steps. Any new change to the workspace clears what can be redone. Redo is the person's tool, as undo is: an agent may not redo."
+      "mutates": true,
+      "name": "history.redo",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "can_redo": {
+            "description": "Whether a step is left to redo. Absent when the command returns a job ID.",
+            "type": "boolean"
+          },
+          "can_undo": {
+            "description": "Whether a step is left to undo. Absent when the command returns a job ID.",
+            "type": "boolean"
+          },
+          "job": {
+            "description": "Positive ID of the accepted job. Present, as the only field, when a step holds a loader change or a saved instrument change. Use this ID to follow its events.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "steps": {
+            "description": "One summary for each step redone, in the order redone. Absent when the command returns a job ID.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "description": "The UTC time of the step's newest command, in ISO 8601.",
+                  "type": "string"
+                },
+                "count": {
+                  "description": "How many commands the step holds, merged ones included.",
+                  "type": "integer"
+                },
+                "group": {
+                  "description": "The group the step's commands were sent with, or null.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "The step's number; each new step gets a higher one.",
+                  "type": "integer"
+                },
+                "label": {
+                  "description": "The name of the step's first command, such as panel.patch.",
+                  "type": "string"
+                },
+                "origin": {
+                  "description": "Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API.",
+                  "enum": [
+                    "ui",
+                    "builder",
+                    "agent",
+                    "mcp",
+                    "api"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "count",
+                "group",
+                "origin",
+                "at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "summary": "Redoes the step that was undone most recently, or the given number of steps. Any new change to the workspace clears what can be redone. Redo is the person's tool, as undo is: an agent may not redo. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy."
     },
     {
       "agents": true,
