@@ -52,7 +52,6 @@
 #include "core/session/runner_commands.h"
 #include "core/session/session.h"
 #include "runtime/live/live_programs.h"
-#include <map>
 #include <optional>
 #include <set>
 #endif
@@ -64,9 +63,6 @@ namespace caliper_app {
 
 // An empty detail gives the product name. The caller owns the title.
 std::string app_window_title(const std::string& detail = {});
-
-// SIGTERM requests normal teardown and a checkpoint flush. The hidden app also handles SIGINT.
-inline volatile std::sig_atomic_t g_app_stop = 0;
 
 enum class AppPage {
     Landing,
@@ -81,40 +77,26 @@ public:
     // the window is never shown (--hidden, CALIPER_HIDDEN=1), a testing aid.
     explicit CaliperApp(std::vector<std::string> instrument_dirs, bool hidden = false);
 
+    void choose_launch_workspace(const caliper_host::CommandLine& cl);
     bool initialize();
+    void start_session(const caliper_host::CommandLine& cl);
+    void start_api(const caliper_host::CommandLine& cl);
     void attach_at_start(const std::string& link);
+    void run(const volatile std::sig_atomic_t& stop_requested);
     void cleanup();
 
-    void run();
+private:
+    struct FrameTrace;
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
-    std::string pen_frame(int width, int height, std::int64_t submit_ns);
+    std::string pen_frame(const FrameTrace& trace, int width, int height, std::int64_t submit_ns);
 #endif
-    // CALIPER_FRAME_LOG: the columns of each frame's line (kFrameLogHeader), after the frame is
-    // rendered. Times are milliseconds of the monotonic clock; frame_ms is the time since the
-    // last frame began, work_ms the time this frame took after its start, wait_ms the live page's
-    // wait for its 60 Hz tick (wait names it), poll_ms the time in glfwPollEvents, drawable_ms the
-    // renderer's wait for the window's drawable and drawable 0 a frame that got none. moves,
-    // buttons, wheel and other count the input events that ImGui handled in this frame, and popup
-    // is 1 while a popup is open, which takes the press that would start a drag elsewhere. The
-    // panel columns describe the blueprint page's scene panel that holds a drag, else the one under
-    // the pointer: whether it holds a drag, whether a pick waits for its readback, its scene
-    // view's frame count, whether it redrew since the last line, its programs' frame count, the
-    // newest step of the resources they drew, whether its last frame drew the camera it has now,
-    // and that camera. The last column gives the scene height in window points.
-    // "-" stands for a value that does not apply.
-    static constexpr const char* kFrameLogHeader =
-        "frame\tt_ms\tframe_ms\twork_ms\twait_ms\twait\tpoll_ms\tdrawable_ms\tdrawable\tpage\tfocused\toccluded\t"
-        "moves\tbuttons\twheel\tother\tmouse_x\tmouse_y\tmouse_down\tpopup\tpanel\tpanel_down\tpick_pending\t"
-        "scene_frames\tredrew\tprogram_frames\tstep\tdrawn_is_now\tcamera\tsources\tscene_height";
-    void log_frame();
+    void start_frame_log();
+    void log_frame(FrameTrace& trace);
 
     void set_workspace(std::string dir);
-    void choose_launch_workspace(const caliper_host::CommandLine& cl);
     void reopen_at_launch();
-    void start_session(const caliper_host::CommandLine& cl);
     void configure_workspace_session(caliper_host::AppSession::Options so);
 
-    void start_api(const caliper_host::CommandLine& cl);
     // Who uses a Caliper API that the app started without --api: the side
     // chat's agent, or Open in browser.
     enum class ApiUser { chat, browser };
@@ -123,7 +105,6 @@ public:
     std::string open_in_browser(const std::string& instrument);
     void take_back_from_browser();
 
-private:
     bool create_window_and_init(int ww, int wh);
 #ifdef __APPLE__
     bool desktop_menu_enabled(caliper_host::DesktopMenu::Action action);
@@ -133,6 +114,7 @@ private:
 
     void sync_alive_host();
     void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
+    void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
     void feed_blueprint_ui();
     void give_ui_driver_blueprint_hooks();
@@ -312,9 +294,7 @@ private:
     mutable caliper_host::DemoScriptCheck demo_script_check_;
     double demo_refresh_at_ = 0;
     std::vector<caliper_host::BuiltInDemo> builtin_demos_;  // discovered from shipped_examples_dir()
-    std::map<std::string, DemoFeatureProbe> demo_feature_probes_;  // keyed by external runner Python path
-    std::map<std::string, std::string> demo_active_pythons_;       // keyed by demo.id
-    int demo_agent_revision_ = -1;                          // agent_settings_.revision() when last checked
+    DemoPythonState demo_python_;
 #endif
     std::string pending_demo_instrument_;
     std::string pending_demo_launch_id_;                    // built-in demo id to launch after save prompt
@@ -366,20 +346,9 @@ private:
     double live_frame_t_ = 0.0;       // start of the live page's current frame
     bool press_at_valid_ = false;     // a UI driver's press gives the pointer's place (platform_button())
     double press_at_[2] = {0.0, 0.0};
-    // CALIPER_FRAME_LOG (log_frame()): the log, this frame's measured waits, and what the last
-    // line said of its scene panel.
+    // The log stays open through teardown. The frame loop owns its samples.
     caliper_host::FrameLog frame_log_;
     std::filesystem::path pen_dir_;
-    struct FrameTimes {
-        double top = 0.0, wait_ms = 0.0, poll_ms = 0.0;
-        const char* wait = "none";
-        std::int64_t input_ns = 0, cpu_us = -1;
-        std::string phase, image, pen;
-    } frame_times_;
-    double last_frame_top_ = -1.0;
-    unsigned long long frame_no_ = 0;
-    std::string log_panel_;
-    std::uint64_t log_scene_frames_ = 0;
     int autoattach_pid_ = 0;          // CALIPER_AUTOATTACH, until attached
     std::unique_ptr<caliper_live::UiDriver> ui_driver_;   // CALIPER_TEST_UI with --hidden
     std::unique_ptr<caliper_host::BlueprintUiDriver> blueprint_ui_;   // CALIPER_TEST_BLUEPRINT_UI with --hidden
