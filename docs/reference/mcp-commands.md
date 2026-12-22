@@ -24,7 +24,8 @@ A null or empty string on an optional argument counts as its absence when the sc
 For a job, the initial reply gives the positive integer `job`. Use `events.wait` with that ID to read the result.
 Only the caller and the person in the app can read the result. Keep the same connection for the complete request.
 
-The effect `read` gives the flag `read-only`. The flag `mutates` identifies changes that the journal records for undo.
+The effect `read` gives the flag `read-only`. The MCP tool of such a command has the annotation `readOnlyHint: true`.
+The flag `mutates` identifies changes that the journal records for undo.
 The flag `destructive` indicates deletion, replacement or a Python loader.
 A command with `frame-thread` runs on the frame thread. A `barrier` requires a frame before the next command.
 The flag `png-image` indicates a PNG result.
