@@ -20,7 +20,7 @@ The table names the operation that needs a command in that case.
 | Launch through the instrument route | `api.cpp`, `api_launch` | `app.launch` in an open session. Direct launch before a session. | Caliper API and agents |
 | Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
 | Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
-| Show the open document again | `instruments.cpp`, `open_blueprint_page` | Direct page selection without a file read | Window |
+| Show the open document again | `instruments.cpp`, `open_blueprint_page` | `window.show` without a file read | Window |
 | Open a blueprint outside the workspace | `instruments.cpp`, `launch_blueprint_instrument` calls `enter_file` | Direct page selection through the launch handler | Same callers as `app.launch` |
 | New instrument | `instruments.cpp`, `new_blueprint` and `note_drops` | `blueprint.new` | Window, Caliper API and agents |
 | Create, open or restore a workspace | `frame_loop.cpp` and `workspace.cpp`, `open_project_now` and `switch_workspace` | Direct workspace selection and session replacement | Window |
@@ -28,8 +28,8 @@ The table names the operation that needs a command in that case.
 | Start the built-in demo or Run Again | `frame_loop.cpp` calls `start_demo_run` in `src/app/builder/demo_open.cpp` | `window.run_again` for the shipped script. Other starts use `run.start`. | Window for the demo, clients and agents for reviewed starts |
 | Drop files | `instruments.cpp`, `note_drops`, then `BuilderPane::drop_files` in `src/app/builder/builder_pane.cpp` | `data.import` | Window, Caliper API and agents |
 | Attach from a row, a link or a managed run | `live.cpp`, `make_room_for`, `attach_stream` and `frame_runner` | `window.attach` for a first attachment with a session. Direct replacement of the previous source. | Window and model runner |
-| Show the attached run | `live.cpp`, `show_live_page` | Direct page selection | Window |
-| Home | `frame_loop.cpp` calls `leave_live_page`, `leave_blueprint_page` or `leave_instrument_page` after the draw | Direct return to the start screen and release of page resources | Window |
+| Show the attached run | `live.cpp`, `show_live_page` | `window.show` | Window |
+| Home | `frame_loop.cpp` calls `leave_live_page`, `leave_blueprint_page` or `leave_instrument_page` after the draw | `window.home` from Live. Direct release of the blueprint or library page. | Window |
 | Detach | `live.cpp`, `detach_live` | Direct release of the attachment | Window |
 
 ## Session Results
@@ -53,6 +53,9 @@ The pane selects the new sources after the job ends.
 The journal records the import once. A second client can follow the job through
 [command events](../reference/wire-protocol.md#command-events). Only the owner can read the result of the job.
 The `app` event gives the page and attachment after the frame applies the changes.
+
+Home from Live keeps the attachment and the workspace. F5 shows the same live run again.
+The window can also show the open blueprint without a second `instrument.open` or a file read.
 
 The `window.attach` event records the request. The `app` event reports the resulting attachment.
 The journal and the event omit the row token. For a stream link, both omit user information, the query and the fragment.

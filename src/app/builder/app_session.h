@@ -66,6 +66,7 @@
 // everything else does nothing. Free of any graphics dependency, so its tests
 // drive it with a fake frame loop.
 // ============================================================================
+#include "core/events_gen.h"
 #include "protocol/base/memory_pressure.h"
 
 #include <chrono>
@@ -311,6 +312,8 @@ public:
     // never waits. Null when it is not open (open_error() then says why, or it
     // is still opening). The session stays valid until close().
     caliper_builder::Session* wait_open(std::chrono::milliseconds limit);
+    // A page change that keeps the document and its session. Before a session opens, show it directly.
+    void request_page(caliper_builder::AppPage page, std::function<void()> show);
     // The adopted session, or null. Frame thread.
     caliper_builder::Session* session();
     // Why the workspace could not be opened; "" otherwise.

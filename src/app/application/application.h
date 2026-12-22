@@ -174,6 +174,7 @@ private:
     void new_blueprint(const std::string& title);
     void on_drop(std::vector<std::string> paths);
     void note_drops();
+    void show_current_blueprint();
     void open_blueprint_page();
     void mark_blueprint_entry(int idx);
     void note_agent_blueprint();

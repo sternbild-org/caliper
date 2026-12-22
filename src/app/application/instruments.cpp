@@ -227,7 +227,7 @@ void CaliperApp::launch_from_landing(int idx) {
         if (i >= 0) launch_instrument(i);
     };
     if (ws_id.empty()) launch();
-    else save_prompt_.ask("open " + a.manifest.name, std::move(launch), ws_id, [this] { open_blueprint_page(); });
+    else save_prompt_.ask("open " + a.manifest.name, std::move(launch), ws_id, [this] { show_current_blueprint(); });
 }
 
 // `origin`: who asked, "ui" for the person (and CALIPER_AUTOLAUNCH, the
@@ -508,6 +508,17 @@ void CaliperApp::note_drops() {
     pending_drops_.clear();
     drop_new_asked_ = false;
     drop_new_error_.clear();
+}
+
+// Return to the current document without another instrument.open.
+void CaliperApp::show_current_blueprint() {
+    if (page_ == AppPage::Instrument) {
+        open_blueprint_page();  // The library must leave its page between frames.
+        return;
+    }
+    session_->request_page(AppPage::Blueprint, [this] {
+        if (page_ != AppPage::Instrument) open_blueprint_page();
+    });
 }
 
 // The blueprint page, for an instrument.open that succeeded: an instrument's

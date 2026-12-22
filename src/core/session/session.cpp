@@ -793,6 +793,8 @@ std::future<CommandResult> Session::submit_window_action(WindowAction action, st
             case WindowAction::add_rule: entry.name = "window.add_rule"; break;
             case WindowAction::remove_rule: entry.name = "window.remove_rule"; break;
             case WindowAction::run_again: entry.name = "window.run_again"; break;
+            case WindowAction::home: entry.name = "window.home"; break;
+            case WindowAction::show: entry.name = "window.show"; break;
             case WindowAction::attach:
                 entry.name = "window.attach";
                 if (!detail.empty()) {

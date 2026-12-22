@@ -454,7 +454,7 @@ void CaliperApp::show_open_workspace() {
     session_->ensure_open();
     if (session_->session() &&
         caliper_host::BlueprintPage::has_open_blueprint(*session_))
-        open_blueprint_page();
+        show_current_blueprint();
     else show_project_workspace();
 }
 
@@ -464,7 +464,7 @@ void CaliperApp::resume_project_instrument() {
     std::string id;
     caliper_host::SavePrompt::state(*session_, &id);
     if (!id.empty() && workspace_blueprint_entry(id) < 0) open_first_instrument();
-    else open_blueprint_page();
+    else show_current_blueprint();
 }
 
 // The project's first instrument tab, or its workspace page with no
@@ -475,7 +475,7 @@ void CaliperApp::open_first_instrument() {
     first = save_prompt_.instruments.tabs.first_available();
 #endif
     if (first.empty()) {
-        open_blueprint_page();
+        show_current_blueprint();
         return;
     }
     request_blueprint_open(first, {"ui"});

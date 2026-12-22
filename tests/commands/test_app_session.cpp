@@ -647,6 +647,38 @@ void open_inline(AppSession& app, const TempDir& t, AppSession::Hooks hooks) {
 }
 }  // namespace
 
+TEST_CASE("app session: Live Home and page selection keep the session and notify a second client") {
+    TempDir t("navigation");
+    std::ostringstream err;
+    AppSession app;
+    auto page = cb::AppPage::Landing;
+    app.request_page(cb::AppPage::Live, [&] { page = cb::AppPage::Live; });
+    CHECK(page == cb::AppPage::Live);
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    open_inline(app, t, hooks);
+    auto& session = *app.session();
+    for (const auto next : {cb::AppPage::Landing, cb::AppPage::Live, cb::AppPage::Blueprint}) {
+        const auto cursor = session.events().latest();
+        app.request_page(next, [&, next] { page = next; });
+        CHECK(page != next);
+        auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
+        watch.connection = "observer";
+        auto read = session.queue().submit(watch);
+        session.queue().drain();
+        CHECK(app.session() == &session);
+        CHECK(page == next);
+        const auto events = read.get().result.at("events");
+        REQUIRE(events.size() == 1);
+        CHECK(events.front().at("command") == (next == cb::AppPage::Landing ? "window.home" : "window.show"));
+    }
+    const auto journal = cb::read_journal(session.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 3);
+    CHECK(journal.events[0].name == "window.home");
+    CHECK(journal.events[1].name == "window.show");
+    CHECK(journal.events[2].name == "window.show");
+}
+
 TEST_CASE("app session: only the local attachment receives the complete link") {
     TempDir t("stream-link");
     std::ostringstream err;

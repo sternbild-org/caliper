@@ -1857,6 +1857,22 @@ std::shared_ptr<caliper_api::CommandGateway> AppSession::command_gateway() { ret
 
 #endif
 
+void AppSession::request_page(caliper_builder::AppPage page, std::function<void()> show) {
+#if CALIPER_WITH_BUILDER
+    if (auto* s = session()) {
+        using Action = cb::Session::WindowAction;
+        s->submit_window_action(page == cb::AppPage::Landing ? Action::home : Action::show, [show = std::move(show)] {
+            show();
+            return cb::Error{};
+        });
+        return;
+    }
+#else
+    (void)page;
+#endif
+    show();
+}
+
 void gate_command_script(AppSession::Options* o, bool scripts_allowed, std::string* refused) {
     if (scripts_allowed || o->script.empty()) return;
     o->script.clear();
