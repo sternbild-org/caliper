@@ -3,6 +3,7 @@ import { MAX_ACTIONS_PER_FRAME, WebAudioPlayer, isBrowserAudioEnabled,
   type AudioAction, type AudioSourceMeta, type UiAudioInfo } from '../audio/player.js';
 import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
   CONTROL_NOT_FOUND, INSTRUMENT_NOT_FOUND, PANEL_NOT_FOUND } from '../codes.gen.js';
+import type { CommandEvent, Commands } from '../commands.gen.js';
 import { PRODUCTS } from '../names.gen.js';
 import { HTTP_API_PREFIX } from '../versions.gen.js';
 import { hasAdapter, LOADER_FILE } from '../wasm.js';
@@ -182,7 +183,9 @@ export class BlueprintPage {
     return this.inFlight;
   }
 
-  private command(name: string, body: string): Promise<Response> {
+  /** `args` is the JSON text of the arguments when the instrument build wrote it. */
+  private command<N extends keyof Commands>(name: N, args: Commands[N]['args'] | string): Promise<Response> {
+    const body = typeof args === 'string' ? args : JSON.stringify(args);
     return fetch(new URL(`/${HTTP_API_PREFIX}/commands/${name}`, this.base), {
       method: 'POST',
       headers: {
@@ -199,11 +202,10 @@ export class BlueprintPage {
   private async listInstruments(): Promise<void> {
     const { list } = this.parts;
     this.showNotice('Instruments');
-    type Listing = { instruments: { id: string; title: string }[] };
-    type JobEvent = { state: string; result?: Listing; code?: string };
+    type Listing = Commands['instrument.list']['value'];
     let listing: Listing;
     try {
-      const response = await this.command('instrument.list', '{}');
+      const response = await this.command('instrument.list', {});
       if (this.reads.signal.aborted) return;
       if (!response.ok) {
         this.showCommandError(`http.${response.status}`);
@@ -215,10 +217,10 @@ export class BlueprintPage {
         return;
       }
       // A fast scan can finish before the browser receives the ID.
-      const job = receipt.result.job;
-      let query = { job, snapshot: true } as { job: number; snapshot?: boolean; cursor?: number; follow?: boolean };
+      const job = (receipt.result as Commands['instrument.list']['result']).job;
+      let query: Commands['events.wait']['args'] = { job, snapshot: true };
       for (;;) {
-        const read = await this.command('events.wait', JSON.stringify(query));
+        const read = await this.command('events.wait', query);
         if (this.reads.signal.aborted) return;
         if (!read.ok) {
           this.showCommandError(`http.${read.status}`);
@@ -229,21 +231,23 @@ export class BlueprintPage {
           this.showCommandError(page.error?.code ?? 'error');
           return;
         }
-        if (page.result.lost) {
+        const wait = page.result as Commands['events.wait']['result'];
+        if (wait.lost) {
           query = { job, snapshot: true };
           continue;
         }
-        const events: JobEvent[] = page.result.events;
+        const events: CommandEvent[] = wait.events;
         const end = events.find(e => e.state === 'done' || e.code);
         if (end?.result) {
-          listing = end.result;
+          // The done event of a job carries the value of its command.
+          listing = end.result as unknown as Listing;
           break;
         }
         if (end || !events.length || events.some(e => e.state === 'removed')) {
           this.showCommandError(end?.code ?? 'error');
           return;
         }
-        query = { job, cursor: page.result.cursor, follow: true };
+        query = { job, cursor: wait.cursor, follow: true };
       }
     } catch {
       if (!this.reads.signal.aborted) this.showOffline();

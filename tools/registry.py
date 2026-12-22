@@ -2860,6 +2860,8 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
             FullTarget(rel=registry_command_docs.REFERENCE_REL, render=registry_command_docs.render_reference),
             FullTarget(rel=registry_command_bindings.PYTHON_REL, render=registry_command_bindings.render_python),
+            FullTarget(rel=registry_command_bindings.TYPESCRIPT_REL,
+                       render=registry_command_bindings.render_typescript),
         ),
     ),
     "offerings": RegistryHandler(
