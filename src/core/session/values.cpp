@@ -19,6 +19,7 @@
 #include <core/session/values.h>
 
 #include <core/session/history.h>
+#include <core/session/page_snapshot.h>
 #include <core/blueprint/state.h>
 
 #include <algorithm>
@@ -182,7 +183,46 @@ json pick_field(const PickFields& fields, const std::string& name) {
     return it == all.end() ? json() : *it;
 }
 
+json pair_field(const json& v, const std::optional<std::string>& field) {
+    if (!field) return v;
+    if (!v.is_array() || v.size() != 2) return nullptr;
+    if (*field == "lo") return v[0];
+    if (*field == "hi") return v[1];
+    return nullptr;
+}
+
+// A frame stores the resolved value of each control. The live store first follows
+// its state binding. Both paths use the same rules for fields and missing values.
+template <class ControlValue>
+json reference_value(const blueprint::Reference& ref, const CursorState& cursor,
+                     const std::map<std::string, json>& states, const std::map<std::string, PickFields>& picks,
+                     ControlValue control) {
+    switch (ref.kind) {
+        case blueprint::Reference::Kind::state: {
+            if (ref.target == blueprint::kCursorState) return cursor_field(cursor, ref.field.value_or("step"));
+            const auto v = states.find(ref.target);
+            return v == states.end() ? json() : pair_field(v->second, ref.field);
+        }
+        case blueprint::Reference::Kind::control: return pair_field(control(ref.target), ref.field);
+        case blueprint::Reference::Kind::selection: {
+            const auto p = picks.find(ref.target);
+            if (p == picks.end()) return nullptr;
+            if (ref.entity && p->second.entity != *ref.entity) return nullptr;
+            if (!ref.field) return pick_fields_json(p->second);
+            return pick_field(p->second, *ref.field);
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace
+
+json frame_value(const PageFrame& frame, const blueprint::Reference& ref) {
+    return reference_value(ref, frame.cursor, frame.states, frame.picks, [&](const std::string& id) {
+        const auto it = frame.controls.find(id);
+        return it == frame.controls.end() ? json() : it->second;
+    });
+}
 
 struct ValueStore::Impl {
     mutable std::mutex mutex;
@@ -244,32 +284,9 @@ struct ValueStore::Impl {
         return v->second;
     }
 
-    static json pair_field(const json& v, const std::optional<std::string>& field) {
-        if (!field) return v;
-        if (!v.is_array() || v.size() != 2) return nullptr;
-        if (*field == "lo") return v[0];
-        if (*field == "hi") return v[1];
-        return nullptr;
-    }
-
     // The value `ref` reads, without its default.
     json read(const blueprint::Reference& ref) const {
-        switch (ref.kind) {
-            case blueprint::Reference::Kind::state: {
-                if (ref.target == blueprint::kCursorState) return cursor_field(cursor, ref.field.value_or("step"));
-                const auto v = state_values.find(ref.target);
-                return v == state_values.end() ? json() : pair_field(v->second, ref.field);
-            }
-            case blueprint::Reference::Kind::control: return pair_field(control_now(ref.target), ref.field);
-            case blueprint::Reference::Kind::selection: {
-                const auto p = picks.find(ref.target);
-                if (p == picks.end()) return nullptr;
-                if (ref.entity && p->second.entity != *ref.entity) return nullptr;
-                if (!ref.field) return pick_fields_json(p->second);
-                return pick_field(p->second, *ref.field);
-            }
-        }
-        return nullptr;
+        return reference_value(ref, cursor, state_values, picks, [&](const std::string& id) { return control_now(id); });
     }
 
     // ---- writing ---------------------------------------------------------------

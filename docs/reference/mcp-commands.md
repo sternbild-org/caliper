@@ -21,7 +21,7 @@ See [Caliper MCP](../agents/mcp-server.md) and [Caliper API](../agents/http-api.
 
 ## Group Summary
 
-The command table defines 112 commands across 30 groups: 104 MCP tools for agents and 8 session-only commands.
+The command table defines 113 commands across 30 groups: 104 MCP tools for agents and 9 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
@@ -377,6 +377,7 @@ The `caliper-mcp` server omits them from `tools/list` and refuses them for `mcp`
 
 | Command | Effect | Flags | Arguments | Brief | Summary |
 |---|---|---|---|---|---|
+| `annotation.pick` | `change` | `read-only`, `frame-thread` | `id` (string, required), `panel` (string, required), `x` (number, required), `y` (number, required) | Reports a click on a plot annotation. | Sends one pick event with the annotation id and the position in plot coordinates. The panel keeps its selection. |
 | `chat.get` | `read` | `read-only`, `frame-thread` | `since` (integer) | Returns the side chat's header and the conversation items changed after a stamp. | Returns the side chat's header and one page of its conversation: the items that changed after the stamp since, oldest change first. Every change of an item takes the conversation's next stamp. Pass stamp of the result as since of the next call, or the stamp of the last item while more is true. A since older than the last drop of the oldest items returns the whole conversation with reset true: replace what you hold. A page holds as much JSON as a page of data.query, and at least one item. It changes nothing. |
 | `chat.send` | `change` | `read-only`, `frame-thread` | `text` (string, required) | Sends a message to the side chat's agent, as the chat's input does. | Sends the person's message to the agent of the side chat, as Enter in the chat's input does, and makes the chat when the app has not made it yet. The agent starts first when it does not run, and the message waits for its session. One turn runs at a time: during a turn, or while a message waits for the agent's start, it is refused with acp.turn_active, and with no agent with chat.no_agent. A fault of the agent's start shows in the conversation as a FAILED row, and state is failed. The input's own text and draft stay as they are. |
 | `chat.cancel` | `change` | `read-only`, `frame-thread` | None | Cancels the side chat's running turn, as the chat's Cancel button does. | Asks the side chat's agent to end its running turn, as the chat's Cancel button does: state is cancelling until the agent ends the turn, which then ends with STOPPED. Without a running turn it changes nothing and returns the state. |

@@ -1884,6 +1884,18 @@ const Row kRows[] = {
       "properties": {
         "value": {"description": "The value that the control holds now."}}})json",
      R"json({"id": "gain", "value": 1.5})json"},
+    {"annotation.pick", false, false, true,
+     "Reports a click on a plot annotation.",
+     "Sends one pick event with the annotation id and the position in plot coordinates. "
+     "The panel keeps its selection.",
+     R"json({"type": "object", "additionalProperties": false, "required": ["panel", "id", "x", "y"],
+      "properties": {
+        "panel": {"$use": "id", "description": "The panel that contains the annotation."},
+        "id": {"$use": "id", "description": "The annotation that the person clicked."},
+        "x": {"type": "number", "description": "The horizontal position in data units."},
+        "y": {"type": "number", "description": "The vertical position in data units."}}})json",
+     kNoArgs,
+     R"json({"panel": "loss", "id": "peak", "x": 5, "y": 1.25})json", false},
     {"selection.set", false, false, true,
      "Selects or clears an entity item or piece item in a blueprint panel.",
      "Makes a pick in a panel: the entity and the item at index, a program that draws in the panel and the item "
@@ -2745,6 +2757,7 @@ const Effect kEffects[] = {
     {"state.set", E::change},  // session state: no undo step and no journal entry
     {"state.get", E::read},
     {"control.set", E::change},
+    {"annotation.pick", E::change},
     {"selection.set", E::change},
     {"selection.get", E::read},
     {"entity.set", E::edit},

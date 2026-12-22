@@ -262,6 +262,13 @@ struct PanelProgress {
     bool translucent = false;
 };
 
+// A draw can submit a command. It cannot edit the published values or reach the session.
+struct BlueprintFrameInput {
+    const caliper_builder::blueprint::Blueprint& blueprint;
+    const caliper_builder::PageFrame& frame;
+    std::vector<caliper_builder::CommandInvocation>& commands;
+};
+
 struct BlueprintPanelView {
     caliper::SourceGate source_gate;
     bool held_sources = false;
@@ -303,6 +310,7 @@ struct BlueprintPanelView {
     // panel draws inside its plot. Null: none drawn.
     const caliper_builder::blueprint::Panel* blueprint_panel = nullptr;
     const BlueprintLiveHost* instruments = nullptr;
+    const BlueprintFrameInput* published = nullptr;
 };
 
 // Draws one prepared panel into `rect` of the current window: the title

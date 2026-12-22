@@ -11688,6 +11688,64 @@
       "summary": "Sets the value of a control that binds value or a state, as a person's edit does, and returns the value. It adds a control event with the origin of the caller. A control that binds a parameter takes run.set_param, and this command refuses it with control.not_settable. It changes the session and not the workspace, so it has no undo step."
     },
     {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The annotation that the person clicked.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "panel": {
+            "description": "The panel that contains the annotation.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "x": {
+            "description": "The horizontal position in data units.",
+            "type": "number"
+          },
+          "y": {
+            "description": "The vertical position in data units.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "panel",
+          "id",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "brief": "Reports a click on a plot annotation.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "id": "peak",
+          "panel": "loss",
+          "x": 5,
+          "y": 1.25
+        }
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "annotation.pick",
+      "result": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "summary": "Sends one pick event with the annotation id and the position in plot coordinates. The panel keeps its selection."
+    },
+    {
       "agents": true,
       "args": {
         "additionalProperties": false,

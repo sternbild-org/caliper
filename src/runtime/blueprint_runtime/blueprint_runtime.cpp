@@ -1357,9 +1357,10 @@ void draw_panel_component(
                 hist.y[i] = H.counts[i];
             }
             input.series["hist"] = std::move(hist);
-            if (view.blueprint_panel && view.instruments) {
+            if (view.blueprint_panel && (view.published || view.instruments)) {
                 input.plot_overlay_hook = [&view]() {
-                    draw_plot_annotations(*view.blueprint_panel, *view.instruments);
+                    if (view.published) draw_plot_annotations(*view.blueprint_panel, *view.published);
+                    else draw_plot_annotations(*view.blueprint_panel, *view.instruments);
                 };
             }
             break;
@@ -4391,6 +4392,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     if (!blueprint_) return;
     const blueprint::Blueprint& shown = blueprint_preview_ ? *blueprint_preview_ : *blueprint_;
     BlueprintLiveHost instruments = instrument_host(&shown);
+    std::optional<BlueprintFrameInput> published;
+    if (page_frame_) published.emplace(BlueprintFrameInput{shown, *page_frame_, ui_states_->control_commands});
     // Scene annotations and the panel layout read the same sources throughout this draw.
     struct RestoreFrameInstruments {
         const BlueprintLiveHost*& frame;
@@ -4949,7 +4952,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             e.view.blueprint_panel = shown.find_panel(lp.id);
             // The draw of a moved panel kind gets no pointer into the session.
             e.view.instruments = e.shown ? nullptr : &instruments;
-            e.view.live_header = history_ && history_->frame_cursor().live && !blueprint_preview_;
+            e.view.published = e.shown ? &*published : nullptr;
+            e.view.live_header = !blueprint_preview_ && (e.shown ? published->frame.cursor.live :
+                                                         history_ && history_->frame_cursor().live);
 #ifndef __EMSCRIPTEN__
             e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
 #endif
@@ -5269,7 +5274,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 #endif
                 note_panel(lp.id, now.waits != reported.waits ? PanelAnswer::waiting :
                                   now.holds != reported.holds ? PanelAnswer::held : PanelAnswer::answered);
-            if (e.view.blueprint_panel) draw_panel_overlays(*e.view.blueprint_panel, f.content, L, instruments);   // blueprint_annotations.h
+            if (e.view.blueprint_panel && e.view.instruments)
+                draw_panel_overlays(*e.view.blueprint_panel, f.content, L, *e.view.instruments);
+            e.view.published = nullptr;
+            e.view.instruments = nullptr;
             if (const auto slow = slow_panels_.find(lp.id); slow != slow_panels_.end())   // program.slow_pass
                 caliper_ui::draw_ui_slow_frame_mark(f.content.Min, f.content.Max, slow->second, to_ui_look(L),
                                                     ImGui::GetWindowDrawList());

@@ -14,6 +14,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <map>
 
 #include "core/session/tests/helpers.h"
 #include "core/session/tests/parquet_writer.h"
@@ -824,4 +825,31 @@ TEST_CASE("page.snapshot versions distinguish workspaces with the same run and i
     REQUIRE_MESSAGE(decoded.ok(), decoded.why);
     REQUIRE(decoded.snapshot.frame);
     CHECK(decoded.snapshot.frame->workspace_generation.empty());
+}
+
+TEST_CASE("the published annotation keeps the newest evaluation beside the held step") {
+    Fixture f("page_snapshot_annotation");
+    ok(*f.s, "source.add", {{"id", "metric"}, {"catalog", "live:metric.loss"}});
+    ok(*f.s, "source.add", {{"id", "score"}, {"catalog", "live:eval.score"}});
+    ok(*f.s, "source.add", {{"id", "recorded"}, {"catalog", "live:eval.score"}, {"history", 2}});
+    ok(*f.s, "panel.create", {{"id", "bins"}, {"primitive", "histogram"}, {"bind", {{"values", "metric"}}}});
+    ok(*f.s, "annotation.set",
+       {{"panel", "bins"}, {"annotation", {{"id", "floor"}, {"kind", "threshold"}, {"axis", "x"}, {"value", 0.5},
+                                          {"text", "Now {now:.0f}  Then {then:.0f}"},
+                                          {"fields", {{"now", "score"}, {"then", "recorded"}}}}}});
+    auto& history = f.s->history();
+    history.append_view("live:metric.loss", 10, f32_tensor({1}, {0.5f}));
+    history.append_view("live:eval.score", 10, f32_tensor({1}, {1.0f}));
+    CursorState hold;
+    hold.live = false;
+    hold.step = 10;
+    REQUIRE(history.set_cursor(hold).step == 10);
+    history.append_view("live:metric.loss", 20, f32_tensor({1}, {0.25f}));
+    history.append_view("live:eval.score", 20, f32_tensor({1}, {2.0f}));
+    const auto page = f.snapshot(json::object());
+    REQUIRE(page.frame);
+    CHECK(page.frame->cursor.step == 10);
+    std::map<std::string, double> displayed;
+    for (const auto& field : page.frame->kept_values) displayed[field.source] = field.value.element(0);
+    CHECK(displayed == std::map<std::string, double>{{"recorded", 1.0}, {"score", 2.0}});
 }

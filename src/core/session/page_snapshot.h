@@ -114,6 +114,9 @@ struct PageFrame {
 // The shown panel `panel` of the frame, or null when the frame has none for it.
 const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel);
 
+// The value of a reference in the published frame, before the reference default.
+nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& ref);
+
 struct PageSnapshot {
     std::string instrument;
     bool open_in_app = false;

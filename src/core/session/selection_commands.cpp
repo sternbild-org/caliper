@@ -370,6 +370,32 @@ CommandOutput selection_set(const CommandContext& ctx, InteractiveContext& ic) {
     return CommandOutput::ok(json{{"fields", all}});
 }
 
+// The click names the annotation that the person saw. The panel or the annotation
+// can disappear between the draw and the next command drain.
+CommandOutput annotation_pick(const CommandContext& ctx, InteractiveContext& ic) {
+    const auto& args = ctx.invocation.args;
+    const std::string panel_id = str_arg(args, "panel");
+    const auto* panel = ic.blueprint.find_panel(panel_id);
+    if (!panel)
+        return CommandOutput::fail(
+            Error(caliper_codes::kPanelNotFound, "The open blueprint has no panel " + panel_id + ".", "args.panel"));
+    const std::string id = str_arg(args, "id");
+    for (const auto& annotation : panel->annotations) {
+        if (annotation.id != id) continue;
+        if (ic.events) {
+            Event event;
+            event.kind = EventKind::pick;
+            event.panel = panel_id;
+            event.origin = command_origin_name(ctx.invocation.origin);
+            event.fields = json{{"annotation", id}, {"position", json::array({args.at("x"), args.at("y")})}};
+            ic.events->push(std::move(event));
+        }
+        return CommandOutput::ok(json::object());
+    }
+    return CommandOutput::fail(Error(caliper_codes::kAnnotationNotFound,
+                                     "The panel " + panel_id + " has no annotation " + id + ".", "args.id"));
+}
+
 CommandOutput selection_get(const CommandContext& ctx, InteractiveContext& ic) {
     const std::string panel_id = str_arg(ctx.invocation.args, "panel");
     if (!ic.blueprint.find_panel(panel_id))
@@ -384,6 +410,7 @@ CommandOutput selection_get(const CommandContext& ctx, InteractiveContext& ic) {
 CommandOutput selection_command(const CommandContext& ctx, InteractiveContext& ic) {
     if (!ic.blueprint_open)
         return CommandOutput::fail(Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open."));
+    if (ctx.invocation.name == "annotation.pick") return annotation_pick(ctx, ic);
     if (ctx.invocation.name == "selection.set") return selection_set(ctx, ic);
     if (ctx.invocation.name == "selection.get") return selection_get(ctx, ic);
     return CommandOutput::fail(not_implemented(ctx.invocation.name));

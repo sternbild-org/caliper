@@ -504,8 +504,10 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     for (auto& [kept, version] : history.resources_at(pb.program_pins, at_step))
         resources.push_back({std::move(kept), std::move(version)});
     std::vector<SnapshotKeptValue> text_values;
+    // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
     for (const std::string& source : pb.text_sources)
-        if (auto v = history.at(source, chain.cursor_step); v && v->second.sample_rate_hz() == 0)
+        if (auto v = kept_value_at(history, &resolved, source, chain.cursor_step, &sources);
+            v && v->second.sample_rate_hz() == 0)
             text_values.push_back({source, v->first, std::move(v->second)});
     RunControl* control = run_control.load();
     std::optional<RunState> run_state;

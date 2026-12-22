@@ -340,6 +340,18 @@ TEST_CASE("the runtime prepares the selected table columns from the published ro
     CHECK(table.cells.front().front() == "0");
 }
 
+TEST_CASE("the runtime counts histogram samples from the published tensor") {
+    const std::string root = fresh_dir("frame-histogram");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", {{"id", "bins"}, {"primitive", "histogram"}, {"bind", {{"values", "attn"}}}});
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& histogram = prepared_from_frame(runtime, *session, "bins").histogram;
+    CHECK(histogram.total == 64);
+    REQUIRE_FALSE(histogram.counts.empty());
+    CHECK(histogram.counts.back() == 8);
+}
+
 TEST_CASE("panel.render: base64 and the command's result form") {
     CHECK(blueprint_base64("") == "");
     CHECK(blueprint_base64("f") == "Zg==");
