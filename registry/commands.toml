@@ -131,19 +131,19 @@ catalog_entry = '''
     "name": {"type": "string", "description": "The name part of the id. For a table it is the table's name in SQL."},
     "title": {"type": "string", "description": "A name for a person."},
     "origin": {"$use": "origin", "description": "Where the source comes from: a loader and its file, a database table, a live view, a feed channel, or a metrics run and tag."},
-    "columns": {"type": ["array", "null"], "items": {"$use": "column"},
-                "description": "For a table, feed or metric, its columns with their DuckDB types; null for a tensor or live view."},
-    "rows": {"type": ["integer", "null"], "description": "For a table, feed or metric, its number of rows, or null when it is not known; null for a tensor or live view."},
-    "dtype": {"type": ["string", "null"], "enum": ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "f16", "f32", "f64", "bool", null],
-              "description": "For a tensor or live view, its element type; null for a tabular source, and for a live view before its first snapshot."},
-    "shape": {"type": ["array", "null"], "items": {"type": "integer", "minimum": 0}, "maxItems": 8,
-              "description": "For a tensor or live view, the size of each axis, at most 8 axes; null otherwise."},
-    "rate_hz": {"type": ["number", "null"], "description": "How often new values arrive, in hertz: snapshots per second for a live view, the nominal rate of a feed channel, or the sampling rate along axis 0 of an audio tensor; null when the source has no rate."},
-    "bytes": {"type": ["integer", "null"], "description": "The size of the data in bytes, or null when it is not known."},
+    "columns": {"anyOf": [{"type": "array", "items": {"$use": "column"}}, {"type": "null"}], "description": "For a table, feed or metric, its columns with their DuckDB types; null for a tensor or live view."},
+    "rows": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "For a table, feed or metric, its number of rows, or null when it is not known; null for a tensor or live view."},
+    "dtype": {"anyOf": [{"type": "string", "enum": ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "f16", "f32", "f64", "bool"]}, {"type": "null"}],
+      "description": "For a tensor or live view, its element type; null for a tabular source, and for a live view before its first snapshot."},
+    "shape": {"anyOf": [{"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8}, {"type": "null"}],
+      "description": "For a tensor or live view, the size of each axis, at most 8 axes; null otherwise."},
+    "rate_hz": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "How often new values arrive, in hertz: snapshots per second for a live view, the nominal rate of a feed channel, or the sampling rate along axis 0 of an audio tensor; null when the source has no rate."},
+    "bytes": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The size of the data in bytes, or null when it is not known."},
     "wire": {"type": "boolean", "description": "Whether the source can be streamed to Caliper Web, so that a blueprint that binds it also runs on the web."},
     "warnings": {"type": "array", "items": {"type": "string"}, "description": "Notes about the source, such as that it was loaded weights-only from a pickle file."},
-    "updated_at": {"type": ["string", "null"], "description": "When the source's data last changed, in UTC ISO 8601, or null."}}}'''
-cell = '''{"type": ["string", "number", "boolean", "null"]}'''
+    "updated_at": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "When the source's data last changed, in UTC ISO 8601, or null."}}}'''
+cell = '''{"anyOf": [{"type": "string"}, {"type": "number"}, {"type": "boolean"}, {"type": "null"}]}'''
 catalog_sample = '''
 {
   "type": "object", "additionalProperties": false,
@@ -151,33 +151,29 @@ catalog_sample = '''
   "properties": {
     "id": {"type": "string", "description": "The source id."},
     "kind": {"type": "string", "enum": ["table", "tensor", "live", "feed", "metric", "run"], "description": "The source's kind."},
-    "columns": {"type": ["array", "null"], "items": {"$use": "column"}, "description": "For a tabular source, its columns, in the order of each row's cells; null otherwise."},
-    "rows": {"type": ["array", "null"], "items": {"type": "array", "items": {"$use": "cell"}},
-             "description": "For a tabular source, the rows given, each a list of cells in column order: a table's first rows, a feed's newest, a metric's last by step. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text. Null otherwise."},
-    "total_rows": {"type": ["integer", "null"], "description": "The source's row count when it is known, else null."},
+    "columns": {"anyOf": [{"type": "array", "items": {"$use": "column"}}, {"type": "null"}], "description": "For a tabular source, its columns, in the order of each row's cells; null otherwise."},
+    "rows": {"anyOf": [{"type": "array", "items": {"type": "array", "items": {"$use": "cell"}}}, {"type": "null"}],
+      "description": "For a tabular source, the rows given, each a list of cells in column order: a table's first rows, a feed's newest, a metric's last by step. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text. Null otherwise."},
+    "total_rows": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The source's row count when it is known, else null."},
     "truncated": {"type": "boolean", "description": "Whether the source has more rows than were given."},
     "cut_cells": {"type": "integer", "description": "How many string cells were cut to 1024 bytes."},
-    "dtype": {"type": ["string", "null"], "description": "For a tensor-shaped source, its element type; null otherwise."},
-    "shape": {"type": ["array", "null"], "items": {"type": "integer"}, "description": "For a tensor-shaped source, its shape; null otherwise."},
-    "stats": {"type": ["object", "null"], "additionalProperties": false,
-              "required": ["count", "sampled", "exact", "nonfinite", "min", "max", "mean", "std"],
-              "description": "For a tensor-shaped source, statistics over its elements; null otherwise.",
-              "properties": {
-                "count": {"type": "integer", "description": "The tensor's number of elements."},
-                "sampled": {"type": "integer", "description": "How many elements were read: all of them up to 2^26, else an even stride."},
-                "exact": {"type": "boolean", "description": "Whether every element was read."},
-                "nonfinite": {"type": "integer", "description": "How many of the elements read are NaN or infinite."},
-                "min": {"type": ["number", "null"], "description": "The smallest finite value, or null when there is none."},
-                "max": {"type": ["number", "null"], "description": "The largest finite value, or null."},
-                "mean": {"type": ["number", "null"], "description": "The mean of the finite values, or null."},
-                "std": {"type": ["number", "null"], "description": "The population standard deviation of the finite values, or null."}}},
-    "slice": {"type": ["object", "null"], "additionalProperties": false, "required": ["start", "shape", "values"],
-              "description": "For a tensor-shaped source, a box of its values; null otherwise.",
-              "properties": {
-                "start": {"type": "array", "items": {"type": "integer"}, "description": "The box's first index on each axis."},
-                "shape": {"type": "array", "items": {"type": "integer"}, "description": "The box's size on each axis."},
-                "values": {"type": "array", "items": {"type": ["number", "boolean", "string"]},
-                           "description": "The box's values in row-major order; NaN and infinities are the strings nan, inf and -inf."}}}}}'''
+    "dtype": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "For a tensor-shaped source, its element type; null otherwise."},
+    "shape": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}], "description": "For a tensor-shaped source, its shape; null otherwise."},
+    "stats": {"anyOf": [{"type": "object", "properties": {"count": {"type": "integer",
+      "description": "The tensor's number of elements."}, "sampled": {"type": "integer",
+      "description": "How many elements were read: all of them up to 2^26, else an even stride."}, "exact": {"type": "boolean",
+      "description": "Whether every element was read."}, "nonfinite": {"type": "integer",
+      "description": "How many of the elements read are NaN or infinite."}, "min": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "The smallest finite value, or null when there is none."}, "max": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "The largest finite value, or null."}, "mean": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "The mean of the finite values, or null."}, "std": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "The population standard deviation of the finite values, or null."}}, "required": ["count", "sampled", "exact", "nonfinite", "min", "max", "mean", "std"], "additionalProperties": false}, {"type": "null"}],
+      "description": "For a tensor-shaped source, statistics over its elements; null otherwise."},
+    "slice": {"anyOf": [{"type": "object", "properties": {"start": {"type": "array", "items": {"type": "integer"},
+      "description": "The box's first index on each axis."}, "shape": {"type": "array", "items": {"type": "integer"},
+      "description": "The box's size on each axis."}, "values": {"type": "array", "items": {"anyOf": [{"type": "number"}, {"type": "boolean"}, {"type": "string"}]},
+      "description": "The box's values in row-major order; NaN and infinities are the strings nan, inf and -inf."}}, "required": ["start", "shape", "values"], "additionalProperties": false}, {"type": "null"}],
+      "description": "For a tensor-shaped source, a box of its values; null otherwise."}}}'''
 png = '''
 {
   "type": "object", "additionalProperties": false, "required": ["png_base64", "width", "height"],
@@ -209,12 +205,16 @@ transform = '''
   "type": "object", "additionalProperties": false, "required": ["op"],
   "properties": {
     "op": {"type": "string", "enum": ["slice", "reduce", "normalise", "window", "surface", "path"], "description": "slice selects along one axis; reduce reduces over axes; normalise rescales values; window keeps a range of the source's recent steps as a new leading axis; surface turns a tensor of rank 2 into a height field of geometry; path turns a tensor of rows into a polyline of geometry."},
-    "axis": {"type": ["integer", "array"], "minimum": -8, "maximum": 7, "minItems": 1, "maxItems": 8, "items": {"$use": "axis"},
-             "description": "The axis, from -8 to 7, counting from 0 (negative counts from the end). Required for slice and reduce; reduce also takes a list of 1 to 8 axes. normalise without an axis covers the whole tensor."},
-    "index": {"$use": "reference", "type": ["integer", "object"], "minimum": -9007199254740991, "maximum": 9007199254740991, "description": "slice: the one index to keep, negative counting from the end; it drops the axis. Not with start, stop or step. A number or a reference."},
-    "start": {"$use": "reference", "type": ["integer", "object"], "minimum": -9007199254740991, "maximum": 9007199254740991, "description": "slice: the first index, Python style, negative allowed; window: the first step number, included. A number or a reference."},
-    "stop": {"$use": "reference", "type": ["integer", "object"], "minimum": -9007199254740991, "maximum": 9007199254740991, "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."},
-    "steps": {"$use": "reference", "type": ["integer", "object"], "minimum": 1, "maximum": 65536, "description": "window: the last N kept steps up to the cursor; not with start or stop. A number or a reference."},
+    "axis": {"anyOf": [{"type": "integer", "minimum": -8, "maximum": 7}, {"type": "array", "items": {"$use": "axis"}, "minItems": 1, "maxItems": 8}],
+      "description": "The axis, from -8 to 7, counting from 0 (negative counts from the end). Required for slice and reduce; reduce also takes a list of 1 to 8 axes. normalise without an axis covers the whole tensor."},
+    "index": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "object", "$use": "reference"}],
+      "description": "slice: the one index to keep, negative counting from the end; it drops the axis. Not with start, stop or step. A number or a reference."},
+    "start": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "object", "$use": "reference"}],
+      "description": "slice: the first index, Python style, negative allowed; window: the first step number, included. A number or a reference."},
+    "stop": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "object", "$use": "reference"}],
+      "description": "slice: the index to stop before, Python style; window: the last step number, included. A number or a reference."},
+    "steps": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 65536}, {"type": "object", "$use": "reference"}],
+      "description": "window: the last N kept steps up to the cursor; not with start or stop. A number or a reference."},
     "step": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "slice: the step, at least 1."},
     "fn": {"type": "string", "enum": ["mean", "sum", "min", "max", "std", "var", "norm", "argmax", "argmin", "entropy"],
            "description": "reduce: the function; entropy treats the axis as a probability distribution, in nats; argmax and argmin take one axis."},
@@ -237,20 +237,29 @@ source = '''
 bind = '''
 {
   "type": "object", "required": [],
-  "additionalProperties": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "ui: a named slot binding (up to 16 slots whose names match id) read by ui.luau through sources.series, sources.tensor or sources.table."},
+  "additionalProperties": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "description": "ui: a named slot binding (up to 16 slots whose names match id) read by ui.luau through sources.series, sources.tensor or sources.table."},
   "properties": {
-    "x": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works."},
-    "y": {"$use": "reference", "type": ["string", "array", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$",
-          "minItems": 1, "maxItems": 16, "items": {"$use": "binding"},
-          "description": "series: one binding or a list of 1 to 16 bindings drawn as lines; points: the y coordinates. A reference to a text state whose choices are source ids also works."},
-    "z": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "points: the z coordinates, for a 3-D cloud. A reference to a text state whose choices are source ids also works."},
-    "color": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "points: a value per point that sets its colour through the colormap. A reference to a text state whose choices are source ids also works."},
-    "size": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "points: a value per point that sets its size. A reference to a text state whose choices are source ids also works."},
-    "positions": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "points: a tensor of shape [n, 2] or [n, 3], instead of x, y and z. A reference to a text state whose choices are source ids also works."},
-    "values": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "heatmap: a rank-2 tensor; histogram: the values to count; image: a tensor [H, W], [H, W, 3] or [H, W, 4]. A reference to a text state whose choices are source ids also works."},
-    "rows": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]{0,63}$", "description": "table: the id of a tabular source whose rows are shown. A reference to a text state whose choices are source ids also works."},
-    "value": {"$use": "reference", "type": ["string", "object"], "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$", "description": "text: a column, shown as its last value, or a tensor of one element. A reference to a text state whose choices are source ids also works."},
-    "scene": {"$use": "reference", "type": ["string", "object"], "minLength": 6, "maxLength": 256, "pattern": "^live:.+$", "description": "scene: the live scene of the attached script, as live:<scene name>, such as live:model; catalog.list names the scenes. A reference to a text state whose choices are source ids also works."}}}'''
+    "x": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+      "description": "series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works."},
+    "y": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "array", "items": {"$use": "binding"}, "minItems": 1, "maxItems": 16}, {"type": "object", "$use": "reference"}],
+      "description": "series: one binding or a list of 1 to 16 bindings drawn as lines; points: the y coordinates. A reference to a text state whose choices are source ids also works."},
+    "z": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+      "description": "points: the z coordinates, for a 3-D cloud. A reference to a text state whose choices are source ids also works."},
+    "color": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+      "description": "points: a value per point that sets its colour through the colormap. A reference to a text state whose choices are source ids also works."},
+    "size": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+      "description": "points: a value per point that sets its size. A reference to a text state whose choices are source ids also works."},
+    "positions": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+      "description": "points: a tensor of shape [n, 2] or [n, 3], instead of x, y and z. A reference to a text state whose choices are source ids also works."},
+    "values": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+      "description": "heatmap: a rank-2 tensor; histogram: the values to count; image: a tensor [H, W], [H, W, 3] or [H, W, 4]. A reference to a text state whose choices are source ids also works."},
+    "rows": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, {"type": "object", "$use": "reference"}],
+      "description": "table: the id of a tabular source whose rows are shown. A reference to a text state whose choices are source ids also works."},
+    "value": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+      "description": "text: a column, shown as its last value, or a tensor of one element. A reference to a text state whose choices are source ids also works."},
+    "scene": {"anyOf": [{"type": "string", "minLength": 6, "maxLength": 256, "pattern": "^live:.+$"}, {"type": "object", "$use": "reference"}],
+      "description": "scene: the live scene of the attached script, as live:<scene name>, such as live:model; catalog.list names the scenes. A reference to a text state whose choices are source ids also works."}}}'''
 options = '''
 {
   "type": "object", "additionalProperties": false, "required": [],
@@ -258,9 +267,12 @@ options = '''
     "x_label": {"$use": "label", "description": "series, heatmap, points and histogram: the label of the x axis."},
     "y_label": {"$use": "label", "description": "series, heatmap, points and histogram: the label of the y axis."},
     "z_label": {"$use": "label", "description": "points: the label of the z axis."},
-    "x_range": {"$use": "reference", "type": ["array", "object"], "minItems": 2, "maxItems": 2, "items": {"type": "number"}, "description": "series: a fixed x range, [min, max] with min below max, or a reference to a range."},
-    "y_range": {"$use": "reference", "type": ["array", "object"], "minItems": 2, "maxItems": 2, "items": {"type": "number"}, "description": "series: a fixed y range, [min, max] with min below max, or a reference to a range."},
-    "range": {"$use": "reference", "type": ["array", "object"], "minItems": 2, "maxItems": 2, "items": {"type": "number"}, "description": "heatmap and image: the values at the ends of the colormap; histogram: the binned range; [min, max] with min below max, or a reference to a range."},
+    "x_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+      "description": "series: a fixed x range, [min, max] with min below max, or a reference to a range."},
+    "y_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+      "description": "series: a fixed y range, [min, max] with min below max, or a reference to a range."},
+    "range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+      "description": "heatmap and image: the values at the ends of the colormap; histogram: the binned range; [min, max] with min below max, or a reference to a range."},
     "x_log": {"type": "boolean", "description": "series: a log scale on the x axis."},
     "y_log": {"type": "boolean", "description": "series: a log scale on the y axis; histogram: on the counts."},
     "colormap": {"type": "string", "enum": ["viridis", "magma", "rdbu", "greys", "cividis", "inferno", "plasma", "turbo", "twilight", "coolwarm", "batlow", "vik", "roma", "oslo", "lajolla", "berlin"], "description": "heatmap and points: the colormap; viridis for a heatmap when absent. A blueprint file may also give a reference to a text state whose choices are colormap names, as an entity's colormap does."},
@@ -268,20 +280,20 @@ options = '''
     "columns": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"type": "string", "minLength": 1, "maxLength": 255}, "description": "table: the columns to show, in order, each once."},
     "text": {"type": "string", "maxLength": 16384, "description": "text: static text to show."},
     "up": {"type": "string", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"], "description": "scene: the axis kept upright; the scene's own when absent."},
-    "view_camera": {"type": ["object", "string"], "additionalProperties": false, "required": [], "minLength": 1, "maxLength": 255,
-                    "description": "scene: the camera the panel opens on, an orbit object or the entity path of a camera in the scene; the scene's own when absent.",
-                    "properties": {
-                      "target": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "The point the orbit looks at."},
-                      "distance": {"type": "number", "minimum": 0, "description": "The distance from the target, above 0."},
-                      "azimuth": {"type": "number", "description": "The orbit's azimuth in degrees, read against up."},
-                      "elevation": {"type": "number", "minimum": -89, "maximum": 89, "description": "The orbit's elevation in degrees, from -89 to 89."}}},
+    "view_camera": {"anyOf": [{"type": "object", "properties": {"target": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"},
+      "description": "The point the orbit looks at."}, "distance": {"type": "number", "minimum": 0,
+      "description": "The distance from the target, above 0."}, "azimuth": {"type": "number",
+      "description": "The orbit's azimuth in degrees, read against up."}, "elevation": {"type": "number", "minimum": -89, "maximum": 89,
+      "description": "The orbit's elevation in degrees, from -89 to 89."}}, "required": [], "additionalProperties": false}, {"type": "string", "minLength": 1, "maxLength": 255}],
+      "description": "scene: the camera the panel opens on, an orbit object or the entity path of a camera in the scene; the scene's own when absent."},
     "include": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 255}, "description": "scene: entity path patterns to draw, where * matches one path segment and ** any number; every entity when absent."},
     "exclude": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 255}, "description": "scene: entity path patterns not to draw, applied after include."},
     "labels": {"type": "boolean", "description": "scene: whether the entities' labels are drawn; true by default."},
     "axes": {"type": "boolean", "description": "scene: whether the axes and the ground grid are drawn; true by default."},
     "scale_bar": {"type": "boolean", "description": "scene: whether a scale bar in the scene's units is drawn; false by default."},
-    "legend": {"type": ["string", "boolean"], "enum": ["auto", true, false], "description": "auto, true or false; auto shows a legend for two series or more, or a colormap."},
-    "box": {"type": ["string", "array"], "minLength": 4, "maxLength": 4, "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": 0}, "description": "scene with entities: the data box, auto or three positive proportions of its x, y and z sides."},
+    "legend": {"anyOf": [{"type": "string", "enum": ["auto"]}, {"type": "boolean", "enum": [true, false]}], "description": "auto, true or false; auto shows a legend for two series or more, or a colormap."},
+    "box": {"anyOf": [{"type": "string", "minLength": 4, "maxLength": 4}, {"type": "array", "items": {"type": "number", "minimum": 0}, "minItems": 3, "maxItems": 3}],
+      "description": "scene with entities: the data box, auto or three positive proportions of its x, y and z sides."},
     "views": {"type": "array", "maxItems": 16, "description": "scene: the saved views, each with a unique name.",
               "items": {"type": "object", "additionalProperties": false, "required": ["name"],
                         "properties": {
@@ -303,7 +315,7 @@ panel = '''
   "properties": {
     "id": {"$use": "id", "description": "The panel's id."},
     "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws."},
-    "title": {"type": ["string", "null"], "description": "The panel's title, or null when it has none."},
+    "title": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The panel's title, or null when it has none."},
     "closable": {"type": "boolean", "description": "Whether the person or a command can close or remove the panel; true when absent."},
     "bind": {"$use": "bind", "description": "The panel's bindings, by slot."},
     "options": {"$use": "options", "description": "The panel's options."}}}'''
@@ -317,10 +329,11 @@ layout = '''
                         "properties": {
                           "id": {"$use": "id", "description": "The node's id; it must not be a panel's or a control's id."},
                           "split": {"type": "string", "enum": ["horizontal", "vertical", "tabs"], "description": "horizontal puts the children side by side, vertical one above another, tabs in tabs."},
-                          "ratio": {"type": ["number", "null"], "minimum": 0.05, "maximum": 0.95, "description": "For a split of exactly two children, the share of the first, from 0.05 to 0.95; null for an even split and for tabs."},
+                          "ratio": {"anyOf": [{"type": "number", "minimum": 0.05, "maximum": 0.95}, {"type": "null"}],
+                            "description": "For a split of exactly two children, the share of the first, from 0.05 to 0.95; null for an even split and for tabs."},
                           "shares": {"type": "array", "minItems": 2, "maxItems": 64, "items": {"type": "number", "minimum": 0}, "description": "One positive share for each child of a split, in place of ratio; each child first gets its minimum and the rest goes by the shares."},
                           "mins": {"description": "A JSON object that gives a panel or control child, by its id, its minimum size as [columns, lines] of the text scale, each an integer from 4 to 400."},
-                          "title": {"type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The node's tab label when it is a child of tabs, or null."},
+                          "title": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}], "description": "The node's tab label when it is a child of tabs, or null."},
                           "children": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$use": "id"}, "description": "Panel ids, control ids and node ids, in order: 2 to 64 for a split, 1 to 64 for tabs; each node is used once."}}}}}}'''
 # Controls (design/instruments.md, Control Table).
 control_bind = '''
@@ -330,8 +343,10 @@ control_options = '''
 {
   "type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "min": {"$use": "reference", "type": ["number", "object"], "description": "slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent."},
-    "max": {"$use": "reference", "type": ["number", "object"], "description": "slider: the high end of the range, above min, a number or a reference to a control, a selection or a state such as the cursor's latest; with param:, the parameter's own maximum when absent."},
+    "min": {"anyOf": [{"type": "number"}, {"type": "object", "$use": "reference"}],
+      "description": "slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent."},
+    "max": {"anyOf": [{"type": "number"}, {"type": "object", "$use": "reference"}],
+      "description": "slider: the high end of the range, above min, a number or a reference to a control, a selection or a state such as the cursor's latest; with param:, the parameter's own maximum when absent."},
     "step": {"type": "number", "minimum": 0, "description": "slider: the step between values, above 0; continuous when absent."},
     "log": {"type": "boolean", "description": "slider: a log scale, which needs min above 0; with param:, the parameter's own scale when absent."},
     "value": {"type": "number", "description": "slider bound to value: the number it starts with, min when absent."},
@@ -343,7 +358,7 @@ control = '''
   "properties": {
     "id": {"$use": "id", "description": "The control's id."},
     "kind": {"type": "string", "enum": ["slider", "button", "transport"], "description": "What the control is."},
-    "title": {"type": ["string", "null"], "description": "The control's title, or null when it has none."},
+    "title": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The control's title, or null when it has none."},
     "closable": {"type": "boolean", "description": "Whether the person or a command can close or remove the control; true when absent."},
     "bind": {"type": "string", "description": "The control's target, such as param:lr."},
     "options": {"$use": "control_options", "description": "The control's options."}}}'''
@@ -353,8 +368,9 @@ run_param = '''
   "properties": {
     "name": {"type": "string", "description": "The parameter's name, as the script registered it with caliper.param."},
     "type": {"type": "string", "enum": ["number", "integer", "boolean", "choice", "text"], "description": "The parameter's type."},
-    "value": {"type": ["number", "integer", "boolean", "string"], "description": "The value the script uses now."},
-    "pending": {"type": ["number", "integer", "boolean", "string", "null"], "description": "A value that was sent and applies at the script's next step, or null."},
+    "value": {"anyOf": [{"type": "number"}, {"type": "integer"}, {"type": "boolean"}, {"type": "string"}], "description": "The value the script uses now."},
+    "pending": {"anyOf": [{"type": "number"}, {"type": "integer"}, {"type": "boolean"}, {"type": "string"}, {"type": "null"}],
+      "description": "A value that was sent and applies at the script's next step, or null."},
     "min": {"type": "number", "description": "The lowest value the script accepts; absent when it set none."},
     "max": {"type": "number", "description": "The highest value the script accepts; absent when it set none."},
     "log": {"type": "boolean", "description": "Whether the parameter is shown on a log scale."},
@@ -375,7 +391,8 @@ run_params = '''
   "items": {"type": "object", "additionalProperties": false, "required": ["name", "value"],
             "properties": {
               "name": {"type": "string", "minLength": 1, "maxLength": 63, "description": "The parameter's name, as the script registers it."},
-              "value": {"type": ["number", "integer", "boolean", "string"], "maxLength": 256, "description": "Its value: a number, true or false, or a string of at most 256 bytes."}}}}'''
+              "value": {"anyOf": [{"type": "number"}, {"type": "integer"}, {"type": "boolean"}, {"type": "string", "maxLength": 256}],
+                "description": "Its value: a number, true or false, or a string of at most 256 bytes."}}}}'''
 run_entry = '''
 {
   "type": "object", "additionalProperties": false,
@@ -387,12 +404,12 @@ run_entry = '''
     "script": {"type": "string", "description": "The script: its path in the workspace for a managed run, its name for the person's script."},
     "args": {"type": "array", "items": {"type": "string"}, "description": "The script's arguments."},
     "params": {"$use": "run_params", "description": "The parameter values the run started with, or for a fork the values it changed."},
-    "parent": {"type": ["string", "null"], "description": "The run a fork started from, or null."},
-    "step": {"type": ["integer", "null"], "description": "The step of the run's latest checkpoint, or null before its first."},
-    "exit_code": {"type": ["integer", "null"], "description": "The process's exit code once it ended, a signal as its negative number; null while it runs."},
+    "parent": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The run a fork started from, or null."},
+    "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the run's latest checkpoint, or null before its first."},
+    "exit_code": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The process's exit code once it ended, a signal as its negative number; null while it runs."},
     "attached": {"type": "boolean", "description": "Whether the app shows this run now."},
     "stopping": {"type": "boolean", "description": "Whether run.stop asked the run to stop."},
-    "error": {"type": ["string", "null"], "description": "Why the run failed, in one sentence; null otherwise."}}}'''
+    "error": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Why the run failed, in one sentence; null otherwise."}}}'''
 # GPU programs and interventions (design/gpu-programs.md)
 entity_path = '''{"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9_.-]{1,63}(/[A-Za-z0-9_.-]{1,63}){0,15}$", "description": "An entity path of a scene, such as programs/ribbons: segments of letters, digits, _, . and - joined by /."}'''
 compiler_message = '''
@@ -461,7 +478,8 @@ piece_input = '''{"type": "object", "additionalProperties": false, "required": [
 piece_param = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The parameter's name, a field of the generated struct Params that both halves read as params.<name>."}, "type": {"type": "string", "enum": ["f32", "i32", "u32"], "description": "The field's type; f32 when absent."}, "default": {"type": "number", "description": "The value when an instance gives none; 0 when absent."}, "min": {"type": "number", "description": "The least value; with max, an instance without a value gets a range control."}, "max": {"type": "number", "description": "The greatest value."}, "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The label of the control."}}}'''
 piece_resource = '''{"type": "object", "additionalProperties": false, "required": ["id", "kind"], "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The resource's id, a WGSL name, unique among the piece's inputs, resources and draw buffers."}, "kind": {"type": "string", "enum": ["buffer", "texture"], "description": "buffer: count elements of a layout; texture: an image of a format and a size per version, which the derive half writes as a packed array<u32> with the size in <id>_size and the draw half samples as texture_2d<f32>, or texture_2d<u32> for r32uint."}, "element": {"type": "string", "enum": ["f32", "i32", "u32", "vec2<f32>", "vec4<f32>", "vec2<u32>", "vec4<u32>", "u8", "u16"], "description": "buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields."}, "struct": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,31}$", "description": "buffer: the name of the struct that the composer generates from fields."}, "fields": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2<f32>|vec4<f32>|vec2<u32>|vec4<u32>)$"}, "description": "buffer: the struct's fields in order, each written name: type."}, "count": {"type": "integer", "minimum": 1, "maximum": 134217728, "description": "buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements."}, "counted": {"type": "boolean", "description": "buffer: the derive half also gets the counter <id>_count, an atomic<u32> set to zero before each run, and the valid elements are the first min(counter, count); false when absent."}, "width": {"type": "integer", "minimum": 1, "maximum": 8192, "description": "texture: the largest width of a version in pixels."}, "height": {"type": "integer", "minimum": 1, "maximum": 8192, "description": "texture: the largest height of a version in pixels."}, "format": {"type": "string", "enum": ["rgba8unorm", "r8unorm", "r32uint"], "description": "texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad)."}, "texels": {"type": "integer", "minimum": 1, "maximum": 67108864, "description": "texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published."}, "publish": {"type": "boolean", "description": "false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read."}, "clear": {"type": "boolean", "description": "true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before."}, "keep": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "The versions that the app's step history keeps, thinned evenly over the run; 256 when absent."}}}'''
 piece_derive = '''{"type": "object", "additionalProperties": false, "required": ["passes"], "properties": {"passes": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["entry"], "properties": {"entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "The compute entry point of derive.wgsl; never main."}, "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": "The workgroup counts x, y and z; [1, 1, 1] when absent."}, "writes": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "The resources that the pass changes; a published resource that no pass names is sent after the first run only."}}}, "description": "The compute passes, run in this order in one submit at a pass of the shared cadence."}, "time_ms": {"type": "number", "minimum": 0.01, "maximum": 50, "description": "The wish for the GPU time of one run of all passes in milliseconds. Slower runs lower the rate (program.slow_pass), never a stop."}, "memory_mb": {"type": "integer", "minimum": 1, "maximum": 512, "description": "The budget of the resources and the bound tensors in MiB; 64 when absent."}, "every": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "The fewest steps between two runs; the shared cadence may run it less often, never more often."}}}'''
-piece_draw_pass = '''{"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["compute", "render"], "description": "compute: a dispatch that may write draw buffers; render: a draw into target \"host\" or an offscreen target."}, "entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "compute: the compute entry point of draw.wgsl."}, "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": "compute: the workgroup counts; [1, 1, 1] when absent."}, "writes": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "compute: the draw buffers that the pass changes."}, "vertex": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "render: the vertex entry point; absent for a full-screen triangle drawn by the prelude's caliper_fullscreen."}, "fragment": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "render: the fragment entry point."}, "target": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "render: host, the scene panel's color, ID and depth, or an offscreen target; host when absent."}, "reads": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "Offscreen targets that the pass samples; an earlier pass of the frame wrote them, and the pass never reads its own target."}, "instances": {"type": ["integer", "string"], "description": "render: the instance count from 1 to 4194304, or the id of a buffer resource or buffer input whose valid count at the cursor is the count; 1 when absent."}, "vertices": {"type": "integer", "minimum": 1, "maximum": 65536, "description": "render: the vertices of one instance; 3 for a full-screen triangle, necessary with vertex."}, "indices": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "render with a vertex entry and a list topology: a published buffer resource or buffer input of u32 elements, whose valid elements the pass draws as an index buffer; each index is the vertex_index of the vertex entry, whose reads are bounds-checked. vertices then counts nothing."}, "topology": {"type": "string", "enum": ["triangle_list", "triangle_strip", "line_list", "line_strip", "point_list"], "description": "render: the topology; triangle_list when absent."}, "blend": {"type": "string", "enum": ["opaque", "alpha", "additive"], "description": "render: the color blend; opaque into host and additive into an offscreen target when absent. The ID never blends."}, "depth": {"type": "string", "enum": ["none", "test", "write"], "description": "render into host: none, a less-or-equal test, or the test with a write; write with a vertex entry and none for a full-screen triangle when absent. Offscreen targets have no depth."}, "pick": {"type": "boolean", "description": "render into host: the fragment returns CaliperPicked and writes pick::id(item) at location 1, which the pick readback reads; false when absent."}}}'''
+piece_draw_pass = '''{"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["compute", "render"], "description": "compute: a dispatch that may write draw buffers; render: a draw into target \"host\" or an offscreen target."}, "entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "compute: the compute entry point of draw.wgsl."}, "workgroups": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "description": "compute: the workgroup counts; [1, 1, 1] when absent."}, "writes": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "compute: the draw buffers that the pass changes."}, "vertex": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "render: the vertex entry point; absent for a full-screen triangle drawn by the prelude's caliper_fullscreen."}, "fragment": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "render: the fragment entry point."}, "target": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "render: host, the scene panel's color, ID and depth, or an offscreen target; host when absent."}, "reads": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "description": "Offscreen targets that the pass samples; an earlier pass of the frame wrote them, and the pass never reads its own target."}, "instances": {"anyOf": [{"type": "integer"}, {"type": "string"}],
+  "description": "render: the instance count from 1 to 4194304, or the id of a buffer resource or buffer input whose valid count at the cursor is the count; 1 when absent."}, "vertices": {"type": "integer", "minimum": 1, "maximum": 65536, "description": "render: the vertices of one instance; 3 for a full-screen triangle, necessary with vertex."}, "indices": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "render with a vertex entry and a list topology: a published buffer resource or buffer input of u32 elements, whose valid elements the pass draws as an index buffer; each index is the vertex_index of the vertex entry, whose reads are bounds-checked. vertices then counts nothing."}, "topology": {"type": "string", "enum": ["triangle_list", "triangle_strip", "line_list", "line_strip", "point_list"], "description": "render: the topology; triangle_list when absent."}, "blend": {"type": "string", "enum": ["opaque", "alpha", "additive"], "description": "render: the color blend; opaque into host and additive into an offscreen target when absent. The ID never blends."}, "depth": {"type": "string", "enum": ["none", "test", "write"], "description": "render into host: none, a less-or-equal test, or the test with a write; write with a vertex entry and none for a full-screen triangle when absent. Offscreen targets have no depth."}, "pick": {"type": "boolean", "description": "render into host: the fragment returns CaliperPicked and writes pick::id(item) at location 1, which the pick readback reads; false when absent."}}}'''
 piece_draw = '''{"type": "object", "additionalProperties": false, "required": ["passes"], "properties": {"camera": {"type": "string", "enum": ["orbit", "pan_zoom", "none"], "description": "The built-in camera of the panel: orbit in 3-D, pan_zoom in 2-D, or none for clip space; orbit when absent."}, "buffers": {"type": "array", "maxItems": 4, "items": {"type": "object", "additionalProperties": false, "required": ["id", "count"], "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The buffer's id, unique among the piece's inputs, resources and draw buffers."}, "element": {"type": "string", "enum": ["f32", "i32", "u32", "vec2<f32>", "vec4<f32>", "vec2<u32>", "vec4<u32>"], "description": "a plain element type; give either element, or struct with fields."}, "struct": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,31}$", "description": "the name of the struct that the composer generates from fields."}, "fields": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2<f32>|vec4<f32>|vec2<u32>|vec4<u32>)$"}, "description": "the struct's fields in order, each written name: type."}, "count": {"type": "integer", "minimum": 1, "maximum": 33554432, "description": "The elements."}, "reset": {"type": "string", "enum": ["install", "cursor", "resource"], "description": "When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent."}}}, "description": "Buffers that the draw half keeps between frames."}, "targets": {"type": "array", "maxItems": 4, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The target's id, which the draw half samples as texture_2d<f32>."}, "scale": {"type": "number", "minimum": 0.25, "maximum": 1, "description": "The size against target \"host\": 1, 0.5 or 0.25; 1 when absent."}, "clear": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}, "description": "The color at the start of each frame; transparent black when absent."}}}, "description": "Offscreen rgba8unorm targets, such as a glow for a bloom."}, "passes": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$use": "piece_draw_pass"}, "description": "The passes of one frame, in this order."}, "pick": {"type": "object", "additionalProperties": false, "required": ["resource", "fields"], "properties": {"position": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "Optional function with signature fn(item: u32) -> vec4<f32> for GPU brush and lasso, with world xyz and a positive validity flag in w."}, "resource": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A buffer resource with a struct."}, "fields": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$"}, "description": "The struct's fields that the pick event carries, in this order; its first four integer fields are the tensor indices of the linked selection."}}, "description": "The item map: a picked item is an element index of the resource."}, "text": {"type": "object", "additionalProperties": false, "required": ["anchors"], "properties": {"anchors": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A buffer resource with a struct; one label at each valid element."}, "position": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "The vec4<f32> field whose xyz is the label's world position; position when absent."}, "string": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "The u32 field that indexes strings; string when absent."}, "priority": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$", "description": "An f32 field; a label of a higher priority wins an overlap."}, "strings": {"type": "array", "maxItems": 4096, "items": {"type": "string", "maxLength": 64}, "description": "The texts of the labels."}, "strings_from": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A published buffer with at most 8224 strings, each with at most 64 bytes of u32 fields. Its stride or first zero byte ends each UTF-8 string. Invalid UTF-8 hides the label."}, "align": {"type": "string", "enum": ["placed", "left", "right", "center"], "description": "placed: the placer chooses one of eight places around the anchor; left, right and center pin each label at its anchor with the start, the end or the middle of its text there. placed when absent."}, "hover": {"type": "object", "additionalProperties": false, "required": ["anchor"], "properties": {"anchor": {"type": "integer", "minimum": 0, "maximum": 511, "description": "The anchor index for the local hover label."}, "string_offset": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The string index offset for a local item hit. Zero when absent."}}, "description": "A local item hit selects this label's text."}, "selected": {"type": "object", "additionalProperties": false, "required": ["anchor", "param"], "properties": {"anchor": {"type": "integer", "minimum": 0, "maximum": 511, "description": "The anchor index for the selected label."}, "param": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "An i32 or u32 draw parameter with the selected item index."}, "string_offset": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The string index offset for a selected item. Zero when absent."}}, "description": "The current draw parameter selects this label from the shown item map."}}, "description": "Labels that the viewer draws and places."}, "frame_ms": {"type": "number", "minimum": 0.1, "maximum": 16, "description": "The most GPU time of the draw half in one frame in milliseconds. Over it on 30 frames in a row, the program records a warning and keeps drawing."}, "memory_mb": {"type": "integer", "minimum": 1, "maximum": 512, "description": "The budget of the resources, buffer inputs, draw buffers and targets in the viewer, in MiB; 64 when absent."}}}'''
 piece_ui = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"frame_ms": {"type": "number", "minimum": 0.01, "maximum": 16, "description": "The most CPU time of the UI script in one frame in milliseconds; 4 when absent."}}}'''
 piece = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name, at most 32 characters; its workspace folder is pieces/<name>/<version>/."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The piece's version; 1 when absent. A saved version never changes."}, "description": {"type": "string", "maxLength": 256, "description": "One line that says what the piece draws or publishes."}, "inputs": {"type": "array", "maxItems": 8, "items": {"$use": "piece_input"}, "description": "The typed inputs that an instance binds."}, "params": {"type": "array", "maxItems": 16, "items": {"$use": "piece_param"}, "description": "The parameters, which become controls when an instance gives no value."}, "resources": {"type": "array", "maxItems": 8, "items": {"$use": "piece_resource"}, "description": "The resources that the derive half writes; the published ones are outputs."}, "imports": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}@[1-9][0-9]{0,5}$"}, "description": "Lib modules by name and version, such as colormap@1, whose items the WGSL calls as colormap::magma."}, "depends": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["name", "version"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Its version."}}}, "description": "Pieces whose outputs feed this piece's buffer inputs, or that are drawn with it."}, "derive": {"$use": "piece_derive", "description": "The derive half, which runs in the training script; absent for a piece that only draws or runs a UI script."}, "draw": {"$use": "piece_draw", "description": "The draw half, which runs in the viewer every frame; absent for a piece that only publishes or runs a UI script."}, "ui": {"$use": "piece_ui", "description": "The UI script half, which runs in a ui panel every frame; absent for a GPU-only piece."}, "sample": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": false, "required": ["input", "shape"], "properties": {"input": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "A tensor or buffer input of the piece."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1}, "description": "The sample's shape; its file is sample/<input>.bin, raw little-endian elements."}, "data": {"type": "string", "maxLength": 1398104, "description": "The file's bytes in base64, when a command writes it; at most 1 MiB for all samples."}}}, "description": "A small input for the preview."}, "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The piece's hash over its canonical manifest and its resolved source files; Caliper App computes it, and a given value must match."}, "files": {"type": "object", "additionalProperties": false, "required": [], "properties": {"common": {"type": "string", "maxLength": 65536, "description": "common.wgsl: structs, constants and functions that both halves include."}, "derive": {"type": "string", "maxLength": 65536, "description": "derive.wgsl: the derive half's compute entry points."}, "draw": {"type": "string", "maxLength": 65536, "description": "draw.wgsl: the draw half's entry points."}, "ui": {"type": "string", "maxLength": 262144, "description": "ui.luau: the sandboxed Luau script for a ui panel."}}, "description": "The WGSL and Luau files of the piece; WGSL files carry no binding and no directive, because the prelude, the composer and the imports declare the rest."}}}'''
@@ -477,15 +495,19 @@ program_status = '''
     "kind": {"type": "string", "enum": ["geometry", "pixels", "tensor", "operator", "piece"], "description": "The program's output kind, piece for an instance of a piece, or operator for the first surface or path step of a source over a live tensor, which runs in the script and has the id operator.<source>.<step index>."},
     "host": {"type": "string", "enum": ["script", "viewer", "none"], "description": "Where it runs: script for a program in the attached script, viewer for the draw half of a piece, none when nothing runs it."},
     "state": {"type": "string", "enum": ["waiting", "review", "compiled", "running", "refused", "stopped"], "description": "waiting for a host, review in a foreign blueprint without a review, compiled before its first pass, running, refused by a check, or stopped by a limit."},
-    "every": {"type": ["integer", "null"], "description": "The steps between two passes of the program: the cadence N that all programs share, or a multiple of N for a larger limits.every; null before the first pass."},
-    "every_min": {"type": ["integer", "null"], "description": "The declared limits.every; null when absent."},
-    "last_pass_ms": {"type": ["number", "null"], "description": "The GPU time of the last pass or frame in milliseconds, or null."},
-    "median_pass_ms": {"type": ["number", "null"], "minimum": 0, "description": "The median GPU time of the last 3 passes in milliseconds, or null."},
-    "last_cost_ms": {"type": ["number", "null"], "description": "The pass cost D in milliseconds: in a training run, the time that a pass adds to the wall clock; in an interpretability run, the program work time of the pass; null before it is measured."},
-    "step_ms": {"type": ["number", "null"], "description": "The base training step time b in milliseconds far from a pass; null in interpretability runs or before it is measured."},
-    "overhead_share": {"type": ["number", "null"], "minimum": 0, "description": "The measured share of the training time that the passes take, D / (N b), which training runs aim to keep at or below 0.04; null in interpretability runs or before it is measured."},
-    "passes_per_s": {"type": ["number", "null"], "minimum": 0, "description": "The passes of the program a second on the run's wall clock, over its last passes; null before its second pass and while it does not run."},
-    "last_step": {"type": ["integer", "null"], "description": "The script's step of the last pass, or null."},
+    "every": {"anyOf": [{"type": "integer"}, {"type": "null"}],
+      "description": "The steps between two passes of the program: the cadence N that all programs share, or a multiple of N for a larger limits.every; null before the first pass."},
+    "every_min": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The declared limits.every; null when absent."},
+    "last_pass_ms": {"anyOf": [{"type": "number"}, {"type": "null"}], "description": "The GPU time of the last pass or frame in milliseconds, or null."},
+    "median_pass_ms": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}], "description": "The median GPU time of the last 3 passes in milliseconds, or null."},
+    "last_cost_ms": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "The pass cost D in milliseconds: in a training run, the time that a pass adds to the wall clock; in an interpretability run, the program work time of the pass; null before it is measured."},
+    "step_ms": {"anyOf": [{"type": "number"}, {"type": "null"}], "description": "The base training step time b in milliseconds far from a pass; null in interpretability runs or before it is measured."},
+    "overhead_share": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}],
+      "description": "The measured share of the training time that the passes take, D / (N b), which training runs aim to keep at or below 0.04; null in interpretability runs or before it is measured."},
+    "passes_per_s": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}],
+      "description": "The passes of the program a second on the run's wall clock, over its last passes; null before its second pass and while it does not run."},
+    "last_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The script's step of the last pass, or null."},
     "runs": {"type": "integer", "minimum": 0, "description": "The number of successful passes."},
     "failed_passes": {"type": "integer", "minimum": 0, "description": "The number of passes that the GPU driver ended with an error."},
     "last_failure": {"type": "object", "additionalProperties": false, "required": ["code", "message", "line", "column"], "description": "The latest GPU failure, when present.",
@@ -497,41 +519,38 @@ program_status = '''
                        "occurrence": {"type": "integer", "minimum": 0, "description": "The number of GPU failures that affected this program."}}},
     "memory_bytes": {"type": "integer", "minimum": 0, "description": "The bytes of its output buffers and bound tensors."},
     "memory_limit_bytes": {"type": "integer", "minimum": 0, "description": "The budget from limits.memory_mb."},
-    "error": {"type": ["object", "null"], "additionalProperties": false, "required": ["code", "message", "line", "column"], "description": "The last error, or null.",
-              "properties": {
-                "code": {"type": "string", "description": "A stable code, such as program.device_lost."},
-                "message": {"type": "string", "description": "One plain sentence that says what happened."},
-                "line": {"type": "integer", "minimum": 0, "description": "The line in the source, or 0."},
-                "column": {"type": "integer", "minimum": 0, "description": "The column in the source, or 0."}}},
-    "warning": {"type": ["object", "null"], "additionalProperties": false, "required": ["code", "message", "line", "column"], "description": "The active warning while running, such as program.over_budget, or null.",
-                "properties": {
-                  "code": {"type": "string", "description": "A stable code, such as program.over_budget."},
-                  "message": {"type": "string", "description": "One plain sentence that says what happened."},
-                  "line": {"type": "integer", "minimum": 0, "description": "The line in the source, or 0."},
-                  "column": {"type": "integer", "minimum": 0, "description": "The column in the source, or 0."}}},
+    "error": {"anyOf": [{"type": "object", "properties": {"code": {"type": "string",
+      "description": "A stable code, such as program.device_lost."}, "message": {"type": "string",
+      "description": "One plain sentence that says what happened."}, "line": {"type": "integer", "minimum": 0,
+      "description": "The line in the source, or 0."}, "column": {"type": "integer", "minimum": 0,
+      "description": "The column in the source, or 0."}}, "required": ["code", "message", "line", "column"], "additionalProperties": false}, {"type": "null"}],
+      "description": "The last error, or null."},
+    "warning": {"anyOf": [{"type": "object", "properties": {"code": {"type": "string",
+      "description": "A stable code, such as program.over_budget."}, "message": {"type": "string",
+      "description": "One plain sentence that says what happened."}, "line": {"type": "integer", "minimum": 0,
+      "description": "The line in the source, or 0."}, "column": {"type": "integer", "minimum": 0,
+      "description": "The column in the source, or 0."}}, "required": ["code", "message", "line", "column"], "additionalProperties": false}, {"type": "null"}],
+      "description": "The active warning while running, such as program.over_budget, or null."},
     "sha256": {"type": "string", "description": "The SHA-256 of the source that runs, in hex; empty when none runs."},
     "piece": {"$use": "piece_pin", "description": "An instance: its pin; absent for another program."},
-    "draw": {"type": ["object", "null"], "additionalProperties": false, "description": "An instance whose piece draws: its draw half in the viewer; absent for another program.",
-             "required": ["state", "frame_ms", "frame_limit_ms", "memory_bytes", "memory_limit_bytes", "resource_step", "draws", "instances", "error", "warning"],
-             "properties": {
-               "state": {"type": "string", "enum": ["waiting", "review", "compiled", "running", "refused", "stopped"], "description": "The draw half's state in the viewer: review in a foreign blueprint without a review of the piece's hash."},
-               "frame_ms": {"type": ["number", "null"], "description": "The GPU time of its last frame in milliseconds, or null."},
-               "frame_limit_ms": {"type": "number", "description": "Its draw.frame_ms."},
-               "memory_bytes": {"type": "integer", "minimum": 0, "description": "The bytes of its resources, buffer inputs, draw buffers and targets in the viewer."},
-               "memory_limit_bytes": {"type": "integer", "minimum": 0, "description": "Its draw.memory_mb in bytes."},
-               "resource_step": {"type": ["integer", "null"], "description": "The step of the newest resource version that a frame drew, or null."},
-               "draws": {"type": "integer", "minimum": 0, "description": "The draw records of its last frame in the viewer: one for each render pass that drew instances, a pass into an offscreen target too. 0 when the viewer's last try of a frame drew nothing."},
-               "instances": {"type": "integer", "minimum": 0, "description": "The sum of the instance counts of those draw records."},
-               "error": {"type": ["object", "null"], "additionalProperties": false, "required": ["code", "message", "where"], "description": "The draw half's last error, or null.",
-                         "properties": {
-                           "code": {"type": "string", "description": "A stable code, such as program.draw_timeout."},
-                           "message": {"type": "string", "description": "One plain sentence that names the pass, its time or memory, and its limit."},
-                           "where": {"type": "string", "description": "The pass, such as draw.passes[1], or empty."}}},
-               "warning": {"type": ["object", "null"], "additionalProperties": false, "required": ["code", "message", "where"], "description": "The draw half's frame-budget warning while running, or null.",
-                           "properties": {
-                             "code": {"type": "string", "description": "A stable code, such as program.draw_over_time."},
-                             "message": {"type": "string", "description": "One plain sentence that names the pass, its time, and its limit."},
-                             "where": {"type": "string", "description": "The pass, such as draw.passes[1], or draw."}}}}}}}'''
+    "draw": {"anyOf": [{"type": "object", "properties": {"state": {"type": "string", "enum": ["waiting", "review", "compiled", "running", "refused", "stopped"],
+      "description": "The draw half's state in the viewer: review in a foreign blueprint without a review of the piece's hash."}, "frame_ms": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "The GPU time of its last frame in milliseconds, or null."}, "frame_limit_ms": {"type": "number",
+      "description": "Its draw.frame_ms."}, "memory_bytes": {"type": "integer", "minimum": 0,
+      "description": "The bytes of its resources, buffer inputs, draw buffers and targets in the viewer."}, "memory_limit_bytes": {"type": "integer", "minimum": 0,
+      "description": "Its draw.memory_mb in bytes."}, "resource_step": {"anyOf": [{"type": "integer"}, {"type": "null"}],
+      "description": "The step of the newest resource version that a frame drew, or null."}, "draws": {"type": "integer", "minimum": 0,
+      "description": "The draw records of its last frame in the viewer: one for each render pass that drew instances, a pass into an offscreen target too. 0 when the viewer's last try of a frame drew nothing."}, "instances": {"type": "integer", "minimum": 0,
+      "description": "The sum of the instance counts of those draw records."}, "error": {"anyOf": [{"type": "object", "properties": {"code": {"type": "string",
+      "description": "A stable code, such as program.draw_timeout."}, "message": {"type": "string",
+      "description": "One plain sentence that names the pass, its time or memory, and its limit."}, "where": {"type": "string",
+      "description": "The pass, such as draw.passes[1], or empty."}}, "required": ["code", "message", "where"], "additionalProperties": false}, {"type": "null"}],
+      "description": "The draw half's last error, or null."}, "warning": {"anyOf": [{"type": "object", "properties": {"code": {"type": "string",
+      "description": "A stable code, such as program.draw_over_time."}, "message": {"type": "string",
+      "description": "One plain sentence that names the pass, its time, and its limit."}, "where": {"type": "string",
+      "description": "The pass, such as draw.passes[1], or draw."}}, "required": ["code", "message", "where"], "additionalProperties": false}, {"type": "null"}],
+      "description": "The draw half's frame-budget warning while running, or null."}}, "required": ["state", "frame_ms", "frame_limit_ms", "memory_bytes", "memory_limit_bytes", "resource_step", "draws", "instances", "error", "warning"], "additionalProperties": false}, {"type": "null"}],
+      "description": "An instance whose piece draws: its draw half in the viewer; absent for another program."}}}'''
 intervention_point = '''
 {
   "type": "object", "additionalProperties": false, "required": ["point", "kind", "module", "head", "type", "shape"],
@@ -539,12 +558,12 @@ intervention_point = '''
     "point": {"type": "string", "description": "The point's name: a module's dotted name, <module>#<h> for a head, or <block>.<probe> for a semantic probe."},
     "kind": {"type": "string", "enum": ["module", "head"], "description": "module for a module or semantic probe, head for one attention head."},
     "module": {"type": "string", "description": "The module's dotted name."},
-    "head": {"type": ["integer", "null"], "description": "The head's index, or null for a module."},
+    "head": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The head's index, or null for a module."},
     "type": {"type": "string", "description": "The module's class name, such as Linear or MultiheadAttention."},
-    "shape": {"type": ["array", "null"], "items": {"type": "integer"}, "description": "The shape of the module's last output, or null before the first step."},
+    "shape": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}], "description": "The shape of the module's last output, or null before the first step."},
     "probe": {"type": "string", "enum": ["resid_pre", "mlp_in", "mlp_out", "attn_pattern"], "description": "The optional semantic form. attn_pattern is read-only."},
     "layer": {"type": "integer", "minimum": 0, "description": "The optional decoder layer index, from zero."},
-    "pattern": {"type": ["string", "null"], "enum": ["softmax", null], "description": "The optional attention pattern form, or null for another semantic probe."}}}'''
+    "pattern": {"anyOf": [{"type": "string", "enum": ["softmax"]}, {"type": "null"}], "description": "The optional attention pattern form, or null for another semantic probe."}}}'''
 guard_entry = '''
 {"type": "object", "additionalProperties": false, "required": ["used", "limit", "ratio"], "properties": {
   "used": {"type": "integer", "minimum": 0, "description": "Highest observed count or byte usage for this guard."},
@@ -568,8 +587,12 @@ guard_usage = '''
   "source_texture_texels": {"$use": "guard_entry", "description": "Largest source texture count against the texel guard."},
   "source_scene_points": {"$use": "guard_entry", "description": "Largest source scene batch against the vertex guard."},
   "pick_mask_bytes": {"$use": "guard_entry", "description": "Cumulative mask exports, GPU readbacks, and CPU mask bytes against the frame guard."}}}'''
-intervention_spec = '''{"type": "object", "additionalProperties": false, "required": ["point"], "properties": {"point": {"type": "string", "description": "The point name from intervene.points.", "minLength": 1, "maxLength": 255}, "op": {"type": "string", "description": "The legacy discriminator. Supply op or kind. Steer stays reserved.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "kind": {"type": "string", "description": "The operation discriminator. It must equal op when both are present.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "from_step": {"type": ["integer", "null"], "description": "The first step, or null for the next step.", "minimum": 0, "maximum": 9007199254740991}, "until_step": {"type": ["integer", "null"], "description": "The exclusive end step, or null until cleared.", "minimum": 0, "maximum": 9007199254740991}, "positions": {"type": "array", "description": "Selected token positions. Omission selects all, and an empty list selects none.", "maxItems": 32, "items": {"type": "integer", "minimum": 0, "maximum": 31}}, "vector": {"type": ["array", "object"], "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width.", "minItems": 1, "maxItems": 16384, "items": {"type": "number"}, "additionalProperties": false, "required": ["source"], "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector."}}}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}}}'''
-intervention = '''{"type": "object", "additionalProperties": false, "required": ["point", "op", "from_step", "until_step", "since_step", "state"], "properties": {"point": {"type": "string", "description": "The point name from intervene.points.", "minLength": 1, "maxLength": 255}, "op": {"type": "string", "description": "The legacy discriminator. Supply op or kind. Steer stays reserved.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "kind": {"type": "string", "description": "The operation discriminator. It must equal op when both are present.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "from_step": {"type": ["integer", "null"], "description": "The first step, or null for the next step.", "minimum": 0, "maximum": 9007199254740991}, "until_step": {"type": ["integer", "null"], "description": "The exclusive end step, or null until cleared.", "minimum": 0, "maximum": 9007199254740991}, "positions": {"type": "array", "description": "Selected token positions. Omission selects all, and an empty list selects none.", "maxItems": 32, "items": {"type": "integer", "minimum": 0, "maximum": 31}}, "vector": {"type": ["array", "object"], "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width.", "minItems": 1, "maxItems": 16384, "items": {"type": "number"}, "additionalProperties": false, "required": ["source"], "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector."}}}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}, "since_step": {"type": ["integer", "null"], "description": "The step the script applied it at, or null while it is pending."}, "state": {"type": "string", "enum": ["pending", "active", "ended"], "description": "pending until the script's next step, active, or ended after until_step."}, "error": {"type": "string", "description": "The execution refusal, when present.", "maxLength": 1024}, "error_code": {"type": "string", "description": "The structured refusal code, when present.", "maxLength": 63}}}'''
+intervention_spec = '''{"type": "object", "additionalProperties": false, "required": ["point"], "properties": {"point": {"type": "string", "description": "The point name from intervene.points.", "minLength": 1, "maxLength": 255}, "op": {"type": "string", "description": "The legacy discriminator. Supply op or kind. Steer stays reserved.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "kind": {"type": "string", "description": "The operation discriminator. It must equal op when both are present.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "from_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The first step, or null for the next step."}, "until_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The exclusive end step, or null until cleared."}, "positions": {"type": "array", "description": "Selected token positions. Omission selects all, and an empty list selects none.", "maxItems": 32, "items": {"type": "integer", "minimum": 0, "maximum": 31}}, "vector": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 16384}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
+  "description": "Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector."}}, "required": ["source"], "additionalProperties": false}],
+  "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}}}'''
+intervention = '''{"type": "object", "additionalProperties": false, "required": ["point", "op", "from_step", "until_step", "since_step", "state"], "properties": {"point": {"type": "string", "description": "The point name from intervene.points.", "minLength": 1, "maxLength": 255}, "op": {"type": "string", "description": "The legacy discriminator. Supply op or kind. Steer stays reserved.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "kind": {"type": "string", "description": "The operation discriminator. It must equal op when both are present.", "enum": ["ablate", "add", "scale", "clamp", "patch", "steer"]}, "from_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The first step, or null for the next step."}, "until_step": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}], "description": "The exclusive end step, or null until cleared."}, "positions": {"type": "array", "description": "Selected token positions. Omission selects all, and an empty list selects none.", "maxItems": 32, "items": {"type": "integer", "minimum": 0, "maximum": 31}}, "vector": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 16384}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
+  "description": "Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector."}}, "required": ["source"], "additionalProperties": false}],
+  "description": "The add vector (a finite number array, a source slot reference {\"source\": \"<slot>\"}, or an out-of-band float32 buffer). Its length must match the point width."}, "coefficient": {"type": "number", "description": "The finite coefficient for add."}, "feature": {"type": "integer", "description": "The feature for scale or clamp.", "minimum": 0, "maximum": 2147483647}, "multiplier": {"type": "number", "description": "The finite multiplier for scale."}, "value": {"type": "number", "description": "The finite activation for clamp."}, "source_prompt": {"type": "string", "description": "The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "source_position": {"type": "integer", "description": "The one source position, or matching positions when absent.", "minimum": 0, "maximum": 31}, "dictionary": {"type": "string", "description": "The configured dictionary identifier for scale or clamp.", "minLength": 1, "maxLength": 255}, "since_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step the script applied it at, or null while it is pending."}, "state": {"type": "string", "enum": ["pending", "active", "ended"], "description": "pending until the script's next step, active, or ended after until_step."}, "error": {"type": "string", "description": "The execution refusal, when present.", "maxLength": 1024}, "error_code": {"type": "string", "description": "The structured refusal code, when present.", "maxLength": 63}}}'''
 # Pieces of the instrument commands (design/instrument-interface.md, Commands).
 orbit = '''
 {
@@ -608,7 +631,7 @@ cursor_source = '''
     "steps": {"type": "integer", "description": "How many steps the source keeps."},
     "requested": {"type": "integer", "description": "How many steps the blueprint asks the source to keep."},
     "bytes": {"type": "integer", "description": "The size of the kept steps in bytes."},
-    "note": {"type": ["string", "null"], "description": "Why the source keeps fewer steps than it asks for, or null."}}}'''
+    "note": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Why the source keeps fewer steps than it asks for, or null."}}}'''
 # What a blueprint edit returns besides its own fields.
 warnings = '''{"type": "array", "items": {"$use": "diagnostic"}, "description": "What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web."}'''
 diff = '''{"type": "string", "description": "The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change."}'''
@@ -630,7 +653,7 @@ step_summary = '''
     "id": {"type": "integer", "description": "The step's number; each new step gets a higher one."},
     "label": {"type": "string", "description": "The name of the step's first command, such as panel.patch."},
     "count": {"type": "integer", "description": "How many commands the step holds, merged ones included."},
-    "group": {"type": ["string", "null"], "description": "The group the step's commands were sent with, or null."},
+    "group": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The group the step's commands were sent with, or null."},
     "origin": {"type": "string", "enum": ["ui", "builder", "agent", "mcp", "api"],
                "description": "Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API."},
     "at": {"type": "string", "description": "The UTC time of the step's newest command, in ISO 8601."}}}'''
@@ -652,10 +675,10 @@ result = '''
   "properties": {
     "abi_epoch": {"type": "integer", "description": "The Instrument ABI epoch that instrument libraries must be built for."},
     "host": {"type": "string", "description": "The app's host compatibility version, which min_host checks."},
-    "libtorch": {"type": ["string", "null"], "description": "The libtorch version, or null when the app has none."},
-    "sdk": {"type": ["string", "null"], "description": "The Caliper SDK version, or null when it is not known."},
+    "libtorch": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The libtorch version, or null when the app has none."},
+    "sdk": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The Caliper SDK version, or null when it is not known."},
     "services": {"type": "array", "items": {"type": "string"}, "description": "The service ids the app offers to instruments, such as caliper.data.v1."},
-    "ui_stack": {"type": ["string", "null"], "description": "A fingerprint of the interface libraries, or null."},
+    "ui_stack": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "A fingerprint of the interface libraries, or null."},
     "version": {"type": "string", "description": "The Caliper version."}}}'''
 examples = ['''{}''']
 
@@ -824,7 +847,7 @@ result = '''
     "columns": {"type": "array", "items": {"$use": "column"}, "description": "The result's columns, in order."},
     "rows": {"type": "array", "items": {"type": "array", "items": {"$use": "cell"}}, "description": "The rows, each a list of cells in column order. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text."},
     "total_rows": {"type": "integer", "minimum": 0, "description": "Total rows produced by the SELECT across all pages."},
-    "next_cursor": {"type": ["integer", "null"], "minimum": 0, "description": "Cursor to pass to the next data.query call when more rows remain, or null at the end."},
+    "next_cursor": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "description": "Cursor to pass to the next data.query call when more rows remain, or null at the end."},
     "truncated": {"type": "boolean", "description": "Whether more rows remain after this page (true when next_cursor is non-null)."},
     "elapsed_ms": {"type": "number", "description": "How long the query took, in milliseconds."}}}'''
 examples = ['''{"sql": "SELECT step, loss FROM run42_metrics ORDER BY step", "limit": 100}''']
@@ -892,7 +915,7 @@ result = '''
         "path": {"type": "string", "description": "The file or glob it reads, relative to the workspace."},
         "status": {"type": "string", "enum": ["never_run", "ok", "failed"], "description": "How its last run went."},
         "outputs": {"$use": "loader_outputs", "description": "The catalog ids of the sources it made."},
-        "updated_at": {"type": ["string", "null"], "description": "When its recipe last changed, in UTC ISO 8601."}}}}}}'''
+        "updated_at": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "When its recipe last changed, in UTC ISO 8601."}}}}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -917,13 +940,12 @@ result = '''
     "reader": {"type": "string", "description": "The reader it uses."},
     "path": {"type": "string", "description": "The file or glob it reads."},
     "status": {"type": "string", "enum": ["never_run", "ok", "failed"], "description": "How its last run went."},
-    "last_run": {"type": ["object", "null"], "additionalProperties": false, "required": ["at", "ok", "error", "elapsed_ms"],
-                 "description": "Its last run, or null when it never ran.",
-                 "properties": {
-                   "at": {"type": "string", "description": "When the run ended, in UTC ISO 8601."},
-                   "ok": {"type": "boolean", "description": "Whether it succeeded."},
-                   "error": {"type": ["string", "null"], "description": "The error code of a failed run, or null."},
-                   "elapsed_ms": {"type": ["number", "null"], "description": "How long it took, in milliseconds, or null when it is not known, as after the workspace was reopened."}}},
+    "last_run": {"anyOf": [{"type": "object", "properties": {"at": {"type": "string",
+      "description": "When the run ended, in UTC ISO 8601."}, "ok": {"type": "boolean",
+      "description": "Whether it succeeded."}, "error": {"anyOf": [{"type": "string"}, {"type": "null"}],
+      "description": "The error code of a failed run, or null."}, "elapsed_ms": {"anyOf": [{"type": "number"}, {"type": "null"}],
+      "description": "How long it took, in milliseconds, or null when it is not known, as after the workspace was reopened."}}, "required": ["at", "ok", "error", "elapsed_ms"], "additionalProperties": false}, {"type": "null"}],
+      "description": "Its last run, or null when it never ran."},
     "outputs": {"$use": "loader_outputs", "description": "The catalog ids of the sources it made."}}}'''
 examples = ['''{"id": "run42-metrics"}''']
 
@@ -1010,8 +1032,8 @@ result = '''
       "items": {"type": "object", "additionalProperties": false, "required": ["id", "rows", "shape"],
         "properties": {
           "id": {"type": "string", "description": "The source's catalog id."},
-          "rows": {"type": ["integer", "null"], "description": "For a table, its row count; null for a tensor."},
-          "shape": {"type": ["array", "null"], "items": {"type": "integer"}, "description": "For a tensor, its shape; null for a table."}}}},
+          "rows": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "For a table, its row count; null for a tensor."},
+          "shape": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}], "description": "For a tensor, its shape; null for a table."}}}},
     "elapsed_ms": {"type": "number", "description": "How long the run took, in milliseconds."}}}'''
 examples = ['''{"id": "run42-metrics"}''']
 
@@ -1113,8 +1135,8 @@ result = '''
 {"type": "object", "additionalProperties": false, "required": ["open"],
   "properties": {
     "open": {"type": "boolean", "description": "True with a blueprint in the result, the open one or the named instrument's; false when no instrument is named and no blueprint is open, and then no other field is given."},
-    "id": {"type": ["string", "null"], "description": "The saved instrument's id in the workspace, or null when the open blueprint has not been saved as an instrument."},
-    "path": {"type": ["string", "null"], "description": "Its file, relative to the workspace, or null when it was never saved."},
+    "id": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The saved instrument's id in the workspace, or null when the open blueprint has not been saved as an instrument."},
+    "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "Its file, relative to the workspace, or null when it was never saved."},
     "dirty": {"type": "boolean", "description": "Whether it has changes that are not saved."},
     "open_in_app": {"type": "boolean", "description": "With instrument: whether the app has that instrument open, so that its live sources, values and kept steps reach panel.data; a saved instrument that is not open shows no live data."},
     "text": {"type": "string", "description": "The blueprint as TOML text, in canonical form."},
@@ -1245,7 +1267,7 @@ result = '''
           "loading": {"type": "boolean", "description": "The panel awaits sources or GPU uploads."},
           "empty_state": {"type": "boolean", "description": "A required source cannot arrive."},
           "partial_frame": {"type": "boolean", "description": "Caliper refused a candidate that it could not retain safely."},
-          "shown_step": {"type": ["integer", "null"], "description": "The complete step on display, or null for static data."},
+          "shown_step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The complete step on display, or null for static data."},
           "missing_sources": {"type": "array", "items": {"type": "string"}, "description": "Missing or unresolved source names encountered by this panel."},
           "empty_sources": {"type": "array", "items": {"type": "string"}, "description": "Empty or unprimed source names encountered by this panel."},
           "nan_sources": {"type": "array", "items": {"type": "string"}, "description": "Sources or draw calls in this panel containing NaN or infinite values."},
@@ -1645,13 +1667,15 @@ args = '''
     "patch": {"type": "object", "additionalProperties": false, "required": [],
               "description": "The keys to change; null removes one.",
               "properties": {
-                "title": {"type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The panel's title."},
-                "closable": {"type": ["boolean", "null"], "description": "Whether the panel can be closed or removed; null restores the default (true)."},
+                "title": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}], "description": "The panel's title."},
+                "closable": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "description": "Whether the panel can be closed or removed; null restores the default (true)."},
                 "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws."},
                 "bind": {"$patch": "bind", "description": "Slots to bind, or null to unbind one."},
                 "options": {"$patch": "options", "description": "Options to set, or null to clear one."},
-                "entity": {"type": ["array", "null"], "maxItems": 256, "items": {"description": "An entity table, a JSON object."}, "description": "scene: the entities of the scene; the list replaces the panel's own, and null removes them."},
-                "annotation": {"type": ["array", "null"], "maxItems": 256, "items": {"description": "An annotation table, a JSON object."}, "description": "The annotations of the panel; the list replaces the panel's own, and null removes them."}}},
+                "entity": {"anyOf": [{"type": "array", "items": {"description": "An entity table, a JSON object."}, "maxItems": 256}, {"type": "null"}],
+                  "description": "scene: the entities of the scene; the list replaces the panel's own, and null removes them."},
+                "annotation": {"anyOf": [{"type": "array", "items": {"description": "An annotation table, a JSON object."}, "maxItems": 256}, {"type": "null"}],
+                  "description": "The annotations of the panel; the list replaces the panel's own, and null removes them."}}},
     "dry_run": {"$use": "dry_run"}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["panel", "warnings", "diff", "applied"],
@@ -1727,7 +1751,8 @@ args = '''
   "properties": {
     "panel": {"$use": "id", "description": "The panel's id in the blueprint."},
     "instrument": {"$use": "id", "description": "A saved instrument's id, from instrument.list; the open blueprint when absent."},
-    "cursor_step": {"type": ["integer", "null"], "minimum": -9007199254740991, "maximum": 9007199254740991, "description": "Read at this viewer's step without moving the app cursor. Null follows the latest publication. Omit to use the app cursor."},
+    "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
+      "description": "Read at this viewer's step without moving the app cursor. Null follows the latest publication. Omit to use the app cursor."},
     "known": {"type": "string", "maxLength": 64, "description": "The version of the data you have, from an earlier answer."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false,
@@ -1737,17 +1762,15 @@ result = '''
     "primitive": {"type": "string", "description": "The panel's primitive, such as series or table."},
     "version": {"type": "string", "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change."},
     "unchanged": {"type": "boolean", "description": "True when known was this version: the data is null and the caller keeps what it has."},
-    "error": {"type": ["object", "null"], "additionalProperties": false, "required": ["code", "message", "where"],
-      "description": "Why the data could not be read, such as resolve.unavailable for a live source that is not attached; null otherwise.",
-      "properties": {
-        "code": {"type": "string", "description": "A stable code, such as resolve.unavailable or resolve.unknown_column."},
-        "message": {"type": "string", "description": "One plain sentence that says what is wrong."},
-        "where": {"type": "string", "description": "The blueprint source or binding it concerns; empty when none."}}},
-    "state": {"type": ["object", "null"], "additionalProperties": false, "required": ["kind", "detail"],
-      "description": "A state of the data in place of the drawing; null when it draws.",
-      "properties": {
-        "kind": {"type": "string", "enum": ["empty", "mismatch"], "description": "empty: no values to draw; mismatch: the data does not fit the slot."},
-        "detail": {"type": "string", "description": "The binding or panel it concerns."}}},
+    "error": {"anyOf": [{"type": "object", "properties": {"code": {"type": "string",
+      "description": "A stable code, such as resolve.unavailable or resolve.unknown_column."}, "message": {"type": "string",
+      "description": "One plain sentence that says what is wrong."}, "where": {"type": "string",
+      "description": "The blueprint source or binding it concerns; empty when none."}}, "required": ["code", "message", "where"], "additionalProperties": false}, {"type": "null"}],
+      "description": "Why the data could not be read, such as resolve.unavailable for a live source that is not attached; null otherwise."},
+    "state": {"anyOf": [{"type": "object", "properties": {"kind": {"type": "string", "enum": ["empty", "mismatch"],
+      "description": "empty: no values to draw; mismatch: the data does not fit the slot."}, "detail": {"type": "string",
+      "description": "The binding or panel it concerns."}}, "required": ["kind", "detail"], "additionalProperties": false}, {"type": "null"}],
+      "description": "A state of the data in place of the drawing; null when it draws."},
     "bounds": {"type": "array", "items": {"type": "string"}, "description": "The bounds that applied, in plain words, such as a line decimated or a table cut."},
     "source_gate": {"type": "object", "additionalProperties": false,
       "description": "Source readiness for one complete panel frame.",
@@ -1756,11 +1779,11 @@ result = '''
         "total": {"type": "integer", "description": "The number of unique bound sources."},
         "complete": {"type": "boolean", "description": "All bound sources are ready at one step."},
         "unavailable": {"type": "boolean", "description": "At least one bound source has a confirmed absence."},
-        "step": {"type": ["integer", "null"], "description": "The selected snapshot step, or null for static sources."},
+        "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The selected snapshot step, or null for static sources."},
         "title": {"type": "string", "description": "The shared title for the loading or empty state."},
         "detail": {"type": "string", "description": "The shared readiness count or absent source instruction."}},
       "required": ["ready", "total", "complete", "unavailable", "step", "title", "detail"]},
-    "data": {"type": ["object", "null"], "additionalProperties": true,
+    "data": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}],
       "description": "The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece."}}}'''
 examples = ['''{"panel": "curves", "instrument": "run42-dashboard"}''']
 
@@ -1877,8 +1900,8 @@ result = '''
 {"type": "object", "additionalProperties": false, "required": ["id", "panel", "source"],
   "properties": {
     "id": {"type": "string", "description": "The preview's id."},
-    "panel": {"type": ["string", "null"], "description": "The panel the preview is scoped to, or null."},
-    "source": {"type": ["string", "null"], "description": "The source the preview is scoped to, or null."}}}'''
+    "panel": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The panel the preview is scoped to, or null."},
+    "source": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The source the preview is scoped to, or null."}}}'''
 examples = ['''{"id": "widget-1", "panel": "heat"}''']
 
 [[commands]]
@@ -1904,8 +1927,8 @@ result = '''
     "edits": {"type": "integer", "description": "How many edits the preview holds."},
     "diff": {"type": "string", "description": "The stacked change as a unified diff of the blueprint's canonical TOML text, from the open blueprint to the preview; empty when they are the same."},
     "warnings": {"$use": "warnings"},
-    "panel": {"type": ["string", "null"], "description": "The panel the preview is scoped to, or null."},
-    "source": {"type": ["string", "null"], "description": "The source the preview is scoped to, or null."}}}'''
+    "panel": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The panel the preview is scoped to, or null."},
+    "source": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The source the preview is scoped to, or null."}}}'''
 examples = ['''{"id": "widget-1"}''']
 
 [[commands]]
@@ -2095,7 +2118,7 @@ result = '''
         "origin": {"type": "string", "enum": ["bundled", "user"], "description": "Who supplied the files."},
         "read_only": {"type": "boolean", "description": "Whether the workspace protects the original."},
         "dirty": {"type": "boolean", "description": "Whether this open instrument has unsaved changes."},
-        "updated_at": {"type": ["string", "null"], "description": "When it was last saved, in UTC ISO 8601."}}}}}}'''
+        "updated_at": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "When it was last saved, in UTC ISO 8601."}}}}}}'''
 examples = ['''{}''']
 
 # review
@@ -2241,8 +2264,8 @@ args = '''
               "description": "The keys to change; null removes one.",
               "properties": {
                 "kind": {"type": "string", "enum": ["slider", "button", "transport"], "description": "What the control is."},
-                "title": {"type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The control's label."},
-                "closable": {"type": ["boolean", "null"], "description": "Whether the control can be closed or removed; null restores the default (true)."},
+                "title": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}], "description": "The control's label."},
+                "closable": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "description": "Whether the control can be closed or removed; null restores the default (true)."},
                 "bind": {"$use": "control_bind"},
                 "options": {"$patch": "control_options", "description": "Options to set, or null to clear one."}}},
     "dry_run": {"$use": "dry_run"}}}'''
@@ -2758,8 +2781,8 @@ result = '''
     "control": {"type": "boolean", "description": "Whether the app may pause the run, set its parameters and run its actions."},
     "why_not": {"type": "string", "description": "When control is false, the reason in one sentence, such as a stream started without control."},
     "state": {"$use": "run_state_name"},
-    "step": {"type": ["integer", "null"], "description": "The script's step, the count of its caliper.step() calls, or null before the first."},
-    "steps_left": {"type": ["integer", "null"], "description": "While stepping, the steps left before the run pauses again; null otherwise."},
+    "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The script's step, the count of its caliper.step() calls, or null before the first."},
+    "steps_left": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "While stepping, the steps left before the run pauses again; null otherwise."},
     "params": {"type": "array", "maxItems": 64, "items": {"$use": "run_param"}, "description": "The parameters the script registered, in its order."},
     "actions": {"type": "array", "maxItems": 64, "items": {"$use": "run_action"}, "description": "The actions the script registered, in its order."}}}'''
 examples = ['''{}''']
@@ -2780,13 +2803,14 @@ args = '''
 {"type": "object", "additionalProperties": false, "required": ["name", "value"],
   "properties": {
     "name": {"type": "string", "minLength": 1, "maxLength": 63, "description": "The parameter's name, from run.state."},
-    "value": {"type": ["number", "integer", "boolean", "string"], "description": "The value must match the parameter type. Text accepts at most 4096 UTF-8 bytes without NUL. A choice accepts one listed value."},
+    "value": {"anyOf": [{"type": "number"}, {"type": "integer"}, {"type": "boolean"}, {"type": "string"}],
+      "description": "The value must match the parameter type. Text accepts at most 4096 UTF-8 bytes without NUL. A choice accepts one listed value."},
     "run": {"$use": "run_id", "description": "The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["name", "value", "pending"],
   "properties": {
     "name": {"type": "string", "description": "The parameter's name."},
-    "value": {"type": ["number", "integer", "boolean", "string"], "description": "The value sent."},
+    "value": {"anyOf": [{"type": "number"}, {"type": "integer"}, {"type": "boolean"}, {"type": "string"}], "description": "The value sent."},
     "pending": {"type": "boolean", "description": "True: the value waits for the script's next step."}}}'''
 examples = ['''{"name": "lr", "value": 0.001}''']
 
@@ -2952,8 +2976,10 @@ summary = """\
     row with the tag, the model step and the log-probabilities, and expand builds an occlusion or affine batch \
     from one [1, C, H, W] input on the model device. A scores request with a key replies in eval.reply.<key>, and \
     a newer request replaces only the waiting request of its own key."""
-args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"values": {"type": ["array", "object"], "minItems": 1, "maxItems": 4194304, "items": {"type": "number"}, "additionalProperties": false, "required": ["source"], "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID that supplies the evaluation tensor."}}, "description": "Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {\"source\": \"<slot>\"} reference, or a binary float32 buffer from cmd.run."}, "source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID whose float32 tensor supplies the evaluation input."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1, "maximum": 4194304}, "description": "Optional tensor dimensions, from 1 to 8 positive integers whose product matches the input element count; defaults to the source tensor shape or [len(values)]."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model evaluation."}, "reply": {"type": "string", "enum": ["full", "scores"], "default": "full", "description": "full publishes the input, the output, the scores and each module activation; scores publishes only the view eval.reply of shape [rows, 2 + classes]: the tag, the model step (-1 before the first step) and the log-probabilities of each row, with no module hooks."}, "tag": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "With reply scores, a number copied into column 0 of each row of eval.reply and into the result, which names the request that a reply answers; 0 when absent."}, "key": {"type": "string", "maxLength": 52, "description": "With reply scores, the requester of the request, such as one panel, never one request: its reply is the view eval.reply.<key>, and a newer request replaces only the waiting request of the same key. A view name, [A-Za-z0-9_][A-Za-z0-9_.-]*, of 1 to 52 bytes, so that eval.reply.<key> fits the 63-byte view name limit; an empty key is refused. Without a key the reply is eval.reply."}, "expand": {"type": "object", "additionalProperties": false, "required": [], "properties": {"occlude": {"type": "object", "additionalProperties": false, "required": ["size", "stride", "fill"], "properties": {"size": {"type": "integer", "minimum": 1, "description": "The side of the square in pixels, at most the input height and width."}, "stride": {"type": "integer", "minimum": 1, "description": "The step between square origins in pixels."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of the covered square."}}, "description": "Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel."}, "affine": {"type": "object", "additionalProperties": false, "required": ["dx", "dy", "angles", "fill"], "properties": {"dx": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves right."}, "dy": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves down."}, "angles": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Rotations about the center in degrees; positive turns counterclockwise as displayed."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input."}}, "description": "Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others."}}, "description": "With reply scores and a [1, C, H, W] input, one of occlude or affine, which builds the evaluated batch on the model device; the batch holds at most 4,194,304 values, and a scores reply at most 4,096 rows."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"type": ["object", "null"], "additionalProperties": true, "description": "The bounded evaluation summary, or null while pending."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"values": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 4194304}, {"type": "object", "properties": {"source": {"type": "string", "minLength": 1, "maxLength": 255,
+  "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID that supplies the evaluation tensor."}}, "required": ["source"], "additionalProperties": false}],
+  "description": "Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {\"source\": \"<slot>\"} reference, or a binary float32 buffer from cmd.run."}, "source": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID whose float32 tensor supplies the evaluation input."}, "shape": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "integer", "minimum": 1, "maximum": 4194304}, "description": "Optional tensor dimensions, from 1 to 8 positive integers whose product matches the input element count; defaults to the source tensor shape or [len(values)]."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model evaluation."}, "reply": {"type": "string", "enum": ["full", "scores"], "default": "full", "description": "full publishes the input, the output, the scores and each module activation; scores publishes only the view eval.reply of shape [rows, 2 + classes]: the tag, the model step (-1 before the first step) and the log-probabilities of each row, with no module hooks."}, "tag": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "With reply scores, a number copied into column 0 of each row of eval.reply and into the result, which names the request that a reply answers; 0 when absent."}, "key": {"type": "string", "maxLength": 52, "description": "With reply scores, the requester of the request, such as one panel, never one request: its reply is the view eval.reply.<key>, and a newer request replaces only the waiting request of the same key. A view name, [A-Za-z0-9_][A-Za-z0-9_.-]*, of 1 to 52 bytes, so that eval.reply.<key> fits the 63-byte view name limit; an empty key is refused. Without a key the reply is eval.reply."}, "expand": {"type": "object", "additionalProperties": false, "required": [], "properties": {"occlude": {"type": "object", "additionalProperties": false, "required": ["size", "stride", "fill"], "properties": {"size": {"type": "integer", "minimum": 1, "description": "The side of the square in pixels, at most the input height and width."}, "stride": {"type": "integer", "minimum": 1, "description": "The step between square origins in pixels."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of the covered square."}}, "description": "Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel."}, "affine": {"type": "object", "additionalProperties": false, "required": ["dx", "dy", "angles", "fill"], "properties": {"dx": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves right."}, "dy": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Translations in pixels; positive moves down."}, "angles": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type": "number"}, "description": "Rotations about the center in degrees; positive turns counterclockwise as displayed."}, "fill": {"type": "number", "description": "Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input."}}, "description": "Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others."}}, "description": "With reply scores and a [1, C, H, W] input, one of occlude or affine, which builds the evaluated batch on the model device; the batch holds at most 4,194,304 values, and a scores reply at most 4,096 rows."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded evaluation summary, or null while pending."}}}'''
 examples = ['''{"shape": [1, 1, 2, 2], "values": [0.0, 0.5, 0.5, 1.0]}''']
 
 # events (design/instruments.md)
@@ -3147,7 +3173,7 @@ summary = """\
     before blueprint.check with gestures, sizes, and bad-data probes. Returns messages with file, line, column, \
     hash, and generated headers. It changes nothing."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"piece": {"$use": "piece", "description": "The piece, as piece.update takes it."}, "headers": {"type": "boolean", "description": "Whether the result carries the generated headers; true when absent."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["ok", "hash", "messages", "passes", "headers"], "properties": {"ok": {"type": "boolean", "description": "Whether the manifest and every pass pass the checks."}, "hash": {"type": ["string", "null"], "description": "The piece's hash, or null when the manifest or an import is refused."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "passes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["half", "index", "ok"], "properties": {"half": {"type": "string", "enum": ["derive", "draw"], "description": "The half of the pass."}, "index": {"type": "integer", "minimum": 0, "description": "The pass's index in its half."}, "ok": {"type": "boolean", "description": "Whether the pass compiled and passed its checks."}}}, "description": "One item for each pass, the derive passes first."}, "headers": {"type": "object", "additionalProperties": false, "required": ["derive", "draw"], "properties": {"derive": {"type": "string", "description": "The derive half's generated header."}, "draw": {"type": "string", "description": "The draw half's generated header for its first pass."}}, "description": "The generated headers, or empty texts when headers is false."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["ok", "hash", "messages", "passes", "headers"], "properties": {"ok": {"type": "boolean", "description": "Whether the manifest and every pass pass the checks."}, "hash": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's hash, or null when the manifest or an import is refused."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "passes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["half", "index", "ok"], "properties": {"half": {"type": "string", "enum": ["derive", "draw"], "description": "The half of the pass."}, "index": {"type": "integer", "minimum": 0, "description": "The pass's index in its half."}, "ok": {"type": "boolean", "description": "Whether the pass compiled and passed its checks."}}}, "description": "One item for each pass, the derive passes first."}, "headers": {"type": "object", "additionalProperties": false, "required": ["derive", "draw"], "properties": {"derive": {"type": "string", "description": "The derive half's generated header."}, "draw": {"type": "string", "description": "The draw half's generated header for its first pass."}}, "description": "The generated headers, or empty texts when headers is false."}}}'''
 examples = ['''{"piece": {"name": "uv_field", "draw": {"camera": "none", "passes": [{"kind": "render", "fragment": "fs"}]}, "files": {"draw": "@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"}}}''']
 
 [[commands]]
@@ -3181,7 +3207,7 @@ summary = """\
     blueprint that pin it. The newest version of the first source that has the name when version and from are \
     absent. It changes nothing."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The version; the newest when absent."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "The source; library, then workspace, then inline when absent."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["piece", "from", "path", "pinned_by"], "properties": {"piece": {"$use": "piece", "description": "The piece, with its files and its hash."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Its source."}, "path": {"type": ["string", "null"], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "pinned_by": {"type": "array", "items": {"type": "string"}, "description": "The programs of the open blueprint that pin this version."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["piece", "from", "path", "pinned_by"], "properties": {"piece": {"$use": "piece", "description": "The piece, with its files and its hash."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Its source."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "pinned_by": {"type": "array", "items": {"type": "string"}, "description": "The programs of the open blueprint that pin this version."}}}'''
 examples = ['''{"name": "points"}''']
 
 [[commands]]
@@ -3200,7 +3226,7 @@ summary = """\
     programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is \
     piece.exists. It checks the piece first."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The inline piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The version to write; the inline piece's own when absent."}, "dry_run": {"$use": "dry_run"}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "programs", "messages", "applied"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"type": ["string", "null"], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "programs": {"type": "array", "items": {"type": "string"}, "description": "The programs that now pin the workspace piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "applied": {"$use": "applied"}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "programs", "messages", "applied"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "programs": {"type": "array", "items": {"type": "string"}, "description": "The programs that now pin the workspace piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "applied": {"$use": "applied"}}}'''
 examples = ['''{"name": "digit_ring"}''']
 
 [[commands]]
@@ -3215,7 +3241,7 @@ claims = { workspace_files = "exclusive" }
 brief = "Copies a library, workspace, or inline piece to version 1 under a workspace name."
 summary = "Copies a library, workspace or inline piece to version 1 under an unused workspace name."
 args = '''{"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The source piece's name."}, "version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "The source version, or the newest when absent."}, "from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "The source of the copy. The default is library."}, "as": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The workspace name; the source name when absent."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path"], "properties": {"name": {"type": "string", "description": "The workspace piece's name."}, "version": {"type": "integer", "description": "Its version, 1."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"type": ["string", "null"], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path"], "properties": {"name": {"type": "string", "description": "The workspace piece's name."}, "version": {"type": "integer", "description": "Its version, 1."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}}}'''
 examples = ['''{"name": "points", "as": "glow_points"}''']
 
 [[commands]]
@@ -3233,7 +3259,7 @@ summary = """\
     one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to \
     the new version in one undo step."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"base_version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Move open blueprint pins from this workspace version and inherit its matching samples. Omit to write the piece alone."}, "piece": {"$use": "piece", "description": "The piece, with its manifest and files."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "messages"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"type": ["string", "null"], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "messages"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}}}'''
 examples = ['''{"piece": {"name": "uv_field", "draw": {"camera": "none", "passes": [{"kind": "render", "fragment": "fs"}]}, "files": {"draw": "@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"}}}''']
 
 [[commands]]
@@ -3266,7 +3292,7 @@ summary = """\
     of the version, its valid count, and each element's fields as numbers. It lets an agent check what its derive \
     half wrote. It changes nothing."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["id", "resource"], "properties": {"id": {"$use": "id", "maxLength": 55, "description": "The program's id."}, "resource": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "The resource's id."}, "step": {"type": "integer", "minimum": 0, "description": "The newest version at or before this step; the cursor's step when absent."}, "first": {"type": "integer", "minimum": 0, "description": "The first element; 0 when absent."}, "count": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "The elements to read; 16 when absent."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["id", "resource", "step", "count", "elements", "kept"], "properties": {"id": {"type": "string", "description": "The program's id."}, "resource": {"type": "string", "description": "The resource's id."}, "step": {"type": ["integer", "null"], "description": "The step of the version, or null when no version is kept."}, "count": {"type": "integer", "minimum": 0, "description": "The valid elements of the version."}, "elements": {"type": "array", "maxItems": 1024, "items": {"type": "array", "items": {"type": "number"}}, "description": "Each element read, as the numbers of its fields in their order; a vector field gives one number for each component."}, "kept": {"type": "object", "additionalProperties": false, "required": ["versions", "first", "last"], "properties": {"versions": {"type": "integer", "minimum": 0, "description": "The count of kept versions."}, "first": {"type": ["integer", "null"], "description": "The step of the oldest kept version."}, "last": {"type": ["integer", "null"], "description": "The step of the newest kept version."}}, "description": "The versions that the step history keeps."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["id", "resource", "step", "count", "elements", "kept"], "properties": {"id": {"type": "string", "description": "The program's id."}, "resource": {"type": "string", "description": "The resource's id."}, "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the version, or null when no version is kept."}, "count": {"type": "integer", "minimum": 0, "description": "The valid elements of the version."}, "elements": {"type": "array", "maxItems": 1024, "items": {"type": "array", "items": {"type": "number"}}, "description": "Each element read, as the numbers of its fields in their order; a vector field gives one number for each component."}, "kept": {"type": "object", "additionalProperties": false, "required": ["versions", "first", "last"], "properties": {"versions": {"type": "integer", "minimum": 0, "description": "The count of kept versions."}, "first": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the oldest kept version."}, "last": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The step of the newest kept version."}}, "description": "The versions that the step history keeps."}}}'''
 examples = ['''{"id": "tower_arcs", "resource": "arcs", "count": 4}''']
 
 # Interpretation commands use bounded CONTROL metadata.
@@ -3279,7 +3305,7 @@ frame_thread = true
 brief = "Reads sparse feature dictionary metadata from the attached model at a run boundary."
 summary = "Reads the registered dictionary metadata at a run boundary."
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"type": ["object", "null"], "additionalProperties": true, "description": "The bounded structured result, or null while pending."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -3291,7 +3317,7 @@ frame_thread = true
 brief = "Reads the label, activation count, maximum, and top tokens of one dictionary feature."
 summary = "Reads the real feature label, count, maximum, and promoted tokens."
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"layer": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The dictionary layer."}, "feature": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The feature index."}, "node": {"type": "integer", "minimum": 0, "maximum": 8191, "description": "The selected graph row. Supply node or layer and feature."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"type": ["object", "null"], "additionalProperties": true, "description": "The bounded structured result, or null while pending."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
 examples = ['''{"layer": 0, "feature": 0}''']
 
 [[commands]]
@@ -3303,7 +3329,7 @@ frame_thread = true
 brief = "Reads top corpus token windows for a dictionary feature and publishes strip data."
 summary = "Reads up to sixteen 33-token windows and publishes real rows and UTF-8 labels for token_strip."
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"layer": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "The dictionary layer."}, "feature": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The feature index."}, "node": {"type": "integer", "minimum": 0, "maximum": 8191, "description": "The selected graph row. Supply node or layer and feature."}, "limit": {"type": "integer", "minimum": 0, "maximum": 16, "description": "The maximum example count. The default is 16."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"type": ["object", "null"], "additionalProperties": true, "description": "The bounded structured result, or null while pending."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
 examples = ['''{"node": 1}''']
 
 [[commands]]
@@ -3314,8 +3340,8 @@ destructive = false
 frame_thread = true
 brief = "Queues a circuit attribution trace on the model."
 summary = "Queues a trace for the next run boundary. Poll its request_id or use trace.status to read progress."
-args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"prompt": {"type": "string", "minLength": 1, "maxLength": 4096, "description": "The prompt, at most 4096 UTF-8 bytes and 32 model tokens."}, "max_targets": {"type": "integer", "minimum": 0, "maximum": 5000, "description": "The feature target cap."}, "max_nodes": {"type": "integer", "minimum": 1, "maximum": 8192, "description": "The node cap."}, "max_edges": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "The edge cap."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}, "max_n_logits": {"type": "integer", "minimum": 1, "maximum": 10, "default": 10, "description": "The maximum selected logit count."}, "desired_logit_prob": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.95, "description": "The cumulative probability target for selected logits."}, "node_threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.8, "description": "The cumulative node influence threshold."}, "edge_threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.98, "description": "The cumulative edge influence threshold."}, "batch_size": {"type": ["integer", "null"], "minimum": 1, "maximum": 512, "default": null, "description": "The attribution batch size, or null for the backend default."}, "update_interval": {"type": "integer", "minimum": 1, "maximum": 128, "default": 4, "description": "The node-selection update interval."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"type": ["object", "null"], "additionalProperties": true, "description": "The bounded structured result, or null while pending."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"prompt": {"type": "string", "minLength": 1, "maxLength": 4096, "description": "The prompt, at most 4096 UTF-8 bytes and 32 model tokens."}, "max_targets": {"type": "integer", "minimum": 0, "maximum": 5000, "description": "The feature target cap."}, "max_nodes": {"type": "integer", "minimum": 1, "maximum": 8192, "description": "The node cap."}, "max_edges": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "The edge cap."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}, "max_n_logits": {"type": "integer", "minimum": 1, "maximum": 10, "default": 10, "description": "The maximum selected logit count."}, "desired_logit_prob": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.95, "description": "The cumulative probability target for selected logits."}, "node_threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.8, "description": "The cumulative node influence threshold."}, "edge_threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.98, "description": "The cumulative edge influence threshold."}, "batch_size": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 512}, {"type": "null"}], "description": "The attribution batch size, or null for the backend default.", "default": null}, "update_interval": {"type": "integer", "minimum": 1, "maximum": 128, "default": 4, "description": "The node-selection update interval."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
 examples = ['''{"prompt": "Fact: the capital of the state containing Dallas is"}''']
 
 [[commands]]
@@ -3327,7 +3353,7 @@ frame_thread = true
 brief = "Reads progress and state of the latest circuit attribution trace without a model wait."
 summary = "Reads the last trace state without a model forward or a wait on the model."
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"type": ["object", "null"], "additionalProperties": true, "description": "The bounded structured result, or null while pending."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
 examples = ['''{}''']
 
 [[commands]]
@@ -3339,7 +3365,7 @@ frame_thread = true
 brief = "Reads a page of nodes and edges from the completed circuit attribution graph."
 summary = "Reads a bounded page from the completed graph."
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"node_offset": {"type": "integer", "minimum": 0, "maximum": 8192, "description": "The first node."}, "node_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The node page size. The default is 128."}, "edge_offset": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "The first edge."}, "edge_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The edge page size. The default is 256."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"type": ["object", "null"], "additionalProperties": true, "description": "The bounded structured result, or null while pending."}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
 examples = ['''{"node_limit": 128}''']
 
 [[commands]]
@@ -3351,7 +3377,7 @@ frame_thread = true
 brief = "Queues an activation patch sweep on the model."
 summary = "Queues a patch sweep at the next run boundary."
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"clean_prompt": {"type": "string", "description": "The clean prompt, at most 4096 UTF-8 bytes and 32 model tokens.", "minLength": 1, "maxLength": 4096}, "corrupted_prompt": {"type": "string", "description": "The corrupted prompt with the same token count.", "minLength": 1, "maxLength": 4096}, "metric": {"type": "object", "description": "Distinct output token IDs for the logit difference.", "additionalProperties": false, "required": ["positive_token", "negative_token"], "properties": {"positive_token": {"type": "integer", "description": "The output token ID.", "minimum": 0, "maximum": 2147483647}, "negative_token": {"type": "integer", "description": "The output token ID.", "minimum": 0, "maximum": 2147483647}}}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request without another model operation."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request without another model operation."}, "pending": {"type": "boolean", "description": "True until the final reply arrives."}, "result": {"type": ["object", "null"], "description": "The bounded result, or null while pending.", "additionalProperties": true}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request without another model operation."}, "pending": {"type": "boolean", "description": "True until the final reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded result, or null while pending."}}}'''
 examples = ['''{"clean_prompt": "AB", "corrupted_prompt": "AC", "metric": {"positive_token": 65, "negative_token": 66}}''']
 
 [[commands]]
@@ -3363,7 +3389,7 @@ frame_thread = true
 brief = "Queues faithfulness validation of the latest trace."
 summary = "Queues validation of the latest trace and intervention snapshot."
 args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request without another model operation."}}}'''
-result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request without another model operation."}, "pending": {"type": "boolean", "description": "True until the final reply arrives."}, "result": {"type": ["object", "null"], "description": "The bounded result, or null while pending.", "additionalProperties": true}}}'''
+result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request without another model operation."}, "pending": {"type": "boolean", "description": "True until the final reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded result, or null while pending."}}}'''
 examples = ['''{}''']
 
 # interventions (design/gpu-programs.md)
@@ -3387,7 +3413,7 @@ result = '''
 {"type": "object", "additionalProperties": false, "required": ["points", "step"],
   "properties": {
     "points": {"type": "array", "items": {"$use": "intervention_point"}, "description": "The points, in the model's order."},
-    "step": {"type": ["integer", "null"], "description": "The script's step, or null before the first."}}}'''
+    "step": {"anyOf": [{"type": "integer"}, {"type": "null"}], "description": "The script's step, or null before the first."}}}'''
 examples = ['''{"match": "blocks.0.*"}''']
 
 [[commands]]
@@ -3789,7 +3815,8 @@ args = '''
     "instrument": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it."},
     "known_blueprint": {"type": "string", "maxLength": 64, "description": "The version of the blueprint part you have, from an earlier answer."},
     "known_frame": {"type": "string", "maxLength": 64, "description": "The version of the frame part you have, from an earlier answer."},
-    "cursor_step": {"type": ["integer", "null"], "minimum": -9007199254740991, "maximum": 9007199254740991, "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}}'''
+    "cursor_step": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
+      "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}}'''
 result = '''
 {"type": "object", "additionalProperties": false,
   "required": ["instrument", "open_in_app", "blueprint_version", "frame_version"],

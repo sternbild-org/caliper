@@ -4,6 +4,7 @@
 #include <core/session/context_bundle.h>
 
 #include <core/session/session.h>
+#include <core/commands/schema.h>
 #include <core/blueprint/format.h>
 
 #include "caliper_builder/widget_scopes_json.h"  // generated from src/core/commands/inline_chat_scopes.json
@@ -662,20 +663,18 @@ ContextBundle build_context_bundle(Session& session, const WidgetTarget& target,
                 item = blueprint::to_json(*g.blueprint.find_source(t.source));
                 command = "source.patch";
             }
-            json value = item, schema;
-            if (auto d = session.registry().descriptor(command))
-                if (d->args.contains("properties") && d->args["properties"].contains("patch")) schema = d->args["properties"]["patch"];
+            json value = item;
+            const auto d = session.registry().descriptor(command);
+            const auto* schema = d ? command_schema_child(d->args, "patch") : nullptr;
             for (const std::string& seg : split_path(t.path)) {
                 value = value.is_object() && value.contains(seg) ? value[seg] : json();
-                schema = schema.is_object() && schema.contains("properties") && schema["properties"].contains(seg)
-                             ? schema["properties"][seg]
-                             : json();
+                if (schema) schema = command_schema_child(*schema, seg);
             }
             g.property = {{"item", t.panel.empty() ? "source " + t.source : "panel " + t.panel},
                           {"path", t.path},
                           {"value", value},
                           {"command", command},
-                          {"schema", schema}};
+                          {"schema", schema ? *schema : json()}};
         }
 
         // The selection, bounded to its rows and bytes.

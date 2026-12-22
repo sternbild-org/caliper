@@ -39,7 +39,7 @@ TEXT_KEYS = ("job_summary_prefix", "job_by_step_summary_suffix", "approval_brief
 
 # The command layer refuses each other keyword (src/core/commands/schema.h).
 SCHEMA_KEYWORDS = frozenset({
-    "type", "properties", "required", "additionalProperties", "oneOf", "items", "minItems", "maxItems", "enum",
+    "type", "properties", "required", "additionalProperties", "oneOf", "anyOf", "items", "minItems", "maxItems", "enum",
     "minimum", "maximum", "minLength", "maxLength", "pattern", "description", "title", "default",
 })
 JSON_TYPES = ("string", "integer", "number", "boolean", "array", "object", "null")
@@ -179,19 +179,15 @@ def patch_of(schema: dict[str, Any]) -> dict[str, Any]:
     out["required"] = []
 
     def patch_value(prop: dict[str, Any]) -> dict[str, Any]:
-        if "properties" in prop:
-            prop = patch_of(prop)
-        # A property of any JSON value already admits null.
-        if "type" not in prop and all(key == "description" for key in prop):
+        # A field without a type already accepts the null that removes it.
+        if "type" not in prop and "anyOf" not in prop:
             return prop
-        types = prop.get("type", "string")
-        types = [types] if isinstance(types, str) else list(types)
-        if "null" not in types:
-            types.append("null")
-        prop["type"] = types
-        if "enum" in prop and None not in prop["enum"]:
-            prop["enum"].append(None)
-        return prop
+        notes = {key: prop.pop(key) for key in ("description", "title", "default") if key in prop}
+        choices = [patch_of(form) if "properties" in form else form
+                   for form in prop.get("anyOf", [prop])]
+        if not any(form.get("type") == "null" for form in choices):
+            choices.append({"type": "null"})
+        return {"anyOf": choices, **notes}
 
     if "properties" in out:
         out["properties"].pop("id", None)
@@ -233,7 +229,7 @@ def check_schema(node: Any, where: str) -> None:
     """Refuse a schema outside the type model of the table.
 
     Each node has one of these forms: a value of any type (no `type`), a
-    choice (`oneOf`), or a value of one or more JSON types. A keyword must
+    choice (`oneOf` or `anyOf`), or a single JSON type. A keyword must
     constrain one of the types that the node admits, because a keyword for
     another type has no effect and hides a fault of the author.
     """
@@ -242,18 +238,20 @@ def check_schema(node: Any, where: str) -> None:
     unknown = sorted(set(node) - SCHEMA_KEYWORDS)
     if unknown:
         _fail(where, f"uses {', '.join(unknown)}, which the command layer does not read")
-    if "oneOf" in node:
-        if "type" in node or not isinstance(node["oneOf"], list) or len(node["oneOf"]) < 2:
-            _fail(where, "a choice has two or more alternatives and no type of its own")
-        for index, alternative in enumerate(node["oneOf"]):
-            check_schema(alternative, f"{where}|{index}")
+    if "type" in node and not isinstance(node["type"], str):
+        _fail(where, "use anyOf with one type per branch")
+    for key in ("oneOf", "anyOf"):
+        if key not in node:
+            continue
+        if set(node) - {key, "description", "title", "default"} or not isinstance(node[key], list) or len(node[key]) < 2:
+            _fail(where, "a choice has two or more alternatives and no constraints of its own")
+        for index, alternative in enumerate(node[key]):
+            check_schema(alternative, f"{where}.{key}[{index}]")
         return
     types = node_types(node)
     for name in types:
         if name not in JSON_TYPES:
             _fail(where, f"has the unknown type {name!r}")
-    if len(set(types)) != len(types):
-        _fail(where, "names a type twice")
     for keyword, owners in KEYWORD_TYPES.items():
         if keyword in node and types and not set(owners) & set(types):
             _fail(where, f"{keyword} applies to {' or '.join(owners)}, and the node admits {' or '.join(types)}")
@@ -273,8 +271,7 @@ def check_schema(node: Any, where: str) -> None:
 
 def node_types(node: dict[str, Any]) -> list[str]:
     """The JSON types that a node admits. An empty list means any type."""
-    types = node.get("type", [])
-    return [types] if isinstance(types, str) else list(types)
+    return [node["type"]] if "type" in node else []
 
 
 def validate(data: dict[str, Any]) -> None:

@@ -5,8 +5,8 @@ schema_version = 1
 seq = { type = "integer", minimum = 1, description = "Event number. Zero marks the cursor before the first event." }
 time = { type = "string", description = "UTC time in ISO 8601 format with milliseconds." }
 kind = { "$use" = "event_kind", description = "What happened." }
-panel = { type = ["string", "null"], description = "Panel or control ID, or null outside a panel." }
-view = { type = ["string", "null"], description = "Stream name for a pick or selection, or null." }
+panel = { anyOf = [{ type = "string" }, { type = "null" }], description = "Panel or control ID, or null outside a panel." }
+view = { anyOf = [{ type = "string" }, { type = "null" }], description = "Stream name for a pick or selection, or null." }
 origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "viewer", "script"], description = "Source of the event. The app reports host state as ui." }
 
 [kinds]
@@ -67,12 +67,12 @@ reason = "Cause of failure or cancellation. Empty on success. For a command job,
 run = "ID of the managed run of the attachment. Empty without a managed run."
 
 [fields]
-index = { type = ["integer", "array"], items = { type = "integer" }, description = "Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1." }
+index = { anyOf = [{ type = "integer" }, { type = "array", items = { type = "integer" } }], description = "Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1." }
 # Indices, stamps and source positions are unsigned. Zero also represents an absent source position.
 item = { type = "integer", minimum = 0, description = "pick of a piece's item: the element index in the item map's resource." }
-row_id = { type = ["integer", "null"], description = "pick: the item's row in the script's source tensor, or null when the scene does not say." }
+row_id = { anyOf = [{ type = "integer" }, { type = "null" }], description = "pick: the item's row in the script's source tensor, or null when the scene does not say." }
 # The scene point has x, y and z coordinates. Image pixels have only x and y.
-position = { type = ["array", "null"], minItems = 3, maxItems = 3, items = { type = "number" }, description = "pick: the point hit, in scene coordinates, or null without depth." }
+position = { anyOf = [{ type = "array", items = { type = "number" }, minItems = 3, maxItems = 3 }, { type = "null" }], description = "pick: the point hit, in scene coordinates, or null without depth." }
 pixel = { type = "array", minItems = 2, maxItems = 2, items = { type = "integer" }, description = "pick on an image: the pixel, x then y." }
 truncated = { type = "boolean", description = "True if the selection exceeded the item limit." }
 fields = { description = "Pick fields or item map values by name." }
@@ -83,7 +83,7 @@ bind = { type = "string", description = "control: the control's target, such as 
 change = { type = "string", enum = ["state", "param", "action", "attach", "runner", "intervene", "compiled", "warned", "failed", "refused", "stopped", "live", "held", "playing", "moved", "clamped"], description = "Change to the time cursor, run or program." }
 state = { type = "string", description = "Job phase, approval status, state variable ID, run state or chat state, according to the event kind." }
 stamp = { type = "integer", minimum = 0, description = "chat: the stamp of the conversation's newest change; chat.get with an older since reads what changed." }
-step = { type = ["integer", "null"], description = "Step of the script or cursor. Null before the first step." }
+step = { anyOf = [{ type = "integer" }, { type = "null" }], description = "Step of the script or cursor. Null before the first step." }
 first = { type = "integer", description = "cursor: the first kept step." }
 latest = { type = "integer", description = "cursor: the newest kept step." }
 playing = { type = "boolean", description = "cursor: whether the cursor plays." }
@@ -102,14 +102,14 @@ instrument = { type = "string", description = "Instrument ID of the open bluepri
 approval = { type = "string", description = "approval: the approval's id." }
 target = { type = "string", description = "approval of a run command: the parameter or the action it names." }
 run = { type = "string", description = "Managed run ID. Empty on an app page without a managed run." }
-parent = { type = ["string", "null"], description = "run with change runner: the run a fork started from, or null." }
-exit_code = { type = ["integer", "null"], description = "run with change runner: the exit code once the process ended, else null." }
-error = { type = ["string", "null"], description = "run with change runner: why the run failed, else null." }
+parent = { anyOf = [{ type = "string" }, { type = "null" }], description = "run with change runner: the run a fork started from, or null." }
+exit_code = { anyOf = [{ type = "integer" }, { type = "null" }], description = "run with change runner: the exit code once the process ended, else null." }
+error = { anyOf = [{ type = "string" }, { type = "null" }], description = "run with change runner: why the run failed, else null." }
 point = { type = "string", description = "run with change intervene: the intervention point." }
-op = { type = ["string", "null"], description = "run with change intervene: the op applied, or null when the point's interventions were cleared." }
+op = { anyOf = [{ type = "string" }, { type = "null" }], description = "run with change intervene: the op applied, or null when the point's interventions were cleared." }
 program = { type = "string", description = "ID of the program that sent the event or drew the item." }
 half = { type = "string", enum = ["derive", "draw"], description = "program of an instance of a piece: the half that compiled, warned, was refused or stopped." }
-pass = { type = ["integer", "null"], minimum = 0, description = "program of an instance of a piece: the index of the pass in its half, or null for the whole half." }
+pass = { anyOf = [{ type = "integer", minimum = 0 }, { type = "null" }], description = "program of an instance of a piece: the index of the pass in its half, or null for the whole half." }
 host = { type = "string", enum = ["script", "viewer"], description = "program: where it compiled, warned, was refused or stopped." }
 code = { type = "string", description = "Stable code for a program diagnostic or command error." }
 where = { type = "string", description = "Location of the command error, if known. Only the submitter of the command and the person receive it." }
@@ -161,5 +161,5 @@ description = "The items' indices in the batch."
 
 [fields.entities.items.properties.row_ids]
 type = "array"
-items = { type = ["integer", "null"] }
+items = { anyOf = [{ type = "integer" }, { type = "null" }] }
 description = "The items' rows in the source tensor."

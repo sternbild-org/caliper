@@ -43,6 +43,9 @@ void property_names(const json& schema, std::set<std::string>& out) {
             out.insert(item.key());
             property_names(item.value(), out);
         }
+    for (const auto* key : {"anyOf", "oneOf"})
+        if (schema.contains(key))
+            for (const auto& form : schema[key]) property_names(form, out);
     if (schema.contains("items")) property_names(schema["items"], out);
 }
 
@@ -417,8 +420,12 @@ TEST_CASE("run.eval schema states that input values and fill use the model input
 
     const json& props = eval->args.at("properties");
     const std::string values_desc = props.at("values").at("description").get<std::string>();
+    const auto& alternatives = props.at("values").at("anyOf");
+    const auto object = std::find_if(alternatives.begin(), alternatives.end(),
+                                     [](const json& form) { return form.at("type") == "object"; });
+    REQUIRE(object != alternatives.end());
     const std::string values_source_desc =
-        props.at("values").at("properties").at("source").at("description").get<std::string>();
+        object->at("properties").at("source").at("description").get<std::string>();
     const std::string source_desc = props.at("source").at("description").get<std::string>();
     const std::string occlude_fill_desc =
         props.at("expand").at("properties").at("occlude").at("properties").at("fill").at("description").get<std::string>();

@@ -2,7 +2,7 @@
 
 The command layer checks every argument object against its full schema, with
 the keywords listed in design/command-layer.md (`type`, `properties`,
-`required`, `additionalProperties`, `items`, `minItems`, `maxItems`, `enum`,
+`required`, `additionalProperties`, `anyOf`, `oneOf`, `items`, `minItems`, `maxItems`, `enum`,
 `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`). The sidecar runs the
 same checks on each tool input the model produced before it runs the tool,
 because eager input streaming leaves validation to the client and the SDK's
@@ -111,6 +111,28 @@ def _check(value: Any, schema: Any, where: str, depth: int) -> str | None:
     if not isinstance(schema, dict):
         return None  # `true` or a non-schema: nothing to check
 
+    if "anyOf" in schema:
+        names = []
+        detail = None
+        for form in schema["anyOf"]:
+            error = _check(value, form, where, depth + 1)
+            if error is None:
+                break
+            if isinstance(form.get("type"), str):
+                names.append(form["type"])
+                if detail is None and _type_matches(value, form["type"]):
+                    detail = error
+        else:
+            if detail:
+                return detail
+            if len(names) == len(schema["anyOf"]):
+                return f"{where}: expected {' or '.join(names)}, got {_type_name(value)}"
+            return f"{where}: matches no alternative"
+    if "oneOf" in schema:
+        matches = sum(_check(value, form, where, depth + 1) is None for form in schema["oneOf"])
+        if matches != 1:
+            return f"{where}: expected exactly one alternative"
+
     types = schema.get("type")
     if types is not None:
         names = [types] if isinstance(types, str) else list(types) if isinstance(types, list) else []
@@ -186,47 +208,6 @@ def validate(value: Any, schema: dict, where: str = "args") -> str | None:
     return _check(value, schema, where, 0)
 
 
-def _admits_null(schema: Any) -> bool:
-    """Whether null passes the schema's type and enum; a schema without either admits it."""
-    if isinstance(schema, bool):
-        return schema
-    if not isinstance(schema, dict):
-        return True
-    types = schema.get("type")
-    if types is not None:
-        names = [types] if isinstance(types, str) else list(types) if isinstance(types, list) else []
-        if "null" not in names:
-            return False
-    if isinstance(schema.get("enum"), list):
-        return any(v is None for v in schema["enum"])
-    return True
-
-
-def _admits_empty_string(schema: Any) -> bool:
-    """Whether "" passes the schema's type, enum, minLength and pattern; a schema without those admits it."""
-    if isinstance(schema, bool):
-        return schema
-    if not isinstance(schema, dict):
-        return True
-    types = schema.get("type")
-    if types is not None:
-        names = [types] if isinstance(types, str) else list(types) if isinstance(types, list) else []
-        if "string" not in names:
-            return False
-    if isinstance(schema.get("enum"), list):
-        if not any(isinstance(v, str) and v == "" for v in schema["enum"]):
-            return False
-    min_length = schema.get("minLength")
-    if isinstance(min_length, (int, float)) and not isinstance(min_length, bool) and min_length > 0:
-        return False
-    pattern = schema.get("pattern")
-    if isinstance(pattern, str):
-        compiled = _compile(pattern)
-        if compiled is None or compiled.search("") is None:
-            return False
-    return True
-
-
 def drop_null_optionals(value: Any, schema: Any) -> tuple[Any, int]:
     """The arguments as the command layer reads them, and how many properties went:
     a null or empty string on an optional property whose schema does not admit it
@@ -239,6 +220,9 @@ def drop_null_optionals(value: Any, schema: Any) -> tuple[Any, int]:
         nonlocal count
         if depth > MAX_SCHEMA_DEPTH or not isinstance(s, dict):
             return v
+        for form in s.get("anyOf", []):
+            if "type" in form and _type_matches(v, form["type"]):
+                return walk(v, form, depth + 1)
         if isinstance(v, dict):
             props = s.get("properties") if isinstance(s.get("properties"), dict) else None
             if props is None:
@@ -248,10 +232,7 @@ def drop_null_optionals(value: Any, schema: Any) -> tuple[Any, int]:
             for key, item in v.items():
                 if key in props:
                     if key not in required:
-                        if item is None and not _admits_null(props[key]):
-                            count += 1
-                            continue
-                        if isinstance(item, str) and item == "" and not _admits_empty_string(props[key]):
+                        if (item is None or item == "") and _check(item, props[key], key, depth + 1):
                             count += 1
                             continue
                     out[key] = walk(item, props[key], depth + 1)

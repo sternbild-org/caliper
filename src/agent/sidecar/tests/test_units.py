@@ -30,7 +30,7 @@ from caliper.agent.toolset import JsonObjectArgs
 from caliper.agent.udiff import apply_unified_diff
 from caliper.agent.tools import (NOT_FOR_THE_MODEL, STRICT_UNSUPPORTED, TableError, acp_tool_kind, choose_strict,
                                  command_name, derive_tools, is_strict_compatible, load_command_table, name_filter, not_for_agents, offered_to_the_model,
-                                 parse_command_table, split_type_lists, strip_for_strict, tool_name)
+                                 parse_command_table, strip_for_strict, tool_name)
 
 
 # ---- tools ---------------------------------------------------------------------------------
@@ -424,18 +424,19 @@ def test_models():
 # ---- the turn's pure parts --------------------------------------------------------------------
 
 
-def test_type_lists_become_any_of_and_keep_their_meaning():
-    schema = {"type": "object", "additionalProperties": False, "required": ["a", "b"],
-              "properties": {"a": {"type": ["integer", "array"], "items": {"type": "integer"}, "description": "d"},
-                             "b": {"type": ["string", "null"], "enum": ["x", "y", None]},
-                             "c": {"type": ["number"]}}}
-    out = split_type_lists(schema)
-    assert out["properties"]["a"] == {"anyOf": [{"type": "integer"}, {"type": "array", "items": {"type": "integer"}}],
-                                      "description": "d"}
-    assert out["properties"]["b"] == {"anyOf": [{"type": "string", "enum": ["x", "y"]}, {"type": "null"}]}
-    assert out["properties"]["c"] == {"type": "number"}
-    for value, ok in (({"a": 1, "b": None}, True), ({"a": [1, 2], "b": "x"}, True), ({"a": "1", "b": "x"}, False)):
-        assert (validate(value, schema) is None) == ok
+def test_command_choices_have_one_type_per_branch():
+    from caliper.agent.schema import drop_null_optionals
+
+    commands = load_command_table(COMMAND_TABLE)
+    assert not any(isinstance(node.get("type"), list) for c in commands for node in _walk_all(c.args))
+    patch = next(c for c in commands if c.name == "panel.patch")
+    title = patch.args["properties"]["patch"]["properties"]["title"]
+    assert {form["type"] for form in title["anyOf"]} == {"string", "null"}
+    assert validate(None, title) is None
+    assert validate("New title", title) is None
+    assert validate(2, title) is not None
+    values = {"id": "p", "patch": {"title": None}}
+    assert drop_null_optionals(values, patch.args) == (values, 0)
 
 
 def test_choose_strict_stays_within_the_limits():

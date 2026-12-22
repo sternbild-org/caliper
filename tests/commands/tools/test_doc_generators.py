@@ -15,6 +15,8 @@ import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
 import registry
 import registry_command_docs
+import registry_commands
+import registry_events
 import registry_examples
 
 
@@ -41,6 +43,15 @@ class McpGeneratorTest(unittest.TestCase):
         self.assertIn(data["commands"][0]["brief"], rendered)
         self.assertNotIn("the host", data["groups"]["events"]["summary"])
         self.assertEqual(registry.check_registries(self.root, ["commands"]), [])
+
+    def test_type_lists_are_refused_in_command_and_event_schemas(self):
+        bad = {"type": "array", "items": {"type": ["string", "null"]}}
+        with self.assertRaisesRegex(ValueError, "anyOf"):
+            registry_commands.check_schema(bad, "args")
+        data = registry.load_registry(self.root, "events")
+        data["fields"]["index"] = bad
+        with self.assertRaisesRegex(ValueError, "anyOf"):
+            registry_events.validate(data)
 
     def test_group_count_covers_session_only_commands(self):
         data = registry.load_registry(self.root, "commands")

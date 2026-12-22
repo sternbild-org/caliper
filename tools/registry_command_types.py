@@ -12,8 +12,7 @@ surface writes that type in its own language. The model has nine kinds:
     record    An object. Its fields are named, and each is required or
               optional. `extra` says what other keys it takes: none, any, or
               values of one type.
-    union     One of two or more types. A type list such as
-              ["integer", "null"] and a `oneOf` are both unions.
+    union     The alternatives of an `anyOf` or `oneOf` node.
 
 The limits of a value (minimum, pattern, maxLength and so on) are not part of
 its type. They stay with the branch that they constrain, the command layer
@@ -38,7 +37,6 @@ BRANCH_KEYWORDS = {
     "array": ("items", "minItems", "maxItems"),
     "object": ("properties", "required", "additionalProperties"),
 }
-NOTES = ("description", "title", "default")
 
 
 @dataclass(frozen=True)
@@ -98,14 +96,12 @@ def branch_schema(node: dict[str, Any], kind: str) -> dict[str, Any]:
 
 def read(node: dict[str, Any]) -> Type:
     """The type of a schema node."""
-    if "oneOf" in node:
-        return Type("union", options=tuple(read(alternative) for alternative in node["oneOf"]))
-    kinds = node.get("type")
-    if kinds is None:
+    for key in ("oneOf", "anyOf"):
+        if key in node:
+            return Type("union", options=tuple(read(alternative) for alternative in node[key]))
+    if "type" not in node:
         return Type("any")
-    if isinstance(kinds, str):
-        return _read_branch(branch_schema(node, kinds))
-    return Type("union", options=tuple(_read_branch(branch_schema(node, kind)) for kind in kinds))
+    return _read_branch(branch_schema(node, node["type"]))
 
 
 def _read_branch(node: dict[str, Any]) -> Type:
@@ -125,35 +121,6 @@ def _read_branch(node: dict[str, Any]) -> Type:
     extra_node = node.get("additionalProperties", True)  # JSON Schema leaves an object open by default.
     extra: Type | bool = read(extra_node) if isinstance(extra_node, dict) else bool(extra_node)
     return Type("record", fields=fields, extra=extra, source=source)
-
-
-def single_type_schema(node: Any) -> Any:
-    """A schema with the same values in which each node names at most one type.
-
-    Some tool clients refuse a `type` that is a list. A node with a type list
-    becomes an `anyOf` with one alternative per type. The keywords of each
-    type go to its alternative, and the description stays on the node.
-    """
-    if isinstance(node, list):
-        return [single_type_schema(item) for item in node]
-    if not isinstance(node, dict):
-        return node
-    out = dict(node)
-    for key in ("items", "additionalProperties"):
-        if isinstance(out.get(key), dict):
-            out[key] = single_type_schema(out[key])
-    if isinstance(out.get("properties"), dict):
-        out["properties"] = {name: single_type_schema(prop) for name, prop in out["properties"].items()}
-    if "oneOf" in out:
-        out["oneOf"] = [single_type_schema(alternative) for alternative in out["oneOf"]]
-    kinds = out.get("type")
-    if not isinstance(kinds, list):
-        return out
-    if len(kinds) == 1:
-        out["type"] = kinds[0]
-        return out
-    notes = {key: out[key] for key in NOTES if key in out}
-    return {"anyOf": [branch_schema(out, kind) for kind in kinds], **notes}
 
 
 def is_nullable(t: Type) -> bool:

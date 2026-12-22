@@ -45,7 +45,9 @@ Check the [session command](../reference/cli.md#session-commands) with `--help`.
 Command names must match `group.verb` within 64 characters (`check_command_name()` in `src/core/commands/command.cpp`). The group matches `[a-z][a-z0-9]*`, and the verb matches `[a-z][a-z0-9_]*`. Four words are forbidden inside any command name: `mode`, `rule`, `permission`, and `allow`. The test `src/core/session/tests/test_agent_modes.cpp` enforces this ban, and no agent can alter permission modes or saved rules.
 
 Schema property names in `args` and `result` must never contain secret words: `token`, `secret`, `password`, `api_key`, `apikey`, `authorization`, or `key`. `src/core/commands/tests/test_command_table.cpp` fails on any match outside the allowlist (`key`, `keys`, `positive_token`, `negative_token`). The validator in `src/core/commands/schema.cpp` checks the JSON Schema subset.
-It accepts `type`, `properties`, `required`, `additionalProperties`, `oneOf`, `items`, `minItems`, `maxItems`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `description`, `title` and `default`.
+It accepts `type`, `properties`, `required`, `additionalProperties`, `anyOf`, `oneOf`, `items`, `minItems`, `maxItems`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `description`, `title` and `default`.
+Each node has at most one type. Use `anyOf` for a choice of types.
+Keep the description on the parent and the limits on each type.
 Use `oneOf` when exactly one form can apply.
 For example, a history command returns a complete move or a job ID.
 All object schemas set `additionalProperties: false` unless their result path appears in `command_table_open_paths()`.

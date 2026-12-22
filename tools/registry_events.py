@@ -13,6 +13,18 @@ TYPES = {"string": "std::string", "integer": "std::uint64_t", "number": "float",
 
 
 def validate(data: dict[str, Any]) -> None:
+    def check_types(node: Any) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("type"), list):
+                raise ValueError("Use anyOf with one type per event schema branch.")
+            for child in node.values():
+                check_types(child)
+        elif isinstance(node, list):
+            for child in node:
+                check_types(child)
+
+    check_types(data["fields"])
+    check_types(data["envelope"])
     keys = {name for names in data["kinds"].values() for name in names}
     if keys != data["fields"].keys() or keys & data["envelope"].keys():
         raise ValueError("Each public event field needs one schema.")

@@ -81,16 +81,24 @@ inline constexpr char kEventSchema[] = R"json(
       "description": "What happened."
     },
     "panel": {
-      "type": [
-        "string",
-        "null"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "Panel or control ID, or null outside a panel."
     },
     "view": {
-      "type": [
-        "string",
-        "null"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "Stream name for a pick or selection, or null."
     },
@@ -108,13 +116,17 @@ inline constexpr char kEventSchema[] = R"json(
       "description": "Source of the event. The app reports host state as ui."
     },
     "index": {
-      "type": [
-        "integer",
-        "array"
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
       ],
-      "items": {
-        "type": "integer"
-      },
       "description": "Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1."
     },
     "item": {
@@ -123,22 +135,30 @@ inline constexpr char kEventSchema[] = R"json(
       "description": "pick of a piece's item: the element index in the item map's resource."
     },
     "row_id": {
-      "type": [
-        "integer",
-        "null"
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "pick: the item's row in the script's source tensor, or null when the scene does not say."
     },
     "position": {
-      "type": [
-        "array",
-        "null"
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        {
+          "type": "null"
+        }
       ],
-      "minItems": 3,
-      "maxItems": 3,
-      "items": {
-        "type": "number"
-      },
       "description": "pick: the point hit, in scene coordinates, or null without depth."
     },
     "pixel": {
@@ -205,9 +225,13 @@ inline constexpr char kEventSchema[] = R"json(
       "description": "chat: the stamp of the conversation's newest change; chat.get with an older since reads what changed."
     },
     "step": {
-      "type": [
-        "integer",
-        "null"
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "Step of the script or cursor. Null before the first step."
     },
@@ -291,23 +315,35 @@ inline constexpr char kEventSchema[] = R"json(
       "description": "Managed run ID. Empty on an app page without a managed run."
     },
     "parent": {
-      "type": [
-        "string",
-        "null"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "run with change runner: the run a fork started from, or null."
     },
     "exit_code": {
-      "type": [
-        "integer",
-        "null"
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "run with change runner: the exit code once the process ended, else null."
     },
     "error": {
-      "type": [
-        "string",
-        "null"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "run with change runner: why the run failed, else null."
     },
@@ -316,9 +352,13 @@ inline constexpr char kEventSchema[] = R"json(
       "description": "run with change intervene: the intervention point."
     },
     "op": {
-      "type": [
-        "string",
-        "null"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
       "description": "run with change intervene: the op applied, or null when the point's interventions were cleared."
     },
@@ -335,11 +375,15 @@ inline constexpr char kEventSchema[] = R"json(
       "description": "program of an instance of a piece: the half that compiled, warned, was refused or stopped."
     },
     "pass": {
-      "type": [
-        "integer",
-        "null"
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
       ],
-      "minimum": 0,
       "description": "program of an instance of a piece: the index of the pass in its half, or null for the whole half."
     },
     "host": {
@@ -457,9 +501,13 @@ inline constexpr char kEventSchema[] = R"json(
           "row_ids": {
             "type": "array",
             "items": {
-              "type": [
-                "integer",
-                "null"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "description": "The items' rows in the source tensor."
