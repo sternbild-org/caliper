@@ -634,8 +634,69 @@ TEST_CASE("net/ws: shutdown drains socket backpressure before the peer close") {
         }
     }
     CHECK(messages == sent);
-    CHECK(Pump::find(final_events, Type::Closed) != nullptr);
+    const auto* end = Pump::find(final_events, Type::Closed);
+    REQUIRE(end);
+    CHECK(end->delivery == Delivery::Delivered);
+    CHECK(end->unsent_bytes == 0);
     CHECK(a.server.connections() == 0);
+}
+
+TEST_CASE("net/ws: shutdown states the local end when a peer leaves output blocked") {
+    Options opt;
+    // Use the protocol maximum to put the socket under backpressure.
+    Pair a(opt);
+    const auto data = std::make_shared<const Bytes>(opt.max_message_bytes);
+    REQUIRE(a.server.send(a.conn, data));
+    a.server.poll(0);
+    REQUIRE(a.server.queued_bytes(a.conn) > 0);
+
+    // The peer never polls again. Only the server can state its own shutdown.
+    const auto events = a.server.shutdown();
+    const Event* end = Pump::find(events, Type::Closed, a.conn);
+    REQUIRE(end);
+    CHECK(end->initiated_here);
+    REQUIRE(end->requested);
+    CHECK(end->requested->reason == "server shutting down");
+    CHECK(end->delivery == Delivery::Lost);
+    CHECK(end->unsent_bytes > 0);
+}
+
+TEST_CASE("net/ws: abort interrupts a close without replacing its reason") {
+    Options opt;
+    Pair a(opt);
+    REQUIRE(a.server.send(a.conn, std::make_shared<const Bytes>(opt.max_message_bytes)));
+    a.server.poll(0);
+    a.server.close(a.conn, kCloseNormal, "finished");
+    const auto remaining = a.server.queued_bytes(a.conn);
+    REQUIRE(remaining > 0);
+    std::thread owner([&] { a.server.abort_shutdown(); });
+    const auto events = a.server.shutdown();
+    owner.join();
+    const auto* end = Pump::find(events, Type::Closed, a.conn);
+    REQUIRE(end);
+    REQUIRE(end->requested);
+    CHECK(end->requested->reason == "finished");
+    CHECK(end->delivery == Delivery::Lost);
+    CHECK(end->unsent_bytes > 0);
+    CHECK(end->unsent_bytes <= remaining);
+}
+
+TEST_CASE("net/ws: abort sends only the goodbye and close when no message started") {
+    Pair a;
+    const auto bye = std::make_shared<const Bytes>(Bytes{1, 2});
+    REQUIRE(a.server.send(a.conn, "discard", 7));
+    const auto remaining = a.server.queued_bytes(a.conn);
+    a.server.abort(a.conn, kCloseGoingAway, "shutdown", bye);
+    const auto events = a.server.poll(0);
+    const auto* end = Pump::find(events, Type::Closed, a.conn);
+    REQUIRE(end);
+    CHECK(end->unsent_bytes == remaining);
+    CHECK(end->delivery == Delivery::Lost);
+    Pump reader(nullptr, {&a.client});
+    reader.until([&] { return Pump::find(reader.cev[0], Type::Closed) != nullptr; });
+    const auto* message = Pump::find(reader.cev[0], Type::Message);
+    REQUIRE(message);
+    CHECK(message->data == *bye);
 }
 
 TEST_CASE("net/ws: shutdown retires an incomplete HTTP request") {

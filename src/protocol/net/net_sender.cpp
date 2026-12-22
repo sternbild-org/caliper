@@ -900,7 +900,7 @@ bool NetSender::xsend(Link& l, const SharedBytes& f, const std::shared_ptr<SendR
 
 void NetSender::xclose(Link& l, uint16_t code, const std::string& reason) {
     if (l.closing) return;
-    l.closing = CloseRequest{code, reason};
+    l.closing = true;
     if (!l.upstream) server_->close(l.id, code, reason);
     else if (client_) client_->close(code, reason);
 }
@@ -1204,10 +1204,12 @@ void NetSender::closed_link(ConnId id, const Event& result) {
         // A queued close can fail to reach the peer. Keep the request
         // distinct from the socket result, including an abnormal loss.
         Json info = Json::object();
-        if (link.closing) {
-            info.set("requested_code", link.closing->code);
-            info.set("requested_reason", link.closing->reason);
+        if (result.requested) {
+            info.set("requested_code", result.requested->code);
+            info.set("requested_reason", result.requested->reason);
         }
+        info.set("delivery", result.delivery == Delivery::Delivered ? "delivered" : "lost");
+        info.set("unsent_bytes", static_cast<int64_t>(result.unsent_bytes));
         info.set("code", result.code);
         info.set("reason", result.reason);
         info.set("initiated_here", result.initiated_here);

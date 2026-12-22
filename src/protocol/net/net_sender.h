@@ -232,10 +232,6 @@ private:
         uint64_t next = 0;
     };
 
-    struct CloseRequest {
-        uint16_t code;
-        std::string reason;
-    };
     struct Link {
         ConnId id = 0;
         bool upstream = false;
@@ -243,7 +239,7 @@ private:
         bool helloed = false;
         bool attached = false;
         bool follows_default = true;
-        std::optional<CloseRequest> closing;
+        bool closing = false;
         bool delivery_failed = false;  // A lost frame rules out BYE normal on this connection.
         PeerHeartbeat heartbeat;
         struct QueuedFrame {

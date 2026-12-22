@@ -407,6 +407,8 @@ The producer decides when a direct run ends. A standalone script calls `caliper.
 
 At close, `caliper.serve()` checks delivery for each attached viewer. For a complete transfer, the final samples, run state and action replies precede BYE. Only BYE `normal` with WebSocket code 1000 confirms completion to the native viewer. The viewer needs both because a replacement also uses 1000 and the connection can fail after BYE.
 
+A close sends queued output in order before BYE and the close frame. An abort discards output that did not start. If a message is incomplete, the socket closes without a close frame because another message cannot replace its tail. Otherwise the sender attempts BYE and the close frame without a wait. The [local result](../development/owners-and-ends.md#connections) keeps the first request and reports delivery separately.
+
 RFC 6455 section 7.4.1 assigns 1000 to a connection that served its purpose and 1001 to a peer that goes away. The receiver reports 1005 for a close frame without a code and 1006 for a connection loss without a close frame. Neither peer sends these codes.
 
 The viewer response applies to Caliper App and Caliper Viewer after the first attachment. Before that attachment, the native viewer reports a connection failure and stops. After a hub restart or socket loss, it tries to reconnect because the producer can [resume the session](../python/stream-links.md#producer-connection).

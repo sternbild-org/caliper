@@ -2567,6 +2567,9 @@ def test_native_close_reports_the_cause_behind_blocked_output(server, monkeypatc
         assert b"The peer did not answer the ping." in reason
         result = json.loads(reason)
         assert result["requested_code"] == 4004
+        assert result["requested_reason"] == "The peer did not answer the ping."
+        assert result["delivery"] == "lost"
+        assert result["unsent_bytes"] > 0
         assert result["code"] == 1006
         assert result["reason"] == "the peer stopped reading the socket output"
         assert server.stats()["last_close"] == {"id": conn["id"], **result}
