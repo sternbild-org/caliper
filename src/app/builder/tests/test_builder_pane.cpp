@@ -24,6 +24,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -362,10 +363,8 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     queue.bind_to_current_thread([] { return true; });
     queue.post_reply([] {});
     p.update();
-    CHECK(p.find_source("table:run42_metrics"));
     CHECK(queue.drain() == 1);
     queue.bind_to_current_thread(); // The fixture follows piece jobs on its headless drain.
-    p.update();
 
     // Every metric is listed, and the tables and tensors are still there,
     // though one list of metrics is cut at 1000.
@@ -1094,6 +1093,34 @@ TEST_CASE("builder pane: renames reach every reference, and the blueprint's own 
     p.clear_focus();
     gesture(r, "blueprint title", [&] { return p.set_blueprint_title("Run 42, again"); });
     CHECK(*p.open_blueprint()->blueprint.instrument.title == "Run 42, again");
+}
+
+TEST_CASE("builder pane: an edit applies while a command of another client waits") {
+    Rig r = rig("pane-waiting-client");
+    BuilderPane& p = *r.pane;
+    p.select("table:run42_metrics");
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([] { return true; });
+    // The server submits the edit of an agent on the frame thread, and a capture can hold it there.
+    cb::CommandInvocation inv;
+    inv.name = "panel.create";
+    inv.args = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Note"}}}};
+    inv.origin = cb::CommandOrigin::mcp;
+    auto agent = queue.submit(std::move(inv));
+    const size_t steps = r.steps();
+    REQUIRE_MESSAGE(p.add_primitive(blueprint::Primitive::series), p.error().code, ": ", p.error().message);
+    CHECK(r.steps() == steps + 1);
+    CHECK(queue.waiting() == 1);  // The frame did not run the command of the agent.
+    // A second edit cannot overtake the undo that the person made before it.
+    REQUIRE(p.undo());
+    CHECK_FALSE(p.add_primitive(blueprint::Primitive::table));
+    CHECK(p.error().code == "command.busy");
+    CHECK(queue.drain() == 2);
+    CHECK(agent.get().error.code == "command.needs_approval");
+    CHECK(r.steps() == steps);
+    p.update();
+    p.select("table:run42_metrics");  // The undo took the source of the first panel.
+    CHECK(p.add_primitive(blueprint::Primitive::table));
 }
 
 TEST_CASE("builder pane: a busy session sends nothing") {

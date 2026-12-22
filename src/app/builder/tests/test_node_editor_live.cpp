@@ -24,17 +24,20 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace caliper_host;
@@ -1006,8 +1009,23 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     // Rewire `live_curve.y` in the Node Editor from `loss_history` to `accuracy_history`
     // (connect `accuracy_history` first so required slot `y` stays non-empty, then disconnect `loss_history`).
     const int reconciles_before_rewire = prog_host.reconcile_count();
+    // The read of an agent waits for the next frame while the person drops the wire.
+    auto& queue = session.queue();
+    queue.bind_to_current_thread([] { return true; });
+    std::future<cb::CommandResult> read;
+    std::thread([&] {
+        cb::CommandInvocation inv;
+        inv.name = "panel.data";
+        inv.args = {{"panel", "live_curve"}};
+        inv.origin = cb::CommandOrigin::mcp;
+        read = queue.submit(std::move(inv));
+    }).join();
     REQUIRE_MESSAGE(pane.graph_connect("source:accuracy_history", "out", "panel:live_curve", "y"),
                     pane.error().message);
+    CHECK(read.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // The frame did not run it.
+    queue.drain();
+    CHECK(read.get().result.at("data").at("lines").size() == 2);
+    queue.bind_to_current_thread();
     REQUIRE_MESSAGE(pane.graph_disconnect("source:loss_history", "out", "panel:live_curve", "y"),
                     pane.error().message);
     session.reconcile_hosts();
