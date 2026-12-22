@@ -80,6 +80,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <future>
 #include <map>
@@ -643,6 +644,9 @@ private:
     std::vector<std::string> fresh_;
     std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made
     WidgetHooks widget_;
+    bool move_history(const char* name);
+    bool submit_input(caliper_builder::CommandInvocation inv, bool changes_document = false);
+    bool finish_inputs();
     bool save_current();
     std::function<bool(const std::string&, std::function<void()>)> save_copy_;
     std::string focus_panel_, focus_source_;
@@ -661,6 +665,11 @@ private:
 
     std::optional<std::future<caliper_builder::CommandResult>> import_;
     std::optional<std::future<caliper_builder::CommandResult>> save_;
+    struct PendingInput {
+        std::future<caliper_builder::CommandResult> result;
+        bool changes_document;
+    };
+    std::deque<PendingInput> inputs_;
     std::vector<Refused> refused_;
 
     caliper_builder::Error error_;

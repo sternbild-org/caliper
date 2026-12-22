@@ -516,10 +516,17 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
         CHECK(c.origin == (c.name == "data.import" ? cb::CommandOrigin::ui : cb::CommandOrigin::builder));
     for (const auto& e : r.journal()) CHECK(e["origin"] == (e["name"] == "data.import" ? "ui" : "builder"));
 
-    // Two undos take back the divider and the columns, two redos bring them back.
+    // A worker reply between the frame drain and the key must not swallow Undo.
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([] { return true; });
+    queue.post_reply([] {});
     const size_t steps = r.steps();
     REQUIRE(r.pane->undo());
     REQUIRE(r.pane->undo());
+    CHECK(r.steps() == steps);
+    queue.drain();
+    queue.bind_to_current_thread(); // The fixture owns subsequent piece jobs.
+    r.pane->update();
     CHECK(r.steps() == steps - 2);
     CHECK(r.pane->open_blueprint()->blueprint.layout->ratio == std::nullopt);
     CHECK_FALSE(r.pane->open_blueprint()->blueprint.find_panel("rows")->options.columns.has_value());

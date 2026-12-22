@@ -1038,11 +1038,7 @@ bool BuilderPane::graph_set_live_state(const std::string& state_id, const nlohma
     inv.name = "state.set";
     inv.args = {{"id", state_id}, {"value", value}};
     inv.origin = cb::CommandOrigin::ui;
-    record_sent(inv);
-    const cb::CommandResult r = port_->run(std::move(inv));
-    if (!r.ok) return refuse(r.error);
-    error_ = {};
-    return true;
+    return submit_input(std::move(inv));
 }
 
 bool BuilderPane::graph_set_live_control(const std::string& control_id, const nlohmann::json& value) {
@@ -1052,11 +1048,7 @@ bool BuilderPane::graph_set_live_control(const std::string& control_id, const nl
     inv.name = "control.set";
     inv.args = {{"id", control_id}, {"value", value}};
     inv.origin = cb::CommandOrigin::ui;
-    record_sent(inv);
-    const cb::CommandResult r = port_->run(std::move(inv));
-    if (!r.ok) return refuse(r.error);
-    error_ = {};
-    return true;
+    return submit_input(std::move(inv));
 }
 
 bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
@@ -1081,11 +1073,7 @@ bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
         return refuse(cb::Error(caliper_codes::kControlNotSettable,
                                 "The control " + control_id + " cannot be triggered directly.", "id"));
     }
-    record_sent(inv);
-    const cb::CommandResult r = port_->run(std::move(inv));
-    if (!r.ok) return refuse(r.error);
-    error_ = {};
-    return true;
+    return submit_input(std::move(inv));
 }
 
 // ---- Sources ------------------------------------------------------------------------------
