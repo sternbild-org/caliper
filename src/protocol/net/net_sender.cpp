@@ -36,7 +36,6 @@ const char* kNotBuilt =
 }  // namespace
 
 void NetSender::set_global_watch_capabilities(bool on) { g_watch_caps.store(on); }
-bool NetSender::global_watch_capabilities() { return g_watch_caps.load(); }
 uint64_t NetSender::encode_failed_count() { return g_encode_failed.load(std::memory_order_relaxed); }
 
 SharedBytes NetSender::encode_message(const wire::Message& m) {
@@ -502,23 +501,6 @@ int NetSender::controllers_count() {
         if (!l.closing && l.attached && l.may_control) ++n;
     }
     return n;
-}
-
-bool NetSender::has_capability_peer(const std::string& cap) {
-    std::lock_guard<std::mutex> g(mu_);
-    for (const auto& [id, l] : links_) {
-        if (!l.closing && l.attached && link_has_cap(l, cap)) return true;
-    }
-    return false;
-}
-
-std::vector<ConnId> NetSender::peers_with_capability(const std::string& cap) {
-    std::lock_guard<std::mutex> g(mu_);
-    std::vector<ConnId> out;
-    for (const auto& [id, l] : links_) {
-        if (!l.closing && l.attached && link_has_cap(l, cap)) out.push_back(id);
-    }
-    return out;
 }
 
 bool NetSender::peer_may_control(ConnId c) {

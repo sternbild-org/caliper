@@ -371,13 +371,6 @@ ImU32 BlueprintColorKey::color(const std::string& name) {
     return blueprint_palette_color(index(name));
 }
 
-bool BlueprintColorKey::find(const std::string& name, ImU32* out) const {
-    size_t i = 0;
-    if (!find_index(name, &i)) return false;
-    *out = blueprint_palette_color(i);
-    return true;
-}
-
 // ---- textures -----------------------------------------------------------------------
 
 BlueprintTextures::~BlueprintTextures() {
@@ -5815,10 +5808,6 @@ bool OffscreenUiSession::has_program() const {
 
 std::size_t OffscreenUiSession::collect_garbage() {
     return impl_ ? impl_->ui_host.collect_garbage() : 0;
-}
-
-std::size_t OffscreenUiSession::current_memory_bytes() const {
-    return impl_ ? impl_->ui_host.current_memory_bytes() : 0;
 }
 
 std::size_t OffscreenUiSession::peak_memory_bytes() const {
