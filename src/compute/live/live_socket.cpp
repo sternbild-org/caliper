@@ -231,6 +231,8 @@ std::unique_ptr<SessionServer> SessionServer::start(SessionHost& host, int contr
     if (bind(server->listener_.get(), reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0 ||
         listen(server->listener_.get(), SOMAXCONN) != 0)
         return fail("cannot make the socket '" + where + "', which needs a folder on a local disk");
+    server->hold_spare();
+    if (!server->spare_) return fail("cannot open /dev/null");
     int pair[2] = {-1, -1};
     server->stop_read_.open([&] {
         if (pipe(pair) != 0) return -1;
@@ -244,9 +246,7 @@ std::unique_ptr<SessionServer> SessionServer::start(SessionHost& host, int contr
         return pair[0];
     });
     if (!server->stop_read_) return fail("cannot make a pipe");
-    server->stop_write_.open([&] { return pair[1]; });
-    server->hold_spare();
-    if (!server->spare_) return fail("cannot open /dev/null");
+    server->stop_write_.open([&] { return pair[1]; });   // open means that the thread runs
 
     // The thread takes no signal, because Python and other hosts handle theirs on the main thread.
     sigset_t every, before;
@@ -265,7 +265,7 @@ std::unique_ptr<SessionServer> SessionServer::start(SessionHost& host, int contr
 }
 
 SessionServer::~SessionServer() {
-    // The fork handler or forget() closed it in a child, which has no such thread.
+    // Closed without a thread: after a failed start, and in a child (the fork handler or forget()).
     if (!stop_write_) return;
     const char stop = 0;
     ssize_t n;
