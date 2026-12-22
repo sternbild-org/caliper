@@ -84,20 +84,22 @@ public:
     // The session file must name the producer of this control. The test
     // compares stored values, as the session list does, and makes no process
     // lookup. Call it before the first sync, while the source has no claim.
-    bool enable_stream(const SessionFile& file) {
-        stream_reads_ = file.session == session_ && file.pid == pid_ &&
+    bool enable_stream(const SessionFile& file, caliper::device::DeviceAdapter& streams) {
+        bool matches = file.session == session_ && file.pid == pid_ &&
                 file.protocol == (int32_t)CALIPER_LIVE_PROTOCOL_VERSION && file.start_unix_ms &&
                 file.start_unix_ms == start_ms_ && !file.boot.empty() && file.boot == boot_id() &&
                 producer_alive();
-        if (stream_reads_ && file.control_ino) {
+        if (matches && file.control_ino) {
             struct stat dir{}, ctl{};
-            stream_reads_ = stat("/dev/shm", &dir) == 0 && file.shm_dev == (uint64_t)dir.st_dev &&
+            matches = stat("/dev/shm", &dir) == 0 && file.shm_dev == (uint64_t)dir.st_dev &&
                     file.shm_dir_ino == (uint64_t)dir.st_ino &&
                     fstat(admission_->lock.get(), &ctl) == 0 && file.control_ino == (uint64_t)ctl.st_ino &&
                     ctl.st_dev == dir.st_dev;
         }
-        owns_claims_ = !stream_reads_;
-        return stream_reads_;
+        if (!matches) return false;
+        streams_ = &streams;
+        owns_claims_ = false;
+        return true;
     }
 
     std::unique_ptr<Read> read_slot(uint64_t key, uint64_t after, void* stream,
@@ -105,7 +107,7 @@ public:
         std::string reason;
         auto& message = error ? *error : reason;
         message.clear();
-        if (!stream_reads_ || !stream || !submit) {
+        if (!streams_ || !stream || !submit) {
             message = "A shared read requires an ordered stream and a callback.";
             return {};
         }
@@ -119,7 +121,7 @@ public:
         segment.memory.owner = std::move(claim);
         segment.data = segment.host_pointer = segment.memory.handle;
         segment.bytes = slot.segment_bytes;
-        return adapter_.read(segment, {{}, stream, [&](const auto& input, void* queue) {
+        return streams_->read(segment, {{}, stream, [&](const auto& input, void* queue) {
             slot.device = input.index;
             return submit(slot, queue);
         }, [admission = admission_] { return admission->held(); }}, message);
@@ -131,7 +133,7 @@ public:
             return {};
         };
         Mapped* m = find(key);
-        if (!stream_reads_ || !m || m->layout.slot_count == 1) return fail("This view cannot supply a stream slot.");
+        if (!streams_ || !m || m->layout.slot_count == 1) return fail("This view cannot supply a stream slot.");
         if (!admitted()) return fail("The stream source lost its reader lock.");
         auto* h = m->hdr;
         const uint32_t s = load_seqcst(&h->published_slot);
@@ -188,7 +190,7 @@ private:
     }
     LockFd reader_;
     std::shared_ptr<Admission> admission_;   // the reader lock, shared with pending stream reads
-    bool stream_reads_ = false;
+    caliper::device::DeviceAdapter* streams_ = nullptr;
 };
 
 }  // namespace
@@ -206,11 +208,14 @@ std::unique_ptr<Source> open_stream_source(const std::string& session, const std
         *error = "Stream reads require the live session file";
         return {};
     }
-    auto* adapter = caliper::device::select(caliper::device::Export::Stream, *error);
-    if (!adapter) return {};
-    auto source = open_mapping(session, nullptr, error, why, adapter);
+    auto* streams = caliper::device::select(caliper::device::Export::Stream, *error);
+    if (!streams) return {};
+    // The control, view table and CPU series must be readable without a GPU.
+    // The stream adapter checks the caller's device when a slot read starts.
+    auto* host = caliper::device::find(CALIPER_DEV_CPU);
+    auto source = open_mapping(session, nullptr, error, why, host);
     if (!source) return {};
-    if (!static_cast<LinuxSource&>(*source).enable_stream(owner)) {
+    if (!static_cast<LinuxSource&>(*source).enable_stream(owner, *streams)) {
         if (why) *why = OpenFail::Refused;
         *error = "session file does not identify the live producer";
         return {};
