@@ -65,7 +65,7 @@ A file with one small helper has the same fault as a file that holds everything.
 - **Repeated code.** One piece of logic exists in one place. jscpd scans product code and tests and lists each new repeated block in the pull request. The reviewer decides each block: it moves to one shared place, or it stays with a stated reason, such as two tests that read better with their setup in view. The scan has no numeric threshold, because a count of repeated lines does not tell a harmful copy from a clear one.
 - **Reach of checks.** A check builds or runs each part that the repository declares. Each CMake preset builds in a CI job. Each test belongs to a lane of [Test Lanes](testing.md#test-lanes) or to the local real-model gate. Each build output names every input file that it copies or reads, thus a changed input builds it again. Each link of the site and the docs resolves in a check. A part that no check reaches gets a check or goes, because nobody knows whether it works.
 
-No check for these rules runs in CI. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers unused code and the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change keeps related code together, adds no unused file and copies no existing code.
+[CI](ci.md#unused-code) checks for unused code. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change keeps related code together, adds no unused file and copies no existing code.
 
 ## State Changes and Threads
 

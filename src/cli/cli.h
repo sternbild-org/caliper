@@ -63,7 +63,7 @@
 // leaves the app on its landing page and says why in Activity.
 //
 // `--hidden` (or CALIPER_HIDDEN=1), a testing aid, runs the real app with
-// its window never shown: no Dock icon, no menu bar, no focus (main.cpp).
+// its window never shown. CaliperApp creates it without a Dock icon, menu bar or focus.
 // It applies to starting the app and to dev.
 //
 // `--workspace <dir>` (or `--workspace=<dir>`) names the builder's workspace

@@ -35,7 +35,7 @@ interface MockSub {
   sent: number;
 }
 
-export interface MockOptions {
+interface MockOptions {
   /** Points in the embedding (default 4000). */
   points?: number;
   /** 2 or 3 (default 3). */

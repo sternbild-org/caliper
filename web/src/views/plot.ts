@@ -4,9 +4,9 @@
 
 import { C, FONT_MONO, fmt } from './theme.js';
 
-export interface Rect { x: number; y: number; w: number; h: number }
+interface Rect { x: number; y: number; w: number; h: number }
 
-export interface Range { lo: number; hi: number }
+interface Range { lo: number; hi: number }
 
 export class Plot2D {
   x: Range = { lo: 0, hi: 1 };
@@ -120,7 +120,7 @@ export function ticks(lo: number, hi: number, n: number, integer = false): { val
 }
 
 /** Decade ticks for a log axis. */
-export function logTicks(lo: number, hi: number): number[] {
+function logTicks(lo: number, hi: number): number[] {
   const out: number[] = [];
   if (!(lo > 0) || !(hi > lo)) return out;
   const a = Math.floor(Math.log10(lo)), b = Math.ceil(Math.log10(hi));

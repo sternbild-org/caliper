@@ -4,14 +4,13 @@
 // AND the host session advertises audio === true (or standalone WebSocket stream
 // mode negotiated audio). Creates no AudioContext and issues no /v0/audio
 // requests until enabled playback or clip readiness.
-//
 
 import * as limits from '../limits.gen';
-export const AUDIO_MIN_SAMPLE_RATE = limits.WIRE_AUDIO_MIN_RATE_HZ;
-export const AUDIO_MAX_SAMPLE_RATE = limits.WIRE_AUDIO_MAX_RATE_HZ;
-export const AUDIO_MAX_CHANNELS = limits.WIRE_AUDIO_MAX_CHANNELS;
-export const AUDIO_MAX_FRAMES = limits.WIRE_AUDIO_MAX_FRAMES;
-export const AUDIO_MAX_PAYLOAD_BYTES = limits.WIRE_RESOURCE_MAX_BYTES;
+
+// Caliper Net audio limits match the native wire decoder.
+const AUDIO_MIN_SAMPLE_RATE = limits.WIRE_AUDIO_MIN_RATE_HZ;
+const AUDIO_MAX_SAMPLE_RATE = limits.WIRE_AUDIO_MAX_RATE_HZ;
+const AUDIO_MAX_PAYLOAD_BYTES = limits.WIRE_RESOURCE_MAX_BYTES;
 export const DEFAULT_MAX_CLIPS = limits.WEB_AUDIO_CLIPS;
 export const DEFAULT_MAX_BYTES = limits.WEB_AUDIO_BYTES;
 export const MAX_ACTIONS_PER_FRAME = limits.WEB_AUDIO_ACTIONS;
@@ -55,7 +54,7 @@ export interface UiAudioInfo {
 }
 
 /** Diagnostic snapshot of the bounded AudioBuffer LRU cache. */
-export interface AudioCacheStats {
+interface AudioCacheStats {
   clips: number;
   bytes: number;
   maxClips: number;
@@ -73,7 +72,7 @@ export interface CachedAudioBuffer {
   readonly sanitizedSamples: number;
 }
 
-export interface WebAudioPlayerOptions {
+interface WebAudioPlayerOptions {
   /** Base URL used to resolve /<apiPrefix>/audio requests. */
   base: URL | string;
   /** Bearer token string or getter returning the current session/viewer token. */
