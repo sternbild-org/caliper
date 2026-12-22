@@ -65,11 +65,11 @@ The source tree moves into the eight layer folders of [System Architecture](../d
 
 ### Enforced Boundaries
 
-The tools that [System Architecture](../development/system-architecture.md#layers) names check every include, import and link, and they replace the boundary check scripts of the project. The build fails on a dependency against the layer order. Today CMake targets keep the headless builder free of windows and graphics backends, but no tool checks the direction of an include.
+The tools that [System Architecture](../development/system-architecture.md#layers) names check every include, import and link, and they replace the boundary check scripts of the project. The build fails on a dependency against the layer order. [Source Boundaries](../development/ci.md#source-boundaries) checks the direction of each include and import. CMake checks some links.
 
-Each file holds a cohesive area that a maintainer works on as a unit. The main application file goes first because it combines independent areas, such as workspace selection and the live session. A count on 19 December 2026 found 28 product files and 23 test files with more than 2,000 lines. This count sets no limit and has no effect on the split list.
+Each file holds a cohesive area that a maintainer works on as a unit. The main application file went first because it combined independent areas, such as workspace selection and the live session. These areas now have separate files in `src/app/application/`. A count on 19 December 2026 found 28 product files and 23 test files with more than 2,000 lines. This count sets no limit and has no effect on the split list.
 
-GPU code for one vendor moves behind the device adapter interface of [System Architecture](../development/system-architecture.md#device-adapters). Today the graphics layer has one backend for each graphics interface, but the Metal and CUDA memory code sits in the live client, the producer, the renderer and the SDK sources. A count on 20 December 2026 found 854 conditions on an OS or a GPU in 178 shared files. Each condition moves into a platform file, a backend file or an adapter folder.
+GPU code for one vendor moves behind the device adapter interface of [System Architecture](../development/system-architecture.md#device-adapters). The live client, the producer, the renderer and Caliper Py use the Metal and CUDA adapters for tensor memory. The public header `sdk/instrument/include/caliper/adapters/exportable_pool.hpp` still makes its own CUDA memory calls. A count on 20 December 2026 found 854 conditions on an OS or a GPU in 178 shared files. Each condition moves into a platform file, a backend file or an adapter folder.
 
 Each module gets one test target, and the shared test executable `caliper_tests` goes. A coverage run over the full suite and the real-model acceptance lists the functions that never run. Each of these functions goes, or it gets a named reason to stay.
 
@@ -112,9 +112,9 @@ The first group uses existing targets. The other cuts follow the changes to the 
 | Later | `src/protocol/net/ws.cpp` | Socket transport in `ws.cpp`, WebSocket handshake and frames in `ws_frames.cpp` |
 | Later | `src/protocol/net/net_sender.cpp` | Connection and send loop in `net_sender.cpp`, subscriptions and sample queues in `net_subscriptions.cpp` |
 | Later | `src/compute/live/live_run.cpp` | Session discovery and lifetime in `live_run.cpp`, shared slots and control exchange in `live_slots.cpp` |
-| Later | `src/compute/producer/producer_runtime.inc` | Device and resource lifetime in `producer_runtime.inc`, program construction and execution in `producer_programs.inc` |
+| Compute | `src/compute/producer/producer_runtime.inc` | Device resources and program execution in `producer_runtime.inc`, checks of program and derive declarations in `producer_declarations.inc` |
 | Later | `src/core/commands/command_table.cpp` | Command descriptors in `command_table.cpp`, argument checks and patches in `command_arguments.cpp` |
-| Later | `src/core/session/history.cpp` | Step retention and cursors in `history.cpp`, evaluation claims and results in `evaluation_history.cpp` |
+| Core | `src/core/session/history.cpp` | Step retention, evaluation claims and results in `history.cpp`, cursor movement for the session and the browser mirror in `cursor.cpp` |
 | Later | `src/core/runner/model_runner.cpp` | Child process and run state in `model_runner.cpp`, control exchange in `model_connection.cpp` |
 | Later | `src/runtime/interface_engine/ui_vm.cpp` | Luau compilation and VM lifetime in `ui_vm.cpp`, source access in `ui_vm_sources.cpp`, state and command bindings in `ui_vm_state.cpp` |
 | Later | `src/runtime/interface_engine/ui_vm_graphics.cpp` | Shared graphics bindings and theme in `ui_vm_graphics.cpp`, plots in `ui_vm_plots.cpp`, canvas and gestures in `ui_vm_canvas.cpp`, scenes in `ui_vm_scene.cpp` |
@@ -132,7 +132,7 @@ The first group uses existing targets. The other cuts follow the changes to the 
 | Later | `src/app/builder/agent_settings.cpp` | Settings state and persistence in `agent_settings.cpp`, provider probes in `agent_probes.cpp`, forms and dialogs in `agent_settings_draw.cpp` |
 | Later | `src/app/builder/app_session.cpp` | Workspace and frame ownership in `app_session.cpp`, run controls in `app_run_control.cpp`, command and event delivery in `app_commands.cpp` |
 | Later | `src/app/builder/blueprint_page.cpp` | Page lifetime in `blueprint_page.cpp`, edit and save actions in `blueprint_actions.cpp` |
-| Later | `src/app/builder/builder_pane_draw.cpp` | Pane and inspector in `builder_pane_draw.cpp`, graph edits and gestures in `builder_graph.cpp` |
+| App | `src/app/builder/builder_pane_draw.cpp` | Pane layout, input and inspector in `builder_pane_draw.cpp`, node edits and live commands in `builder_graph.cpp` |
 | Later | `src/app/builder/approval_cards.cpp` | Decisions and pending requests in `approval_cards.cpp`, card layout and input in `approval_card_draw.cpp` |
 | Later | `sdk/cpp/src/run_impl.cpp` | Session lifecycle in `run_impl.cpp`, subscriptions and publication in `run_delivery.cpp`, scene updates in `run_scene.cpp` |
 | Later | `sdk/cpp/include/caliper/embed.hpp` | Core and live views in `embed.hpp`, image encoding and export in `detail/png.hpp` |
@@ -192,9 +192,9 @@ Today Caliper App opens its instrument in a browser window, and the C++ runtime 
 
 ### One Name per Concept
 
-Each concept gets one name in the code, the commands, the formats, the docs and the interface. Workspace replaces project, and session means only the state of one open workspace. The terms panel, view, piece, program, entity and primitive overlap, and they become fewer concepts. Blueprint format 5 comes with a reader for format 4. Today `tools/registry.py` checks product names and retired terms in the listed copies, but older names such as project and widget remain in files and types.
+Each concept gets one name in the code, the commands, the formats, the docs and the interface. Workspace replaces project, and session means only the state of one open workspace. The terms panel, view, piece, program, entity and primitive overlap, and they become fewer concepts. Blueprint format 5 comes with a reader for format 4. The names registry, `registry/names.toml`, defines each term and each retired word. Older names such as project and widget remain in files and types, and `python tools/registry.py --retired-uses` lists each file that still uses a retired word.
 
-Each MNIST piece keeps one version in the tree, and the demo blueprints pin that version. Blueprint format 5 comes later, and its script converts these blueprints. Test names state behaviors in the words of the [Glossary](../reference/glossary.md). Today jscpd finds 37,600 repeated lines, and about 29,000 of them are in the numbered copies of the MNIST pieces.
+Each MNIST piece keeps one version in the tree, and the demo blueprints pin that version. Blueprint format 5 comes later, and its script converts these blueprints. Test names state behaviors in the words of the [Glossary](../reference/glossary.md). A jscpd run on 19 December 2026 found 37,600 repeated lines. About 29,000 of them were in the numbered copies of the MNIST pieces, and the tree no longer holds these copies.
 
 The pull requests of this entry have two groups. The first group comes before Watch, and it holds the names that Watch and Control from Any Window need and the single version of each piece. The second group comes after Control from Any Window, and it holds the wide renames and the repeated-code scan.
 
@@ -204,7 +204,7 @@ Watch and Control from Any Window give a person something to use, and they do no
 - **Source.** Architecture properties 5 and 9.
 - **Done When.** Workspace, instrument and run have one meaning in the app, the browser, the CLI help and the docs. The scan for retired words passes in CI and covers tests. Each piece folder holds one version. jscpd runs over product code and tests in CI and lists each new repeated block in its pull request. Each repeated block that the scan finds on `main` is in one shared place or has a stated reason to stay.
 - **Pull Requests.** Items 1 to 3 are the first group, and items 4 to 10 are the second group.
-    1. **Vocabulary in the Registry.** `registry/names.toml` gets each decided term and each retired phrase, and `registry.py` generates the Terms table of the [Glossary](../reference/glossary.md). Each retired phrase starts with the list of files that still use it, and the scan covers tests.
+    1. **Vocabulary in the Registry.** `registry/names.toml` gets each decided term and each retired word, and `registry.py` generates the Terms table of the [Glossary](../reference/glossary.md). The scan covers tests and compares the number of uses of each retired word with the base commit. A move passes, and a new use fails.
     2. **One Version per Piece.** Each MNIST piece keeps its newest version, and the demo blueprints pin that version. A search first shows that no blueprint, test or document binds an older version.
     3. **Command Names.** The command table takes the new names, and the generated surfaces follow in the same pull request.
     4. **Blueprint Format 5.** The format, its schema and the reader for format 4 arrive. A script converts the blueprints of the repository. Every format 4 file of the repository and a copy of a real saved workspace open with no hash error.
@@ -212,7 +212,7 @@ Watch and Control from Any Window give a person something to use, and they do no
     6. **Public Call Names.** Caliper Py, Caliper C++, the C headers and Caliper JS take the new names. A CI check compares the public names of each public Python module with its `__all__`.
     7. **User Data.** The recent list, the manifest kind, the permission rules and the environment variables take the new names. An app-data folder of the current release opens with its recent list and its rules.
     8. **Code Identifiers.** A script renames the types and functions. Merges stop from the last script run to the merge, and a second script run on the base gives the same tree.
-    9. **Interface Text, Docs and Test Names.** The interface strings, the docs and the test names take the words of the Glossary, and the file lists of the retired phrases become empty.
+    9. **Interface Text, Docs and Test Names.** The interface strings, the docs and the test names take the words of the Glossary, and each retired word loses its last use. The registry then forbids every use of that word.
     10. **Repeated-Code Scan.** jscpd runs in CI over product code and tests and lists each new repeated block in its pull request, with no numeric threshold. The repeated blocks that remain after One Version per Piece get one shared place each, or a stated reason to stay.
 
 ### Ask and Approve
