@@ -1,5 +1,5 @@
 // Accurate Agent Log data and renderer for the Word Attribution section (#attribution).
-// Every command name, argument key, and return field matches origin/main:src/builder/commands/command_table.json.
+// Every command name, argument key, and return field matches src/core/commands/command_table.json.
 // Every tensor shape, stat, layer count, line count, and piece hash comes from real recorded data and piece_ref/.
 
 import { snapOffset } from './line-snap.js?v=202611302030';

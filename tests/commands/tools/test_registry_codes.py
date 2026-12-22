@@ -650,7 +650,7 @@ export const FILE = 'agent.png';
         self._write(self.root, "src/core/names_gen.h", 'const char* x = "blueprint.names_gen_ignored";\n')
         self._write(self.root, "src/protocol/env_gen.h", 'const char* x = "blueprint.env_gen_ignored";\n')
         self._write(self.root, "sdk/python/caliper/_env_gen.py", 'X = "agent.env_gen_ignored"\n')
-        self._write(self.root, "web/src/env.gen.ts", 'export const X = "blueprint.env_gen_ignored";\n')
+        self._write(self.root, "sdk/js/env.gen.ts", 'export const X = "blueprint.env_gen_ignored";\n')
 
         code, stdout, stderr = self._run_main(["--root", str(self.root), "--check", "codes"])
         self.assertEqual(code, 0, stderr)

@@ -1,7 +1,7 @@
 # Canonical registry of Caliper version numbers and protocol epochs.
 # tools/registry.py generates cmake/caliper_versions.gen.cmake,
 # src/protocol/caliper_versions.gen.h, sdk/python/caliper/_versions_gen.py,
-# web/src/versions.gen.ts, the table in
+# sdk/js/versions.gen.ts, the table in
 # docs/development/compatibility-and-epochs.md, and checks every listed copy.
 
 schema_version = 1
@@ -137,7 +137,7 @@ copies = [
 title = "Caliper API Prefix"
 value = "v0"
 summary = "Path prefix that routes loopback HTTP endpoints on Caliper API."
-source = "registry/versions.toml generates HTTP_API_PREFIX in src/protocol/caliper_versions.gen.h, sdk/python/caliper/_versions_gen.py, and web/src/versions.gen.ts for every host, MCP, agent, and browser client."
+source = "registry/versions.toml generates HTTP_API_PREFIX in src/protocol/caliper_versions.gen.h, sdk/python/caliper/_versions_gen.py, and sdk/js/versions.gen.ts for every host, MCP, agent, and browser client."
 status = "active"
 copies = []
 

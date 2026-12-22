@@ -35,7 +35,7 @@ The metadata is one JSON object (RFC 8259) in UTF-8. It is at least 2 bytes long
 
 Integers are exact in every implementation up to 2<sup>53</sup>. The only field that can exceed that is `stamp_ns`, a monotonic clock in nanoseconds. A JavaScript reader then loses a few nanoseconds of it, which only affects the display of latency.
 
-A receiver accepts keys in any order and any whitespace. The Python frame encoder (`sdk/python/caliper/_wire_frame.py`, re-exported by `sdk/python/caliper/_wire.py`) and golden frames write canonical JSON: no whitespace, sorted keys, and raw UTF-8. The C++ codec (`src/protocol/net/wire.cpp` and companion `wire_*.cpp` files) and TypeScript codec (`web/src/protocol/frame.ts`, re-exported by `web/src/protocol/codec.ts`) need not match byte for byte on key order.
+A receiver accepts keys in any order and any whitespace. The Python frame encoder (`sdk/python/caliper/_wire_frame.py`, re-exported by `sdk/python/caliper/_wire.py`) and golden frames write canonical JSON: no whitespace, sorted keys, and raw UTF-8. The C++ codec (`src/protocol/net/wire.cpp` and companion `wire_*.cpp` files) and TypeScript codec (`sdk/js/protocol/frame.ts`, re-exported by `sdk/js/protocol/codec.ts`) need not match byte for byte on key order.
 
 ### Sections
 
