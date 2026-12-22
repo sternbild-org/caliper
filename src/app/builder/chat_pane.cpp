@@ -229,9 +229,10 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         };
         h.set_permission_mode = [this](const std::string& name) {
             const auto mode = caliper_builder::agent_mode_from_name(name);
-            if (!session || !mode) return;
+            if (!session || !mode) return caliper_builder::Error();
             const caliper_builder::Error e = session->set_agent_mode(caliper_builder::AgentPrincipal::chat, *mode);
             log(e ? "mode not set" : "side chat mode", caliper_builder::agent_mode_label(*mode), e ? e.code : "");
+            return e;
         };
         // The notice of what another writer changed in the permissions file,
         // its buttons and its Dismiss (app_session.h).

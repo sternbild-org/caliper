@@ -336,8 +336,8 @@ public:
         // "Accept edits", "Read only", "Allow all"); "" or none hides it.
         std::function<std::string()> permission_mode;
         // Sets it: "ask", "accept_edits", "read_only", or "allow_all" from
-        // its own menu item only.
-        std::function<void(const std::string& mode)> set_permission_mode;
+        // its own menu item only. Gives the error of a failed save.
+        std::function<caliper_builder::Error(const std::string& mode)> set_permission_mode;
         // While the saved file still holds Allow all after a failed save of
         // another mode, what the banner says instead ("" or none otherwise);
         // the banner then stays, and End saves the chosen mode again.
@@ -508,6 +508,7 @@ private:
     ChatItem* find_tool(const std::string& id);
     ChatItem* last_of(ChatItem::Kind kind);
     void notice(const std::string& tag, const caliper_builder::Error& error, std::vector<std::string> lines = {});
+    void set_permission_mode(const std::string& mode);
     void refresh_agents();
 
     Options options_;

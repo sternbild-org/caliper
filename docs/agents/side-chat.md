@@ -191,7 +191,9 @@ In the other cases of an error, Read only in the file still applies, because it 
 
 Settings show the number of errors and the first error under Permissions. An error names a key of the file only when the key is a valid agent id. When you fix an error, the reload shows the next error at once. After a read fails, the app reads the file again at the next check.
 
-The app does not write over a file with errors, thus the file keeps your text. When you choose a mode or Always allow, the save fails with the message "The agent permissions could not be saved: the file has errors. Fix them, then choose again." A mode other than Allow all applies in the app at once. Allow all and an Always allow rule apply only after a successful save. The card then stays open, and you can choose Allow once or Allow always for this session. When you fix the file, the reload removes the message. A mode that you chose meanwhile stays in effect, and settings say which mode the file holds until you choose the mode again.
+The app does not write over a file with errors, thus the file keeps your text. When you choose a mode or Always allow, the save fails with the message "The agent permissions could not be saved: the file has errors. Fix them, then choose again." A mode other than Allow all applies in the app at once. Allow all and an Always allow rule apply only after a successful save. The card then stays open and shows the message in its warning line, and you can choose Allow once or Allow always for this session. The side chat shows the message for a mode as a notice. When you fix the file, the reload removes the message. A mode that you chose meanwhile stays in effect, and settings say which mode the file holds until you choose the mode again.
+
+The app does not wait for a second app that saves the file at the same moment. The save then fails with the message "Another process holds the permissions file.", and you can choose again.
 
 ### Rule Coverage
 
