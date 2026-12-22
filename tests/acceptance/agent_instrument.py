@@ -43,6 +43,7 @@ import time
 import zlib
 from pathlib import Path
 
+from process_exit import stop_descendant, stop_process as stop_proc
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 
@@ -177,17 +178,6 @@ class Mcp:
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
         return command_answer(self.request, r["result"])
-
-
-def stop_proc(p: subprocess.Popen | None) -> None:
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
 
 
 def alive(pid: int) -> bool:
@@ -853,10 +843,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
         alog.close()
         left = [pid for pid in sorted(child_pids | own_pids) if alive(pid)]
         for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
+            stop_descendant(pid)
         if left and sys.exc_info()[0] is None:
             raise Fail(f"child processes left alive: {left}")
 

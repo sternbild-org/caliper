@@ -87,6 +87,7 @@ NB_MODULE(_netio, m) {
         .def("listen", &NetSender::listen, R())
         .def("connect_upstream", &NetSender::connect_upstream, R())
         .def("disconnect_upstream", &NetSender::disconnect_upstream, R())
+        .def("abort_upstream", &NetSender::abort_upstream, R())
         .def("upstream", [](NetSender& self) {
                  NetSender::UpState u;
                  {
@@ -104,7 +105,10 @@ NB_MODULE(_netio, m) {
                  return d;
              })
         .def("attached", &NetSender::attached)
-        .def("close", &NetSender::close, nb::arg("finished") = false, R())
+        .def("close", &NetSender::close, nb::arg("reason") = CALIPER_NET_BYE_NORMAL,
+             nb::arg("message") = "", R())
+        .def("abort", &NetSender::abort, nb::arg("reason") = CALIPER_NET_BYE_SHUTDOWN, R())
+        .def("request_abort", &NetSender::request_abort, R())
         .def("wake", &NetSender::wake, R())
         .def("control",
              [](NetSender& self, int timeout_ms) {

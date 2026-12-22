@@ -242,6 +242,23 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
 // Wires session_, runner_, blueprint_page_, approvals_, and chat_ for `so`.
 void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options so) {
     caliper_host::AppSession::Hooks h = caliper_host::app_session_hooks();
+    h.stop_workers = [this] {
+        caliper_host::host_job_system().cancel_all();
+#if CALIPER_WITH_BUILDER
+        if (runner_) runner_->begin_shutdown();
+#endif
+    };
+    h.workers_pending = [this] {
+#if CALIPER_WITH_BUILDER
+        if (runner_ && runner_->shutdown_pending()) return true;
+#endif
+        return caliper_host::host_job_system().workers_pending();
+    };
+    h.detach = [this](const std::string& attachment) {
+        if (!live_.attached() || (!attachment.empty() && attachment != live_.status().session)) return false;
+        detach_live();
+        return true;
+    };
     h.stop_instrument = [this](const std::string& id) { return loader_->stop_process(id); };
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };
@@ -409,11 +426,12 @@ void CaliperApp::open_project_now(const std::string& folder, const std::string& 
         landing_.log("project not opened", home_relative(folder), "the folder is not there");
         return;
     }
-    switch_workspace(folder, from);
-    // The recent-list update can arrive after Home draws its first frame.
-    landing_.select_project(workspace_dir_);
-    remember_project(workspace_dir_);
-    show_project_workspace();
+    after_workspace_close([this, folder, from] {
+        switch_workspace(folder, from);
+        landing_.select_project(workspace_dir_);
+        remember_project(workspace_dir_);
+        show_project_workspace();
+    });
 }
 
 // The open project's name: its demo's title for a demo's own workspace,
@@ -477,6 +495,14 @@ void CaliperApp::open_first_instrument() {
     pending_mnist_script_open_ = false;
 }
 
+// Keep the current workspace and its providers alive through the last
+// worker reply. Only the frame that observes the end can replace them.
+void CaliperApp::after_workspace_close(std::function<void()> open) {
+    if (next_workspace_ || glfwWindowShouldClose(window_)) return;
+    next_workspace_ = std::move(open);
+    session_->begin_close({caliper_builder::EndReason::normal, "The person changed the workspace."});
+}
+
 // Switches the active workspace cleanly between frames (never while an
 // instrument or blueprint frame is in flight): tears down the previous
 // session, runner, providers, and blueprint page in cleanup() order,
@@ -498,7 +524,14 @@ void CaliperApp::switch_workspace(const std::string& new_workspace, const std::s
         program_host_.set_capture_blueprint({});
     }
 #endif
-    if (page_ == AppPage::Instrument && active_instrument_ >= 0) leave_instrument_page(active_instrument_);
+    after_home_ = {};
+    pending_home_ = false;
+    if (page_ == AppPage::Instrument && active_instrument_ >= 0 && !leave_instrument_page()) {
+        // Without a command queue the close has no worker step. Keep the
+        // old instance until its last callback returns on this path too.
+        caliper_host::host_job_system().cancel_all_and_join();
+        leave_instrument_page();
+    }
     if (page_ == AppPage::Blueprint) leave_blueprint_page();
 #if CALIPER_WITH_BUILDER
     home_instrument_title_.clear();

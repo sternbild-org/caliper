@@ -118,7 +118,7 @@ void Session::Impl::bind_instrument_undo() {
         [root = ws(), scope = options.scope_instrument_evaluations](const json& fields, bool undo,
                                                                     JobControl& control, StoreWriter*) -> UndoWorked {
             std::error_code ec;
-            caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+            caliper_workspace::WorkspaceLock workspace_lock(root, ec, {}, true, &control);
             if (ec) return {Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message()), {}};
             InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
                                     fields.at("detached_doc").get<std::uint64_t>(),
@@ -156,7 +156,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
     auto work = [](auto inputs, JobControl& control) -> CommandJobs::Reply {
         auto [root, copy, remove, source, target, digest, origin, scope, title] = std::move(inputs);
         std::error_code ec;
-        caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+        caliper_workspace::WorkspaceLock workspace_lock(root, ec, {}, true, &control);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
         if (!copy)
             if (Error e = writable_instrument(root, source)) return CommandOutput::fail(e);

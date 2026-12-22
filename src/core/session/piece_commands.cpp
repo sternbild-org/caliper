@@ -764,7 +764,7 @@ CommandOutput piece_remove(const json& args, const blueprint::Blueprint& bluepri
     if (from_arg(args).value_or(blueprint::PieceFrom::workspace) != blueprint::PieceFrom::workspace)
         return CommandOutput::fail(fail(cp::kPieceReadOnly, "Only workspace piece versions permit removal.", "args.from"));
     std::error_code ec;
-    caliper_workspace::WorkspaceLock lock(fs::u8path(workspace), ec);
+    caliper_workspace::WorkspaceLock lock(fs::u8path(workspace), ec, {}, true, control);
     if (ec) return CommandOutput::fail(fail(cp::kPieceBadPath, "Cannot lock the workspace: " + ec.message()));
     PieceUsage usage;
     if (Error e = saved_piece_usage(workspace, usage)) return CommandOutput::fail(e);

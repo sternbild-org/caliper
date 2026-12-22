@@ -105,6 +105,7 @@ struct ShotSession {
             session->set_panel_renderer(nullptr);
             session->close();
         }
+        if (blueprint_page) blueprint_page->shutdown();
         if (services) {
             // Workers first: a job may hold a pointer into instrument state.
             host_job_system().cancel_all_and_join();
@@ -116,7 +117,6 @@ struct ShotSession {
         loader.reset();
         page.reset();
         if (canvas) renderer->canvas_shutdown();
-        if (blueprint_page) blueprint_page->shutdown();
         blueprint_page.reset();
         renderer.reset();
         if (ui_context) core_destroy_ui_context();
@@ -169,7 +169,7 @@ int run_shot(const CommandLine& cl) {
     // instruments included. Scanning reads manifests only and creates nothing.
     const std::string workspace =
         workspace_choice(cl, std::getenv(caliper_env::kWorkspace), (data_root / "workspace").string()).dir;
-    s.loader = std::make_unique<InstrumentLoader>(host_caps(), (data_root / "data").string());
+    s.loader = std::make_unique<InstrumentLoader>(host_caps(), (data_root / "data").string(), &host_job_system());
     InstrumentLoader& loader = *s.loader;
     loader.set_workspace(workspace);
     loader.scan(instrument_search_dirs(cl.instrument_dirs, std::getenv(caliper_env::kInstrumentPath),

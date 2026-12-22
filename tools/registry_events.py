@@ -33,11 +33,19 @@ def validate(data: dict[str, Any]) -> None:
     for kind, enums in data["records"].items():
         if not enums.keys() <= set(data["kinds"][kind]):
             raise ValueError(f"Unknown enum in {kind}")
+    if not data["ends"] or "end" not in data["fields"]:
+        raise ValueError("The end field needs the list of end reasons.")
+
+
+def public_fields(data: dict[str, Any]) -> dict[str, Any]:
+    # A record has no end before its last state. The empty string says so.
+    end = {**data["fields"]["end"], "enum": ["", *data["ends"]]}
+    return {**data["fields"], "end": end}
 
 
 def records(data: dict[str, Any], *, common_only: bool = False):
     for kind, enums in data["records"].items():
-        fields = {name: data["fields"][name] for name in data["kinds"][kind]}
+        fields = {name: public_fields(data)[name] for name in data["kinds"][kind]}
         if common_only:
             for key in data["extensions"].get(kind, ()):
                 del fields[key]
@@ -54,12 +62,15 @@ def header(data: dict[str, Any]) -> str:
     lines = [f"// {BANNER}", "#pragma once", "#include <cstdint>", "#include <string>",
              "", "namespace caliper_builder {", "",
              "enum class EventKind { " + ", ".join(tags) + " };",
-             "inline constexpr const char* kEventKinds[] = {" + json.dumps(list(tags))[1:-1] + "};", ""]
+             "inline constexpr const char* kEventKinds[] = {" + json.dumps(list(tags))[1:-1] + "};", "",
+             "// Why a job, a run, a connection or a session ended.",
+             "enum class EndReason { " + ", ".join(data["ends"]) + " };",
+             "inline constexpr const char* kEndReasons[] = {" + json.dumps(list(data["ends"]))[1:-1] + "};", ""]
     for kind, fields in records(data, common_only=True):
         members = []
         for name, spec in fields.items():
             value = TYPES[spec["type"]]
-            if "enum" in spec:
+            if "enum" in spec and name != "end":
                 value = kind.title() + name.title()
                 names = ", ".join(v.title() for v in spec["enum"])
                 lines.append(f"enum class {value} {{ {names} }};")
@@ -79,7 +90,7 @@ def codec(data: dict[str, Any]) -> str:
     lines.extend(["    };", "    return keys[static_cast<unsigned>(kind)];", "}", ""])
     for kind, fields in records(data, common_only=True):
         for name, spec in fields.items():
-            if "enum" not in spec:
+            if "enum" not in spec or name == "end":
                 continue
             enum = kind.title() + name.title()
             lines.append(f"NLOHMANN_JSON_SERIALIZE_ENUM({enum}, {{")
@@ -88,7 +99,7 @@ def codec(data: dict[str, Any]) -> str:
             lines.extend(["})", ""])
         lines.extend([f"NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE({kind.title()}Event, " + ", ".join(fields) + ")", ""])
     schema = {"type": "object", "additionalProperties": False, "required": list(data["envelope"]),
-              "properties": {**data["envelope"], **data["fields"]}}
+              "properties": {**data["envelope"], **public_fields(data)}}
     lines.extend(['inline constexpr char kEventSchema[] = R"json(',
                   json.dumps(schema, indent=2), ')json";', "", "}  // namespace caliper_builder", ""])
     return "\n".join(lines)
@@ -108,6 +119,6 @@ def reference(data: dict[str, Any]) -> str:
         for name, field in fields.items():
             description = data["meanings"][kind].get(name, field["description"])
             if "enum" in field:
-                description += " Values are " + ", ".join(f"`{value}`" for value in field["enum"]) + "."
+                description += " Values are " + ", ".join(f"`{value}`" for value in field["enum"] if value) + "."
             lines.append(f"| `{kind}` | `{name}` | {description} |")
     return "\n".join([*lines, ""])

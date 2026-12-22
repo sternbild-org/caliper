@@ -78,6 +78,7 @@ provenance = { title = "Provenance Commands", summary = "The review card records
 chat = { title = "Side Chat Commands", summary = "Side chat commands read and drive the conversation of the person with their own agent." }
 history = { title = "History Commands", summary = "History commands inspect undo and redo steps in the session journal." }
 page = { title = "Page Snapshot Commands", summary = "Page commands read the snapshot that the instrument page of Caliper Web draws." }
+session = { title = "Session Commands", summary = "The session command closes the session of the open workspace." }
 
 # Shared pieces of the schemas. registry/events.toml owns event, event_kind and event_filter.
 [fragments]
@@ -732,6 +733,28 @@ result = '''
     "version": {"type": "string", "description": "The instrument's version."},
     "note": {"type": "string", "description": "Describes what a pending launch needs. For a blueprint, blueprint.get names the open blueprint."}}}'''
 examples = ['''{"id": "com.example.my-viewer"}''']
+
+[[commands]]
+name = "app.detach"
+# Only the person releases the attachment, thus no agent has this command.
+effect = "change"
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Ends the app's attachment to a script."
+summary = """\
+    Detaches the app from the script. The script continues and its run stays in the history. Only the app window \
+    and the browser session can detach. The optional attachment ID protects a new attachment from a late request."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": [],
+  "properties": {"attachment": {"type": "string", "minLength": 1, "description": "The attachment ID from the app event."}}}'''
+result = '''
+{"type": "object", "additionalProperties": false, "required": ["detached", "end"],
+  "properties": {
+    "detached": {"type": "boolean", "description": "True after the app releases the attachment."},
+    "end": {"type": "string", "enum": ["normal"], "description": "The end reason of the attachment."}}}'''
+examples = ['''{}''']
 
 [[commands]]
 name = "app.stop_instrument"
@@ -3841,3 +3864,30 @@ result = '''
       "required": ["catalog_revision", "panels", "states", "controls", "picks", "run", "cursor", "kept_steps", "resources", "kept_values", "run_state", "progress", "load", "notices"],
       "description": "The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of [first, stride, count]. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list) and, while the attached script compiles the blueprint's programs, shaders as [compiled, total]. notices: the refusal of the last command that a piece of each panel sent."}}}'''
 examples = ['''{"instrument": "grand_tour", "known_blueprint": "0f3a9c2e41b7d855"}''']
+
+# session
+[[commands]]
+name = "session.close"
+# The person or the owner of the session decides it, thus no card asks again.
+effect = "change"
+mutates = false
+destructive = false
+frame_thread = false
+agents = false
+brief = "Closes the session of the open workspace."
+summary = """\
+    Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel \
+    request and publishes its end with the end reason shutdown, or its real outcome if it was past its last \
+    cancellation point. After the last job end the session publishes one session event with the end reason, as \
+    its last event. Only the app window and the owner of the session can close it."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": [],
+  "properties": {
+    "end": {"type": "string", "enum": ["normal", "shutdown"], "default": "normal",
+            "description": "normal when the person closes the workspace. shutdown when the app or the owner of the session ends."},
+    "reason": {"type": "string", "description": "The owner's explanation for the session end event."}}}'''
+result = '''
+{"type": "object", "additionalProperties": false, "required": ["closing"],
+  "properties": {
+    "closing": {"type": "boolean", "description": "True when this command started the close. False when a close was already in progress."}}}'''
+examples = ['''{}''']

@@ -615,6 +615,7 @@ test.describe('HTML Page States', () => {
     await expect(links.nth(1)).toHaveAttribute('href', `${ORIGIN}/v0/blueprint?token=${TOKEN}&instrument=run42-dashboard`);
     await expect(page.locator(PAGE_CANVAS)).toHaveCount(0);
     expect(app.requests.map((r) => r.name)).toEqual(['instrument.list', 'events.wait']);
+    await expect(page.locator('#attachment')).toBeHidden();
     expect(app.requests[1].args).toEqual({ job: 1, snapshot: true });
   });
 
@@ -628,6 +629,33 @@ test.describe('HTML Page States', () => {
     await page.route('**/v0/commands/events.wait', route => route.fulfill({ json: events }));
     await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
     await expect(page.getByRole('heading', { name: 'No blueprint' })).toBeVisible();
+  });
+
+  test('Detach submits the attachment from the browser session', async ({ page }) => {
+    await mockApp(page, { session: true, snapshots: {}, requests: [] });
+    let release!: () => void;
+    const detached = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`${ORIGIN}/v0/commands/events.wait`, async route => {
+      const query = route.request().postDataJSON();
+      if (query.job) return route.fallback();
+      if (query.follow) {
+        await detached;
+        return route.fulfill({ status: 401 });
+      }
+      await route.fulfill({ json: { ok: true, result: { cursor: 1, lost: 0,
+        events: [{ kind: 'app', attached: true, attachment: 'sample' }] } } });
+    });
+    await page.route(`${ORIGIN}/v0/commands/app.detach`, route =>
+      route.fulfill({ json: { ok: true, result: { detached: true, end: 'normal' } } }));
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
+    const sent = page.waitForRequest(`${ORIGIN}/v0/commands/app.detach`);
+    await page.getByRole('button', { name: 'Detach' }).click();
+    const request = await sent;
+    expect(request.postDataJSON()).toEqual({ attachment: 'sample' });
+    expect(request.headers().authorization).toBe(`Bearer ${TOKEN}`);
+    expect(request.headers()['x-caliper-origin']).toBe('ui');
+    await expect(page.locator('#attachment')).toBeHidden();
+    release();
   });
 
   test('a refused token draws nothing of the instrument', async ({ page }) => {

@@ -380,7 +380,7 @@ TEST_CASE("the stand-in's server sends a call's edits to the preview its X-Calip
     CHECK(http_raw(port, twice).status == 400);
     ok(*s, "preview.commit", {{"id", "widget-7"}}, kUi);
     CHECK(s->open_blueprint()->blueprint.sources.size() == 1);
-    s->queue().shutdown();
+    s->queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
     server.stop();
 }
 #endif

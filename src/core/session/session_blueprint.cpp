@@ -864,7 +864,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         auto [draft, root, a, origin, requested, scope, overwrite, digest, diagnostic, saved_blueprint] = std::move(values);
         if (!draft) return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
         std::error_code lock_error;
-        caliper_workspace::WorkspaceLock workspace_lock(root, lock_error);
+        caliper_workspace::WorkspaceLock workspace_lock(root, lock_error, {}, true, &control);
         if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
         // Choose a free name after earlier saves and under the same lock as publication.
         const auto id = requested.empty() ? default_save_id(root, *draft) : requested;
@@ -958,7 +958,7 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
         std::optional<std::string> dirty;
         if (draft && draft->instrument_id && draft->dirty()) dirty = draft->instrument_id;
         std::error_code ec;
-        caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+        caliper_workspace::WorkspaceLock workspace_lock(root, ec, {}, true, &control);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + ec.message());
         if (Error e = check_instrument_folder(root, "")) return CommandOutput::fail(e);
         std::set<std::string> originals;

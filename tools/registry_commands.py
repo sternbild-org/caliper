@@ -18,6 +18,11 @@ import tomllib
 from dataclasses import dataclass, field
 from typing import Any
 
+try:
+    import registry_events
+except ModuleNotFoundError:  # pragma: no cover - package import fallback
+    from tools import registry_events
+
 SOURCE_REL = "registry/commands.toml"
 TABLE_JSON_REL = "src/core/commands/command_table.json"
 ROWS_HEADER_REL = "src/core/commands/command_rows.gen.h"
@@ -162,7 +167,7 @@ def _event_fragments(events: dict[str, Any]) -> dict[str, Any]:
     kind = {"type": "string", "enum": kinds}
     return {
         "event": {"type": "object", "additionalProperties": False, "required": list(events["envelope"]),
-                  "properties": {**events["envelope"], **events["fields"]}},
+                  "properties": {**events["envelope"], **registry_events.public_fields(events)}},
         "event_kind": kind,
         "event_filter": {"type": "array", "minItems": 1, "maxItems": len(kinds), "items": kind},
     }

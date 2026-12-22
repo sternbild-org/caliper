@@ -1220,7 +1220,7 @@ void LiveCatalog::rebuild_series(SeriesTrack& t, const ViewFrame& f) {
     const float* data = reinterpret_cast<const float*>(f.data);
     const std::int64_t* stamps = f.series_steps.data();
     std::vector<std::pair<std::int64_t, std::uint64_t>> order;
-    for (std::uint64_t i = std::max(t.first, t.epoch_start); i < t.total; ++i)
+    for (std::uint64_t i = t.first; i < t.total; ++i)
         if (stamps[i - t.first] != INT64_MIN) order.emplace_back(stamps[i - t.first], i);
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     t.steps.clear();
@@ -1244,15 +1244,7 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
     look.total = f.series_total >= look.count ? f.series_total : look.count;
     look.first = look.total - look.count;
     const std::uint64_t first = look.first, total = look.total;
-    if (t.seen && t.history_epoch != history_epoch) {
-        // A new epoch of the run began: what the track saw is of the epoch before.
-        t.epoch_start = t.total;
-        t.lost = false;
-        t.steps.clear();
-        t.content.clear();
-        t.index.clear();
-        t.ordered = true;
-    }
+    if (t.seen && t.history_epoch != history_epoch) t = SeriesTrack{};
     t.history_epoch = history_epoch;
     look.unchanged = t.seen && t.updates == f.updates && t.total == total && t.first == first;
     if (look.unchanged) return look;
@@ -1266,8 +1258,7 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
         t = std::move(empty);
     }
     look.appended = look.fresh ? first : std::max(first, t.total);
-    // The view begins after the values that the track saw last, or after the start of the epoch.
-    if (first > (look.fresh ? t.epoch_start : t.total)) t.lost = true;
+    if (first > t.total) t.lost = true;
     if (!look.fresh) {
         const std::uint64_t lo = std::max(first, t.first), hi = std::min(total, t.total);
         if (lo < hi)
@@ -1284,12 +1275,8 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
                 if (was != absent) corrected.try_emplace(was);
                 if (now != absent) corrected.try_emplace(now);
             }
-            // A rewrite of values without stamps corrects no step and moves no boundary.
-            for (const std::int64_t was : t.stamps)
-                if (!corrected.empty() && was != absent) look.corrections.previous_last = was;
             for (std::uint64_t i = first; !corrected.empty() && i < look.appended; ++i) {
                 const std::int64_t now = stamps[i - first];
-                if (now != absent) look.corrections.last = now;
                 if (const auto it = corrected.find(now); it != corrected.end()) it->second = data[i - first];
             }
         }
@@ -1299,8 +1286,7 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
     return look;
 }
 
-std::size_t LiveCatalog::track_series(SeriesTrack& t, const ViewFrame& f, const SeriesLook& look,
-                                      std::uint64_t epoch_start) {
+std::size_t LiveCatalog::track_series(SeriesTrack& t, const ViewFrame& f, const SeriesLook& look) {
     constexpr std::int64_t absent = INT64_MIN;
     if (look.unchanged) return t.steps.size();
     const float* data = reinterpret_cast<const float*>(f.data);
@@ -1308,7 +1294,7 @@ std::size_t LiveCatalog::track_series(SeriesTrack& t, const ViewFrame& f, const 
     const std::uint64_t first = look.first, total = look.total;
     // The appended values extend the content when nothing that the track saw changed and
     // each of their steps is above the last step of the content.
-    bool extends = !look.fresh && !look.rewritten && t.ordered && epoch_start == t.epoch_start;
+    bool extends = !look.fresh && !look.rewritten && t.ordered;
     std::size_t added = 0;
     for (std::uint64_t i = look.appended; extends && i < total; ++i) {
         const std::int64_t stamp = stamps[i - first];
@@ -1322,10 +1308,8 @@ std::size_t LiveCatalog::track_series(SeriesTrack& t, const ViewFrame& f, const 
         t.index.push_back(i);
         ++added;
     }
-    if (epoch_start != t.epoch_start) t.lost = first > epoch_start;
     t.first = first;
     t.total = total;
-    t.epoch_start = epoch_start;
     std::size_t from = 0;
     if (extends) {
         std::size_t gone = 0;
@@ -1356,26 +1340,14 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
     const caliper_builder::CursorState before = options_.history->cursor();
     const auto keep_series = [&](const ViewFrame* f, SeriesTrack& t) {
         const std::string id = caliper_builder::make_catalog_id(caliper_builder::CatalogKind::live, f->name);
-        std::uint64_t epoch = options_.history->epoch();
+        const auto epoch = options_.history->epoch();
         const SeriesLook look = look_series(t, *f, epoch);
-        std::uint64_t epoch_start = t.epoch_start;
-        if (!look.unchanged) {
-            // The step history keeps the appended values and decides whether one restarts the run.
-            const caliper_builder::SeriesEvents events =
-                options_.history->series_events(id, f->kind, look.corrections, look.tail, look.tail_values, epoch);
-            // An epoch that the receive thread began since the look: what the track saw
-            // before this update is of the epoch before.
-            if (events.foreign) epoch_start = look.appended;
-            if (!events.restarts.empty()) epoch_start = look.appended + events.restarts.back();
-            epoch = events.epoch;
-            t.history_epoch = epoch;   // its own new epoch is not another source's
-        }
-        // series_events() kept what this update changed, so the refill only checks the rings.
-        const std::size_t changed = track_series(t, *f, look, epoch_start);
+        if (!look.unchanged &&
+            !options_.history->series_events(id, f->kind, look.corrections, look.tail, look.tail_values, epoch))
+            return;
+        // The append already kept each changed sample. Refill only incomplete rings.
+        const std::size_t changed = track_series(t, *f, look);
         const std::size_t from = look.unchanged ? changed : t.steps.size();
-        // The refill of rings that lack steps of the content. A new epoch on the receive thread
-        // since then makes the call write nothing, and the next look takes what the track saw
-        // as values of the epoch before. The appended values are kept already.
         const caliper_builder::SeriesSync kept =
             options_.history->sync_series(id, f->kind, t.steps, t.content, from, epoch);
         if (kept.skipped) return;
@@ -1393,7 +1365,6 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
                    " values of the series.";
         }
     };
-    // The views in the order of the frame, as each decides a restart for those after it.
     // Both lists are in that order and point into the frame's list of views.
     auto s = series.begin();
     auto m = made.begin();

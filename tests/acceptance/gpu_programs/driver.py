@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
+from process_exit import stop_descendant, stop_process as stop
 from approval import command_answer
 
 SKIP = 77
@@ -89,18 +90,6 @@ class Mcp:
         if r.get("isError"):
             raise Fail(f"{tool} answered an error: {json.dumps(r)[:800]}")
         return r.get("structuredContent", {})
-
-
-def stop(p):
-    """Stops a child by its own pid: SIGTERM, then SIGKILL after 20 seconds."""
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
 
 
 def alive(pid):
@@ -663,10 +652,7 @@ def run(a):
             left = [pid for pid in sorted(check.pids | own) if alive(pid)]
             for pid in left:
                 print(f"a child process is left after the app ended: {pid}", file=sys.stderr)
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+                stop_descendant(pid)
             if left and sys.exc_info()[0] is None:
                 raise Fail(f"child processes are left: {left}")
 

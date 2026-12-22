@@ -136,7 +136,7 @@ struct AcpRig {
     ~AcpRig() {
         surface.reset();
         agent.reset();
-        s->queue().shutdown();
+        s->queue().shutdown(caliper_builder::End(caliper_builder::EndReason::shutdown, "The test closed the queue."));
         server->stop();
         server.reset();
         s->close();

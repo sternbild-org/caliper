@@ -1,6 +1,6 @@
 // Tests of the kept versions of published resources (history.h,
 // design/programmable-graphics.md, Kept Versions) and of program.read
-// (resource_commands.h, Program Commands): the even thinning, the epochs,
+// (resource_commands.h, Program Commands): the even thinning, late versions,
 // the pins, the cursor over versions, and the elements that program.read
 // reads inside each version's bytes.
 #include "core/session/tests/helpers.h"
@@ -114,17 +114,16 @@ TEST_CASE("resources: a resource keeps every version until its ring is full, the
     CHECK(h.resource_at("tower/arcs", back.step + 1)->step == back.step);
 }
 
-TEST_CASE("resources: a step below the newest starts an epoch; another pin or a removed program drops the versions") {
+TEST_CASE("resources: late versions preserve other resources until the pin or program changes") {
     StepHistory h;
     h.configure(instance_blueprint("tower"));
     h.append_resource("tower", "arcs", 0, {}, version_at(100));
     h.append_resource("tower", "arcs", 0, {}, version_at(200));
     h.append_resource("tower", "heads", 0, {}, version_at(200));
-    // A fork from step 150: the versions after it belong to the run before the fork.
     h.append_resource("tower", "arcs", 0, {}, version_at(150));
-    CHECK(kept_steps_of(h, "tower/arcs") == std::vector<std::int64_t>{100, 150});
-    CHECK(kept_steps_of(h, "tower/heads").empty());
-    CHECK(h.cursor().latest == 150);
+    CHECK(kept_steps_of(h, "tower/arcs") == std::vector<std::int64_t>{100, 150, 200});
+    CHECK(kept_steps_of(h, "tower/heads") == std::vector<std::int64_t>{200});
+    CHECK(h.cursor().latest == 200);
     // A version of a program that is not an instance of the open blueprint is not kept.
     h.append_resource("other", "arcs", 0, {}, version_at(160));
     CHECK(!h.resource_at("other/arcs", 1000));

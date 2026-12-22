@@ -307,7 +307,7 @@ def main() -> int:
     finally:
         for p in procs:
             if p.poll() is None:
-                p.kill()
+                p.terminate()
                 p.wait()
         left = [p.pid for p in procs if p.poll() is None]
         check(not left, "no process started by this test is left")

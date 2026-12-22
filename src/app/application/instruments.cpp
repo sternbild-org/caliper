@@ -221,6 +221,8 @@ void CaliperApp::launch_from_landing(int idx) {
 // `origin`: who asked, "ui" for the person (and CALIPER_AUTOLAUNCH, the
 // person's own setting), else the app.launch's or the API token's.
 caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, const caliper_api::CommandSource& source) {
+    if (pending_home_)
+        return {409, "The previous instrument is still closing.", caliper_codes::kAppLaunchRefused};
     refresh_workspace_instruments();
     const int i = loader_->find(id);
     if (i < 0)
@@ -247,6 +249,9 @@ caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, cons
         if (!launch_blueprint_instrument(i, &why, source))
             return {409, id + " failed to launch: " + why, caliper_codes::kAppLaunchFailed};
         const auto& b = loader_->at(loader_->find(id));
+        if (pending_home_)
+            return {200, caliper_host::launch_pending_json(b.manifest.id, b.manifest.version, "PENDING",
+                                                           "Waiting for instrument cleanup."), ""};
         if (review == caliper_host::BlueprintPage::OpenReview::waits)
             return {200,
                     caliper_host::launch_pending_json(
@@ -265,13 +270,25 @@ caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, cons
                     ""};
         return {200, caliper_host::launched_json(b.manifest.id, b.manifest.version, false), ""};
     }
-    return caliper_host::launch_library(*loader_, i, page_ == AppPage::Instrument && active_instrument_ == i, [&] {
-        if (page_ == AppPage::Instrument) leave_instrument_page(active_instrument_);
-        else if (page_ == AppPage::Live) leave_live_page();
+    const bool current = page_ == AppPage::Instrument && active_instrument_ == i;
+    return caliper_host::launch_library(*loader_, i, current, [&]() -> std::optional<bool> {
+        if (page_ == AppPage::Instrument && !leave_instrument_page()) {
+            launch_after_home(id, source);
+            return std::nullopt;
+        }
+        if (page_ == AppPage::Live) leave_live_page();
         else if (page_ == AppPage::Blueprint) leave_blueprint_page();
         launch_instrument(i);
         return page_ == AppPage::Instrument && active_instrument_ == i;
     });
+}
+
+void CaliperApp::launch_after_home(std::string id, caliper_api::CommandSource source) {
+    // A catalog refresh can move the target before the last worker returns.
+    after_home_ = [this, id = std::move(id), source = std::move(source)] {
+        auto answer = launch_by_id(id, source);
+        if (answer.status != 200) landing_.log("launch failed", id, answer.body);
+    };
 }
 
 void CaliperApp::launch_instrument(int idx) {
@@ -365,7 +382,10 @@ bool CaliperApp::launch_blueprint_instrument(int idx, std::string* why, const ca
         pending_mnist_script_open_ = false;
         return true;
     }
-    if (page_ == AppPage::Instrument) leave_instrument_page(active_instrument_);
+    if (page_ == AppPage::Instrument && !leave_instrument_page()) {
+        launch_after_home(loader_->at(idx).manifest.id, source);
+        return true;
+    }
     if (!blueprint_page_->enter_file(*session_, loader_->at(idx).blueprint_path, why)) {
         landing_.log("launch failed", name, *why);
         return false;
@@ -507,7 +527,10 @@ void CaliperApp::note_drops() {
 // shows only changes what it shows.
 void CaliperApp::open_blueprint_page() {
     demo_open_inflight_ = false;
-    if (page_ == AppPage::Instrument) leave_instrument_page(active_instrument_);
+    if (page_ == AppPage::Instrument && !leave_instrument_page()) {
+        after_home_ = [this] { open_blueprint_page(); };
+        return;
+    }
     blueprint_page_->enter(*session_);   // reads the open blueprint
     if (page_ != AppPage::Blueprint) landing_.log_own("open", blueprint_page_->title(), "blueprint");
     page_ = AppPage::Blueprint;
@@ -563,23 +586,25 @@ bool CaliperApp::blueprint_escape_pressed() const {
     return ImGui::IsKeyPressed(ImGuiKey_Escape, false) && esc_free;
 }
 
-// The instrument page's teardown, run only after the frame that drew the
-// instrument has been rendered. Order: hard-join workers (they reference
-// instrument state and the instrument's own cleanup wait is a timeout,
-// not a join), tear the instrument down, then return to the landing page
-// (it reads statuses live, so nothing to refresh).
-void CaliperApp::leave_instrument_page(int idx) {
-    const std::string left = loader_->at(idx).manifest.name;
-    // Joining drops every job entry, failed ones included, so a
-    // failure since the tray last looked is recorded first.
+// After the previous draw, close admission for this instance. Keep the
+// instance alive across frames until all of its callbacks return.
+bool CaliperApp::leave_instrument_page() {
+    const int idx = active_instrument_;
+    const auto& entry = loader_->at(idx);
     note_failed_jobs(workspace_events_.jobs());
-    caliper_host::host_job_system().cancel_all_and_join();
+    if (!caliper_host::host_job_system().close_owner(entry.jobs)) {
+        pending_home_ = true;
+        return false;
+    }
+    pending_home_ = false;
+    const std::string left = entry.manifest.name;
     loader_->teardown(idx);
     active_instrument_ = -1;
     agent_blueprint_note_.clear();
     page_ = AppPage::Landing;
     glfwSetWindowTitle(window_, app_window_title().c_str());
     landing_.log_own("home", left);
+    return true;
 }
 
 // Home from the blueprint page, after the frame that drew it. An attached

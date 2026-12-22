@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -25,6 +26,7 @@
 #define setenv(k, v, overwrite) _putenv_s(k, v)
 #define unsetenv(k) _putenv_s(k, "")
 #else
+#include "runtime/instrument_process/parent_watch.h"
 #include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -60,6 +62,15 @@ bool skip_deliberate_fault() {
 }
 
 #ifndef _WIN32
+TEST_CASE("loader: an instrument process can end its watch while its parent lives") {
+    const pid_t parent = getppid();
+    {
+        caliper_surface::ParentWatch watch(parent);
+        REQUIRE(watch.running());
+    }
+    CHECK(getppid() == parent);
+}
+
 static bool expected_termination_signal(int status) {
     const int signal = WTERMSIG(status);
     bool expected = signal == SIGSEGV || signal == SIGBUS;
@@ -264,6 +275,62 @@ float tj_progress(uint64_t id) { return g_test_jobs->progress_of(id); }
 const CaliperJobsV1 kTestJobs = {sizeof(CaliperJobsV1), &tj_submit, &tj_cancel,
                                  &tj_running, &tj_progress};
 } // namespace
+
+TEST_CASE("loader: an initialization refusal keeps the instance until its worker returns") {
+    struct Hold {
+        std::promise<void> entered, release, returned;
+        std::promise<bool> cancelled;
+        CaliperJobFn run = nullptr;
+    } hold;
+    // The service has no context pointer. Keep the callback on this job's
+    // thread until the test releases it, outside the instrument instance.
+    static Hold* current;
+    current = &hold;
+    JobSystem jobs;
+    g_test_jobs = &jobs;
+    CaliperJobsV1 service = kTestJobs;
+    service.submit = [](const char* label, CaliperJobFn fn, void* user) {
+        current->run = fn;
+        auto id = tj_submit(label, [](void* ptr, const CaliperJobControl* control) {
+            current->returned.set_value_at_thread_exit();
+            current->run(ptr, control);
+            current->entered.set_value();
+            current->release.get_future().get();
+            current->cancelled.set_value(control->cancelled(control));
+        }, user);
+        current->entered.get_future().get();
+        return id;
+    };
+    caliper::testing::FixtureHost fx;
+    fx.provide(CALIPER_JOBS_V1, &service);
+    const HostCaps caps{4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1", "caliper.jobs.v1"}};
+    InstrumentLoader loader(caps, CALIPER_TEST_DATA_ROOT, &jobs);
+    loader.scan(CALIPER_TEST_FIXTURES_DIR);
+    const int i = loader.find("ai.caliperapp.test.throwing");
+    REQUIRE(i >= 0);
+    setenv("CALIPER_THROWING_WHERE", "refused-job", 1);
+    CHECK_FALSE(loader.launch(i, *fx.host()));
+    unsetenv("CALIPER_THROWING_WHERE");
+    CHECK(loader.at(i).status == InstrumentStatus::Failed);
+    auto destroyed = [&] {
+        int n = 0;
+        for (const auto& line : fx.log_lines()) n += line == "throwing.destroy";
+        return n;
+    };
+    SUBCASE("catalog refresh") { loader.close_all(); }
+    SUBCASE("failed entry stays in the catalog") { CHECK(loader.at(i).instance == nullptr); }
+    loader.poll_processes();
+    CHECK(destroyed() == 0);
+    hold.release.set_value();
+    hold.returned.get_future().get();
+    loader.poll_processes();
+    CHECK(hold.cancelled.get_future().get());
+    CHECK(destroyed() == 1);
+    loader.close_all();
+    CHECK(destroyed() == 1);
+    g_test_jobs = nullptr;
+    current = nullptr;
+}
 
 TEST_CASE("guard: a fault in an instrument's background job quarantines the instrument") {
     if (skip_deliberate_fault()) return;
@@ -606,12 +673,9 @@ struct StalledCleanup final : caliper_surface::Session {
         }
     }
     void draw(InstrumentEntry&, const CaliperFrameInfo&) override {}
-    void close_page() override { closing = true; }
-    bool stop(InstrumentEntry&) override {
-        if (exited) return false;
-        stopped = true;
-        return true;
-    }
+    void half_close() override { closing = true; }
+    bool running() override { return !exited; }
+    void kill_child() override { stopped = true; }
     bool reaped() override { return exited && services_closed; }
     bool waiting() const override { return waiting_for_frame; }
     bool captures_escape() const override { return false; }
@@ -633,6 +697,18 @@ TEST_CASE("loader: Stop reaches a closing child after the workspace changes") {
     loader.scan(CALIPER_TEST_FIXTURES_DIR);
     int active = loader.find(id);
     REQUIRE(loader.launch(active, {}));
+    SUBCASE("Stop asks the child to clean up before a separate Stop can kill it") {
+        REQUIRE(loader.stop_process(id));
+        CHECK(child->closing);
+        CHECK_FALSE(child->stopped);
+        CHECK(loader.at(active).status == InstrumentStatus::Quarantined);
+        CHECK_FALSE(loader.restartable(active));
+        REQUIRE(loader.stop_process(id));
+        CHECK(child->stopped);
+        child->exited = true;
+        loader.poll_processes();
+        CHECK(loader.restartable(active));
+    }
     SUBCASE("Stop refuses a child that exited while its app services close") {
         child->exited = true;
         child->services_closed = false;

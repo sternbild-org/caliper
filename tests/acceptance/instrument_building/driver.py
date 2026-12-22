@@ -36,6 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
+from process_exit import stop_descendant, stop_process as stop
 from approval import command_answer
 
 SKIP = 77
@@ -101,18 +102,6 @@ class Mcp:
         if "result" not in r:
             raise Fail(f"{tool}: protocol answer without a result: {json.dumps(r)[:600]}")
         return command_answer(self.request, r["result"])
-
-
-def stop(p):
-    """Stops a child by its own pid: SIGTERM, then SIGKILL after 20 seconds."""
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
 
 
 def alive(pid):
@@ -1089,10 +1078,7 @@ def run(a):
             left = [pid for pid in sorted(test.pids | {p.pid for p in procs.values()}) if alive(pid)]
             for pid in left:
                 print(f"a process is left after the test: {pid}", file=sys.stderr)
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+                stop_descendant(pid)
             test.res["left_after_cleanup"] = left
             (work / "result.json").write_text(json.dumps(test.res, indent=2, default=str))
             if left and err is None:

@@ -1,5 +1,6 @@
 // The app's model runner (model_runner.h, design/hosted-runs.md).
 #include "core/runner/model_runner.h"
+#include "core/end.h"
 
 #include "protocol/base/app_paths.h"
 #include "protocol/caliper_codes.gen.h"
@@ -246,6 +247,27 @@ struct Run {
     // A stop: when to ask the process to end, and when that was asked.
     std::optional<Clock::time_point> end_at;
     std::optional<Clock::time_point> terminated_at;
+    bool shutdown = false;
+
+    void request_stop(double after) {
+        entry.stopping = true;
+        const auto now = Clock::now();
+        bool asked = false;
+        if (conn && conn->state() == RunConnection::State::open && after > 0) {
+            std::string err;
+            asked = conn->send_control("run", kStopAction, json(), 1, &err) != 0;
+        }
+        const auto limit = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(asked ? after : 0));
+        if (!end_at || now + limit < *end_at) end_at = now + limit;
+    }
+
+    cb::EndReason end_reason() const {
+        if (shutdown) return cb::EndReason::shutdown;
+        if (entry.stopping && (terminated_at || !entry.exit_code)) return cb::EndReason::cancelled;
+        if (entry.exit_code && *entry.exit_code < 0 && !terminated_at) return cb::EndReason::lost;
+        if (entry.error || entry.exit_code != 0) return cb::EndReason::error;
+        return cb::EndReason::normal;
+    }
     // The series' totals seen, and their generations.
     std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> series_gen;
     // The snapshot views' latest and history generations.
@@ -269,8 +291,8 @@ struct RunnerState {
     std::condition_variable changed;  // wait_for()
     std::map<std::string, std::unique_ptr<Run>> runs;
     std::vector<std::string> order;
-    bool stopping = false;
-    bool shut = false;
+    std::atomic<bool> shut{false};
+    std::atomic<bool> ended{false};
     std::thread thread;
     std::uint64_t generation = 0;     // of the run sources
     std::uint64_t revision = 1;       // of the run sources' list
@@ -295,7 +317,7 @@ struct RunnerState {
     }
 
     // The runner event of a run's state (design/hosted-runs.md, Runner Events).
-    static cb::Event event_of(const cb::RunEntry& e) {
+    static cb::Event event_of(const cb::RunEntry& e, std::optional<cb::EndReason> end = {}) {
         cb::Event ev;
         ev.kind = cb::EventKind::run;
         ev.origin = "script";
@@ -304,6 +326,7 @@ struct RunnerState {
         ev.fields["exit_code"] = e.exit_code ? json(*e.exit_code) : json();
         ev.fields["error"] = e.error ? json(*e.error) : json();
         if (e.step) ev.fields["step"] = *e.step;
+        if (end) ev.fields["end"] = cb::end_reason_name(*end);
         return ev;
     }
 
@@ -1329,19 +1352,11 @@ cb::Error ModelRunner::stop(const std::string& id, double kill_after_s, cb::RunE
             r->entry.stopping = true;
             r->waits_for.clear();
             r->entry.state = "exited";
-            events.push_back(RunnerState::event_of(s.entry_of(*r)));
+            events.push_back(RunnerState::event_of(s.entry_of(*r), r->end_reason()));
             ++s.changes;
             s.changed.notify_all();
         } else if (!finished(r->entry.state)) {
-            r->entry.stopping = true;
-            const auto now = Clock::now();
-            bool asked = false;
-            if (r->conn && r->conn->state() == RunConnection::State::open && kill_after_s > 0) {
-                std::string err;
-                asked = r->conn->send_control("run", kStopAction, json(), 1, &err) != 0;
-            }
-            const auto limit = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(asked ? kill_after_s : 0.0));
-            if (!r->end_at || now + limit < *r->end_at) r->end_at = now + limit;
+            r->request_stop(kill_after_s);
         }
         *out = s.entry_of(*r);
     }
@@ -1402,42 +1417,16 @@ std::vector<cb::InterventionPoint> ModelRunner::intervention_points(const std::s
     return control ? control->intervention_points() : std::vector<cb::InterventionPoint>();
 }
 
+void ModelRunner::begin_shutdown() {
+    state_->shut.store(true);
+    state_->wake.notify_all();
+}
+
+bool ModelRunner::shutdown_pending() const { return !state_->ended.load(); }
+
 void ModelRunner::shutdown() {
-    RunnerState& s = *state_;
-    {
-        std::lock_guard<std::mutex> lock(s.m);
-        if (s.shut) return;
-        s.shut = true;
-        s.stopping = true;
-    }
-    s.wake.notify_all();
-    if (s.thread.joinable()) s.thread.join();
-    std::lock_guard<std::mutex> lock(s.m);
-    std::vector<Run*> alive;
-    for (auto& [id, r] : s.runs) {
-        std::int64_t code = 0;
-        if (r->proc && !r->proc->poll(&code)) {
-            r->proc->terminate();
-            alive.push_back(r.get());
-        }
-        // The runner thread has stopped. Collect bytes from a child that
-        // already exited and free pipe space before a live child's last writes.
-        if (r->proc) append_output(*r->proc, r->output);
-        if (r->conn) r->conn->close();
-    }
-    const int grace_ms = static_cast<int>(s.options.kill_grace_s * 1000);
-    const auto until = Clock::now() + std::chrono::milliseconds(grace_ms);
-    for (Run* r : alive) {
-        std::int64_t code = 0;
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
-        if (!r->proc->wait(static_cast<int>(std::max<std::int64_t>(0, left)), &code)) {
-            r->proc->kill();
-            r->proc->wait(2000, &code);
-        }
-        append_output(*r->proc, r->output);
-        r->entry.exit_code = code;
-        r->entry.state = "exited";
-    }
+    begin_shutdown();
+    if (state_->thread.joinable()) state_->thread.join();
 }
 
 bool ModelRunner::wait_for(const std::function<bool(const std::vector<cb::RunEntry>&)>& done, int timeout_ms) {
@@ -1477,12 +1466,11 @@ std::vector<std::int64_t> ModelRunner::running_pids() {
 void ModelRunner::loop() {
     RunnerState& s = *state_;
     std::unique_lock<std::mutex> lock(s.m);
-    while (!s.stopping) {
-        if (s.options.before_pass) {
+    for (;;) {
+        if (!s.shut && s.options.before_pass) {
             lock.unlock();
             s.options.before_pass();
             lock.lock();
-            if (s.stopping) break;
         }
         bool changed = false;
         std::vector<cb::Event> events;
@@ -1491,9 +1479,22 @@ void ModelRunner::loop() {
         auto set_state = [&](Run& r, const std::string& state) {
             if (r.entry.state == state) return;
             r.entry.state = state;
-            events.push_back(RunnerState::event_of(s.entry_of(r)));
+            auto event = RunnerState::event_of(s.entry_of(r));
+            if (finished(state)) event.fields["end"] = cb::end_reason_name(r.end_reason());
+            events.push_back(std::move(event));
             changed = true;
         };
+        const bool closing = s.shut.load();
+        if (closing) {
+            // Cancel pending forks before a parent's last reply can start one.
+            for (auto& [id, run] : s.runs) {
+                if (run->proc || finished(run->entry.state) || run->entry.stopping) continue;
+                run->shutdown = true;
+                run->entry.stopping = true;
+                run->waits_for.clear();
+                set_state(*run, "exited");
+            }
+        }
         auto fail_run = [&](Run& r, const std::string& why) {
             if (!r.entry.error) r.entry.error = why;
             if (r.proc) {
@@ -1615,6 +1616,12 @@ void ModelRunner::loop() {
                 }
                 continue;
             }
+            // The kernel may already have an exit for a run when quit arrives.
+            // Only a live process can receive a shutdown request.
+            if (closing && r.proc && !r.entry.stopping) {
+                r.shutdown = true;
+                r.request_stop(cb::kRunStopAfterSeconds);
+            }
             // 2. A fork waits for its parent's checkpoint.
             if (!r.proc && !r.waits_for.empty()) {
                 if (now - r.started > limit) {
@@ -1685,6 +1692,12 @@ void ModelRunner::loop() {
             s.push_events(std::move(events));
             lock.lock();
             continue;
+        }
+        if (s.shut && std::all_of(s.runs.begin(), s.runs.end(), [](const auto& item) {
+                return finished(item.second->entry.state);
+            })) {
+            s.ended.store(true);
+            return;
         }
         s.wake.wait_for(lock, std::chrono::milliseconds(20));
     }

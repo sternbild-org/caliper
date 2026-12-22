@@ -31,7 +31,7 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `reason` | string | `normal` (done), `shutdown` (the process is exiting), `replaced` (a producer resumed its session on a new connection) or `error` (after a fatal error) |
+| `reason` | string | `normal` (done), `shutdown` (the process is exiting), `cancelled` (a stop request), `replaced` (a producer resumed its session on a new connection) or `error` (after a fatal error) |
 | `message` | string, optional | Human-readable text |
 
 The sender closes the WebSocket right after BYE.
@@ -62,7 +62,8 @@ Each session object has the identity keys `id`, `script`, `pid` and `start_unix_
 
 | Key | Type | Meaning |
 |---|---|---|
-| `state` | string | `live`, or `ended` after its producer disconnected without a resume |
+| `state` | string | `live`, `ended`, or `lost` after a disconnect without BYE if the viewer announced `session_ends` |
+| `end` | string, optional | With `session_ends`, the BYE reason or `lost` after a disconnect without BYE. Absent while the producer remains connected. |
 | `views` | integer | The number of views the session has |
 | `capabilities` | array of strings, optional | The capabilities of the producer |
 

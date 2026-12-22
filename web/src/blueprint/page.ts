@@ -17,6 +17,9 @@ interface PageParts {
   heading: HTMLElement;
   detail: HTMLElement;
   reload: HTMLButtonElement;
+  attachment: HTMLElement;
+  detach: HTMLButtonElement;
+  attachmentState: HTMLElement;
   status: HTMLElement;
   list: HTMLElement;
 }
@@ -81,6 +84,7 @@ const NOT_OPEN_BANNER = 'The app does not have this instrument open. It shows da
 const STOPPED_DETAIL = 'The browser stopped this page\'s drawing after a graphics error. Reload the page to draw it again.';
 
 export class BlueprintPage {
+  private attachmentId = '';
   private reads = new AbortController();
   private disposed = false;
   private handle: SessionHandle | null = null;
@@ -99,6 +103,7 @@ export class BlueprintPage {
 
   constructor(private readonly parts: PageParts, private readonly base: URL, private readonly credentials: PageCredentials,
               private readonly instrument: string) {
+    parts.detach.addEventListener('click', () => { void this.detach(); });
     parts.reload.addEventListener('click', () => { void this.reloadView(); });
   }
 
@@ -109,6 +114,7 @@ export class BlueprintPage {
   start(): void {
     const signal = this.reads.signal;
     if (signal.aborted) return;
+    if (this.credentials.origin === 'ui') void this.followAttachment(signal);
     if (!this.instrument) {
       void this.listInstruments();
       return;
@@ -125,6 +131,7 @@ export class BlueprintPage {
 
   stop(): void {
     this.reads.abort();
+    this.parts.attachment.hidden = true;
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.disposeAudio();
@@ -199,6 +206,47 @@ export class BlueprintPage {
       cache: 'no-store',
       signal: this.reads.signal,
     });
+  }
+
+  private async followAttachment(signal: AbortSignal): Promise<void> {
+    let cursor: number | undefined;
+    try {
+      while (!signal.aborted) {
+        const read = cursor === undefined ? { snapshot: true } : { cursor, follow: true };
+        const response = await this.command('events.wait', { kinds: ['app'], ...read });
+        if (!response.ok || signal.aborted) break;
+        const page = await response.json();
+        if (signal.aborted || !page.ok) break;
+        cursor = page.result.lost ? undefined : page.result.cursor;
+        for (const event of page.result.events) {
+          if (event.kind !== 'app') continue;
+          this.attachmentId = event.attached ? event.attachment : '';
+          this.parts.attachment.hidden = !this.attachmentId;
+          this.parts.attachmentState.textContent = this.attachmentId;
+        }
+      }
+    } catch {
+      // The page reports a lost connection. Discard the stale control.
+    }
+    if (!signal.aborted) this.parts.attachment.hidden = true;
+  }
+
+  private async detach(): Promise<void> {
+    const { signal } = this.reads;
+    const attachment = this.attachmentId;
+    if (signal.aborted || !attachment || this.credentials.origin !== 'ui') return;
+    this.parts.detach.disabled = true;
+    try {
+      const response = await this.command('app.detach', { attachment });
+      const reply = await response.json();
+      if (signal.aborted || this.attachmentId !== attachment) return;
+      if (reply.ok) this.parts.attachment.hidden = true;
+      else this.parts.attachmentState.textContent = reply.error.message;
+    } catch {
+      if (!signal.aborted) this.parts.attachmentState.textContent = 'No reply from Caliper App.';
+    } finally {
+      this.parts.detach.disabled = false;
+    }
   }
 
   private async listInstruments(): Promise<void> {

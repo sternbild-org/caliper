@@ -42,6 +42,17 @@
 
 namespace fs = std::filesystem;
 
+bool caliper_surface::Session::stop(caliper_host::InstrumentEntry& entry) {
+    if (!running()) return false;
+    // A separate Stop during cleanup asks to end a child that did not exit.
+    if (close_requested_) kill_child();
+    else close_page();
+    entry.status = caliper_host::InstrumentStatus::Quarantined;
+    entry.process_fault = true;
+    entry.status_text = "The instrument process was stopped.";
+    return true;
+}
+
 namespace caliper_host {
 namespace {
 
@@ -692,8 +703,8 @@ ManifestResult read_bounded_manifest(const fs::path& path, const fs::path& root)
 }
 } // namespace
 
-InstrumentLoader::InstrumentLoader(HostCaps caps, std::string data_root)
-    : caps_(std::move(caps)), data_root_(std::move(data_root)) {}
+InstrumentLoader::InstrumentLoader(HostCaps caps, std::string data_root, JobSystem* jobs)
+    : jobs_(jobs), caps_(std::move(caps)), data_root_(std::move(data_root)) {}
 
 void InstrumentLoader::set_workspace(const std::string& workspace_dir) {
     workspace_dir_ = workspace_dir;
@@ -1126,8 +1137,10 @@ bool InstrumentLoader::launch(int idx, CaliperHost host_proto) {
         return false;
     }
     if (!init_ok) {
-        guarded_call([&] { d->api.destroy(instance); });
-        return fail("initialize() returned false");
+        fail("initialize() returned false");
+        a.stale_instance = instance;
+        finish_failed_launch(a);
+        return false;
     }
 
     a.instance = instance;
@@ -1201,7 +1214,21 @@ bool InstrumentLoader::stop_process(const std::string& id) {
     return entry.process && entry.process->stop(entry);
 }
 
+void InstrumentLoader::finish_failed_launch(InstrumentEntry& entry) {
+    if (entry.status != InstrumentStatus::Failed || !entry.stale_instance) return;
+    if (jobs_ && !jobs_->close_owner(entry.jobs)) return;
+    // Only an initialized instance gets cleanup before destroy.
+    JobOwnerScope scope(entry.jobs);
+    void* instance = entry.stale_instance;
+    entry.stale_instance = nullptr;
+    guarded_call([&] { entry.desc->api.destroy(instance); });
+}
+
 void InstrumentLoader::poll_processes() {
+    for (auto& entry : entries_) finish_failed_launch(*entry);
+    for (auto& entry : failed_launches_) finish_failed_launch(*entry);
+    failed_launches_.erase(std::remove_if(failed_launches_.begin(), failed_launches_.end(),
+        [](const auto& entry) { return !entry->stale_instance; }), failed_launches_.end());
     closing_catalog_entries_.erase(std::remove_if(closing_catalog_entries_.begin(), closing_catalog_entries_.end(),
         [](const auto& entry) { return entry->process->reaped(); }), closing_catalog_entries_.end());
     if (!process_factory_) return;
@@ -1342,8 +1369,16 @@ bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
 
 void InstrumentLoader::close_all() {
     for (int i = 0; i < count(); i++) teardown(i);
+    for (auto& entry : failed_launches_) finish_failed_launch(*entry);
     for (auto& entry : entries_) {
         auto& a = *entry;
+        finish_failed_launch(a);
+        if (a.status == InstrumentStatus::Failed && a.stale_instance) {
+            // A catalog refresh must preserve the host and data directory
+            // addresses that initialize handed to the worker.
+            failed_launches_.push_back(std::move(entry));
+            continue;
+        }
         // In-process libraries stay mapped across catalog changes and shutdown.
         // dlclose runs the image's static destructors, and
         // heavyweight instrument deps (libtorch above all) are not unload-safe —

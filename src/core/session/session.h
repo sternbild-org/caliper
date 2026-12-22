@@ -189,6 +189,7 @@ public:
     virtual CommandOutput app_info() = 0;
     virtual CommandOutput app_instruments() = 0;
     virtual CommandOutput app_launch(const std::string& id) = 0;
+    virtual CommandOutput app_detach(const std::string& attachment);
     virtual CommandOutput app_stop_instrument(const std::string& id);
     // The same with the origin of the app.launch that asked, so that what the
     // launch does in the workspace (an instrument's instrument.open) is sent from
@@ -564,8 +565,12 @@ public:
     // with data_sources().set() (resolve.h).
     DataSources& data_sources();
 
-    // Shuts the queue down (every waiting future completes with
-    // command.shutdown) and closes the journal. The destructor does it too.
+    // Releases the session: the state writer writes its last snapshot, and
+    // the event stream and the journal close. A host closes the queue first
+    // with session.close. For a queue that is still open, this call closes it
+    // with the reason shutdown and waits for the open jobs. The call does
+    // file access, thus the frame thread calls it only for a queue that is
+    // already shut down. The destructor does it too.
     void close();
 
     struct Impl;

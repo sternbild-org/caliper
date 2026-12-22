@@ -47,6 +47,15 @@ export interface AppLaunchResult {
   note?: string;
 }
 
+export interface AppDetachArgs {
+  attachment?: string;
+}
+
+export interface AppDetachResult {
+  detached: boolean;
+  end: "normal";
+}
+
 export interface AppStopInstrumentArgs {
   id: string;
 }
@@ -1491,7 +1500,7 @@ export interface EventsWaitArgs {
   job?: number;
   snapshot?: boolean;
   follow?: boolean;
-  kinds?: ("pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app")[];
+  kinds?: ("pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session")[];
   panels?: string[];
   timeout_s?: number;
   limit?: number;
@@ -1507,7 +1516,7 @@ export interface EventsWaitResultEventsItemEntitiesItem {
 export interface CommandEvent {
   seq: number;
   time: string;
-  kind: "pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app";
+  kind: "pick" | "select" | "control" | "run" | "blueprint" | "approval" | "program" | "state" | "cursor" | "chat" | "job" | "app" | "session";
   panel: string | null;
   view: string | null;
   origin: "ui" | "builder" | "agent" | "mcp" | "api" | "viewer" | "script";
@@ -1563,6 +1572,7 @@ export interface CommandEvent {
   label?: string;
   progress?: number;
   reason?: string;
+  end?: "" | "normal" | "cancelled" | "shutdown" | "replaced" | "error" | "lost";
   replacement?: string;
   page?: "landing" | "instrument" | "live" | "blueprint";
   workspace?: string;
@@ -2443,10 +2453,20 @@ export interface PageSnapshotResult {
   frame?: PageSnapshotResultFrame;
 }
 
+export interface SessionCloseArgs {
+  end?: "normal" | "shutdown";
+  reason?: string;
+}
+
+export interface SessionCloseResult {
+  closing: boolean;
+}
+
 export interface Commands {
   'app.info': { args: Record<string, never>; result: AppInfoResult; value: AppInfoResult };
   'app.instruments': { args: Record<string, never>; result: AppInstrumentsResult; value: AppInstrumentsResult };
   'app.launch': { args: AppLaunchArgs; result: AppLaunchResult; value: AppLaunchResult };
+  'app.detach': { args: AppDetachArgs; result: AppDetachResult; value: AppDetachResult };
   'app.stop_instrument': { args: AppStopInstrumentArgs; result: AppStopInstrumentResult; value: AppStopInstrumentResult };
   'catalog.list': { args: CatalogListArgs; result: CatalogListResult; value: CatalogListResult };
   'catalog.describe': { args: CatalogDescribeArgs; result: CatalogDescribeResult; value: CatalogDescribeResult };
@@ -2557,6 +2577,7 @@ export interface Commands {
   'history.redo': { args: HistoryUndoArgs; result: HistoryRedoResult | JobReceipt<HistoryRedoResult>; value: HistoryRedoResult };
   'history.list': { args: HistoryListArgs; result: HistoryListResult; value: HistoryListResult };
   'page.snapshot': { args: PageSnapshotArgs; result: PageSnapshotResult; value: PageSnapshotResult };
+  'session.close': { args: SessionCloseArgs; result: SessionCloseResult; value: SessionCloseResult };
 }
 
 export type CommandName = keyof Commands;

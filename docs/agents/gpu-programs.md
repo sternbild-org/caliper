@@ -79,7 +79,7 @@ A program from a [foreign blueprint](pieces.md#foreign-blueprints) stays in `rev
 
 ## Program Events
 
-The tool `events_wait` takes the kind `program`. The event names the program and says what changed. The change `compiled` means that a host compiled the program. The change `warned` means that a program went over a budget such as `program.over_budget`, `program.slow_pass` or `program.draw_over_time` while it keeps running. The change `failed` means that the GPU ended a pass of the program with an error. The program continues to run, and its status has the error `program.pass_failed` until its next good pass. The change `refused` means that a check refused it, and the change `stopped` means that the memory budget or a lost device stopped it. An agent waits for the event instead of a fixed time.
+The tool `events_wait` takes the kind `program`. The event names the program and says what changed. The change `compiled` means that a host compiled the program. The change `warned` means that a program went over a budget such as `program.over_budget`, `program.slow_pass` or `program.draw_over_time` while it keeps running. The change `failed` means that the GPU ended a pass of the program with an error. The program continues to run, and its status has the error `program.pass_failed` until its next good pass. The change `refused` means that a check refused it, and the change `stopped` means that the memory budget, a lost device or a graphics layer refusal stopped it. A refused submission does not increase the pass count or change the last completed step. An agent waits for the event instead of a fixed time.
 
 ## Cadence
 

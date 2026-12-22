@@ -120,10 +120,17 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         exit_after = std::atof(ea);
     const double t0 = glfwGetTime();
 
-    while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
+    for (;;) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (glfwWindowShouldClose(window_)) {
+            session_->begin_close({caliper_builder::EndReason::shutdown, "Caliper App closed."});
+            if (session_->closed() && !loader_->close_processes_for_quit() && !recent_updates_pending()) break;
+        } else if (next_workspace_ && session_->closed()) {
+            auto open = std::exchange(next_workspace_, {});
+            open();
+        }
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.
@@ -587,7 +594,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             // (objc_retain on a freed MTLTexture). We only flag it here;
             // the instrument keeps drawing valid textures through this
             // frame's render.
-            if (go_back) pending_home_ = active_instrument_;
+            if (go_back) pending_home_ = true;
         }
 
         bool opening_project = !pending_demo_launch_id_.empty();
@@ -693,7 +700,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         }
         if (pending_detach_) {
             pending_detach_ = false;
-            detach_live();
+            session_->request_detach(live_.status().session);
         }
         // The blueprint page's textures go after the frame that drew them too.
         if (pending_blueprint_home_) {
@@ -705,10 +712,9 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         // list has been rendered, so no just-released bridge texture is
         // still referenced by the Metal pass (leave_instrument_page gives
         // the order).
-        if (pending_home_ >= 0) {
-            const int idx = pending_home_;
-            pending_home_ = -1;
-            leave_instrument_page(idx);
+        if (pending_home_ && leave_instrument_page()) {
+            auto next = std::exchange(after_home_, {});
+            if (next && !next_workspace_ && !glfwWindowShouldClose(window_)) next();
         }
         log_frame(trace);
     }

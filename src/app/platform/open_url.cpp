@@ -3,11 +3,12 @@
 
 #include "protocol/caliper_versions.gen.h"
 #include "core/names_gen.h"
+#include "core/jobs/background_tasks.h"
 
 #include <cctype>
+#include <cerrno>
 #include <cstring>
 #include <string>
-#include <thread>
 
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
@@ -114,11 +115,13 @@ bool spawn_detached(const std::vector<std::string>& args, std::string* why) {
         if (why) *why = std::string("cannot start ") + args[0] + ": " + std::strerror(rc);
         return false;
     }
-    // It hands its work over and exits; it is reaped off the calling thread.
-    std::thread([pid] {
+    // The opener can outlive the window that launched it. The process owns
+    // its reaper and joins it on exit.
+    static caliper::BackgroundTasks reapers;
+    reapers.start([pid] {
         int status = 0;
-        waitpid(pid, &status, 0);
-    }).detach();
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    });
     return true;
 }
 #endif

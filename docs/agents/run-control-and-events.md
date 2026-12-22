@@ -69,6 +69,10 @@ Blueprint format 4 has no control that binds an intervention, and `control.creat
 
 ## Events
 
+When the person selects Detach, the session records `app.detach` in the journal.
+The `run` event reports `change: "attach"`, `attached: false` and `end: "normal"`.
+The next `app` event shows the page without the attachment.
+
 The app keeps a separate history for each kind in one ring. The command `events.wait` returns the events after a cursor, and a call can select kinds and panels. An agent waits for an event after a change, and it does not poll the state. [Event Stream Commands](../reference/mcp-commands.md#event-stream-commands) lists the arguments. The table below lists the kinds, and the output schema of the tool `events_wait` describes each key.
 
 Pass the cursor of each result to the next call. The new cursor is past every event that the call looked at, also the events that did not match, thus the next call does not read them again. The result reports gaps for the requested kinds and indicates whether more matches remain. A gap can span events that other kinds still retain.
@@ -83,16 +87,19 @@ A call can also ask for a snapshot of the [pending approvals, jobs and app state
 | `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
 | `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key` |
-| `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
+| `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `end`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
 | `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |
 | `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column` |
 | `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
 | `cursor` | The time cursor changed | `change`, `step`, `first`, `latest`, `playing`, `speed` |
 | `chat` | An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands)) | `state`, `stamp` |
-| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `command`, `result`, `code`, `where` |
+| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `end`, `command`, `result`, `code`, `where` |
 | `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
+| `session` | The session ended. It is the last event of the session | `end`, `reason` |
 <!-- END generated event kinds -->
+
+A terminal `run` event with `change` equal to `runner` includes `end`. A successful exit gives `normal`. An error gives `error`, and a signal from outside the runner gives `lost`. If the runner must terminate the process after `run.stop`, the event gives `cancelled`. A workspace close that stops the run gives `shutdown`. The field `exit_code` retains the process result.
 
 A pick in a scene panel has the panel id in `panel` and the name of the scene in `view`. A pick or a selection in a live view outside a blueprint has `panel` null. A selection with an empty list of entities means that the selection was cleared.
 
@@ -120,6 +127,9 @@ The request waits for the next event. If `lost` is positive, request a new snaps
 Read `result` from the `done` event.
 For a failure or cancellation, use the error details when available. The state alone tells you when to stop the wait.
 Each job has one end. Two clients can follow the same ID independently.
+The key `end` of that event says who ended the job.
+The values `normal` and `error` come from the work, and `cancelled` comes from a request of a client.
+The value `shutdown` means that the session closed before the job was complete. Submit the command again in a new session.
 Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
 Its `label` is the name of the command alone, because the full label names an argument.
@@ -129,6 +139,15 @@ Only the owner and the person can stop a job. Another client gets `command.not_a
 The reply says whether the job accepted the request.
 A query can stop during a scan. A file operation can stop before publication.
 After an irreversible change starts, the job must report its actual outcome.
+
+### Session End
+
+The person or the owner of the session closes it, and a client cannot.
+At the close, each open job gets a cancel request and adds its end event.
+A job past its last cancellation point completes, and its end event gives the real outcome.
+The session then adds one `session` event, which is its last event. The key `end` is `normal` when the person closed the workspace and `shutdown` when the app ended.
+A call of `events.wait` that waited before the close returns these events.
+Each later command, also `events.wait`, answers `command.shutdown`.
 
 ### Answer Owner
 

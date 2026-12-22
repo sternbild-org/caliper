@@ -595,6 +595,98 @@ TEST_CASE("app session: an approved save reports a worker refusal through the jo
     loop.finish();
 }
 
+TEST_CASE("app session: a workspace change waits for the earlier capture and seals the event stream") {
+    TempDir temp("capture-close");
+    AppSession app;
+    AppSession::Hooks hooks;
+    bool armed = false;
+    hooks.request_capture = [&] { armed = true; };
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    auto opt = options(temp.str("ws"));
+    opt.max_per_frame = 1;  // Separate the capture and the close into distinct turns.
+    app.start(std::move(opt), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& session = *app.session();
+    auto capture = session.queue().submit(inv("capture.frame"));
+    app.begin_close({cb::EndReason::normal, "The person changed the workspace."});
+    app.frame();
+    REQUIRE(armed);
+    CHECK_FALSE(app.closed());
+    app.capture_failed("The renderer stopped.");
+    app.frame();
+    CHECK_FALSE(capture.get().ok);
+    app.frame();
+    REQUIRE(app.closed());
+    const auto end = session.events().read(0, {{cb::EventKind::session}}, 1);
+    REQUIRE(end.events.size() == 1);
+    CHECK(end.events.front().fields.at("end") == "normal");
+    CHECK(end.events.front().fields.at("reason") == "The person changed the workspace.");
+    session.events().publish_frame(cb::AppEvent{});
+    CHECK(session.events().latest() == end.events.front().seq);
+}
+
+TEST_CASE("app session: the session ends after the job worker returns") {
+    TempDir temp("host-close");
+    AppSession app;
+    AppSession::Hooks hooks;
+    bool requested = false, open = true;
+    cb::CommandQueue* queue = nullptr;
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.stop_workers = [&] {
+        CHECK(queue->is_closing());
+        requested = true;
+    };
+    hooks.workers_pending = [&] { return open; };
+    app.start(options(temp.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& events = app.session()->events();
+    queue = &app.session()->queue();
+    app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    CHECK_FALSE(requested);
+    app.frame();
+    CHECK(requested);
+    CHECK_FALSE(app.closed());
+    CHECK(events.read(0, {{cb::EventKind::session}}, 1).events.empty());
+    open = false;
+    app.frame();
+    CHECK(app.closed());
+    CHECK(events.read(0, {{cb::EventKind::session}}, 1).events.size() == 1);
+}
+
+TEST_CASE("app session: quit during a workspace open closes the session on adoption") {
+    TempDir temp("quit-open");
+    AppSession app;
+    AppSession::Hooks hooks;
+    std::function<void()> open;
+    hooks.run_job = [&](const auto&, auto work) { open = std::move(work); return std::string(); };
+    app.start(options(temp.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    CHECK_FALSE(app.closed());
+    open();
+    CHECK_FALSE(app.closed());
+    app.frame();
+    REQUIRE(app.closed());
+    REQUIRE(app.session());
+    const auto end = app.session()->queue().end();
+    REQUIRE(end);
+    CHECK(end->reason == cb::EndReason::shutdown);
+}
+
+TEST_CASE("app session: a browser cannot end the workspace through the UI origin") {
+    TempDir temp("browser-close");
+    auto opened = cb::Session::open(temp.str("ws"));
+    REQUIRE(opened.session);
+    auto close = inv("session.close");
+    close.connection = "browser";
+    CHECK(opened.session->invoke(std::move(close)).error.code == "command.not_allowed");
+    CHECK_FALSE(opened.session->queue().end());
+}
+
 TEST_CASE("app session: shutdown answers waiting commands and closes the journal and the database") {
     TempDir t("shutdown");
     const std::string ws = t.str("ws");
@@ -2338,6 +2430,70 @@ TEST_CASE("app session: the run control turns CONTROLS and action results into r
     rc.feed(rec);
     REQUIRE(rec.events.size() == 9);
     CHECK(rec.fields()[8] == json{{"change", "attach"}, {"attached", false}, {"script", "train.py"}});
+}
+
+TEST_CASE("app session: Detach from either window ends the current attachment once") {
+    TempDir t("detach");
+    FakeLink link;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.detach = [&](const std::string& attachment) {
+        if (!link.is_attached || attachment != link.session) return false;
+        link.is_attached = false;
+        return true;
+    };
+    app.set_run_link(&link);
+    app.start(options(t.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& s = *app.session();
+    const auto submit = [&](cb::CommandInvocation request) {
+        auto reply = s.queue().submit(std::move(request));
+        app.frame();
+        return reply.get();
+    };
+    const auto request = [&](cb::CommandOrigin origin) {
+        return inv("app.detach", {{"attachment", link.session}}, origin);
+    };
+    for (const auto origin : {cb::CommandOrigin::agent, cb::CommandOrigin::mcp, cb::CommandOrigin::viewer,
+                              cb::CommandOrigin::api})
+        CHECK(submit(request(origin)).error.code == "command.not_allowed");
+    auto browser = request(cb::CommandOrigin::ui);
+    browser.client = "browser";
+    CHECK(submit(browser).error.code == "command.not_allowed");
+    browser.connection = "browser-session";
+    link.session = "replacement";
+    CHECK(submit(browser).error.code == cb::kRunNotAttached);
+    REQUIRE(link.is_attached);
+    const auto cursor = s.events().latest();
+    browser.args["attachment"] = link.session;
+    REQUIRE(submit(browser).result == json{{"detached", true}, {"end", "normal"}});
+    CHECK_FALSE(link.is_attached);
+    link.is_attached = true;
+    app.frame();
+    app.request_detach(link.session);
+    app.frame();
+    CHECK_FALSE(link.is_attached);
+    app.frame();
+    CHECK(link.sent.empty());
+    unsigned ends = 0;
+    for (const auto& e : s.events().read(cursor, {{cb::EventKind::run}}, 16).events) {
+        if (e.fields.value("attached", true)) continue;
+        CHECK(e.origin == "ui");
+        CHECK(e.fields.at("end") == "normal");
+        ++ends;
+    }
+    CHECK(ends == 2);
+    app.close();
+    const auto journal = cb::read_journal(t.str("ws") + "/journal/commands.jsonl");
+    REQUIRE(journal.error.ok());
+    REQUIRE(journal.events.size() >= 2);
+    CHECK(journal.events.back().name == "app.detach");
+    CHECK(journal.events.back().ok);
+    CHECK(journal.events[journal.events.size() - 2].ok);
+    CHECK(journal.events[journal.events.size() - 2].name == "app.detach");
 }
 
 TEST_CASE("app session: the session holds the app's run control, and the run commands act through it") {

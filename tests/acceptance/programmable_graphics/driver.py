@@ -675,10 +675,7 @@ def run(a):
             left = [pid for pid in sorted(c.pids | own) if gp.alive(pid)]
             for pid in left:
                 print(f"a child process is left after the app ended: {pid}", file=sys.stderr)
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+                gp.stop_descendant(pid)
             if left and sys.exc_info()[0] is None:
                 raise Fail(f"child processes are left: {left}")
 

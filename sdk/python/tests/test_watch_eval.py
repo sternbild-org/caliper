@@ -1262,7 +1262,7 @@ def test_unmodified_mnist_subprocess_paused_eval():
         assert "steps=1" in output, output
     finally:
         if proc.poll() is None:
-            proc.kill()
+            proc.terminate()
             proc.wait()
         if reader.is_alive():
             reader.join()

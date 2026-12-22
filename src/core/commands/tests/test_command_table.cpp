@@ -153,7 +153,7 @@ TEST_CASE("the flags follow the design page") {
                                 "annotation.remove", "camera.save", "piece.save", "piece.copy", "piece.update",
                                 "piece.remove", "provenance.approve"});
     CHECK(names_where([](const CommandDescriptor& d) { return d.frame_thread; }) ==
-          std::set<std::string>{"app.instruments", "app.launch", "app.stop_instrument", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
+          std::set<std::string>{"app.instruments", "app.launch", "app.detach", "app.stop_instrument", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
                                 "blueprint.validate", "blueprint.check", "source.add", "source.patch", "source.remove", "panel.create",
                                 "panel.patch", "panel.remove", "panel.render", "panel.data", "layout.place", "layout.set", "layout.lock",
                                 "preview.begin", "preview.diff", "preview.commit", "preview.discard",

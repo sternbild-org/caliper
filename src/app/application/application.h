@@ -26,6 +26,7 @@
 #include "core/jobs/job_system.h"
 #include "protocol/base/app_paths.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_host/negotiation.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
@@ -37,6 +38,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -126,6 +128,7 @@ private:
     void show_open_workspace();
     void resume_project_instrument();
     void open_first_instrument();
+    void after_workspace_close(std::function<void()> open);
     void switch_workspace(const std::string& new_workspace, const std::string& from);
     std::string workspace_relative(const std::string& path) const;
     static std::string home_relative(const std::string& path);
@@ -177,7 +180,8 @@ private:
     void note_agent_blueprint();
     bool agent_settings_open() const;
     bool blueprint_escape_pressed() const;
-    void leave_instrument_page(int idx);
+    bool leave_instrument_page();
+    void launch_after_home(std::string id, caliper_api::CommandSource source);
     void leave_blueprint_page();
 
 #if CALIPER_WITH_BUILDER
@@ -195,6 +199,7 @@ private:
 #endif
     void launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument = {},
                                  const std::string& stream = {}, bool mnist_script = false);
+    void open_demo_tab(const std::string& instrument, const std::string& stream, bool mnist_script);
 #else
     void launch_builtin_demo_now(const std::string&, const std::string&, const std::string&, bool);
 #endif
@@ -240,9 +245,11 @@ private:
     LandingScreen landing_;
     std::unique_ptr<caliper_host::InstrumentLoader> loader_ =
         std::make_unique<caliper_host::InstrumentLoader>(caliper_host::host_caps(),
-                                                         caliper::app_data_path("data"));
+                                                         caliper::app_data_path("data"),
+                                                         &caliper_host::host_job_system());
     int active_instrument_ = -1;
-    int pending_home_ = -1;   // instrument idx awaiting post-render teardown (Home)
+    bool pending_home_ = false;
+    std::function<void()> after_home_;  // An open that needs the previous callbacks to return.
     double last_frame_time_ = 0.0;
     caliper_host::WorkspaceEvents workspace_events_;
     caliper_host::JobsTray jobs_tray_;      // every page; failures kept until cleared
@@ -313,6 +320,7 @@ private:
 #endif
     std::string pending_project_;
     std::string pending_project_from_;
+    std::function<void()> next_workspace_;
     bool demo_open_inflight_ = false;                       // demo instrument.open is queued or awaiting take_open()
     caliper_host::CommandLine cl_;          // for starting Caliper API later, for the chat
     bool api_started_here_ = false;         // the app started the API without --api (api_for())

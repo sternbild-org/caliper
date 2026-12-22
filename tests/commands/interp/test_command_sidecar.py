@@ -54,11 +54,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
     def stop_process(process):
         if process.poll() is None:
             process.terminate()
-        try:
-            process.wait(timeout=10)  # hang guard
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=10)  # hang guard
+        process.wait()
 
     from caliper._net import current_server
     assert current_server() is None, "The fixture requires an isolated server."

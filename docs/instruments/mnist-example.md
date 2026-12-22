@@ -93,7 +93,7 @@ Before training starts, `select_torch_device()` executes a two-sample forward, `
 
 ### Snapshot Updates
 
-`train_job` keeps every LibTorch operation on the worker thread and honors cooperative cancellation within 100 ms. Before each training batch and each test batch, it polls `ctl->cancelled(ctl)` and returns at once when cancelled. While paused, the loop sleeps 20 ms per iteration and still polls `ctl->cancelled(ctl)`. Each step also updates the jobs tray of Caliper App through `ctl->progress(...)`.
+`train_job` keeps every LibTorch operation on the worker thread. A batch can delay cancellation until the next check. Before each training batch and each test batch, it polls `ctl->cancelled(ctl)` and returns at once when cancelled. While paused, the loop sleeps 20 ms per iteration and still polls `ctl->cancelled(ctl)`. Each step also updates the jobs tray of Caliper App through `ctl->progress(...)`.
 
 When [`caliper.metrics.v1`](services/caliper-metrics-v1.md) is present, `train_job` records hyperparameters with `hparams_json`, logs `train/loss`, `train/accuracy`, `test/loss`, and `test/accuracy` scalars, and records `fc1/weight` histograms. A `RunGuard` calls `end_run` on every exit path, even after cancellation or an exception.
 
@@ -102,9 +102,9 @@ When [`caliper.metrics.v1`](services/caliper-metrics-v1.md) is present, `train_j
 - **`filter_gen`:** Increments on every training step after `publish_step()` updates `loss_hist`, `acc_hist`, and `filter_mosaic`.
 - **`probe_gen`:** Increments at step 0, step 1, every 10 steps (`kProbeEvery = 10`), and at the end of each epoch after `publish_probe()` updates `act_mosaic`, `fc1_weights`, and the 512-digit 3-D embedding.
 
-### Bounded Teardown
+### Worker and Texture Lifetime
 
-In `on_cleanup()`, the instrument clears `paused`, cancels the active job, and waits up to 5 seconds for `is_running()` to turn false. Then it releases both GPU textures on the frame thread before destruction:
+Caliper App requests cancellation and joins the worker before it calls `on_cleanup()`. The instrument then releases both GPU textures on the frame thread.
 
 ```cpp title="examples/mnist/mnist.cpp (cleanup)"
 --8<-- "examples/mnist/mnist.cpp:cleanup"

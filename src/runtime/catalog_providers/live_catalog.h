@@ -228,11 +228,6 @@ private:
         std::uint64_t first = 0, total = 0;    // the window [first, total) at the last look
         std::vector<float> values;             // its values and stamps, for the comparison
         std::vector<std::int64_t> stamps;
-        // The index where the current epoch of the run began for this series. The step
-        // history decides it (StepHistory::series_events()): an appended value whose stamp is
-        // below the newest step of the series moves it there, and a new epoch of another
-        // source moves it past the values that the track saw.
-        std::uint64_t epoch_start = 0;
         std::uint64_t history_epoch = 0;       // StepHistory::epoch() at the last look
         // Values of the epoch left the view before the track saw them, so no source has them.
         bool lost = false;
@@ -260,10 +255,8 @@ private:
     // When a new epoch began since the last look, the values that the track saw belong to the
     // epoch before.
     static SeriesLook look_series(SeriesTrack& track, const ViewFrame& frame, std::uint64_t history_epoch);
-    // Brings the track's content up to the frame, with the epoch's start that the step history
-    // gave, and returns the position from which entries are new or changed.
-    static std::size_t track_series(SeriesTrack& track, const ViewFrame& frame, const SeriesLook& look,
-                                    std::uint64_t epoch_start);
+    // Return the position of the first changed entry.
+    static std::size_t track_series(SeriesTrack& track, const ViewFrame& frame, const SeriesLook& look);
     static void rebuild_series(SeriesTrack& track, const ViewFrame& frame);
     struct View {
         std::string name;

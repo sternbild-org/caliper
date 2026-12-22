@@ -30,7 +30,11 @@ import caliper
 server = caliper.serve()
 ```
 
-The server binds to `127.0.0.1` on an available port (or a specific `port=`), generates a random session token, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. Pass `control=False` to serve views read-only. Call `server.close()` or `caliper.close()` at shutdown.
+The server binds to `127.0.0.1` on an available port (or a specific `port=`), generates a random session token, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. Pass `control=False` to serve views read-only. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame.
+
+An orderly close waits for socket output and the peer close or a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait.
+
+After a close, `server.stats()["last_close"]` gives the result of the last connection. The field `requested_reason` identifies the first local request. The field `delivery` gives `delivered` or `lost`, and `unsent_bytes` counts bytes left in the queue. See [Close Codes](../reference/wire-protocol.md#close-codes) for the peer response.
 
 ### Stream Listing
 
@@ -164,13 +168,13 @@ import caliper
 hub = caliper.connect()
 ```
 
-Without an argument, `caliper.connect()` reads `CALIPER_HUB_URL` and then the hub file. You can also pass the hub's viewer or stream URL explicitly. The call returns immediately and connects on a background thread through `caliper._netio` ([Native Modules](native-modules.md)). A script can run both `caliper.serve()` and `caliper.connect()` at once.
+Without an argument, `caliper.connect()` reads `CALIPER_HUB_URL` and then the hub file. You can also pass the hub's viewer or stream URL explicitly. The call returns immediately and connects on a background thread through `caliper._netio` ([Native Modules](native-modules.md)). A script can run both `caliper.serve()` and `caliper.connect()` at once. Use `hub.close()` to drain the hub connection or `hub.abort()` to end it without a write wait. Both calls keep the local listener open.
 
 If the hub restarts or drops the socket, the native sender reconnects with backoff from 0.5 seconds up to 30 seconds. It resumes its session using the same session ID, PID, and start time. If another script proposes an active ID, the hub appends `-2`, `-3`, and so on. If a new script proposes the ID of an ended session, the hub replaces the ended session and moves attached viewers to the new run.
 
 ### Retained Sessions and State
 
-When a producer disconnects, its session stays listed with state `ended` for 24 hours (up to 32 ended sessions). Late viewers receive retained series curves (up to `1,048,576` values per series) and the latest snapshot of each watched data view (up to 64 idle data views). The hub also keeps the latest scene state, controls, and selections. An unwatched data view cannot compute after exit, so the hub returns the last watched data view or `unknown_view`.
+A producer BYE states the end of the session. Without BYE, a viewer with `session_ends` sees `lost` until the producer reconnects. A viewer without this capability sees `ended` in both cases. The hub retains the session for 24 hours (up to 32 ended sessions). Late viewers receive retained series curves (up to `1,048,576` values per series) and the latest snapshot of each watched data view (up to 64 idle data views). The hub also keeps the latest scene state, controls, and selections. An unwatched data view cannot compute after exit, so the hub returns the last watched data view or `unknown_view`.
 
 All retained hub state shares a default budget of 2 percent of physical RAM with a 1 GiB floor (`CALIPER_HUB_RETAINED_BYTES` overrides it). Over budget, the hub evicts oldest ended sessions first, then least-recently-used idle data views, then cached scene states. If live sessions fill the budget, series stop growth and keep at least 4,096 newest values per view. Memory-pressure warnings from the OS also evict ended sessions and unwatched idle snapshots.
 

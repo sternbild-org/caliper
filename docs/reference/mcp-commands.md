@@ -37,7 +37,7 @@ Each section lists the codes in the command summary. Other failures are possible
 
 ## Group Summary
 
-The command table defines 113 commands across 33 groups: 104 MCP tools for agents and 9 session-only commands.
+The command table defines 115 commands across 34 groups: 104 MCP tools for agents and 11 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
@@ -74,6 +74,7 @@ The command table defines 113 commands across 33 groups: 104 MCP tools for agent
 | Side Chat Commands | `chat.*` | 0 | `change`, `read` |
 | History Commands | `history.*` | 1 | `change`, `read` |
 | Page Snapshot Commands | `page.*` | 0 | `read` |
+| Session Commands | `session.*` | 0 | `change` |
 
 ## Application Commands
 
@@ -3888,8 +3889,8 @@ Returns the events that came after a cursor: picks and selections in the app's v
 | `$.job` | Optional | integer, minimum `1` | Positive ID from the command receipt. Omit for all jobs. |
 | `$.snapshot` | Optional | boolean | Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor. |
 | `$.follow` | Optional | boolean | Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately. |
-| `$.kinds` | Optional | list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, minItems `1`, maxItems `12` | Only these kinds. Omit for all kinds. |
-| `$.kinds[*]` | Each item | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"` |  |
+| `$.kinds` | Optional | list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, minItems `1`, maxItems `13` | Only these kinds. Omit for all kinds. |
+| `$.kinds[*]` | Each item | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"` |  |
 | `$.panels` | Optional | list of string, minItems `1`, maxItems `64` | Only events of these panels or controls; events of every panel and of none when absent. |
 | `$.panels[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
 | `$.timeout_s` | Optional | number, minimum `0`, maximum `60`, default `10` | How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once. |
@@ -3904,7 +3905,7 @@ The reply supplies the result directly.
 | `$.events` | Required | list of object | Matching events in sequence order. The limit applies to changes because a snapshot must be complete. |
 | `$.events[*].seq` | Required | integer, minimum `1` | Event number. Zero marks the cursor before the first event. |
 | `$.events[*].time` | Required | string | UTC time in ISO 8601 format with milliseconds. |
-| `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"` | What happened. |
+| `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"` | What happened. |
 | `$.events[*].panel` | Required | string or null | Panel or control ID, or null outside a panel. |
 | `$.events[*].view` | Required | string or null | Stream name for a pick or selection, or null. |
 | `$.events[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"`, `"viewer"`, `"script"` | Source of the event. The app reports host state as ui. |
@@ -3959,7 +3960,8 @@ The reply supplies the result directly.
 | `$.events[*].job` | Optional | integer | Job ID. Caliper App reserves zero for submissions without an ID. |
 | `$.events[*].label` | Optional | string | Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command. |
 | `$.events[*].progress` | Optional | number, minimum `0`, maximum `1` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
-| `$.events[*].reason` | Optional | string | Cause of failure, denial or cancellation. Empty for other states. |
+| `$.events[*].reason` | Optional | string | Cause of failure, denial, cancellation or session end. Empty for other states. |
+| `$.events[*].end` | Optional | one of `""`, `"normal"`, `"cancelled"`, `"shutdown"`, `"replaced"`, `"error"`, `"lost"` | Why the job, managed run or session ended. Empty before the end of a job. |
 | `$.events[*].replacement` | Optional | string | New approval ID after a change to the reviewed content. Empty without a replacement. |
 | `$.events[*].page` | Optional | one of `"landing"`, `"instrument"`, `"live"`, `"blueprint"` | Page on display. |
 | `$.events[*].workspace` | Optional | string | Workspace name without the local path. |
@@ -5586,10 +5588,41 @@ The reply supplies the result directly.
 
 Page commands read the snapshot that the instrument page of Caliper Web draws.
 
+## Session Commands
+
+The session command closes the session of the open workspace.
+
 ## Session-Only Commands
 
 Commands with `agents: false` belong to the person.
 The `caliper-mcp` server omits them from `tools/list` and refuses them for `mcp` and `agent` origins.
+
+### `app.detach`
+
+Ends the app's attachment to a script. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Detaches the app from the script. The script continues and its run stays in the history. Only the app window and the browser session can detach. The optional attachment ID protects a new attachment from a late request.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.attachment` | Optional | string, minLength `1` | The attachment ID from the app event. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.detached` | Required | boolean | True after the app releases the attachment. |
+| `$.end` | Required | one of `"normal"` | The end reason of the attachment. |
 
 ### `chat.get`
 
@@ -5926,3 +5959,30 @@ The reply supplies the result directly.
 | `$.frame.progress` | Required | any value |  |
 | `$.frame.load` | Required | any value |  |
 | `$.frame.notices` | Required | any value |  |
+
+### `session.close`
+
+Closes the session of the open workspace. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** None
+
+**Summary**
+
+Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.end` | Optional | one of `"normal"`, `"shutdown"`, default `"normal"` | normal when the person closes the workspace. shutdown when the app or the owner of the session ends. |
+| `$.reason` | Optional | string | The owner's explanation for the session end event. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.closing` | Required | boolean | True when this command started the close. False when a close was already in progress. |

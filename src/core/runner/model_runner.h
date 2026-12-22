@@ -102,9 +102,11 @@ public:
     // the runner, and then lists nothing.
     std::shared_ptr<caliper_builder::CatalogProvider> catalog_provider();
     std::shared_ptr<caliper_builder::CatalogDataSource> data_source();
-    // Ends every child by its process id: a request to end, then a forced end
-    // after kill_grace_s, and waits for each exit; stops the runner's thread.
-    // Safe to call more than once.
+    // The runner thread sends caliper.stop, reaps each child and
+    // publishes the final events. The frame thread can keep drawing.
+    void begin_shutdown();
+    bool shutdown_pending() const;
+    // Blocking form for owners without a frame loop.
     void shutdown();
 
     // Tests: waits at most `timeout_ms` until `done` holds for the managed

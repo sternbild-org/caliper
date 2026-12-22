@@ -189,7 +189,7 @@ TEST_CASE("cli: session verbs wait for approval and job events on the command se
     INFO(direct.err);
     REQUIRE(direct.code == 0);
     CHECK(direct.out.find(options.token) == std::string::npos);
-    session.queue().shutdown();
+    session.queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
     owner.stop();
 }
 #endif

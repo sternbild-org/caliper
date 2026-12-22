@@ -262,6 +262,17 @@ def _at_step(step: int, *, control_work: bool = False, capture: bool = False) ->
     _mod._notify(items)
 
 
+def _apply_runtime_stop(p: _Program, status: dict) -> bool:
+    """Record the stop and return True when the runtime reports a stopped program."""
+    if status.get("state") != "stopped":
+        return False
+    code = status.get("stop_code") or PROGRAM_UNAVAILABLE
+    p.state = "stopped"
+    p.error = {"code": code, "message": _STOP_TEXT.get(code, code), "line": None, "column": None}
+    p.warning = None
+    return True
+
+
 def _run_programs(due, step, now, immediate, changed, *, can_run=None):
     """Run the selected programs under the program lock and collect their output for publication."""
     from . import _programs as _mod
@@ -314,6 +325,10 @@ def _run_programs(due, step, now, immediate, changed, *, can_run=None):
                 p.gpu_failure({"code": PROGRAM_PASS_FAILED, "message": _clamp_text(text), "line": None, "column": None})
                 p.state = "running"
                 changed.append(p)
+            elif _apply_runtime_stop(p, _mod._STATE["rt"].status(p.handle)):
+                # The runtime stopped the program in place of a pass, because the graphics layer
+                # refused its submit. The runtime skips a stopped program at each later pass.
+                changed.append(p)
     except RuntimeError as e:                # a lost device
         r = _mod._refusal(e)
         if r.error["code"] == PROGRAM_DEVICE_LOST:
@@ -328,12 +343,7 @@ def _run_programs(due, step, now, immediate, changed, *, can_run=None):
         p.last_step = int(step)
         p.last_pass_ms = st.get("last_pass_ms")
         _mod._note_pass_time(p)
-        if st.get("state") == "stopped":
-            code = st.get("stop_code") or PROGRAM_UNAVAILABLE
-            p.state = "stopped"
-            p.error = {"code": code, "message": _STOP_TEXT.get(code, code), "line": None,
-                       "column": None}
-            p.warning = None
+        if _apply_runtime_stop(p, st):
             changed.append(p)
         else:
             skipped = p.skipped
