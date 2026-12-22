@@ -96,7 +96,7 @@ public:
     bool drop_on_hello = false;
     bool malformed_upgrade = false;
     bool answer_pings = true;
-    std::shared_future<void> hold_welcome;
+    std::function<bool()> allow_welcome;
 
     // Producer-thread state (read through call()).
     caliper_net::ConnId conn = 0;
@@ -537,10 +537,7 @@ private:
         if (auto* hh = std::get_if<wire::Hello>(&m)) {
             ++hellos;
             hello_caps = hh->capabilities;
-            if (hold_welcome.valid()) {
-                hold_welcome.wait();
-                return;
-            }
+            if (allow_welcome && !allow_welcome()) return;
             if (drop_on_hello) {
                 server_.reset();   // Destroy the transport without a WebSocket close frame.
                 conn = 0;
@@ -2395,7 +2392,10 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
     SUBCASE("a local WELCOME timeout survives an incomplete peer close") {
         // Destruction also releases the producer if an assertion fails.
         std::promise<void> release_peer;
-        p.hold_welcome = release_peer.get_future().share();
+        p.allow_welcome = [release = release_peer.get_future().share()] {
+            release.wait();
+            return false;
+        };
         p.start();
         REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
         do {
@@ -3286,6 +3286,59 @@ struct HostFrame {
     }
 };
 }  // namespace
+
+TEST_CASE("live/net: a lost link cannot publish an exit while the producer reconnects") {
+    HostFrame host;
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    using Event = caliper_live::Attachment::Event;
+    std::promise<void> hello, resume, exited;
+    auto retention = std::make_shared<caliper_live::Retention>();
+    retention->session = [&, first = true](const auto&, auto, const auto&) mutable {
+        if (first) exited.set_value_at_thread_exit();
+        first = false;
+    };
+    FakeProducer peer;
+    peer.start();
+    caliper_live::Attachment a;
+    a.set_retention(retention);
+    std::string error;
+    REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), peer.url(), &error), error);
+    REQUIRE(peer.fence(1));
+    peer.call([](FakeProducer& f) { f.append({1.0f, 2.0f}); });
+    REQUIRE(peer.fence(1));
+    a.poll();
+    const std::vector<float> first{1.0f, 2.0f};
+    REQUIRE(values(a.core(), "loss") == first);
+    REQUIRE(a.take_events() == std::vector<Event>{Event::Attached});
+
+    peer.call([&](FakeProducer& f) {
+        f.allow_welcome = [&] {
+            hello.set_value();
+            resume.get_future().get();
+            return true;
+        };
+        f.close(CALIPER_NET_CLOSE_GOING_AWAY);
+    });
+    hello.get_future().get();
+    a.poll();
+    CHECK_FALSE(a.status().alive);
+    CHECK(values(a.core(), "loss") == first);
+    CHECK(a.take_events().empty());
+    resume.set_value();
+    REQUIRE(peer.fence(2));
+    a.poll();
+    CHECK(a.status().alive);
+    CHECK(a.take_events().empty());
+
+    peer.call([](FakeProducer& f) {
+        f.send(wire::Bye{CALIPER_NET_BYE_NORMAL, "finished"});
+        f.close(CALIPER_NET_CLOSE_NORMAL);
+    });
+    exited.get_future().get();
+    a.poll();
+    a.poll();
+    CHECK(a.take_events() == std::vector<Event>{Event::Ended});
+}
 
 TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the script; the bar shows its echo") {
     HostFrame host;
