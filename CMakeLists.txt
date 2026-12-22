@@ -289,7 +289,7 @@ target_include_directories(caliper_host_lib PUBLIC ${CMAKE_SOURCE_DIR}/src)
 # MetricsStore but no DuckDB type crosses metrics_store.h (pimpl). Link PRIVATE
 # so the ABI seam stays clean; <duckdb.hpp> flows via duckdb_static's INTERFACE.
 target_link_libraries(caliper_host_lib
-    PRIVATE caliper_workspace_files caliper_device
+    PRIVATE caliper_workspace_files caliper_device caliper_whole_file
     PUBLIC caliper::sdk
            sternbild::tokens   # src/runtime/ui/sternbild_theme.h reads the design tokens
     PRIVATE tomlplusplus::tomlplusplus
@@ -689,7 +689,7 @@ target_include_directories(libcaliper PUBLIC
 # scene core and the graphics layer (src/runtime/live/live_scene.h).
 target_link_libraries(libcaliper
     PUBLIC caliper_host_lib caliper_tensor_bridge caliper::sdk caliper::ui_stack caliper_app_paths caliper_net caliper_scene
-    PRIVATE ${CALIPER_CORE_LIBS})
+    PRIVATE ${CALIPER_CORE_LIBS} caliper_whole_file)
 if(TARGET caliper_live_posix)
     target_link_libraries(libcaliper PRIVATE caliper_live_posix)
 endif()

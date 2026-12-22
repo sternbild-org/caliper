@@ -2,6 +2,8 @@
 // The single STB_IMAGE_WRITE_IMPLEMENTATION TU in the tree (README pins v1.16).
 #include "core/stores/export_service.h"
 
+#include "protocol/platform/whole_file.h"
+
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 // The pinned stb_image_write calls sprintf, which the macOS SDK marks deprecated; the warning is about the
 // third-party code, which stays as it is pinned.
@@ -29,48 +31,17 @@ bool refuse(std::string* why, std::string text) {
     return false;
 }
 
-// Encode tightly-packed top-down RGBA8 to `file` as PNG; on failure the
-// partial file is removed. stb writes row 0 first, and the renderer readback
-// already hands back row 0 = top of the image (stride = w*4).
-bool encode_png_file(const fs::path& file, const uint8_t* rgba, uint32_t w,
-                     uint32_t h, std::string* why) {
-    const int rc = stbi_write_png(file.string().c_str(), static_cast<int>(w),
-                                  static_cast<int>(h), 4, rgba,
-                                  static_cast<int>(w * 4));
-    if (rc != 0) return true;
-    std::error_code ec;
-    fs::remove(file, ec);
-    return refuse(why, "cannot write the PNG " + file.string());
-}
-
-std::string rename_failure(const fs::path& from, const fs::path& to,
-                           const std::error_code& ec) {
-    return "cannot rename " + from.string() + " onto " + to.string() + ": " +
-           ec.message();
-}
-
-fs::path with_suffix(const fs::path& p, const char* suffix) {
-    fs::path out = p;
-    out += suffix;
-    return out;
-}
-
 }  // namespace
 
 bool export_write_png_atomic(const std::string& path,
                              const uint8_t* rgba, uint32_t w, uint32_t h,
                              std::string* why) {
     if (!rgba || w == 0 || h == 0) return refuse(why, "no pixels to write");
-    fs::path target(path);
-    fs::path tmp = with_suffix(target, ".caliper_tmp");
-    if (!encode_png_file(tmp, rgba, w, h, why)) return false;
-    std::error_code ec;
-    fs::rename(tmp, target, ec);
-    if (ec) {
-        std::error_code ec2;
-        fs::remove(tmp, ec2);
-        return refuse(why, rename_failure(tmp, target, ec));
-    }
+    std::string png;
+    if (!export_encode_png(rgba, w, h, &png)) return refuse(why, "cannot encode the PNG " + path);
+    // An export is a file that the person asked for, thus disk durability.
+    if (std::error_code ec = caliper::write_whole_file(fs::path(path), png, caliper::FileDurability::disk))
+        return refuse(why, "cannot write " + path + ": " + ec.message());
     return true;
 }
 

@@ -3,13 +3,13 @@
 #include "core/stores/duckdb_config.h"   // explicit threads/memory_limit (§11)
 #include "protocol/env_gen.h"
 #include "protocol/base/sha256.h"
+#include "protocol/platform/whole_file.h"
 
 #include <duckdb.hpp>
 
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
 
 namespace fs = std::filesystem;
@@ -105,31 +105,14 @@ bool ArtifactStore::put(const std::string& name, const void* bytes,
 
     std::string digest = sha256_hex(bytes, static_cast<size_t>(len));
 
-    // Dedup: the blob file is written only if this content is new. Write via
-    // a temp name + rename so a crash mid-write can't leave a half blob
-    // claiming a valid digest (same atomic recipe as the MNIST cache).
+    // Dedup: the blob file is written only if this content is new. The file
+    // helper publishes it whole, thus no half blob can claim a valid digest. The
+    // index row below names the blob, thus the blob goes to the disk before it.
     fs::path blob = impl_->blob_dir / digest;
-    if (!fs::exists(blob)) {
-        fs::path tmp = blob;
-        tmp += ".tmp";
-        {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            if (!out) return false;
-            out.write(static_cast<const char*>(bytes),
-                      static_cast<std::streamsize>(len));
-            if (!out) {
-                std::error_code ec;
-                fs::remove(tmp, ec);
-                return false;
-            }
-        }
-        std::error_code ec;
-        fs::rename(tmp, blob, ec);
-        if (ec) {
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
+    if (!fs::exists(blob) &&
+        caliper::write_whole_file(blob, std::string_view(static_cast<const char*>(bytes), static_cast<size_t>(len)),
+                                  caliper::FileDurability::disk))
+        return false;
 
     // Every put records an index row: names are history, newest wins.
     auto stmt = impl_->con->Prepare(

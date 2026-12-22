@@ -73,11 +73,22 @@ std::vector<uint8_t> read_file(const std::string& path) {
     return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
 }
 
+// Whether a new file of the file helper for `path` stays beside it
+// (protocol/platform/whole_file.h names it .<name>.<digits>.tmp).
+bool new_file_left(const std::string& path) {
+    const std::string prefix = "." + fs::path(path).filename().string() + ".";
+    for (const auto& e : fs::directory_iterator(fs::path(path).parent_path())) {
+        const std::string name = e.path().filename().string();
+        if (name.rfind(prefix, 0) == 0 && e.path().extension() == ".tmp") return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 // ===========================================================================
 // Platform-neutral: the PNG writers. A failed write creates and truncates
-// nothing; a success replaces the file through a sibling temp file; the file
+// nothing; a success replaces the file through a new file of the file helper; the file
 // decodes to the pixels written, top row first; the in-memory encoder writes
 // the same bytes.
 // ===========================================================================
@@ -99,7 +110,7 @@ TEST_CASE("png writer: an unwritable path creates nothing, a success replaces th
     CHECK(after[1] == 'P');
     CHECK(after[2] == 'N');
     CHECK(after[3] == 'G');
-    CHECK(fs::exists(png + ".caliper_tmp") == false);
+    CHECK(new_file_left(png) == false);
 
     // No pixels: refused, nothing written.
     CHECK(export_write_png_atomic(tmp_path("empty.png"), px.data(), 0, 4) == false);
@@ -114,9 +125,9 @@ TEST_CASE("png writer: a directory at the path refuses with the reason, a succes
     std::vector<uint8_t> px(2 * 2 * 4, 0x40);
     std::string why;
     CHECK(export_write_png_atomic(path, px.data(), 2, 2, &why) == false);
-    CHECK(why.find("cannot rename") != std::string::npos);
+    CHECK(why.find("cannot write") != std::string::npos);
     CHECK(why.find(path) != std::string::npos);
-    CHECK(fs::exists(path + ".caliper_tmp") == false);
+    CHECK(new_file_left(path) == false);
 
     fs::remove_all(path, ec);
     why = "untouched";
@@ -155,8 +166,8 @@ TEST_CASE("png writer: the file decodes to the pixels, and the encoder gives the
 
 // ===========================================================================
 // Windows-only: the atomic replace-existing rename on NTFS. The PNG writer
-// writes <name>.caliper_tmp then fs::rename over the target, which the
-// MSVC STL maps to MoveFileExW(MOVEFILE_REPLACE_EXISTING). Two NTFS-sensitive
+// publishes through the file helper, which renames with
+// MoveFileExW(MOVEFILE_REPLACE_EXISTING) and then with POSIX semantics. Two NTFS-sensitive
 // claims are proven ON THE BOX (never from docs): (a) a target held open by a
 // handle WITHOUT FILE_SHARE_DELETE cannot be supplanted -> the write refuses
 // and the original bytes survive; (b) once that handle is closed, the very same

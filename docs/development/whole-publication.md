@@ -41,8 +41,8 @@ The table lists each kind of file that one process writes and another process re
 | Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Folder form of the helper relative to the pinned parent folder, disk durability |
 | Loader files and run manifests | `write_text_atomic` (`src/core/loaders/store.cpp`) | The loader store, the Python loader | Helper, disk durability |
 | Derived tensors | `LoaderStore` (`src/core/loaders/store.cpp`) | The data store | New file, and a rename after the store commit |
-| Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Private new file and rename |
-| PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Private new file and rename |
+| Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Helper, disk durability, before the index row that names the blob |
+| PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Helper, disk durability |
 | Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Private new file and rename, up to eight times |
 | Demo receipts `demo.json` and `env.sh`, `caliper new` files | `src/cli/cli_demo.cpp`, `src/cli/cli.cpp` | The app, the instrument loader | Private new file and rename for each file |
 | Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Private new file and rename. The `.json` file comes last and marks the dump complete. |
