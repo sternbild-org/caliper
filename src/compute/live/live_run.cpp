@@ -955,6 +955,18 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
 }
 #endif
 
+bool reclaim_ended_session(const std::string& session, int32_t pid) {
+    const CtlPeek ctl = peek_ctl(session);
+    if (ctl.any_version_pid != pid) return true;
+    // The control names its producer and its views, thus no session file is necessary.
+    SessionFile ended;
+    ended.session = session;
+    ended.pid = pid;
+    ended.protocol = (int32_t)ctl.version;
+    ended.start_unix_ms = ctl.start_ms;
+    return reclaim_shm_session(session, &ended);
+}
+
 static std::unique_ptr<ShmSource> open_mapping(const std::string& session, void* native_device,
                                         std::string* err, OpenFail* fail,
                                         caliper::device::DeviceAdapter* adapter = nullptr) {

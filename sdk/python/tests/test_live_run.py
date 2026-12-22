@@ -1,8 +1,8 @@
 """caliper.live.SessionTransport: the live session other processes attach to.
 
 Without a viewer: the session file, attached() (near-free), alloc() aliasing
-the shared segment, publish/reading_slot, close() cleanup, a SIGKILLed script
-reclaimed by the lister. With a viewer: a headless caliper-viewer process
+the shared segment, publish/reading_slot, close() cleanup, the end of a script
+by a signal. With a viewer: a headless caliper-viewer process
 (offscreen canvas, --dump-dir) attached to the same session: its heartbeat
 makes attached() True and a published heatmap appears byte-exact in its
 texture (caliper_core_view_readback in the viewer), CPU and MPS; killing it
@@ -229,30 +229,33 @@ def test_close_removes_file_and_unlinks(root):
     assert [s for s in live.list_sessions() if s["session"] == t.session] == []
 
 
-def test_killed_script_is_reclaimed_by_the_lister(root):
-    code = textwrap.dedent("""
-        import sys, time, torch
+@pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
+@pytest.mark.parametrize("session_file", [True, False], ids=["file", "no-file"])
+def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, session_file):
+    code = textwrap.dedent(f"""
+        import sys, torch
         from caliper import live, _ring
-        t = live.SessionTransport.open(script_name="doomed.py")
+        t = live.SessionTransport.open(script_name="doomed.py", session_file={session_file})
         spec = _ring.ViewSpec(kind=_ring.KIND_HEATMAP, shape=(4, 4), dtype=torch.float32,
                               device=torch.device("cpu"))
-        t.alloc("w", spec, 0, "payload", (4, 4), torch.float32)
-        print(t.session, t.session_file, t.segment("w").info()["segment"], flush=True)
+        for name in ("w", "x"):
+            t.alloc(name, spec, 0, "payload", (4, 4), torch.float32)
+        print(t.session, *(t.segment(name).info()["segment"] for name in ("w", "x")), flush=True)
         sys.stdin.read()
     """)
-    p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=os.environ.copy())
-    try:
-        token, path, seg = p.stdout.readline().split()
-        assert [s["session"] for s in live.list_sessions()] == [token]
-        p.send_signal(signal.SIGKILL)
-        p.wait()
-    finally:
-        if p.poll() is None:
-            p.kill()
-    assert os.path.exists(path) and live._ext().shm_exists(seg)   # leaked by the kill
-    assert live.list_sessions() == []                             # the lister reclaims
-    assert not os.path.exists(path)
-    assert not live._ext().shm_exists(seg) and not live._ext().shm_exists(f"/{token}-ctl")
+    with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as p:
+        token, *segments = p.stdout.readline().split()
+        names = [f"/{token}-ctl", *segments]
+        assert len(names) == 3 and all(live._ext().shm_exists(n) for n in names)
+        p.send_signal(sig)
+        # The script and the owner of its names hold this pipe. Its end is the exit of both.
+        assert p.stderr.read() == ""
+    assert p.returncode == -sig
+    assert not any(live._ext().shm_exists(n) for n in names)
+    # Nobody listed the sessions yet. A listing now finds only the file, and removes it.
+    assert live.list_sessions() == []
+    assert not list((root / "live").glob("*.json"))
 
 
 # ---------------------------------------------------------------------------

@@ -42,7 +42,9 @@ Viewers attach and detach freely while the script trains. Neither side waits for
 
 ### Session End
 
-When the script closes the session, it marks the session closed, unlinks its shared-memory names, and removes the session file. The script does not wait for an attached viewer. If `SIGKILL` stops the script, the process cannot unlink its segments, and the viewer keeps the last frames with a session-ended banner. The next viewer with access to the same shared memory checks ownership before it removes stale segments and the session file. On Linux, it checks the producer lock. On macOS, it checks the process identity.
+When the script closes the session, it marks the session closed, unlinks its shared-memory names, and removes the session file. The script does not wait for an attached viewer. If the script ends without a close, for example from `SIGKILL`, the viewer keeps the last frames with a session-ended banner.
+
+Each live session of Caliper Py has a small helper process that owns the shared-memory names. The kernel tells the helper when the script ends, and the helper then unlinks the names that are left. The session file stays until the next viewer with access to the same shared memory lists the sessions. A frozen application has no Python interpreter to start, thus it has no helper. There, that list also removes the segments, after it checks the producer lock on Linux or the process identity on macOS.
 
 ## Producer and Hub Flow
 

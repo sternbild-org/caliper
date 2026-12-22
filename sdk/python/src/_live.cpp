@@ -52,6 +52,7 @@
 #include <unistd.h>
 
 #include "compute/device/device_adapter.h"
+#include "compute/live/live_shm.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -522,6 +523,9 @@ NB_MODULE(_live, m) {
           "The default data root: $CALIPER_DATA_DIR, else Caliper's app-data folder. Sessions live in <root>/live.");
     m.def("list_sessions", &list_sessions, "data_root"_a = nb::none(),
           "Live sessions under <data_root>/live, newest first (stale ones are reclaimed, not listed).");
+    m.def("reclaim_ended_session", &caliper_live::reclaim_ended_session, "session"_a, "pid"_a,
+          "Remove the shared memory names of a session whose process ended. The caller has the kernel's "
+          "report of that end (_live_names.py).");
     m.def("shm_exists", &shm_exists, "name"_a, "Whether the POSIX shm name exists (tests/diagnostics).");
     m.def("cuda_slots_supported", &cuda_slots_supported, "ordinal"_a,
           "Whether the CUDA device at this ordinal reports both pageable memory attributes (Linux only).");

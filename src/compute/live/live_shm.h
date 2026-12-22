@@ -709,6 +709,11 @@ bool reclaim_orphan_view(const std::string& session, const std::string& name);
 // The client and the lister use the same control ownership checks.
 bool reclaim_shm_session(const std::string& session, const SessionFile* stale = nullptr);
 
+// Remove the names of a session whose producer ended. The caller must have a
+// kernel statement that the process `pid` ended. The names of another producer
+// with the same token stay.
+bool reclaim_ended_session(const std::string& session, int32_t pid);
+
 inline std::string session_temp_path(const std::string& path) {
     return path + ".tmp." + std::to_string((int)getpid());
 }
