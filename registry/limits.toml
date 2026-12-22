@@ -2518,7 +2518,9 @@ bindings = [
 
 [limit.wire_piece_common_max]
 summary = "Maximum byte size of a piece common WGSL section."
-source = "The piece compiler accepts eight library modules and one common module. Nine full 64 KiB sources occupy 589824 bytes."
+# Nine sources of 64 KiB each. Neither the count nor the size of a source has a reason.
+reason = "none"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 589824
@@ -2611,7 +2613,9 @@ bindings = [
 
 [limit.eval_b64_chunks_max]
 summary = "Maximum 4,096-byte base64 chunks carrying float32 tensor bytes in one run.eval request."
-source = "An inline input holds 16384 float32 values. Each 4096-character base64 chunk carries 3072 bytes. The ceiling of 65536 / 3072 is 22."
+# 16384 float32 values in chunks of 4096 characters. Neither number has a reason.
+reason = "none"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 22
@@ -5989,7 +5993,8 @@ copies = [
 
 [limit.py_program_input_device_bound]
 summary = "Output tensor shape rule for GPU programs in Caliper Py."
-source = "Replaced fixed axis and element caps with positive shapes bounded by GPU adapter storage limits and declared program memory."
+reason = "none"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 derive = { rule = "adapter_limit", formula = "non-empty positive integer tensor shape bounded by GPU storage limits and limits.memory_mb" }

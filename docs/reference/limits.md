@@ -28,7 +28,7 @@ Memory budgets derive their byte targets from physical RAM, GPU memory, or OS me
 | `py_program_output_budget` | ram_share (share=0.002), floor 64 MiB | `CALIPER_PROGRAM_OUTPUT_BYTES` | Byte budget for deferred GPU program output buffers in Caliper Py. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `py_managed_keep_bytes` | ram_share (share=0.02), floor 1 GiB | `CALIPER_KEEP_BYTES` | Total byte budget for retained checkpoints during a managed run in Caliper Py. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `py_ring_pressure_shedding` | memory_pressure (critical=drop_snapshots_and_stop_jobs, warning=alternate_frame_shed_and_cache_shrink) | `CALIPER_MEMORY_PRESSURE_OVERRIDE` | OS memory-pressure shedding and cache shrinking policy in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_program_input_device_bound` | adapter_limit (formula=non-empty positive integer tensor shape bounded by GPU storage limits and limits.memory_mb) | None | Output tensor shape rule for GPU programs in Caliper Py. | Replaced fixed axis and element caps with positive shapes bounded by GPU adapter storage limits and declared program memory. |
+| `py_program_input_device_bound` | adapter_limit (formula=non-empty positive integer tensor shape bounded by GPU storage limits and limits.memory_mb) | None | Output tensor shape rule for GPU programs in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
 
 ## Streaming and Paging
 
@@ -393,14 +393,14 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wire_resource_side_max` | `8192` | None | Maximum texel width or height of one published texture resource. | Matches the WebGPU standard default maxTextureDimension2D of 8,192 texels. |
 | `wire_piece_name_max` | `32` | None | Maximum byte length of a piece manifest name. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_piece_version_max` | `1000000` | None | Maximum integer version number of a piece pin. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `wire_piece_common_max` | `589824` | None | Maximum byte size of a piece common WGSL section. | The piece compiler accepts eight library modules and one common module. Nine full 64 KiB sources occupy 589824 bytes. |
+| `wire_piece_common_max` | `589824` | None | Maximum byte size of a piece common WGSL section. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_piece_segments_max` | `16` | None | Maximum source-map segments listed for a composed piece common section. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_tensor_name_max` | `255` | None | Maximum byte length of a GPU program tensor input source name. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_interpret_max_bytes` | `262144` | None | Maximum byte size of a structured interpretation request or reply JSON payload. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_interpret_string_max` | `4096` | None | Maximum byte length of one string field in a structured interpretation message. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `eval_input_elements_max` | `4194304` | None | Maximum float32 element count accepted in one run.eval input tensor. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `eval_input_rank_max` | `8` | None | Maximum tensor rank (shape dimension count) accepted in one run.eval input tensor. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `eval_b64_chunks_max` | `22` | None | Maximum 4,096-byte base64 chunks carrying float32 tensor bytes in one run.eval request. | An inline input holds 16384 float32 values. Each 4096-character base64 chunk carries 3072 bytes. The ceiling of 65536 / 3072 is 22. |
+| `eval_b64_chunks_max` | `22` | None | Maximum 4,096-byte base64 chunks carrying float32 tensor bytes in one run.eval request. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `eval_reply_tag_max` | `16777215` | None | Largest tag of a run.eval scores request, which each row of the view eval.reply carries in column 0. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `eval_reply_rows_max` | `4096` | None | Largest number of rows of a run.eval scores reply, the row count of the view eval.reply. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `eval_modules_max` | `60` | None | Maximum leaf module activation sources published per run.eval pass. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
@@ -1078,6 +1078,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `context_bundle_max_text_bytes`
 - `cpp_default_histogram_bins`
 - `duckdb_threads_override_max`
+- `eval_b64_chunks_max`
 - `eval_input_elements_max`
 - `eval_input_rank_max`
 - `eval_reply_rows_max`
@@ -1269,6 +1270,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_net_scene_backlog`
 - `py_net_script_name_max`
 - `py_producer_broadcast_backpressure`
+- `py_program_input_device_bound`
 - `py_program_resource_outbox`
 - `py_programs_output_control_slots`
 - `py_ring_pressure_shedding`
@@ -1361,6 +1363,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `wire_max_update_bytes`
 - `wire_min_speed`
 - `wire_param_text_max`
+- `wire_piece_common_max`
 - `wire_piece_name_max`
 - `wire_piece_segments_max`
 - `wire_piece_version_max`
