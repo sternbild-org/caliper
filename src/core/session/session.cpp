@@ -748,7 +748,6 @@ CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
 LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
-LoaderCatalogProvider& Session::loader_catalog() { return *impl_->provider; }
 
 CommandResult Session::invoke(CommandInvocation invocation) {
     return queue().invoke(std::move(invocation));
@@ -784,7 +783,6 @@ void Session::set_chat_control(ChatControl* control) {
     impl_->queue->check_sequence();
     impl_->chat_control.store(control);
 }
-ChatControl* Session::chat_control() const { return impl_->chat_control.load(); }
 void Session::set_program_host(ProgramHost* host) {
     impl_->queue->check_sequence();
     impl_->program_host.store(host);

@@ -104,7 +104,6 @@ public:
     };
 
     static void set_global_watch_capabilities(bool on);
-    static bool global_watch_capabilities();
     static uint64_t encode_failed_count();
     static SharedBytes encode_message(const wire::Message& m);
     static void host_stats(Snap& s);
@@ -156,8 +155,6 @@ public:
     bool data_pending(bool ordered = false);
     void reset_data_wait();
     int controllers_count();
-    bool has_capability_peer(const std::string& cap);
-    std::vector<ConnId> peers_with_capability(const std::string& cap);
     bool peer_may_control(ConnId c);
 
     void enable_interpretation(bool enabled);
