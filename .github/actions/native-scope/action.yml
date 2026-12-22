@@ -1,0 +1,28 @@
+name: Native scope
+description: Exclude documentation and site changes with the path rules of the event base.
+outputs:
+  native:
+    description: True when the change needs native checks.
+    value: ${{ steps.check.outputs.native }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      run: |
+        # Manual, push and scheduled runs have no review diff. Their callers select the lane.
+        case "$GITHUB_EVENT_NAME" in
+          pull_request|merge_group)
+            # The base defines the exclusions. Isolated Python ignores modules in the checkout.
+            result=$(git show "${BASE_SHA:?}:tools/sanitizer_expectations.py" |
+              python3 -I - --check-pr-paths "$BASE_SHA" HEAD)
+            ;;
+          *) result=native=true ;;
+        esac
+        # Missing or malformed output must fail the check, never exempt the change.
+        case "$result" in
+          native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
+          *) echo "::error::Invalid native scope"; exit 1 ;;
+        esac

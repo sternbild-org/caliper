@@ -13,6 +13,12 @@ add_library(caliper_cpp SHARED
 )
 add_library(Caliper::Caliper ALIAS caliper_cpp)
 
+get_target_property(torch_headers caliper_device torch_headers)
+if(torch_headers)
+    # The adapter supplies a submission hook only for a deferred framework queue.
+    target_include_directories(caliper_cpp PUBLIC $<BUILD_INTERFACE:${torch_headers}>)
+endif()
+
 target_include_directories(caliper_cpp
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -52,6 +58,10 @@ set_target_properties(caliper_cpp PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 if(APPLE)
+    # The sender maps local pages itself on macOS and opens the producer
+    # dylib on demand. The system C library supplies arc4random_buf.
+    target_compile_definitions(caliper_cpp PRIVATE
+        CALIPER_CPP_LOCAL_MAPPING CALIPER_CPP_PRODUCER_DYLIB CALIPER_CPP_ARC4RANDOM)
     set_target_properties(caliper_cpp PROPERTIES
         BUILD_RPATH "@loader_path"
         INSTALL_RPATH "@loader_path"

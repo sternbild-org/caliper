@@ -2,6 +2,10 @@
 import json
 import math
 
+from ._controls_types import NAME_MAX
+from ._interpret_protocol import MAX_DEPTH, MAX_FIELDS, MAX_STRING
+from ._intervention_protocol import MAX_VECTOR
+
 # Readers must accept the same records that writers publish. The byte cap
 # bounds the file read and the value cap bounds work on decoded JSON.
 CHECKPOINT_FORMAT = "caliper.inference"
@@ -16,9 +20,9 @@ def checkpoint_metadata(value) -> bool:
     def valid(item, depth=0):
         nonlocal count
         count += 1
-        # Limit recursion and fan-out before serialization. Even a small
-        # file can contain many nested or empty containers.
-        if depth > 8 or count > CHECKPOINT_VALUES:
+        # The checkpoint stores interpretation metadata, parameter names
+        # and complete intervention vectors for the next run.
+        if depth > MAX_DEPTH or count > CHECKPOINT_VALUES:
             return False
         if item is None or type(item) is bool:
             return True
@@ -29,12 +33,12 @@ def checkpoint_metadata(value) -> bool:
         if type(item) is float:
             return math.isfinite(item)
         if type(item) is str:
-            return len(item.encode("utf-8")) <= 4096
+            return len(item.encode("utf-8")) <= MAX_STRING
         if type(item) is list:
-            return len(item) <= 16384 and all(valid(v, depth + 1) for v in item)
+            return len(item) <= MAX_VECTOR and all(valid(v, depth + 1) for v in item)
         if type(item) is dict:
-            return len(item) <= 64 and all(
-                type(k) is str and len(k.encode("utf-8")) <= 63 and valid(v, depth + 1)
+            return len(item) <= MAX_FIELDS and all(
+                type(k) is str and len(k.encode("utf-8")) <= NAME_MAX and valid(v, depth + 1)
                 for k, v in item.items()
             )
         return False

@@ -7,7 +7,7 @@ import {
   waitForBlueprintDraw, type Json, type MockApp,
 } from './blueprint-mock.js';
 import { instrumentList } from './command-results.js';
-import { REPO, shotPath } from './util.js';
+import { REPO, shotPath } from '../../tests/support/browser/util.js';
 import { HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
 
 const DASHBOARD = {

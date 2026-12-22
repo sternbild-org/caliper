@@ -26,6 +26,8 @@ from typing import Any, Callable
 
 import pytest
 
+from process_end import end_processes
+
 
 class _LoopbackHTTPServer(ThreadingHTTPServer):
     def server_bind(self) -> None:
@@ -387,8 +389,8 @@ class AgentProcess:
         try:
             code = self.proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            self.proc.kill()
-            code = self.proc.wait()
+            end_processes(self.proc)
+            code = self.proc.returncode
         return code
 
     def all_output(self) -> str:

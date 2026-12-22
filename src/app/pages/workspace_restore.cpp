@@ -1,16 +1,16 @@
 #include "app/pages/workspace_restore.h"
 #include "app/pages/recent_workspaces.h"
 #include "app/shell/stderr_line.h"
+#include "cli/cli.h"
+#include "protocol/base/app_paths.h"
+#include "protocol/env_gen.h"
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 
-#include "app/builder/app_hooks.h"
-
 #if CALIPER_WITH_BUILDER
-#include "app/api/command_gateway.h"
-#include "app/builder/save_prompt.h"
 #include "core/workspace/workspace_files.h"
 #include "app/shell/demo_workspace.h"
 #include <core/blueprint/blueprint.h>
@@ -19,11 +19,11 @@
 
 namespace caliper_host {
 
-// Only the app remembers the demo workspace. An explicit workspace takes precedence.
 std::string landing_workspace(const CommandLine& cl) {
-    const auto options = app_session_options(cl);
+    const auto choice = workspace_choice(cl, std::getenv(caliper_env::kWorkspace), caliper::default_workspace_dir());
 #if CALIPER_WITH_BUILDER
-    if (options.chosen || cl.command != CommandLine::Command::Run) return options.workspace;
+    // Only a normal launch without a workspace can restore the last demo.
+    if (choice.chosen || cl.command != CommandLine::Command::Run) return choice.dir;
     const std::filesystem::path root(caliper::demo_workspaces_root());
     std::string id;
     if (!caliper_workspace::read_regular(root, "last-demo", caliper_builder::blueprint::limits::kIdChars, id) &&
@@ -35,7 +35,7 @@ std::string landing_workspace(const CommandLine& cl) {
             return (root / folder).string();
     }
 #endif
-    return options.workspace;
+    return choice.dir;
 }
 
 LastDemo last_demo(const std::string& demo_root) {
@@ -70,34 +70,6 @@ LastDemo last_demo(const std::string& demo_root) {
 void remember_demo_workspace(const std::string& id) {
     if (auto ec = caliper_workspace::write_regular(caliper::demo_workspaces_root(), "last-demo", id))
         caliper_host::StderrLine() << "[session] Could not remember the demo workspace: " << ec.message();
-}
-
-// On a switch, check the document in each workspace before leaving or replacing it.
-void request_demo_workspace(SavePrompt& prompt, const std::string& current, const BuiltInDemo& demo,
-                            std::function<void()> launch) {
-    const auto target = std::filesystem::path(caliper::demo_workspaces_root()) / demo.id / "workspace";
-    std::error_code ec;
-    if (!std::filesystem::equivalent(current, target, ec))
-        prompt.ask("open " + demo.title, std::move(launch));
-    else if (!prompt.waiting())
-        launch();
-}
-
-void open_demo_document(SavePrompt& prompt, const BuiltInDemo& demo, const std::string& requested,
-                        DemoNavigation navigation, std::function<std::string()> resume) {
-    const auto part = requested.empty() ? demo_start_instrument(demo) : requested;
-    prompt.ask("open " + demo.title, [navigation, part] {
-        navigation.pending_document = part;
-        navigation.source = {"ui"};
-        navigation.pending_mnist_script_open = navigation.mnist_script_launch;
-        navigation.opening = true;
-        navigation.pending_run = part;
-        navigation.pending_mnist_script_run = navigation.mnist_script_launch;
-    }, part, [navigation, resume = std::move(resume), fallback = demo_start_instrument(demo)] {
-        const std::string id = resume();
-        navigation.pending_run = id.empty() ? fallback : id;
-        navigation.pending_mnist_script_run = navigation.mnist_script_launch;
-    }, requested.empty());
 }
 
 #endif

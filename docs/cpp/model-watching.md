@@ -35,9 +35,9 @@ An optimizer argument activates five behaviors automatically:
 
 - **Automatic server:** Calls `serve()` on the session when no server or hub link is active.
 - **Post-backward checkpoint:** Queues a callback at the end of `loss.backward()` that calls `Session::step()` before `optimizer.step()` updates weights. Do not call `caliper::step()` manually when you pass an optimizer.
-- **Loss and `lr` curves:** Publishes the `loss` series from the last 0-D loss tensor and `lr` from group 0.
+- **Loss and `lr` Curves**. The hook selects the highest priority loss candidate and uses the last one at that priority. It publishes a finite group 0 rate as `lr`.
 - **Live `lr` slider:** Registers a log-scale `lr` parameter from `start_lr / 1000` to `max(start_lr * 10, 2.0)`. A viewer edit scales every parameter group by the same factor.
-- **3-D module graph:** Publishes the `model` 3-D scene with one box per module. On macOS, it also enables GPU programs and installs `torch::mps::commit()` for Apple Silicon MPS.
+- **3-D Module Graph**. With `scene` enabled, the `model` scene has one box per selected module. On macOS, it also enables GPU programs and installs `torch::mps::commit()` for Apple Silicon MPS.
 
 ## Model-Only Watch
 
@@ -67,7 +67,7 @@ By default, `WatchOptions` sets `activations = true`, `gradients = false`, `grou
 
 - **Individual views:** Publishes `<module>.act` heatmaps on forward calls. When `gradients = true`, it adds `<module>.<param>.grad` (`rdbu`) for 2-D+ parameters.
 - **Grouped views:** Offers `weights`, `activations`, and `gradients` data views (up to 64 sources each). Viewers then switch layers on demand. Set `group_prefix` to namespace those views when you watch multiple models in one session.
-- **Module filters and cadence:** Set `include` to glob patterns such as `{"conv*", "fc1"}` to restrict watched modules. Set `every` to sample one of every `N` forward calls, or set `rate_hz` to bound snapshot frequency.
+- **Module filters and cadence:** Set `include` to glob patterns such as `{"conv*", "fc1"}` to select modules. If the selection is empty, the hook uses the root model. Set `every` to sample one of every `N` forward calls, or set `rate_hz` to bound snapshot frequency.
 
 ## Direct LibTorch View Calls
 

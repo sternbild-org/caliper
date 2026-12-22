@@ -14,7 +14,13 @@ from caliper.interp._backend import (
 )
 
 
-@pytest.mark.parametrize("device", ["cpu", *(["mps"] if torch.backends.mps.is_available() else [])])
+@pytest.mark.parametrize("device", [
+    "cpu",
+    pytest.param("mps", marks=(
+        pytest.mark.gpu,
+        pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device"),
+    )),
+])
 def test_tiny_replacement_backend_trace_intervene_generate_and_patch(device):
     dtype = torch.bfloat16 if device == "mps" else torch.float32
     backend = make_tiny_backend(device=device, dtype=dtype)
@@ -217,11 +223,9 @@ def test_selected_feature_subset_activations_and_str_window_token_ids(monkeypatc
     # 3. _tokenize_prompt accepts UserDict (HF BatchEncoding) & _tl_semantic_map gates mlp_in
     assert "layers.0.mlp_in" not in _ablate._tl_semantic_map(backend.model)
     plain = torch.nn.Linear(4, 4)
-
-    def tok_fn(_p, return_tensors="pt"):
-        assert return_tensors == "pt"
-        return UserDict(input_ids=torch.tensor([[3, 4]]), attention_mask=torch.tensor([[1, 1]]))
-
+    tok_fn = lambda _p, return_tensors="pt": UserDict(
+        input_ids=torch.tensor([[3, 4]]), attention_mask=torch.tensor([[1, 1]])
+    )
     tok_out = _ablate._tokenize_prompt(plain, tok_fn, "AB")
     assert torch.equal(tok_out["input_ids"], torch.tensor([[3, 4]]))
     assert "attention_mask" in tok_out

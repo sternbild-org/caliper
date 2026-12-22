@@ -2,7 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApp, openBlueprint, pageState, panelData, snapshot, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece } from './ui-snapshot.js';
-import { shotPath } from './util.js';
+import { shotPath } from '../../tests/support/browser/util.js';
 
 const instrument = 'class_separation';
 const blueprint = {

@@ -21,7 +21,7 @@
 #       A ctest entry, with no environment of its own, that fails when it does
 #       not see CALIPER_AGENT_OFFLINE=1 (the switch did not reach it, so it
 #       reaches no entry), and when any entry of the build tree sets the
-#       variable to anything else or changes it (check_offline_tests.cmake).
+#       variable to anything else or changes it (tests/check_offline_tests.cmake).
 #
 # Works with CMake 3.18; the per-entry part of the check needs 3.19 (string(JSON)).
 
@@ -41,6 +41,6 @@ endfunction()
 function(caliper_offline_check name)
     add_test(NAME ${name}
              COMMAND ${CMAKE_COMMAND} "-DCTEST=${CMAKE_CTEST_COMMAND}" "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
-                     -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check_offline_tests.cmake")
+                     -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tests/check_offline_tests.cmake")
     set_tests_properties(${name} PROPERTIES LABELS "builder;offline" TIMEOUT 0)
 endfunction()

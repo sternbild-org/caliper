@@ -11,7 +11,7 @@ One heatmap size per invocation (as in bench_show.py); the log goes to
 python/bench/results/N-<transport>-<device>-<size>[-<host copy>].txt as well as
 stdout. Stand-in results always carry "standin" in their name.
 
-Workload (bench_show.py's): the TinyCNN of examples/python/train_show.py on
+Workload: the shared TinyCNN in workload.py on
 64-image batches plus a weight W (size x size, f32, updated in place every
 step). The points views show E (100,000 x 3 f32, static) with 4-class labels;
 the 10,000-point view is its first 10,000 rows. The series view is the loss.
@@ -58,13 +58,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import collections
+from concurrent.futures import Future
 import json
 import math
 import os
 import secrets
 import select
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -76,14 +76,16 @@ from typing import NamedTuple
 
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
 NET_CLIENT = os.path.join(HERE, "net_client.py")
 sys.path.insert(0, HERE)
-from net_client import standin_encode, standin_decode   # noqa: E402  (the stand-in codec)
+sys.path.append(os.path.join(HERE, "..", "..", "tests", "support"))
+from net_client import SUBSCRIPTION_REPLY, standin_encode, standin_decode   # noqa: E402  (the stand-in codec)
+from workload import Workload as TrainingWorkload
+from process_end import end_processes   # noqa: E402
 
 
 class Calls(NamedTuple):
@@ -93,8 +95,7 @@ class Calls(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# adapters: the only code that knows the sprint's transport (caliper.serve).
-# Fit these two functions when the transport is committed.
+# Adapters for the public server and the stand-in used for comparison.
 # ---------------------------------------------------------------------------
 def open_stream(args):
     """Start the producer side. Returns (server, calls, codec): server has url,
@@ -102,9 +103,6 @@ def open_stream(args):
     codec is net_client.py's --codec for this stream."""
     if args.transport == "serve":
         import caliper
-        if not hasattr(caliper, "serve"):
-            raise SystemExit("caliper.serve() is not in this checkout; --transport standin "
-                             "measures the stand-in transport")
         server = caliper.serve(port=0)
         return server, Calls(caliper.show, caliper.series, caliper.points), "wire"
     s = StandinStream(args.device, args.host_copies[0], args.rate, args.max_extent, args.max_points)
@@ -116,57 +114,15 @@ def stream_url(server) -> str:
     return f"ws://127.0.0.1:{server.port}/v3/stream?token={server.token}"
 
 
-# ---------------------------------------------------------------------------
-# the training workload (examples/python/train_show.py's TinyCNN + a weight W)
-# ---------------------------------------------------------------------------
-class TinyCNN(nn.Module):
-    def __init__(self, classes: int = 4):
-        super().__init__()
-        self.conv1 = nn.Conv2d(1, 8, 3, padding=1)
-        self.conv2 = nn.Conv2d(8, 16, 3, padding=1)
-        self.fc1 = nn.Linear(16 * 7 * 7, 64)
-        self.fc2 = nn.Linear(64, classes)
-
-    def forward(self, x):
-        x = F.max_pool2d(F.relu(self.conv1(x)), 2)
-        x = F.max_pool2d(F.relu(self.conv2(x)), 2)
-        return self.fc2(F.relu(self.fc1(x.flatten(1))))
-
-
-def make_batch(n, device):
-    labels = torch.randint(0, 4, (n,), device=device)
-    cy = 7.0 + 14.0 * (labels // 2).float() + torch.randn(n, device=device) * 2
-    cx = 7.0 + 14.0 * (labels % 2).float() + torch.randn(n, device=device) * 2
-    g = torch.arange(28, device=device, dtype=torch.float32)
-    yy = (g[None, :, None] - cy[:, None, None]) ** 2
-    xx = (g[None, None, :] - cx[:, None, None]) ** 2
-    img = torch.exp(-(yy + xx) / 18.0) + 0.15 * torch.randn(n, 28, 28, device=device)
-    return img[:, None], labels
-
-
-class Workload:
+class Workload(TrainingWorkload):
     def __init__(self, device, size, n_points, dim):
-        torch.manual_seed(0)
-        self.device = torch.device(device)
-        self.model = TinyCNN().to(self.device)
-        self.opt = torch.optim.Adam(self.model.parameters(), lr=1e-3)
-        self.W = torch.randn(size, size, device=self.device)
+        super().__init__(device, size)
         self.E = torch.randn(n_points, dim, device=self.device)
         self.labels = torch.randint(0, 4, (n_points,), device=self.device)
         self.loss = None
 
     def step(self):
-        x, y = make_batch(64, self.device)
-        loss = F.cross_entropy(self.model(x), y)
-        self.opt.zero_grad(set_to_none=True)
-        loss.backward()
-        self.opt.step()
-        self.W.add_(0.001)
-        self.loss = loss.detach()
-
-    def sync(self):
-        if self.device.type == "mps":
-            torch.mps.synchronize()
+        self.loss = super().step().detach()
 
 
 def train(wl, seconds, hook=None, marks=None, lock=None):
@@ -203,9 +159,10 @@ def train(wl, seconds, hook=None, marks=None, lock=None):
 # the stand-in transport (a measuring stick, not the product's transport)
 # ---------------------------------------------------------------------------
 KIND_HEATMAP, KIND_POINTS, KIND_SERIES = 1, 3, 4
-POOL_SLOTS = 3          # pinned host buffers per view for --host-copy nonblocking
-HISTORY = 4096          # retained series values, sent first on subscribe
-POLL_S = 0.001          # background thread's event poll interval while work is pending
+# Match SnapshotRing slots and the series buffer in caliper._net. A different
+# queue depth or replay size would change the load between comparison arms.
+POOL_SLOTS = 3
+HISTORY = 4096
 
 
 class _Entry:
@@ -237,7 +194,7 @@ class StandinStream:
     view and viewer; series go as deltas. A view nobody subscribes to costs a
     dict lookup."""
 
-    def __init__(self, device, host_copy, rate=60.0, max_extent=512, max_points=100_000):
+    def __init__(self, device, host_copy, rate, max_extent, max_points):
         self.device = torch.device(device)
         self.host_copy = host_copy if self.device.type == "mps" else "cpu"
         self.torch_lock = threading.Lock() if self.host_copy == "event-locked" else None
@@ -250,6 +207,7 @@ class StandinStream:
         self._series = {}                    # view -> [pending values, last tick, next index]
         self._known = set()
         self._cond = threading.Condition()
+        self._idle = threading.Event()
         self._pending = {}                   # view -> _Entry (latest wins)
         self._fifo = {}                      # series view -> deque of _Entry
         self._retiring = []                  # superseded entries whose host buffer is in flight
@@ -262,21 +220,21 @@ class StandinStream:
         self.spans_publish = []              # (start, end) ns of each background publish
         self._stopping = False
         self._loop = asyncio.new_event_loop()
-        self._ready = threading.Event()
+        self._ready = Future()
         self._net = threading.Thread(target=self._run_loop, name="standin-net", daemon=True)
         self._net.start()
-        if not self._ready.wait(10):
-            raise RuntimeError("stand-in server did not start")
+        self.port = self._ready.result()
         self.url = f"http://127.0.0.1:{self.port}/?token={self.token}"
-        self._worker = threading.Thread(target=self._work, name="standin-host", daemon=True)
+        self._worker = threading.Thread(target=self._run_worker, name="standin-host", daemon=True)
+        self._worker_error = None
         self._worker.start()
 
     def set_host_copy(self, host_copy):
         """Switch how snapshots reach the host, once the earlier ones are sent."""
-        t_end = time.monotonic() + 10.0
-        while (self._pending or self._retiring or any(self._fifo.values())) \
-                and time.monotonic() < t_end:
-            time.sleep(0.005)
+        # Change the copy mode only between arms, after the worker drains its queue.
+        self._idle.wait()
+        if self._worker_error is not None:
+            raise self._worker_error
         self.host_copy = host_copy if self.device.type == "mps" else "cpu"
         self.torch_lock = threading.Lock() if self.host_copy == "event-locked" else None
 
@@ -285,7 +243,7 @@ class StandinStream:
         if not self._subs.get(name):
             return None
         now = time.perf_counter()
-        if now - self._last.get(name, -1e9) < self.interval:
+        if name in self._last and now - self._last[name] < self.interval:
             return None
         if self.host_copy == "nonblocking" and not self._pool_ok(name):
             self.counters["busy"] += 1
@@ -335,10 +293,10 @@ class StandinStream:
             return False
         st = self._series.get(name)
         if st is None:
-            st = self._series[name] = [[], -1e9, 0]
+            st = self._series[name] = [[], None, 0]
         st[0].append(value)
         now = time.perf_counter()
-        if now - st[1] < self.interval:
+        if st[1] is not None and now - st[1] < self.interval:
             return False
         if self.host_copy == "nonblocking" and not self._pool_ok(name):
             self.counters["busy"] += 1
@@ -357,6 +315,8 @@ class StandinStream:
         return bool(self._pools.get(name)) or self._allocated[name] < POOL_SLOTS
 
     def _queue(self, name, kind, payload, meta):
+        if self._worker_error is not None:
+            raise self._worker_error
         seq = self._seq[name] = self._seq.get(name, 0) + 1
         e = _Entry(name, kind, seq, time.monotonic_ns(), meta)
         if payload.device.type == "cpu":
@@ -385,6 +345,7 @@ class StandinStream:
             e.event.record()
         self.counters["taken"] += 1
         with self._cond:
+            self._idle.clear()
             self._known.add(name)
             if kind == KIND_SERIES:
                 self._fifo.setdefault(name, collections.deque()).append(e)
@@ -399,6 +360,13 @@ class StandinStream:
         return True
 
     # -- the background thread: device -> host, encode, hand to the server --
+    def _run_worker(self):
+        try:
+            self._work()
+        except Exception as error:
+            self._worker_error = error
+            self._idle.set()
+
     def _work(self):
         mono = time.monotonic_ns
         while True:
@@ -406,7 +374,8 @@ class StandinStream:
                 while not (self._pending or self._retiring or any(self._fifo.values())):
                     if self._stopping:
                         return
-                    self._cond.wait(0.1)
+                    self._idle.set()
+                    self._cond.wait()
                 if self._stopping:
                     return
                 cands = list(self._pending.values()) + [q[0] for q in self._fifo.values() if q]
@@ -443,7 +412,8 @@ class StandinStream:
                 self.spans_publish.append((t0, mono()))
                 progressed = True
             if not progressed:
-                time.sleep(POLL_S)
+                # MPS events expose query(). Yield to the training thread between checks.
+                time.sleep(sys.getswitchinterval())
 
     def _publish(self, e):
         a = e.host.numpy()
@@ -478,16 +448,19 @@ class StandinStream:
 
     # -- the server (asyncio thread) ----------------------------------------
     def _run_loop(self):
-        from websockets.asyncio.server import serve
         asyncio.set_event_loop(self._loop)
 
         async def start():
+            from websockets.asyncio.server import serve
             self._server = await serve(self._handler, "127.0.0.1", 0, compression=None,
-                                       max_size=2**20, ping_interval=None,
-                                       process_request=self._check)
-            self.port = self._server.sockets[0].getsockname()[1]
-        self._loop.run_until_complete(start())
-        self._ready.set()
+                                       ping_interval=None, process_request=self._check)
+            return self._server.sockets[0].getsockname()[1]
+        try:
+            self._ready.set_result(self._loop.run_until_complete(start()))
+        except Exception as error:
+            self._ready.set_exception(error)
+            self._loop.close()
+            return
         self._loop.run_forever()
 
     def _check(self, connection, request):
@@ -518,6 +491,8 @@ class StandinStream:
                 return
             c.views.add(view)
             self._subs[view] = self._subs.get(view, 0) + 1
+            # A sent request alone does not prove the next sample has a subscriber.
+            c.fifo.append(standin_encode({"type": SUBSCRIPTION_REPLY, "view": view}))
             h = self._history.get(view)
             if h:
                 start = h[0][0]
@@ -581,22 +556,25 @@ class StandinStream:
         with self._cond:
             self._stopping = True
             self._cond.notify_all()
-        self._worker.join(5)
+        self._worker.join()
 
         async def aclose():
             self._server.close()
             await self._server.wait_closed()
         try:
-            asyncio.run_coroutine_threadsafe(aclose(), self._loop).result(10)
+            asyncio.run_coroutine_threadsafe(aclose(), self._loop).result()
         finally:
             self._loop.call_soon_threadsafe(self._loop.stop)
-            self._net.join(5)
+            self._net.join()
+            self._loop.close()
+        if self._worker_error is not None:
+            raise self._worker_error
 
 
 # ---------------------------------------------------------------------------
 # viewers (net_client.py processes)
 # ---------------------------------------------------------------------------
-def launch_viewers(url, views, codec, k, tmp, tag, keep_busy, timeout=30.0):
+def launch_viewers(url, views, codec, k, tmp, tag, keep_busy):
     """Start k viewers and return once every one has subscribed. keep_busy()
     runs meanwhile: a v3 view exists only once the script has called it, so
     the script keeps training and calling its views while viewers subscribe."""
@@ -610,15 +588,15 @@ def launch_viewers(url, views, codec, k, tmp, tag, keep_busy, timeout=30.0):
         err.close()
         procs.append((p, out))
     waiting = {p.stdout: (p, out) for p, out in procs}
-    t_end = time.monotonic() + timeout
     while waiting:
         for f in select.select(list(waiting), [], [], 0)[0]:
             if "READY" in f.readline():
                 del waiting[f]
         for p, out in waiting.values():
-            if time.monotonic() > t_end or p.poll() is not None:
+            if p.poll() is not None:
                 stop_viewers(procs)
-                raise RuntimeError(f"viewer did not subscribe: {open(out + '.stderr').read()[-2000:]}")
+                with open(out + ".stderr") as log:
+                    raise RuntimeError(f"viewer did not subscribe: {log.read()}")
         if waiting:
             keep_busy()
     return procs
@@ -626,16 +604,9 @@ def launch_viewers(url, views, codec, k, tmp, tag, keep_busy, timeout=30.0):
 
 def stop_viewers(procs):
     """SIGTERM every viewer (it writes its records and exits); returns the records."""
-    for p, _ in procs:
-        if p.poll() is None:
-            p.send_signal(signal.SIGTERM)
+    end_processes(*(p for p, _ in procs))
     recs = []
-    for p, out in procs:
-        try:
-            p.wait(15)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
+    for _, out in procs:
         try:
             with open(out) as f:
                 recs.append(json.load(f))
@@ -800,8 +771,6 @@ def run_arm(args, wl, server, calls, codec, arm, views, viewers, hc, rep, tmp, p
         steps, el = train(wl, args.seconds, hook, marks, lock)
         t1 = time.monotonic_ns()
         load1 = os.getloadavg()[0]
-        if procs:
-            time.sleep(0.3)          # frames in flight reach the viewers
     finally:
         recs = stop_viewers(procs) if procs else []
     row = {"arm": arm, "rep": rep, "host_copy": hc, "views": views, "viewers": viewers,
@@ -945,6 +914,8 @@ def main() -> int:
                     help="stand-in only: how a reduced snapshot reaches CPU memory, one or more "
                     "of nonblocking, direct, event-locked and event, comma-separated")
     ap.add_argument("--device", choices=("mps", "cpu"), default="mps")
+    # Reproduce the middle heatmap, point counts, copies and observation
+    # windows of N-standin-nonblocking-mps-1024.txt in README-net.md.
     ap.add_argument("--size", type=int, default=1024, help="heatmap W is size x size")
     ap.add_argument("--points", default="10000,100000", help="point counts of the points views")
     ap.add_argument("--points-dim", type=int, choices=(2, 3), default=3)
@@ -953,6 +924,7 @@ def main() -> int:
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--seconds", type=float, default=8.0)
     ap.add_argument("--warmup", type=float, default=1.0)
+    # Match the default SnapshotRing rate in both the sender and its control.
     ap.add_argument("--rate", type=float, default=60.0,
                     help="snapshot rate of the stand-in and of the control's event record (Hz)")
     ap.add_argument("--max-extent", type=int, default=512, help="stand-in heatmap budget")

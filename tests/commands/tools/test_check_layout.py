@@ -68,8 +68,21 @@ class TestLocations(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.check({name: 'TEST_CASE("a") {}'}), [])
 
+    def test_a_layer_with_modules_has_no_tests_folder_of_its_own(self):
+        files = {"src/core/jobs/job.cpp": "", "src/core/tests/a.cpp": 'TEST_CASE("a") {}'}
+        self.assertIn("src/core/tests/a.cpp", self.check(files).pop())
+
+    def test_check_tool_can_run_on_this_tree(self):
+        files = {"tools/check.py": 'parser.add_argument("--root")', "tests/commands/test_a.py": "def test_a(): pass",
+                 "CMakeLists.txt": 'add_test(NAME tree COMMAND python "${CMAKE_SOURCE_DIR}/tools/check.py" --root .)'}
+        self.assertEqual(self.check(files), [])
+        # The same command on a script without the option is a test driver.
+        files["tools/check.py"] = "main()"
+        self.assertIn("tools/check.py", self.check(files).pop())
+
     def test_sdk_suites_pass(self):
         for name, code in [("sdk/python/tests/a.py", "def test_a(): pass"),
+                           ("sdk/js/tests/a.spec.ts", "test('a', f)"),
                            ("web/test/a.spec.ts", "test('a', f)"),
                            ("web/test/a.node.ts", "import test from 'node:test'"),
                            ("web/wasm/test/a.mjs", "await chromium.launch()")]:
@@ -119,11 +132,12 @@ class TestLocations(unittest.TestCase):
         name = "tests/support/run.cpp"
         self.assertIn(name, self.check({name: 'TEST_CASE("pixels") {}\nCALIPER_GPU_TEST_MAIN()'}).pop())
 
-    def test_ctest_inventory_check_is_a_build_tool(self):
-        files = {"src/core/cmake/inventory.cmake": 'execute_process(COMMAND "${CTEST}" --show-only=json-v1)',
-                 "CMakeLists.txt": "add_test(NAME inventory COMMAND cmake -P src/core/cmake/inventory.cmake)",
-                 "tests/commands/test_a.py": "def test_a(): pass"}
-        self.assertEqual(self.check(files), [])
+    def test_ctest_inventory_check_is_a_test(self):
+        def files(name):
+            return {name: 'execute_process(COMMAND "${CTEST}" --show-only=json-v1)',
+                    "CMakeLists.txt": f"add_test(NAME inventory COMMAND cmake -P {name})"}
+        self.assertEqual(self.check(files("src/core/cmake/tests/inventory.cmake")), [])
+        self.assertIn("src/core/cmake/inventory.cmake", self.check(files("src/core/cmake/inventory.cmake")).pop())
 
     def test_case_beside_production_code_fails(self):
         for name, code in [("src/core/jobs/job.cpp", 'TEST_CASE("a") {}'),

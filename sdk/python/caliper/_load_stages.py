@@ -17,6 +17,12 @@ import sys
 import threading
 import time
 
+# The startup hook runs before the package loads. Keep its default label in
+# the generated table because a relative import would start the package.
+# BEGIN generated warmup device
+_WARMUP_DEVICE = "mps"
+# END generated warmup device
+
 CALIPER_LOAD_LOG = "CALIPER_LOAD_LOG"
 CALIPER_RUN_DIR = "CALIPER_RUN_DIR"
 CALIPER_DATA_DIR = "CALIPER_DATA_DIR"
@@ -427,7 +433,7 @@ class _DeviceWarmupHandle:
 
 
 def begin_device_warmup(
-    device: str = "mps",
+    device: str = _WARMUP_DEVICE,
     log_path: str | os.PathLike[str] | None = None,
 ) -> _DeviceWarmupHandle:
     """Start a linear device warmup span closed by :func:`end_device_warmup`."""
@@ -442,7 +448,7 @@ def end_device_warmup(handle: _DeviceWarmupHandle | None) -> None:
 
 @contextlib.contextmanager
 def device_warmup(
-    device: str = "mps",
+    device: str = _WARMUP_DEVICE,
     log_path: str | os.PathLike[str] | None = None,
 ):
     """Context manager emitting ``launch.device_warmup.begin`` and ``launch.device_warmup``."""
@@ -541,7 +547,7 @@ class LaunchStageRecorder:
             platform_override=self.platform_override,
         )
 
-    def device_warmup(self, device: str = "mps"):
+    def device_warmup(self, device: str = _WARMUP_DEVICE):
         return device_warmup(device=device, log_path=self.log_path)
 
     def record_gpu_programs_installed(self, count: int, start_ns: int) -> int:

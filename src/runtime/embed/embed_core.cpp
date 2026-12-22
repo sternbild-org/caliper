@@ -4,10 +4,10 @@
 // it COMPOSES the existing pieces the L1 extraction proved out — core_lifecycle
 // (renderer selection + instrument-canvas ImGui context), the service registry
 // (services_init/set_renderer/shutdown), the instrument loader, and a frame arc
-// carved from main.cpp::run() — behind a toolkit-free C surface. No new
+// carved from CaliperApp::run() — behind a toolkit-free C surface. No new
 // rendering, no new service; just the ordered wiring, GLFW-free.
 //
-// ORDERING IS LOAD-BEARING (l1-survey §6, main.cpp:76-114 / 417-439). Every
+// ORDERING IS LOAD-BEARING (CaliperApp::initialize() and cleanup(), application.cpp). Every
 // step below cites the exe path it mirrors; the documented crashes behind each
 // reordering (MTLTexture UAF, DuckDB static-dtor malloc abort, worker-touching-
 // freed-instrument 139) bind here identically. Do not reorder.
@@ -160,7 +160,7 @@ CaliperCore* caliper_core_create(const CaliperCoreDesc* desc) {
     core->crash_fn = desc->crash_fn;
     core->userdata = desc->userdata;
 
-    // STEP 1 (mirrors main.cpp:67): instrument-canvas ImGui/ImPlot/ImPlot3D contexts
+    // STEP 1 (mirrors CaliperApp::initialize()): instrument-canvas ImGui/ImPlot/ImPlot3D contexts
     // FIRST — they must exist before the renderer wires its ImGui backend.
     core_create_ui_context();
 
@@ -183,7 +183,7 @@ CaliperCore* caliper_core_create(const CaliperCoreDesc* desc) {
         }
     }
 
-    // STEP 2 (mirrors main.cpp / renderer selection). DEFAULT is the platform's
+    // STEP 2 (mirrors the renderer selection of CaliperApp::initialize()). DEFAULT is the platform's
     // renderer (Metal/Vulkan), refused for CALIPER_RENDERER=gl; there is no
     // fallback renderer. An explicit backend that this OS can't build refuses
     // cleanly. A renderer that cannot start refuses at attach_canvas.
@@ -207,14 +207,14 @@ CaliperCore* caliper_core_create(const CaliperCoreDesc* desc) {
         return nullptr;
     }
 
-    // STEP 3 (mirrors main.cpp:90 / :94): open the service registry, then bind
+    // STEP 3 (mirrors CaliperApp::initialize()): open the service registry, then bind
     // the live renderer to the bridge. The bridge is lazy (constructed on first
     // thunk), so binding before the renderer's device exists (canvas_init) is
     // safe — the first bridge call happens during an instrument frame, post-attach.
     services_init();
     services_set_renderer(core->renderer.get());
 
-    // STEP 4 (mirrors main.cpp:113-135): manifest-first discovery. The loader
+    // STEP 4 (mirrors CaliperApp::scan_instruments()): manifest-first discovery. The loader
     // never dlopens here — scan() only reads manifests. host_caps() is built from
     // static values, valid independent of services_init.
     core->loader = {new InstrumentLoader(host_caps(), caliper::app_data_path("data")),
@@ -254,7 +254,7 @@ void caliper_core_shutdown(CaliperCore* core) {
         caliper_core_destroy_hosted(core);
         return;
     }
-    // Teardown reverses create (main.cpp:397-417). Workers FIRST: a job may hold
+    // Teardown reverses create (CaliperApp::cleanup()). Workers FIRST: a job may hold
     // a pointer into instrument state, so join before close_all destroys it.
     host_job_system().cancel_all_and_join();
     if (core->loader) core->loader->close_all();
@@ -345,7 +345,7 @@ int caliper_core_attach_canvas(CaliperCore* core, void* native_view,
 }
 
 // ---------------------------------------------------------------------------
-// frame — the carved core arc of main.cpp::run() (new_frame -> guarded instrument
+// frame — the carved core arc of CaliperApp::run() (new_frame -> guarded instrument
 // draw -> render -> deferred teardown), minus every chrome item.
 // ---------------------------------------------------------------------------
 void caliper_core_frame(CaliperCore* core) {
@@ -400,7 +400,7 @@ void caliper_core_frame(CaliperCore* core) {
 
     // Render BEFORE any teardown: the instrument's draw list this frame may still
     // reference bridge textures; releasing them before the pass consumes the
-    // draw list is a use-after-free (main.cpp:370). Deferred teardown follows.
+    // draw list is a use-after-free (CaliperApp::run()). Deferred teardown follows.
     core->renderer->canvas_render();
     caliper_stats::end_frame(core);   // copies per frame (embed/render_stats.h)
 
@@ -490,7 +490,7 @@ int caliper_core_load_instrument(CaliperCore* core, const char* manifest_id) {
 
     // Tear down the currently-active instrument FIRST — same id (a clean restart) or
     // different id (a swap) — via the exact ordered arc the exe uses
-    // (main.cpp): hard-join every worker (a job may hold a pointer
+    // (CaliperApp::leave_instrument_page()): hard-join every worker (a job may hold a pointer
     // into instrument state — the worker-touching-freed-instrument 139 crash class),
     // THEN destroy the instance. Doing this BEFORE launch fixes two faults:
     //   (1) InstrumentLoader::launch would teardown a same-id Active entry with NO
@@ -507,7 +507,7 @@ int caliper_core_load_instrument(CaliperCore* core, const char* manifest_id) {
         core->active_instrument = -1;
     }
 
-    // Build the CaliperHost prototype exactly as main.cpp::launch_instrument does;
+    // Build the CaliperHost prototype exactly as CaliperApp::launch_instrument() does;
     // the loader fills instrument_data_dir per entry before initialize().
     CaliperHost proto{};
     proto.struct_size  = sizeof(CaliperHost);
