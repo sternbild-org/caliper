@@ -55,12 +55,12 @@ Windows channels:
 | `sys.mem.used` | Memory Used | `%` | `GlobalMemoryStatusEx` `dwMemoryLoad` |
 | `sys.gpu.util` | GPU Utilization | `%` | NVML, loaded at runtime from the driver `nvml.dll`. Caliper App skips failed ticks, and the loss is visible. |
 | `sys.gpu.temp` | GPU Temperature | `degC` | NVML |
-| `sys.gpu.power` | GPU Power | `W` | NVML, with a check against the enforced power limit when the device reports one |
+| `sys.gpu.power` | GPU Power | `W` | NVML. After a device wakes, readings can exceed its power limit. The provider rejects readings above 1.5 times the reported nonzero limit |
 | `sys.power.battery` | Battery Power | `W` | `CallNtPowerInformation`. Negative means discharging, as on macOS. Absent on desktops. |
 
 Windows has no unprivileged path to CPU temperature or fan speed, so those channels do not exist there. The NVML channels exist only when an NVIDIA driver is present. The probe fails closed at start, and the app links no NVML library.
 
-The provider omits channels that fail the initial probe. It skips failed samples on registered channels. A consumer displays whatever enumerates. On a host with no channels, it says so in one line and draws nothing.
+At startup the Windows provider registers channels that pass the probe. A restart can retain earlier registrations. The provider skips failed samples. A consumer displays whatever enumerates. On a host with no channels, it says so in one line and draws nothing.
 
 ## Instrument Process
 
