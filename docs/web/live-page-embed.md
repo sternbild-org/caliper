@@ -66,7 +66,7 @@ When an element receives a custom non-replay `source` property instead of a `src
 
 Add `link` to share item selections across views that share an item space ([Linked Selection Messages](../reference/linked-selection-messages.md#linked-selection)). Add `details` beside `link` to render producer item fields below the view where the selection occurred.
 
-Add `run-controls` for Pause or Resume and Step in the view header. During a pending pause, Stop cancels the pause. Listen for DOM events on any view or controls element to connect page logic:
+Add `run-controls` to request Pause or Resume and Step in the view header. The buttons appear when the client shows control access. The run state and permissions determine which controls you can use. During a pending pause, Stop requests cancellation. Listen for DOM events on any view or controls element to connect page logic:
 
 ```js
 const view = document.querySelector('caliper-view[view="embedding"]');
@@ -89,7 +89,7 @@ controls.addEventListener('caliper-controls-change', (e) => {
 });
 ```
 
-Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. Each method resolves with a final reply, which can report an error. It returns `null` if the client cannot send the request.
+Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. For a sent request, check the status of the final reply. A `queued` reply is intermediate. If the client refuses the request before it can send it, the result is `null`. The client can combine rapid changes to one parameter. Wait for the reply to one change before you send the next if you need a result for each.
 
 ## Data View Selection and Renderer Overrides
 
