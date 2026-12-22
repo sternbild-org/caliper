@@ -27,7 +27,7 @@
 // no ImGui code, so that the browser module can compile it. Nothing throws:
 // the readers return false with the reason for a value of the wrong form.
 // ============================================================================
-#include "app/builder/diff_card.h"
+#include "runtime/blueprint_runtime/diff_card.h"
 
 #include <agent/acp/acp_client.h>
 

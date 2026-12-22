@@ -14,7 +14,7 @@
 // by line with added lines in parchment and removed lines faint and struck
 // through.
 //
-// Built only with CALIPER_WITH_BUILDER. The drawing runs on the frame thread
+// The drawing runs on the frame thread
 // inside an ImGui frame; widget_compact_diff() needs no window.
 // ============================================================================
 #include "core/session/approval_card.h"

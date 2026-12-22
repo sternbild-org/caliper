@@ -205,6 +205,8 @@ set(_runtime "${CALIPER_ROOT}/src/runtime/blueprint_runtime")
 set(_builder "${CALIPER_ROOT}/src/core")
 add_library(caliper_page_runtime STATIC
     ${_runtime}/blueprint_annotations.cpp
+    ${_runtime}/approval_strip.cpp
+    ${_runtime}/diff_card.cpp
     ${_runtime}/blueprint_controls.cpp
     ${_runtime}/blueprint_entities.cpp
     ${_runtime}/blueprint_layout.cpp

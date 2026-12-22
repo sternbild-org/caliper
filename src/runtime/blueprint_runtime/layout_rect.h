@@ -1,7 +1,14 @@
 #pragma once
 // layout_rect.h: a plain rectangle of the builder's layouts (inline_chat_surface.h,
 // chat_display.h), computed without ImGui.
+#include <functional>
+#include <string>
+
 namespace caliper_host {
+
+enum class WidgetFont { label, key, mono, tag };
+using WidgetMeasure = std::function<float(const std::string& text, WidgetFont font)>;
+
 
 struct WidgetRect {
     float x = 0, y = 0, w = 0, h = 0;

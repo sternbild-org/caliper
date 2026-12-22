@@ -1,6 +1,6 @@
 // diff_card.cpp: the compact diff of a change to a blueprint and its drawing
 // (diff_card.h), shared by the inline surface and the approval cards.
-#include "app/builder/diff_card.h"
+#include "runtime/blueprint_runtime/diff_card.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/ui/sternbild_theme.h"

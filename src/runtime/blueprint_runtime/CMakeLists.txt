@@ -19,6 +19,8 @@ endif()
 # runtime draws with, is defined in the root CMakeLists.txt beside the caliper
 # executable, which links the same library.
 add_library(caliper_blueprint_runtime STATIC
+    approval_strip.cpp
+    diff_card.cpp
     blueprint_controls.cpp
     blueprint_layout.cpp
     blueprint_mirror.cpp

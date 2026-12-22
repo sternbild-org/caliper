@@ -31,7 +31,7 @@
 // ============================================================================
 #include "app/builder/chat_conversation.h"
 #include "app/builder/chat_markdown.h"
-#include "app/builder/layout_rect.h"
+#include "runtime/blueprint_runtime/layout_rect.h"
 
 #include <core/error.h>
 
