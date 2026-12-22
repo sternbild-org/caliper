@@ -58,7 +58,12 @@ public:
     virtual uint64_t tex_create_rgba8(int w, int h) = 0;            // 0 on fail
     virtual bool tex_upload_rgba8(uint64_t tex, const void* data,
                                   int w, int h) = 0;                // full update
-    virtual void tex_release(uint64_t tex) = 0;
+    // ImGui keeps a raw handle until the renderer consumes the draw list.
+    // The frame thread hands releases to the backend only after that point.
+    void tex_release(uint64_t tex) {
+        if (drawing_) releases_.push_back(tex);
+        else retire_texture(tex);
+    }
     virtual uint64_t tex_imtexture_id(uint64_t tex) = 0;            // for ImGui::Image
 
     // The renderer declares the access mechanism it needs on its paired
@@ -285,6 +290,19 @@ public:
     virtual void note_draw_gpu_ms(double /*ms*/, uint32_t /*submits*/) {}
 
 protected:
+    // Backends retain submitted resources or retire them by completion.
+    virtual void retire_texture(uint64_t tex) = 0;
+    void begin_texture_frame() { drawing_ = true; }
+    void end_texture_frame() {
+        drawing_ = false;
+        for (auto tex : releases_) retire_texture(tex);
+        releases_.clear();
+    }
+    // A skipped frame also consumes the draw list.
+    struct FrameEnd {
+        HostRenderer& renderer;
+        ~FrameEnd() { renderer.end_texture_frame(); }
+    };
     // A backend's init() and canvas_init() fail through this, which records the
     // reason for start_error(): `return start_failed("no Metal device");`.
     bool start_failed(std::string why) {
@@ -302,6 +320,8 @@ protected:
     }
 
 private:
+    bool drawing_ = false;
+    std::vector<uint64_t> releases_;
     CopyCount copy_count_;
     std::string start_error_;
 };

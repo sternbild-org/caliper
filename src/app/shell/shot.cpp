@@ -105,6 +105,7 @@ struct ShotSession {
             session->set_panel_renderer(nullptr);
             session->close();
         }
+        if (blueprint_page) blueprint_page->shutdown();
         if (services) {
             // Workers first: a job may hold a pointer into instrument state.
             host_job_system().cancel_all_and_join();
@@ -116,7 +117,6 @@ struct ShotSession {
         loader.reset();
         page.reset();
         if (canvas) renderer->canvas_shutdown();
-        if (blueprint_page) blueprint_page->shutdown();
         blueprint_page.reset();
         renderer.reset();
         if (ui_context) core_destroy_ui_context();

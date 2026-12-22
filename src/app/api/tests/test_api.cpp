@@ -1534,7 +1534,7 @@ struct ScriptedRenderer final : caliper_host::HostRenderer {
     const char* name() const override { return "scripted"; }
     uint64_t tex_create_rgba8(int, int) override { return 0; }
     bool tex_upload_rgba8(uint64_t, const void*, int, int) override { return false; }
-    void tex_release(uint64_t) override {}
+    void retire_texture(uint64_t) override {}
     uint64_t tex_imtexture_id(uint64_t) override { return 0; }
     bool tex_update_from_device(uint64_t, const CaliperTensor&, const uint32_t*, float, float) override {
         return false;

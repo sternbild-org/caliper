@@ -14,6 +14,8 @@ The instrument hands a tensor to the bridge, and the renderer updates a texture 
 
 To preserve Instrument ABI stability, Caliper keeps all graphics backends out of the contract. The internal `HostRenderer` seam hides platform backends, and each backend updates textures in its native way. [Zero-Copy Tensors](../python/zero-copy-tensors.md) explains how a tensor reaches pixels without a CPU round trip and lists the cost of each path. Core contributors read [Graphics and Pieces](../development/graphics-and-pieces.md) for the internal `caliper_gfx` layer, Naga shaders, `ScenePieces`, and `DrawRuntime`.
 
+A call to `tex_release` during a frame puts the texture in a queue. The renderer empties the queue after it uses the ImGui draw list. Metal and WebGPU retain the resources of a submission. Vulkan waits for completion before it destroys the texture. At shutdown, the blueprint page and the other clients release their textures before the renderer releases the device.
+
 ## Graphics Backend Independence
 
 Instruments written in C++ render only through ImGui and ImPlot and never issue raw Metal, Vulkan, or WebGPU calls. An instrument passes a [`CaliperTensor`](tensor-and-arrow-headers.md#tensor-header) to the tensor bridge and receives an opaque `CaliperTextureId`. Caliper App keeps an internal table from each `CaliperTextureId` to a backend texture handle. Thus the identifier is never a raw Metal or Vulkan pointer. Because the contract hides the backend completely, backend changes require no epoch bump and no instrument rebuild.

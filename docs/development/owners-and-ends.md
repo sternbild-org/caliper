@@ -107,11 +107,11 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
-| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, services, renderer, blueprint page, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, 5,000 ms for each host job that does not return, the join of each network source |
+| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, 5,000 ms for each host job that does not return, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
 | Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | 5,000 ms for each host job that does not return. The cleanup of a library instrument runs with no bound. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
-| Shot mode | Caliper API, session, host jobs, instruments, services, renderer | The same joins as the quit |
+| Shot mode | Caliper API, session, host jobs, instruments, blueprint page, services, renderer | The same joins as the quit |
 
 At quit the app also draws frames until the instrument processes end and the worker for recent workspaces completes its updates.
 
@@ -139,13 +139,13 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 
 | Object | Owner | Release | Orderly End | Left by a Killed Process |
 |---|---|---|---|---|
-| Window renderer on Metal: device, command queue, layer, textures, shared events, capture buffers (`src/runtime/renderer/metal_renderer.mm`) | The frame thread | `shutdown`, which does not wait for the frames in flight. `tex_release` releases a texture at once, also between the call that draws it and the render of the frame. | Yes | Each object and each command buffer in flight goes to the driver. |
+| Window renderer on Metal: device, command queue, layer, textures, shared events, capture buffers (`src/runtime/renderer/metal_renderer.mm`) | The frame thread | The renderer releases textures after the draw. Metal retains them until the command buffer completes. Shutdown waits for the last submission. | Yes | Each object and each command buffer in flight goes to the driver. |
 | Scene backend on Metal (`src/compute/gfx/metal_backend.mm`) | The frame thread | A release list by completed serial. The destructor waits for the last command buffer. | Yes | The same |
 | Instrument surface textures in the app | `MetalSession` or `VulkanSession` | The destructor, with no wait on Metal | Yes | The same |
 | Producer runtime in a script: device, queue, backend, and a retained Metal buffer of each imported tensor (`src/compute/producer/`) | The script process | `caliper_producer_destroy`. Its objects go to a completed handler and not to a wait. | Yes | The same. A script is the process that tests kill most often. |
 | Shared Metal buffer of Caliper Py (`sdk/python/src/_native.mm`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
 | Window renderer on Vulkan for Linux (`src/runtime/renderer/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial | Yes | The same. On a failed wait the code keeps the objects until process exit. |
-| Window renderer on Vulkan for Windows (`src/runtime/renderer/vulkan_renderer.cpp`) | The frame thread | `tex_release` waits for the queue on the caller for each texture | Yes | The same |
+| Window renderer on Vulkan for Windows (`src/runtime/renderer/vulkan_renderer.cpp`) | The frame thread | The renderer releases textures after the fence of the last frame or the wait for an idle device. | Yes | The same |
 | CUDA host storage and CUDA and Vulkan pool segments of a script (`src/compute/device/cuda/cuda_storage.cpp`, `src/compute/gfx/vulkan_pool.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the segment. | Yes | The driver frees the registered memory of the dead process. |
 | Instrument child renderer | The instrument child | `canvas_shutdown`. A fault calls `_exit` and runs no destructor. | Yes | Each object goes to the driver. |
 
