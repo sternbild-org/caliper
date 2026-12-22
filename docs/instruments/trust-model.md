@@ -87,7 +87,7 @@ Follow these rules in every host:
 
 - Keep job code as careful as any code that runs without protection.
 - Check `cancelled()` in the job loop. Caliper App must join each worker before it releases the instrument. A job that ignores cancellation can prevent cleanup.
-- Make the object that you pass as `user` outlive the job. Cancel it and wait for it, with a bound, in `on_cleanup`.
+- Make the object that you pass as `user` outlive the job. The host joins each worker before `on_cleanup`, thus you can release the object there.
 
 ## Blueprint-Based Instruments
 

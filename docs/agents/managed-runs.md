@@ -38,7 +38,7 @@ Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows
 
 ## Stop
 
-`run.stop` asks the script to end at its next checkpoint, and the script ends with the exit code 0. When the process is still alive after `kill_after_s` seconds, the runner asks it to end by its process id. After 2 more seconds, the runner ends it by force. The default limit is 10 seconds. A run without a connection yet ends at once. No process outlives the app, because the runner ends every child by its process id when the app closes.
+`run.stop` asks the script to end at its next checkpoint, and the script ends with the exit code 0. When the process is still alive after `kill_after_s` seconds, the runner asks it to end by its process id. After 2 more seconds, the runner ends it by force. The default limit is 10 seconds. A run without a connection yet ends at once. No process outlives the app, because the app stops each run with these steps when it closes.
 
 ## Review Cards
 

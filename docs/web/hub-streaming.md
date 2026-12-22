@@ -60,7 +60,7 @@ caliper.close()
 
 Open the printed `viewers` link (`http://127.0.0.1:7340/?token=<token>`) in a browser. When the hub holds one live session, the viewer page attaches to it automatically. When multiple scripts connect at once, append `&session=<session-id>` to the page URL or to `src` to pick one session.
 
-If a script exits, the hub retains that session in state `ended` for 24 hours (up to 32 ended sessions). Browser viewers keep their last drawn views. New tabs still inspect retained series curves (up to `1,048,576` values per series) and the latest watched data views. See [Network Streams](../python/stream-links.md#hub-setup) for memory budgets, eviction order, and backpressure rules.
+If a script states its end, the hub retains that session in state `ended` for 24 hours (up to 32 ended sessions). A script that goes away without a stated end gets the state `lost` and the same retention. Browser viewers keep their last drawn views. New tabs still inspect retained series curves (up to `1,048,576` values per series) and the latest watched data views. See [Network Streams](../python/stream-links.md#hub-setup) for memory budgets, eviction order, and backpressure rules.
 
 ## Remote Hub Tunnels
 
