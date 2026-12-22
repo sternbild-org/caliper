@@ -7,10 +7,7 @@ local FILTER_ITEMS: { string } = { "All", "Errors" }
 local CLASS_SEG_ITEMS: { string } = { "All", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" }
 
 local LOGIT_SCALE = 14.0
--- BEGIN generated limits
 local MAX_DIGITS = 512
--- END generated limits
-
 
 type StepSummary = {
 	step: number,

@@ -431,7 +431,7 @@ status = "active"
 class = "wait"
 value = 10000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_HANDSHAKE_TIMEOUT_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_HANDSHAKE_TIMEOUT_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/protocol/net/hub.h",
@@ -448,7 +448,7 @@ status = "active"
 class = "wait"
 value = 20000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PING_INTERVAL_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PING_INTERVAL_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/protocol/net/hub.h",
@@ -465,7 +465,7 @@ status = "active"
 class = "wait"
 value = 20000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PONG_TIMEOUT_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PONG_TIMEOUT_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/protocol/net/hub.h",
@@ -478,7 +478,7 @@ status = "active"
 class = "wait"
 value = 30000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_IDLE_TIMEOUT_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_IDLE_TIMEOUT_MS", section = "frame", comment = "legacy default for callers" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
 ]
@@ -490,7 +490,7 @@ status = "active"
 class = "wait"
 value = 600000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ACTION_WAIT_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ACTION_WAIT_MS", section = "controls", comment = "a queued action not started by then fails" },
     "sdk/python/caliper/_wire_controls.py",
     "sdk/python/caliper/_controls.py",
 ]
@@ -502,7 +502,7 @@ status = "active"
 class = "wait"
 value = 2000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAILS_TIMEOUT_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAILS_TIMEOUT_MS", section = "controls", comment = "the script's details callback, at most" },
     "sdk/python/caliper/_wire_controls.py",
     "sdk/python/caliper/_controls.py",
 ]
@@ -514,7 +514,7 @@ status = "active"
 class = "wait"
 value = 60000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_REPLY_WAIT_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_REPLY_WAIT_MS", section = "controls", comment = "a hub answers an unanswered CONTROL timeout" },
     "sdk/python/caliper/_wire_controls.py",
     "src/protocol/net/hub_internal.h",
 ]
@@ -545,7 +545,7 @@ status = "active"
 class = "wait"
 value = 600000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RECORDING_LINGER_MS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RECORDING_LINGER_MS", section = "timeline", comment = "an opened recording without viewers stays listed" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1121,7 +1121,7 @@ status = "active"
 class = "input_safety"
 value = 67108864
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_FRAME_BYTES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_FRAME_BYTES", section = "frame", comment = "any frame" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/protocol/net/ws.h",
@@ -1134,7 +1134,7 @@ status = "active"
 class = "input_safety"
 value = 1048576
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_META_BYTES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_META_BYTES", section = "frame", comment = "the metadata of any frame" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1147,7 +1147,7 @@ status = "active"
 class = "input_safety"
 value = 8
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SECTIONS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SECTIONS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1159,7 +1159,7 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_JSON_DEPTH" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_JSON_DEPTH", section = "frame", comment = "nested objects and arrays" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/protocol/net/json.h",
@@ -1172,7 +1172,7 @@ status = "active"
 class = "input_safety"
 value = 63
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_NAME_MAX" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_NAME_MAX", section = "frame", comment = "bytes: view, source, dim names" },
     "sdk/python/caliper/_wire_frame.py",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "VIEW_NAME_MAX" },
     "src/core/blueprint/control.h",
@@ -1190,7 +1190,7 @@ status = "active"
 class = "input_safety"
 value = 63
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SESSION_ID_MAX" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SESSION_ID_MAX", section = "frame", comment = "bytes of [A-Za-z0-9._-]" },
     "sdk/python/caliper/_wire_frame.py",
 ]
 
@@ -1201,7 +1201,7 @@ status = "active"
 class = "input_safety"
 value = 22
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TOKEN_MIN" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TOKEN_MIN", section = "frame", comment = "chars of [A-Za-z0-9_-], >= 128 bits" },
     "sdk/python/caliper/_wire_frame.py",
 ]
 
@@ -1212,7 +1212,7 @@ status = "active"
 class = "input_safety"
 value = 128
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TOKEN_MAX" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TOKEN_MAX", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
 ]
 
@@ -1223,7 +1223,7 @@ status = "active"
 class = "input_safety"
 value = 256
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_VIEWS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_VIEWS", section = "frame", comment = "per session" },
     "sdk/python/caliper/_wire_frame.py",
 ]
 
@@ -1234,7 +1234,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SOURCES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SOURCES", section = "frame", comment = "per view" },
     "sdk/python/caliper/_wire_frame.py",
     "sdk/cpp/include/caliper/torch.hpp",
     "sdk/python/caliper/_dataview.py",
@@ -1247,7 +1247,7 @@ status = "active"
 class = "input_safety"
 value = 8
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DIMS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DIMS", section = "frame", comment = "per source" },
     "sdk/python/caliper/_wire_frame.py",
     "src/core/loaders/tensor.h",
     "src/core/blueprint/blueprint.h",
@@ -1263,7 +1263,7 @@ status = "active"
 class = "input_safety"
 value = 256
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SUBSCRIPTIONS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SUBSCRIPTIONS", section = "frame", comment = "per connection" },
     "sdk/python/caliper/_wire_frame.py",
 ]
 
@@ -1274,7 +1274,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_STATS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_STATS", section = "frame", comment = "\"stats\" entries of a snapshot" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/frame.ts",
 ]
@@ -1286,7 +1286,7 @@ status = "active"
 class = "input_safety"
 value = 512
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_EXTENT" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_EXTENT", section = "frame", comment = "heatmap/image rows and columns" },
     "sdk/python/caliper/_wire_frame.py",
     "sdk/python/caliper/_dataview.py",
 ]
@@ -1298,7 +1298,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_EXTENT" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_EXTENT", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "sdk/python/caliper/_dataview.py",
 ]
@@ -1310,7 +1310,7 @@ status = "active"
 class = "input_safety"
 value = 100000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_POINTS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_POINTS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "sdk/python/caliper/_dataview.py",
 ]
@@ -1322,7 +1322,7 @@ status = "active"
 class = "input_safety"
 value = 1000000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_POINTS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_POINTS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "sdk/python/caliper/_dataview.py",
 ]
@@ -1334,7 +1334,7 @@ status = "active"
 class = "input_safety"
 value = 65536
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BINS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BINS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
     "src/core/blueprint/blueprint.h",
 ]
@@ -1346,7 +1346,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SERIES_RETAIN_MIN" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SERIES_RETAIN_MIN", section = "frame", comment = "values a producer retains, at least" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_convert.py",
@@ -1361,7 +1361,7 @@ status = "active"
 class = "input_safety"
 value = 262144
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SERIES_MAX_VALUES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SERIES_MAX_VALUES", section = "frame", comment = "values in one SERIES message" },
     "sdk/python/caliper/_wire_frame.py",
 ]
 
@@ -1372,7 +1372,7 @@ status = "active"
 class = "input_safety"
 value = 32768
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_EVENT_INDICES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_EVENT_INDICES", section = "frame", comment = "entries of an event index list" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/runtime/live/live_views_draw.cpp",
@@ -1386,7 +1386,7 @@ status = "active"
 class = "input_safety"
 value = 60
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_RATE_HZ" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_RATE_HZ", section = "frame", comment = "subscribe \"max_rate\" default" },
     "sdk/python/caliper/_wire_frame.py",
     "src/runtime/live/viewer_main.mm",
     "web/wasm/src/web_input.cpp",
@@ -1403,7 +1403,7 @@ status = "active"
 class = "input_safety"
 value = 240
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_RATE_HZ" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_RATE_HZ", section = "frame", comment = "larger rates are clamped" },
     "sdk/python/caliper/_wire_frame.py",
 ]
 
@@ -1414,7 +1414,7 @@ status = "active"
 class = "input_safety"
 value = 256
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_QUEUED_EVENTS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_QUEUED_EVENTS", section = "frame", comment = "a producer drops the oldest beyond" },
     "sdk/python/caliper/_wire_frame.py",
     "src/protocol/net/net_sender.h",
 ]
@@ -1426,7 +1426,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PARAMS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PARAMS", section = "controls", comment = "parameters of a session" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1439,7 +1439,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ACTIONS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ACTIONS", section = "controls", comment = "actions of a session" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1452,7 +1452,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CHOICES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CHOICES", section = "controls", comment = "choices of a choice parameter" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1465,7 +1465,7 @@ status = "active"
 class = "input_safety"
 value = 1024
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_MAX" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_MAX", section = "controls", comment = "bytes: help texts, reply messages" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/core/blueprint/state.h",
@@ -1479,7 +1479,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PARAM_TEXT_MAX" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PARAM_TEXT_MAX", section = "controls", comment = "UTF-8 bytes: free-text values" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "src/core/blueprint/state.h",
@@ -1493,7 +1493,7 @@ status = "active"
 class = "input_safety"
 value = 30
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CONTROL_RATE_HZ" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CONTROL_RATE_HZ", section = "controls", comment = "\"set\" requests per parameter, at most" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "src/runtime/live/live_views_draw.cpp",
@@ -1508,7 +1508,7 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ITEM_SPACES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ITEM_SPACES", section = "controls", comment = "item spaces of a session" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1521,7 +1521,7 @@ status = "active"
 class = "input_safety"
 value = 32
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_ITEMS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_ITEMS", section = "controls", comment = "items in a selection's details" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1534,7 +1534,7 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_FIELDS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_DETAIL_FIELDS", section = "controls", comment = "fields in a selection's details" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1547,7 +1547,7 @@ status = "active"
 class = "input_safety"
 value = 256
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAIL_TEXT_MAX" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAIL_TEXT_MAX", section = "controls", comment = "bytes of a string in the details" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -1560,7 +1560,7 @@ status = "active"
 class = "input_safety"
 value = 255
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_MAX", section = "scene", comment = "bytes of an entity path" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/path.h",
@@ -1573,7 +1573,7 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_SEGMENTS_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PATH_SEGMENTS_MAX", section = "scene", comment = "segments of an entity path" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/path.h",
@@ -1586,7 +1586,7 @@ status = "active"
 class = "input_safety"
 value = 15
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_UNITS_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_UNITS_MAX", section = "scene", comment = "bytes of a scene's unit note" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1599,7 +1599,7 @@ status = "active"
 class = "input_safety"
 value = 1024
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ENTITIES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ENTITIES", section = "scene", comment = "entities of a scene" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1612,7 +1612,7 @@ status = "active"
 class = "input_safety"
 value = 2048
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCHES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCHES", section = "scene", comment = "batches of a scene" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1625,7 +1625,7 @@ status = "active"
 class = "input_safety"
 value = 4194304
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_POINTS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_POINTS", section = "scene", comment = "points, line or mesh vertices, edges, triangles" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1638,7 +1638,7 @@ status = "active"
 class = "input_safety"
 value = 1048576
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_ITEMS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BATCH_ITEMS", section = "scene", comment = "boxes, arrows or line strips of a batch" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1651,7 +1651,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_LABELS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_LABELS", section = "scene", comment = "labels of a batch, of NAME_MAX bytes" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1664,7 +1664,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASSES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASSES", section = "scene", comment = "entries of a class table" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1677,7 +1677,7 @@ status = "active"
 class = "input_safety"
 value = 65535
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASS_ID", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CLASS_ID", section = "scene", comment = "the largest class id" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1690,7 +1690,7 @@ status = "active"
 class = "input_safety"
 value = 8192
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_IMAGE_SIDE", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_IMAGE_SIDE", section = "scene", comment = "pixels on a side of an image or texture" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
     "src/runtime/scene/scene.h",
@@ -1703,7 +1703,7 @@ status = "active"
 class = "input_safety"
 value = 16777216
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ENCODED_BYTES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_ENCODED_BYTES", section = "scene", comment = "bytes of an encoded frame" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1715,7 +1715,7 @@ status = "active"
 class = "input_safety"
 value = 1024
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_TRANSFORMS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_TRANSFORMS", section = "scene", comment = "entity transforms in one SCENE_TRANSFORMS" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1727,7 +1727,7 @@ status = "active"
 class = "input_safety"
 value = 8
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_TIMELINES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_TIMELINES", section = "scene", comment = "timelines of a session: values of a stamp" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1739,7 +1739,7 @@ status = "active"
 class = "input_safety"
 value = 100000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_DEFAULT_MAX_ITEMS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_DEFAULT_MAX_ITEMS", section = "scene_budget" },
     "sdk/python/caliper/_wire_scenes.py",
 ]
 
@@ -1750,7 +1750,7 @@ status = "active"
 class = "input_safety"
 value = 1048576
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_LIMIT_MAX_ITEMS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_LIMIT_MAX_ITEMS", section = "scene_budget" },
     "sdk/python/caliper/_wire_scenes.py",
 ]
 
@@ -1761,7 +1761,7 @@ status = "active"
 class = "input_safety"
 value = 1000000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_DEFAULT_MAX_VERTICES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_DEFAULT_MAX_VERTICES", section = "scene_budget" },
     "sdk/python/caliper/_wire_scenes.py",
 ]
 
@@ -1772,7 +1772,7 @@ status = "active"
 class = "input_safety"
 value = 4194304
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_LIMIT_MAX_VERTICES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_LIMIT_MAX_VERTICES", section = "scene_budget" },
     "sdk/python/caliper/_wire_scenes.py",
 ]
 
@@ -1783,7 +1783,7 @@ status = "active"
 class = "input_safety"
 value = 1024
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_DEFAULT_MAX_EXTENT", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_DEFAULT_MAX_EXTENT", section = "scene_budget" },
     "sdk/python/caliper/_wire_scenes.py",
 ]
 
@@ -1794,7 +1794,7 @@ status = "active"
 class = "input_safety"
 value = 8192
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_LIMIT_MAX_EXTENT", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SCENE_LIMIT_MAX_EXTENT", section = "scene_budget" },
     "sdk/python/caliper/_wire_scenes.py",
 ]
 
@@ -1805,7 +1805,7 @@ status = "active"
 class = "input_safety"
 value = 20
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_STAMP_TEXT_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_STAMP_TEXT_MAX", section = "timeline", comment = "characters of stamp text" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1817,7 +1817,7 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PIECES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PIECES", section = "timeline", comment = "pieces of a split update" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1829,7 +1829,7 @@ status = "active"
 class = "input_safety"
 value = 536870912
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_UPDATE_BYTES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_UPDATE_BYTES", section = "timeline", comment = "bytes of a whole split update" },
     "sdk/python/caliper/_wire_scenes.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1841,7 +1841,7 @@ status = "active"
 class = "input_safety"
 value = 2
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_INCOMPLETE_UPDATES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_INCOMPLETE_UPDATES", section = "timeline", comment = "split updates a receiver holds per subscription" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1853,7 +1853,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_LINE_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_LINE_MAX", section = "timeline", comment = "bytes of a text line" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1865,7 +1865,7 @@ status = "active"
 class = "input_safety"
 value = 65536
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_MAX_LINES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_MAX_LINES", section = "timeline", comment = "lines in one TEXT" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1877,7 +1877,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_RETAIN_MIN", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TEXT_RETAIN_MIN", section = "timeline", comment = "lines a producer retains per text log" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1889,7 +1889,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BARS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_BARS", section = "timeline", comment = "bars of a snapshot" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1901,7 +1901,7 @@ status = "active"
 class = "input_safety"
 value = 1024
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RECORDINGS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RECORDINGS", section = "timeline", comment = "recordings in RECORDINGS" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1913,7 +1913,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RECORDED", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RECORDED", section = "timeline", comment = "VIEWS \"recorded\": data views of a view" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1925,7 +1925,7 @@ status = "active"
 class = "input_safety"
 value = 1000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CURSOR_STEP", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_CURSOR_STEP", section = "timeline", comment = "CURSOR \"count\", either way" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1937,7 +1937,7 @@ status = "active"
 class = "input_safety"
 value = 30
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CURSOR_RATE_HZ", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_CURSOR_RATE_HZ", section = "timeline", comment = "CURSOR messages a viewer sends a second" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1949,7 +1949,7 @@ status = "active"
 class = "input_safety"
 value = 30
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TIME_STATE_RATE_HZ", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TIME_STATE_RATE_HZ", section = "timeline", comment = "TIME_STATE a server sends a second while playing" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1961,7 +1961,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SPEED", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SPEED", section = "timeline" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -1973,7 +1973,7 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PROGRAMS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_PROGRAMS", section = "programs", comment = "programs of a producer; items of PROGRAM_STATE" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -1986,7 +1986,7 @@ status = "active"
 class = "input_safety"
 value = 55
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_ID_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_ID_MAX", section = "programs", comment = "bytes of an id, [a-z0-9_-] from a letter, or operator.<id>.<n>: \"program.<id>\" fits NAME_MAX" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -1999,7 +1999,7 @@ status = "active"
 class = "input_safety"
 value = 65536
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SOURCE_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SOURCE_MAX", section = "programs", comment = "bytes of the section \"wgsl\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2016,7 +2016,7 @@ status = "active"
 class = "input_safety"
 value = 2
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_STATE_RATE_HZ", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_STATE_RATE_HZ", section = "programs", comment = "unrequested PROGRAM_STATE a second, at most" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2028,7 +2028,7 @@ status = "active"
 class = "input_safety"
 value = 255
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_POINT_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_POINT_MAX", section = "programs", comment = "bytes of an intervention point" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -2041,7 +2041,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_POINTS_LISTED", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_POINTS_LISTED", section = "programs", comment = "CONTROLS \"interventions\" \"points\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -2054,7 +2054,7 @@ status = "active"
 class = "input_safety"
 value = 64
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_INTERVENTIONS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_INTERVENTIONS", section = "programs", comment = "CONTROLS \"interventions\" \"active\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "sdk/python/caliper/_controls_types.py",
@@ -2067,7 +2067,7 @@ status = "active"
 class = "input_safety"
 value = 8
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_INPUTS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_INPUTS", section = "program_limits", comment = "\"inputs\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2085,7 +2085,7 @@ status = "active"
 class = "input_safety"
 value = 1000000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_COUNT", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MAX_COUNT", section = "program_limits", comment = "geometry \"max_count\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2101,7 +2101,7 @@ status = "active"
 class = "input_safety"
 value = 2048
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SIDE_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_SIDE_MAX", section = "program_limits", comment = "pixels \"width\" and \"height\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2144,7 +2144,7 @@ status = "active"
 class = "input_safety"
 value = 50
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_TIME_MS_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_TIME_MS_MAX", section = "program_limits", comment = "\"limits\" \"time_ms\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2162,7 +2162,7 @@ status = "active"
 class = "input_safety"
 value = 512
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MEMORY_MB_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_MEMORY_MB_MAX", section = "program_limits", comment = "\"limits\" \"memory_mb\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2180,7 +2180,7 @@ status = "active"
 class = "input_safety"
 value = 10000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_EVERY_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_EVERY_MAX", section = "program_limits", comment = "\"limits\" \"every\", and the cadence N" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2194,7 +2194,7 @@ status = "active"
 class = "input_safety"
 value = 65535
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_WORKGROUPS_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_WORKGROUPS_MAX", section = "program_limits", comment = "each of the three \"workgroups\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
@@ -2255,7 +2255,7 @@ status = "active"
 class = "input_safety"
 value = 8
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RESOURCES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_RESOURCES", section = "resources", comment = "resources of one program" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
@@ -2272,7 +2272,7 @@ status = "active"
 class = "input_safety"
 value = 67043328
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_MAX_BYTES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_MAX_BYTES", section = "resource_bytes", comment = "bytes of the section \"resource\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "sdk/cpp/include/caliper/caliper.hpp",
@@ -2286,7 +2286,7 @@ status = "active"
 class = "input_safety"
 value = 134217728
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_VERSION_MAX_BYTES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_VERSION_MAX_BYTES", section = "resource_version", comment = "bytes of a buffer version in parts" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
@@ -2303,7 +2303,7 @@ status = "active"
 class = "input_safety"
 value = 268435456
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES", section = "resource_version", comment = "bytes of a texture version in parts" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
@@ -2320,7 +2320,7 @@ status = "active"
 class = "input_safety"
 value = 32
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_MAX_PARTS", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_MAX_PARTS", section = "resource_version", comment = "8 MiB chunks of a full RGBA8 texture" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2332,7 +2332,7 @@ status = "active"
 class = "input_safety"
 value = 256
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_PART_WAIT", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_PART_WAIT", section = "resource_version", comment = "RESOURCE frames a receiver waits for the next part" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2344,7 +2344,7 @@ status = "active"
 class = "input_safety"
 value = 256
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_STRIDE_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_STRIDE_MAX", section = "resource_version", comment = "\"stride\": the bytes of one element" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
@@ -2360,7 +2360,7 @@ status = "active"
 class = "input_safety"
 value = 8192
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_SIDE_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RESOURCE_SIDE_MAX", section = "resource_version", comment = "a texture's \"width\" and \"height\": WebGPU's default largest 2-D texture" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
@@ -2377,7 +2377,7 @@ status = "active"
 class = "input_safety"
 value = 32
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_NAME_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_NAME_MAX", section = "piece", comment = "bytes of \"piece\" \"name\", [a-z][a-z0-9_]*" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
@@ -2390,7 +2390,7 @@ status = "active"
 class = "input_safety"
 value = 1000000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_VERSION_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_VERSION_MAX", section = "piece", comment = "\"piece\" \"version\", from 1" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
@@ -2403,7 +2403,7 @@ status = "active"
 class = "input_safety"
 value = 589824
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_COMMON_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_COMMON_MAX", section = "piece", comment = "bytes of \"common\": 8 lib modules and common.wgsl of 64 KiB each" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2415,7 +2415,7 @@ status = "active"
 class = "input_safety"
 value = 16
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_SEGMENTS_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PIECE_SEGMENTS_MAX", section = "piece", comment = "items of \"segments\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2427,7 +2427,7 @@ status = "active"
 class = "input_safety"
 value = 255
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TENSOR_NAME_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_TENSOR_NAME_MAX", section = "piece", comment = "bytes of an input's \"source\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2439,7 +2439,7 @@ status = "active"
 class = "input_safety"
 value = 262144
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_INTERPRET_MAX_BYTES", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_INTERPRET_MAX_BYTES", section = "interpret" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2451,7 +2451,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_INTERPRET_STRING_MAX", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_INTERPRET_STRING_MAX", section = "interpret" },
     "sdk/python/caliper/_wire_controls.py",
     "web/src/protocol/messages.ts",
 ]
@@ -2512,12 +2512,14 @@ source = "Matches the wire's largest heatmap extent, CALIPER_NET_LIMIT_MAX_EXTEN
 status = "active"
 class = "input_safety"
 value = 4096
+copies = [
+    { file = "examples/mnist/pieces/mnist_probe_scores/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
+]
 bindings = [
     "src/protocol/net/wire_controls.cpp",
-    { file = "examples/mnist/pieces/mnist_probe_scores/2/ui.luau", name = "REPLY_ROWS_MAX" },
-    { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", name = "REPLY_ROWS_MAX" },
-    { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", name = "REPLY_ROWS_MAX" },
-    { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", name = "REPLY_ROWS_MAX" },
     "src/core/session/intervene_commands.cpp",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_ROWS_MAX" },
 ]
@@ -3222,9 +3224,11 @@ source = "Prevents ImGui slider range overflow and int64 conversion failure acro
 status = "active"
 class = "input_safety"
 value = 1000000000000000
+copies = [
+    { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", pattern = '^local SLIDER_LIMIT = (?P<value>[0-9.e]+)' },
+]
 bindings = [
     "src/core/blueprint/validate.cpp",
-    { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", name = "SLIDER_LIMIT" },
 ]
 
 [limit.blueprint_bound_text_max_chars]
@@ -4781,7 +4785,7 @@ status = "active"
 class = "tuning"
 value = 0.0625
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MIN_SPEED", section = "v32" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MIN_SPEED", section = "timeline", comment = "playback speed, 1/16" },
     "sdk/python/caliper/_wire_recordings.py",
     "web/src/protocol/messages.ts",
 ]
@@ -8646,13 +8650,13 @@ source = "TeaserRenderer.js, framesPerTransition. Thirty frames at 60 Hz take ha
 status = "active"
 class = "wait"
 value = 0.5
-bindings = [
-    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", name = "TRANSITION_SECONDS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", name = "TRANSITION_SECONDS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", name = "TRANSITION_SECONDS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", name = "TRANSITION_SECONDS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", name = "TRANSITION_SECONDS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", name = "TRANSITION_SECONDS" },
+copies = [
+    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
 ]
 
 [limit.evaluation_retry_s]
@@ -8661,16 +8665,25 @@ source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 1.0
+copies = [
+    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = (?P<value>[0-9.e]+),' },
+    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = (?P<value>[0-9.e]+),' },
+    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", pattern = '^local age, retry = 0\.0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", pattern = '^ +retry = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", pattern = '^local age, retry = 0\.0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", pattern = '^ +retry = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
+]
 bindings = [
-    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", name = "RETRY_START" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", name = "RETRY_START" },
     "src/runtime/blueprint_runtime/stroke_evidence.h",
     "src/runtime/blueprint_runtime/stroke_evidence.cpp",
 ]
@@ -8681,16 +8694,18 @@ source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 30.0
+copies = [
+    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = [0-9.]+, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = [0-9.]+, (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", pattern = 'retry = math\.min\((?P<value>[0-9.e]+),' },
+    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", pattern = 'retry = math\.min\((?P<value>[0-9.e]+),' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
+    { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
+]
 bindings = [
-    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", name = "RETRY_MAX" },
-    { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", name = "RETRY_MAX" },
     "src/runtime/blueprint_runtime/stroke_evidence.cpp",
 ]
 
@@ -8701,7 +8716,7 @@ status = "active"
 class = "input_safety"
 value = 8000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MIN_RATE_HZ" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MIN_RATE_HZ", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
@@ -8716,7 +8731,7 @@ status = "active"
 class = "input_safety"
 value = 192000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_RATE_HZ" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_RATE_HZ", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
@@ -8731,7 +8746,7 @@ status = "active"
 class = "input_safety"
 value = 2
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_CHANNELS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_CHANNELS", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
@@ -8745,7 +8760,7 @@ status = "active"
 class = "input_safety"
 value = 16760832
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_FRAMES" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_AUDIO_MAX_FRAMES", section = "audio" },
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
@@ -8980,14 +8995,14 @@ source = "The stock MNIST probe publishes 512 digits per sample."
 status = "active"
 class = "wait"
 value = 512
-bindings = [
-    { file = "examples/mnist/pieces/mnist_class_axes/1/ui.luau", name = "MAX_DIGITS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", name = "MAX_DIGITS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", name = "MAX_DIGITS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", name = "MAX_DIGITS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", name = "MAX_DIGITS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", name = "MAX_DIGITS" },
-    { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", name = "MAX_DIGITS" },
+copies = [
+    { file = "examples/mnist/pieces/mnist_class_axes/1/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
 ]
 
 [limit.mnist_rows_per_frame]
@@ -8996,10 +9011,10 @@ source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 15
-bindings = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "ROWS_PER_FRAME" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "ROWS_PER_FRAME" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "ROWS_PER_FRAME" },
+copies = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local ROWS_PER_FRAME = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local ROWS_PER_FRAME = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local ROWS_PER_FRAME = (?P<value>[0-9.e]+)' },
 ]
 
 [limit.mnist_coarse_count]
@@ -9008,10 +9023,10 @@ source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 15
-bindings = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "COARSE_COUNT" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "COARSE_COUNT" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "COARSE_COUNT" },
+copies = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local COARSE_COUNT = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local COARSE_COUNT = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local COARSE_COUNT = (?P<value>[0-9.e]+)' },
 ]
 
 [limit.mnist_fine_one_count]
@@ -9020,10 +9035,10 @@ source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 12
-bindings = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "FINE_ONE_COUNT" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "FINE_ONE_COUNT" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "FINE_ONE_COUNT" },
+copies = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local FINE_ONE_COUNT = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local FINE_ONE_COUNT = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local FINE_ONE_COUNT = (?P<value>[0-9.e]+)' },
 ]
 
 [limit.mnist_fine_two_count]
@@ -9032,10 +9047,10 @@ source = "no reason, goes with Whole Publication"
 status = "active"
 class = "wait"
 value = 11
-bindings = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", name = "FINE_TWO_COUNT" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", name = "FINE_TWO_COUNT" },
-    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", name = "FINE_TWO_COUNT" },
+copies = [
+    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local FINE_TWO_COUNT = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local FINE_TWO_COUNT = (?P<value>[0-9.e]+)' },
+    { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local FINE_TWO_COUNT = (?P<value>[0-9.e]+)' },
 ]
 
 [limit.py_scene_ready_poll_s]
@@ -9055,7 +9070,7 @@ status = "active"
 class = "tuning"
 value = 10000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RELEASE_GRACE_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RELEASE_GRACE_MS", section = "controls", comment = "legacy value; pause release has no deadline" },
     "sdk/python/caliper/_wire_controls.py",
 ]
 
@@ -9066,7 +9081,7 @@ status = "active"
 class = "tuning"
 value = 2000
 bindings = [
-    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ORDER_WAIT_MS" },
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ORDER_WAIT_MS", section = "controls", comment = "legacy value; pause order has no deadline" },
     "sdk/python/caliper/_wire_controls.py",
 ]
 

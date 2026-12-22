@@ -22,6 +22,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 try:
@@ -695,6 +696,9 @@ def check_entry_copies(
                             f"{reg_rel}: [{section}.{entry_id}] unknown capture group {gname!r}"
                         )
                     actual = match.group(gname)
+                    # Saved Luau code uses equivalent spellings such as 1e15 and 1.0.
+                    if file_rel.endswith(".luau") and gname == "value" and Decimal(actual) == Decimal(want):
+                        continue
                     if actual != want:
                         issues.append(
                             f"{file_rel}: {entry_id} ({gname}) is {actual!r}, "
@@ -2957,9 +2961,6 @@ def check_registries(
             if actual != expected:
                 issues.append(f"{target.rel}: generated block drifted from {source_rel}")
 
-        if handler.name == "limits":
-            for rel in registry_limits.piece_pins(root, data, {}):
-                issues.append(f"{rel}: piece hash differs from the generated UI source")
         if handler.check_copies is not None:
             issues.extend(handler.check_copies(root, data))
 
@@ -3004,8 +3005,6 @@ def write_registries(
             outputs[target.rel] = _replace_marked_block(
                 existing, target.begin, target.end, target.render(data), target.rel
             )
-        if handler.name == "limits":
-            outputs.update(registry_limits.piece_pins(root, data, outputs))
 
     if include_index is None:
         include_index = selected is None
