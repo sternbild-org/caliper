@@ -1569,11 +1569,6 @@ size_t Server::queued_messages(ConnId c) const {
     return k ? k->queued_messages() : 0;
 }
 
-uint64_t Server::last_input_ms(ConnId c) const {
-    const Conn* k = find(c);
-    return k ? k->last_input_ms() : 0;
-}
-
 std::shared_ptr<const InputReceipt> Server::snapshot_input(ConnId c) {
     Conn* k = find(c);
     return k ? k->snapshot_input() : nullptr;

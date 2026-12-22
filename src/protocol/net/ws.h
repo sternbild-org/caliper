@@ -269,8 +269,6 @@ public:
     // Back-pressure: bytes still to be written (0 when the id is unknown).
     size_t queued_bytes(ConnId c) const;
     size_t queued_messages(ConnId c) const;
-    // CLOCK_MONOTONIC-like ms of the last byte received (protocol idle timers).
-    uint64_t last_input_ms(ConnId c) const;
     // The next polls read this prefix within the normal per-socket budget.
     std::shared_ptr<const InputReceipt> snapshot_input(ConnId c);
     bool is_open(ConnId c) const;   // upgraded, not closing

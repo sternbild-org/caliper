@@ -114,7 +114,6 @@
 #include <core/session/events.h>
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
-#include <core/session/loader_catalog.h>
 #include <core/session/program_host.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
@@ -358,7 +357,6 @@ public:
     CommandQueue& queue();
     LoaderStore& store();
     Catalog& catalog();
-    LoaderCatalogProvider& loader_catalog();
 
     // Runs one invocation on the calling thread (registry().invoke()).
     CommandResult invoke(CommandInvocation invocation);
@@ -387,7 +385,6 @@ public:
     // pane's and takes it back with null before it destroys it; without one
     // the four commands answer command.not_available. Any thread.
     void set_chat_control(ChatControl* control);
-    ChatControl* chat_control() const;
 
     // The hosts of the open blueprint's GPU programs (in the attached script) and
     // pieces' draw halves (in the viewer), which program.status reads and which the
