@@ -11,7 +11,8 @@ Continuous integration runs `python tools/registry.py --check` and fails when th
 
 The `caliper-mcp` server exposes every command with `agents: true` as one Model Context Protocol tool whose name replaces the first dot with an underscore.
 For example, `panel.create` becomes `panel_create`, while its MCP `title` keeps the dotted command name.
-Each declaration carries the command `brief`, the top-level `args` property types with `required`, and the `result` output schema.
+Each declaration carries the command `brief`, the generated `tool_args` declaration of the top-level arguments, and the `result` output schema.
+The declaration names one type per schema node, and an argument of more than one type is an `anyOf` of single types.
 The local read-only `tool_schema` tool returns the full `summary`, flags, example, and nested `args` schema on demand.
 The server still validates every tool call against the full command `args` schema before dispatch.
 Commands that return `png_base64` (`capture_frame` and `panel_render`) return MCP `image/png` content alongside the JSON metadata.

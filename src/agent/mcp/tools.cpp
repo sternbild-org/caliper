@@ -185,6 +185,12 @@ const CommandDescriptor& tool_schema_descriptor() {
                           "depth", "schema", "example"})},
             {"additionalProperties", false},
         };
+        x.tool_args = {
+            {"type", "object"},
+            {"properties",
+             {{"name", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"depth", {{"type", "integer"}}}}},
+            {"required", json::array({"name"})},
+        };
         x.examples = {json{{"name", "panel_patch"}, {"path", "patch"}}};
         x.effect = CommandEffect::read;
         return x;
@@ -332,18 +338,14 @@ bool command_returns_png(const CommandDescriptor& d) {
     return has_top_level_png(d) || has_panel_pngs(d) || has_replay_pngs(d);
 }
 
+// The command table generates the declaration of each command. A descriptor
+// that no table generated declares the names of its arguments with no types,
+// because the type rules have one owner, the generator of the table.
 json tool_input_schema(const CommandDescriptor& d) {
+    if (d.tool_args.is_object()) return d.tool_args;
     json props = json::object();
     if (const auto p = d.args.find("properties"); p != d.args.end() && p->is_object()) {
-        for (const auto& item : p->items()) {
-            json entry = json::object();
-            if (item.value().is_object()) {
-                if (const auto t = item.value().find("type"); t != item.value().end()) {
-                    entry["type"] = *t;
-                }
-            }
-            props[item.key()] = std::move(entry);
-        }
+        for (const auto& item : p->items()) props[item.key()] = json::object();
     }
     json schema = {{"type", "object"}, {"properties", std::move(props)}};
     if (const auto req = d.args.find("required"); req != d.args.end() && req->is_array() && !req->empty()) {
@@ -594,6 +596,8 @@ ToolTableBuild parse_app_command_table(const json& body) {
         d.args = *args;
         d.result = *result;
         if (const auto end = c.find("job_result"); end != c.end()) d.job_result = *end;
+        // An app that predates the declaration sends none, and its tools then declare names only.
+        if (const auto decl = c.find("tool_args"); decl != c.end() && decl->is_object()) d.tool_args = *decl;
         for (const auto& e : *examples) d.examples.push_back(e);
         d.mutates = mutates->get<bool>();
         d.destructive = destructive->get<bool>();

@@ -88,29 +88,22 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
         CHECK(command_code_points(desc) <= ToolTableLimits::max_description_chars);
         CHECK(descriptions.insert(desc).second);
 
-        // The declared input schema is a top-level relaxation of d.args.
+        // The declared input schema is the declaration that the table generated:
+        // each top-level argument of d.args, with one type per schema node.
         const json& decl = tool["inputSchema"];
         REQUIRE(decl.is_object());
-        CHECK(check_command_schema(decl).ok());
+        CHECK(decl == d.tool_args);
         CHECK(decl["type"] == "object");
-        for (const auto& item : decl.items()) {
-            const std::string& key = item.key();
-            CHECK((key == "type" || key == "properties" || key == "required"));
-        }
         CHECK(decl.value("required", json::array()) == d.args.value("required", json::array()));
-        if (d.args.value("required", json::array()).empty()) CHECK_FALSE(decl.contains("required"));
         const json full_props = d.args.value("properties", json::object());
         REQUIRE(decl.contains("properties"));
-        REQUIRE(decl["properties"].is_object());
         CHECK(decl["properties"].size() == full_props.size());
-        for (const auto& prop : full_props.items()) {
-            REQUIRE(decl["properties"].contains(prop.key()));
-            const json& dp = decl["properties"][prop.key()];
-            if (prop.value().is_object() && prop.value().contains("type")) {
-                CHECK(dp == json{{"type", prop.value()["type"]}});
-            } else {
-                CHECK(dp == json::object());
-            }
+        for (const auto& prop : decl["properties"].items()) {
+            CHECK(full_props.contains(prop.key()));
+            // A tool client can refuse a type list.
+            if (prop.value().contains("type")) CHECK(prop.value()["type"].is_string());
+            if (prop.value().contains("anyOf"))
+                for (const auto& branch : prop.value()["anyOf"]) CHECK(branch["type"].is_string());
         }
         // Annotations follow the table.
         const json& ann = tool["annotations"];

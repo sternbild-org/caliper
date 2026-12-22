@@ -100,6 +100,31 @@ class Command:
         return self.name.replace(".", "_", 1)
 
     @property
+    def tool_args(self) -> dict[str, Any]:
+        """The declaration of the arguments for a tool client.
+
+        A declaration gives the name and the JSON types of each top-level
+        argument, and the full schema stays with the command layer, which
+        checks each call. Thus a tool list stays small. A tool client can
+        refuse a `type` that is a list, thus an argument of more than one
+        type is an `anyOf` of single types. An argument of any type has an
+        empty declaration.
+        """
+        properties: dict[str, Any] = {}
+        for name, prop in self.args.get("properties", {}).items():
+            kinds = [] if "oneOf" in prop else node_types(prop)
+            if len(kinds) == 1:
+                properties[name] = {"type": kinds[0]}
+            elif kinds:
+                properties[name] = {"anyOf": [{"type": kind} for kind in kinds]}
+            else:
+                properties[name] = {}
+        out: dict[str, Any] = {"type": "object", "properties": properties}
+        if self.args.get("required"):
+            out["required"] = list(self.args["required"])
+        return out
+
+    @property
     def read_only(self) -> bool:
         """Only the effect `read` changes nothing."""
         return self.effect == "read"
@@ -413,6 +438,7 @@ def wire_form(command: Command) -> dict[str, Any]:
         "destructive": command.destructive, "frame_thread": command.frame_thread, "agents": command.agents,
         "effect": command.effect,
     }
+    out["tool_args"] = command.tool_args
     if command.job_result is not None:
         out["job_result"] = command.job_result
     if command.barrier:
@@ -483,6 +509,7 @@ def render_rows_header(data: dict[str, Any]) -> str:
         "    JsonText args;",
         "    JsonText result;",
         "    JsonText job_result;",
+        "    JsonText tool_args;",
         "    JsonText examples;  // A JSON array of argument objects.",
         "    bool mutates;",
         "    bool destructive;",
@@ -499,7 +526,7 @@ def render_rows_header(data: dict[str, Any]) -> str:
     rows: list[str] = []
     for index, command in enumerate(commands):
         texts = {"args": command.args, "result": command.result, "job_result": command.job_result,
-                 "examples": command.examples}
+                 "tool_args": command.tool_args, "examples": command.examples}
         cells = {}
         for key, value in texts.items():
             if value is None:
@@ -518,7 +545,8 @@ def render_rows_header(data: dict[str, Any]) -> str:
         rows.append(
             f"    {{{_cpp_string(command.name)},\n     {_cpp_string(command.brief)},\n"
             f"     {_cpp_string(command.summary)},\n"
-            f"     {cells['args']}, {cells['result']}, {cells['job_result']}, {cells['examples']},\n"
+            f"     {cells['args']}, {cells['result']}, {cells['job_result']}, {cells['tool_args']}, "
+            f"{cells['examples']},\n"
             f"     {flags}, CommandEffect::{command.effect}, JobUse::{command.job}, {claims}}},")
     lines.append("")
     lines.append("inline constexpr CommandRow kCommandRows[] = {")

@@ -135,6 +135,10 @@ struct CommandDescriptor {
     bool needs_approval = false;
     CommandEffect effect = CommandEffect::unset;  // what it does (above)
     nlohmann::json job_result;  // The end event carries this value. Null for an immediate result.
+    // The declaration of the arguments for a tool client: the name and the
+    // JSON types of each top-level argument, with no type list. The command
+    // table generates it. Null for a descriptor that no table generated.
+    nlohmann::json tool_args;
     JobUse job = JobUse::never;  // Immediate commands return their result on the drain.
     // An immediate command holds its claims for its own drain turn. A job
     // holds them from admission to its reply. Not in the JSON form, because
@@ -151,7 +155,8 @@ Error check_command_name(std::string_view name);
 Error check_command_descriptor(const CommandDescriptor& descriptor);
 
 // {"name", "brief", "summary", "args", "result", "examples", "mutates",
-// "destructive", "frame_thread", "agents", "effect"}.
+// "destructive", "frame_thread", "agents", "effect"}, and "tool_args",
+// "job_result" and "barrier" when the descriptor has them.
 nlohmann::json command_descriptor_to_json(const CommandDescriptor& descriptor);
 
 // "panel_create" for "panel.create", and back; an empty string when the input

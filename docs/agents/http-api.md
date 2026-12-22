@@ -244,6 +244,8 @@ Only a connection opened with your session token may send controls. As with `cal
 
 Returns the command layer descriptor table. Each entry gives a summary, examples, and JSON Schemas for arguments and result. It also flags whether the command mutates, is destructive, runs on the frame thread, or allows agents (`agents`). Its `effect` controls mode treatment: `read` for reads and proposals, `edit` for open blueprint edits, and `change` for other state changes.
 
+Each entry also has `tool_args`, the declaration of the arguments for a tool client. The declaration gives the name and the JSON types of each top-level argument. An argument of more than one type is an `anyOf` of single types, because some tool clients refuse a `type` list. The command table generates the declaration, and `args` stays the schema that the command layer checks.
+
 `caliper-mcp` and `caliper-agent` build their tool lists from this table. For the token in `api.json` or an agent token, the table omits commands with `agents` false (`history.undo`, `history.redo` and `approval.decide`). The command layer refuses those tokens with `command.not_allowed`, and an agent reverts changes through reviewed edits instead.
 
 ```json
