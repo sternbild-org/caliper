@@ -105,10 +105,13 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         end_stream_control(control, result);
         return ready(std::move(result));
     };
-    if (item.kind == Kind::invoke) {
-        const auto* descriptor = find_command_descriptor(item.invocation.name);
-        item.barrier = descriptor && descriptor->barrier;
-    }
+    const auto* descriptor = item.kind == Kind::invoke ? find_command_descriptor(item.invocation.name) : nullptr;
+    item.barrier = descriptor && descriptor->barrier;
+    // The server submits on the frame thread too, thus the sender names the window and not the thread.
+    const auto& sender = item.invocation;
+    item.window_edit = (!descriptor || descriptor->mutates) && sender.client.empty() && sender.connection.empty() &&
+                       (sender.origin == CommandOrigin::ui || sender.origin == CommandOrigin::builder);
+    bool next = false;
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = item.kind == Kind::invoke ? item.invocation.id : std::string();
     if (closing_) return refuse(shutdown_result(id));
@@ -120,29 +123,32 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         if (draining_)
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandReentrant,
                 "A handler cannot drain its own queue.")));
-        // Only a headless owner may pump earlier work. A frame may take one
-        // immediately available turn, never a backlog or its own readback.
-        if (frame_ready_ && item.barrier)
+        // Only a headless owner may pump earlier work. Two clients have no common order,
+        // thus a frame takes the next turn and leaves the work of the others to its drain.
+        next = static_cast<bool>(frame_ready_);
+        if (next && item.barrier)
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
                 "Submit the capture asynchronously because the frame must draw.")));
-        if (frame_ready_ && !items_.empty())
+        // The edits of one person have an order. A new panel cannot overtake an undo.
+        if (next && item.window_edit &&
+            std::any_of(items_.begin(), items_.end(), [](const Item& waiting) { return waiting.window_edit; }))
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
-                "Submit the command asynchronously while the frame has pending work.")));
+                "An earlier edit of the window waits for the next frame. Try again after it.")));
     }
     // Reserve a place for the owner's close. A full queue must still let
     // the frame request shutdown behind a capture that needs another draw.
     const auto owner_close = [](const Item& i) {
         return i.kind == Kind::invoke && i.invocation.name == "session.close" && i.invocation.local_window();
     };
-    if (items_.size() >= options_.max_waiting &&
+    if (!next && items_.size() >= options_.max_waiting &&
         (!owner_close(item) || std::any_of(items_.begin(), items_.end(), owner_close)))
         return refuse(CommandResult::failure(
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));
     std::future<CommandResult> f = item.promise.get_future();
-    items_.push_back(std::move(item));
+    items_.insert(next ? items_.begin() : items_.end(), std::move(item));
     if (position && local) {
         owner_ = std::this_thread::get_id();
-        *position = items_.size();  // Stop at this call even if another client submits during the drain.
+        *position = next ? 1 : items_.size();  // Stop at this call even if another client submits during the drain.
     }
     changed_.notify_one();
     return f;
