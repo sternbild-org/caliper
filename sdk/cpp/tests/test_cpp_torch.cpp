@@ -870,8 +870,7 @@ struct Reader {
         for (int target : {STDIN_FILENO, STDOUT_FILENO})
             posix_spawn_file_actions_adddup2(&actions, pair[1], target);
         posix_spawn_file_actions_addclose(&actions, pair[1]);
-        // The record is in the folder of the sessions, below the data folder.
-        const auto root = std::filesystem::path(session.local_session_file()).parent_path().parent_path().string();
+        const auto root = session.local_data_dir();
         auto token = session.local_session(), ordinal = std::to_string(device);
         const char* args[] = {CALIPER_CPP_CUDA_READER, "--read-cuda", root.c_str(), token.c_str(),
                               ordinal.c_str(), nullptr};
