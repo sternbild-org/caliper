@@ -192,7 +192,7 @@ WINDOWS_ONLY = {
     "src/compute/gfx/platform/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
     "src/compute/device/cuda/tests/test_cuda_storage.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/runtime/live/live_unsupported.cpp": "src/runtime/live/live_controls.cpp",
-    "src/runtime/renderer/vulkan_renderer.cpp": "src/runtime/embed/core_lifecycle.cpp",
+    "src/runtime/renderer/platform/vulkan_renderer_win.cpp": "src/runtime/embed/core_lifecycle.cpp",
     "examples/embed_host/main_win32.cpp": "tests/interface/test_embed.cpp",
     # Both fixtures use doctest, the SDK fixture host and the full UI stack.
     "tests/install/sdk_install_probe/probe.cpp": "tests/interface/test_ui_recovery.cpp",

@@ -255,7 +255,7 @@ TEST_CASE("gfx/Metal colormap: the texture path's compute form matches map_f32_t
 
 namespace {
 
-// The float pass of the Metal renderer today (src/runtime/renderer/metal_renderer.mm, kColormapShaderSrc),
+// The float pass of the Metal renderer today (src/runtime/renderer/metal_renderer_mac.mm, kColormapShaderSrc),
 // copied for this measurement only: step 8 replaces it with the generated colormap_texture.
 const char* kFloatPassMsl = R"metal(
 #include <metal_stdlib>

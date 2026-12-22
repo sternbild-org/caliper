@@ -22,8 +22,8 @@ PAGE = Path(__file__).resolve().parents[1] / "site/index.html"
 MN = "examples/mnist/mnist.cpp"
 MN_COMMON = "examples/mnist/mnist_common.hpp"
 TORCH = "sdk/instrument/include/caliper/adapters/torch.hpp"
-MR = "src/runtime/renderer/metal_renderer.mm"
-VR = "src/runtime/renderer/vulkan_renderer.cpp"
+MR = "src/runtime/renderer/platform/metal_renderer_mac.mm"
+VR = "src/runtime/renderer/platform/vulkan_renderer_win.cpp"
 CU = "src/compute/device/cuda/platform/interop_win.cpp"
 KERNEL = "src/compute/device/cuda/kernels/cmap_direct.cu"
 
@@ -165,7 +165,7 @@ NVIDIA = {
         (1, 3.25, 3.45, "caliper", "kernel", "the colormap kernel enqueued on torch's stream, after a wait only if a frame may still be sampling the back image",
          [VR_LAUNCH, (VR, "if (last_sampler != 0 &&", VR_DIRECT)]),
         (1, 3.45, 3.6, "caliper", "signal", "the semaphore signal, base+1, enqueued on torch's stream",
-         [VR_SIGNAL, (VR, "if (!pairing_->signal(io.producer_sem.get(), base + 1, stream))", VR_DIRECT),
+         [VR_SIGNAL, (VR, "if (!io.producer_sem->signal(base + 1, stream))", VR_DIRECT),
           (CU, "params.params.fence.value = value;", "bool signal(")]),
         (1, 3.6, 3.75, "caliper", "swap", "the two images trade places; the id the instrument holds does not change",
          [(VR, "if (!in_place) swap_images(dst);"), (VR, "std::swap(t.image, b.image);")]),

@@ -295,7 +295,7 @@ status = "active"
 class = "tuning"
 value = 1048576
 copies = [
-    { file = "src/runtime/renderer/metal_renderer.mm", pattern = 'static constexpr size_t kStatsRunCap = size_t\(1\) << 20;' },
+    { file = "src/runtime/renderer/platform/metal_renderer_mac.mm", pattern = 'static constexpr size_t kStatsRunCap = size_t\(1\) << 20;' },
 ]
 
 [limit.runner_series_retained_ring]
@@ -931,12 +931,12 @@ copies = [
 
 [limit.vulkan_timeline_wait_ns]
 summary = "Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame."
-source = "2 s hang guard in vulkan_renderer.cpp so a stuck GPU never deadlocks the UI thread."
+source = "2 s hang guard in vulkan_renderer_win.cpp so a stuck GPU never deadlocks the UI thread."
 status = "active"
 class = "wait"
 value = 2000000000
 copies = [
-    { file = "src/runtime/renderer/vulkan_renderer.cpp", pattern = 'vkWaitSemaphoresKHR\(device_, &wi, (?P<value>\d+)ull\)' },
+    { file = "src/runtime/renderer/platform/vulkan_renderer_win.cpp", pattern = 'vkWaitSemaphoresKHR\(device_, &wi, (?P<value>\d+)ull\)' },
 ]
 
 [limit.runner_start_limit_s]
@@ -4848,12 +4848,12 @@ copies = [
 
 [limit.vulkan_swapchain_min_images]
 summary = "Minimum Vulkan swapchain image count requested for triple-buffered presentation."
-source = "Triple-buffering count of 3 images in src/runtime/renderer/vulkan_renderer.cpp."
+source = "Triple-buffering count of 3 images in src/runtime/renderer/platform/vulkan_renderer_win.cpp."
 status = "active"
 class = "tuning"
 value = 3
 copies = [
-    { file = "src/runtime/renderer/vulkan_renderer.cpp", pattern = 'static constexpr uint32_t kMinImageCount = (?P<value>\d+);' },
+    { file = "src/runtime/renderer/platform/vulkan_renderer_win.cpp", pattern = 'static constexpr uint32_t kMinImageCount = (?P<value>\d+);' },
 ]
 
 [limit.telemetry_feed_period_ms]

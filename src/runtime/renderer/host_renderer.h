@@ -306,13 +306,13 @@ private:
     std::string start_error_;
 };
 
-// Metal factory (metal_renderer.mm, C2; Apple-only translation unit). Returns
+// Metal factory (metal_renderer_mac.mm, C2; Apple-only translation unit). Returns
 // the Metal backend, still un-init'd — the caller runs window_hints()/init(),
 // or canvas_init(), and refuses with start_error() if that fails. Not defined
 // on non-Apple.
 std::unique_ptr<HostRenderer> make_metal_renderer();
 
-// Vulkan factory (vulkan_renderer.cpp, Phase 4; Windows-only translation unit
+// Vulkan factory (vulkan_renderer_win.cpp, Phase 4; Windows-only translation unit
 // today). Same contract as the Metal factory: un-init'd, and the caller refuses
 // if its start fails. Device-resident CUDA tensors via VK_KHR_external_memory
 // + the runtime-loaded CUDA driver API (docs/python/zero-copy-tensors.md). Not defined elsewhere.

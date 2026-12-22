@@ -213,7 +213,7 @@ struct Rendering {
         // UiSceneHost keeps up to kMaxCachedSourceTextures in its display
         // cache. Reserve a desktop texture pool alongside those descriptors.
         constexpr uint32_t kMaxCachedSourceTextures = 2048;
-        constexpr uint32_t kDesktopTextures = 256;  // vulkan_renderer.cpp
+        constexpr uint32_t kDesktopTextures = 256;  // vulkan_renderer_win.cpp
         info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE +
                                   kMaxCachedSourceTextures + kDesktopTextures;
         info.MinImageCount = linux_vk::kMinImageCount;

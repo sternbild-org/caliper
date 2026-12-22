@@ -19,7 +19,7 @@ frame p50 0.116 p99 0.472 max 0.924 (364); copies 224 (344024 bytes)
 [](){#vulkan-and-cuda}
 ## Windows Vulkan and CUDA Interoperability
 
-On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/vulkan_renderer.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/compute/device/cuda/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
+On Windows with an NVIDIA GPU, Caliper App renders through Vulkan (`src/runtime/renderer/platform/vulkan_renderer_win.cpp`) and shares VRAM with CUDA. The app loads the CUDA driver interface from `nvcuda.dll` at run time (`src/compute/device/cuda/cuda_driver.h`) and loads the Vulkan loader (`vulkan-1.dll`) through `volk`. Thus a build requires neither the CUDA Toolkit nor a preinstalled `Vulkan-Headers` package. A machine without an NVIDIA GPU runs the same binary through CPU-staged Vulkan paths.
 
 ```mermaid
 flowchart LR
@@ -98,7 +98,7 @@ Caliper has no fallback renderer. When Metal on macOS or Vulkan on Windows canno
 [](){#windows-verification}
 ## Windows Hardware Verification
 
-Run this checklist on a Windows machine with an NVIDIA GPU after changes to Vulkan, CUDA, or torch adapters. Specifically, test edits to `src/runtime/renderer/vulkan_renderer.cpp`, `src/runtime/tensor_bridge/tensor_bridge.cpp`, and CUDA kernels because macOS excludes those paths.
+Run this checklist on a Windows machine with an NVIDIA GPU after changes to Vulkan, CUDA, or torch adapters. Specifically, test edits to `src/runtime/renderer/platform/vulkan_renderer_win.cpp`, `src/runtime/tensor_bridge/tensor_bridge.cpp`, and CUDA kernels because macOS excludes those paths.
 
 ```mermaid
 flowchart LR

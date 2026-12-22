@@ -1,5 +1,5 @@
 // Vulkan backend for the HostRenderer seam (docs/instruments/rendering.md).
-// Sibling to metal_renderer.mm; make_vulkan_renderer() constructs it and
+// Sibling to metal_renderer_mac.mm; make_vulkan_renderer() constructs it and
 // core_select_renderer() chooses it on Windows. There is no fallback: if its
 // start fails (no Vulkan driver, remote desktop, ...), the app, caliper shot
 // and the embedding core refuse with start_error().
@@ -235,9 +235,7 @@ public:
             ImportedAlloc& a = kv.second;
             if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
             if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
-#ifdef _WIN32
             if (a.handle_dup) caliper_gfx::close_win32_handle(a.handle_dup);
-#endif
         }
         imported_.clear();
         destroy_compute();
@@ -675,11 +673,7 @@ public:
     // available only when the Vulkan side exports external memory AND a
     // UUID-matched CUDA device is paired (interop live).
     bool supports_external_import() const override {
-#ifdef _WIN32
         return interop_ok_ && external_memory_ok_;
-#else
-        return false;
-#endif
     }
 
     // Import an instrument-exported CUDA allocation as one VkBuffer (its import
@@ -687,7 +681,6 @@ public:
     // failure -> bridge falls back). Any failure frees everything it created.
     uint64_t import_external_allocation(void* os_handle, uint64_t size_bytes,
                                         uint32_t handle_type) override {
-#ifdef _WIN32
         if (!interop_ok_ || !external_memory_ok_) return 0;
         if (handle_type != CALIPER_ALLOC_HANDLE_OPAQUE_WIN32) return 0;
         if (os_handle == nullptr || size_bytes == 0) return 0;
@@ -747,10 +740,6 @@ public:
         const uint64_t id = next_import_id_++;   // 0 invalid; never reused
         imported_[id] = a;
         return id;
-#else
-        (void)os_handle; (void)size_bytes; (void)handle_type;
-        return 0;
-#endif
     }
 
     // Synchronous release (the tex_release precedent): drain the queue, then
@@ -764,9 +753,7 @@ public:
         ImportedAlloc& a = it->second;
         if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
         if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
-#ifdef _WIN32
         if (a.handle_dup) caliper_gfx::close_win32_handle(a.handle_dup);
-#endif
         imported_.erase(it);
     }
 
@@ -1082,9 +1069,7 @@ private:
                 ImportedAlloc& a = kv.second;
                 if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
                 if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
-#ifdef _WIN32
                 if (a.handle_dup) caliper_gfx::close_win32_handle(a.handle_dup);
-#endif
             }
             imported_.clear();
             destroy_compute();
@@ -1507,9 +1492,7 @@ private:
             io.producer_sem.reset();
         }
         if (io.sem_handle) {
-#ifdef _WIN32
             caliper_gfx::close_win32_handle(io.sem_handle);
-#endif
             io.sem_handle = nullptr;
         }
         if (io.timeline) { vkDestroySemaphore(device_, io.timeline, nullptr); io.timeline = VK_NULL_HANDLE; }
@@ -1527,9 +1510,7 @@ private:
             io.ext.reset();
         }
         if (io.win32_handle) {
-#ifdef _WIN32
             caliper_gfx::close_win32_handle(io.win32_handle);
-#endif
             io.win32_handle = nullptr;
         }
         destroy_buffer(io.shared);
@@ -1576,7 +1557,6 @@ private:
         if (vkCreateSemaphore(device_, &sci, nullptr, &io.timeline) != VK_SUCCESS)
             return false;
 
-#ifdef _WIN32
         VkSemaphoreGetWin32HandleInfoKHR gi{VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR};
         gi.semaphore = io.timeline;
         gi.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
@@ -1592,10 +1572,6 @@ private:
             destroy_sync_objects(io);
             return false;
         }
-#else
-        destroy_sync_objects(io);
-        return false;   // non-Win32 handle export is a Linux-port task
-#endif
 
         VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         ai.commandPool = oneshot_pool_;   // RESET flag -> Begin re-records
@@ -1621,9 +1597,7 @@ private:
     void destroy_direct(Direct& d) {
         if (d.image) pairing_->current();
         d.image = {};
-#ifdef _WIN32
         if (d.win32_handle) caliper_gfx::close_win32_handle(d.win32_handle);
-#endif
         d.win32_handle = nullptr;
     }
 
@@ -1719,7 +1693,6 @@ private:
                            /*external=*/true))
             return false;
 
-#ifdef _WIN32
         VkMemoryGetWin32HandleInfoKHR gi{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR};
         gi.memory = io.shared.memory;
         gi.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
@@ -1736,9 +1709,6 @@ private:
             return false;
         }
         return true;
-#else
-        return false;
-#endif
     }
 
     // ---- compute colormap (f32 + LUT -> RGBA8 storage image) ----
@@ -2041,7 +2011,6 @@ private:
             return false;
         };
 
-#ifdef _WIN32
         VkSemaphoreTypeCreateInfoKHR sti{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO_KHR};
         sti.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE_KHR;
         VkExportSemaphoreCreateInfo esi{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
@@ -2067,17 +2036,12 @@ private:
         frame_timeline_ = timeline;
         frame_value_ = 0;
         return true;
-#else
-        return fail("direct image: Windows only");
-#endif
     }
 
     void destroy_direct_globals() {
         if (pairing_) pairing_->current();
         producer_frame_sem_.reset();
-#ifdef _WIN32
         if (frame_sem_handle_) caliper_gfx::close_win32_handle(frame_sem_handle_);
-#endif
         frame_sem_handle_ = nullptr;
         if (direct_frame_timeline_) vkDestroySemaphore(device_, direct_frame_timeline_, nullptr);
         direct_frame_timeline_ = VK_NULL_HANDLE;
@@ -2091,7 +2055,6 @@ private:
         if (d.image) return true;
         if (!d.exportable || d.broken) return false;
         d.broken = true;   // cleared below on success; a failed import is not retried
-#ifdef _WIN32
         VkMemoryGetWin32HandleInfoKHR gi{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR};
         gi.memory = t.memory;
         gi.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
@@ -2107,9 +2070,6 @@ private:
         }
         d.broken = false;
         return true;
-#else
-        return false;
-#endif
     }
 
     // Returns false, having enqueued no work that writes the image, whenever the

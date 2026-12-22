@@ -416,7 +416,7 @@ set_target_properties(caliper_tensor_bridge PROPERTIES
 #
 if(APPLE)
     add_library(caliper_metal_backend STATIC
-        src/runtime/renderer/metal_renderer.mm
+        src/runtime/renderer/platform/metal_renderer_mac.mm
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_metal.mm
     )
     target_include_directories(caliper_metal_backend PRIVATE
@@ -428,7 +428,7 @@ if(APPLE)
         PRIVATE caliper::ui_stack imgui_backends glfw caliper_gfx caliper_mouse_latency)
     target_compile_definitions(caliper_metal_backend PUBLIC CALIPER_HAVE_METAL=1)
     set_source_files_properties(
-        src/runtime/renderer/metal_renderer.mm
+        src/runtime/renderer/platform/metal_renderer_mac.mm
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_metal.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(caliper_metal_backend PROPERTIES
@@ -469,7 +469,7 @@ if(WIN32)
         "${CALIPER_SPV_DIR}/colormap_spv.h")
 
     add_library(caliper_vulkan_backend STATIC
-        src/runtime/renderer/vulkan_renderer.cpp
+        src/runtime/renderer/platform/vulkan_renderer_win.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp
     )
     add_dependencies(caliper_vulkan_backend caliper_shaders)
@@ -582,9 +582,12 @@ if(TARGET caliper_live_posix)
 endif()
 if(APPLE)
     target_link_libraries(libcaliper PUBLIC caliper_metal_backend)
-endif()
-if(WIN32)
+    target_sources(libcaliper PRIVATE src/runtime/renderer/platform/backend_mac.cpp)
+elseif(WIN32)
     target_link_libraries(libcaliper PUBLIC caliper_vulkan_backend)
+    target_sources(libcaliper PRIVATE src/runtime/renderer/platform/backend_win.cpp)
+elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN AND NOT SKBUILD))
+    target_sources(libcaliper PRIVATE src/runtime/renderer/platform/backend_unsupported.cpp)
 endif()
 set_target_properties(libcaliper PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
