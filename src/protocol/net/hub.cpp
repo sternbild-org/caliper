@@ -95,15 +95,11 @@ void secure_random(uint8_t* p, size_t n) {
 
 }  // namespace
 
+// The constructor enters no shared list. Hub::Hub enters the complete Impl into
+// the callbacks of its monitor, whose thread calls them.
 Hub::Impl::Impl(HubOptions o) : opt(std::move(o)), server(ws_options(opt)) {
     pressure_monitor = std::make_unique<caliper_host::MemoryPressureMonitor>();
     last_pressure = pressure_monitor->current_level();
-    pressure_sub_id = pressure_monitor->subscribe([this](caliper_host::MemoryPressureLevel lvl) {
-        if (lvl >= caliper_host::MemoryPressureLevel::kWarning) {
-            pressure_shrink.store(true, std::memory_order_release);
-            server.wake();
-        }
-    });
 }
 
 Hub::Impl::~Impl() {
@@ -600,7 +596,15 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
 
 // ---- Hub ---------------------------------------------------------------------------------------
 
-Hub::Hub(HubOptions opt) : impl_(std::make_unique<Impl>(std::move(opt))) {}
+Hub::Hub(HubOptions opt) : impl_(std::make_unique<Impl>(std::move(opt))) {
+    Impl* im = impl_.get();
+    im->pressure_sub_id = im->pressure_monitor->subscribe([im](caliper_host::MemoryPressureLevel lvl) {
+        if (lvl >= caliper_host::MemoryPressureLevel::kWarning) {
+            im->pressure_shrink.store(true, std::memory_order_release);
+            im->server.wake();
+        }
+    });
+}
 Hub::~Hub() = default;
 
 bool Hub::listen(std::string* err) {
