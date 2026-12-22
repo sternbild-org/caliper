@@ -47,7 +47,7 @@ The macro generates these items:
 - Five static C++ bridge functions for creation, destruction, initialization, frames and cleanup. The descriptor export has C linkage.
 - The single exported symbol `caliper_instrument_descriptor()`, which returns a `static const CaliperInstrumentDescriptor` wired to `kMeta` and the five bridges.
 
-The bridges own the `try/catch`, so **no C++ exception crosses the C boundary**. The initialization, frame and cleanup functions log exceptions with `host.log_error`. The creation and destruction functions catch exceptions without that log call. `create` returns `nullptr` when `new` fails. The `initialize` bridge calls `caliper::ui::connect(host)` before `on_init`. The connection requires the UI service.
+The bridges catch exceptions from `on_init`, `on_frame` and `on_cleanup`. They call `host.log_error`, which sends the message if the log service is available. The creation and destruction functions catch exceptions without that log call. `create` returns `nullptr` when `new` fails. The `initialize` bridge calls `caliper::ui::connect(host)` before `on_init`. The connection requires the UI service.
 
 ### One Macro per Library
 
