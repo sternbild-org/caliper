@@ -26,8 +26,8 @@
 //   - Emscripten / other: kNormal unless overridden.
 //
 // Override: CALIPER_MEMORY_PRESSURE_OVERRIDE ("normal", "warning", "critical",
-// case-insensitive) overrides current_level() and current_memory_pressure_level()
-// for deterministic testing and diagnosis.
+// case-insensitive) replaces the level of the operating system for tests and
+// diagnosis. Direct reads and monitor subscribers get the same effective level.
 #include "protocol/env_gen.h"
 #include "protocol/base/machine_budget.h"
 
@@ -633,14 +633,10 @@ private:
     int consecutive_low_ = 0;
 };
 
-// Synchronous OS memory-pressure probe (honoring CALIPER_MEMORY_PRESSURE_OVERRIDE).
-inline MemoryPressureLevel current_memory_pressure_level() {
-    MemoryPressureLevel ov = MemoryPressureLevel::kNormal;
-    if (memory_pressure_override(&ov)) return ov;
+#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+namespace pressure_detail {
 
-#if defined(__EMSCRIPTEN__)
-    return MemoryPressureLevel::kNormal;
-#elif defined(__APPLE__)
+inline MemoryPressureLevel read_mac_memory_pressure() {
     int vm_level = 0;
     size_t len = sizeof(vm_level);
     if (sysctlbyname("kern.memorystatus_vm_pressure_level", &vm_level, &len, nullptr, 0) != 0) {
@@ -649,6 +645,20 @@ inline MemoryPressureLevel current_memory_pressure_level() {
     if (vm_level >= 4) return MemoryPressureLevel::kCritical;
     if (vm_level >= 2) return MemoryPressureLevel::kWarning;
     return MemoryPressureLevel::kNormal;
+}
+
+}  // namespace pressure_detail
+#endif
+
+// Synchronous OS memory-pressure probe (honoring CALIPER_MEMORY_PRESSURE_OVERRIDE).
+inline MemoryPressureLevel current_memory_pressure_level() {
+    MemoryPressureLevel ov = MemoryPressureLevel::kNormal;
+    if (memory_pressure_override(&ov)) return ov;
+
+#if defined(__EMSCRIPTEN__)
+    return MemoryPressureLevel::kNormal;
+#elif defined(__APPLE__)
+    return pressure_detail::read_mac_memory_pressure();
 #elif defined(__linux__)
     return pressure_detail::read_linux_memory_pressure(pressure_detail::linux_psi_source());
 #elif defined(_WIN32)
@@ -669,10 +679,8 @@ public:
     using Callback = std::function<void(MemoryPressureLevel)>;
 
     MemoryPressureMonitor() : state_(std::make_shared<SharedState>()) {
-#if !defined(__linux__) || defined(__EMSCRIPTEN__)
-        state_->level.store(static_cast<int>(current_memory_pressure_level()), std::memory_order_release);
-#endif
 #if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        state_->set_os_level(pressure_detail::read_mac_memory_pressure());
         start_mac_source();
 #elif defined(__linux__) && !defined(__EMSCRIPTEN__)
         start_linux_poller();
@@ -722,16 +730,12 @@ public:
         }
     }
 
-    MemoryPressureLevel current_level() const {
-        MemoryPressureLevel ov = MemoryPressureLevel::kNormal;
-        if (memory_pressure_override(&ov)) return ov;
-        return static_cast<MemoryPressureLevel>(state_->level.load(std::memory_order_acquire));
-    }
+    MemoryPressureLevel current_level() const { return state_->effective_level(); }
 
-    // Reads OS memory pressure now and notifies subscribers if the level changed.
+    // Reads OS memory pressure now and notifies subscribers if the effective
+    // level changed. A change of the override counts as such a change.
     MemoryPressureLevel sample() {
-        MemoryPressureLevel lvl = MemoryPressureLevel::kNormal;
-        int prev;
+        bool changed;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
         {
             std::lock_guard<std::mutex> lk(poll_tracker_mu_);
@@ -739,10 +743,10 @@ public:
             // A move between the two reads must not mix events from two cgroups.
             const auto source = pressure_detail::linux_cgroup_memory_events_path(psi.cgroup_dir);
             const auto events = linux_events_(source);
-            lvl = linux_tracker_.update(psi, events, source);
-            prev = state_->level.exchange(static_cast<int>(lvl), std::memory_order_acq_rel);
+            changed = state_->set_os_level(linux_tracker_.update(psi, events, source));
         }
 #else
+        MemoryPressureLevel lvl = MemoryPressureLevel::kNormal;
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
         {
             std::lock_guard<std::mutex> lk(poll_tracker_mu_);
@@ -753,21 +757,21 @@ public:
                 lvl = win_tracker_.update(false);
             }
         }
-#else
-        lvl = current_memory_pressure_level();
+#elif defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        lvl = pressure_detail::read_mac_memory_pressure();
 #endif
-        prev = state_->level.exchange(static_cast<int>(lvl), std::memory_order_acq_rel);
+        changed = state_->set_os_level(lvl);
 #endif
-        if (prev != static_cast<int>(lvl)) state_->invoke_callbacks(lvl);
+        if (changed) state_->notify();
         return current_level();
     }
 
-    // Stops background pressure events before it sets the level and notifies
-    // subscribers synchronously.
+    // Stops background pressure events, sets the level of the operating system
+    // and notifies subscribers synchronously.
     void notify_for_test(MemoryPressureLevel level) {
         stop_platform_source();
-        state_->level.store(static_cast<int>(level), std::memory_order_release);
-        state_->invoke_callbacks(level);
+        state_->set_os_level(level);
+        state_->notify();
     }
 
 private:
@@ -780,7 +784,9 @@ private:
     }
 
     struct SharedState {
-        std::atomic<int> level{static_cast<int>(MemoryPressureLevel::kNormal)};
+        std::atomic<int> os_level{static_cast<int>(MemoryPressureLevel::kNormal)};
+        // Effective level at the last set_os_level().
+        std::atomic<int> last_effective{static_cast<int>(effective_level())};
         std::atomic<bool> alive{true};
         std::mutex mu;
         uint64_t next_id = 1;
@@ -794,7 +800,23 @@ private:
         std::thread::id active_dispatch_thread{};
 #endif
 
-        void invoke_callbacks(MemoryPressureLevel lvl) {
+        // The override, or without one the level of the operating system.
+        MemoryPressureLevel effective_level() const {
+            MemoryPressureLevel level = static_cast<MemoryPressureLevel>(os_level.load(std::memory_order_acquire));
+            memory_pressure_override(&level);
+            return level;
+        }
+
+        // Returns true if the effective level changed since the last call.
+        bool set_os_level(MemoryPressureLevel level) {
+            os_level.store(static_cast<int>(level), std::memory_order_release);
+            const int effective = static_cast<int>(effective_level());
+            return last_effective.exchange(effective, std::memory_order_acq_rel) != effective;
+        }
+
+        // Gives the subscribers the level that current_level() returns.
+        void notify() {
+            const MemoryPressureLevel lvl = effective_level();
             std::vector<Callback> copy;
             {
                 std::lock_guard<std::mutex> lk(mu);
@@ -847,8 +869,9 @@ private:
             }
         } guard(st.get());
 
-        st->level.store(static_cast<int>(lvl), std::memory_order_release);
-        if (st->alive.load(std::memory_order_acquire)) st->invoke_callbacks(lvl);
+        // Each event reaches the subscribers, also one that repeats the level.
+        st->set_os_level(lvl);
+        if (st->alive.load(std::memory_order_acquire)) st->notify();
     }
 
     static void mac_cancel_handler(void* raw_ctx) {
@@ -937,8 +960,7 @@ private:
             int low_state = 0;
             if (QueryMemoryResourceNotification(win_low_mem_handle_, &low_state)) {
                 std::lock_guard<std::mutex> lk(poll_tracker_mu_);
-                const MemoryPressureLevel lvl = win_tracker_.update(low_state != 0);
-                state_->level.store(static_cast<int>(lvl), std::memory_order_release);
+                state_->set_os_level(win_tracker_.update(low_state != 0));
             }
             start_poller();
         }

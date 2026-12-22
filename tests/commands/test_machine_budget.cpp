@@ -656,6 +656,37 @@ TEST_CASE("memory_pressure: Linux monitor observes timed PSI and retains its cgr
     };
     CHECK(changes == expected);
 }
+
+TEST_CASE("memory_pressure: Linux monitor gives its subscribers and its callers the override level") {
+    ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
+    std::string events = "max 4\n";
+    pressure_detail::LinuxPsiSource input([] { return std::string{}; }, [] { return 0.0; });
+    MemoryPressureMonitor monitor(input, [&](const std::string&) { return events; });
+    std::vector<MemoryPressureLevel> changes;
+    monitor.subscribe([&](MemoryPressureLevel level) { changes.push_back(level); });
+    {
+        ScopedEnv override("CALIPER_MEMORY_PRESSURE_OVERRIDE", "normal");
+        events = "max 5\n";
+        CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
+        CHECK(monitor.current_level() == MemoryPressureLevel::kNormal);
+        CHECK(changes.empty());
+    }
+    // The critical event of the operating system continues after the override ends.
+    CHECK(monitor.current_level() == MemoryPressureLevel::kCritical);
+    events = "max 6\n";
+    CHECK(monitor.sample() == MemoryPressureLevel::kCritical);
+    CHECK(changes == std::vector{MemoryPressureLevel::kCritical});
+    {
+        ScopedEnv override("CALIPER_MEMORY_PRESSURE_OVERRIDE", "warning");
+        CHECK(monitor.sample() == MemoryPressureLevel::kWarning);
+        events = "max 7\n";
+        CHECK(monitor.sample() == MemoryPressureLevel::kWarning);
+        CHECK(changes == std::vector{MemoryPressureLevel::kCritical, MemoryPressureLevel::kWarning});
+    }
+    CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
+    CHECK(changes == std::vector{MemoryPressureLevel::kCritical, MemoryPressureLevel::kWarning,
+                                 MemoryPressureLevel::kNormal});
+}
 #endif
 
 TEST_CASE("memory_pressure: WindowsPressureTracker escalates on sustained low-memory signal") {
@@ -702,12 +733,19 @@ TEST_CASE("memory_pressure: live level query, override env, and synchronous noti
     REQUIRE(sub != 0);
     monitor.notify_for_test(MemoryPressureLevel::kWarning);
     monitor.notify_for_test(MemoryPressureLevel::kCritical);
+    {
+        ScopedEnv ov("CALIPER_MEMORY_PRESSURE_OVERRIDE", "normal");
+        monitor.notify_for_test(MemoryPressureLevel::kCritical);
+        CHECK(monitor.current_level() == MemoryPressureLevel::kNormal);
+    }
+    CHECK(monitor.current_level() == MemoryPressureLevel::kCritical);
     monitor.unsubscribe(sub);
     monitor.notify_for_test(MemoryPressureLevel::kNormal);
 
-    REQUIRE(seen.size() == 2);
+    REQUIRE(seen.size() == 3);
     CHECK(seen[0] == MemoryPressureLevel::kWarning);
     CHECK(seen[1] == MemoryPressureLevel::kCritical);
+    CHECK(seen[2] == MemoryPressureLevel::kNormal);
 }
 
 TEST_CASE("memory_pressure: JobSystem cancels running jobs and refuses new jobs on critical") {
