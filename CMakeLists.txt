@@ -786,6 +786,22 @@ set_target_properties(caliper_blueprint_page PROPERTIES CXX_STANDARD 17 CXX_STAN
 # Desktop preferences and demo publication belong to the app. Neither
 # the renderer nor a host that embeds a view needs the desktop state.
 add_library(caliper_desktop_settings STATIC src/app/shell/desktop_settings.cpp)
+# File identity and exclusive publication use the native handle. Keep the
+# selected handle definition private to the settings implementation.
+set(_settings_dir "${PROJECT_SOURCE_DIR}/src/app/shell/platform")
+if(WIN32)
+    set(_settings_api win)
+else()
+    set(_settings_api posix)
+    if(APPLE)
+        set(_settings_os mac)
+    else()
+        set(_settings_os linux)
+    endif()
+    configure_file("${_settings_dir}/times_${_settings_os}.h" settings_times.h COPYONLY)
+endif()
+configure_file("${_settings_dir}/settings_${_settings_api}.h" settings_file.h COPYONLY)
+target_include_directories(caliper_desktop_settings PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(caliper_desktop_settings PUBLIC caliper_sternbild_ui caliper_workspace_files PRIVATE caliper_net)
 add_library(caliper_demo_workspace STATIC src/app/shell/demo_workspace.cpp src/app/builder/demo_files.cpp)
 target_link_libraries(caliper_demo_workspace PUBLIC caliper_app_paths

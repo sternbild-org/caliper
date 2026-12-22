@@ -1116,6 +1116,10 @@ add_executable(caliper_demo_workspace_tests
     ${CALIPER_LANDING_SOURCES}
 )
 target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
+if(UNIX)
+    target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+    target_sources(caliper_demo_workspace_tests PRIVATE ../src/app/shell/platform/tests/test_demo_posix.cpp)
+endif()
 target_link_libraries(caliper_demo_workspace_tests PRIVATE
     doctest::doctest caliper_demo_workspace caliper_desktop_settings libcaliper caliper_test_run_marker)
 target_compile_definitions(caliper_demo_workspace_tests PRIVATE
