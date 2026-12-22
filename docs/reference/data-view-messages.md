@@ -49,7 +49,7 @@ A zoom, a pan at another resolution, or a choice of layer, head or slice is a vi
 | `sub` | integer | The subscription |
 | `view` | string | The name of its view |
 | `data_view` | object | On success, the resolved data view |
-| `error` | object | On failure, `{"code", "message"}`, with a code from the [error codes](wire-protocol.md#error-codes): `unknown_view`, `unknown_subscription`, `bad_data_view` or `limit` |
+| `error` | object | On failure, `{"code", "message"}`, with a code from the [error codes](wire-protocol.md#error-codes): `unknown_view`, `unknown_subscription`, `bad_data_view`, `limit`, `not_attached`, `bad_request` or `internal` |
 
 A reply carries exactly one of `data_view` and `error`.
 
@@ -111,11 +111,11 @@ The resolved data view has the same members as a request, with every default fil
 
 A series resolves to `{"budget": {"max_backfill": n}}`. If a data view breaks a rule, the producer answers with the error `bad_data_view` and a message that names the rule.
 
-The producer computes the data view on its device in this order. It takes the source and applies `index`. It applies `reduce` one dim at a time in the dim order of the source. It lays out the tile mosaic and then meets the budget by pooling (heatmap and image) or sampling (points). Points sample with a stride, so the sample stays the same while the size of the source does not change.
+The producer computes the data view on its device in this order. It takes the source and applies `index`. It applies `reduce` one dim at a time in the dim order of the source. It pools heatmaps and images or samples points to meet the budget. For tiled heatmaps, it pools each cell before it builds the mosaic. Points sample with a stride, so the sample stays the same while the size of the source does not change.
 
 ### Payload Axes
 
-`axes` in a snapshot lists the kept dims in payload order, one object each. For a tiled heatmap, the tile dim comes first, then the rows and columns of the cell. For other kinds, the kept dims keep their source order.
+For heatmaps, images, and points, `axes` lists the retained dimensions in payload order. Series and histograms have an empty `axes` list. For a tiled heatmap, the tile dim comes first, then the rows and columns of the cell. For other kinds, the kept dims keep their source order.
 
 | Key | Meaning |
 |---|---|

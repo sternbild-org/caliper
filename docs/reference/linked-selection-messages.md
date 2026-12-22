@@ -40,7 +40,7 @@ The script may provide details for an item space: a few fields of each item, fro
 | `items` | array of integers | The item ids, at most 32 |
 | `values` | array of arrays | One row per item, with one value per field: a number, a string of at most 256 bytes, a boolean or null |
 
-The function runs neither on the training thread nor on the network thread, and it has 2 seconds (`CALIPER_NET_DETAILS_TIMEOUT_MS`). A producer may send a selection at once and send it again with its details. When the details fail or time out, the selection goes without them and `details_error` says why. A viewer shows the details in a small table beside the view in which the selection was made. It never sends code or names of fields to compute.
+The function runs neither on the training thread nor on the network thread, and it has 2 seconds (`CALIPER_NET_DETAILS_TIMEOUT_MS`). A producer may send a selection at once and send it again with its details. When the details fail or time out, the selection goes without them and `details_error` says why. In Caliper JS, the view that sent the selection shows a table when it has the `details` attribute and receives details. It never sends code or names of fields to compute.
 
 ## `selection`
 
