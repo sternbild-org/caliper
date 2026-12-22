@@ -39,7 +39,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Session state writer | `SessionStateWriter` (`src/core/session/session_state.cpp`) | A closed flag, one last write, then a join | None |
 | Snapshot encoder | The gateway of `AppSession` (`src/app/api/snapshot_encoder.cpp`) | A stop flag, the answer `shut_down` for each write that waits, then a join | None |
 | Hub thread and capture encoder | `Server` (`src/app/api/api_server.cpp`) | A stop flag, the answer 503 for each call that waits, then two joins | None |
-| Event wait thread of Caliper API | None. The thread is detached (`src/app/api/session_gateway.cpp`). | A cancel flag, or the close of the event ring | The close of the session waits for a count of the callers and not for the thread. The thread runs its last lines after that count. |
+| Event wait thread of Caliper API | `EventRing` | The reader returns after an event, cancellation or session close. The ring joins the reader after queue shutdown. | None. |
 | Stand-in server acceptor | `CommandServer` (`src/core/session/command_server.cpp`) | A wake pipe, then a join | A poll each 250 ms covers a failed write to the wake pipe. |
 | Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | The queue answers each command. A read that returns no bytes ends a follow. |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | A stop flag, then a join | The loop wakes each 20 ms. |

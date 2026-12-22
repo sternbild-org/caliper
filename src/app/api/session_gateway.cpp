@@ -15,7 +15,6 @@
 #include <future>
 #include <memory>
 #include <string>
-#include <thread>
 #include <utility>
 
 namespace caliper_api {
@@ -144,27 +143,8 @@ std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& sessio
         return encoder->pending(session.queue().submit(std::move(invocation)), std::move(slot));
     }
     if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation)));
-    // A long poll (design/instruments.md, Long Poll): the server holds the
-    // request until its PendingCommand is ready, and a thread of its own waits
-    // in wait_for_events(), so that neither the server nor the frame thread
-    // blocks. The hold is taken here, while the session is open, so that
-    // Session::close() waits until the thread has left wait_for_events(); a
-    // closed session's queue and ring answer at once.
-    auto done = std::make_shared<std::promise<CommandResult>>();
-    std::future<CommandResult> result = done->get_future();
-    auto hold = std::make_unique<caliper_builder::EventWaitHold>(session.events());
     auto cancelled = std::make_shared<std::atomic<bool>>(false);
-    std::thread([done, cancelled, hold = std::move(hold), queue = &session.queue(), ring = &session.events(),
-                 inv = std::move(invocation)]() mutable {
-        const std::string id = inv.id;
-        CommandResult r = CommandResult::failure(id, Error(caliper_codes::kCommandHandlerFailed, "events.wait failed.", ""));
-        try {
-            r = caliper_builder::wait_for_events(*queue, *ring, std::move(inv), cancelled.get());
-        } catch (...) {
-        }
-        hold.reset();   // the session may close from here on
-        done->set_value(std::move(r));
-    }).detach();
+    auto result = session.events().read_async(session.queue(), std::move(invocation), cancelled);
     return std::make_unique<QueuedCommand>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
         if (auto events = ring.lock()) events->cancel_wait(*cancelled);
     });

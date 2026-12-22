@@ -13,6 +13,7 @@
 // caller that close() wakes gets its last answer from the queue at once.
 #include <core/session/events.h>
 #include "core/events_json.gen.h"
+#include "core/jobs/background_tasks.h"
 
 #include <core/session/blueprint_edit.h>
 
@@ -130,6 +131,7 @@ struct EventRing::State {
     std::set<const Event*> records;
     std::uint64_t next = 1;      // the seq of the next push
     bool closed = false;
+    caliper::BackgroundTasks readers;
     std::vector<const EventFilter*> waiting;   // the filters of the callers blocked in wait()
 
     // The cursor a read starts after: a cursor beyond the newest event reads
@@ -373,6 +375,22 @@ std::uint64_t EventRing::latest() const {
     return state_->next - 1;
 }
 
+std::future<CommandResult> EventRing::read_async(CommandQueue& queue, CommandInvocation invocation,
+                                                  std::shared_ptr<std::atomic<bool>> cancelled) {
+    std::packaged_task<CommandResult()> read([this, &queue, cancelled = std::move(cancelled),
+                                             inv = std::move(invocation)]() mutable {
+        const auto id = inv.id;
+        try {
+            return wait_for_events(queue, *this, std::move(inv), cancelled.get());
+        } catch (...) {
+            return CommandResult::failure(id, Error(caliper_codes::kCommandHandlerFailed, "events.wait failed.", ""));
+        }
+    });
+    auto result = read.get_future();
+    state_->readers.start(std::move(read));
+    return result;
+}
+
 void EventRing::close() {
     {
         std::lock_guard<std::mutex> lock(state_->mutex);
@@ -386,6 +404,7 @@ void EventRing::end_session() {
     // before the notification so that a caller cannot miss its wakeup.
     { std::lock_guard<std::mutex> lock(state_->mutex); }
     state_->changed.notify_all();
+    state_->readers.join();
     Callers& c = callers();
     std::unique_lock<std::mutex> lock(c.mutex);
     c.left.wait(lock, [&] {
