@@ -18,10 +18,10 @@ watch = caliper.watch(model, optimizer, activations=False, groups=False)
 
 Passing an optimizer activates four behaviors automatically:
 
-- **Stream server:** Starts `caliper.serve()` if no server runs and keeps the shared-memory session closed so views never duplicate in Caliper App.
+- **Stream server**. The hook starts `caliper.serve()` if necessary and disables automatic session creation. An open shared memory session stays open.
 - **Automatic checkpoint:** Attaches a step pre-hook to `optimizer.step()` that calls `caliper.step()` once per batch before weights update. Do not call `caliper.step()` manually when you pass an optimizer.
 - **Automatic views:** Publishes the `loss` series from the last 0-D `backward()` tensor and the `lr` series from parameter group 0. It also publishes the `model` scene with one box per watched module.
-- **Live learning rate:** Registers a log-scale `lr` parameter slider that scales every optimizer group cleanly, even under a PyTorch learning rate scheduler.
+- **Live Learning Rate**. If the first optimizer group has a positive initial rate, the hook registers a logarithmic `lr` slider. It scales the rates of all groups.
 
 Remove all hooks and restore scheduled learning rates when training ends, or wrap the training call in a `with caliper.watch(...)` block:
 
@@ -44,18 +44,18 @@ In a managed run launched by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch
 
 ## Activations, Gradients, and Groups
 
-By default, `caliper.watch()` sets `activations=True`, `gradients=False`, and `groups=True`. Forward hooks publish `<module>.act` heatmaps for each leaf module, and setting `gradients=True` adds backward hooks for `<module>.<param>.grad`.
+By default, `caliper.watch()` sets `activations=True`, `gradients=False`, and `groups=True`. Forward hooks pass nonempty floating-point outputs of selected leaf modules to `show` as `<module>.act`. With `gradients=True`, hooks also publish gradients for parameters that require them.
 
 With `groups=True`, Caliper also registers grouped `weights`, `activations`, and `gradients` data views whose picker switches between layers on demand. Pass `include=["conv*", "fc1"]` to limit hooked modules by glob pattern or callable, and pass `every=N` to sample every `N`th hook invocation. Set `scene=False` to skip the `model` module-graph scene.
 
 ## Built-In Intervention Points
 
-A watched script announces the `interventions` and `programs` capabilities over the stream without extra user code. Caliper automatically discovers intervention points on `Net`:
+With an optimizer, `watch` enables `interventions` and `programs` on the stream. Caliper automatically discovers intervention points on `Net`:
 
 | Point Pattern | Scope on `Net` | Example Point |
 |---|---|---|
 | `<module>` | Any named module output | `conv1`, `conv2`, `fc1`, `fc2` |
 | `<module>#<channel>` | Single output channel of a `ConvNd` layer (up to 256 channels) | `conv1#3`, `conv2#12` |
-| `<module>#<head>` | Single attention head of a multi-head attention layer | `blocks.0.attn#2` |
+| `<module>#<head>` | A head of a supported attention layer | `Net` has no attention layers |
 
-Viewers and agents can ablate, scale, clamp, add to, or patch any listed point such as `conv1#3` or `fc1` at step boundaries while training runs. See [Run Control](run-control.md) for checkpoint rules and [Run Control Calls](run-control-calls.md#watch-with-an-optimizer) for full argument details.
+Viewers and agents can ablate, scale, clamp, add to, or patch compatible outputs such as `conv1#3` or `fc1` at step boundaries. See [Run Control](run-control.md) for checkpoint rules and [Run Control Calls](run-control-calls.md#watch-with-an-optimizer) for full argument details.

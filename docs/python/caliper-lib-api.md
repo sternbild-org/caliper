@@ -14,7 +14,7 @@ The calls of Caliper Py and `caliper.live` live on these pages:
 
 [Live Sessions](live-streaming.md) explains the design, and [MNIST](../examples/mnist.md) walks through a complete training script.
 
-Importing the package does not touch GLFW, AppKit, Metal or torch. The native extension loads on first use. Tensor arguments are torch tensors, and anything else goes through `torch.as_tensor`. The calls detach tensors before use.
+Importing the package does not touch GLFW, AppKit, Metal or torch. The native extension loads on first use. Caliper accepts torch tensors and converts array inputs with `torch.as_tensor`. A series also accepts Python numbers directly. The calls detach tensors before use.
 
 ## Constants and Types
 

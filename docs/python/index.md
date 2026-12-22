@@ -1,10 +1,10 @@
 # Caliper Py
 
-Caliper Py adds live tensor views, run control, and model interpretability to PyTorch scripts and notebooks. A script calls `caliper` functions inside a normal training loop and keeps full speed while viewers attach and detach. Package setup is in [Installation](../introduction/installation.md), and a complete end-to-end training script is in [MNIST](../examples/mnist.md).
+Caliper Py adds live tensor views, run control, and model interpretability to PyTorch scripts and notebooks. A script can call `caliper` functions inside its training loop while viewers attach and detach. Package setup is in [Installation](../introduction/installation.md), and a complete end-to-end training script is in [MNIST](../examples/mnist.md).
 
 ## Package Architecture
 
-Every view call in the package snapshots a tensor on its compute device and offers that snapshot to each open route. A local live session writes into POSIX shared memory on macOS Metal, while an in-process window renders on a background thread. A network stream sends snapshots over a loopback WebSocket to Caliper JS, a notebook widget, Caliper App, or a `caliper serve` hub.
+A view call can take a snapshot for each eligible route. The network route first copies CUDA inputs to the CPU. A local live session writes into POSIX shared memory on macOS Metal, while an in-process window renders on a background thread. A network stream sends snapshots over a loopback WebSocket to Caliper JS, a notebook widget, Caliper App, or a `caliper serve` hub.
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
     browser -->|controls| script
 ```
 
-With no viewer attached, a view call performs one atomic check and returns without GPU work. A training loop never waits for the display, the socket, or the viewer. Four optional C++ and nanobind extensions accelerate in-process rendering, shared-memory transport, GIL-free network I/O, and GPU derive programs.
+A view call can open a session or retain network series values before a viewer attaches. A synchronous offscreen call waits for the frame. Four optional C++ and nanobind extensions accelerate in-process rendering, shared-memory transport, GIL-free network I/O, and GPU derive programs.
 
 ## Concepts
 

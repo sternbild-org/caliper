@@ -5,11 +5,11 @@ figure: none
 
 # View Calls
 
-The view calls of Caliper Py turn tensors into live views that every open route receives.
+The view calls of Caliper Py send snapshots to eligible routes.
 
 ## Call Cost
 
-With nothing attached, a view call is one atomic load and a clock read. It takes no snapshot and no slot, and it does no GPU work. A scene call also runs its argument checks, which read host metadata only. With no viewer of the scene attached, `scene.mesh`, `scene.lines` and `scene.points` cost a few microseconds ([Python Calls](../development/platform-and-memory.md#python-calls)).
+The first call can open a session. Later calls check which routes can accept a snapshot. A network series can retain samples before a viewer connects. A static scene batch can also take a snapshot without a viewer. A scene call also runs its argument checks, which read host metadata only. With no viewer of the scene attached, `scene.mesh`, `scene.lines` and `scene.points` cost a few microseconds ([Python Calls](../development/platform-and-memory.md#python-calls)).
 
 ## Rate Limit
 
@@ -21,9 +21,9 @@ Each view has a rate limit for each route. The `rate` argument of the call sets 
 | `> 0` | At most that many snapshots per second for this view |
 | `0` | A snapshot on every call, when a slot is free |
 
-The interval starts at the last snapshot of the view. A call inside the interval returns `False`. A view other than a series has 3 slots. A slot is busy when the GPU has not finished an earlier snapshot or the viewer still reads it. If all slots are busy, the call takes no snapshot, returns `False` and does not restart the interval. A negative or NaN `rate` raises `ValueError`.
+The interval starts at the last snapshot of the view. A call inside the interval returns `False`. A view other than a series has 3 slots. A slot is busy when the GPU has not finished an earlier snapshot or the viewer still reads it. If all slots are busy, the call takes no snapshot, returns `False` and does not restart the interval. The rate check raises `ValueError` for a negative or NaN `rate`. A call can return before this check if no viewer attaches.
 
-A `series` is the exception. Every call appends its values on every attached route, and the view is republished at most `rate` times per second, with one pending snapshot at a time. `watch(every=N)` drops N-1 of N hook calls before the rate limit applies.
+A `series` is the exception. The local route buffers series values and limits publication to `rate` with one pending snapshot. The network route uses its own publication rate. `watch(every=N)` drops N-1 of N hook calls before the rate limit applies.
 
 [](){#caliper.show}
 ## `show`
@@ -79,7 +79,7 @@ Audio stays off by default. Set `CALIPER_AUDIO=1` in the environment to enable a
     options:
       members: [remove, active, views, modules, groups]
 
-With an optimizer, `watch` also puts the script under run control, publishes the series `loss` and `lr` and the scene `model`, and keeps the shared memory session closed. [Watch With an Optimizer](run-control-calls.md#watch-with-an-optimizer) describes it.
+With an optimizer, `watch` enables run control and disables automatic session creation. It can publish `loss`, `lr` and the `model` scene. [Watch With an Optimizer](run-control-calls.md#watch-with-an-optimizer) describes it.
 
 ## MPS Zero-Copy
 
@@ -87,4 +87,4 @@ A snapshot is a few torch operations queued on the stream of the tensor. They wr
 
 The snapshot code calls no `.item()`, `.cpu()`, `.numpy()`, `.tolist()` and no `synchronize()`. It detects completion by polling a `torch.mps.Event`. `synchronize()` appears only in `flush()` and `close()`.
 
-A CPU tensor is copied once into the slot. Tensors on any other device (CUDA) have no zero-copy path on macOS, and one host copy moves them to the CPU first. Labels for `points` may move host to device, never device to host.
+A CPU tensor is copied once into the slot. Tensors on any other device (CUDA) have no zero-copy path on macOS, and one host copy moves them to the CPU first. For `points`, Caliper can move labels to the device or copy them to the CPU.
