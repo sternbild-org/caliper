@@ -15,6 +15,7 @@ import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
 import registry
 import registry_command_docs
+import registry_command_types
 import registry_commands
 import registry_events
 import registry_examples
@@ -73,6 +74,16 @@ class McpGeneratorTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "title"):
                 registry_commands.validate(data)
             data["groups"][group]["title"] = title
+
+    def test_snapshot_frame_keeps_required_keys_without_a_value_schema(self):
+        data = registry.load_registry(self.root, "commands")
+        snapshot = next(row for row in registry_commands.build(data) if row.name == "page.snapshot")
+        frame = snapshot.value_schema["properties"]["frame"]
+        fields = registry_command_types.read(frame).fields
+        self.assertEqual({f.name for f in fields if f.required}, set(frame["required"]))
+        for field in fields:
+            if field.name not in frame.get("properties", {}):
+                self.assertEqual(field.type.kind, "any", field.name)
 
     def test_group_count_covers_session_only_commands(self):
         data = registry.load_registry(self.root, "commands")

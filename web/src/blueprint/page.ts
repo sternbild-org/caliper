@@ -184,6 +184,8 @@ export class BlueprintPage {
   }
 
   /** `args` is the JSON text of the arguments when the instrument build wrote it. */
+  private command(name: 'page.snapshot', args: string): Promise<Response>;
+  private command<N extends keyof Commands>(name: N, args: Commands[N]['args']): Promise<Response>;
   private command<N extends keyof Commands>(name: N, args: Commands[N]['args'] | string): Promise<Response> {
     const body = typeof args === 'string' ? args : JSON.stringify(args);
     return fetch(new URL(`/${HTTP_API_PREFIX}/commands/${name}`, this.base), {
@@ -274,7 +276,8 @@ export class BlueprintPage {
   private async readSnapshot(): Promise<void> {
     // Validate access before the loader fetches assets. The app session follows the open instrument.
     const instrument = this.snapshotInstrument;
-    const body = this.handle?.snapshotRequest() ?? JSON.stringify(instrument ? { instrument } : {});
+    const request: Commands['page.snapshot']['args'] = instrument ? { instrument } : {};
+    const body = this.handle?.snapshotRequest() ?? JSON.stringify(request);
     let response: Response;
     try {
       this.requests++;

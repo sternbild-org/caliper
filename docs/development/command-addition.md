@@ -42,6 +42,9 @@ The deferred interpretation commands are the `feature`, `trace` and `patch` grou
 The internal Caliper Py binding in `sdk/python/caliper/agent/_commands_gen.py` supplies a request function for each row.
 Its return type identifies the reply. A `Job[T]` receipt gives the job ID for a result of type `T`.
 
+The internal Caliper JS binding in `sdk/js/commands.gen.ts` gives the arguments, the reply and the final value for each command.
+The instrument page and its test server use the same types. A key without a value schema has the type `unknown` in TypeScript.
+
 Caliper CLI gets each group, verb and argument flag from the compiled row.
 Check the [session command](../reference/cli.md#session-commands) with `--help`.
 

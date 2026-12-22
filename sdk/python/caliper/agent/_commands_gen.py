@@ -2460,13 +2460,30 @@ class PageSnapshotResultBlueprint(TypedDict):
     pieces: list[PageSnapshotResultBlueprintPiecesItem]
 
 
+class PageSnapshotResultFrame(TypedDict):
+    catalog_revision: Any
+    panels: Any
+    states: Any
+    controls: Any
+    picks: Any
+    run: Any
+    cursor: Any
+    kept_steps: Any
+    resources: Any
+    kept_values: Any
+    run_state: Any
+    progress: Any
+    load: Any
+    notices: Any
+
+
 class PageSnapshotResult(TypedDict):
     instrument: str
     open_in_app: bool
     blueprint_version: str
     frame_version: str
     blueprint: NotRequired[PageSnapshotResultBlueprint]
-    frame: NotRequired[dict[str, Any]]
+    frame: NotRequired[PageSnapshotResultFrame]
 
 
 def app_info() -> Request[AppInfoResult]:

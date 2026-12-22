@@ -4,8 +4,11 @@
 // the response carries, and `value` is what the command produces. For a job,
 // `result` is the receipt and the `done` event of the job carries the `value`.
 
-/** The receipt of a command job. Follow its `job` events with `events.wait`. */
-export interface JobReceipt {
+declare const jobValue: unique symbol;
+
+/** The job event carries T. The receipt on the wire contains just the job ID. */
+export interface JobReceipt<T> {
+  readonly [jobValue]?: T;
   job: number;
 }
 
@@ -2413,13 +2416,31 @@ export interface PageSnapshotResultBlueprint {
   pieces: PageSnapshotResultBlueprintPiecesItem[];
 }
 
+export interface PageSnapshotResultFrame {
+  catalog_revision: unknown;
+  panels: unknown;
+  states: unknown;
+  controls: unknown;
+  picks: unknown;
+  run: unknown;
+  cursor: unknown;
+  kept_steps: unknown;
+  resources: unknown;
+  kept_values: unknown;
+  run_state: unknown;
+  progress: unknown;
+  load: unknown;
+  notices: unknown;
+  [key: string]: unknown;
+}
+
 export interface PageSnapshotResult {
   instrument: string;
   open_in_app: boolean;
   blueprint_version: string;
   frame_version: string;
   blueprint?: PageSnapshotResultBlueprint;
-  frame?: Record<string, unknown>;
+  frame?: PageSnapshotResultFrame;
 }
 
 export interface Commands {
@@ -2430,14 +2451,14 @@ export interface Commands {
   'catalog.list': { args: CatalogListArgs; result: CatalogListResult; value: CatalogListResult };
   'catalog.describe': { args: CatalogDescribeArgs; result: CatalogDescribeResult; value: CatalogDescribeResult };
   'catalog.sample': { args: CatalogSampleArgs; result: CatalogSample; value: CatalogSample };
-  'data.query': { args: DataQueryArgs; result: JobReceipt; value: DataQueryResult };
-  'data.import': { args: DataImportArgs; result: JobReceipt; value: DataImportResult };
+  'data.query': { args: DataQueryArgs; result: JobReceipt<DataQueryResult>; value: DataQueryResult };
+  'data.import': { args: DataImportArgs; result: JobReceipt<DataImportResult>; value: DataImportResult };
   'loader.list': { args: Record<string, never>; result: LoaderListResult; value: LoaderListResult };
   'loader.describe': { args: LoaderDescribeArgs; result: LoaderDescribeResult; value: LoaderDescribeResult };
-  'loader.create': { args: LoaderCreateArgs; result: JobReceipt; value: LoaderCreateResult };
-  'loader.update': { args: LoaderUpdateArgs; result: JobReceipt; value: LoaderUpdateResult };
-  'loader.run': { args: LoaderDescribeArgs; result: JobReceipt; value: LoaderRunResult };
-  'loader.delete': { args: LoaderDeleteArgs; result: JobReceipt; value: LoaderDeleteResult };
+  'loader.create': { args: LoaderCreateArgs; result: JobReceipt<LoaderCreateResult>; value: LoaderCreateResult };
+  'loader.update': { args: LoaderUpdateArgs; result: JobReceipt<LoaderUpdateResult>; value: LoaderUpdateResult };
+  'loader.run': { args: LoaderDescribeArgs; result: JobReceipt<LoaderRunResult>; value: LoaderRunResult };
+  'loader.delete': { args: LoaderDeleteArgs; result: JobReceipt<LoaderDeleteResult>; value: LoaderDeleteResult };
   'blueprint.new': { args: BlueprintNewArgs; result: BlueprintNewResult; value: BlueprintNewResult };
   'blueprint.open': { args: BlueprintOpenArgs; result: BlueprintOpenResult; value: BlueprintOpenResult };
   'blueprint.get': { args: BlueprintGetArgs; result: BlueprintGetResult; value: BlueprintGetResult };
@@ -2459,12 +2480,12 @@ export interface Commands {
   'preview.diff': { args: PreviewDiffArgs; result: PreviewDiffResult; value: PreviewDiffResult };
   'preview.commit': { args: PreviewDiffArgs; result: PreviewCommitResult; value: PreviewCommitResult };
   'preview.discard': { args: PreviewDiffArgs; result: PreviewDiscardResult; value: PreviewDiscardResult };
-  'instrument.save': { args: InstrumentSaveArgs; result: JobReceipt; value: InstrumentSaveResult };
-  'instrument.copy': { args: InstrumentCopyArgs; result: JobReceipt; value: InstrumentCopyResult };
-  'instrument.rename': { args: InstrumentRenameArgs; result: JobReceipt; value: InstrumentCopyResult };
-  'instrument.remove': { args: InstrumentCopyResult; result: JobReceipt; value: InstrumentCopyResult };
+  'instrument.save': { args: InstrumentSaveArgs; result: JobReceipt<InstrumentSaveResult>; value: InstrumentSaveResult };
+  'instrument.copy': { args: InstrumentCopyArgs; result: JobReceipt<InstrumentCopyResult>; value: InstrumentCopyResult };
+  'instrument.rename': { args: InstrumentRenameArgs; result: JobReceipt<InstrumentCopyResult>; value: InstrumentCopyResult };
+  'instrument.remove': { args: InstrumentCopyResult; result: JobReceipt<InstrumentCopyResult>; value: InstrumentCopyResult };
   'instrument.open': { args: InstrumentOpenArgs; result: InstrumentOpenResult; value: InstrumentOpenResult };
-  'instrument.list': { args: InstrumentListArgs; result: JobReceipt; value: InstrumentListResult };
+  'instrument.list': { args: InstrumentListArgs; result: JobReceipt<InstrumentListResult>; value: InstrumentListResult };
   'approval.cancel': { args: ApprovalCancelArgs; result: ApprovalCancelResult; value: ApprovalCancelResult };
   'approval.result': { args: ApprovalCancelArgs; result: ApprovalResultResult; value: ApprovalResultResult };
   'review.status': { args: Record<string, never>; result: ReviewStatusResult; value: ReviewStatusResult };
@@ -2507,12 +2528,12 @@ export interface Commands {
   'program.remove': { args: ProgramRemoveArgs; result: ProgramRemoveResult; value: ProgramRemoveResult };
   'program.status': { args: ProgramStatusArgs; result: ProgramStatusResult; value: ProgramStatusResult };
   'piece.check': { args: PieceCheckArgs; result: PieceCheckResult; value: PieceCheckResult };
-  'piece.list': { args: PieceListArgs; result: JobReceipt; value: PieceListResult };
+  'piece.list': { args: PieceListArgs; result: JobReceipt<PieceListResult>; value: PieceListResult };
   'piece.show': { args: PieceShowArgs; result: PieceShowResult; value: PieceShowResult };
   'piece.save': { args: PieceSaveArgs; result: PieceSaveResult; value: PieceSaveResult };
   'piece.copy': { args: PieceCopyArgs; result: PieceCopyResult; value: PieceCopyResult };
   'piece.update': { args: PieceUpdateArgs; result: PieceUpdateResult; value: PieceUpdateResult };
-  'piece.remove': { args: PieceRemoveArgs; result: JobReceipt; value: PieceRemoveResult };
+  'piece.remove': { args: PieceRemoveArgs; result: JobReceipt<PieceRemoveResult>; value: PieceRemoveResult };
   'program.read': { args: ProgramReadArgs; result: ProgramReadResult; value: ProgramReadResult };
   'feature.dictionary': { args: FeatureDictionaryArgs; result: FeatureDictionaryResult; value: FeatureDictionaryResult };
   'feature.show': { args: FeatureShowArgs; result: FeatureDictionaryResult; value: FeatureDictionaryResult };
@@ -2532,8 +2553,8 @@ export interface Commands {
   'chat.answer': { args: ChatAnswerArgs; result: ChatAnswerResult; value: ChatAnswerResult };
   'provenance.approve': { args: ProvenanceApproveArgs; result: ProvenanceApproveResult; value: ProvenanceApproveResult };
   'approval.decide': { args: ApprovalDecideArgs; result: ApprovalDecideResult; value: ApprovalDecideResult };
-  'history.undo': { args: HistoryUndoArgs; result: HistoryUndoResult | JobReceipt; value: HistoryUndoResult };
-  'history.redo': { args: HistoryUndoArgs; result: HistoryRedoResult | JobReceipt; value: HistoryRedoResult };
+  'history.undo': { args: HistoryUndoArgs; result: HistoryUndoResult | JobReceipt<HistoryUndoResult>; value: HistoryUndoResult };
+  'history.redo': { args: HistoryUndoArgs; result: HistoryRedoResult | JobReceipt<HistoryRedoResult>; value: HistoryRedoResult };
   'history.list': { args: HistoryListArgs; result: HistoryListResult; value: HistoryListResult };
   'page.snapshot': { args: PageSnapshotArgs; result: PageSnapshotResult; value: PageSnapshotResult };
 }

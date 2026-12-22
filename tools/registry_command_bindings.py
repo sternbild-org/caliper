@@ -149,6 +149,7 @@ def render_python(data: dict[str, Any]) -> str:
 
 def render_typescript(data: dict[str, Any]) -> str:
     commands, names = _collect(data)
+    receipt = types.read(registry_commands.fragment_schemas(data)["job_receipt"])
     lines = [
         f"// {registry_commands.BANNER}",
         "//",
@@ -156,9 +157,12 @@ def render_typescript(data: dict[str, Any]) -> str:
         "// the response carries, and `value` is what the command produces. For a job,",
         "// `result` is the receipt and the `done` event of the job carries the `value`.",
         "",
-        "/** The receipt of a command job. Follow its `job` events with `events.wait`. */",
-        "export interface JobReceipt {",
-        "  job: number;",
+        "declare const jobValue: unique symbol;",
+        "",
+        "/** The job event carries T. The receipt on the wire contains just the job ID. */",
+        "export interface JobReceipt<T> {",
+        "  readonly [jobValue]?: T;",
+        *(f"  {field.name}: {types.typescript_type(field.type, names)};" for field in receipt.fields),
         "}",
         "",
     ]
@@ -173,7 +177,8 @@ def render_typescript(data: dict[str, Any]) -> str:
     lines.append("export interface Commands {")
     for command, args, value in commands:
         value_text = types.typescript_type(value, names)
-        result = {"never": value_text, "always": "JobReceipt", "by_step": f"{value_text} | JobReceipt"}[command.job]
+        result = {"never": value_text, "always": f"JobReceipt<{value_text}>",
+                  "by_step": f"{value_text} | JobReceipt<{value_text}>"}[command.job]
         args_text = types.typescript_type(args, names) if args.fields else "Record<string, never>"
         lines.append(f"  '{command.name}': {{ args: {args_text}; result: {result}; value: {value_text} }};")
     lines += ["}", "", "export type CommandName = keyof Commands;", ""]

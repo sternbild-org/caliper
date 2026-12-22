@@ -118,6 +118,9 @@ def _read_branch(node: dict[str, Any]) -> Type:
     required = set(node.get("required", ()))
     fields = tuple(Field(name, read(prop), name in required, prop.get("description", ""))
                    for name, prop in node.get("properties", {}).items())
+    # An open record can require a key without a schema for its value.
+    fields += tuple(Field(name, Type("any"), True, "") for name in node.get("required", ())
+                    if name not in node.get("properties", {}))
     extra_node = node.get("additionalProperties", True)  # JSON Schema leaves an object open by default.
     extra: Type | bool = read(extra_node) if isinstance(extra_node, dict) else bool(extra_node)
     return Type("record", fields=fields, extra=extra, source=source)
