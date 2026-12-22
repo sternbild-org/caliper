@@ -289,7 +289,7 @@ nlohmann::json chat_opening_block();
 // FAILED for a turn that ended in an error.
 std::string chat_stop_word(const std::string& stop_reason, const caliper_builder::Error& error);
 
-class SideChat : public ChatReadout {
+class SideChat {
 public:
     struct Options {
         ChatEnvironment env;
@@ -425,7 +425,7 @@ public:
     // ---- what is shown
     ChatState state() const { return state_; }
     // The header as data (chat_conversation.h).
-    ChatHeader header() const override;
+    ChatHeader header() const;
     // The conversation's change stamps (chat_conversation.h): the newest
     // change, the last trim of the oldest items (0 for none), and the newest
     // change that the app's chat event reports: an item added, the status of
@@ -436,7 +436,7 @@ public:
     std::uint64_t trim_stamp() const { return trimmed_; }
     std::uint64_t event_stamp() const { return event_stamp_; }
     bool stalled() const { return stalled_; }
-    const std::vector<ChatItem>& items() const override { return items_; }
+    const std::vector<ChatItem>& items() const { return items_; }
     const std::vector<ChatAgent>& agents() const { return agents_; }
     const ChatAgent* agent() const;          // the chosen agent, or null
     const ChatSettings& settings() const { return options_.settings; }

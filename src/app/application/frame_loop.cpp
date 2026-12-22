@@ -1014,7 +1014,10 @@ void CaliperApp::sync_alive_host() {
     }
     in.active_tab_id = blueprint_page_ ? blueprint_page_->instrument_id() : std::string();
     in.program_statuses = program_host_.status();
-    in.side_chat = chat_ ? caliper_host::chat_pane_chat(*chat_) : nullptr;
+    if (const auto* side_chat = chat_ ? caliper_host::chat_pane_chat(*chat_) : nullptr) {
+        in.side_chat_header = side_chat->header();
+        in.side_chat_items = &side_chat->items();
+    }
     caliper_alive::alive_host().sync(in);
 #endif
 }

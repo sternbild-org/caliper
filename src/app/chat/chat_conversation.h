@@ -110,17 +110,6 @@ inline bool operator==(const ChatHeader& a, const ChatHeader& b) {
 }
 inline bool operator!=(const ChatHeader& a, const ChatHeader& b) { return !(a == b); }
 
-// A reader on the frame thread borrows the items until the next chat update.
-// The header is a value because its status can change between frames.
-class ChatReadout {
-public:
-    virtual ChatHeader header() const = 0;
-    virtual const std::vector<ChatItem>& items() const = 0;
-
-protected:
-    ~ChatReadout() = default;
-};
-
 // The conversation as a second window keeps it.
 struct ChatSnapshot {
     ChatHeader header;
