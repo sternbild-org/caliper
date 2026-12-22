@@ -18,7 +18,7 @@ One rule specifies the commands that a widget session can use. Caliper AI and Ca
 
 The agent applies this rule to the command table, not to a fixed list. A read must change nothing. An edit must accept a boolean `dry_run` and must not delete or overwrite saved data. The commands `blueprint.set_text`, `blueprint.new`, `blueprint.open`, `instrument.open`, `layout.set`, `layout.lock`, `data.import`, and all `history`, `instrument`, and `preview` commands never enter a scope. The command `panel.render` leaves the scope when the model lacks vision. The agent answers a call to any other command as an unknown tool, and the call never reaches the app.
 
-A command whose descriptor in the command table sets `"agents": false` belongs to the user. These seven commands are `history.undo`, `history.redo`, `approval.decide`, `chat.get`, `chat.send`, `chat.cancel`, and `chat.answer`. The agent offers none of these commands as a tool in any session, general or widget. If the model calls one anyway, the agent answers as for an unknown tool.
+A command whose descriptor in the command table sets `"agents": false` belongs to the user, and [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists these commands. The agent offers none of these commands as a tool in any session, general or widget. If the model calls one anyway, the agent answers as for an unknown tool.
 
 The agent client for Caliper API also refuses the call with `command.not_allowed` before it sends anything. That code matches the refusal code of the command layer. A table without the `agents` field opens every command to agents. To revert a change, the agent makes an ordinary edit for you to review.
 
@@ -28,7 +28,7 @@ Every call of a widget session carries `X-Caliper-Preview` with the session prev
 
 Caliper AI (`caliper-agent`) can run in the [Side Chat](side-chat.md) in its general role, either through the **Use Ollama** offer or as a custom agent. One example is a local model through the Ollama preset without an account or key. The side chat sends `session/new` with one Model Context Protocol server entry named `caliper`. That entry specifies Caliper MCP (`caliper-mcp`) with `--api-file <session connection file>`, and its token carries the origin `agent`.
 
-The agent starts no external server process. It calls Caliper API directly through that file, thus its commands run with the origin `agent`. Its edits of the open blueprint wait on approval cards, which the side chat mirrors as rows. Caliper AI recognizes any Model Context Protocol entry named `caliper`, or any entry whose program is `caliper-mcp`. Without such an entry, a session uses `--api-file`.
+The agent starts no external server process. It calls Caliper API directly through that file, thus its commands run with the origin `agent`. When an edit needs review, the call returns an [approval ID](run-control-and-events.md#approval-events). The side chat shows a row for the card. Caliper AI recognizes any Model Context Protocol entry named `caliper`, or any entry whose program is `caliper-mcp`. Without such an entry, a session uses `--api-file`.
 
 A session whose entry names no usable `--api-file` (an absolute path) fails with -32602 and `data.code` `agent.no_session_api_file`. An HTTP server entry, which has no arguments, is one example. The agent does not fall back to `api.json`, because that token carries the origin `mcp`.
 

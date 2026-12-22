@@ -1,8 +1,8 @@
 # Canonical registry of Caliper product names, identifier kinds, fixed strings,
-# and retired terms. tools/registry.py validates every entry, checks listed
-# copies and retired-term usage, generates constants headers and modules, and
-# generates docs/reference/naming.md and the product table in
-# docs/reference/glossary.md.
+# glossary terms and retired words. tools/registry.py validates every entry,
+# checks listed copies and retired-word usage, generates constants headers and
+# modules, and generates docs/reference/naming.md and the Products and Terms
+# tables of docs/reference/glossary.md.
 
 schema_version = 1
 
@@ -30,7 +30,7 @@ title = "Caliper App"
 code_names = ["caliper"]
 summary = "Native desktop application (`caliper`) that opens instruments and displays live model runs."
 glossary = "Native desktop application and `caliper` executable that opens instruments and displays live model runs. See [Installation](../introduction/installation.md)."
-source = "CMakeLists.txt builds the `caliper` executable from `src/app/main.cpp` as the native desktop application."
+source = "CMakeLists.txt builds the `caliper` executable from `src/app/main.cpp` and the source files in `src/app/application/`."
 status = "active"
 site_order = 1
 site_id = "caliper-app"
@@ -138,9 +138,9 @@ copies = []
 [products.js]
 title = "Caliper JS"
 code_names = ["<caliper-view>"]
-summary = "Browser package (`web/`) with custom elements and WebAssembly views over WebGPU and Canvas 2D."
-glossary = "Browser package (`web/`) that provides the `caliper-view`, `caliper-controls`, and `caliper-replay` custom elements plus WebAssembly views over WebGPU and Canvas 2D. See [Caliper JS](../web/index.md) and [Caliper JS Elements](../web/browser-elements.md)."
-source = "web/package.json and `web/src/element.ts` define the browser bundle and custom elements."
+summary = "Browser package with custom elements in `sdk/js/` and views for WebGPU and Canvas 2D."
+glossary = "Browser package with the `caliper-view`, `caliper-controls` and `caliper-replay` custom elements in `sdk/js/`. The elements use WebAssembly views over WebGPU or draw with Canvas 2D. See [Caliper JS](../web/index.md) and [Caliper JS Elements](../web/browser-elements.md)."
+source = "web/package.json and `sdk/js/element.ts` define the browser bundle and custom elements."
 status = "active"
 site_order = 5
 site_id = "caliper-js"
@@ -149,7 +149,7 @@ menu_summary = "Live views in your web page"
 site_doc = "docs/web/index.md"
 copies = [
     { file = "web/package.json", pattern = '"description": "The (?P<value><caliper-view>) element,' },
-    { file = "web/src/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
+    { file = "sdk/js/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
 ]
 
 [products.mcp]
@@ -255,7 +255,7 @@ summary = "A dash joins words in names that people type or install, such as prog
 source = "Executables, CMake packages, custom element tags, and manifest slugs use dashes for CLI and web readability."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
+    { file = "sdk/js/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
 ]
 
 [kinds.underscore_identifiers]
@@ -326,10 +326,10 @@ separator = "-"
 pattern = '^--caliper-[a-z0-9]+(?:-[a-z0-9]+)*$'
 examples = ["--caliper-ground", "--caliper-bronze"]
 summary = "CSS custom properties start with `--caliper-` and join lowercase words with dashes."
-source = "web/src/element.ts exposes custom properties under the `--caliper-` prefix, and embedders style Caliper JS elements through them."
+source = "sdk/js/element.ts exposes custom properties under the `--caliper-` prefix, and embedders style Caliper JS elements through them."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = '--caliper-view-height' },
+    { file = "sdk/js/element.ts", pattern = '--caliper-view-height' },
 ]
 
 [kinds.mcp_command]
@@ -386,30 +386,30 @@ copies = [
 category = "element"
 value = "caliper-view"
 summary = "Custom element tag that renders one live Caliper view in a browser."
-source = "web/src/element.ts registers `caliper-view` with `customElements.define`."
+source = "sdk/js/element.ts registers `caliper-view` with `customElements.define`."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = "customElements\\.define\\('(?P<value>caliper-view)', CaliperView\\)" },
+    { file = "sdk/js/element.ts", pattern = "customElements\\.define\\('(?P<value>caliper-view)', CaliperView\\)" },
 ]
 
 [fixed.element_controls]
 category = "element"
 value = "caliper-controls"
 summary = "Custom element tag that renders interactive run controls in a browser."
-source = "web/src/controls.ts registers `caliper-controls` with `customElements.define`."
+source = "sdk/js/controls.ts registers `caliper-controls` with `customElements.define`."
 status = "active"
 copies = [
-    { file = "web/src/controls.ts", pattern = "customElements\\.define\\('(?P<value>caliper-controls)', CaliperControls\\)" },
+    { file = "sdk/js/controls.ts", pattern = "customElements\\.define\\('(?P<value>caliper-controls)', CaliperControls\\)" },
 ]
 
 [fixed.element_replay]
 category = "element"
 value = "caliper-replay"
 summary = "Custom element tag that plays recorded Caliper runs in documentation pages."
-source = "web/src/docs-embed.ts registers `caliper-replay` with `customElements.define`."
+source = "sdk/js/docs-embed.ts registers `caliper-replay` with `customElements.define`."
 status = "active"
 copies = [
-    { file = "web/src/docs-embed.ts", pattern = "customElements\\.define\\('(?P<value>caliper-replay)', CaliperReplay\\)" },
+    { file = "sdk/js/docs-embed.ts", pattern = "customElements\\.define\\('(?P<value>caliper-replay)', CaliperReplay\\)" },
 ]
 
 [fixed.program_app]
@@ -495,8 +495,263 @@ copies = [
 ]
 
 # ---------------------------------------------------------------------------
+# Terms
+# ---------------------------------------------------------------------------
+# Each term is the one name of a concept, and tools/registry.py generates the Terms table of
+# docs/reference/glossary.md from this section. The terms with the source "Decided vocabulary"
+# come from the decision of the project owner on 21 December 2026 for the plan entry One Name
+# per Concept. A retired word has its entry under [retired] with the term that replaces it.
+
+[terms.access_token]
+term = "access token"
+summary = "The secret that a client gives to open a connection."
+source = "Decided vocabulary. The word session keeps one meaning, thus the secret of a server takes the name of its job."
+status = "active"
+copies = []
+
+[terms.caliper_tensor]
+term = "`CaliperTensor`"
+summary = "The interchange type that describes a block of memory with a dtype, a shape, strides, a device, and an optional stream. A torch or NumPy tensor converts to it without a copy. See [Tensor and Arrow Headers](../instruments/tensor-and-arrow-headers.md#tensor-header)."
+source = "sdk/instrument/include/caliper/tensor.h defines `CaliperTensor`."
+status = "active"
+copies = []
+
+[terms.caliper_texture_id]
+term = "`CaliperTextureId`"
+summary = "An opaque 64-bit texture handle that the tensor bridge returns. It converts to an `ImTextureID` and is never a raw graphics handle."
+source = "sdk/instrument/include/caliper/services/tensor_bridge_v1.h defines `CaliperTextureId`."
+status = "active"
+copies = []
+
+[terms.camera]
+term = "camera"
+summary = "A named position from which a scene panel shows its scene."
+source = "Decided vocabulary. Blender and three.js use camera for a saved viewpoint, and view keeps no meaning of its own."
+status = "active"
+copies = []
+
+[terms.core]
+term = "core"
+summary = "The runtime code of Caliper App, separate from instruments. It holds the loader, service implementations, renderer, crash guard, and frame watchdog. It builds as `libcaliper` and the `caliper` executable."
+source = "The `src/` tree builds `libcaliper` and the `caliper` executable, and instruments build against Caliper SDK only."
+status = "active"
+copies = []
+
+[terms.data_view]
+term = "data view"
+summary = "A selection and reduction of the values of a stream before they travel to a viewer."
+source = "Decided vocabulary. The name stays, because no other concept uses it."
+status = "active"
+copies = []
+
+[terms.descriptor]
+term = "descriptor"
+summary = "The `CaliperInstrumentDescriptor` that an instrument library exports as `caliper_instrument_descriptor`. It holds the instrument identity, required services, and five lifecycle functions. The C++ sugar generates it."
+source = "sdk/instrument/include/caliper/abi.h defines the descriptor and its export symbol."
+status = "active"
+copies = []
+
+[terms.device_adapter]
+term = "device adapter"
+summary = "A module that gives Caliper access to tensor memory on one device kind. See [Device Adapters](../development/system-architecture.md#device-adapters)."
+source = "src/compute/device/device_adapter.h defines the `DeviceAdapter` interface."
+status = "active"
+copies = []
+
+[terms.entity]
+term = "entity"
+summary = "A named object in a scene, with a path and a pose."
+source = "Decided vocabulary. Rerun uses entity for a scene object, and Caliper Py already writes entity paths."
+status = "active"
+copies = []
+
+[terms.fixture_host]
+term = "fixture host"
+summary = "A headless fake `CaliperHost`. It lets you test the logic of a library instrument and the C++ sugar without the UI. See [Testing](../development/testing.md)."
+source = "sdk/instrument/testing/caliper/fixture_host.h defines the fixture host."
+status = "active"
+copies = []
+
+[terms.frame_watchdog]
+term = "frame watchdog"
+summary = "The timer in Caliper App on the frame call of each library instrument. If three consecutive frames take more than about 250 ms, the app raises a flag on the instrument page. The flag points long work to background jobs. The watchdog does not stop the instrument."
+source = "src/runtime/instrument_host/frame_watchdog.h defines the frame watchdog."
+status = "active"
+copies = []
+
+[terms.host]
+term = "host"
+summary = "The runtime inside Caliper App or an embedder that opens instruments. It owns the window, renderer, and frame loop, and it implements the services. See [Architecture](../introduction/architecture.md)."
+source = "sdk/instrument/include/caliper/abi.h defines `CaliperHost`, the table that the host gives to each instrument."
+status = "active"
+copies = []
+
+[terms.host_renderer]
+term = "HostRenderer"
+summary = "The internal rendering interface of Caliper App, with Metal, Vulkan, and WebGPU implementations behind it. Instruments never see it. See [Rendering](../instruments/rendering.md)."
+source = "src/runtime/renderer/host_renderer.h defines `HostRenderer`."
+status = "active"
+copies = []
+
+[terms.inline_chat]
+term = "inline chat"
+summary = "A Caliper AI conversation that edits one target, such as a panel, in place."
+source = "Decided vocabulary. Visual Studio Code uses inline chat for this surface, and Jupyter keeps the word widget for `caliper.widget()`."
+status = "active"
+copies = []
+
+[terms.instrument]
+term = "instrument"
+summary = "Anything Caliper App opens, written in C++ (`kind = \"library\"`) or as a blueprint (`kind = \"blueprint\"`, `caliper_blueprint = 4`), and optionally connected to a live run. See [Instruments](../instruments/index.md) and [Manifest](../instruments/manifest.md)."
+source = "The plan entry One Name per Concept fixed instrument, and it replaced applet on 28 November 2026."
+status = "active"
+copies = []
+
+[terms.instrument_abi_epoch]
+term = "Instrument ABI epoch"
+summary = "The integer version of Instrument ABI, which combines `abi.h` with the UI-stack pin. It is 4. Caliper App refuses a library instrument with a different epoch before it loads any instrument code."
+source = "sdk/instrument/include/caliper/abi.h defines `CALIPER_ABI_EPOCH`."
+status = "active"
+copies = []
+
+[terms.job]
+term = "job"
+summary = "Background work in Caliper App that reports progress and that a person can cancel."
+source = "Decided vocabulary. `src/core/jobs/job_system.h` already uses the name, and no public name uses job for a run."
+status = "active"
+copies = []
+
+[terms.manifest]
+term = "manifest"
+summary = "The `<stem>.caliper.toml` file of an instrument. It states the instrument identity, kind (`library` or `blueprint`), oldest supported host, and for library instruments the Instrument ABI epoch and required services. Caliper App checks it before it opens the instrument. See [Manifest](../instruments/manifest.md)."
+source = "src/runtime/instrument_host/instrument_manifest.cpp reads and checks the manifest."
+status = "active"
+copies = []
+
+[terms.pane]
+term = "pane"
+summary = "A fixed area of the Caliper App window, such as the Builder pane or the chat pane."
+source = "Decided vocabulary. The word panel keeps one meaning, the region of an instrument, and the type `BuilderPane` already says pane."
+status = "active"
+copies = []
+
+[terms.panel]
+term = "panel"
+summary = "One region of an instrument that shows data in one panel kind."
+source = "Decided vocabulary. Weights and Biases and Grafana call a display region a panel."
+status = "active"
+copies = []
+
+[terms.panel_kind]
+term = "panel kind"
+summary = "What a panel draws: series, heatmap, points, histogram, table, image, text, scene or ui."
+source = "Decided vocabulary. The word primitive also names the geometry of a scene, thus the form of a panel takes its own name."
+status = "active"
+copies = []
+
+[terms.part]
+term = "part"
+summary = "One batch of points, lines, arrows, boxes, a mesh, an image or a surface in an entity."
+source = "Decided vocabulary. Caliper Py and the wire already call this batch a part. glTF says primitive, but that word clashes with the panel kind."
+status = "active"
+copies = []
+
+[terms.piece]
+term = "piece"
+summary = "A versioned folder of WGSL code, with an optional Luau interface script, that instruments reuse."
+source = "Decided vocabulary. One type (`src/compute/programs/piece.h`) holds every piece, thus the qualified names UI piece, stock piece and draw piece go."
+status = "active"
+copies = []
+
+[terms.program]
+term = "program"
+summary = "The GPU work of a blueprint: one WGSL pass, or a piece with its inputs bound."
+source = "Decided vocabulary. The name follows the OpenGL shader program, and an operating-system program is an executable."
+status = "active"
+copies = []
+
+[terms.quarantine]
+term = "quarantine"
+summary = "The state of a library instrument after a fault in one of its calls. Caliper App does not call a quarantined instrument again, and it keeps the library loaded. See [Trust Model](../instruments/trust-model.md)."
+source = "src/runtime/instrument_host/host_services.cpp quarantines an instrument after a fault."
+status = "active"
+copies = []
+
+[terms.revision]
+term = "revision"
+summary = "An additive version of a service, published as a new id with a suffix such as `.v1_1`. Its table starts as a copy of the previous table and adds entries. The older ids continue to work. See [Compatibility and Epochs](../development/compatibility-and-epochs.md)."
+source = "sdk/instrument/include/caliper/services/tensor_bridge_v1_1.h is a revision of `caliper.tensor_bridge.v1`."
+status = "active"
+copies = []
+
+[terms.run]
+term = "run"
+summary = "One process of a script that streams to Caliper, whether Caliper started it or a person attached it."
+source = "Decided vocabulary. Weights and Biases and MLflow call one process of a script that logs data a run, and the `run.*` commands already use the word."
+status = "active"
+copies = []
+
+[terms.service]
+term = "service"
+summary = "A named, immutable C function table that Caliper App provides through `get_service(\"caliper.x.vN\")`. The [Service Catalog](../instruments/services/service-catalog.md) lists all services."
+source = "sdk/instrument/include/caliper/abi.h defines `get_service` on `CaliperHost`."
+status = "active"
+copies = []
+
+[terms.session]
+term = "session"
+summary = "The state of one open workspace in Caliper App."
+source = "Decided vocabulary. `caliper_builder::Session` and `session/state.json` already give the word this meaning, and a script process that streams is a run."
+status = "active"
+copies = []
+
+[terms.stream]
+term = "stream"
+summary = "A named series of tensor values, such as `loss`, that a script publishes."
+source = "Decided vocabulary. Every comparable tool uses view for a display, thus the named data of a script takes another name."
+status = "active"
+copies = []
+
+[terms.sugar]
+term = "sugar"
+summary = "The header-only C++ layer in `caliper.hpp` over Instrument ABI. It turns a class and the `CALIPER_INSTRUMENT` macro into the descriptor, and it catches exceptions at the contract edge. It is optional. See [C++ Sugar](../instruments/cpp-sugar.md)."
+source = "sdk/instrument/include/caliper/caliper.hpp defines the sugar and the `CALIPER_INSTRUMENT` macro."
+status = "active"
+copies = []
+
+[terms.tensor_bridge]
+term = "tensor bridge"
+summary = "The service `caliper.tensor_bridge`. It turns a `CaliperTensor` into a texture that the instrument shows in the current frame, on the GPU where the backend allows it. See [`caliper.tensor_bridge.v1`](../instruments/services/caliper-tensor-bridge-v1.md)."
+source = "sdk/instrument/include/caliper/services/tensor_bridge_v1.h defines the service table."
+status = "active"
+copies = []
+
+[terms.ui_stack]
+term = "UI stack"
+summary = "The pinned ImGui, ImPlot, ImPlot3D, and ImGuiFileDialog sources. Caliper App and every library instrument build against them. The exact versions are part of the Instrument ABI epoch because library instruments write raw ImGui."
+source = "The Instrument ABI epoch includes the UI-stack pin, because library instruments call ImGui directly."
+status = "active"
+copies = []
+
+[terms.workspace]
+term = "workspace"
+summary = "A folder that Caliper App opens, with its instruments, pieces and saved state."
+source = "Decided vocabulary. The CLI flag `--workspace` and `CALIPER_WORKSPACE` already use the word, and Visual Studio Code and Weights and Biases use workspace."
+status = "active"
+copies = []
+
+# ---------------------------------------------------------------------------
 # Retired Terms
 # ---------------------------------------------------------------------------
+#
+# Each entry names a retired word and its replacement. An entry with no renaming key forbids
+# every use outside allowed_paths, which lists the files that keep the word by design, and
+# `tools/registry.py --check` enforces it. An entry with `renaming = true` has uses that the
+# rename items of the plan remove. `tools/registry.py --check-retired` counts its uses at the
+# base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a
+# move, a split or a removal passes with no edit here. `tools/registry.py --retired-uses` lists
+# the remaining uses. When the uses reach zero on main, the rename removes `renaming = true`.
+# The optional names list holds the exact names that the scan looks for in place of the word.
 
 [retired.applet]
 term = "applet"
@@ -517,16 +772,12 @@ copies = [
 
 [retired.spec]
 term = "spec"
+names = ["caliper_builder_spec", "caliper-spec-v"]
 retired_on = "2026-11-28"
-case_sensitive = false
-allowed_paths = [
-    "sdk/python/caliper/_controls_interventions.py",
-    "sdk/python/caliper/interp/_hosted_service.py",
-    "registry/commands.toml",
-    "src/core/commands/command_table.json",
-]
+case_sensitive = true
+allowed_paths = []
 summary = "Former name for a blueprint document."
-source = "Caliper replaced this term with `blueprint` across documents and builder commands, while four files keep internal variable names."
+source = "Caliper replaced this term with `blueprint` across documents and builder commands. The word spec stays for Python module specs, Jupyter kernel specs, Playwright specs, CTest resource specs, pip requirement specs and intervention specs, thus the scan finds the names of the former format: its library `caliper_builder_spec` and its schema files `caliper-spec-v*.schema.json`."
 status = "retired"
 replaced_by = "blueprint"
 copies = []
@@ -535,6 +786,7 @@ copies = []
 term = "Caliper LIB"
 retired_on = "2026-11-28"
 case_sensitive = true
+renaming = true
 allowed_paths = []
 summary = "Former name for the Caliper Py package."
 source = "Documentation uses `Caliper Py` instead of the `LIB` acronym."
@@ -546,6 +798,7 @@ copies = []
 term = "Browser View"
 retired_on = "2026-11-28"
 case_sensitive = false
+renaming = true
 allowed_paths = []
 summary = "Former name for the Caliper JS browser package."
 source = "Documentation uses `Caliper JS` for the browser elements and WebAssembly views."
@@ -557,6 +810,7 @@ copies = []
 term = "the host"
 retired_on = "2026-11-28"
 case_sensitive = false
+renaming = true
 allowed_paths = []
 summary = "Informal phrase that replaces `Caliper App` in prose."
 source = "Product documentation names `Caliper App` directly rather than an ambiguous generic phrase."
@@ -566,8 +820,10 @@ copies = []
 
 [retired.dev_caliper_prefix]
 term = "dev.caliper."
+names = ["dev.caliper."]
 retired_on = "2026-11-28"
 case_sensitive = false
+renaming = true
 allowed_paths = [
     "src/runtime/instrument_host/tests/test_loader.cpp",
     "src/runtime/instrument_host/tests/test_manifest.cpp",
@@ -587,7 +843,7 @@ retired_on = "2026-12-01"
 case_sensitive = true
 allowed_paths = []
 summary = "Former name for the Caliper SDK."
-source = "The founder chose the shorter name, and Caliper C++ remains the separate client library."
+source = "The project owner chose the shorter name, and Caliper C++ remains the separate client library."
 status = "retired"
 replaced_by = "Caliper SDK"
 copies = []
@@ -609,7 +865,7 @@ retired_on = "2026-12-01"
 case_sensitive = true
 allowed_paths = []
 summary = "Former product title for the shared C library of Caliper C++."
-source = "The founder folded the library into Caliper C++, and the identifiers `caliper/embed.h`, `Caliper::Embed`, and `caliper_embed` stay valid."
+source = "The project owner folded the library into Caliper C++, and the identifiers `caliper/embed.h`, `Caliper::Embed`, and `caliper_embed` stay valid."
 status = "retired"
 replaced_by = "Caliper C++"
 copies = []
@@ -620,7 +876,7 @@ retired_on = "2026-12-01"
 case_sensitive = true
 allowed_paths = []
 summary = "Former product title for the Caliper Net wire protocol."
-source = "The founder shortened the title and later renamed the product to Caliper Net. The format keeps its identifiers, version `3.2`, and the `/v3/stream` path."
+source = "The project owner shortened the title and later renamed the product to Caliper Net. The format keeps its identifiers, version `3.2`, and the `/v3/stream` path."
 status = "retired"
 replaced_by = "Caliper Net"
 copies = []
@@ -642,7 +898,7 @@ retired_on = "2026-12-02"
 case_sensitive = true
 allowed_paths = []
 summary = "Former title for Caliper AI, the agent executable (`caliper-agent`)."
-source = "The founder renamed the product to Caliper AI; `caliper-agent` and `caliper.agent` keep their code names."
+source = "The project owner renamed the product to Caliper AI; `caliper-agent` and `caliper.agent` keep their code names."
 status = "retired"
 replaced_by = "Caliper AI"
 copies = []
@@ -653,7 +909,7 @@ retired_on = "2026-12-02"
 case_sensitive = true
 allowed_paths = []
 summary = "Former title for Caliper Py, the `caliper` Python package."
-source = "The founder shortened the title to Caliper Py; the `caliper` package and `import caliper` keep their code names."
+source = "The project owner shortened the title to Caliper Py; the `caliper` package and `import caliper` keep their code names."
 status = "retired"
 replaced_by = "Caliper Py"
 copies = []
@@ -664,7 +920,384 @@ retired_on = "2026-12-02"
 case_sensitive = true
 allowed_paths = []
 summary = "Former title for Caliper Net, the wire protocol for live views."
-source = "The founder renamed the product to Caliper Net. The WebSocket wire protocol keeps its identifiers, version `3.2`, and the `/v3/stream` path."
+source = "The project owner renamed the product to Caliper Net. The WebSocket wire protocol keeps its identifiers, version `3.2`, and the `/v3/stream` path."
 status = "retired"
 replaced_by = "Caliper Net"
+copies = []
+
+# The entries below retire the words of the decided vocabulary of 21 December 2026. An entry
+# with no names list is a word or phrase with no meaning that stays, and the scan finds it in
+# prose and interface text. An entry with a names list is a word that keeps another meaning,
+# such as view or session. The scan finds it only through these exact public and stored names,
+# because a match on the word itself would flag the meanings that stay. A stored key that
+# carries a retired meaning and also meanings that stay, such as `view`, `views` and
+# `session`, has no names entry: the format, command and wire items rename those keys under
+# their schema and codec tests. Each entry with uses today has `renaming = true`.
+
+[retired.live_view]
+term = "live view"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for the named data that a script publishes."
+source = "Decided vocabulary: a stream. View names a display in every comparable tool."
+status = "retired"
+replaced_by = "stream"
+copies = []
+
+[retired.view_stream]
+term = "view (named data from a script)"
+names = [
+    "VIEWS", "VIEW_REQUEST", "VIEW_REPLY",
+    "CALIPER_NET_MSG_VIEWS", "CALIPER_NET_MSG_VIEW_REQUEST", "CALIPER_NET_MSG_VIEW_REPLY",
+    "view_request", "view_reply", "\"unknown_view\"", "CALIPER_NET_ERR_UNKNOWN_VIEW",
+    "CALIPER_NET_MAX_VIEWS", "MAX_VIEWS", "ViewEntry", "ViewsMsg", "ViewRequestMsg", "ViewReplyMsg",
+    "CALIPER_LIVE_MAX_VIEWS", "CaliperLiveViewEntry", "CaliperLiveViewDesc", "CaliperLiveViewStatus",
+    "CaliperLiveViewInfo", "CALIPER_EMBED_HAVE_LIVE_VIEWS",
+    "caliper_live_client_add_view", "caliper_live_client_remove_view",
+    "caliper_core_live_view_status", "caliper_core_live_view_info", "caliper_core_live_view_remove",
+    "caliper_core_live_view_count", "caliper_core_live_view_read_done",
+    "caliper_core_live_view_readback", "caliper_core_live_view_values",
+    "max_views", "view_id", "view_count",
+    "live_view_info", "live_view_values", "live_view_readback", "live_view_read_done",
+    "live_view_remove", "live_view_count", "remove_live_view", "HAVE_LIVE_VIEWS",
+    "kViewNameMaxBytes", "ViewKind", "view_name", "view_names",
+    "wire_max_views", "live_shm_max_views", "py_cadence_views_share",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for a stream in the wire, the C headers, Caliper Py, Caliper C++ and Caliper JS."
+source = "Decided vocabulary: a stream. The word view stays in data view, in camera mathematics and in WGSL names, thus the scan finds only these names."
+status = "retired"
+replaced_by = "stream"
+copies = []
+
+[retired.view_panel]
+term = "view (display region)"
+names = [
+    "caliper-view", "--caliper-view-height", "caliper-views", "caliper-views-loader",
+    "ViewHost", "LiveView", "HeatmapView", "HistogramView", "PointsView", "SeriesView", "ViewFacts",
+    "element_view", "ELEMENT_VIEW",
+    "CALIPER_EMBED_HAVE_VIEWS", "CALIPER_VIEW_FLAG_RAW", "CALIPER_VIEW_FLAG_WAIT_GPU",
+    "caliper_core_view_tensor", "CaliperViewDesc", "caliper_core_view_info", "CaliperViewInfo",
+    "caliper_core_view_remove", "caliper_core_view_count", "caliper_core_view_readback",
+    "EmbedViewOptions", "view_tensor", "remove_view", "view_info", "view_readback", "view_remove",
+    "HAVE_VIEWS", "VIEW_FLAG_RAW", "VIEW_FLAG_WAIT_GPU",
+    "CALIPER_VIEWS_DEBUG", "CALIPER_VIEWS_REFERENCE", "CALIPER_VIEWS_COMPAT",
+    "CALIPER_REQUIRE_WEB_VIEWS", "CALIPER_GFX_SCENE_VIEW_BENCH",
+    "live_view_resize_hysteresis_px", "live_view_max_target_px", "live_view_hover_budget",
+    "live_view_click_slop_px",
+    "###caliper.view.",
+    "View Loading", "View Stopped", "View Frame Cache Unavailable", "No view given", "No view named",
+    "No views yet", "\"Views\"", "%d view", "%d views",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for a panel in Caliper JS, the embed headers, the environment variables and the interface text."
+source = "Decided vocabulary: a panel, as in Weights and Biases and Grafana. The TypeScript class `CaliperView` has no entry, because the WGSL struct `CaliperView` of the view matrix stays."
+status = "retired"
+replaced_by = "panel"
+copies = []
+
+[retired.view_camera]
+term = "view (saved viewpoint of a scene)"
+names = [
+    "view_camera", "view_camera_json", "blueprint_max_saved_views",
+    "camera.unknown_view", "CAMERA_UNKNOWN_VIEW", "kCameraUnknownView",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for a camera in the blueprint, the commands and Caliper C++."
+source = "Decided vocabulary: a camera, as in Blender and three.js."
+status = "retired"
+replaced_by = "camera"
+copies = []
+
+[retired.saved_view]
+term = "saved view"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for a camera of a scene panel."
+source = "Decided vocabulary: a camera, as in Blender and three.js."
+status = "retired"
+replaced_by = "camera"
+copies = []
+
+[retired.view_type]
+term = "view type"
+names = ["view_type"]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for the panel kind in the catalog commands."
+source = "Decided vocabulary: a panel kind. The phrase itself has no entry, because its only use names the type of a `TensorView`, which stays."
+status = "retired"
+replaced_by = "panel kind"
+copies = []
+
+[retired.primitive]
+term = "primitive (panel and scene)"
+names = [
+    "\"primitive\"", "'primitive'", "primitive =", "primitive: '", "primitive: \"",
+    "blueprint.unknown_primitive", "BLUEPRINT_UNKNOWN_PRIMITIVE", "kBlueprintUnknownPrimitive",
+    "\"Primitives\"", "\"Primitive\"",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for the panel kind of a blueprint panel and for the part of a scene entity."
+source = "Decided vocabulary: a panel kind, or a part for scene geometry. The stored key `primitive` carries both meanings, and no text can tell them apart. Arrow format strings, canvas primitives and the WebGPU `primitive` state keep the word, thus the scan finds only the key forms with their quotes or a value, the code and the interface labels."
+status = "retired"
+replaced_by = "panel kind or part"
+copies = []
+
+[retired.runs_panel]
+term = "Runs panel"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for the Runs pane of the app window."
+source = "Decided vocabulary: a pane. The app-area panel has no public or stored name, and the identifier item renames its code names."
+status = "retired"
+replaced_by = "Runs pane"
+copies = []
+
+[retired.ui_piece]
+term = "UI piece"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for a piece with a Luau interface script."
+source = "Decided vocabulary: a piece. One type holds every piece."
+status = "retired"
+replaced_by = "piece"
+copies = []
+
+[retired.stock_piece]
+term = "stock piece"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for a piece of the built-in library."
+source = "Decided vocabulary: a piece. One type holds every piece."
+status = "retired"
+replaced_by = "piece"
+copies = []
+
+[retired.draw_piece]
+term = "draw piece"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for a piece that draws."
+source = "Decided vocabulary: a piece. One type holds every piece."
+status = "retired"
+replaced_by = "piece"
+copies = []
+
+[retired.piece_instance]
+term = "piece instance"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for a program that binds the inputs of a piece."
+source = "Decided vocabulary: a program, the GPU work of a blueprint."
+status = "retired"
+replaced_by = "program"
+copies = []
+
+[retired.piece_chunk]
+term = "piece (chunk of a split wire message)"
+names = ["CALIPER_NET_MAX_PIECES", "MAX_PIECES", "wire_max_pieces", "split.pieces", "split.piece"]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for a chunk of a split scene update on the wire."
+source = "Decided vocabulary: a piece is only the reusable graphics package. The words piece and pieces stay for it, thus the scan finds only these names."
+status = "retired"
+replaced_by = "chunk"
+copies = []
+
+[retired.program_executable]
+term = "program (executable)"
+names = [
+    "PROGRAM_APP", "PROGRAM_VIEWER", "PROGRAM_MCP", "PROGRAM_AGENT",
+    "kFixedProgramApp", "kFixedProgramViewer", "kFixedProgramMcp", "kFixedProgramAgent",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for an executable in the generated name constants."
+source = "Decided vocabulary: program means the GPU work of a blueprint. The category `program` of [fixed] in this file generates these names, and the item that renames it changes them together."
+status = "retired"
+replaced_by = "executable"
+copies = []
+
+[retired.scene_primitive]
+term = "scene primitive"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for an entity."
+source = "Decided vocabulary: an entity, as in Rerun."
+status = "retired"
+replaced_by = "entity"
+copies = []
+
+[retired.scene_item]
+term = "scene item"
+retired_on = "2026-12-21"
+case_sensitive = false
+summary = "Former name for an entity."
+source = "Decided vocabulary: an entity, as in Rerun."
+status = "retired"
+replaced_by = "entity"
+copies = []
+
+[retired.project]
+term = "project"
+names = [
+    "recent-projects.json", "\"projects\"", "\"Projects\"",
+    "New Project", "Open Project", "Recent Projects", "Search Projects", "Project instruments",
+    "No recent projects",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for a workspace in the user data and the interface text."
+source = "Decided vocabulary: a workspace. The word project stays in CMake, `pyproject.toml` and the project owner, thus the scan finds only these names."
+status = "retired"
+replaced_by = "workspace"
+copies = []
+
+[retired.live_session]
+term = "live session"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for a run."
+source = "Decided vocabulary: a run, as in Weights and Biases and MLflow."
+status = "retired"
+replaced_by = "run"
+copies = []
+
+[retired.session_run]
+term = "session (script process that streams)"
+names = [
+    "SESSIONS", "CALIPER_NET_MSG_SESSIONS", "\"sessions\"", "\"unknown_session\"",
+    "CALIPER_NET_ERR_UNKNOWN_SESSION", "CALIPER_NET_SESSION_LIVE", "CALIPER_NET_SESSION_ENDED",
+    "CALIPER_NET_SESSION_ID_MAX", "SessionsMsg", "SessionIdentity", "isSessionId", "onSession",
+    "CaliperLiveSessionInfo", "CaliperLiveSessionState", "CALIPER_LIVE_SESSION_OPEN",
+    "CALIPER_LIVE_SESSION_CLOSED", "CALIPER_LIVE_SESSION_MAX", "CALIPER_LIVE_CLIENT_NO_SESSION_FILE",
+    "caliper_live_list_sessions", "caliper_live_list_sessions_in", "caliper_live_client_session",
+    "caliper_live_client_session_file", "CALIPER_EMBED_HAVE_LIVE_SESSIONS", "sessions_listed",
+    "caliper::Session", "default_session", "WeakSession", "SessionLease", "SessionImpl",
+    "local_session", "local_session_file", "write_session_file", "attach_session", "session_file",
+    "caliper.session", "SessionTransport", "list_sessions",
+    "CALIPER_SESSION", "--session",
+    "hub_ended_session_ttl_ms", "wire_session_id_max", "live_shm_session_max", "hub_max_ended_sessions",
+    "Attach Session", "Previous Session", "\"Sessions\"",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for a run in the wire, the C headers, Caliper Py, Caliper C++, Caliper JS and the interface text."
+source = "Decided vocabulary: a run. Session keeps one meaning, the state of an open workspace, thus the scan finds only these names."
+status = "retired"
+replaced_by = "run"
+copies = []
+
+[retired.session_token]
+term = "session token"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for an access token."
+source = "Decided vocabulary: an access token. Session keeps one meaning, the state of an open workspace."
+status = "retired"
+replaced_by = "access token"
+copies = []
+
+[retired.session_access]
+term = "session (server secret)"
+names = ["/v0/session"]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name of the Caliper API path that exchanges a launch code for an access token."
+source = "Decided vocabulary: an access token. Session keeps one meaning, the state of an open workspace."
+status = "retired"
+replaced_by = "access token"
+copies = []
+
+[retired.widget_session]
+term = "widget session"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for an inline chat."
+source = "Decided vocabulary: an inline chat, as in Visual Studio Code."
+status = "retired"
+replaced_by = "inline chat"
+copies = []
+
+[retired.widget_agent]
+term = "widget agent"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for the Caliper AI agent of an inline chat."
+source = "Decided vocabulary: an inline chat, as in Visual Studio Code."
+status = "retired"
+replaced_by = "inline chat"
+copies = []
+
+[retired.inline_widget]
+term = "inline widget"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Former name for an inline chat."
+source = "Decided vocabulary: an inline chat, as in Visual Studio Code."
+status = "retired"
+replaced_by = "inline chat"
+copies = []
+
+[retired.widget]
+term = "widget (agent edit surface)"
+names = [
+    "\"widget\"", "widget-agent.json", "widget_scopes.json", "agent.bad_widget", "AGENT_BAD_WIDGET",
+    "kAgentBadWidget", "WidgetError", "WidgetSpec", "parse_widget_meta", "widget_tools",
+    "WIDGET_MAX_REQUESTS", "WIDGET_MAX_TOOL_CALLS", "WIDGET_MAX_TOKENS", "WIDGET_SYSTEM_PROMPT",
+    "widget_limit_text", "widget_outcome",
+    "widget_max_requests", "widget_model", "widget_effort", "widget_requests",
+    "--widget-scopes", "--widget-requests", "caliper-widget-shot", "CALIPER_WIDGET_SHOT_EXE",
+    "widget_surface_max_reply_chars", "agent_widget_meta_max_bytes", "agent_widget_meta_max_depth",
+    "agent_widget_max_scope", "agent_widget_max_catalog_ids", "agent_widget_max_prompt_images",
+    "agent_widget_max_handoff_reason", "agent_widget_turn_requests", "agent_widget_turn_tool_calls",
+    "agent_widget_turn_tokens",
+]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former name for an inline chat in Caliper AI, its files, its flags and its limits."
+source = "Decided vocabulary: an inline chat. `caliper.widget()` keeps the word as the only allowed use, because Jupyter defines it, and ImGui widgets keep it, thus the scan finds only these names. When the rename ends, `sdk/python/caliper/__init__.py` becomes the one allowed path of the entry, because its `__all__` entry for `caliper.widget()` keeps the quoted name."
+status = "retired"
+replaced_by = "inline chat"
+copies = []
+
+[retired.run_verb]
+term = "run (verb in a command name)"
+names = ["loader.run", "trace.run", "loader_run", "trace_run"]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Former verb of the commands that start a loader and a trace."
+source = "Decided vocabulary: run is a noun in every command name, thus these commands take the verb start."
+status = "retired"
+replaced_by = "start"
 copies = []

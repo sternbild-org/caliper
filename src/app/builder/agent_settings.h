@@ -382,7 +382,7 @@ public:
         std::string cache_dir;       // the app-data folder, where the probe's cache lives
         std::string python, source;  // as the widget agent's (inline_chat_app.h); "" leaves Probe and List out
         caliper_builder::agent::KeyStore* keys = nullptr;   // app_key_store(); null: no key row works
-        std::function<bool()> live_attached;                // a live run is attached (main.cpp's live_)
+        std::function<bool()> live_attached;                // a live run is attached (application/application.h)
         std::function<void(const std::string& event, const std::string& object, const std::string& detail)> log;
         std::function<double()> now;                        // seconds since the epoch, for the cache's expiry
         // Added to the probe's environment, and removed from it; the probe

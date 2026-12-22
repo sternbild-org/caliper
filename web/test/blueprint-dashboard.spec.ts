@@ -4,7 +4,7 @@ import {
   rng, settled, snapshot, tensorSlot, type Json, type MockApp,
 } from './blueprint-mock.js';
 import { DELTA_E_JND, deltaEab } from './color.js';
-import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../src/render/palette.gen.js';
+import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
 
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'the production page uses the software WebGPU adapter here'));
 

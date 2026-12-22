@@ -99,8 +99,7 @@ def render_reference(data: dict[str, Any]) -> str:
         "",
         "The `caliper-mcp` server exposes every command with `agents: true` as one Model Context Protocol tool whose name replaces the first dot with an underscore.",
         "For example, `panel.create` becomes `panel_create`, while its MCP `title` keeps the dotted command name.",
-        "Each declaration carries the command `brief`, the generated `tool_args` declaration of the top-level arguments, and the `result` output schema.",
-        "The declaration names one type per schema node, and an argument of more than one type is an `anyOf` of single types.",
+        "Each declaration carries the command `brief`, the top-level `args` property types with `required`, and the `result` output schema.",
         "The local read-only `tool_schema` tool returns the full `summary`, flags, example, and nested `args` schema on demand.",
         "The server still validates every tool call against the full command `args` schema before dispatch.",
         "Commands that return `png_base64` (`capture_frame` and `panel_render`) return MCP `image/png` content alongside the JSON metadata.",
@@ -127,7 +126,7 @@ def render_reference(data: dict[str, Any]) -> str:
         "",
         "## Group Summary",
         "",
-        f"The command table defines {len(commands)} commands across {len(order)} groups: {len(agent)} MCP tools for agents "
+        f"The command table defines {len(commands)} commands across {len({c.group for c in commands})} groups: {len(agent)} MCP tools for agents "
         f"and {len(person)} session-only commands.",
         "",
         "| Group | Prefix | MCP Tools | Effects |",
@@ -153,7 +152,7 @@ def render_reference(data: dict[str, Any]) -> str:
         lines += [
             "## Session-Only Commands",
             "",
-            "Commands with `agents: false` belong to the person: the history moves of the desktop application, the decision on a review card, which the browser session of Caliper Web also sends, and the side chat's conversation, which only the desktop application sends.",
+            "Commands with `agents: false` belong to the person.",
             "The `caliper-mcp` server omits them from `tools/list` and refuses them for `mcp` and `agent` origins.",
             "",
             "| Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |",

@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PIECE_UI_TYPE_ERROR, PROGRAM_UI_ERROR, PROGRAM_UI_OVER_MEMORY } from '../src/codes.gen.js';
+import { PIECE_UI_TYPE_ERROR, PROGRAM_UI_ERROR, PROGRAM_UI_OVER_MEMORY } from '../../sdk/js/codes.gen.js';
 import {
   f32, f64, mockApp, openBlueprint, pageState, panelData, PAGE_CANVAS, snapshot, tensorSlot,
   VIEWS_FILES, WASM, type Json, type MockApp, type Rect,

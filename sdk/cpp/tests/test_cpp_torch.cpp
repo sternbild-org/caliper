@@ -5,7 +5,7 @@
 
 #ifdef CALIPER_CPP_CUDA_READER
 #  include "caliper/live.h"
-#  include "protocol/base/cuda_driver.h"
+#  include "compute/device/cuda/cuda_driver.h"
 #  include <c10/cuda/CUDACachingAllocator.h>
 #  include <c10/cuda/CUDAStream.h>
 #  include <cuda_runtime_api.h>

@@ -4,19 +4,20 @@ Caliper routes all UI actions, Caliper MCP tools, Caliper API calls, and agent e
 
 ## Minimal Command Workflow
 
-A minimal read or session command edits four source files and regenerates the generated files. The command table in `registry/commands.toml` defines every command: one `[[commands]]` row per command, and the shared schema pieces in `[fragments]`. The comment at the top of that file explains each key of a row.
+The command table in `registry/commands.toml` has one `[[commands]]` row per registered command. The table stores shared schema fragments in `[fragments]`. The comment at the top of the file explains each key of a row.
 
 Follow these steps to add a minimal read or session command:
 
 1. Append the row at the end of `registry/commands.toml`, and add its shared schema pieces to `[fragments]`.
-2. Run `python3 tools/registry.py --write` to write the compiled rows `src/core/commands/command_rows.gen.h`, the JSON table `src/core/commands/command_table.json` and [Caliper MCP Commands](../reference/mcp-commands.md). This step needs no build.
+2. Run `python3 tools/registry.py --write` to update the outputs in [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors). This step needs no build.
 3. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
 4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
-5. Update `kV0[]` and flag checks in `src/core/commands/tests/test_command_table.cpp` and `src/core/commands/tests/test_permissions.cpp`.
+5. Update any affected flag checks in `src/core/commands/tests/test_command_table.cpp` and permission checks in `src/core/commands/tests/test_permissions.cpp`.
+6. Run `python3 tools/registry.py --check` to verify the generated outputs.
 
 ## Transport and Agent Exposure
 
-After table registration and session binding, every surface exposes the command automatically with zero transport edits. Caliper MCP (`caliper-mcp`, `src/agent/mcp/`) exposes descriptors as Model Context Protocol tools, and `ApiServer` (`src/app/api/api_server.cpp`) serves them over Caliper API. Caliper AI (`caliper-agent`, `sdk/python/caliper/agent/tools.py`) derives tool definitions from `src/core/commands/command_table.json`, and ACP side chat (`src/app/builder/side_chat.cpp`) calls the same session queue.
+The table controls which commands agents can use. Check the [browser session](../agents/http-api.md#browser-session), viewer and widget permissions separately. Caliper MCP (`caliper-mcp`, `src/agent/mcp/`) exposes descriptors as Model Context Protocol tools, and `ApiServer` (`src/app/api/api_server.cpp`) serves them over Caliper API. Caliper AI (`caliper-agent`, `sdk/python/caliper/agent/tools.py`) derives tool definitions from `src/core/commands/command_table.json`, and ACP side chat (`src/app/builder/side_chat.cpp`) calls the same session queue.
 
 ## Specialized Command Categories
 
@@ -34,7 +35,7 @@ Specialized commands require hooks beyond the minimal workflow. This applies to 
 
 Blueprint-edit commands apply pure transforms to a copy of `blueprint::Blueprint`, validate the copy, and return a unified diff. Widget-scoped edits must stay outside `never` and `never_groups` in `src/core/commands/inline_chat_scopes.json`. `Session::Impl::check_scope()` in `src/core/session/session_preview.cpp` confines preview edits to the target panel or source. Commands that overwrite saved files or execute Python code register content-bound or Python approval checks in `src/core/session/session_permissions.cpp`.
 
-Deferred interpretation commands cover `feature.dictionary`, `feature.show`, `feature.examples`, `trace.run`, `trace.status`, `trace.read`, `patch.sweep`, and `trace.validate`. They route through `interpretation_command()` in `src/core/session/intervene_commands.cpp`. The handler checks prompt length (4,096 UTF-8 bytes) and payload size (256 KiB), then calls `RunControl::interpret()`. A follow-up poll sends only `request_id` and sets `output.no_effect = true`, and the registry skips journal records and undo steps.
+The deferred interpretation commands are the `feature`, `trace` and `patch` groups of the [MCP Command Reference](../reference/mcp-commands.md). They route through `interpretation_command()` in `src/core/session/intervene_commands.cpp`. The handler checks prompt length (4,096 UTF-8 bytes) and payload size (256 KiB), then calls `RunControl::interpret()`. A follow-up poll sends only `request_id` and sets `output.no_effect = true`, and the registry skips journal records and undo steps.
 
 ## Command Rules and Tool Order
 

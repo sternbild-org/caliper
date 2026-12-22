@@ -8,6 +8,7 @@
 // parameter's type, and a pause or a step comes after the first step. What
 // the script then does comes back as a run event, never as this result.
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/net/control_gate.h"
 
 #include <core/session/run_control.h>
 
@@ -222,12 +223,18 @@ json run_state_json(const RunState& state) {
 CommandOutput run_command(const CommandContext& context, RunControl* control) {
     const std::string& name = context.invocation.name;
     // The hub holds the authorized packet on its original producer route.
-    // The command result releases that packet. Never send it to the local script.
+    // The end of this command releases that packet. Never send it to the local script.
     const auto& inv = context.invocation;
-    if (inv.origin == CommandOrigin::viewer && inv.stream_run_state && is_run_control(name)) {
-        if (name == "run.pause") return transition_receipt(str_arg(inv.args, "op"), *inv.stream_run_state);
-        if (name == "run.action") return action_receipt(str_arg(inv.args, "name"));
-        return parameter_receipt(str_arg(inv.args, "name"), inv.args.at("value"));
+    if (inv.origin == CommandOrigin::viewer && inv.stream_control && is_run_control(name)) {
+        CommandOutput receipt = name == "run.pause"
+            ? transition_receipt(str_arg(inv.args, "op"), inv.stream_control->run_state())
+            : name == "run.action" ? action_receipt(str_arg(inv.args, "name"))
+                                   : parameter_receipt(str_arg(inv.args, "name"), inv.args.at("value"));
+        // The claim is last, because the packet of a claimed route always goes out.
+        if (!receipt.error && !inv.stream_control->claim())
+            return CommandOutput::fail(fail(kRunNotAttached,
+                                            "The viewer or its script disconnected before the control ran.", name));
+        return receipt;
     }
     if (!control)
         return CommandOutput::fail(fail(caliper_codes::kCommandNotAvailable,

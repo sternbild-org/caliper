@@ -674,43 +674,6 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             out.error = e;
             return out;
         }
-        {
-            CommandDescriptor d;
-            d.name = "provenance.approve";
-            d.brief = "Approves a reviewed piece or program hash in a foreign blueprint.";
-            d.summary = "Approves a reviewed program hash in a foreign blueprint.";
-            d.mutates = true;
-            d.destructive = false;
-            d.agents = false;
-            d.effect = CommandEffect::edit;
-            d.args = json{
-                {"type", "object"},
-                {"additionalProperties", false},
-                {"required", {"target", "sha256"}},
-                {"properties",
-                 {{"target",
-                   {{"type", "string"},
-                    {"pattern", "^program:[a-z][a-z0-9_-]{0,63}$"},
-                    {"description", "The reviewed program target as program:<id>."}}},
-                  {"sha256",
-                   {{"type", "string"},
-                    {"pattern", "^[0-9a-f]{64}$"},
-                    {"description",
-                     "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program."}}}}}};
-            d.result = json{
-                {"type", "object"},
-                {"additionalProperties", false},
-                {"required", {"approved", "target", "sha256"}},
-                {"properties",
-                 {{"approved", {{"type", "boolean"}, {"description", "Whether the target hash is approved."}}},
-                  {"target", {{"type", "string"}, {"description", "The approved program target."}}},
-                  {"sha256", {{"type", "string"}, {"description", "The approved SHA-256 hash."}}}}}};
-            d.examples = {{{"target", "program:demo"}, {"sha256", std::string(64, 'a')}}};
-            if (Error e = im.registry->add(std::move(d))) {
-                out.error = e;
-                return out;
-            }
-        }
         im.registry->set_journal(im.journal.get());
         Impl* raw = &im;
         im.registry->set_approval_policy(
@@ -753,7 +716,11 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                 return raw->jobs->prepare_history(raw->queue->token(), ctx, claims, std::move(plan));
             }});
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
-            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, ctx.invocation.args.at("job").get<std::uint64_t>())}});
+            const auto job = ctx.invocation.args.at("job").get<std::uint64_t>();
+            if (!raw->jobs->allows(job, ctx.invocation))
+                return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this job.",
+                            "args.job");
+            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, job)}});
         });
         // Later file jobs supply the saved depths with their replies (rule G3).
         im.history.retain_depths(saved_history_depths(workspace, im.options.scope_instrument_evaluations));
@@ -770,7 +737,6 @@ CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
 LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
-LoaderCatalogProvider& Session::loader_catalog() { return *impl_->provider; }
 
 CommandResult Session::invoke(CommandInvocation invocation) {
     return queue().invoke(std::move(invocation));
@@ -806,7 +772,6 @@ void Session::set_chat_control(ChatControl* control) {
     impl_->queue->check_sequence();
     impl_->chat_control.store(control);
 }
-ChatControl* Session::chat_control() const { return impl_->chat_control.load(); }
 void Session::set_program_host(ProgramHost* host) {
     impl_->queue->check_sequence();
     impl_->program_host.store(host);

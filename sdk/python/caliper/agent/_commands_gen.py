@@ -1007,6 +1007,7 @@ class ApprovalResultResultResponseError(TypedDict):
     message: str
     where: str
     approval: NotRequired[str]
+    job: NotRequired[int]
 
 
 class ApprovalResultResultResponse(TypedDict):
@@ -1541,15 +1542,12 @@ CommandEvent = TypedDict("CommandEvent", {
     "kind": Literal['pick', 'select', 'control', 'run', 'blueprint', 'approval', 'program', 'state', 'cursor', 'chat', 'job', 'app'],
     "panel": str | None,
     "view": str | None,
-    "origin": Literal['ui', 'builder', 'agent', 'mcp', 'api', 'script'],
-    "entity": NotRequired[str],
-    "primitive": NotRequired[str],
+    "origin": Literal['ui', 'builder', 'agent', 'mcp', 'api', 'viewer', 'script'],
     "index": NotRequired[int | list[int]],
     "item": NotRequired[int],
     "row_id": NotRequired[int | None],
     "position": NotRequired[list[float] | None],
     "pixel": NotRequired[list[int]],
-    "entities": NotRequired[list[EventsWaitResultEventsItemEntitiesItem]],
     "truncated": NotRequired[bool],
     "fields": NotRequired[Any],
     "annotation": NotRequired[str],
@@ -1601,6 +1599,9 @@ CommandEvent = TypedDict("CommandEvent", {
     "page": NotRequired[Literal['landing', 'instrument', 'live', 'blueprint']],
     "workspace": NotRequired[str],
     "attachment": NotRequired[str],
+    "entity": NotRequired[str],
+    "primitive": NotRequired[str],
+    "entities": NotRequired[list[EventsWaitResultEventsItemEntitiesItem]],
 })
 
 
@@ -2379,6 +2380,17 @@ class ChatAnswerResult(TypedDict):
     answer: str
 
 
+class ProvenanceApproveArgs(TypedDict):
+    sha256: str
+    target: str
+
+
+class ProvenanceApproveResult(TypedDict):
+    approved: bool
+    sha256: str
+    target: str
+
+
 class ApprovalDecideArgs(TypedDict):
     approval: str
     decision: Literal['approve', 'deny']
@@ -2987,6 +2999,11 @@ def chat_cancel() -> Request[ChatSendResult]:
 def chat_answer(*, item: int, option: str) -> Request[ChatAnswerResult]:
     """Answers the side chat agent's own permission request with one of its options."""
     return Request("chat.answer", _args({"item": item, "option": option}, {}, {}), "never", False)
+
+
+def provenance_approve(*, sha256: str, target: str) -> Request[ProvenanceApproveResult]:
+    """Approves a reviewed piece or program hash in a foreign blueprint."""
+    return Request("provenance.approve", _args({"sha256": sha256, "target": target}, {}, {}), "never", True)
 
 
 def approval_decide(*, approval: str, decision: Literal['approve', 'deny']) -> Request[ApprovalDecideResult]:

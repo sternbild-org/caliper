@@ -46,7 +46,6 @@ public:
 
     void reset(std::string_view device_backend = "MPS");
     void note_launch_started(std::int64_t start_ns, std::string_view device_backend = "MPS");
-    void note_host_python_started(std::int64_t now_ns);
     void note_launch_ended(std::int64_t now_ns, std::string_view detail);
     void note_first_step_received(std::int64_t step, std::int64_t now_ns);
     void note_first_step_arrived(std::int64_t now_ns, std::int64_t step = -1);

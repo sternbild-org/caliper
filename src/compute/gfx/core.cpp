@@ -426,12 +426,9 @@ bool Core::validate_frame(const Frame& f, Serial s, Stats* st) {
     for (const Pass& pass : f.passes()) {
         ++pass_index;
         if (const auto* w = std::get_if<WaitPass>(&pass)) {
-            if (w->sync.kind == ExternalSync::MetalEvent &&
-                (!caps.has(kCapWaitMetalEvent) || w->sync.object == nullptr))
-                return fail(fmt("pass %zu: this backend cannot wait on a Metal event", pass_index));
-            if (w->sync.kind == ExternalSync::CudaStream &&
-                (!caps.has(kCapWaitCudaStream) || w->sync.object == nullptr))
-                return fail(fmt("pass %zu: this backend cannot wait on a CUDA stream", pass_index));
+            if (w->sync.kind == ExternalSync::Event &&
+                (!caps.has(kCapWaitEvent) || w->sync.object == nullptr))
+                return fail(fmt("pass %zu: this backend cannot wait on the producer event", pass_index));
         } else if (const auto* c = std::get_if<CopyPass>(&pass)) {
             auto* b = buffers.get(c->src.id);
             auto* t = textures.get(c->dst.id);
@@ -1226,7 +1223,7 @@ ImportResult refused(Core& c, std::string reason) {
 }
 }  // namespace
 
-ImportResult Backend::import_buffer(const ExternalBuffer& ext) {
+ImportResult Backend::import_buffer(const ExternalMemory& ext) {
     poll();
     Core& c = *core_;
     const Limits& L = c.caps.limits;
@@ -1236,11 +1233,9 @@ ImportResult Backend::import_buffer(const ExternalBuffer& ext) {
                               (unsigned long long)ext.size, (unsigned long long)L.max_buffer_size));
     if (ext.usage == 0 || (ext.usage & ~uint32_t(kVertex | kIndex | kStorage | kCopySrc | kUniform)) != 0)
         return refused(c, "an import's usage is kVertex, kIndex, kStorage, kUniform or kCopySrc");
-    if (ext.kind == ExternalKind::MetalBuffer && !c.caps.has(kCapImportMetalBuffer))
-        return refused(c, fmt("the %s backend cannot import an MTLBuffer", c.caps.backend));
-    if (ext.kind == ExternalKind::Win32Memory && !c.caps.has(kCapImportWin32Memory))
-        return refused(c, fmt("the %s backend cannot import Win32 memory", c.caps.backend));
-    if (ext.kind == ExternalKind::MetalTexture) return refused(c, "a Metal texture is imported with import_texture");
+    if (ext.kind == ExternalKind::NativeTexture) return refused(c, "use import_texture for a texture");
+    if (!c.caps.imports(ext.kind) && (ext.kind != ExternalKind::HostMemory || !ext.allow_copy))
+        return refused(c, fmt("the %s backend cannot import this buffer in place", c.caps.backend));
     const uint64_t id = c.buffers.alloc();
     if (id == 0) return refused(c, "out of buffer slots");
     auto* s = c.buffers.get(id);
@@ -1281,7 +1276,7 @@ ImportResult Backend::import_texture(const ExternalTexture& ext) {
     Core& c = *core_;
     const uint32_t maxd = c.caps.limits.max_texture_dimension_2d;
     if (ext.handle == nullptr) return refused(c, "no handle");
-    if (ext.kind != ExternalKind::MetalTexture || !c.caps.has(kCapImportMetalTexture))
+    if (ext.kind != ExternalKind::NativeTexture || !c.caps.imports(ext.kind))
         return refused(c, fmt("the %s backend cannot import this texture", c.caps.backend));
     if (ext.width == 0 || ext.height == 0 || ext.width > maxd || ext.height > maxd || !valid_format(ext.format) ||
         ext.usage == 0 || (ext.usage & ~31u) != 0)

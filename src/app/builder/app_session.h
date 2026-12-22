@@ -341,6 +341,11 @@ public:
     void set_run_link(caliper_live::RunLink* link);
     void submit_run_control(const std::string& op, const std::string& name, const caliper_net::Json& value,
                             std::uint32_t count, bool drag);
+    // The route of the run bar to submit_run_control(), for ControlsLook::submit. Empty without the
+    // builder, and the bar then sends to its source.
+    std::function<void(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                       std::uint32_t count, bool drag)>
+    run_bar_submit();
     // The app's run control, which the session holds from its adoption until
     // close(). The blueprint reads its state. Null without the builder.
     caliper_builder::RunControl* run_control();

@@ -37,9 +37,9 @@ When the HTTP interface listens, the process prints the address and **your sessi
 [api] Instruments in a browser at http://127.0.0.1:7341/v0/blueprint?token=<viewer token>&instrument=<id>
 ```
 
-The session token on the first line is yours. Commands sent with it run as origin `api` without review, and on the stream it may control a run when the app allows control. The app writes this token to no file. A program that must act without review reads it from this line, or from your token file, for example through `CALIPER_API_TOKEN` in [Worked Examples](#worked-examples). The second line gives the link for the [blueprint page](#get-v0blueprint) with the viewer token, which opens that page alone.
+The session token on the first line is yours. Its commands have origin `api`. The token permits blueprint edits without review and stream control when the app allows it. Other commands can still need [approval](#command-origin). The app writes this token to no file. A program that acts on your behalf reads it from this line, or from your token file, for example through `CALIPER_API_TOKEN` in [Worked Examples](#worked-examples). The second line gives the link for the [blueprint page](#get-v0blueprint) with the viewer token, which opens that page alone.
 
-**Commands sent with the token in `api.json` require review.** An outside agent reads `api.json` through [Caliper MCP](mcp-server.md) (`caliper-mcp`) or directly. Its token runs commands as origin `mcp`. Each change to the open blueprint waits for your review in the app, and each command that deletes or overwrites saved data waits for your approval ([Command Origin](#command-origin)).
+**Outside agents.** An outside agent reads `api.json` through [Caliper MCP](mcp-server.md) (`caliper-mcp`) or directly. Its token runs commands as origin `mcp`. The agent mode and your rules determine when a command needs approval ([Command Origin](#command-origin)).
 
 The connection file is `api.json` in the app-data folder ([Folders and Environment](../reference/folders-and-environment.md)). The process writes it with mode 0600, thus only its owner can read it. The process deletes it on exit, as `caliper serve` deletes its hub file. It holds one JSON object:
 
@@ -145,7 +145,7 @@ The browser session token runs these commands, which match what the app's own UI
 | Project tabs | `instrument.list`, `instrument.open` |
 | Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
 
-A run start from a browser session waits for a card in the app approval tray. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
+A request to start a run from a browser session returns an approval ID and opens a card in the app. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
 
 ### Command Origin
 
@@ -154,7 +154,7 @@ The origin of a command decides what the app reviews. The server derives origin 
 | Token | Location | Origin | Review | Stream Access |
 |---|---|---|---|---|
 | Your session token | Start line, or your [token file](#token-file) | `api` | None for blueprint edits. Destructive commands answer `command.needs_approval` at once | Watches, streams runs in, and controls runs when allowed |
-| Token in `api.json` | `api.json` | `mcp` | Blueprint edits wait for review, and destructive commands wait for approval | Watches only |
+| Token in `api.json` | `api.json` | `mcp` | In Ask mode, blueprint edits, changes to a run and destructive commands need review | Watches only |
 | Agent session token | `api-agent-<pid>-<n>.json` | `agent` | Same as `mcp` | Watches only |
 | Viewer token | Blueprint page link | `viewer` | Reads only | Refused |
 | Browser session token | Memory of the browser page | `ui` | None, as for the app's own UI. A run start waits for a card, and `run.fork` refuses | Refused |
@@ -165,7 +165,7 @@ The HTTP interface ignores `X-Caliper-Origin` for every token except the viewer 
 
 - Ask: the default review rules above.
 - Accept edits: edits of the open blueprint apply at once while staying journaled and undoable.
-- Read only: reads, dry runs, and preview edits run. Every other change answers `command.denied` with an explanation.
+- Read only permits reads, dry runs, preview edits and withdrawal of your own approval request. Other changes return `command.denied` with an explanation.
 - Allow all: commands that would wait for an approval card run at once. An overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. The app saves the mode until you choose another.
 
 Modes do not govern Caliper AI in its widget role, your session token, or the viewer token. No endpoint and no command reads or sets a mode or rule. In every mode, an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card, and no saved rule lets a Python loader run.
@@ -202,7 +202,7 @@ For an [instrument written as a blueprint](../instruments/manifest.md#blueprint-
 {"already_open":false,"id":"local.attention-entropy","note":"Accepted, not open yet: opening it would replace the open blueprint's unsaved changes, so it waits for the person's approval in the app. blueprint.get names the open blueprint once it has opened; if the person denies it, the open blueprint stays as it is.","status":"PENDING_APPROVAL","version":"0.1.0"}
 ```
 
-During an `instrument.list` or `piece.list` scan, the app can check the open blueprint for unsaved changes. If a long command blocks blueprint reads, the status is `PENDING`. The open then waits for that command and, if needed, for approval. On macOS, a library launch also answers `PENDING` until its host supplies the first complete frame. `GET /v0/instruments` then reports `ACTIVE`. Other completed launches answer `ACTIVE`. A launch with your session token opens a blueprint at once, and ⌘Z restores the unsaved blueprint.
+The app can check for unsaved changes while a command job runs. On macOS, a library launch answers `PENDING` until its host supplies the first complete frame. `GET /v0/instruments` then reports `ACTIVE`. Other completed launches answer `ACTIVE`. A launch with your session token opens a blueprint at once, and ⌘Z restores the unsaved blueprint.
 
 ```json
 {"already_open":false,"id":"com.example.my-viewer","status":"ACTIVE","version":"0.1.0"}
@@ -242,14 +242,12 @@ Only a connection opened with your session token may send controls. As with `cal
 
 ### `GET /v0/commands`
 
-Returns the command layer descriptor table. Each entry gives a summary, examples, and JSON Schemas for arguments and result. It also flags whether the command mutates, is destructive, runs on the frame thread, or allows agents (`agents`). Its `effect` controls mode treatment: `read` for reads and proposals, `edit` for open blueprint edits, and `change` for other state changes.
+Returns the command layer descriptor table, from which the generated [MCP Command Reference](../reference/mcp-commands.md) comes. Each entry gives a summary, examples and JSON Schemas for the arguments and the result. A [command job](run-control-and-events.md#command-jobs) also has a schema for its final output. It also flags whether the command mutates, is destructive, runs on the frame thread, or allows agents (`agents`). Its `effect` controls mode treatment: `read` for reads and proposals, `edit` for open blueprint edits, `run` for commands that act on a run, and `change` for other state changes.
 
-Each entry also has `tool_args`, the declaration of the arguments for a tool client. The declaration gives the name and the JSON types of each top-level argument. An argument of more than one type is an `anyOf` of single types, because some tool clients refuse a `type` list. The command table generates the declaration, and `args` stays the schema that the command layer checks.
-
-`caliper-mcp` and `caliper-agent` build their tool lists from this table. For the token in `api.json` or an agent token, the table omits commands with `agents` false (`history.undo`, `history.redo` and `approval.decide`). The command layer refuses those tokens with `command.not_allowed`, and an agent reverts changes through reviewed edits instead.
+`caliper-mcp` and `caliper-agent` build their tool lists from this table. For the token in `api.json` or an agent token, the table omits commands with `agents` false, which [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists. The command layer refuses those tokens with `command.not_allowed`, and an agent reverts changes through reviewed edits instead.
 
 ```json
-{"commands":[{"agents":true,"args":{"additionalProperties":false,"properties":{},"required":[],"type":"object"},"destructive":false,"effect":"read","examples":[{}],"frame_thread":false,"mutates":false,"name":"instrument.list","job_result":{"...":"..."},"result":{"...":"..."},"summary":"..."}],"version":0}
+{"commands":[{"agents":true,"args":{"additionalProperties":false,"properties":{},"required":[],"type":"object"},"brief":"...","destructive":false,"effect":"read","examples":[{}],"frame_thread":false,"mutates":false,"name":"app.info","result":{"...":"..."},"summary":"..."}],"version":0}
 ```
 
 ### `POST /v0/commands/{name}`
@@ -265,7 +263,7 @@ Runs the command `{name}`, such as `blueprint.new` or `panel.patch`. The body ho
 
 Each command with the shared MCP token makes its own undo step. On a private MCP connection, an explicit group takes precedence over the turn ID.
 
-When `api.json` sets `mcp_connection` to true, an outside client can open `GET /v0/mcp/connection` with its bearer token. The response body holds a private bearer token for subsequent calls. Keep the first socket open until the client disconnects. Socket closure revokes the private token. Each edit approved after closure gets a separate undo step.
+When `api.json` sets `mcp_connection` to true, an outside client can open `GET /v0/mcp/connection` with its bearer token. The response body holds a private bearer token for subsequent calls. Keep the first socket open until the client disconnects. Socket closure revokes the private token. The [answer of a command](run-control-and-events.md#answer-owner) belongs to this connection. The shared token in `api.json` can submit a command, but it cannot read the answer of a job or an approval response. Each edit approved after closure gets a separate undo step.
 
 An automatic agent turn starts a new step before another edit would exceed the history byte limit. The history discards older steps when it needs space. A preview checks its argument budget before it accepts each edit. One Undo reverses the whole accepted preview. If the workspace changes before the command body arrives, the app refuses the command.
 
@@ -273,10 +271,11 @@ Caliper MCP sends a private token for each connection and a turn hint when the c
 
 The response carries the command layer result envelope with HTTP 200 whether the command succeeded or failed. The server assigns each invocation an id, `api-<n>`.
 
-A command with a `job_result` schema returns a job ID in this envelope.
+For a command with a `job_result` schema, the result can contain a job ID. A history command can also complete immediately.
 For example, `instrument.list` returns `{"id":"api-9","ok":true,"result":{"job":12}}`.
 Read [job events](run-control-and-events.md#command-jobs) for the instruments or the reason for failure.
 An approval can also return a job ID in `response.result`.
+If another job holds a resource, `command.busy` identifies that job in `error.job`.
 
 Commands act on the builder session workspace (`--workspace` or `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder, as [Caliper CLI](../reference/cli.md#workspace) describes). The first command opens the default workspace, and concurrent commands wait for it. If the workspace fails to open, the command answers `command.not_available` with the reason. `GET /v0/commands` needs no workspace. When `instrument.open` succeeds from any origin, the app opens that instrument on the blueprint page. With no blueprint open, `blueprint.get` answers `{"open": false}` rather than an error, and with one open it answers `"open": true` with the blueprint.
 
@@ -306,17 +305,15 @@ Read [approval events](run-control-and-events.md#approval-events) for this ID.
 Each request starts with `requested` and ends with `allowed`, `denied` or `cancelled`.
 The card has no time limit.
 Use `approval.cancel` with `{"approval":"ap-3"}` to withdraw a request.
-The original client and origin or the person in Caliper App can cancel it.
-A browser page can cancel only its own request in the same session.
+The connection that sent the command or the person in Caliper App can cancel it.
 A withdrawal or session closure ends the request with `cancelled`.
 The stand-in server also releases a follow when the client disconnects.
 Read `approval.result` for the command response.
-Only the original caller or the person in Caliper App can read the response.
-The original origin, client and session must match because a decision event can reveal the approval ID.
+Only the [connection that sent the command](run-control-and-events.md#answer-owner) or the person in Caliper App can read the response, because a decision event can reveal the approval ID.
 
 The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command and its target. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).
 
-**`approval.decide`.** The command approves or denies one pending card by its id, as the card's Approve and Deny buttons do: `{"approval": "ap-3", "decision": "approve"}` or `"deny"`. It answers at once, the decided command runs or is refused at the next frame, and `approval.result` reads its outcome. An id that no card waits under answers `command.unknown_approval`. Only the app's own UI and the browser session token, both origin `ui`, run it. The browser session token decides only the card of a `run.start` that it sent itself, in the same session, and gets `command.not_allowed` for any other card. `run.fork` refuses and shows no card. The command layer refuses `approval.decide` to every other origin with `command.not_allowed`, and the HTTP interface refuses it to the viewer token with 403. The journal records each command of the browser session with `"client": "browser"`.
+**`approval.decide`.** The command approves or denies one pending card by its id, as the card's Approve and Deny buttons do. It answers at once, the decided command runs or is refused at the next frame, and `approval.result` reads its outcome. An id that no card waits under answers `command.unknown_approval`. Only the app's own UI and the browser session token, both origin `ui`, run it. The browser session token decides only the card of a `run.start` that it sent itself, in the same session, and gets `command.not_allowed` for any other card. `run.fork` refuses and shows no card. The command layer refuses `approval.decide` to every other origin with `command.not_allowed`, and the HTTP interface refuses it to the viewer token with 403. The journal records each command of the browser session with `"client": "browser"`.
 
 ### `GET /v0/approvals/{id}`
 
@@ -326,7 +323,7 @@ Returns the state of a pending or decided approval `{id}`. `state` takes one of 
 - `decided` after a decision, while the registry retains the response. Only `approval.result` returns command output.
 - `unknown` for an unknown or evicted id.
 
-A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null. While a loader runs on the app worker, lookups read the snapshot captured before the loader started and never block.
+A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
 
 ```json
 {"approval":"ap-2","name":"panel.create","origin":"mcp","review":{"diff":"--- run42-dashboard.blueprint.toml\n+++ ...","warnings":[]},"state":"pending"}
@@ -376,14 +373,14 @@ During a temporary loss of the connection, the page dims the last view and shows
 
 Each series line carries `name`, matching the app label. Columns use column names, while window or live sources use source names with `[row]` for matrix rows. Series data includes `x_name`.
 
-A control answers `primitive: "control"` with `data` containing `id`, `kind`, `title`, `bind`, `value`, `text`, `enabled`, and `why`, plus `min`, `max`, and `choices` where defined. A toggle bound to `intervene:<point>` stays on during an active ablation and displays "ablate <point> · since step N".
+A control answers `primitive: "control"` with `data` containing `id`, `kind`, `title`, `bind`, `value`, `text`, `enabled`, and `why`, plus `min` and `max` where defined.
 
 A scene panel also includes `programs`, one entry per piece instance targeting that panel. Each entry holds `id`, `title`, `piece` (`name`, `version`, `from`), `state`, `error`, `instance`, `params`, and `resources`. In state `ready`, `instance` holds the wire `PROGRAM` fields: pin hash, manifest, `bind`, current `params`, panel, segments, `common`, `derive`, and `draw`. `resources` holds the newest kept version of each published resource at the session cursor as `{resource, step, count, stride, width, height, base64}`. Closed saved instruments receive no resources. Library, workspace, and inline pieces travel identically without exposing file paths. Foreign blueprint programs without a reviewed hash keep state `review` and error `program.needs_review` with no files, while missing or hash-mismatched pieces report `refused` with no files. One response holds at most 64 programs and 32 MiB of resources. The panel `version` tracks programs and resource updates, thus `known` still returns `unchanged` while idle.
 
 Numeric arrays travel as `{"dtype": "f32" | "f64", "shape", "base64"}` using little-endian bytes in base64, while tables, cells, and counts travel as JSON. Passing a previous `version` as `known` returns `unchanged` with no payload until sources, blueprint, or catalog change. The app resolves panel data again when its inputs change.
 
 ```json
-{"id":"api-12","ok":true,"result":{"bounds":[],"data":{"lines":[{"binding":"metrics.loss","count":200,"name":"loss","last":0.12,"row":null,"x":{"base64":"...","dtype":"f64","shape":[200]},"y":{"base64":"...","dtype":"f64","shape":[200]}}],"steps":200,"x_index":false,"x_name":"step"},"error":null,"panel":"curves","primitive":"series","state":null,"unchanged":false,"version":"3f2a9c0b5d17e640"}}
+{"id":"api-12","ok":true,"result":{"bounds":[],"data":{"bound_sources":[],"lines":[{"binding":"metrics.loss","count":200,"name":"loss","last":0.12,"row":null,"x":{"base64":"...","dtype":"f64","shape":[200]},"y":{"base64":"...","dtype":"f64","shape":[200]}}],"steps":200,"x_index":false,"x_name":"step"},"error":null,"panel":"curves","primitive":"series","state":null,"unchanged":false,"version":"3f2a9c0b5d17e640"}}
 ```
 
 A panel with unreadable data answers with the resolver `error`, such as `resolve.unavailable` for an unattached live source. A panel with incompatible or empty data answers with `state` `mismatch` or `empty`.
@@ -398,7 +395,7 @@ The frame part holds panel data, state and control values, picks, the cursor, re
 
 The optional `frame.workspace_generation` is an opaque identifier for the workspace session. It stays the same across tab changes and changes when the app opens a new workspace session. The frame version includes this identifier. A frame from an earlier app can omit the identifier. A source or slot with an evaluation can carry `evaluation_id` and `parent_evaluation`.
 
-Omit `instrument` to read the open instrument. Set `instrument` to read a named instrument. The page sends `known_blueprint` and `known_frame` with the versions it has. The response omits each part whose version did not change. Omit `cursor_step` to use the app cursor. Use an integer to read at a held step or `null` to read the latest publication. The frame echoes the override as `page_step`. When retained steps exist, the app clamps an integer request to the current retained range. The request leaves the app cursor unchanged.
+[Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
 
 For a saved instrument that is not open in the app, `open_in_app` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.
 
@@ -439,7 +436,7 @@ The HTTP interface answers errors with a JSON object `{"error": "<what went wron
 |---|---|
 | 400 | Malformed instrument id or approval id. For a command: `X-Caliper-Origin` is not `viewer` with the viewer token, a checked header repeats, `Content-Length` is non-numeric, or body is not JSON. |
 | 401 | Token is missing, wrong, or revoked. |
-| 403 | `Host` or `Origin` header is refused, or the viewer token requests routes beyond the blueprint page, its three files, and its four read commands. |
+| 403 | `Host` or `Origin` header is refused, or the viewer token requests routes beyond the blueprint page, its files and the [permitted reads](#security). |
 | 404 | Unknown endpoint or instrument (`app.instrument_not_found`), or a command endpoint in an app without a command layer. |
 | 405 | Endpoint expects another method, named in `Allow`. |
 | 408 | The complete request head or the command body read exceeded its limit. |
@@ -477,11 +474,11 @@ curl -H "Authorization: Bearer $CALIPER_API_TOKEN" http://127.0.0.1:7341/v0/appr
 
 If the instrument already exists, the third call answers `command.needs_approval` with its approval id (`ap-1` here). The last call reads the review. Follow approval events for the decision.
 
-An outside agent uses the token in `api.json`. The edit runs as `mcp` and waits for your review, thus the call returns after you decide:
+An outside agent uses the token in `api.json`. The edit runs as `mcp`. If the edit needs review, the call returns an approval ID at once. Use a [private connection](#post-v0commandsname) to read the result after review.
 
 ```sh
 AGENT_TOKEN=$(python3 -c 'import json, pathlib; print(json.loads((pathlib.Path.home() / "Library/Application Support/Caliper/api.json").read_text())["token"])')
-curl -X POST -H "Authorization: Bearer $AGENT_TOKEN" -H "Content-Type: application/json" -H "X-Caliper-Group: turn-1" \
+curl -X POST -H "Authorization: Bearer $AGENT_TOKEN" -H "Content-Type: application/json" \
      -d '{"id": "note", "primitive": "text", "options": {"text": "Loss per step"}}' \
      http://127.0.0.1:7341/v0/commands/panel.create
 ```

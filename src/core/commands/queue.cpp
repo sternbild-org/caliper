@@ -5,6 +5,7 @@
 #include <core/commands/command_table.h>
 
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/net/control_gate.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -17,6 +18,12 @@ namespace {
 
 CommandResult shutdown_result(const std::string& id) {
     return CommandResult::failure(id, Error(caliper_codes::kCommandShutdown, "The command queue shut down before this completed.", ""));
+}
+
+// The hub of a viewer control waits for the end of its command, not for a later look at the result.
+void end_stream_control(const std::shared_ptr<caliper_net::ControlGate>& control, const CommandResult& result) {
+    if (!control) return;
+    control->finish(result.ok ? std::string() : result.error.message.empty() ? result.error.code : result.error.message);
 }
 
 std::future<CommandResult> ready(CommandResult result) {
@@ -94,38 +101,48 @@ void CommandQueue::start_headless(std::function<void()> after_drain) {
 }
 
 std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* position) {
-    if (item.kind == Kind::invoke) {
-        const auto* descriptor = find_command_descriptor(item.invocation.name);
-        item.barrier = descriptor && descriptor->barrier;
-    }
+    const auto refuse = [control = item.invocation.stream_control](CommandResult result) {
+        end_stream_control(control, result);
+        return ready(std::move(result));
+    };
+    const auto* descriptor = item.kind == Kind::invoke ? find_command_descriptor(item.invocation.name) : nullptr;
+    item.barrier = descriptor && descriptor->barrier;
+    // The server submits on the frame thread too, thus the sender names the window and not the thread.
+    const auto& sender = item.invocation;
+    item.window_edit = (!descriptor || descriptor->mutates) && sender.client.empty() && sender.connection.empty() &&
+                       (sender.origin == CommandOrigin::ui || sender.origin == CommandOrigin::builder);
+    bool next = false;
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = item.kind == Kind::invoke ? item.invocation.id : std::string();
-    if (closing_) return ready(shutdown_result(id));
+    if (closing_) return refuse(shutdown_result(id));
     const bool local = !headless_.joinable() || owner_ == std::this_thread::get_id();
     if (position && local) {
         if (owner_ != std::thread::id{} && owner_ != std::this_thread::get_id())
-            return ready(CommandResult::failure(id, Error(caliper_codes::kCommandWrongThread,
+            return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandWrongThread,
                 "Submit the command to the session thread.")));
         if (draining_)
-            return ready(CommandResult::failure(id, Error(caliper_codes::kCommandReentrant,
+            return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandReentrant,
                 "A handler cannot drain its own queue.")));
-        // Only a headless owner may pump earlier work. A frame may take one
-        // immediately available turn, never a backlog or its own readback.
-        if (frame_ready_ && item.barrier)
-            return ready(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
+        // Only a headless owner may pump earlier work. Two clients have no common order,
+        // thus a frame takes the next turn and leaves the work of the others to its drain.
+        next = static_cast<bool>(frame_ready_);
+        if (next && item.barrier)
+            return refuse(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
                 "Submit the capture asynchronously because the frame must draw.")));
-        if (frame_ready_ && !items_.empty())
-            return ready(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
-                "Submit the command asynchronously while the frame has pending work.")));
+        // The edits of one person have an order. A new panel cannot overtake an undo.
+        if (next && item.window_edit &&
+            std::any_of(items_.begin(), items_.end(), [](const Item& waiting) { return waiting.window_edit; }))
+            return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
+                "An earlier edit of the window waits for the next frame. Try again after it.")));
     }
-    if (items_.size() >= options_.max_waiting)
-        return ready(CommandResult::failure(
+    if (!next && items_.size() >= options_.max_waiting)
+        return refuse(CommandResult::failure(
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));
     std::future<CommandResult> f = item.promise.get_future();
-    items_.push_back(std::move(item));
+    items_.insert(next ? items_.begin() : items_.end(), std::move(item));
     if (position && local) {
         owner_ = std::this_thread::get_id();
-        *position = items_.size();  // Stop at this call even if another client submits during the drain.
+        *position = next ? 1 : items_.size();  // Stop at this call even if another client submits during the drain.
     }
     changed_.notify_one();
     return f;
@@ -243,8 +260,10 @@ std::size_t CommandQueue::drain(std::size_t max) {
         case Kind::invoke: {
             // A replacement card still needs consent. Only an accepted job
             // can replace a local subscriber's receipt with its end.
+            const auto control = item.invocation.stream_control;
             auto result = item.kind == Kind::approve ? registry_.dispatch_approval(item.approval, item.reissue)
                                                      : registry_.dispatch(std::move(item.invocation));
+            end_stream_control(control, result);
             if (item.follow && result.ok && result.result.contains("job"))
                 followers_.emplace(result.result.at("job").get<std::uint64_t>(), std::move(item.promise));
             else
@@ -289,7 +308,11 @@ void CommandQueue::finish_shutdown() {
     }
     for (auto& item : items) {
         if (item.reply) item.reply();
-        else item.promise.set_value(shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string()));
+        else {
+            auto result = shutdown_result(item.kind == Kind::invoke ? item.invocation.id : std::string());
+            end_stream_control(item.invocation.stream_control, result);
+            item.promise.set_value(std::move(result));
+        }
     }
     if (applied_) applied_(token_);
     registry_.stop_commands();

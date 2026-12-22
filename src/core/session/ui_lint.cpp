@@ -9,9 +9,7 @@
 #include <core/blueprint/state.h>
 #include <core/session/piece_commands.h>
 
-#if defined(CALIPER_HAVE_UI_VM)
-#include "runtime/interface_engine/ui_vm.h"
-#endif
+#include "core/blueprint/luau_checks.h"
 
 #include <algorithm>
 #include <map>
@@ -97,11 +95,9 @@ void collect_panel_refs(const blueprint::Panel& panel, RefCollector& refs) {
     }
 }
 
-#if defined(CALIPER_HAVE_UI_VM)
 bool contains_key(const std::vector<std::string>& keys, const std::string& target) {
     return std::find(keys.begin(), keys.end(), target) != keys.end();
 }
-#endif
 
 }  // namespace
 
@@ -110,15 +106,15 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
     std::vector<blueprint::Diagnostic> out;
     if (bp.panels.empty()) return out;
 
-#if defined(CALIPER_HAVE_UI_VM)
     struct ResolvedUiPanel {
         std::string panel_id;
-        caliper_ui::UiPieceAnalysis analysis;
+        LuauAnalysis analysis;
     };
     std::vector<ResolvedUiPanel> ui_panels;
     std::map<std::string, std::size_t> ui_panel_by_id;
 
-    for (std::size_t i = 0; i < bp.programs.size(); ++i) {
+    const auto* checks = luau_checks();
+    for (std::size_t i = 0; checks && i < bp.programs.size(); ++i) {
         const blueprint::Program& prog = bp.programs[i];
         if (!prog.piece || !prog.panel || prog.panel->empty()) continue;
         const blueprint::Panel* panel = bp.find_panel(*prog.panel);
@@ -128,8 +124,8 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
         const auto it = found.piece.files.find("ui.luau");
         if (it == found.piece.files.end() || it->second.empty()) continue;
 
-        caliper_ui::UiPieceAnalysis analysis = caliper_ui::analyze_ui_piece(it->second);
-        for (const caliper_ui::UiLintFinding& f : analysis.lint) {
+        LuauAnalysis analysis = checks->analyze(it->second);
+        for (const LuauFinding& f : analysis.lint) {
             blueprint::Diagnostic d;
             d.severity = blueprint::Severity::warning;
             d.code = f.code;
@@ -143,10 +139,6 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
         ui_panel_by_id[*prog.panel] = ui_panels.size();
         ui_panels.push_back({*prog.panel, std::move(analysis)});
     }
-#else
-    (void)library;
-    (void)workspace;
-#endif
 
     // Check: blueprint.lint_no_continuous_link
     RefCollector view_refs;
@@ -169,26 +161,20 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
     }
 
     bool any_geometric_view = false;
-#if !defined(CALIPER_HAVE_UI_VM)
-    bool has_ui_panel = false;
-#endif
+    bool has_continuous_link = false;
     for (const blueprint::Panel& panel : bp.panels) {
         if (is_non_ui_geometric_primitive(panel.primitive)) {
             any_geometric_view = true;
             collect_panel_refs(panel, view_refs);
         } else if (panel.primitive == blueprint::Primitive::ui) {
             collect_panel_refs(panel, view_refs);
-#if defined(CALIPER_HAVE_UI_VM)
+            // Without the compiler we cannot rule out a gesture inside a UI panel.
+            if (!checks) has_continuous_link = true;
             if (auto it = ui_panel_by_id.find(panel.id); it != ui_panel_by_id.end()) {
                 if (ui_panels[it->second].analysis.has_geometric_view) any_geometric_view = true;
             }
-#else
-            has_ui_panel = true;
-#endif
         }
     }
-
-    bool has_continuous_link = false;
 
     // Path A: continuous blueprint [[control]] linked to a geometric view, source transform, program, or UI piece.
     for (const blueprint::Control& ctrl : bp.controls) {
@@ -201,24 +187,20 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
 
         if (ctrl.kind == blueprint::ControlKind::transport && target->kind == blueprint::ControlTarget::Kind::cursor) {
             bool cursor_used = has_cursor_history_or_window || view_refs.references_cursor;
-#if defined(CALIPER_HAVE_UI_VM)
             for (const ResolvedUiPanel& up : ui_panels) {
                 if (up.analysis.has_geometric_view && up.analysis.reads_cursor) cursor_used = true;
             }
-#endif
             if (cursor_used && any_geometric_view) {
                 has_continuous_link = true;
                 break;
             }
         } else if (target->kind == blueprint::ControlTarget::Kind::state) {
             bool state_used = view_refs.states.count(target->name) > 0;
-#if defined(CALIPER_HAVE_UI_VM)
             for (const ResolvedUiPanel& up : ui_panels) {
                 if (up.analysis.has_geometric_view && contains_key(up.analysis.state_keys_read, target->name)) {
                     state_used = true;
                 }
             }
-#endif
             if (state_used && any_geometric_view) {
                 has_continuous_link = true;
                 break;
@@ -232,10 +214,9 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
     }
 
     // Path B: resolved UI piece direct continuous gesture or slider feeding a blueprint/cross-panel geometric view.
-#if defined(CALIPER_HAVE_UI_VM)
     if (!has_continuous_link) {
         for (const ResolvedUiPanel& up : ui_panels) {
-            if (up.analysis.has_continuous_gesture || up.analysis.has_continuous_ui_gesture) {
+            if (up.analysis.has_continuous_gesture) {
                 has_continuous_link = true;
                 break;
             }
@@ -257,12 +238,6 @@ std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library
             if (has_continuous_link) break;
         }
     }
-#else
-    if (has_ui_panel) {
-        // Without the UI VM, ui.luau cannot be inspected for continuous gestures or geometric views.
-        has_continuous_link = true;
-    }
-#endif
 
     if (!has_continuous_link) {
         blueprint::Diagnostic d;

@@ -109,10 +109,10 @@ public:
         }
     }
 
-    std::string approval_json(const std::string& approval_id, const std::string& browser_session) override {
+    std::string approval_json(const std::string& approval_id, const std::string& browser) override {
         try {
             return approval_state_json(approval_id, session_.registry().approval_decided(approval_id),
-                                       session_.registry().pending_approvals(), browser_session);
+                                       session_.registry().pending_approvals(), browser);
         } catch (...) {
             return "{\"approval\":null,\"state\":\"unknown\"}";
         }
@@ -197,11 +197,11 @@ RequestInvocation request_invocation(CommandRequest request) {
     r.invocation.name = std::move(request.name);
     r.invocation.args = std::move(args);
     r.invocation.origin = *origin;
-    if (*origin == CommandOrigin::viewer) r.invocation.stream_run_state = std::move(request.stream_run_state);
+    if (*origin == CommandOrigin::viewer) r.invocation.stream_control = std::move(request.stream_control);
     // The token's client names an agent the app started, or the browser
     // session (client browser, origin ui); no other token has one.
     if (*origin == CommandOrigin::agent || *origin == CommandOrigin::ui) r.invocation.client = std::move(request.client);
-    if (*origin == CommandOrigin::ui) r.invocation.session = std::move(request.session);
+    r.invocation.connection = std::move(request.connection);
     r.invocation.agent_turn = std::move(request.agent_turn);
     r.invocation.turn_open = std::move(request.turn_open);
     r.invocation.group = std::move(request.group);
@@ -219,7 +219,7 @@ std::unique_ptr<PendingCommand> queued_command(std::future<CommandResult> result
 
 std::string approval_state_json(const std::string& approval_id, bool decided,
                                 const std::vector<caliper_builder::PendingApproval>& pending,
-                                const std::string& browser_session) {
+                                const std::string& browser) {
     try {
         json j{{"approval", approval_id}, {"state", "unknown"}};
         if (decided) {
@@ -233,7 +233,7 @@ std::string approval_state_json(const std::string& approval_id, bool decided,
                 j["name"] = p.invocation.name;
                 j["origin"] = caliper_builder::command_origin_name(p.invocation.origin);
                 const bool show_review = p.invocation.name != "run.start" ||
-                                         caliper_builder::browser_owns_run_approval(p, browser_session);
+                                         caliper_builder::browser_owns_run_approval(p, browser);
                 j["review"] = show_review ? p.review : json(nullptr);
                 if (show_review && p.invocation.name == "run.start") {
                     if (const auto interpreter = caliper_builder::run_review_interpreter(p.review))

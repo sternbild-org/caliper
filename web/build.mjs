@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const at = (...p) => path.join(here, ...p);
+const js = (...p) => at('..', 'sdk', 'js', ...p);
 const dist = at('dist');
 fs.mkdirSync(dist, { recursive: true });
 const docsEmbed = at('docs-embed');
@@ -107,7 +108,7 @@ function writePalette() {
     '];',
     '',
   ].join('\n');
-  const file = at('src', 'render', 'palette.gen.ts');
+  const file = js('colors', 'palette.gen.ts');
   if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);
 }
 writePalette();
@@ -115,10 +116,10 @@ writePalette();
 const banner = { js: '/* @caliper/view, Apache License 2.0 */' };
 const common = { bundle: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', logLevel: 'warning', banner };
 
-await esbuild.build({ ...common, entryPoints: [at('src/index.ts')], outfile: path.join(dist, 'caliper-view.js') });
-await esbuild.build({ ...common, entryPoints: [at('src/widget.ts')], outfile: path.join(dist, 'caliper-widget.js') });
-await esbuild.build({ ...common, entryPoints: [at('src/controls-widget.ts')], outfile: path.join(dist, 'caliper-controls-widget.js') });
-await esbuild.build({ ...common, entryPoints: [at('src/docs-embed.ts')], outfile: path.join(docsEmbed, 'caliper-replay.js') });
+await esbuild.build({ ...common, entryPoints: [js('index.ts')], outfile: path.join(dist, 'caliper-view.js') });
+await esbuild.build({ ...common, entryPoints: [js('widget.ts')], outfile: path.join(dist, 'caliper-widget.js') });
+await esbuild.build({ ...common, entryPoints: [js('controls-widget.ts')], outfile: path.join(dist, 'caliper-controls-widget.js') });
+await esbuild.build({ ...common, entryPoints: [js('docs-embed.ts')], outfile: path.join(docsEmbed, 'caliper-replay.js') });
 
 const page = await esbuild.build({
   ...common, banner: {}, entryPoints: [at('src/page/main.ts')], write: false, external: ['./caliper-view.js'],
@@ -145,7 +146,7 @@ fs.writeFileSync(path.join(dist, 'blueprint.html'),
   blueprintTemplate.replace('/*@FONTS@*/', () => fonts).replace('/*@SCRIPT@*/', () => blueprintScript));
 
 if (process.argv.includes('--test')) {
-  for (const name of ['text-params', 'blueprint-colormaps', 'replay', 'audio-player']) {
+  for (const name of ['text-params', 'blueprint-colormaps', 'blueprint-commands', 'replay', 'audio-player']) {
     const nodeTest = at(`test-dist/${name}.mjs`);
     await esbuild.build({
       bundle: true, platform: 'node', format: 'esm', logLevel: 'warning',

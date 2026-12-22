@@ -5,9 +5,9 @@
 // It uses the elements only through the DOM, so the page bundle does not
 // carry a second copy of them.
 
-import type { StreamClient } from '../client/stream.js';
-import { PRODUCTS } from '../names.gen.js';
-import { kindName, type ViewEntry } from '../protocol/messages.js';
+import type { StreamClient } from '../../../sdk/js/client/stream.js';
+import { PRODUCTS } from '../../../sdk/js/names.gen.js';
+import { kindName, type ViewEntry } from '../../../sdk/js/protocol/messages.js';
 
 export interface PageParts {
   grid: HTMLElement;

@@ -170,6 +170,22 @@ TEST_CASE("hostile lines get the JSON-RPC error they call for") {
     CHECK(pong["result"] == json::object());
 }
 
+TEST_CASE("the instructions name the groups of the tools that the built-in table gives") {
+    ServerOptions o;
+    // history.undo is the person's own command, thus it gives no tool and its group is absent.
+    for (const char* name : {"run.state", "run.list", "history.undo", "catalog.list", "camera.get"}) {
+        const CommandDescriptor* d = find_command_descriptor(name);
+        REQUIRE(d);
+        o.builtin_table.push_back(*d);
+    }
+    Harness h(o);
+    const std::string expected = " Tools use the group prefixes run, catalog, and camera, and tool_schema returns ";
+    const json legacy = h.request(1, "initialize", {{"protocolVersion", "2025-11-25"}, {"capabilities", json::object()}});
+    CHECK(legacy["result"]["instructions"].get<std::string>().find(expected) != std::string::npos);
+    const json discovered = h.request(2, "server/discover", modern());
+    CHECK(discovered["result"]["instructions"].get<std::string>().find(expected) != std::string::npos);
+}
+
 TEST_CASE("the legacy handshake negotiates a revision and serves the client") {
     Harness h;
     // ping works before initialize; other requests need a revision.

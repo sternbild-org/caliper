@@ -6,8 +6,8 @@ seq = { type = "integer", minimum = 1, description = "Event number. Zero marks t
 time = { type = "string", description = "UTC time in ISO 8601 format with milliseconds." }
 kind = { "$use" = "event_kind", description = "What happened." }
 panel = { type = ["string", "null"], description = "Panel or control ID, or null outside a panel." }
-view = { type = ["string", "null"], description = "Live view name for a pick or selection, or null." }
-origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "script"], description = "Source of the event. The app reports host state as ui." }
+view = { type = ["string", "null"], description = "Stream name for a pick or selection, or null." }
+origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "viewer", "script"], description = "Source of the event. The app reports host state as ui." }
 
 [kinds]
 pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"]
@@ -64,13 +64,9 @@ message = "Last progress message from the job."
 reason = "Cause of failure or cancellation. Empty on success. For a command job, only the submitter of the command and the person receive it."
 
 [meanings.app]
-instrument = "ID of the instrument on the page. Empty outside an instrument."
-run = "ID of the managed run on the page. Empty without a managed run."
-attached = "True while the page has an attached live source."
+run = "ID of the managed run of the attachment. Empty without a managed run."
 
 [fields]
-entity = { type = "string", description = "pick: the entity path of the item picked." }
-primitive = { type = "string", description = "pick: the scene part of the item, such as points or boxes." }
 index = { type = ["integer", "array"], items = { type = "integer" }, description = "Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1." }
 # Indices, stamps and source positions are unsigned. Zero also represents an absent source position.
 item = { type = "integer", minimum = 0, description = "pick of a piece's item: the element index in the item map's resource." }
@@ -78,8 +74,6 @@ row_id = { type = ["integer", "null"], description = "pick: the item's row in th
 # The scene point has x, y and z coordinates. Image pixels have only x and y.
 position = { type = ["array", "null"], minItems = 3, maxItems = 3, items = { type = "number" }, description = "pick: the point hit, in scene coordinates, or null without depth." }
 pixel = { type = "array", minItems = 2, maxItems = 2, items = { type = "integer" }, description = "pick on an image: the pixel, x then y." }
-# The selection codec bounds the entity list. Each entry pairs item indices with source rows.
-entities = { type = "array", maxItems = 256, description = "select: the items selected by entity; empty when the selection was cleared.", items = { type = "object", additionalProperties = false, required = ["entity", "primitive", "indices", "row_ids"], properties = { entity = { type = "string", description = "The entity path." }, primitive = { type = "string", description = "The scene part." }, indices = { type = "array", items = { type = "integer" }, description = "The items' indices in the batch." }, row_ids = { type = "array", items = { type = ["integer", "null"] }, description = "The items' rows in the source tensor." } } } }
 truncated = { type = "boolean", description = "True if the selection exceeded the item limit." }
 fields = { description = "Pick fields or item map values by name." }
 annotation = { type = "string", description = "pick: the id of the annotation that was picked." }
@@ -124,10 +118,48 @@ message = { type = "string", description = "Last job message or program diagnost
 line = { type = "integer", minimum = 0, description = "program with change refused: the line in the source, or 0." }
 column = { type = "integer", minimum = 0, description = "program with change refused: the column in the source, or 0." }
 job = { type = "integer", description = "Job ID. Caliper App reserves zero for submissions without an ID." }
-label = { type = "string", description = "Job name in the tray." }
+label = { type = "string", description = "Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command." }
 progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
 reason = { type = "string", description = "Cause of failure, denial or cancellation. Empty for other states." }
 replacement = { type = "string", description = "New approval ID after a change to the reviewed content. Empty without a replacement." }
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }
-attachment = { type = "string", description = "Live session ID, or an empty string when absent." }
+attachment = { type = "string", description = "Attachment ID, or an empty string when absent." }
+
+# Picks and selections use the same wire names for the entity and its scene part.
+[fields.entity]
+type = "string"
+description = "pick: the entity path of the item picked."
+
+[fields.primitive]
+type = "string"
+description = "pick: the scene part of the item, such as points or boxes."
+
+# The selection codec bounds the entity list. Each entry pairs item indices with source rows.
+[fields.entities]
+type = "array"
+maxItems = 256
+description = "select: the items selected by entity; empty when the selection was cleared."
+
+[fields.entities.items]
+type = "object"
+additionalProperties = false
+required = ["entity", "primitive", "indices", "row_ids"]
+
+[fields.entities.items.properties.entity]
+type = "string"
+description = "The entity path."
+
+[fields.entities.items.properties.primitive]
+type = "string"
+description = "The scene part."
+
+[fields.entities.items.properties.indices]
+type = "array"
+items = { type = "integer" }
+description = "The items' indices in the batch."
+
+[fields.entities.items.properties.row_ids]
+type = "array"
+items = { type = ["integer", "null"] }
+description = "The items' rows in the source tensor."

@@ -7,7 +7,7 @@ This page describes the processes of Caliper, its three runtime pipelines and th
 ```mermaid
 flowchart TB
     subgraph desktop["Caliper App Process"]
-        host["Caliper App (src/app/main.cpp, src/runtime/)"]
+        host["Caliper App (src/app/application/, src/runtime/)"]
         embed["Caliper C++ View Part (sdk/c/include/caliper/, src/runtime/embed/)"]
         builder["Headless Builder (src/core/)"]
         runner["ModelRunner (src/core/runner/)"]
@@ -32,7 +32,7 @@ flowchart TB
     end
 
     subgraph browser["Browser Process"]
-        web["Caliper JS and WebAssembly (web/src/, web/wasm/)"]
+        web["Caliper JS and WebAssembly (sdk/js/, web/wasm/)"]
     end
 
     acp -->|"ACP v1 stdio"| host
@@ -69,13 +69,15 @@ Agent processes stay isolated from both the app UI and the Python model. Caliper
 
 Live instrumentation starts in the user's Python script when it calls `caliper.show()`, `caliper.watch()`, `caliper.scene()`, or `caliper.step()`. `sdk/python/caliper/_adapter.py` (`TorchAdapter` and `StepMarks`) implements the PyTorch boundary. It exports contiguous tensors through DLPack without copies and installs forward and gradient hooks. On MPS, it records `torch.mps.Event` marks so the runtime measures step latency without a stall on the training queue.
 
-When a viewer installs a GPU program or piece derive half, `sdk/python/caliper/_programs.py` loads `caliper._producer` (`sdk/python/src/_producer.mm` over `src/compute/producer/`) on demand. At each due step under the adaptive cadence, the producer runtime waits on the step mark and runs WGSL passes on its own queue. It then waits for completion and hands output resources to the publish path. Three checks keep model tensors read-only: Naga WGSL validation, binder reflection checks, and read-only `ExternalBuffer` imports in `caliper_gfx`.
+When a viewer installs a GPU program or piece derive half, `sdk/python/caliper/_programs.py` loads `caliper._producer` (`sdk/python/src/_producer.mm` or `_producer.cpp` over `src/compute/producer/`) on demand. At each due step under the adaptive cadence, the producer runtime waits on the step mark and runs WGSL passes on its own queue. The graphics backend waits for completion before the producer publishes the output. A registered pool transfers each distinct input segment once per pass. A retained output keeps its allocation until the last capsule releases it. Three checks keep model tensors read-only: Naga WGSL validation, binder reflection checks, and read-only `ExternalBuffer` imports in `caliper_gfx`.
 
 Snapshots, series chunks, scene updates, and piece resources leave Python over one of two transports. On the local shared-memory route, `sdk/python/caliper/_ring.py` (`SnapshotRing`) writes tensor data into shared-memory slots mapped by `caliper._live`. On the network route, `sdk/python/caliper/_net_ring.py` (`NetRing`) stages asynchronous copies into pinned host memory. The `caliper.net` pump thread polls GPU completion events and hands finished payloads to `sdk/python/src/_netio.cpp`. That native sender encodes and transmits the Caliper Net wire protocol (version 3.2) frames over loopback WebSockets on a C++ thread that never acquires the Python GIL.
 
 On the viewer side, frames travel either directly from the producer or through `Hub` in `src/protocol/net/` (`hub.cpp`, `hub_flow.cpp`, `hub_scene.cpp`). The hub shares snapshot payloads across viewers without per-viewer copies and enforces latest-wins flow control per subscription. It keeps scene resource bundles intact before it drains other frames. Inside the app, `NetSource` (`src/runtime/live/live_net_source.h`) copies wire payloads into a four-slot ring of shared-storage Metal buffers, while `ShmSource` (`src/compute/live/live_run.cpp`) reads shared-memory slots directly.
 
-On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `SceneTree`, and `ScenePieces` (`src/runtime/draw/scene_pieces.h`) maps scene batches and overrides to library pieces. `DrawRuntime` (`src/runtime/draw/draw_runtime.h`) then composes and submits WGSL passes, and `caliper_gfx::Backend` (`src/compute/gfx/gfx.h`) renders Metal pixels. Caliper JS decodes the same wire protocol (version 3.2) stream in `web/wasm/` (`caliper_wire`, `caliper_view_layer`) for WebGPU or in `web/src/protocol/` for Canvas 2D views.
+Each source supplies a `Snapshot` with an `ExternalMemory` description and the tensor device. The viewer passes the payload and label offsets separately because both regions share the same allocation. The CPU address gives the catalog and audio views access to the same bytes. The source keeps the slot until the viewer releases its claim.
+
+On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `SceneTree`, and `ScenePieces` (`src/runtime/draw/scene_pieces.h`) maps scene batches and overrides to library pieces. `DrawRuntime` (`src/runtime/draw/draw_runtime.h`) then composes and submits WGSL passes, and `caliper_gfx::Backend` (`src/compute/gfx/gfx.h`) renders Metal pixels. Caliper JS decodes the same wire protocol (version 3.2) stream in `web/wasm/` (`caliper_wire`, `caliper_view_layer`) for WebGPU or in `sdk/js/protocol/` for Canvas 2D views.
 
 ## Command and Blueprint Pipeline
 
@@ -87,7 +89,10 @@ A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
 Only a headless caller can wait for the queue.
-The frame can make an immediate call if the queue is empty and the command needs no readback.
+The frame can make an immediate call if the command needs no readback.
+Such a call takes the next turn and leaves the waiting work of the other clients to the drain, because two clients have no common order.
+Thus a command of an agent cannot stop an edit of the person.
+The edits of the person keep their order: while an earlier workspace change from the window waits, an immediate one gets `command.busy`.
 Other calls on the frame must submit the command and return to the renderer.
 
 The drain gives handlers and reply functions a token that identifies its turn.
@@ -105,15 +110,33 @@ For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
 
 The Luau controls and the run bar submit `run.set_param`, `run.action` or `run.pause`.
-The session records each completed edit and publishes a `control` event.
+A Luau slider that is bound to a value or to a state submits `control.set`.
+The runtime of a blueprint does not know a command queue, because the same runtime draws in the app and in a browser page.
+It collects the commands of one draw, and its host takes them after the draw.
+The app submits them to the session queue.
+A browser page has no session, thus it applies `control.set` to its own copy of the values and refuses each other command.
+The session records each completed edit of the run and publishes a `control` event.
 The run bar and the blueprint read the same pending requests and producer replies.
-The slider can send intermediate values because a script can use them at each checkpoint.
-Only the release commits the edit.
+
+A slider that moves submits previews.
+A preview is the same command in the same queue, with the same checks and the same visible refusal.
+It has no journal entry and no `control` event, because both record completed edits and the person can still replace the value.
+The script can use each preview at a checkpoint, and the `run` events then report the value that the script applied.
+The release submits the committed value as a command without the preview mark.
+That command gets the one `control` event, and a run command also gets the one journal entry.
+`control.set` has no journal entry, because it changes the view and not the data of the workspace.
+
+A control that a person uses shows the refusal of its command and the reason.
+A blueprint control shows it in the tooltip in which a disabled control gives its reason, with the words of a panel notice.
+The run bar shows it in the notice that also shows a refusal of the script.
+A later success of the blueprint control removes its refusal.
 
 The app hub checks the viewer, the stream and the producer before it submits a run control.
-The command result releases the packet on the original route.
+The hub keeps the packet, and the command claims the route as its last step.
+If the viewer or the producer left before the claim, the command fails, and the journal records the failure.
+A claimed route cannot end before the hub sends its packet, and the packet keeps its place in the send queue of the producer.
+The end of the command wakes the hub, which then sends the packet or returns the reason of the refusal to the viewer.
 The hub thread owns the socket and returns the reply with the viewer's request ID.
-If the connection ends, the hub discards the route.
 A stand-alone relay has no workspace or journal.
 
 A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
@@ -127,11 +150,14 @@ Its function cannot capture the session.
 It can report progress but cannot change the session.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
 The end of a command job carries the answer of the command: the result of a success, or the code, reason and location of a failure.
-The answer belongs to the client that submitted the command, because job IDs are sequential and an answer can hold the data of the person.
-The job stores that client as its owner at admission (`CommandOwner` in `src/core/commands/command.h`).
-`event_json` writes the answer only for a reader that the owner allows.
-The rule is the rule of `approval.result`: the same origin, client and browser session, or the local window of the person.
+The answer belongs to the connection that submitted the command, because job IDs are sequential and an answer can hold the data of the person.
+The server makes a random identity with each token, and puts it into each request of that token (`CommandInvocation::connection`).
+The job stores that identity as its owner at admission (`CommandOwner` in `src/core/commands/command.h`).
+`event_json` writes the answer and the argument in the label only for a reader that the owner allows.
+The owner allows the same connection and the local window of the person. An empty identity allows the person alone.
+`approval.result`, `approval.cancel` and `job.cancel` use the same rule.
 Every other client follows the same job states without the answer, live and in a snapshot alike.
+[Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
 
 The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
 The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.
@@ -207,7 +233,7 @@ sequenceDiagram
     Link-->>Session: "Deliver final command output"
 ```
 
-Interpretability and intervention commands travel over the same run link as ordinary controls without a second socket. Interpretability commands (`feature.dictionary`, `feature.show`, `feature.examples`, `trace.run`, `trace.status`, `trace.read`, `trace.validate`, `patch.sweep`) and intervention commands (`intervene.points`, `intervene.set`, `intervene.clear`, `intervene.list`) enter `Session`. `Session` delegates each call to `RunControl` (`AppRunControl` for the attached script or `ModelRunner::control_of()` for a managed run). That control handle sends `CONTROL` frames over the wire protocol through `RunConnection` or `NetSource` and `Hub`.
+Interpretability and intervention commands travel over the same run link as ordinary controls without a second socket. Interpretability commands (the `feature`, `trace` and `patch` groups of the [MCP Command Reference](../reference/mcp-commands.md)) and intervention commands (the `intervene` group) enter `Session`. `Session` delegates each call to `RunControl` (`AppRunControl` for the attached script or `ModelRunner::control_of()` for a managed run). That control handle sends `CONTROL` frames over the wire protocol through `RunConnection` or `NetSource` and `Hub`.
 
 Interpretation calls use op `interpret` under capability `interpretation` with a 256 KiB (`262,144` byte) JSON payload cap (`CALIPER_NET_INTERPRET_MAX_BYTES`). `sdk/python/caliper/_interpret_protocol.py` also enforces strict limits on string length, list length, depth, and value count. Interventions use op `intervene` under capability `interventions`, while free-text parameters travel under capability `text_params` with a 4,096 UTF-8 byte limit (`CALIPER_NET_PARAM_TEXT_MAX`).
 
@@ -219,11 +245,13 @@ Before publication, the service opens `_publication_scope` (`sdk/python/caliper/
 
 [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the ownership rules for every thread. This section gives the objects, locks and queues of each thread.
 
-The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/main.cpp`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread.
+The frame loop in `src/app/application/frame_loop.cpp` runs on the desktop frame thread. The methods in each source file share one `CaliperApp` instance. The frame loop submits the frame and processes capture before it handles Home or Detach. The methods in `src/app/application/instruments.cpp` close instrument and blueprint pages. The methods in `src/app/application/live.cpp` close the live page or detach the live session.
+
+The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/application/application.h`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread.
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
 
-Background host threads stay isolated behind narrow mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop, and `ApiServer` adds one PNG encoder thread so `capture.frame` never delays the hub or frame loop. `ModelRunner` runs one poll thread and guards its run table with one mutex. Each `RunConnection` belongs exclusively to the runner thread except for thread-safe `wake()`.
+Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` uses a separate PNG encoder thread to keep `capture.frame` off the hub and frame loops. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
 
 Other host subsystems use small dedicated threads for I/O and DuckDB summaries. `AcpClient` runs dedicated JSON-RPC reader, writer, and stderr threads that push `AcpEvent` values into a bounded queue polled on the frame thread. `MetricsCatalog` refreshes DuckDB series summaries on its own thread every 250 ms by default. `NetSource` copies wire snapshots into its four-slot Metal buffer ring on a network thread and takes its slot mutex only across index swaps.
 
@@ -233,7 +261,7 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 
 | Thread | Owner | Responsibility | Synchronization |
 |---|---|---|---|
-| Desktop frame thread | `CaliperApp` (`src/app/main.cpp`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Sole owner of changes to the session |
+| Desktop frame thread | `CaliperApp` (`src/app/application/application.h`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Sole owner of changes to the session |
 | Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
 | Browser page thread | Caliper Web | Browser events, Luau slices, and WebGPU replay | Keeps each private context across slices |
 | Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | Instrument `caliper.jobs.v1` tasks | Job events |

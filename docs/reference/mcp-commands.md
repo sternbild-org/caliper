@@ -11,8 +11,7 @@ Continuous integration runs `python tools/registry.py --check` and fails when th
 
 The `caliper-mcp` server exposes every command with `agents: true` as one Model Context Protocol tool whose name replaces the first dot with an underscore.
 For example, `panel.create` becomes `panel_create`, while its MCP `title` keeps the dotted command name.
-Each declaration carries the command `brief`, the generated `tool_args` declaration of the top-level arguments, and the `result` output schema.
-The declaration names one type per schema node, and an argument of more than one type is an `anyOf` of single types.
+Each declaration carries the command `brief`, the top-level `args` property types with `required`, and the `result` output schema.
 The local read-only `tool_schema` tool returns the full `summary`, flags, example, and nested `args` schema on demand.
 The server still validates every tool call against the full command `args` schema before dispatch.
 Commands that return `png_base64` (`capture_frame` and `panel_render`) return MCP `image/png` content alongside the JSON metadata.
@@ -39,7 +38,7 @@ The list is not complete, and [Refusal Codes](refusal-codes.md) gives each code.
 
 ## Group Summary
 
-The command table defines 112 commands across 30 groups: 104 MCP tools for agents and 8 session-only commands.
+The command table defines 113 commands across 33 groups: 104 MCP tools for agents and 9 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
@@ -192,8 +191,8 @@ Approval commands read, withdraw and decide the requests that wait for the perso
 
 | MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
 |---|---|---|---|---|---|---|---|---|
-| `approval_cancel` | `approval.cancel` | `change` | None | `approval` (string, required) | `approval` (string, required) | None stated | Withdraws a pending command before the person decides. | Cancel a request from the same origin and client or from the app window. A browser can cancel only its own request. The approval event reports cancelled. This operation grants no permission. |
-| `approval_result` | `approval.result` | `read` | `read-only` | `approval` (string, required) | `response` (object, required) | None stated | Reads the command result for an approval ID after the decision. | After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. |
+| `approval_cancel` | `approval.cancel` | `change` | None | `approval` (string, required) | `approval` (string, required) | None stated | Withdraws a pending command before the person decides. | Cancel a request that came in on the same connection. The app window can cancel each request. The approval event reports cancelled. This operation grants no permission. |
+| `approval_result` | `approval.result` | `read` | `read-only` | `approval` (string, required) | `response` (object, required) | None stated | Reads the command result for an approval ID after the decision. | After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. Only the connection that sent the command and the app window can read the response. |
 
 ## Provenance Review Commands
 
@@ -304,7 +303,7 @@ Command jobs report their results through [job events](wire-protocol.md#command-
 
 | MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
 |---|---|---|---|---|---|---|---|---|
-| `job_cancel` | `job.cancel` | `change` | None | `job` (integer, required) | `requested` (boolean, required) | None stated | Requests cancellation of a command job. | Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. |
+| `job_cancel` | `job.cancel` | `change` | None | `job` (integer, required) | `requested` (boolean, required) | None stated | Requests cancellation of a command job. | Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. Only the connection that sent the command and the app window can cancel its job. |
 
 ## Event Stream Commands
 
@@ -390,7 +389,7 @@ History commands inspect undo and redo steps in the session journal.
 
 ## Session-Only Commands
 
-Commands with `agents: false` belong to the person: the history moves of the desktop application, the decision on a review card, which the browser session of Caliper Web also sends, and the side chat's conversation, which only the desktop application sends.
+Commands with `agents: false` belong to the person.
 The `caliper-mcp` server omits them from `tools/list` and refuses them for `mcp` and `agent` origins.
 
 | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
@@ -399,6 +398,7 @@ The `caliper-mcp` server omits them from `tools/list` and refuses them for `mcp`
 | `chat.send` | `change` | `frame-thread` | `text` (string, required) | `state` (one of `"none"`, `"no_agent"`, `"idle"`, `"starting"`, `"ready"`, `"running"`, `"cancelling"`, `"needs_login"`, `"exited"`, `"failed"`, required) | `acp.turn_active`, `chat.no_agent` | Sends a message to the side chat's agent, as the chat's input does. | Sends the person's message to the agent of the side chat, as Enter in the chat's input does, and makes the chat when the app has not made it yet. The agent starts first when it does not run, and the message waits for its session. One turn runs at a time: during a turn, or while a message waits for the agent's start, it is refused with acp.turn_active, and with no agent with chat.no_agent. A fault of the agent's start shows in the conversation as a FAILED row, and state is failed. The input's own text and draft stay as they are. |
 | `chat.cancel` | `change` | `frame-thread` | None | `state` (one of `"none"`, `"no_agent"`, `"idle"`, `"starting"`, `"ready"`, `"running"`, `"cancelling"`, `"needs_login"`, `"exited"`, `"failed"`, required) | None stated | Cancels the side chat's running turn, as the chat's Cancel button does. | Asks the side chat's agent to end its running turn, as the chat's Cancel button does: state is cancelling until the agent ends the turn, which then ends with STOPPED. Without a running turn it changes nothing and returns the state. |
 | `chat.answer` | `change` | `frame-thread` | `item` (integer, required), `option` (string, required) | `item` (integer, required), `answer` (string, required) | `acp.unknown_permission`, `acp.unknown_option` | Answers the side chat agent's own permission request with one of its options. | Answers one of the agent's own permission requests, the conversation's item whose serial is item, with the option whose id is option, as a click on that button of the request does. A request that is not open, because it was answered or withdrawn, is refused with acp.unknown_permission and its outcome in the message; an option it does not offer with acp.unknown_option. |
+| `provenance.approve` | `edit` | `mutates`, `approval` | `sha256` (string, required), `target` (string, required) | `approved` (boolean, required), `sha256` (string, required), `target` (string, required) | None stated | Approves a reviewed piece or program hash in a foreign blueprint. | Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. Only the person's own UI sends it. |
 | `approval.decide` | `change` | None | `approval` (string, required), `decision` (one of `"approve"`, `"deny"`, required) | `approval` (string, required), `decision` (one of `"approve"`, `"deny"`, required) | None stated | Approves or denies a command held on a user review card in Caliper App. | Approves or denies one command that waits for the person's approval on a review card, as the card's Approve and Deny buttons do. It answers at once; the command the card holds runs or is refused at the app's next frame, and approval.result reads its outcome. Only the person's own UI sends it. |
 | `history.undo` | `change` | `mutates`, `frame-thread`, `job-by-step` | `steps` (integer, optional, default `1`) | `steps` (list of object, required), `can_undo` (boolean, required), `can_redo` (boolean, required) | None stated | Reverts one or more recent workspace steps from the session undo stack. | Undoes the most recent change to the workspace, or the given number of steps. A step is one command, several commands sent with the same group, or a run of commands merged by a merge key, such as a slider drag. Undo restores the open blueprint and the saved loader recipes; it does not undo saving an instrument or running a loader. Undo is the person's tool: the app's UI, the builder and programs over Caliper API may undo, and an agent may not; an agent takes back a change with an edit. history.list shows the steps first. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy. |
 | `history.redo` | `change` | `mutates`, `frame-thread`, `job-by-step` | `steps` (integer, optional, default `1`) | `steps` (list of object, required), `can_undo` (boolean, required), `can_redo` (boolean, required) | None stated | Reapplies one or more recently undone workspace steps from the redo stack. | Redoes the step that was undone most recently, or the given number of steps. Any new change to the workspace clears what can be redone. Redo is the person's tool, as undo is: an agent may not redo. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy. |

@@ -70,7 +70,7 @@ options = { up = "+z", axes = true }
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
 
-In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md) lists their keys. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum, the maximum and the values of its arrays. It also gives the programs of the panel ([Caliper API](../agents/http-api.md#get-v0blueprint)).
+In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md#events) describes the events. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum, the maximum and the values of its arrays. It also gives the programs of the panel ([Caliper API](../agents/http-api.md#get-v0blueprint)).
 
 ## Controls
 
@@ -102,7 +102,7 @@ Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `tr
 | `button` | `action:<name>`, `run:pause` | None |
 | `transport` | `cursor` | `speed`, `keys` |
 
-A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. A control sends its value to the attached script directly, so it shows no approval card. Each finished edit gives one `control` event with the origin `ui`.
+A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session records the final edit in the journal and publishes one `control` event.
 
 ## Programs
 
@@ -176,9 +176,7 @@ When `layout_locked` is `true`, every panel and control becomes non-closable and
 
 The commands `control.create`, `control.patch` and `control.remove` edit the open blueprint as the panel commands do. Each one has a dry run, a diff, review for the origins that have it on, one undo step and a journal entry.
 
-`control.create` takes `id`, `kind` and `bind`, and optionally `title`, `closable`, `options`, `place` and `dry_run`. The argument `place` takes `target`, `where` (`beside`, `above`, `below` or `tabbed`) and `ratio`, and its target can be a panel or a control. Without `place`, the control joins the row of controls under the layout. `control.patch` takes `id` and a merge patch of `kind`, `title`, `closable`, `bind` and `options`. A key set to null is removed, and the id cannot change. `control.remove` takes `id` and removes the control from the layout. It fails with `control.not_closable` when `closable` is `false`, and with `layout.locked` when `layout_locked` is `true`.
-
-The result of `control.create` and `control.remove` holds `id`, `warnings`, `diff` and `applied`. The result of `control.patch` holds `control` instead of `id`. A control id that exists fails with `control.exists`, and an unknown one fails with `control.not_found`.
+[Blueprint Control Commands](../reference/mcp-commands.md#blueprint-control-commands) lists the arguments. A new control goes beside a panel or a control that the call names. Without a place, the control joins the row of controls under the layout. `control.patch` takes a merge patch: a key set to null is removed, and the id cannot change. `control.remove` also removes the control from the layout. [Interactive Controls](../reference/refusal-codes.md#interactive-controls) lists the codes.
 
 ## Validator Codes
 

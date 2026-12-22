@@ -13,7 +13,45 @@ sys.path.insert(0, str(HERE))
 import generate_examples_docs as gen_examples
 import generate_packages_reference as gen_pkgs
 import generate_piece_reference as gen_piece
+import registry
+import registry_command_docs
 import registry_examples
+
+
+class McpGeneratorTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        folder = self.root / "registry"
+        folder.mkdir()
+        for name in ("commands", "versions", "codes", "events"):
+            source = HERE.parent / "registry" / f"{name}.toml"
+            (folder / source.name).write_bytes(source.read_bytes())
+        registry.write_registries(self.root, ["commands"])
+        self.out = self.root / registry_command_docs.REFERENCE_REL
+
+    def test_write_and_check_passes(self):
+        rendered = self.out.read_text(encoding="utf-8")
+        for text in ("`app_info`", "`history.undo`", "`tool_schema`", "Effect", "Flags",
+                     "Parameters", "Summary", "code-conventions.md#generated-files-and-manual-mirrors",
+                     "[Caliper MCP](../agents/mcp-server.md)", "[Caliper API](../agents/http-api.md)"):
+            self.assertIn(text, rendered)
+        data = registry.load_registry(self.root, "commands")
+        self.assertIn(data["commands"][0]["brief"], rendered)
+        self.assertNotIn("the host", data["groups"]["events"]["summary"])
+        self.assertEqual(registry.check_registries(self.root, ["commands"]), [])
+
+    def test_group_count_covers_session_only_commands(self):
+        data = registry.load_registry(self.root, "commands")
+        data["commands"] = [row for row in data["commands"] if row["name"] in ("app.info", "history.undo")]
+        rendered = registry_command_docs.render_reference(data)
+        self.assertIn("defines 2 commands across 2 groups: 1 MCP tools for agents and 1 session-only commands.", rendered)
+
+    def test_drift_fails(self):
+        self.out.write_text("changed\n", encoding="utf-8")
+        problems = registry.check_registries(self.root, ["commands"])
+        self.assertIn(f"{registry_command_docs.REFERENCE_REL}: drifted from registry/commands.toml", problems)
 
 
 class PieceGeneratorTest(unittest.TestCase):

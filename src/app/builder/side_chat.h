@@ -336,8 +336,8 @@ public:
         // "Accept edits", "Read only", "Allow all"); "" or none hides it.
         std::function<std::string()> permission_mode;
         // Sets it: "ask", "accept_edits", "read_only", or "allow_all" from
-        // its own menu item only.
-        std::function<void(const std::string& mode)> set_permission_mode;
+        // its own menu item only. Gives the error of a failed save.
+        std::function<caliper_builder::Error(const std::string& mode)> set_permission_mode;
         // While the saved file still holds Allow all after a failed save of
         // another mode, what the banner says instead ("" or none otherwise);
         // the banner then stays, and End saves the chosen mode again.
@@ -351,11 +351,11 @@ public:
         // The HTTP server binds the open turn to this chat's token.
         std::function<std::string(bool open)> set_turn;
         std::function<caliper_builder::HistoryStepSummary()> top_step;
-        // Starts the undo of the top step. False means a refusal. A step with
+        // Starts the undo of the top step, or gives the refusal. A step with
         // a loader change or a saved instrument change runs as a job, and
         // `*job` then gets its ID. undo_end gives the end of that job: nothing
         // while it runs, then its error, which is empty after a success.
-        std::function<bool(std::uint64_t step_id, std::uint64_t* job)> undo_step;
+        std::function<caliper_builder::Error(std::uint64_t step_id, std::uint64_t* job)> undo_step;
         std::function<std::optional<caliper_builder::Error>(std::uint64_t job)> undo_end;
     };
 
@@ -508,6 +508,7 @@ private:
     ChatItem* find_tool(const std::string& id);
     ChatItem* last_of(ChatItem::Kind kind);
     void notice(const std::string& tag, const caliper_builder::Error& error, std::vector<std::string> lines = {});
+    void set_permission_mode(const std::string& mode);
     void refresh_agents();
 
     Options options_;

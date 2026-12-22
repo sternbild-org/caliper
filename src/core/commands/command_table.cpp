@@ -37,7 +37,6 @@ Table build() {
             d.args = parse_or_note(row.args, d.name + " args", t.errors);
             d.result = parse_or_note(row.result, d.name + " result", t.errors);
             if (row.job_result.count != 0) d.job_result = parse_or_note(row.job_result, d.name + " job_result", t.errors);
-            d.tool_args = parse_or_note(row.tool_args, d.name + " tool_args", t.errors);
             const json examples = parse_or_note(row.examples, d.name + " examples", t.errors);
             if (examples.is_array()) d.examples.assign(examples.begin(), examples.end());
             d.mutates = row.mutates;

@@ -21,7 +21,7 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
     from tools import registry_commands
 
 PYTHON_REL = "sdk/python/caliper/agent/_commands_gen.py"
-TYPESCRIPT_REL = "web/src/commands.gen.ts"
+TYPESCRIPT_REL = "sdk/js/commands.gen.ts"
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # `Event` is a global type of a browser, thus the event record takes another name in each binding.

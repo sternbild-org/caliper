@@ -88,22 +88,29 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
         CHECK(command_code_points(desc) <= ToolTableLimits::max_description_chars);
         CHECK(descriptions.insert(desc).second);
 
-        // The declared input schema is the declaration that the table generated:
-        // each top-level argument of d.args, with one type per schema node.
+        // The declared input schema is a top-level relaxation of d.args.
         const json& decl = tool["inputSchema"];
         REQUIRE(decl.is_object());
-        CHECK(decl == d.tool_args);
+        CHECK(check_command_schema(decl).ok());
         CHECK(decl["type"] == "object");
+        for (const auto& item : decl.items()) {
+            const std::string& key = item.key();
+            CHECK((key == "type" || key == "properties" || key == "required"));
+        }
         CHECK(decl.value("required", json::array()) == d.args.value("required", json::array()));
+        if (d.args.value("required", json::array()).empty()) CHECK_FALSE(decl.contains("required"));
         const json full_props = d.args.value("properties", json::object());
         REQUIRE(decl.contains("properties"));
+        REQUIRE(decl["properties"].is_object());
         CHECK(decl["properties"].size() == full_props.size());
-        for (const auto& prop : decl["properties"].items()) {
-            CHECK(full_props.contains(prop.key()));
-            // A tool client can refuse a type list.
-            if (prop.value().contains("type")) CHECK(prop.value()["type"].is_string());
-            if (prop.value().contains("anyOf"))
-                for (const auto& branch : prop.value()["anyOf"]) CHECK(branch["type"].is_string());
+        for (const auto& prop : full_props.items()) {
+            REQUIRE(decl["properties"].contains(prop.key()));
+            const json& dp = decl["properties"][prop.key()];
+            if (prop.value().is_object() && prop.value().contains("type")) {
+                CHECK(dp == json{{"type", prop.value()["type"]}});
+            } else {
+                CHECK(dp == json::object());
+            }
         }
         // Annotations follow the table.
         const json& ann = tool["annotations"];
@@ -178,6 +185,29 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
     REQUIRE(reserved_build.error.ok());
     REQUIRE(reserved_build.dropped.size() == 1);
     CHECK(reserved_build.dropped[0].code == "mcp.bad_descriptor");
+}
+
+TEST_CASE("a command that changes the session without an undo step is not a read-only tool") {
+    json body = command_table_to_json();
+    ToolTableBuild app = parse_app_command_table(body);
+    REQUIRE(app.table);
+    const auto read_only = [](const ToolTable& t, const std::string& tool_name) {
+        for (const auto& tool : t.tools)
+            if (tool["name"] == tool_name) return tool["annotations"]["readOnlyHint"].get<bool>();
+        FAIL("no tool " << tool_name);
+        return false;
+    };
+    const CommandDescriptor* set = app.table->find_command("state.set");
+    REQUIRE(set);
+    REQUIRE_FALSE(set->mutates);
+    CHECK_FALSE(read_only(*app.table, "state_set"));
+    CHECK(read_only(*app.table, "state_get"));
+
+    // An app that sends no effect does not say that a command only reads.
+    for (auto& c : body["commands"]) c.erase("effect");
+    ToolTableBuild old_app = parse_app_command_table(body);
+    REQUIRE(old_app.table);
+    CHECK_FALSE(read_only(*old_app.table, "state_get"));
 }
 
 TEST_CASE("tool names follow MCP's rule") {
@@ -463,4 +493,7 @@ TEST_CASE("an error becomes a tool error that carries its code") {
     const json e = error_of(r);
     CHECK(e == json{{"code", "command.denied"}, {"message", "The person denied it."}, {"where", "args"}, {"approval", "a-7"}});
     CHECK_FALSE(error_of(tool_error_result({"x.y", "m", ""})).contains("approval"));
+    Error busy{"command.busy", "A job holds the resource."};
+    busy.job = 7;
+    CHECK(error_of(tool_error_result(busy)).at("job") == *busy.job);
 }

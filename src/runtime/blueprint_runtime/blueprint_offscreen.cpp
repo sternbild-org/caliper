@@ -16,15 +16,8 @@
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
-#include "runtime/interface_engine/ui_frame_diagnostics.h"
+#include "core/blueprint/frame_diagnostics.h"
 #include "runtime/interface_engine/ui_vm.h"
-
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#elif defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-#include "gpu/shaders/generated/programs_vulkan.h"
-#endif
 
 #include <core/blueprint/control.h>
 #include <core/source_gate.h>
@@ -185,35 +178,15 @@ void* BlueprintOffscreen::native_device() const { return renderer_ ? renderer_->
 void* BlueprintOffscreen::native_queue() const { return renderer_ ? renderer_->native_queue() : nullptr; }
 
 BlueprintRuntime::SceneLayer BlueprintOffscreen::scene_layer() const {
-#if defined(__APPLE__)
-    void* dev = native_device();
-    void* queue = native_queue();
-    if (!dev || !queue) return {};
-    return [dev, queue](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
-                        const caliper_gfx::ProgramDesc** programs, std::string* why) {
-        if (!*owned) *owned = caliper_gfx::make_metal_backend(dev, queue);
-        if (!*owned) {
-            if (why) *why = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    };
-#elif defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-    return [backend = renderer_->gfx()](std::unique_ptr<caliper_gfx::Backend>*, caliper_gfx::Backend** gfx,
+    if (!renderer_ || !renderer_->scene_programs()) return {};
+    return [renderer = renderer_.get()](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
                                        const caliper_gfx::ProgramDesc** programs, std::string* why) {
-        if (!backend || std::strcmp(backend->caps().backend, "vulkan") != 0) {
-            if (why) *why = "no Vulkan backend";
-            return false;
-        }
-        *gfx = backend;
-        *programs = caliper_gfx::shaders::kVulkanPrograms;
-        return true;
+        *programs = renderer->scene_programs();
+        *gfx = renderer->scene_backend(owned);
+        if (*gfx && *programs) return true;
+        if (why) *why = "no graphics backend for the scene";
+        return false;
     };
-#else
-    return {};
-#endif
 }
 
 bool BlueprintOffscreen::resize(int width, int height) {
@@ -371,7 +344,7 @@ bool describe_settle_warning(std::vector<BlueprintCheckLint>& lint, const char* 
                              double frame_ms, double cap_ms) {
     for (auto& finding : lint) {
         if (finding.code != caliper_codes::kPieceUiLintSlowFrame) continue;
-        finding.message = caliper_ui::slow_frame_warning(kind, id, "settle", frame_ms, cap_ms);
+        finding.message = blueprint::slow_frame_warning(kind, id, "settle", frame_ms, cap_ms);
         finding.severity = "warning";
         return true;
     }
@@ -1834,6 +1807,12 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         // Drop disappeared areas each frame to bound retained metadata.
         std::map<std::string, std::vector<caliper_ui::UiAreaLinkRegion>> replay_areas;
         auto draw_replay = [&](const ImRect& area) {
+            // The replay is the host of this runtime, and its copy of the values is all that a control can change.
+            // It applies the commands of the last draw first, as the app does. Thus the frame that changes a
+            // value is the frame in which the panels that read the value must change.
+            for (const auto& command : rt->take_control_commands())
+                rt->note_command_result(command.source_panel, command.name,
+                                        apply_local_control(command, rv, &replay_events), rt->blueprint_generation());
             rt->draw(area, canvas_->look());
             for (const auto& panel : bp_replay.panels) {
                 const auto ui = rt->ui_panel_output(panel.id);
@@ -2032,7 +2011,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
                                 worst_ms = uo->frame_ms;
                                 BlueprintCheckLint warning{
                                     caliper_codes::kPieceUiLintSlowFrame,
-                                    caliper_ui::slow_frame_warning("Panel", p.id, "replay", worst_ms, frame_cap),
+                                    blueprint::slow_frame_warning("Panel", p.id, "replay", worst_ms, frame_cap),
                                     "panel." + p.id, 0, 0, "warning"};
                                 auto existing = std::find_if(out.lint.begin(), out.lint.end(), [&](const auto& item) {
                                     return item.code == warning.code && item.where == warning.where;

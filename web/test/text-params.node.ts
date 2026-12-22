@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decode, encode, encodeFrame } from '../src/protocol/codec.js';
-import { MSG, PARAM_TEXT_MAX, LIMITS_31, type Message } from '../src/protocol/messages.js';
-import { isParamText } from '../src/protocol/param-text.js';
+import { decode, encode, encodeFrame } from '../../sdk/js/protocol/codec.js';
+import { MSG, PARAM_TEXT_MAX, LIMITS_31, type Message } from '../../sdk/js/protocol/messages.js';
+import { isParamText } from '../../sdk/js/protocol/param-text.js';
 import './interpretation.node.js';
 import './interventions.node.js';
 import './socket.node.js';

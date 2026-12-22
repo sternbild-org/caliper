@@ -74,6 +74,7 @@ feature = { title = "Feature Dictionary Commands", summary = "Feature commands i
 trace = { title = "Attribution Trace Commands", summary = "Trace commands run circuit attribution, poll status, page graph records, and validate faithfulness." }
 patch = { title = "Activation Patch Commands", summary = "Activation patch commands run batched residual-stream patching sweeps across layers and token positions." }
 intervene = { title = "Model Intervention Commands", summary = "Intervention commands list model probe points and set, list, or clear live feature and activation edits." }
+provenance = { title = "Provenance Commands", summary = "The review card records the approval of a program in a foreign blueprint." }
 chat = { title = "Side Chat Commands", summary = "Side chat commands read and drive the conversation of the person with their own agent." }
 history = { title = "History Commands", summary = "History commands inspect undo and redo steps in the session journal." }
 page = { title = "Page Snapshot Commands", summary = "Page commands read the snapshot that the instrument page of Caliper Web draws." }
@@ -2105,9 +2106,7 @@ mutates = false
 destructive = false
 frame_thread = false
 brief = "Withdraws a pending command before the person decides."
-summary = """\
-    Cancel a request from the same origin and client or from the app window. A browser can cancel only its own \
-    request. The approval event reports cancelled. This operation grants no permission."""
+summary = "Cancel a request that came in on the same connection. The app window can cancel each request. The approval event reports cancelled. This operation grants no permission."
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["approval"],
   "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}}'''
@@ -2123,9 +2122,7 @@ mutates = false
 destructive = false
 frame_thread = false
 brief = "Reads the command result for an approval ID after the decision."
-summary = """\
-    After an approval event, read the original command response by approval ID. The result can report an error \
-    even if the person allowed the command. A replacement ID refers to a new review. This read never waits."""
+summary = "After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. Only the connection that sent the command and the app window can read the response."
 args = '''
 {"type": "object", "additionalProperties": false, "required": ["approval"],
   "properties": {"approval": {"$use": "id", "description": "The ID from command.needs_approval."}}}'''
@@ -2141,7 +2138,8 @@ result = '''
           "code": {"type": "string", "description": "Refusal code."},
           "message": {"type": "string", "description": "Reason for the failure."},
           "where": {"type": "string", "description": "Location of the fault."},
-          "approval": {"type": "string", "description": "Replacement ID if the content changed."}}}}}}}'''
+          "approval": {"type": "string", "description": "Replacement ID if the content changed."},
+          "job": {"type": "integer", "minimum": 1, "description": "ID of the job that holds the resource for a busy command."}}}}}}}'''
 examples = ['''{"approval": "ap-1"}''']
 
 [[commands]]
@@ -2966,9 +2964,7 @@ mutates = false
 destructive = false
 frame_thread = false
 brief = "Requests cancellation of a command job."
-summary = """\
-    Request a stop before the job commits its changes. Read the final state with events.wait. The request returns \
-    false if the job is unknown or past its last cancellation point."""
+summary = "Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. Only the connection that sent the command and the app window can cancel its job."
 args = '''
 {"type":"object","additionalProperties":false,"required":["job"],"properties":{
   "job":{"type":"integer","minimum":1,"description":"Positive ID from the command receipt. Only accepted jobs can be cancelled."}}}'''
@@ -3603,6 +3599,63 @@ result = '''
     "item": {"type": "integer", "minimum": 1, "description": "The serial of the item answered."},
     "answer": {"type": "string", "description": "The name of the option chosen, as the item's status now says."}}}'''
 examples = ['''{"item": 12, "option": "allow"}''']
+
+[[commands]]
+name = "provenance.approve"
+effect = "edit"
+mutates = true
+destructive = false
+frame_thread = false
+agents = false
+brief = "Approves a reviewed piece or program hash in a foreign blueprint."
+summary = "Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. Only the person's own UI sends it."
+args = '''{
+  "additionalProperties": false,
+  "properties": {
+    "sha256": {
+      "description": "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program.",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "target": {
+      "description": "The reviewed program target as program:<id>.",
+      "pattern": "^program:[a-z][a-z0-9_-]{0,63}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "target",
+    "sha256"
+  ],
+  "type": "object"
+}'''
+result = '''{
+  "additionalProperties": false,
+  "properties": {
+    "approved": {
+      "description": "Whether the target hash is approved.",
+      "type": "boolean"
+    },
+    "sha256": {
+      "description": "The approved SHA-256 hash.",
+      "type": "string"
+    },
+    "target": {
+      "description": "The approved program target.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "approved",
+    "target",
+    "sha256"
+  ],
+  "type": "object"
+}'''
+examples = ['''{
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "target": "program:demo"
+}''']
 
 # The decision of the person on one review card, from the app's own UI and its
 # browser session (origin ui). The registry refuses every other origin.

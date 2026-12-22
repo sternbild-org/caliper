@@ -14,7 +14,8 @@ struct CommandJobs::Job {
     ResourceClaims claims;
     std::string name;
     std::string origin;
-    // The submitter of the command. Only it and the person read the end.
+    // The submitter of the command. Only it and the person read the end and
+    // cancel the job.
     std::shared_ptr<const CommandOwner> owner;
     Event record;
     JobControl control;
@@ -315,6 +316,12 @@ bool CommandJobs::withdraw(Job& job) {
     job.posted = false;
     job.manual.reset();
     return true;
+}
+
+bool CommandJobs::allows(std::uint64_t id, const CommandInvocation& caller) const {
+    queue_.check_sequence();
+    const auto it = jobs_.find(id);
+    return it == jobs_.end() || it->second->owner->allows(caller);
 }
 
 bool CommandJobs::cancel(const DrainToken&, std::uint64_t id) {

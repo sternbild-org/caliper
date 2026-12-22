@@ -34,6 +34,8 @@
 #include <string_view>
 #include <vector>
 
+namespace caliper_net { class ControlGate; }   // protocol/net/control_gate.h
+
 namespace caliper_builder {
 
 // Who sent an invocation: the app's UI, the WYSIWYG builder, the agent pane,
@@ -135,10 +137,6 @@ struct CommandDescriptor {
     bool needs_approval = false;
     CommandEffect effect = CommandEffect::unset;  // what it does (above)
     nlohmann::json job_result;  // The end event carries this value. Null for an immediate result.
-    // The declaration of the arguments for a tool client: the name and the
-    // JSON types of each top-level argument, with no type list. The command
-    // table generates it. Null for a descriptor that no table generated.
-    nlohmann::json tool_args;
     JobUse job = JobUse::never;  // Immediate commands return their result on the drain.
     // An immediate command holds its claims for its own drain turn. A job
     // holds them from admission to its reply. Not in the JSON form, because
@@ -155,8 +153,7 @@ Error check_command_name(std::string_view name);
 Error check_command_descriptor(const CommandDescriptor& descriptor);
 
 // {"name", "brief", "summary", "args", "result", "examples", "mutates",
-// "destructive", "frame_thread", "agents", "effect"}, and "tool_args",
-// "job_result" and "barrier" when the descriptor has them.
+// "destructive", "frame_thread", "agents", "effect"}.
 nlohmann::json command_descriptor_to_json(const CommandDescriptor& descriptor);
 
 // "panel_create" for "panel.create", and back; an empty string when the input
@@ -200,11 +197,15 @@ struct CommandInvocation {
     std::map<std::string, std::shared_ptr<const std::vector<std::uint8_t>>> buffers;
     // Opaque turn identity from the authenticated transport. Never serialized.
     std::string agent_turn;
-    // The browser session it came in (Caliper API's session token, client
-    // "browser"), from the token, never from the request; empty for every
-    // other caller. approval.decide from that client decides only the cards
-    // of its own session. Never serialized.
-    std::string session;
+    // The identity that the server gave to the connection of this command. The
+    // server makes a random one with each token that it issues, and the token
+    // of the request selects it, never a field of the request. Two
+    // connections never share one, also after a restart of the server. It is
+    // empty for a call in the process of the app, and for the shared token of
+    // the API file, which each outside client can read. approval.decide from
+    // a browser page decides only the cards of its own connection. Never
+    // serialized.
+    std::string connection;
     std::shared_ptr<const std::atomic<bool>> turn_open;  // shared with the authenticated connection or prompt
     // A view refresh reads data without a command from the person.
     bool view_refresh = false;
@@ -220,7 +221,7 @@ struct CommandInvocation {
     std::optional<std::weak_ptr<const std::string>> instrument_open_choice;
     // Only the hub sets this after it checks the viewer and the selected producer.
     // No JSON field or HTTP header can grant a caller that route.
-    std::optional<std::string> stream_run_state;
+    std::shared_ptr<caliper_net::ControlGate> stream_control;
     // A queued click belongs to the attachment that drew it, even across a reconnect.
     std::optional<std::string> control_attachment;
 
@@ -228,29 +229,27 @@ struct CommandInvocation {
     bool parameter_drag = false;
 };
 
-// The party that submitted a command: its origin, client and browser session.
+// The party that submitted a command: the connection that it came in.
 // The answer of the command belongs to this party. That answer is the
 // response that approval.result reads and the result or error at the end of
 // a command job. A caller that is not the owner sees that the command ended,
 // but not its answer, because IDs are sequential and an answer can hold the
-// data of the person. The token of a transport fixes the origin and the
-// client, thus the rule separates the parties that the tokens separate.
+// data of the person. The owner holds no origin and no client name, because
+// two connections can have the same names. A command with no connection
+// belongs to the person alone, because nothing identifies its sender.
 // Only the identity stays, because the command can carry large buffers.
 struct CommandOwner {
-    CommandOrigin origin;
-    std::string client;
-    std::string session;
+    std::string connection;
 
-    explicit CommandOwner(const CommandInvocation& request)
-        : origin(request.origin), client(request.client), session(request.session) {}
+    explicit CommandOwner(const CommandInvocation& request) : connection(request.connection) {}
 
-    // Whether `caller` reads the answer, or withdraws a request that waits.
+    // Whether `caller` reads the answer, withdraws a request that waits, or
+    // cancels the job.
     bool allows(const CommandInvocation& caller) const {
-        // Only the local window represents the person. Browser pages share
-        // the UI origin and need the session identity from the server.
-        if (caller.origin == CommandOrigin::ui && caller.client.empty() && caller.session.empty()) return true;
-        return origin == caller.origin && client == caller.client && session == caller.session &&
-               (client != "browser" || !session.empty());
+        // Only the local window represents the person. A browser page shares
+        // the UI origin, but its connection has an identity.
+        if (caller.origin == CommandOrigin::ui && caller.client.empty() && caller.connection.empty()) return true;
+        return !connection.empty() && connection == caller.connection;
     }
 };
 

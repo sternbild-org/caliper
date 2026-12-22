@@ -84,9 +84,9 @@ The app decides which agent commands wait for your approval card, regardless of 
 
 | Mode | Behavior |
 |---|---|
-| Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. This is the default. |
+| Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. Commands that change a run also need approval. This is the default. |
 | Accept edits | Edits of the open blueprint apply at once. Every other command that required a card still asks. |
-| Read only | The agent can read and propose (dry runs and preview edits). The app refuses every other change and tells the agent why. |
+| Read only | The agent can read, propose changes through dry runs and preview edits, and withdraw its own approval request. The app refuses every other change and tells the agent why. |
 | Allow all | Commands run without a card, except an overwrite of a saved instrument or the replacement of a blueprint with unsaved changes. Run commands, managed runs, and Python loaders run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
 
 A command that runs without a card because of a mode or rule appears as an APPLIED row that names what allowed it. An approval card for the chat agent offers Allow once, Allow always for this session, Always allow `<command>`, and Deny. The app saves Always allow rules for this agent.
@@ -191,15 +191,17 @@ In the other cases of an error, Read only in the file still applies, because it 
 
 Settings show the number of errors and the first error under Permissions. An error names a key of the file only when the key is a valid agent id. When you fix an error, the reload shows the next error at once. After a read fails, the app reads the file again at the next check.
 
-The app does not write over a file with errors, thus the file keeps your text. When you choose a mode or Always allow, the save fails with the message "The agent permissions could not be saved: the file has errors. Fix them, then choose again." A mode other than Allow all applies in the app at once. Allow all and an Always allow rule apply only after a successful save. The card then stays open, and you can choose Allow once or Allow always for this session. When you fix the file, the reload removes the message. A mode that you chose meanwhile stays in effect, and settings say which mode the file holds until you choose the mode again.
+The app does not write over a file with errors, thus the file keeps your text. When you choose a mode or Always allow, the save fails with the message "The agent permissions could not be saved: the file has errors. Fix them, then choose again." A mode other than Allow all applies in the app at once. Allow all and an Always allow rule apply only after a successful save. The card then stays open and shows the message in its warning line, and you can choose Allow once or Allow always for this session. The side chat shows the message for a mode as a notice. When you fix the file, the reload removes the message. A mode that you chose meanwhile stays in effect, and settings say which mode the file holds until you choose the mode again.
+
+The app does not wait for a second app that saves the file at the same moment. The save then fails with the message "Another process holds the permissions file.", and you can choose again.
 
 ### Rule Coverage
 
 A rule in the file covers the same agents and commands as Always allow on a card. A rule lets one agent run one command without a card. The command must be open to agents, and it must change something, because a read never asks. The commands `instrument.copy`, `instrument.rename`, `instrument.remove`, `instrument.save`, `blueprint.new`, `blueprint.open` and `instrument.open` bind their card to the content that it shows. No rule covers these seven commands, and a rule for one of them is an error. Read only beats every rule, and a card that shows data loss asks in every mode.
 
-No rule lets a Python loader or a run start run without a card. The commands `loader.run`, `loader.create` and `loader.update` can run the script of a Python loader. The commands `run.start` and `run.fork` start a managed run. No rule covers these five commands, and no card of theirs offers a rule. A rule for one of them in the file is an error of that rule only. The rule never applies, also for a loader that runs no Python, but the other rules of the file apply.
+A saved rule cannot bypass review for a Python loader or the start of a managed run. The commands `loader.run`, `loader.create` and `loader.update` can run the script of a Python loader. The command `run.start` starts a managed run. The command [`run.fork`](managed-runs.md#fork) refuses before review. No rule covers these five commands, and no card of theirs offers a rule. A rule for one of them in the file is an error of that rule only. The rule never applies, also for a loader that runs no Python, but the other rules of the file apply.
 
-The app keeps such a rule in the file when it saves. Settings show the number of such rules and the first under Permissions, and each rule has Revoke. Allow all still runs these commands without a card, and Read only still refuses them.
+The app keeps such a rule in the file when it saves. Settings show the number of such rules and the first under Permissions, and each rule has Revoke. Allow all can bypass review for a loader or a run start. Read only refuses both.
 
 ### User-Level File
 
@@ -217,18 +219,13 @@ Ask in chat in the Caliper AI prompt on the blueprint page opens the side chat w
 
 ## Conversation Commands
 
-Four commands read the side chat conversation and act on it as the pane does. Only your own UI in the desktop application sends them, with the origin `ui`. The app refuses them for every other origin. Caliper MCP and Caliper AI do not offer them as tools. Thus an agent cannot write to its own conversation or answer its own permission request.
+The `chat` commands read the side chat conversation and act on it as the pane does. Only your own UI in the desktop application sends them, with the origin `ui`. The app refuses them for every other origin. Caliper MCP and Caliper AI do not offer them as tools. Thus an agent cannot write to its own conversation or answer its own permission request.
 
-| Command | Action |
-|---|---|
-| `chat.get` | Returns the header and the items that changed after a stamp |
-| `chat.send` | Sends a message, as Enter in the input does |
-| `chat.cancel` | Stops the turn that runs, as Cancel does |
-| `chat.answer` | Answers a permission request of the agent with one of its options |
+`chat.get` reads the header and the items that changed after a stamp. `chat.send` sends a message, `chat.cancel` stops the turn that runs, and `chat.answer` answers a permission request of the agent. [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists the arguments.
 
 Each change of an item takes the next value of one counter, the change stamp, and the item keeps the stamp of its last change. A reader keeps the `stamp` of its last result and sends it as `since` in the next call. The result then holds only the items that changed, in the order of their changes. The `serial` of an item gives its place in the conversation. When `more` is true, the next call starts after the stamp of the last item. A page holds at most the JSON of a `data.query` page (8 MiB), and at least one item.
 
-The conversation keeps 4,000 items and drops the oldest items when it is full. A reader with a stamp from before the drop gets the full conversation again with `reset` true, and replaces the items that it holds. The `trim_stamp` of each result is the stamp of the last drop, or 0, and a window that sees it change forgets the view state of the items that went. The header of each result holds the state of the chat, the agent name, its version, its mode and its state tag. It also holds the stalled flag, the GPU note and the app mode for the agent. The state is `none` before the app makes the chat.
+The conversation keeps 4,000 items and drops the oldest items when it is full. A reader with a stamp from before the drop gets the full conversation again with `reset` true, and replaces the items that it holds. The `trim_stamp` of each result is the stamp of the last drop, or 0, and a window that sees it change forgets the view state of the items that went. The header of each result holds what the header of the pane shows.
 
 `chat.send` follows the rule of one turn at a time. During a turn, or while a message waits for the agent to start, the app refuses it with `acp.turn_active`. Without an agent the app refuses it with `chat.no_agent`. A message makes the chat when it does not exist, but it does not open the pane. The text and the draft in the input of the pane stay as they are. If the agent cannot start, the conversation shows a FAILED row, and the result has the state `failed`.
 
