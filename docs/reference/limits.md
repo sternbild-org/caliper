@@ -360,7 +360,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wire_text_retain_min` | `4096` | None | Minimum retained lines that a producer keeps per text log view. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_max_bars` | `4096` | None | Maximum bars in one bar-chart snapshot. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_max_recordings` | `1024` | None | Maximum recordings listed in one RECORDINGS message. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `wire_max_recorded` | `64` | None | Maximum recorded data views advertised per view in VIEWS. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `wire_max_recorded` | `64` | None | Maximum number of recorded data views that a stream advertises. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_max_cursor_step` | `1000` | None | Maximum step count in one CURSOR step message. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_cursor_rate_hz` | `30` | None | Maximum CURSOR messages per second sent by a viewer. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_time_state_rate_hz` | `30` | None | Maximum TIME_STATE messages per second sent during recording playback. | No reason. [Registered Limits](#registered-limits) removes this value. |

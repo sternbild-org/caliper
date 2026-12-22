@@ -1,7 +1,7 @@
-name = "mnist_probe_scores"
-version = 3
+name = "occlusion_probe_scores"
+version = 1
 description = "Linked probe coordinates, cover dimensions, and retained class scores for Digit Occlusion"
-hash = "sha256:7755975d3f7ca6ce1de32b9dc781467b6e959b2fb9e7453ca39187d0f1cdaed5"
+hash = "sha256:73ba021824c4adbd98972fd7af000e646205d8d9187085dd13013dc1a29c29ac"
 
 [ui]
 frame_ms = 8

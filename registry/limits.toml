@@ -1973,7 +1973,7 @@ bindings = [
 ]
 
 [limit.wire_max_recorded]
-summary = "Maximum recorded data views advertised per view in VIEWS."
+summary = "Maximum number of recorded data views that a stream advertises."
 reason = "none"
 removed_by = "Registered Limits"
 status = "active"
@@ -2617,9 +2617,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 copies = [
-    { file = "examples/mnist/pieces/mnist_probe_scores/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>[0-9.e]+)' },
 ]
 bindings = [
@@ -9266,11 +9264,6 @@ status = "active"
 class = "wait"
 value = 0.5
 copies = [
-    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
 ]
 
@@ -9282,20 +9275,6 @@ status = "active"
 class = "wait"
 value = 1.0
 copies = [
-    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = (?P<value>[0-9.e]+),' },
-    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = (?P<value>[0-9.e]+),' },
-    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", pattern = '^local age, retry = 0\.0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", pattern = '^ +retry = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", pattern = '^local age, retry = 0\.0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", pattern = '^ +retry = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", pattern = '^local pending_age, retry_delay = 0\.0, (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", pattern = 'pending_age, retry_delay = request, ids, 0, (?P<value>[0-9.e]+)' },
 ]
@@ -9312,14 +9291,6 @@ status = "active"
 class = "wait"
 value = 30.0
 copies = [
-    { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = [0-9.]+, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = [0-9.]+, (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/digit_draw_pad/4/ui.luau", pattern = 'retry = math\.min\((?P<value>[0-9.e]+),' },
-    { file = "examples/mnist/pieces/digit_draw_pad/5/ui.luau", pattern = 'retry = math\.min\((?P<value>[0-9.e]+),' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/4/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/5/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/6/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
-    { file = "examples/mnist/pieces/mnist_transform_probe/7/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
     { file = "examples/mnist/pieces/mnist_transform_probe/8/ui.luau", pattern = 'math\.min\(retry_delay \* 2, (?P<value>[0-9.e]+)\)' },
 ]
 bindings = [
@@ -9640,12 +9611,6 @@ status = "active"
 class = "wait"
 value = 512
 copies = [
-    { file = "examples/mnist/pieces/mnist_class_axes/1/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/5/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/6/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/mnist_class_axes/7/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/mnist_class_axes/8/ui.luau", pattern = '^local MAX_DIGITS = (?P<value>[0-9.e]+)' },
 ]
 
@@ -9657,8 +9622,6 @@ status = "active"
 class = "wait"
 value = 15
 copies = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local ROWS_PER_FRAME = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local ROWS_PER_FRAME = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local ROWS_PER_FRAME = (?P<value>[0-9.e]+)' },
 ]
 
@@ -9670,8 +9633,6 @@ status = "active"
 class = "wait"
 value = 15
 copies = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local COARSE_COUNT = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local COARSE_COUNT = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local COARSE_COUNT = (?P<value>[0-9.e]+)' },
 ]
 
@@ -9683,8 +9644,6 @@ status = "active"
 class = "wait"
 value = 12
 copies = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local FINE_ONE_COUNT = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local FINE_ONE_COUNT = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local FINE_ONE_COUNT = (?P<value>[0-9.e]+)' },
 ]
 
@@ -9696,8 +9655,6 @@ status = "active"
 class = "wait"
 value = 11
 copies = [
-    { file = "examples/mnist/pieces/morph_boundary_stage/3/ui.luau", pattern = '^local FINE_TWO_COUNT = (?P<value>[0-9.e]+)' },
-    { file = "examples/mnist/pieces/morph_boundary_stage/4/ui.luau", pattern = '^local FINE_TWO_COUNT = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/morph_boundary_stage/5/ui.luau", pattern = '^local FINE_TWO_COUNT = (?P<value>[0-9.e]+)' },
 ]
 
