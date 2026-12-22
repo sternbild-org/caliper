@@ -1,10 +1,13 @@
 name: Boundaries
 
-# Both events can combine changes to policy, tools and sources. Run on the
+# A merge can combine changes to policy, tools and sources. Run on the
 # complete merge tree, including changes beyond GitHub's path filter limit.
 on:
   pull_request:
   merge_group:
+  # A merge group can read the cache on main but not a pull request's cache.
+  push:
+    branches: [main]
 
 # Only checkout and the local comparison with the base need repository data.
 permissions:
@@ -16,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # The merge tree can differ from either parent. Use the event's base.
-      BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
       # The platform check needs the event base. Full history
       # keeps that base available even for a merge group.
@@ -28,7 +31,13 @@ jobs:
         with:
           # Check the minimum Python version in pyproject.toml.
           python-version: '3.12'
-      - name: Install Chromium checkdeps
+      # Cache only the sources that the installer verifies. Its content pins
+      # both the Chromium tag and the checksum.
+      - uses: actions/cache@v6
+        with:
+          path: .venv/checkdeps/*.py
+          key: checkdeps-${{ hashFiles('tools/boundaries/includes/install.sh') }}
+      - name: Install and Verify Chromium checkdeps
         run: sh tools/boundaries/includes/install.sh
       - name: Check Includes
         run: python -m tools.boundaries.check includes
