@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
 
 using namespace caliper_builder;
@@ -936,6 +937,22 @@ TEST_CASE("runner commands: pending start review holds only the selected interpr
     REQUIRE(pending.size() == 1);
     CHECK(pending.front().review == json{{"interpreter", {{"path", choice.path}, {"source", choice.source}}}});
     CHECK(run_review_interpreter(pending.front().review) == std::optional<RunInterpreter>(choice));
+}
+
+TEST_CASE("runner commands: a reviewed file is the same one only while its path and its content stay") {
+    Fixture f("runner_reviewed_file");
+    const std::string path = f.ws + "/viewer.library", other = f.ws + "/other.library";
+    for (const auto& name : {path, other}) std::ofstream(name) << "build 1";
+    const ReviewedFile reviewed(path);
+    CHECK(reviewed.same(path));
+    CHECK_FALSE(reviewed.same(other));
+    std::ofstream(path) << "build 2 has another size";
+    CHECK_FALSE(reviewed.same(path));
+    CHECK(ReviewedFile(path).same(path));
+    // Nobody can compare a file that could not be read.
+    CHECK_FALSE(ReviewedFile(f.ws + "/missing.library").same(f.ws + "/missing.library"));
+    // The owner of the launch named no file both times.
+    CHECK(ReviewedFile("").same(""));
 }
 
 TEST_CASE("runner commands: a selected interpreter needs metadata for approval") {

@@ -22,7 +22,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <imgui.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +33,7 @@
 #include "app/builder/demo_files.h"
 #include "app/shell/demo_workspace.h"
 #include <caliper/services/jobs_v1.h>
+#include <core/session/runner_commands.h>
 #include <iostream>
 #include <memory>
 #endif
@@ -307,8 +310,26 @@ caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, cons
 }
 
 void CaliperApp::launch_after_home(std::string id, caliper_api::CommandSource source) {
+    std::function<bool()> other_library = [] { return false; };
+#if CALIPER_WITH_BUILDER
+    // The decision on an agent's launch covers the library file as it is now.
+    // The person's own launch names the instrument and not a file.
+    if (source.origin != "ui") {
+        std::optional<caliper_builder::ReviewedFile> reviewed;
+        if (const auto library = started_library(id)) reviewed.emplace(*library);
+        other_library = [this, id, reviewed] {
+            const auto library = started_library(id);
+            return library && !(reviewed && reviewed->same(*library));
+        };
+    }
+#endif
     // A catalog refresh can move the target before the last worker returns.
-    after_home_ = [this, id = std::move(id), source = std::move(source)] {
+    after_home_ = [this, id = std::move(id), source = std::move(source), other_library = std::move(other_library)] {
+        if (other_library()) {
+            landing_.log("launch failed", id,
+                         "The library file changed while the previous instrument closed. Launch it again.");
+            return;
+        }
         auto answer = launch_by_id(id, source);
         if (answer.status != 200) landing_.log("launch failed", id, answer.body);
     };

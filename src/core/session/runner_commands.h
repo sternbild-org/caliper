@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace caliper_builder {
@@ -127,6 +128,21 @@ std::string run_interpreter_source_text(const std::string& source);
 
 // The target file's identity and metadata, or empty when the path cannot be inspected.
 std::string run_interpreter_identity(const std::string& path);
+
+// A file that a decision covers, as it was at that time. Another file or a new
+// build at the same path needs a new decision.
+class ReviewedFile {
+public:
+    explicit ReviewedFile(std::string path) : path_(std::move(path)), identity_(run_interpreter_identity(path_)) {}
+    // An owner that names no file gives an empty path both times. A file that
+    // could not be read has no identity, thus it never counts as the same one.
+    bool same(const std::string& path) const {
+        return path == path_ && (path.empty() || (!identity_.empty() && run_interpreter_identity(path) == identity_));
+    }
+
+private:
+    std::string path_, identity_;
+};
 
 // The path and source saved in the registry's pending review.
 std::optional<RunInterpreter> run_review_interpreter(const nlohmann::json& review);
