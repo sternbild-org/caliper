@@ -281,6 +281,40 @@ private:
     const std::shared_ptr<Record> record_ = std::make_shared<Record>();
 };
 
+// The ends of the two lane workers of a server. A log line runs its sink on the store worker, and a job update asks
+// this sink for a record on the status worker. Each worker states that it finished before its thread exits.
+struct LaneWorkerExits final : caliper_builder::JobEventSink {
+    std::promise<void> store, status;
+
+    LaneWorkerExits() {
+        caliper_host::set_instrument_log_sink(
+            [](void* exits, CaliperLogLevel, const char*) {
+                static_cast<LaneWorkerExits*>(exits)->store.set_value_at_thread_exit();
+            },
+            this);
+    }
+
+    ~LaneWorkerExits() override { caliper_host::set_instrument_log_sink(nullptr, nullptr); }
+
+    std::unique_ptr<caliper_builder::JobPublication> track_job() override {
+        status.set_value_at_thread_exit();
+        return nullptr;
+    }
+};
+
+// Sends one request and takes the reply. Each call needs a deadline, but only the wait between them can last, and it
+// has no limit: the request fits into the empty socket buffer, and the reply is there when the lane has input.
+void exchange(int lane, const ipc::Message& request) {
+    const auto deadline = [] {
+        return std::chrono::steady_clock::now() + std::chrono::milliseconds(ipc::kCallTimeoutMs);
+    };
+    REQUIRE(ipc::send_message(lane, request, deadline()));
+    REQUIRE(ipc::wait_for_request(lane, -1) > 0);
+    ipc::Message reply;
+    REQUIRE(ipc::read_message(lane, reply, deadline()));
+    REQUIRE(reply.op == ipc::Op::ok);
+}
+
 CaliperFeedChannelInfo channel_info(const CaliperFeedV1& feed, const std::string& id) {
     for (uint32_t index = 0; index < feed.channel_count(); ++index) {
         CaliperFeedChannelInfo info{};
@@ -443,6 +477,8 @@ TEST_CASE("service proxies: Arrow queries preserve datasets, schemas and rows") 
 
 TEST_CASE("service proxies: a child exit releases a pending data query") {
     AppStores stores;
+    const auto exits = std::make_shared<LaneWorkerExits>();
+    caliper_host::host_job_system().set_events(exits);
     caliper_host::RemoteQueryCancellation cancel;
     caliper_host::DataStore::RemoteSession holder(caliper_host::host_data_store(), cancel);
     REQUIRE(holder.query("SELECT 1", [&](ArrowArrayStream&, std::string&, size_t&) {
@@ -458,6 +494,11 @@ TEST_CASE("service proxies: a child exit releases a pending data query") {
         REQUIRE(status >= 0);
         close(frames[0]);
         close(frames[1]);
+
+        exchange(store, ipc::Message{ipc::Op::log});
+        ipc::Message ended_job{ipc::Op::job};
+        ended_job.id = 1;
+        exchange(status, ended_job);
 
         ipc::Message query{ipc::Op::data_query};
         query.name = "SELECT 1";
@@ -484,8 +525,10 @@ TEST_CASE("service proxies: a child exit releases a pending data query") {
         REQUIRE(waitpid(child, &result, 0) == child);
         REQUIRE(WIFEXITED(result));
         REQUIRE(WEXITSTATUS(result) == 0);
-        // The destructor cancels the query and joins the workers of both lanes, while the app store stays locked.
-        server.reset();
+        // The exit of the child ends both workers while the app store stays locked.
+        exits->status.get_future().wait();
+        exits->store.get_future().wait();
+        CHECK(server->finish());
         return true;
     }));
 }
