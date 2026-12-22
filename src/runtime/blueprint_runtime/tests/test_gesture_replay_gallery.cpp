@@ -496,10 +496,7 @@ return {
         bp.version = blueprint::kFormatVersion;
         bp.instrument.title = "Slider Link";
         bp.states.push_back(make_num_state("target_val", 0.2));
-        blueprint::Panel panel;
-        panel.id = "viewer";
-        panel.primitive = blueprint::Primitive::ui;
-        bp.panels.push_back(panel);
+        bp.panels.push_back(make_ui_panel("viewer"));
         bp.pieces.push_back(piece);
         blueprint::Program program;
         program.id = "viewer_ui";
@@ -605,14 +602,11 @@ end}
         bp.version = blueprint::kFormatVersion;
         bp.instrument.title = "Linked Areas";
         bp.states.push_back(make_num_state("target_val", 0.2));
-        blueprint::Panel panel;
-        panel.id = "areas";
-        panel.primitive = blueprint::Primitive::ui;
-        bp.panels.push_back(panel);
+        bp.panels.push_back(make_ui_panel("areas"));
         bp.pieces.push_back(piece);
         blueprint::Program program;
         program.id = "areas_ui";
-        program.panel = panel.id;
+        program.panel = "areas";
         program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
         bp.programs.push_back(program);
         const auto gestures = json::array({{{"op", "drag"}, {"panel", "areas"},
