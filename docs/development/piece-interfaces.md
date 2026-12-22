@@ -26,7 +26,7 @@ Three architectural reasons favor `ui.luau` as a fourth piece file over a separa
 
 1. **Unified content hash, versions, and provenance review:** The fourth file enters `piece_hash` (`sha256:` over the canonical manifest, imports, and piece files) directly. UI pieces reuse `PieceRef` (`name`, `version`, `from`, `hash`), `provenance.reviewed` gates on foreign blueprints, and immutable folders under `<workspace>/pieces/<name>/<version>/`. All seven `piece.*` commands (`piece.check`, `piece.list`, `piece.show`, `piece.save`, `piece.copy`, `piece.update`, and `piece.remove`) handle UI pieces without duplicate commands or separate review paths.
 2. **Composable GPU and UI pieces:** One versioned piece can carry `[ui]` alone for a pure control or chart panel. A piece can combine `[derive]` and `[ui]` so a GPU compute shader reduces live tensors into published `[[resources]]` for `ui.luau`. It can also combine `[derive]`, `[draw]`, and `[ui]` to pair a GPU scene viewport with a companion inspector panel. One content hash locks the resource struct layouts and the Luau reader together.
-3. **Minimal blueprint and validator surface:** Blueprints add `primitive = "ui"` to `[[panel]]`, and a `[[program]]` entry targets it through `panel = "<panel_id>"`. That structure matches how `scene` panels attach `draw.wgsl` pieces. WGSL passes (`check_piece_source` and `resolve_imports` in `src/compute/programs/pieces.cpp`) skip `.luau` files, thus Luau `::` type assertions stay intact. The validator routes `ui.luau` directly to the Luau static checker and bytecode compiler.
+3. **Minimal blueprint and validator surface:** Blueprints add `kind = "ui"` to `[[panel]]`, and a `[[program]]` entry targets it through `panel = "<panel_id>"`. That structure matches how `scene` panels attach `draw.wgsl` pieces. WGSL passes (`check_piece_source` and `resolve_imports` in `src/compute/programs/pieces.cpp`) skip `.luau` files, thus Luau `::` type assertions stay intact. The validator routes `ui.luau` directly to the Luau static checker and bytecode compiler.
 
 ### Manifest and Blueprint Integration
 
@@ -55,7 +55,7 @@ frame_ms = 4.0
 [[panel]]
 id = "loss_ui"
 title = "Loss Inspector"
-primitive = "ui"
+kind = "ui"
 bind = { loss = "metrics:train/loss" }
 
 [[program]]
@@ -1190,7 +1190,7 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 | `button` | `control_button@1` (`piece.toml`, `ui.luau`) | Renders `ui.button` and triggers `action:<name>` or `run:pause` |
 | `transport` | `control_transport@1` (`piece.toml`, `ui.luau`) | Renders `ui.small_button` and `ui.slider_int` over `cursor` playback and step scrub |
 
-The six retired blueprint control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) stay available inside `primitive = "ui"` panels through `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono` ([Controls](../builder/controls.md#custom-widgets-in-ui-pieces)).
+The six retired blueprint control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) stay available inside `kind = "ui"` panels through `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono` ([Controls](../builder/controls.md#custom-widgets-in-ui-pieces)).
 
 ## Alternatives
 

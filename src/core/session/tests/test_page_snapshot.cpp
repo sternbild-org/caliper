@@ -673,7 +673,6 @@ TEST_CASE("page.snapshot carries only the published resources of approved draw a
     draw.hash = programs::piece_hash(draw);
 
     bp::Blueprint blueprint;
-    blueprint.version = 4;
     blueprint.provenance.foreign = true;
     blueprint.pieces = {ui, draw, producer};
     for (const auto& [id, primitive] : {std::pair{"inspector", bp::Primitive::ui}, std::pair{"world", bp::Primitive::scene}}) {

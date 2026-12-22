@@ -1,6 +1,6 @@
 # Node Editor
 
-The Node Editor shows the open Version 4 blueprint (`caliper_blueprint = 4`) as a directed graph inside Caliper App. It sits beside the Canvas view in the [Builder Pane](builder-pane.md) and edits the same open blueprint document. Every edit runs through the session command layer. As a result, graph edits, canvas gestures, blueprint text edits, and agent calls share one document and one history.
+The Node Editor shows the open Version 5 blueprint (`caliper_blueprint = 5`) as a directed graph inside Caliper App. It sits beside the Canvas view in the [Builder Pane](builder-pane.md) and edits the same open blueprint document. Every edit runs through the session command layer. As a result, graph edits, canvas gestures, blueprint text edits, and agent calls share one document and one history.
 
 ## Feature Gate
 

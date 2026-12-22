@@ -12,7 +12,7 @@ In `src/runtime/blueprint_runtime/blueprint_controls.cpp` and `src/runtime/bluep
 - `button` lowers to `control_button@1`.
 - `transport` lowers to `control_transport@1`.
 
-To build new interactive controls, write a `primitive = "ui"` panel with `ui.luau` instead of extending `blueprint::ControlKind` ([UI Pieces](piece-interfaces.md#layout-and-widgets)). All interactive widgets (`ui.slider`, `ui.slider_int`, `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.button`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono`) stay available inside UI pieces.
+To build new interactive controls, write a `kind = "ui"` panel with `ui.luau` instead of extending `blueprint::ControlKind` ([UI Pieces](piece-interfaces.md#layout-and-widgets)). All interactive widgets (`ui.slider`, `ui.slider_int`, `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.button`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono`) stay available inside UI pieces.
 
 ## Track 2 Live Wire Controls
 

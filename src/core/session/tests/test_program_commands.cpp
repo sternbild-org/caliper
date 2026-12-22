@@ -563,7 +563,6 @@ TEST_CASE("programs: Session::approve_foreign_piece approves foreign UI pieces w
     const std::string hash_hex = hash.substr(7);
 
     blueprint::Blueprint bp;
-    bp.version = 4;
     bp.provenance.foreign = true;
     bp.provenance.from = "external";
     blueprint::Panel panel;

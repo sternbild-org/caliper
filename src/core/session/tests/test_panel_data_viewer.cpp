@@ -32,7 +32,6 @@ namespace sp = caliper_builder::blueprint;
 // The library's points@1, pinned with its hash, drawing in the scene panel "world".
 sp::Blueprint points_blueprint(const std::string& hash) {
     sp::Blueprint s;
-    s.version = 4;
     sp::Panel world;
     world.id = "world";
     world.primitive = sp::Primitive::scene;
@@ -233,7 +232,6 @@ TEST_CASE("an inline piece goes to the viewer from the blueprint itself") {
 
 TEST_CASE("a control shows the run's and the session's state to the viewer, which cannot change it") {
     sp::Blueprint s;
-    s.version = 4;
     sp::Control pause;
     pause.id = "pause";
     pause.kind = sp::ControlKind::button;
@@ -348,7 +346,6 @@ TEST_CASE("viewer_ui_piece and panel.data deliver ui_piece, series, states, and 
     const std::string hash = programs::piece_hash(piece);
 
     sp::Blueprint s;
-    s.version = 4;
     sp::StateVar sv;
     sv.id = "gain";
     sv.type = sp::StateType::number;
@@ -464,7 +461,6 @@ TEST_CASE("viewer_ui_piece and panel.data deliver ui_piece, series, states, and 
 TEST_CASE("encode_ui and viewer_ui_piece deliver tensors, tables, cursor-scrubbed resources, and selections") {
     // 1. Direct panel_data_result check for tensors (normal + truncated) and tables (table + column + truncated).
     sp::Blueprint enc_bp;
-    enc_bp.version = 4;
     sp::Panel enc_panel;
     enc_panel.id = "ui_data";
     enc_panel.primitive = sp::Primitive::ui;
@@ -583,7 +579,6 @@ TEST_CASE("encode_ui and viewer_ui_piece deliver tensors, tables, cursor-scrubbe
     const std::string prod_hash = programs::piece_hash(prod_piece);
 
     sp::Blueprint bp;
-    bp.version = 4;
     sp::Panel ui_panel;
     ui_panel.id = "inspector";
     ui_panel.primitive = sp::Primitive::ui;
@@ -696,7 +691,6 @@ TEST_CASE("panel.data delivers bound text fields with and without bind.value and
     // bind.value nor options.text (or with an all-null value column) is not marked empty.
     {
         sp::Blueprint bp;
-        bp.version = 4;
         sp::Panel p;
         p.id = "fmt_only";
         p.primitive = sp::Primitive::text;
@@ -969,7 +963,6 @@ TEST_CASE("panel.data delivers cursor_info for ui and scene panels, caps steps a
     const std::string pts_hash = library_hash();
 
     sp::Blueprint bp;
-    bp.version = 4;
 
     sp::Source live_src;
     live_src.id = "live_scalar";
@@ -1122,7 +1115,6 @@ TEST_CASE("viewer_ui_piece selects ui program after draw program and panel.data 
 
     // 1. Direct Blueprint fixture: [draw]-only program precedes [ui]-only program on the same ui panel.
     sp::Blueprint mixed;
-    mixed.version = 4;
     sp::Panel dash;
     dash.id = "dash";
     dash.primitive = sp::Primitive::ui;
@@ -1234,7 +1226,6 @@ TEST_CASE("viewer_ui_piece selects ui program after draw program and panel.data 
     const std::string hybrid_hash = programs::piece_hash(hybrid);
 
     sp::Blueprint ses_bp;
-    ses_bp.version = 4;
     sp::StateVar gain_var;
     gain_var.id = "gain";
     gain_var.type = sp::StateType::number;
@@ -1334,7 +1325,6 @@ TEST_CASE("viewer_ui_piece selects ui program after draw program and panel.data 
 
 TEST_CASE("panel.data: a source without data waits for the run, and says so by the run phase") {
     sp::Blueprint bp;
-    bp.version = 4;
     sp::Panel panel;
     panel.id = "ui_wait";
     panel.primitive = sp::Primitive::ui;

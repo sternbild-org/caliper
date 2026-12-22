@@ -467,7 +467,7 @@ An outside agent uses the token in `api.json`. The edit runs as `mcp` and waits 
 ```sh
 AGENT_TOKEN=$(python3 -c 'import json, pathlib; print(json.loads((pathlib.Path.home() / "Library/Application Support/Caliper/api.json").read_text())["token"])')
 curl -X POST -H "Authorization: Bearer $AGENT_TOKEN" -H "Content-Type: application/json" -H "X-Caliper-Group: turn-1" \
-     -d '{"id": "note", "primitive": "text", "options": {"text": "Loss per step"}}' \
+     -d '{"id": "note", "kind": "text", "options": {"text": "Loss per step"}}' \
      http://127.0.0.1:7341/v0/commands/panel.create
 ```
 

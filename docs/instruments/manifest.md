@@ -58,7 +58,7 @@ Notes:
 
 ## Blueprint-Based Instruments
 
-An instrument written as a blueprint is a folder that holds its manifest and its blueprint, and no library. The blueprint is a TOML file of sources, panels, controls, state and a layout, in version 4 of the blueprint format (`caliper_blueprint = 4`). The manifest is the sole source of a blueprint instrument's ID because version 4 blueprints carry no `id` key. The builder's `instrument.save` command writes a blueprint-based instrument into a workspace as `instruments/<id>/<id>.caliper.toml` and `instruments/<id>/<id>.blueprint.toml`:
+An instrument written as a blueprint is a folder that holds its manifest and its blueprint, and no library. The blueprint is a TOML file of sources, panels, controls, state and a layout, in version 5 of the blueprint format (`caliper_blueprint = 5`). The manifest is the sole source of a blueprint instrument's ID because version 4 blueprints carry no `id` key. The builder's `instrument.save` command writes a blueprint-based instrument into a workspace as `instruments/<id>/<id>.caliper.toml` and `instruments/<id>/<id>.blueprint.toml`:
 
 ```toml
 [instrument]
@@ -86,7 +86,7 @@ The keys have the same meaning as for a library instrument, with these differenc
 
 Caliper App refuses keys that only a library can honor and does not ignore them. Thus a library manifest with `kind = "blueprint"` added by mistake is never taken for a blueprint-based instrument. A manifest without `kind`, or with `kind = "library"`, is an instrument with a library, and a `blueprint` key in it is an unknown key.
 
-A blueprint names the version of the blueprint format that it needs with the key `caliper_blueprint`, written before its first table, as `caliper_blueprint = 4`. The app reads that line when it lists the instrument. It refuses a version that it cannot read (see [Refusal Messages](../reference/refusal-messages.md#blueprint-based-instruments)).
+A blueprint names the version of the blueprint format that it needs with the key `caliper_blueprint`, written before its first table, as `caliper_blueprint = 5`. The app reads that line when it lists the instrument, and it also opens a blueprint of format 4. It refuses a version that it cannot read (see [Refusal Messages](../reference/refusal-messages.md#blueprint-based-instruments)).
 
 ### Workspace Instrument IDs
 

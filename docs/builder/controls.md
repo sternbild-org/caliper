@@ -33,7 +33,7 @@ A `transport` control moves the [time cursor](time-cursor.md#transport-control).
 
 ## Custom Widgets in UI Pieces
 
-Six control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) left the blueprint format, and the parser refuses them with `blueprint.unknown_control_kind`. Their interactive widgets stay available inside `primitive = "ui"` panels ([UI Pieces](../development/piece-interfaces.md#layout-and-widgets)), and formatted values also render in `primitive = "text"` panels ([Bound Text](bound-text.md)).
+Six control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) left the blueprint format, and the parser refuses them with `blueprint.unknown_control_kind`. Their interactive widgets stay available inside `kind = "ui"` panels ([UI Pieces](../development/piece-interfaces.md#layout-and-widgets)), and formatted values also render in `kind = "text"` panels ([Bound Text](bound-text.md)).
 
 | Retired Blueprint Kind | UI Piece Replacement |
 |---|---|

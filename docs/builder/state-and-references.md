@@ -58,7 +58,7 @@ A reader names the state variable in a reference. These are the four uses:
 ```toml
 [[panel]]
 id = "detail"
-primitive = "heatmap"
+kind = "heatmap"
 bind = { values = { state = "measure" } }
 ```
 

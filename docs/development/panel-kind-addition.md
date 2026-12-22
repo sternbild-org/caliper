@@ -1,6 +1,6 @@
 # Panel Primitive Addition
 
-The declarative `blueprint::Primitive` list is frozen, and Caliper adds no new declarative panel primitive. Saved blueprints keep their eight declarative primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) plus `ui`. New custom visuals belong in sandboxed Luau UI pieces (`primitive = "ui"`, [UI Pieces](piece-interfaces.md)) or standalone GPU library pieces ([Library Piece Addition](library-piece-addition.md)).
+The declarative `blueprint::Primitive` list is frozen, and Caliper adds no new declarative panel kind. Saved blueprints keep their eight declarative panel kinds (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) plus `ui`. New custom visuals belong in sandboxed Luau UI pieces (`kind = "ui"`, [UI Pieces](piece-interfaces.md)) or standalone GPU library pieces ([Library Piece Addition](library-piece-addition.md)).
 
 ## Visual Taxonomies
 
@@ -33,7 +33,7 @@ The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
 ## Custom Visuals in UI Pieces
 
-To add a new visual panel, author a versioned piece with `piece.toml` and `ui.luau` (plus optional `derive.wgsl` and `draw.wgsl` halves) instead of extending `blueprint::Primitive`. Bind the piece from a `[[panel]]` with `primitive = "ui"` and a `[[program]]` pin. Follow [UI Pieces](piece-interfaces.md) for the immediate-mode `ui`, `plot`, `canvas`, `scene`, and host furniture APIs, and follow [Library Piece Addition](library-piece-addition.md) when a piece ships in the built-in library.
+To add a new visual panel, author a versioned piece with `piece.toml` and `ui.luau` (plus optional `derive.wgsl` and `draw.wgsl` halves) instead of extending `blueprint::Primitive`. Bind the piece from a `[[panel]]` with `kind = "ui"` and a `[[program]]` pin. Follow [UI Pieces](piece-interfaces.md) for the immediate-mode `ui`, `plot`, `canvas`, `scene`, and host furniture APIs, and follow [Library Piece Addition](library-piece-addition.md) when a piece ships in the built-in library.
 
 ## Primitive Parity Tests
 

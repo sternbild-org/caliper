@@ -602,7 +602,7 @@ copies = []
 
 [terms.instrument]
 term = "instrument"
-summary = "Anything Caliper App opens, written in C++ (`kind = \"library\"`) or as a blueprint (`kind = \"blueprint\"`, `caliper_blueprint = 4`), and optionally connected to a live run. See [Instruments](../instruments/index.md) and [Manifest](../instruments/manifest.md)."
+summary = "Anything Caliper App opens, written in C++ (`kind = \"library\"`) or as a blueprint (`kind = \"blueprint\"`, `caliper_blueprint = 5`), and optionally connected to a live run. See [Instruments](../instruments/index.md) and [Manifest](../instruments/manifest.md)."
 source = "The plan entry One Name per Concept fixed instrument, and it replaced applet on 28 November 2026."
 status = "active"
 copies = []

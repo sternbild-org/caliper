@@ -115,7 +115,7 @@ The app saves the mode across restarts until you choose another. An approval car
 |---|---|
 | `caliper://docs/<path>` | Markdown page under the `--docs` folder |
 | `caliper://sdk/<path>` | Header under the `--sdk` folder |
-| `caliper://schema/caliper-blueprint-v5.schema.json` | JSON Schema for canonical blueprint JSON, format version 4 |
+| `caliper://schema/caliper-blueprint-v5.schema.json` | JSON Schema for canonical blueprint JSON, format version 5 |
 | `caliper://commands/command_table.json` | Command table that defines the tools |
 | `caliper://library/<path>` | Built-in piece library file: a shader module under `lib/` or a piece file under `pieces/<name>/<version>/` |
 
