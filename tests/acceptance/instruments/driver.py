@@ -25,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
+from process_exit import stop_process as stop
 from approval import command_answer
 
 SKIP = 77
@@ -116,18 +117,6 @@ class Mcp:
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
         return command_answer(self.request, r["result"])
-
-
-def stop(p):
-    """Stops a child by its own pid: SIGTERM, then SIGKILL after 20 seconds."""
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
 
 
 def matches(event, want):

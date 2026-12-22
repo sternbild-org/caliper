@@ -29,7 +29,6 @@ import base64
 import json
 import os
 import shutil
-import signal
 import struct
 import subprocess
 import sys
@@ -42,6 +41,7 @@ from threading import Thread
 
 import numpy as np
 
+from process_exit import stop_descendant, stop_process as stop_proc
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data
 from mnist_exemplars import decode_values
@@ -152,17 +152,6 @@ def find_built(name: str) -> str | None:
         if p.is_file() and os.access(p, os.X_OK):
             return str(p)
     return None
-
-
-def stop_proc(p: subprocess.Popen | None) -> None:
-    if p is None or p.poll() is not None:
-        return
-    p.terminate()
-    try:
-        p.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait(timeout=5)
 
 
 def pids_of(script: Path) -> set[int]:
@@ -929,15 +918,9 @@ def drive(args) -> dict:
             pids.update(pids_of(ws / "mnist.py"))
         except Exception:
             pass
-        deadline = time.monotonic() + 10.0
-        while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-            time.sleep(0.1)
         left = [pid for pid in pids if alive(pid)]
         for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            stop_descendant(pid)
         if left and primary_exc is None:
             raise Fail(f"MNIST child process survived shutdown: {left}")
 

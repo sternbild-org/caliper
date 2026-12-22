@@ -167,7 +167,7 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Caliper App | SIGTERM sets a stop flag, and the frame loop then runs the quit path (`src/app/main.cpp`, `src/app/application/frame_loop.cpp`). | A SIGTERM before the handler is installed gets the default action. |
 | Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |
 | Settings probe at quit, login shell probe | SIGKILL to the process group | None. These processes hold no shared object. |
-| Processes that a test or a tool starts | About half of the stop helpers send SIGTERM first. The cleanup sweeps of the acceptance drivers and several crash tests send SIGKILL first, to Caliper App, to a viewer and to scripts. | As the rows above. Twelve C++ test files and 22 Python drivers start Caliper App with a hidden window, which has a layer. |
+| Processes in acceptance tests | The driver sends SIGTERM to a child and waits for its exit. For a surviving descendant, it registers a kernel exit watch first. | The quarantine test sends SIGKILL to cause the crash that it checks. A hidden app still has a window and a layer. |
 
 ### Autorelease Pools
 

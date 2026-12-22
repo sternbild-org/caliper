@@ -40,7 +40,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import struct
 import subprocess
 import sys
@@ -48,6 +47,7 @@ import time
 import zlib
 from pathlib import Path
 
+from process_exit import stop_descendant, stop_process as stop_proc
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, history_ready
 
@@ -1168,17 +1168,6 @@ def find_built(name: str) -> str | None:
     return str(newest / PLACES[name])
 
 
-def stop_proc(p: subprocess.Popen | None) -> None:
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
-
-
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -1889,10 +1878,7 @@ def drive(args) -> dict:
             time.sleep(0.1)
         left = [pid for pid in pids if alive(pid)]
         for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            stop_descendant(pid)
         if left:
             raise Fail(f"MNIST child process survived shutdown: {left}")
 

@@ -47,6 +47,7 @@ import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
+from process_exit import stop_descendant, stop_process
 from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
@@ -57,9 +58,6 @@ PACKAGED_SUITE_BUDGET_S = 600.0           # tests/CMakeLists.txt caliper_finishe
 SETUP_OFFER_LIMIT_S = 30                  # tests/acceptance/finished_stock.py "setup until offered 30"
 SETUP_PYTHON_LIMIT_S = 300                # tests/acceptance/finished_stock.py "setup until done 300"
 SETUP_FEATURES_LIMIT_S = 600              # tests/acceptance/finished_stock.py "setup until done 600"
-APP_SHUTDOWN_WAIT_S = 20.0                # src/app/api/tests/test_api.cpp p.wait(20000) and finished_stock.py app.wait(20)
-MCP_SHUTDOWN_WAIT_S = 10.0                # tests/acceptance/finished_stock.py mcp.p.wait(10) after SIGTERM
-KILL_REAP_WAIT_S = 5.0                    # tests/acceptance/class_separation_instrument.py stop_proc after kill
 POLL_FAST_S = 0.05                        # tests/acceptance/class_separation_instrument.py startup poll
 POLL_STATE_S = 0.2                        # tests/acceptance/class_separation_instrument.py AgentSession.until poll
 WINDOW_SIZE = "1440x900"                  # tests/acceptance/class_separation_instrument.py CALIPER_WINDOW_SIZE
@@ -235,7 +233,7 @@ class Mcp:
         return -1 if state.get("isError") else int(state.get("step") or 0)
 
     def close(self) -> None:
-        stop(self.p, self.budget, MCP_SHUTDOWN_WAIT_S)
+        stop_process(self.p)
         self.close_pipes()
 
     def close_pipes(self) -> None:
@@ -245,17 +243,6 @@ class Mcp:
                     f.close()
                 except BrokenPipeError:
                     pass
-
-
-def stop(p: subprocess.Popen, budget: Budget, cap_s: float) -> int:
-    if p.poll() is None:
-        p.terminate()
-        timeout = budget.timeout(f"stop pid {p.pid}", cap_s)
-        try:
-            p.wait(timeout=timeout)
-        except subprocess.TimeoutExpired as e:
-            raise Fail(f"pid {p.pid} did not exit within {timeout:g} s of SIGTERM") from e
-    return p.returncode
 
 
 class App:
@@ -304,17 +291,14 @@ class App:
                 found.append(int(pid))
         return found
 
-    def clean_descendants(self, timeout: float) -> None:
+    def clean_descendants(self) -> None:
         # The runner creates its own process groups. They stay in the app's private
         # session even if the app exits before it can stop them.
-        out = subprocess.check_output(["ps", "-axo", "pid="], text=True, timeout=timeout)
+        out = subprocess.check_output(["ps", "-axo", "pid="], text=True)
         for value in out.split():
             pid = int(value)
             if self.owns(pid):
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                stop_descendant(pid)
 
     def wait_ready(self) -> None:
         def ready():
@@ -373,10 +357,10 @@ class App:
     def close(self) -> int:
         if self.p.poll() is not None:
             raise Fail(f"caliper ({self.label}) exited before SIGTERM ({self.p.returncode})")
-        code = stop(self.p, self.budget, APP_SHUTDOWN_WAIT_S)
+        code = stop_process(self.p)
         if code != 0:
             raise Fail(f"caliper ({self.label}) exited with {code} after SIGTERM")
-        self.clean_descendants(self.budget.timeout(f"clean up caliper ({self.label}) descendants"))
+        self.clean_descendants()
         # The whole log, to the exit, never holds the session token.
         if self.token in self.log_path.read_text(errors="replace"):
             raise Fail(f"caliper ({self.label}) printed the session token into its log")
@@ -1013,14 +997,14 @@ def drive(a) -> dict:
         try:
             try:
                 for process in children_to_reap:
-                    process.kill()
-                if app is not None:
-                    app.clean_descendants(KILL_REAP_WAIT_S)
+                    process.terminate()
             finally:
                 if mcp is not None:
                     mcp.close_pipes()
                 for process in children_to_reap:
-                    process.wait(timeout=KILL_REAP_WAIT_S)
+                    process.wait()
+                if app is not None:
+                    app.clean_descendants()
         except (OSError, subprocess.SubprocessError) as e:
             if pending_error is None:
                 raise Fail(f"child cleanup failed: {e}") from e
