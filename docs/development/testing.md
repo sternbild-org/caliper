@@ -251,7 +251,7 @@ The current renderer cannot write replacement references through these tests.
 `web/test/scenes.spec.ts` checks that every scene fixture draws pieces, produces nonclear pixels and has no notes.
 `web/test/draw_parity.spec.ts` compares the same scenes between the app and browser, including color, IDs and picks.
 `caliper_scene_tests` checks the CPU scene model, camera, labels and frame-pick decode without a GPU.
-`caliper_live_camera_tests` checks the camera press of a live view on each platform.
+`caliper_live_camera_tests` checks the camera press of a scene view on each platform.
 [Graphics and Pieces](graphics-and-pieces.md#scene-core) describes the shared view code.
 
 ### Timing Rows
