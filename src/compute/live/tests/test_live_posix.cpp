@@ -5,7 +5,7 @@
 #include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
-#include "compute/live/platform/publication.h"
+#include "compute/live/platform/publication_word.h"
 #ifdef __linux__
 #include "compute/live/stream_slot.h"
 #endif

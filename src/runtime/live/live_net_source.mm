@@ -13,7 +13,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/caliper_versions.gen.h"
-#include "compute/live/platform/publication.h"
+#include "compute/live/platform/publication_word.h"
 #include "compute/live/audio_gate.h"
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"

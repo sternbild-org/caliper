@@ -2,7 +2,7 @@
 // A missing session fails before a window exists. Both window systems use
 // the same offscreen core and copy counters.
 #include "app/platform/viewer.h"
-#include "compute/live/platform/publication.h"
+#include "compute/live/platform/publication_word.h"
 #include "compute/live/live_clock.h"
 #include "protocol/net/json.h"
 #include <chrono>
