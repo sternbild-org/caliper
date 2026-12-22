@@ -972,7 +972,7 @@ mod tests {
         };
         assert_eq!(status, STATUS_ARGUMENT);
         assert!(module.is_null());
-        assert!(message_of(&error).contains("max_source_bytes is more than 16777216"));
+        assert!(message_of(&error).contains(&format!("max_source_bytes is more than {MAX_SOURCE_BYTES_LIMIT}")));
         // SAFETY: error was filled by this library.
         unsafe { caliper_wgsl_error_free(&mut error) };
     }
@@ -1156,12 +1156,13 @@ fn second(@builtin(local_invocation_index) i: u32, @builtin(global_invocation_id
     #[test]
     fn an_entry_point_kept_alone_has_only_its_own_bindings() {
         let all = module_keeping(TWO_PASSES, None).unwrap_or_else(|f| panic!("{}", f.report));
-        assert_eq!(all.resources.len(), 4);
-        assert_eq!(all.entries.len(), 2);
         let names = |m: &Module| m.resources.iter().map(|r| r.name.to_str().unwrap().to_owned()).collect::<Vec<_>>();
+        let entries = |m: &Module| m.entries.iter().map(|e| e.name.to_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(names(&all), vec!["a", "b", "c", "d"]);
+        assert_eq!(entries(&all), vec!["first", "second"]);
         let second = module_keeping(TWO_PASSES, Some("second")).unwrap_or_else(|f| panic!("{}", f.report));
         assert_eq!(names(&second), vec!["c", "d"]);
-        assert_eq!(second.entries.len(), 1);
+        assert_eq!(entries(&second), vec!["second"]);
         // The Metal indices start again from 0 for the kept entry point's bindings.
         assert_eq!(second.resources.iter().map(|r| r.metal_index).collect::<Vec<_>>(), vec![0, 1]);
         let first = module_keeping(TWO_PASSES, Some("first")).unwrap_or_else(|f| panic!("{}", f.report));
@@ -1175,7 +1176,8 @@ fn second(@builtin(local_invocation_index) i: u32, @builtin(global_invocation_id
         let m = module_keeping(TWO_PASSES, None).unwrap_or_else(|f| panic!("{}", f.report));
         let bytes = |name: &str| m.entries.iter().find(|e| e.name.to_str() == Ok(name)).unwrap().workgroup_memory;
         assert_eq!(bytes("first"), 0);
-        assert_eq!(bytes("second"), 256);
+        // second alone uses shared_sum, an array of 64 u32.
+        assert_eq!(bytes("second") as usize, 64 * std::mem::size_of::<u32>());
     }
 
     #[test]
@@ -1196,6 +1198,7 @@ fn second(@builtin(local_invocation_index) i: u32, @builtin(global_invocation_id
             )
         };
         assert_eq!(status, STATUS_OK, "{}", message_of(&error));
+        // first uses the bindings a and b, and no other entry point stays.
         // SAFETY: module came from caliper_wgsl_module_create.
         unsafe {
             assert_eq!(caliper_wgsl_module_binding_count(module), 2);
