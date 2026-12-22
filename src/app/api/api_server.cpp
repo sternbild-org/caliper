@@ -551,7 +551,8 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
             !(rt == Route::Command && viewer_command(v.routed.name)) &&
             !(rt == Route::Session && r.method == "POST")) {
             v.status = 403;
-            v.message = "the viewer token opens only the blueprint page, its views' files and these commands: ";
+            v.message = "the viewer token opens only the blueprint page, its views' files, the audio, "
+                        "the exchange of a browser link and these commands: ";
             for (const char* name : kViewerCommands)
                 v.message += (name == kViewerCommands.front() ? "" : ", ") + std::string(name);
             return v;
