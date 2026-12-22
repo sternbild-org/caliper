@@ -55,7 +55,7 @@ bool valid_loader_delete(const json& fields) {
 // Save and run recipes on the store. Only the reply may touch the catalog
 // revision and the session's map of elapsed times.
 struct Session::Impl::LoaderWork {
-    LoaderStore* store;
+    StoreWriter* store;  // The one writer, which the job holds with its claim.
     std::string workspace;
     bool allow_python;
     JobControl* control;
@@ -80,9 +80,9 @@ struct Session::Impl::LoaderWork {
 
 CommandOutput Session::Impl::loader_job(const CommandContext& ctx,
         CommandOutput (LoaderWork::*operation)(const CommandInvocation&), bool allow_python) {
-    return jobs->prepare(ctx, [this, source = store.get(), root = workspace, inv = ctx.invocation,
-                               operation, allow_python](JobControl& control) {
-        LoaderWork work{source, root, allow_python, &control, {}};
+    return jobs->prepare_store(ctx, [this, root = workspace, inv = ctx.invocation,
+                               operation, allow_python](StoreWriter& writer, JobControl& control) {
+        LoaderWork work{&writer, root, allow_python, &control, {}};
         auto out = (work.*operation)(inv);
         out.apply = [this, elapsed = std::move(work.elapsed)](CommandOutput&) {
             for (const auto& [id, ms] : elapsed) last_elapsed[id] = ms;
@@ -282,7 +282,7 @@ CommandOutput Session::Impl::LoaderWork::data_import(const CommandInvocation& in
                 {{"path", given[i]}, {"code", loader_save_error(item.error).code}, {"message", item.error.message}});
             continue;
         }
-        LoaderStore::LoaderGet got = store->get(item.loader_id);
+        StoreWriter::LoaderGet got = store->get(item.loader_id);
         MadeLoader m{item.loader_id, got.record.recipe, false};
         json outputs = json::array();
         const bool python = got.loader.reader && *got.loader.reader == ReaderKind::python;
@@ -459,8 +459,7 @@ CommandOutput Session::Impl::LoaderWork::loader_delete(const CommandInvocation& 
         return fail(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + "; loader.list shows them.",
                     "args.id");
     json removed = json::array();
-    for (const LoadedSource& s : store->sources())
-        if (s.loader == id) removed.push_back(s.id);
+    for (const LoadedSource& s : store->sources_of(id)) removed.push_back(s.id);
     const std::string recipe = got.record.recipe;
     if (!control->commit()) return {};  // The removal deletes rows and files.
     if (Error e = store->remove(id)) return CommandOutput::fail(e);
@@ -538,8 +537,8 @@ void Session::Impl::bind_loader_undo() {
     const auto bind = [&](const char* kind, CommandRegistry::UndoValidator valid,
                           Error (LoaderWork::*part)(const json&, bool)) {
         registry->bind_undo(kind, std::move(valid), claims,
-            [this, source = store.get(), root = workspace, part](const json& fields, bool undo, JobTools& tools) {
-                LoaderWork work{source, root, false, &tools.control, {}};
+            [this, root = workspace, part](const json& fields, bool undo, JobTools& tools) {
+                LoaderWork work{&tools.store(), root, false, &tools.control, {}};
                 UndoWorked worked;
                 worked.error = (work.*part)(fields, undo);
                 worked.apply = [this, elapsed = std::move(work.elapsed)](json&) -> Error {

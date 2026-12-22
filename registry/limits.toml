@@ -216,13 +216,13 @@ copies = [
 
 [limit.workspace_query_paging]
 summary = "Cursor-paged streaming for workspace SQL queries in place of a fixed row cap."
-source = "Db::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination."
+source = "ReadDb::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination."
 status = "active"
 class = "result_cap"
 derive = { rule = "cursor_paging" }
 copies = [
     { file = "src/core/loaders/query.h", pattern = 'std::optional<uint64_t> next_cursor;' },
-    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult Db::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,\s+JobControl\* control\)' },
+    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult ReadDb::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,\s+JobControl\* control\)' },
     { file = "src/core/session/session_catalog.cpp", pattern = '\{"next_cursor", next_cursor_json\}' },
 ]
 

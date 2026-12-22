@@ -18,13 +18,18 @@ struct CommandJobs::Job {
     JobControl control;
     JobPlan plan;
     JobLeg leg;            // The leg that waits for a worker, or that a worker runs.
+    // The store writer, from the grant of the claim to the reply. The drain
+    // moves it, and only the one leg in flight uses it.
+    std::optional<StoreWriter> writer;
     bool posted = false;   // A worker task holds the leg. The drain sets and clears it.
     bool started = false;  // Only the thread that runs a leg uses it, for one Started event.
     CommandOutput::Finish complete;
 };
 
-CommandJobs::CommandJobs(CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure, Worker worker)
-    : queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)), worker_(std::move(worker)) {
+CommandJobs::CommandJobs(CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure, Worker worker,
+                         std::optional<StoreWriter> writer)
+    : queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)), worker_(std::move(worker)),
+      writer_(std::move(writer)) {
     queue_.on_shutdown([this] { stop(); });
 }
 
@@ -52,6 +57,14 @@ void CommandJobs::publish(Job& job, JobState state, std::shared_ptr<const Comman
 }
 
 CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
+    return one_leg(ctx, [work = std::move(work)](JobTools& tools) { return work(tools.control); });
+}
+
+CommandOutput CommandJobs::prepare_store(const CommandContext& ctx, StoreWork work) {
+    return one_leg(ctx, [work = std::move(work)](JobTools& tools) { return work(tools.store(), tools.control); });
+}
+
+CommandOutput CommandJobs::one_leg(const CommandContext& ctx, std::function<CommandOutput(JobTools&)> work) {
     // The leg leaves its output in a shared value, and the next call of the
     // plan on the drain returns it. A fault of the leg replaces the output.
     auto out = std::make_shared<CommandOutput>();
@@ -60,7 +73,7 @@ CommandOutput CommandJobs::prepare(const CommandContext& ctx, Work work) {
             if (fault) return {{}, CommandOutput::fail(fault)};
             if (ran) return {{}, std::move(*out)};
             ran = true;
-            return {[work = std::move(work), out](JobTools& tools) { *out = work(tools.control); }, {}};
+            return {[work = std::move(work), out](JobTools& tools) { *out = work(tools); }, {}};
         });
 }
 
@@ -101,6 +114,10 @@ CommandOutput CommandJobs::prepare(const CommandContext& ctx, const ResourceClai
 }
 
 void CommandJobs::advance(Job& job, Error fault, bool at_admission) {
+    // Only a granted job advances. The exclusive claim on the store writer
+    // is the grant of the handle, thus no second job can have it.
+    if (!job.writer && writer_ && job.claims.mode(Resource::store_writer) == ClaimMode::exclusive)
+        job.writer = std::exchange(writer_, std::nullopt);
     for (;;) {
         JobStep step;
         try {
@@ -184,7 +201,7 @@ Error CommandJobs::run_leg(Job& job, const JobLeg& leg) {
     if (job.control.cancelled()) return Error(caliper_codes::kCommandCancelled, "The job was cancelled.", job.name);
     try {
         if (!std::exchange(job.started, true)) publish(job, JobState::Started);
-        JobTools tools{job.control};
+        JobTools tools{job.control, job.writer ? &*job.writer : nullptr};
         leg(tools);
     } catch (const std::exception& e) {
         return Error(caliper_codes::kCommandHandlerFailed, e.what(), job.name);
@@ -201,6 +218,8 @@ void CommandJobs::finish(Job& job, CommandOutput out) {
         out = CommandOutput::fail(Error(caliper_codes::kCommandCancelled, "The job was cancelled.", job.name));
     job.plan = {};
     job.leg = {};
+    // The handle returns with the reply, before the next holder starts.
+    if (job.writer) writer_ = std::exchange(job.writer, std::nullopt);
     const auto id = job.event.job;
     auto complete = std::move(job.complete);
     auto result = complete(std::move(out));

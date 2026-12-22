@@ -711,7 +711,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         if (repaired) im.state_changed();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
         im.jobs = std::make_unique<CommandJobs>(*im.queue, *im.events, im.options.critical_pressure,
-                                                im.options.job_worker);
+                                                im.options.job_worker, im.store->take_writer());
         // The registry asks the claim table at admission and starts the
         // history jobs through it.
         im.registry->set_claim_gate({

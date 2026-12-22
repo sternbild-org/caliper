@@ -85,7 +85,11 @@ Interactive edits, queries, and automation flow through one typed command pipeli
 
 A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
 The workspace owns one command worker because a loader run or file change can depend on the previous write.
-The worker uses a separate DuckDB connection for each query or run.
+The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
+The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.
+Each other use of the store gets a read connection, and the type of that connection has no write function.
+Thus the compiler refuses a store write outside a job that holds the claim.
+A query uses its own read connection.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
 The app can accept other commands and draw the open document during the job.
 
