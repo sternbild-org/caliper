@@ -56,6 +56,46 @@ test('button labels follow the run and the disabled buttons send no writes', asy
   }).toMatchObject([...expected.slice(0, 3), { text: 'Resume', enabled: false, why }]);
 });
 
+// The person's own window: the controls bound to the run act as in the app window. A click sends the
+// control's command with its context, and the control keeps the app's refusal and its reason.
+test('a button in the person\'s window sends its command with its context and keeps the refusal', async ({ page }) => {
+  const controls = [
+    { id: 'clamp', kind: 'button', title: 'Apply Clamp', bind: 'action:apply_clamp' },
+    { id: 'pause', kind: 'button', title: 'Pause', bind: 'run:pause' },
+  ];
+  const blueprint = {
+    caliper_blueprint: 4, instrument: { title: 'Button Controls' },
+    control: controls, layout: { split: 'vertical', children: controls.map((c) => c.id) },
+  };
+  const app: MockApp = {
+    session: true, requests: [],
+    snapshots: { '': (args) => snapshot('buttons', blueprint, {
+      ...(args.known_blueprint === 'b1' ? { blueprint: undefined } : {}),
+      frame: args.known_frame === 'f1' ? undefined : {
+        run_attachment: 'fixture.py/1/2/0/1',
+        run_state: { attached: true, control: true, state: 'running', step: 10, params: [],
+          actions: [{ name: 'apply_clamp', help: '', running: false, queued: false }] },
+      },
+    }) },
+    command: (name) => name === 'run.action' ? { id: 'api-9', ok: false,
+      error: { code: 'run.not_attached', message: 'The run changed. Use the control again.', where: 'run' } } : undefined,
+  };
+  await mockApp(page, app);
+  await openBlueprint(page, 'buttons');
+  const facts = () => pageState(page).then((s) => s.page.controls);
+  await expect.poll(async () => (await facts())?.clamp?.enabled).toBe(true);
+  await clickCanvas(page, (await facts()).clamp.rect);
+  await expect.poll(() => app.requests.find((r) => r.name === 'run.action')).toBeTruthy();
+  const sent = app.requests.find((r) => r.name === 'run.action')!;
+  expect(sent.args).toEqual({ name: 'apply_clamp' });
+  expect(sent.headers['x-caliper-source-panel']).toBe('clamp');
+  expect(sent.headers['x-caliper-control-attachment']).toBe('fixture.py%2F1%2F2%2F0%2F1');
+  expect(sent.headers['x-caliper-parameter-drag']).toBeUndefined();
+  await expect.poll(async () => (await facts()).clamp.refusal).toEqual({
+    command: 'run.action', code: 'run.not_attached', message: 'The run changed. Use the control again.',
+  });
+});
+
 test('a series reads table:signal and bound text reflects local state', async ({ page }) => {
   const blueprint = {
     caliper_blueprint: 4,

@@ -145,7 +145,7 @@ The browser session token runs these commands, which match what the app's own UI
 | Project tabs | `instrument.list`, `instrument.open` |
 | Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
 
-A run start from a browser session waits for a card in the app approval tray. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
+The controls of the instrument page that act on the run send `run.set_param`, `run.action` and `run.pause` with the context headers of [`POST /v0/commands/{name}`](#post-v0commandsname), as the app window does. The page sends them one at a time in the order of your input, and a control shows a refusal and its reason. A run start from a browser session waits for a card in the app approval tray. The instrument page has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
 
 ### Command Origin
 

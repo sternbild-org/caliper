@@ -21,6 +21,8 @@ export interface MockApp {
   instruments?: Record<string, string>;
   session?: boolean;
   beforeSnapshot?: (args: Json) => number | 'abort' | undefined;
+  /** The answer to a command other than the page's reads; undefined refuses it as the viewer token is refused. */
+  command?: (name: string, args: Json, headers: Record<string, string>) => Envelope | undefined;
 }
 
 export function snapshot(instrument: string, blueprint: Json | string, overrides: Json = {}): Json {
@@ -130,6 +132,8 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
       }
       return reply(200, typeof response === 'function' ? await response(args) : response);
     }
+    const answer = app.session ? app.command?.(name, args, headers) : undefined;
+    if (answer !== undefined) return reply(200, answer);
     return reply(403, { error: 'the viewer token opens only the blueprint page' });
   });
 }
