@@ -81,6 +81,16 @@ The module that owns a concept sits below its users. A mutual include makes each
 | `runtime` | `interface_engine` | `loading` | A panel reports its load stage to the page. |
 | `runtime` | `live` | `scene` | The scene controller applies pointer motion to the camera. |
 
+### Public Interfaces
+
+A layer can offer a public interface to a later layer, as the [Layers](#layers) table states. The table below lists the headers of each public interface, and `checkdeps` reads it. Each other header of the layer is private to it. `runtime` lists no public header, thus `agent` includes no header from `runtime`.
+
+| Layer | Module | Public Headers |
+|---|---|---|
+| `agent` | `acp` | `acp_client.h`, `agents.h`, `jsonrpc.h` |
+| `agent` | `mcp` | `api_file.h`, `app_client.h`, `loopback_http.h`, `resources.h`, `server.h`, `tools.h` |
+| `agent` | `sidecar` | `key_store.h` |
+
 ## Device Adapters
 
 GPU code differs along two axes, and each axis has one interface in `compute`. The draw axis is the graphics interface that draws a frame: Metal, Vulkan or WebGPU. The graphics layer covers it with one backend file for each graphics interface. The memory axis identifies the device that holds the framework tensors. It includes CPU memory, Metal and CUDA. A device adapter covers it. The two axes meet in one neutral description of external memory. A device adapter exports that description, and a graphics backend imports it in place when it can and copies when it cannot. This is the design of the execution providers of ONNX Runtime and of the backend folders of Dawn: one interface in shared code, one folder for each implementation, and a registry.

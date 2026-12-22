@@ -1,9 +1,7 @@
-"""Generate Chromium include rules from Layers and the Mechanical Move."""
+"""Generate Chromium include rules from the tables of System Architecture."""
 
 import re
 from pathlib import Path
-
-from tools import move_layers
 
 
 def table(header):
@@ -17,21 +15,26 @@ def rows(heading):
             re.findall(r"^\| `([\w/]+)` \| .* \| (.*) \|$", body, re.M)}
 
 
+def public_headers(layers):
+    # A header outside this table stays private to its layer. A missing file
+    # would leave a rule for nothing after a rename.
+    body = table("| Layer | Module | Public Headers |")
+    for row in body.splitlines()[1:]:
+        layer, module, names = (cell.strip() for cell in row.strip("|").split("|"))
+        folder = Path(layer.strip("`"), module.strip("`"))
+        headers = re.findall(r"`([\w.]+)`", names)
+        if folder.parts[0] not in layers or not headers:
+            raise ValueError(f"Invalid public interface: {row}")
+        for name in headers:
+            if not Path("src", folder, name).is_file():
+                raise ValueError(f"Missing public header: src/{folder / name}")
+            yield (folder / name).as_posix()
+
+
 def rules():
     layers = rows("Layer")
     folders = rows("Folder")
-    mapping = dict(line.split("\t") for line in Path(move_layers.MAP).read_text().splitlines())
-    # Reuse the exact placement and rename logic, including collision checks.
-    if move_layers.expand(dict.fromkeys(mapping, ""), move_layers.read_rules()) != mapping:
-        raise ValueError("Move rules and path map disagree")
-    moved = {path.split("/")[1] for path in mapping.values() if path.startswith("src/")}
-    if moved != layers.keys():
-        raise ValueError("Layers and Move destinations disagree")
-
-    # The Move flattened the old public include tree. Its headers retain
-    # their public status. A module's other headers remain private.
-    public = sorted(new.removeprefix("src/") for old, new in mapping.items()
-                    if "/include/" in old and new.startswith("src/"))
+    public = sorted(public_headers(layers))
     for layer, use in layers.items():
         yield Path("src", layer), layer, use, layers, public
     for folder in ("sdk", "web", "examples"):
@@ -80,7 +83,7 @@ def generate():
             entries.append(("+" if name in allowed - restricted else "-") + name)
             if name in restricted:
                 entries.extend("+" + path for path in public if path.startswith(name + "/"))
-        yield deps_file(folder, entries, "System Architecture and the Move")
+        yield deps_file(folder, entries, "System Architecture")
 
     # Chromium inherits the layer policy. Only the reverse edge needs a rule.
     for folder, entries in module_rules().items():
