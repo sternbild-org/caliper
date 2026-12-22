@@ -710,7 +710,7 @@ Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` up
 | `cursor` | `cursor.get()`, `cursor.set(target)`, `cursor.step(delta)`, `cursor.follow()` | Read-only `CursorInfo` snapshot and continuous step scrub in Caliper App and Caliper Web |
 | `picks` | `picks.selection(space_or_panel?)`, `picks.hovered(space_or_panel?)`, `picks.select(target?)`, `picks.hover(target?)`, `picks.version(space?)`, `picks.count(space?)`, `picks.mask(space?)`, `picks.is_selected(key, space?)` | Versioned linked hover and selection state across key spaces |
 | `anim` | `anim.value(id, target, opts?)`, `anim.vec2(id, tx, ty, opts?)`, `anim.settled(id?)` | Deterministic host-owned eased channels per VM |
-| `cmd` | `cmd.run(name, args?)` | Queues typed command-table calls into `CommandQueue` after draw completes |
+| `cmd` | `cmd.run(name, args?, parent_evaluation?)` | Queues typed command-table calls into `CommandQueue` after draw completes |
 
 ### Motion and Easing
 
@@ -911,7 +911,7 @@ cmd.run("run.eval", {
 
 #### Requests by Key
 
-For a scores request, `key` is an optional name for its requester. Caliper App supplies a key for the instrument-owned full request with occlusion. A key uses the view name grammar `[A-Za-z0-9_][A-Za-z0-9_.-]*`. A key of at most `52` bytes lets `eval.reply.<key>` fit the `63`-byte view name limit (`wire_name_max`). The command returns `command.invalid_args` for an invalid or empty key. Omit the key to use the shared requester for an external call. The command refuses an explicit JSON `null`.
+For a scores request, `key` is an optional name for its requester. Caliper App supplies a key for the instrument-owned full request with occlusion. A key uses the view name grammar `[A-Za-z0-9_][A-Za-z0-9_.-]*`. A key of at most `52` bytes lets `eval.reply.<key>` fit the `63`-byte view name limit (`wire_name_max`). The command returns `command.invalid_args` for an invalid or empty key. Omit the key to use the shared requester for an external call. An explicit JSON `null` has the same effect as no key.
 
 A key names a requester, not a request. Each panel keeps one fixed key, and the `tag` names each request. Do not put a counter or a tag in the key. The view of each key stays for the run, and a session holds at most `256` views (`wire_max_views`). Thus the run refuses a new key whose view would pass that limit at once with `interpret.refused`, and the message names the limit. When other views take the room while the key waits, the run refuses the key at the checkpoint in the same way, before its forward pass. The views and the waiting requests of the other keys stay as they are. A key whose view name is already another view of the run, such as `eval.reply.act`, the activation of a module named `reply`, also gets `interpret.refused`.
 
@@ -1175,7 +1175,7 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 
 | `blueprint::ControlKind` | Built-In Stock Piece | State and Command Binding |
 |---|---|---|
-| `slider` | `control_slider@1` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set` and a commit uses `control.commit`. An unbound slider keeps a local value |
+| `slider` | `control_slider@1` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value |
 | `button` | `control_button@1` (`piece.toml`, `ui.luau`) | Renders `ui.button` and triggers `action:<name>` or `run:pause` |
 | `transport` | `control_transport@1` (`piece.toml`, `ui.luau`) | Uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands |
 

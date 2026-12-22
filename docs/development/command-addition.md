@@ -17,7 +17,7 @@ Follow these steps to add a minimal read or session command:
 
 ## Transport and Agent Exposure
 
-The table controls which commands agents can use. Check the [browser session](../agents/http-api.md#browser-session), viewer and widget permissions separately. Caliper MCP (`caliper-mcp`, `src/agent/mcp/`) exposes descriptors as Model Context Protocol tools, and `ApiServer` (`src/app/api/api_server.cpp`) serves them over Caliper API. Caliper AI (`caliper-agent`, `sdk/python/caliper/agent/tools.py`) derives tool definitions from `src/core/commands/command_table.json`, and ACP side chat (`src/app/builder/side_chat.cpp`) calls the same session queue.
+The table controls which commands agents can use. Check the [browser session](../agents/http-api.md#browser-session), viewer and widget permissions separately. Caliper MCP (`caliper-mcp`, `src/agent/mcp/`) exposes descriptors as Model Context Protocol tools, and `ApiServer` (`src/app/api/api_server.cpp`) serves them over Caliper API. Caliper AI (`caliper-agent`, `sdk/python/caliper/agent/tools.py`) derives tool definitions from `src/core/commands/command_table.json`, and an agent of the side chat (`src/app/builder/side_chat.cpp`) sends its calls through Caliper MCP.
 
 ## Specialized Command Categories
 
@@ -35,7 +35,7 @@ Specialized commands require hooks beyond the minimal workflow. This applies to 
 
 Blueprint-edit commands apply pure transforms to a copy of `blueprint::Blueprint`, validate the copy, and return a unified diff. Widget-scoped edits must stay outside `never` and `never_groups` in `src/core/commands/inline_chat_scopes.json`. `Session::Impl::check_scope()` in `src/core/session/session_preview.cpp` confines preview edits to the target panel or source. Commands that overwrite saved files or execute Python code register content-bound or Python approval checks in `src/core/session/session_permissions.cpp`.
 
-The deferred interpretation commands are the `feature`, `trace` and `patch` groups of the [MCP Command Reference](../reference/mcp-commands.md). They route through `interpretation_command()` in `src/core/session/intervene_commands.cpp`. The handler checks prompt length (4,096 UTF-8 bytes) and payload size (256 KiB), then calls `RunControl::interpret()`. A follow-up poll sends only `request_id` and sets `output.no_effect = true`, and the registry skips journal records and undo steps.
+The deferred interpretation commands are `run.eval` and the `feature`, `trace` and `patch` groups of the [MCP Command Reference](../reference/mcp-commands.md). They route through `interpretation_command()` in `src/core/session/intervene_commands.cpp`. The handler checks prompt length (4,096 UTF-8 bytes) and payload size (256 KiB), then calls `RunControl::interpret()`. A follow-up poll sends only `request_id` and sets `output.no_effect = true`, and the registry skips journal records and undo steps.
 
 ## Command Rules and Tool Order
 
@@ -45,6 +45,6 @@ Schema property names in `args` and `result` must never contain secret words: `t
 It accepts `type`, `properties`, `required`, `additionalProperties`, `oneOf`, `items`, `minItems`, `maxItems`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `description`, `title` and `default`.
 Use `oneOf` when exactly one form can apply.
 For example, a history command returns a complete move or a job ID.
-All object schemas set `additionalProperties: false` unless their result path appears in `command_table_open_paths()`.
+All object schemas set `additionalProperties: false` unless their path appears in `command_table_open_paths()`.
 
 In `sdk/python/caliper/agent/tools.py`, `choose_strict()` selects at most 20 strict tools (`MAX_STRICT_TOOLS = 20`, `MAX_STRICT_OPTIONAL = 24`, `MAX_STRICT_UNION = 16`). Selection places write commands (`mutates = true`) first and breaks ties by index in `src/core/commands/command_table.json`. Always append new rows at the end of `kRows[]` in `src/core/commands/command_table.cpp` to keep prior strict-tool assignments and prompt cache prefixes stable.
