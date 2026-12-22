@@ -1,4 +1,4 @@
-#include "runtime/instrument_host/surface_session.h"
+#include "runtime/instrument_process/surface.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/input.h"
 #include "runtime/instrument_process/shared_surface.h"
@@ -290,15 +290,14 @@ private:
 };
 } // namespace
 
-void configure(InstrumentLoader& loader, HostRenderer& renderer,
-               std::function<bool()> overlay_open, StopCommand stop_command) {
-    loader.set_process_factory([&renderer, overlay_open = std::move(overlay_open),
-                                stop_command = std::move(stop_command)]
-                               (InstrumentEntry& entry) -> std::unique_ptr<Session> {
+Factory shared_surface_sessions(HostRenderer& renderer, std::function<bool()> overlay_open,
+                                StopCommand stop_command) {
+    return [&renderer, overlay_open = std::move(overlay_open),
+            stop_command = std::move(stop_command)](InstrumentEntry& entry) -> std::unique_ptr<Session> {
         auto session = std::make_unique<MetalSession>(renderer, overlay_open, stop_command);
         session->start(entry);
         return session;
-    });
+    };
 }
 
 } // namespace caliper_surface

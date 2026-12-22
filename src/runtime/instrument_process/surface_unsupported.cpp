@@ -1,10 +1,9 @@
 // A renderer without shared surfaces can run instruments only in process.
-// The frame thread keeps the loader's local path. This operation cannot fail.
-#include "runtime/instrument_host/surface_session.h"
+// The empty factory keeps the loader on that path. This operation cannot fail.
+#include "runtime/instrument_process/surface.h"
 
 namespace caliper_surface {
 
-void configure(caliper_host::InstrumentLoader&, caliper_host::HostRenderer&,
-               std::function<bool()>, StopCommand) {}
+Factory shared_surface_sessions(caliper_host::HostRenderer&, std::function<bool()>, StopCommand) { return {}; }
 
 }  // namespace caliper_surface
