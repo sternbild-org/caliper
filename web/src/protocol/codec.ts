@@ -3,7 +3,7 @@
 // section_count uint32 section lengths, a UTF-8 JSON metadata object, then the
 // payload sections, each at an offset from the frame start that is a multiple
 // of 8. Framing, controls, scenes, timelines, and programs live in sibling
-// modules; this entry point dispatches messages and re-exports the full codec API.
+// modules. This entry point dispatches messages and exposes shared helpers.
 
 import {
   AUDIO_MAX_CHANNELS, AUDIO_MAX_FRAMES, AUDIO_MAX_RATE_HZ, AUDIO_MIN_RATE_HZ, DTYPE, KIND_AUDIO,
@@ -36,20 +36,11 @@ import {
 
 export {
   canonicalJson, decodeFrame, encodeFrame, entityPathOk, HEADER_BYTES, MAGIC, MessageError,
-  SECTION_ALIGN, WireError, type Frame, type Section,
+  WireError, type Section,
 } from './frame.js';
-export {
-  decodeSceneClasses, decodeSceneClear, decodeSceneTransforms, decodeSceneUpdate,
-  encodeSceneClasses, encodeSceneClear, encodeSceneTransforms, encodeSceneUpdate,
-  resolveSceneDataView, sceneViewInfo, SplitUpdates,
-} from './scenes.js';
-export {
-  decodeCursor, decodeRecordingOpen, decodeRecordings, decodeText, decodeTimeState,
-  encodeText, stampTextOk, textFromLines, textLines,
-} from './timelines.js';
-export {
-  decodeProgram, decodeProgramState, decodeResource, encodeProgram, encodeResource, SplitResources,
-} from './programs.js';
+export { resolveSceneDataView, sceneViewInfo, SplitUpdates } from './scenes.js';
+export { stampTextOk, textFromLines, textLines } from './timelines.js';
+export { SplitResources } from './programs.js';
 
 const isViewEntry = (v: unknown) => {
   if (!isObj(v)) return false;

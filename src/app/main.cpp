@@ -29,9 +29,6 @@
 #endif
 
 using caliper_app::CaliperApp;
-using caliper_app::g_app_stop;
-
-extern "C" void caliper_app_on_signal(int) { g_app_stop = 1; }
 
 int main(int argc, char** argv) {
     // The command line is read before anything opens a window.
@@ -164,14 +161,18 @@ int main(int argc, char** argv) {
     app.choose_launch_workspace(cl);
     // initialize() prints its own refusal, such as the renderer's.
     if (!app.initialize()) return 1;
+    // A signal handler can set sig_atomic_t. The frame thread must close
+    // the window and flush checkpoints. Only the hidden app takes Ctrl+C.
+    static volatile std::sig_atomic_t stop_requested = 0;
+    const auto request_stop = [](int) { stop_requested = 1; };
     void (*old_int)(int) = SIG_DFL;
-    if (hidden) old_int = std::signal(SIGINT, caliper_app_on_signal);
-    const auto old_term = std::signal(SIGTERM, caliper_app_on_signal);
+    if (hidden) old_int = std::signal(SIGINT, request_stop);
+    const auto old_term = std::signal(SIGTERM, request_stop);
     app.start_session(cl);
     if (caliper_host::api_wanted(cl)) app.start_api(cl);
     if (!cl.url.empty()) app.attach_at_start(cl.url);
 
-    app.run();
+    app.run(stop_requested);
     app.cleanup();
     std::signal(SIGTERM, old_term);
     if (hidden) std::signal(SIGINT, old_int);

@@ -1751,7 +1751,7 @@ source = "src/core/session/interactive_commands.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/interactive_commands.cpp", pattern = '\bcaliper_codes::kCommandNotImplemented\b' },
-    { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kCommandNotImplemented\b' },
+    { file = "src/compute/producer/producer_declarations.inc", pattern = '\bcaliper_codes::kCommandNotImplemented\b' },
 ]
 
 [entries."command.queue_full"]
@@ -3264,7 +3264,7 @@ status = "active"
 copies = [
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceHashMismatch\b' },
     { file = "src/core/session/piece_library.cpp", pattern = '\bcp::kPieceHashMismatch\b' },
-    { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kPieceHashMismatch\b' },
+    { file = "src/compute/producer/producer_declarations.inc", pattern = '\bcaliper_codes::kPieceHashMismatch\b' },
 ]
 
 [entries."piece.in_use"]

@@ -265,8 +265,8 @@ bool CaliperApp::python_uses_managed(const std::string& python_exe) const {
 }
 
 void CaliperApp::refresh_demo_python_state() {
-    demo_agent_revision_ = agent_settings_.revision();
-    demo_active_pythons_.clear();
+    demo_python_.revision = agent_settings_.revision();
+    demo_python_.interpreters.clear();
 
     const std::filesystem::path demos_root(caliper::demo_workspaces_root());
     const auto& st = agent_settings_.setup_state();
@@ -280,7 +280,7 @@ void CaliperApp::refresh_demo_python_state() {
         if (py.empty() && st.has_python) {
             py = st.python_exe;
         }
-        demo_active_pythons_[d.id] = py;
+        demo_python_.interpreters[d.id] = py;
         if (!python_uses_managed(py) && !py.empty()) {
             needed_external.insert(py);
         }
@@ -288,14 +288,14 @@ void CaliperApp::refresh_demo_python_state() {
 
     // Cancel any in-flight probes for interpreters that are no longer active
     // (for example, after switching a demo onto the managed Python runtime).
-    for (auto& [py, probe] : demo_feature_probes_) {
+    for (auto& [py, probe] : demo_python_.probes) {
         if (needed_external.find(py) == needed_external.end()) {
             probe.cancel_inflight();
         }
     }
 
     for (const std::string& py : needed_external) {
-        DemoFeatureProbe& probe = demo_feature_probes_[py];
+        DemoFeatureProbe& probe = demo_python_.probes[py];
         if ((!probe.probed && !probe.busy()) || probe.probed_python != py) {
             probe.start(py);
         }
@@ -313,13 +313,13 @@ std::vector<LandingScreen::DemoEntry> CaliperApp::build_landing_demos() const {
     for (const caliper_host::BuiltInDemo& d : builtin_demos_) {
         LandingScreen::DemoEntry item;
         item.demo = d;
-        const auto py_it = demo_active_pythons_.find(d.id);
-        const std::string active_py = py_it != demo_active_pythons_.end() ? py_it->second : std::string();
+        const auto py_it = demo_python_.interpreters.find(d.id);
+        const std::string active_py = py_it != demo_python_.interpreters.end() ? py_it->second : std::string();
         const bool uses_managed = python_uses_managed(active_py);
         const auto probe_it = (!uses_managed && !active_py.empty())
-                                  ? demo_feature_probes_.find(active_py)
-                                  : demo_feature_probes_.end();
-        const DemoFeatureProbe* probe = probe_it != demo_feature_probes_.end() ? &probe_it->second : nullptr;
+                                  ? demo_python_.probes.find(active_py)
+                                  : demo_python_.probes.end();
+        const DemoFeatureProbe* probe = probe_it != demo_python_.probes.end() ? &probe_it->second : nullptr;
 
         if (!d.python_features.empty()) {
             for (const std::string& feat : d.python_features) {
