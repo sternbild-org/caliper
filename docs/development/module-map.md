@@ -22,7 +22,7 @@ The two entry points in `src/app/` assemble the window and the offscreen capture
 | `src/app/` | `caliper` | Application entry points for the window (`main.cpp`) and offscreen capture (`shot.cpp`) |
 | `src/app/shell/` | `caliper`, `caliper_host_lib` | Desktop settings, demo discovery and diagnostics |
 | `src/app/alive/` | `caliper_alive` | Connection and agent activity indicators |
-| `src/app/chat/` | `caliper_side_chat`, `caliper_widget_surface` | Conversation data, agent presence input and diff cards |
+| `src/app/chat/` | `caliper_side_chat` | Conversation data and agent presence input |
 | `src/app/builder/` | `caliper_builder_pane`, `caliper_side_chat`, `caliper_widget_surface`, `caliper_agent_settings`, `caliper_runs_panel`, `caliper_host_lib` | Builder session, document actions, demo publication, side chat and approvals |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live view, OS feed, and `MetricsCatalog` adapters |
 | `src/runtime/draw/` | `caliper_draw`, `caliper_draw_host` | `DrawRuntime`, `DrawHost`, `ScenePieces`, `library_pieces.cpp` |

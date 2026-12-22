@@ -121,7 +121,7 @@ private:
 
 #if CALIPER_WITH_BUILDER
 
-#include "app/chat/diff_card.h"
+#include "app/builder/diff_card.h"
 #include "app/builder/inline_chat_surface.h"   // WidgetRect, WidgetMeasure, WidgetFont
 
 #include <core/commands/approval.h>

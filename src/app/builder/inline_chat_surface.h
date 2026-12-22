@@ -46,7 +46,7 @@
 //
 // Built only with CALIPER_WITH_BUILDER.
 // ============================================================================
-#include "app/chat/diff_card.h"
+#include "app/builder/diff_card.h"
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/layout_rect.h"
 
@@ -137,8 +137,8 @@ public:
 
 // ---- the compact diff -------------------------------------------------------------------
 
-// WidgetDiffLine and widget_compact_diff() are in diff_card.h, which the
-// approval cards share.
+// widget_compact_diff() is in diff_card.h, which the approval cards share.
+// WidgetDiffLine is in chat_conversation.h.
 
 // ---- the state machine ------------------------------------------------------------------
 
