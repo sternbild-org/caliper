@@ -137,6 +137,7 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 | `chat` | An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands)) | `state`, `stamp` |
 | `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `end`, `command`, `result`, `code`, `where` |
 | `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
+| `session` | The session ended. It is the last event of the session | `end`, `reason` |
 <!-- END generated event kinds -->
 
 A pick in a scene panel has the panel id in `panel` and the name of the scene in `view`. A pick or a selection in a live view outside a blueprint has `panel` null. The key `index` is the index of the item in the batch that the script sent. The key `row_id` is its row in the source tensor of the script, or null. The key `position` is the point that the click hit in scene coordinates, or null without depth. Each entry of `entities` in a selection has `entity`, `primitive`, `indices` and `row_ids`, and an empty list means that the selection was cleared. The key `truncated` is true when the selection held more than 32,768 items.
@@ -171,6 +172,9 @@ The request waits for the next event. If `lost` is positive, request a new snaps
 Read `result` from the `done` event.
 A `failed` or `cancelled` event gives the error code, reason and location.
 Each job has one end. Two clients can follow the same ID independently.
+The key `end` of that event says who ended the job.
+The values `normal` and `error` come from the work, and `cancelled` comes from a request of a client.
+The value `shutdown` means that the session closed before the job was complete. Submit the command again in a new session.
 Only the client that submitted the command and the person in Caliper App receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
 The token of the client and the browser session decide who submitted the command, by the rule of `approval.result`.
@@ -179,6 +183,15 @@ Use `job.cancel` with `{"job":12}` to request a stop.
 The reply says whether the job accepted the request.
 A query can stop during a scan. A file operation can stop before publication.
 After an irreversible change starts, the job must report its actual outcome.
+
+### Session End
+
+The person or the owner of the session closes it, and a client cannot.
+At the close, each open job gets a cancel request and adds its end event.
+A job past its last cancellation point completes, and its end event gives the real outcome.
+The session then adds one `session` event, which is its last event. The key `end` is `normal` when the person closed the workspace and `shutdown` when the app ended.
+A call of `events.wait` that waited before the close returns these events.
+Each later command, also `events.wait`, answers `command.shutdown`.
 
 ### Approval Events
 

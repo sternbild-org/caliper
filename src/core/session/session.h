@@ -567,8 +567,12 @@ public:
     // with data_sources().set() (resolve.h).
     DataSources& data_sources();
 
-    // Shuts the queue down (every waiting future completes with
-    // command.shutdown) and closes the journal. The destructor does it too.
+    // Releases the session: the state writer writes its last snapshot, and
+    // the event stream and the journal close. A host closes the queue first
+    // with session.close. For a queue that is still open, this call closes it
+    // with the reason shutdown and waits for the open jobs. The call does
+    // file access, thus the frame thread calls it only for a queue that is
+    // already shut down. The destructor does it too.
     void close();
 
     struct Impl;

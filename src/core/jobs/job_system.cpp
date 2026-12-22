@@ -1,6 +1,7 @@
 // The job system owns workers and remote views. It reports each transition
 // under the job lock. A refusal or failure ends the job with its reason.
 #include "core/jobs/job_system.h"
+#include "core/end.h"
 #include "core/platform/crash_guard.h"
 #include <algorithm>
 #include <atomic>
@@ -42,7 +43,12 @@ void report(const std::unique_ptr<JobPublication>& events, const JobSystem::JobV
     std::string reason;
     if (state == JobState::Failed) reason = view.message.empty() ? "The job failed." : view.message;
     if (state == JobState::Cancelled) reason = "The worker observed the cancellation request.";
-    events->report({view.id, view.label, state, view.progress, view.message, std::move(reason)});
+    // The worker states its end at its return. The state says what happened to the work.
+    std::string end;
+    if (state == JobState::Done) end = caliper_builder::end_reason_name(caliper_builder::EndReason::normal);
+    if (state == JobState::Failed) end = caliper_builder::end_reason_name(caliper_builder::EndReason::error);
+    if (state == JobState::Cancelled) end = caliper_builder::end_reason_name(caliper_builder::EndReason::cancelled);
+    events->report({view.id, view.label, state, view.progress, view.message, std::move(reason), std::move(end)});
 }
 
 JobState end_state(const JobSystem::JobView& view) {

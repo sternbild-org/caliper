@@ -282,7 +282,7 @@ struct SessionApp {
                 session->queue().drain();
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
-            session->queue().shutdown(); // Only the frame can apply the last job reply.
+            session->queue().shutdown(caliper_builder::End(caliper_builder::EndReason::shutdown, "The test closed the queue.")); // Only the frame can apply the last job reply.
         });
     }
     ~SessionApp() {

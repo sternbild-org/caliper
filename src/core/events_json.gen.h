@@ -20,6 +20,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"state", "stamp"},
         {"job", "label", "state", "progress", "message", "reason", "end", "command", "result", "code", "where"},
         {"page", "workspace", "instrument", "attached", "attachment", "run"},
+        {"end", "reason"},
     };
     return keys[static_cast<unsigned>(kind)];
 }
@@ -442,11 +443,11 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "reason": {
       "type": "string",
-      "description": "Cause of failure, denial or cancellation. Empty for other states."
+      "description": "Cause of failure, denial, cancellation or session end. Empty for other states."
     },
     "end": {
       "type": "string",
-      "description": "Why the job ended. Empty before the end.",
+      "description": "Why the job or the session ended. Empty before the end of a job.",
       "enum": [
         "",
         "normal",

@@ -726,6 +726,19 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             [raw](const CommandContext& ctx, const ResourceClaims& claims, JobPlan plan) {
                 return raw->jobs->prepare_history(raw->queue->token(), ctx, claims, std::move(plan));
             }});
+        // The jobs give the first three close steps. The session states its own end.
+        im.queue->close_steps().ended = [raw](const DrainToken&, const End& end) {
+            raw->events->push(session_end_event(end));
+        };
+        im.registry->bind("session.close", [raw](const CommandContext& ctx) {
+            if (ctx.invocation.origin != CommandOrigin::ui)
+                return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+                                                 "Only the app window or the owner of the session closes it.", "origin"));
+            const bool quit = ctx.invocation.args.value("end", "normal") == "shutdown";
+            return CommandOutput::ok({{"closing", raw->queue->close(*ctx.drain, quit
+                ? End(EndReason::shutdown, "The owner of the session ended.")
+                : End(EndReason::normal, "The person closed the workspace."))}});
+        });
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
             return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, ctx.invocation.args.at("job").get<std::uint64_t>())}});
         });
@@ -990,7 +1003,8 @@ void Session::close() {
         if (impl_->closed) return;
         impl_->closed = true;
     }
-    if (impl_->queue) impl_->queue->shutdown();
+    // A host that closed the queue with session.close finds it shut down here.
+    if (impl_->queue) impl_->queue->shutdown(End(EndReason::shutdown, "The owner released the session."));
     else if (impl_->registry) impl_->registry->stop_commands();
     if (impl_->state_writer) impl_->state_writer->close();
     // Only the creator closes the ring. A failed open may share it with

@@ -5,8 +5,8 @@
 
 namespace caliper_builder {
 
-enum class EventKind { pick, select, control, run, blueprint, approval, program, state, cursor, chat, job, app };
-inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat", "job", "app"};
+enum class EventKind { pick, select, control, run, blueprint, approval, program, state, cursor, chat, job, app, session };
+inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat", "job", "app", "session"};
 
 // Why a job, a run, a connection or a session ended.
 enum class EndReason { normal, cancelled, shutdown, replaced, error, lost };

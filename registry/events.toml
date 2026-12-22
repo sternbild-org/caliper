@@ -23,6 +23,8 @@ chat = ["state", "stamp"]
 
 job = ["job", "label", "state", "progress", "message", "reason", "end", "command", "result", "code", "where"]
 app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
+# The owner of a session states its end one time, after the end of its last job.
+session = ["end", "reason"]
 
 # An end is the one statement of an owner that a thing ended. One list serves
 # each job, run, connection and session, because a client then needs one
@@ -50,6 +52,7 @@ program = "A program changed its state or issued a warning ([GPU Programs](gpu-p
 chat = "An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands))"
 job = "The job system reports a change"
 app = "The page, instrument, workspace or attachment changes"
+session = "The session ended. It is the last event of the session"
 
 # Host modules consume these complete records without a JSON dependency.
 # Other kinds use the same public schema but can omit fields by operation.
@@ -139,9 +142,9 @@ column = { type = "integer", minimum = 0, description = "program with change ref
 job = { type = "integer", description = "Job ID. Caliper App reserves zero for submissions without an ID." }
 label = { type = "string", description = "Job name in the tray." }
 progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
-reason = { type = "string", description = "Cause of failure, denial or cancellation. Empty for other states." }
+reason = { type = "string", description = "Cause of failure, denial, cancellation or session end. Empty for other states." }
 # The generator adds the names of [ends] as the enum of this field.
-end = { type = "string", description = "Why the job ended. Empty before the end." }
+end = { type = "string", description = "Why the job or the session ended. Empty before the end of a job." }
 replacement = { type = "string", description = "New approval ID after a change to the reviewed content. Empty without a replacement." }
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }

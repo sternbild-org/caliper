@@ -62,7 +62,7 @@ struct FrameThread {
                 ++frames;
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));   // one frame
             }
-            s.queue().shutdown(); // The owner must still exist to publish final replies.
+            s.queue().shutdown(End(EndReason::shutdown, "The test closed the queue.")); // The owner must still exist to publish final replies.
         });
     }
     ~FrameThread() {
@@ -367,8 +367,12 @@ TEST_CASE("events: closing the session wakes a held wait_for_events and waits fo
         // after wait_for_events returns, which can be later. The test waits for that result.
         got = held.get();
     }
-    CHECK_FALSE(got->ok);
-    CHECK(got->error.code == "command.shutdown");
+    // The session stated its end in the ring before the wait left, thus the
+    // reader gets that statement and not only a refusal.
+    REQUIRE_MESSAGE(got->ok, got->error.message);
+    REQUIRE(got->result.at("events").size() == 1);
+    CHECK(got->result.at("events").front().at("kind") == "session");
+    CHECK(got->result.at("events").front().at("end") == "shutdown");
 }
 
 TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answers one more at once") {

@@ -85,7 +85,7 @@ The workspace name excludes the local path because every command client can read
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
 | `job` | `message` | Last progress message from the job. |
 | `job` | `reason` | Cause of failure or cancellation. Empty on success. For a command job, only the submitter of the command and the person receive it. |
-| `job` | `end` | Why the job ended. Empty before the end. Values are `normal`, `cancelled`, `shutdown`, `replaced`, `error`, `lost`. |
+| `job` | `end` | Why the job or the session ended. Empty before the end of a job. Values are `normal`, `cancelled`, `shutdown`, `replaced`, `error`, `lost`. |
 | `job` | `command` | Name of the command for a command job. |
 | `job` | `result` | Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result. |
 | `job` | `code` | Refusal code if the command failed or was cancelled. Only the submitter of the command and the person receive it. |

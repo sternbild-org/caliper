@@ -53,6 +53,8 @@ const char* const kV0[] = {
     "chat.get",        "chat.send",       "chat.cancel",    "chat.answer",
     "approval.decide", "history.undo",   "history.redo",  "history.list",
     "page.snapshot",
+    // The close of the session, which the person or the owner of the session decides.
+    "session.close",
 };
 
 std::set<std::string> names_where(bool (*pred)(const CommandDescriptor&)) {

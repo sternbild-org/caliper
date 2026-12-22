@@ -119,6 +119,10 @@ struct Bench {
         REQUIRE(ends == 1);
         const auto& end = events.back();
         CHECK(end.at("state") == (cancel ? "cancelled" : result.ok ? "done" : "failed"));
+        // The end reason says who ended the job: its work, a client or a fault.
+        CHECK(end.at("end") == (cancel ? "cancelled" : result.ok ? "normal" : "error"));
+        for (const auto& event : events)
+            if (&event != &end) CHECK(event.at("end") == "");
         if (result.ok) CHECK(end.at("result") == result.result);
         else {
             CHECK_FALSE(end.at("reason").get<std::string>().empty());
@@ -302,7 +306,7 @@ TEST_CASE("a foreign close waits for the owner to publish a job end") {
     query.args = {{"sql", "SELECT 1"}};
     auto result = queue.submit_following(std::move(query));
     REQUIRE(queue.drain(1) == 1);
-    std::thread closer([&] { queue.shutdown(); });
+    std::thread closer([&] { queue.shutdown(End(EndReason::shutdown, "The test closed the queue.")); });
     while (!queue.is_shut_down()) {
         queue.wait_for_work();
         queue.drain();
@@ -324,14 +328,76 @@ TEST_CASE("shutdown resolves a local follower and publishes the same query cance
     auto end = queue.submit_following(std::move(query));
     REQUIRE(queue.drain(1) == 1);
     queue.wait_for_work();  // The worker posted its reply. Only the final drain can commit it.
-    queue.shutdown();
+    queue.shutdown(End(EndReason::shutdown, "The test closed the queue."));
     const auto result = end.get();
     REQUIRE(result.error.code == "command.cancelled");
     const auto snapshot = bench.ring->snapshot({{EventKind::job}, {}});
     REQUIRE(snapshot.events.size() == 1);
     CHECK(snapshot.events.front().fields.at("state") == "cancelled");
+    // The close ended the job, and the job event carries the statement of the close.
+    CHECK(snapshot.events.front().fields.at("end") == "shutdown");
+    CHECK(result.error.message == "The test closed the queue.");
     REQUIRE(snapshot.events.front().end);
     CHECK(snapshot.events.front().end->error.message == result.error.message);
+}
+
+TEST_CASE("a reader that waits at the close of the session reads the end of its job, and the session states its end last") {
+    Bench bench("close-reader");
+    auto& queue = bench.session->queue();
+    // A scan holds the single worker behind the workspace lock, thus the
+    // query waits for the worker and the close finds one job of each kind.
+    std::error_code ec;
+    auto hold = std::make_unique<caliper_workspace::WorkspaceLock>(bench.session->workspace(), ec);
+    REQUIRE_FALSE(ec);
+    auto submit = [&](const std::string& name, json args = json::object()) {
+        CommandInvocation call;
+        call.name = name;
+        call.args = std::move(args);
+        call.origin = CommandOrigin::ui;
+        auto answer = queue.submit(std::move(call));
+        queue.drain();
+        return answer.get();
+    };
+    const auto scan = submit("instrument.list");
+    REQUIRE(scan.ok);
+    const auto query = submit("data.query", {{"sql", "SELECT 42"}});
+    REQUIRE(query.ok);
+    const auto id = query.result.at("job").get<std::uint64_t>();
+
+    // The reader follows the query. Its first read finds no event, thus it
+    // waits in the ring, or it enters the wait after the close. Both orders
+    // give the same answer, because the wait starts at its cursor.
+    auto call = Bench::reader(CommandOrigin::ui);
+    call.args = {{"job", id}, {"cursor", bench.ring->latest()}, {"follow", true}};
+    auto held = std::async(std::launch::async, [&] { return wait_for_events(queue, *bench.ring, call); });
+    queue.wait_for_work();
+    REQUIRE(queue.drain() == 1);
+
+    REQUIRE(submit("session.close").result.at("closing") == true);
+    // The scan still runs, thus the close is not complete, and the drain returned.
+    CHECK(queue.is_closing());
+    CHECK(submit("history.list").error.code == "command.shutdown");
+    const auto read = held.get();
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    REQUIRE(read.result.at("events").size() == 1);
+    const auto& end = read.result.at("events").front();
+    CHECK(end.at("state") == "cancelled");
+    CHECK(end.at("end") == "shutdown");
+    CHECK(end.at("reason") == "The person closed the workspace.");
+
+    hold.reset();
+    while (!queue.is_shut_down()) {
+        queue.wait_for_work();
+        queue.drain();
+    }
+    const auto scanned = bench.ring->snapshot({{EventKind::job}, {}, scan.result.at("job").get<std::uint64_t>()});
+    REQUIRE_FALSE(scanned.events.empty());
+    CHECK(scanned.events.back().fields.at("end") == "shutdown");
+    const auto all = bench.ring->read(0, {}, 1000);
+    REQUIRE_FALSE(all.events.empty());
+    CHECK(all.events.back().kind == EventKind::session);
+    CHECK(all.events.back().fields.at("end") == "normal");
+    CHECK(submit("history.list").error.code == "command.shutdown");
 }
 
 TEST_CASE("instrument.list publishes its scan, workspace failure or cancellation") {

@@ -119,6 +119,9 @@ bool is_event_follow(const nlohmann::json& args);
 // The handler of events.wait: reads the ring at once, never waits.
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring);
 
+// The one event that states the end of a session to the readers of its ring.
+Event session_end_event(const End& end);
+
 // Each held call takes one command slot until it returns or disconnects.
 // Eight waits leave 24 of the 32 default Caliper API slots for commands
 // that can produce the events (ApiOptions::max_commands).

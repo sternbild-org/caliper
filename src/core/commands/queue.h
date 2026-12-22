@@ -10,11 +10,19 @@
 // at most `max` of them; the app calls it on the frame thread between frames.
 // A command that needs approval answers at its first drain with the ID.
 // Decisions enter the same queue and the registry publishes the outcome.
-// Shutdown cancels open cards and resolves queued calls with command.shutdown.
+//
+// The close of the queue is a queue item, thus it has one position in the
+// order. It has these steps, and none of them waits on the session sequence:
+// admission closes, the owner requests the end of each job, the drain applies
+// the replies until no job is open, the owner joins the idle workers, each
+// item that waited ends with command.shutdown, and the owner states the end.
+// The reason for the order is that each accepted job owes its submitter one
+// end, and a thread that draws frames cannot wait for a worker.
 //
 // A frame barrier stays at the front until readback succeeds or fails.
 #include <core/commands/command.h>
 #include <core/commands/registry.h>
+#include <core/end.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -41,10 +49,25 @@ public:
 // The item that drain() runs next: an invocation, or the person's decision on
 // a pending approval, with its approval id.
 struct QueuedItem {
-    enum class Kind { invoke, approve, deny, reply };
+    enum class Kind { invoke, approve, deny, reply, close };
     Kind kind = Kind::invoke;
     CommandInvocation invocation;  // for invoke
     std::string approval;          // for approve and deny
+};
+
+// The work that a session still owes when its queue closes. The queue calls
+// each step on the session sequence.
+struct CloseSteps {
+    // Requests the end of each open job. A job that no worker took ends in
+    // this call. It runs one time.
+    std::function<void(const DrainToken&, const End&)> cancel;
+    // True while a job is open. The drain asks after its replies.
+    std::function<bool()> open;
+    // Joins each worker. No job is open then, thus no join waits for work.
+    std::function<void()> join;
+    // States the end of the session to its readers, after the last job end
+    // and after the queue is shut down.
+    std::function<void(const DrainToken&, const End&)> ended;
 };
 
 class CommandQueue {
@@ -78,7 +101,8 @@ public:
     void wait_for_work();
     // Checkpoint only after a whole item, including its history and follow-ups.
     void on_applied(std::function<void(const DrainToken&)> applied) { applied_ = std::move(applied); }
-    void on_shutdown(std::function<void()> stop) { stop_ = std::move(stop); }
+    void on_close(CloseSteps steps) { steps_ = std::move(steps); }
+    CloseSteps& close_steps() { return steps_; }
     std::future<CommandResult> approve(std::string approval_id, bool follow = false);
     std::future<CommandResult> deny(std::string approval_id);
 
@@ -88,13 +112,26 @@ public:
     // The item drain() runs next, or nothing when none waits or the queue is shut down.
     std::optional<QueuedItem> peek() const;
 
-    void shutdown();
+    // Starts the close with its reason. Only a queue item calls it, such as
+    // the handler of session.close. Each later drain applies the replies of
+    // the open jobs, and the drain that finds no open job completes the close.
+    // False if a close already started. The first statement stands.
+    bool close(const DrainToken&, End end);
+    // Closes the queue and returns when the close is complete. The owner
+    // drains here and waits on the condition variable between replies, thus
+    // only an owner with no frame to draw calls it: a headless host, a test
+    // or a destructor. A thread that is not the owner submits the close as a
+    // queue item and waits for the owner to complete it.
+    void shutdown(End end);
+    bool is_closing() const;
     bool is_shut_down() const;
+    // The reason of the close, from its start.
+    std::optional<End> end() const;
     std::size_t waiting() const;
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
 private:
     friend class CommandRegistry;
-    enum class Kind { invoke, approve, deny, reply };
+    enum class Kind { invoke, approve, deny, reply, close };
     struct Item {
         Kind kind = Kind::invoke;
         CommandInvocation invocation;
@@ -104,12 +141,14 @@ private:
         bool barrier = false;
         bool reissue = true; // A queued approval can replace a stale card with a fresh request.
         std::function<void()> reply;
+        std::optional<End> end;  // for close
     };
     std::future<CommandResult> enqueue(Item item, std::size_t* position = nullptr);
     CommandResult decide(const std::string& id, bool allow, bool reissue);
     CommandResult synchronous(Item item);
     void check_owner();
-    void finish_shutdown();
+    void start_close(End end);
+    void finish_close();
 
     CommandRegistry& registry_;
     Options options_;
@@ -122,10 +161,14 @@ private:
     std::deque<Item> items_;
     std::condition_variable changed_;
     std::function<void(const DrainToken&)> applied_;
-    std::function<void()> stop_;
+    CloseSteps steps_;
     // Only the drain resolves a job. A submission can have one local follower.
     std::map<std::uint64_t, std::promise<CommandResult>> followers_;
-    bool closing_ = false;
+    // Set at the start of the close. Admission is closed from then on.
+    std::optional<End> closing_;
+    // The commands and decisions that waited at the start of the close. They
+    // end with command.shutdown after the last job end.
+    std::deque<Item> refused_;
     bool shut_ = false;
 };
 

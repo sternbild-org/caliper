@@ -766,6 +766,7 @@ struct AppSession::Impl {
             const auto t0 = Clock::now();
             // Release the previous workspace lock before opening even the same folder again.
             if (previous) {
+                // The constructor already closed its queue with the reason of the workspace change.
                 previous->close();
                 for (auto& item : previous->impl_->activity_logs)
                     queue_activity_log(std::move(item.event), std::move(item.object), std::move(item.detail));
@@ -1196,7 +1197,8 @@ struct AppSession::Impl {
 
     // ---- shutdown ----------------------------------------------------------
 
-    void detach() {
+    // `end` is the reason that the session event gives to each reader.
+    void detach(cb::End end) {
         stop_pressure_monitor();
         // Commands the API still holds answer command.shutdown from now on.
         std::shared_ptr<GatewayCore> current_gateway;
@@ -1220,9 +1222,9 @@ struct AppSession::Impl {
             s = session.get();
             cv.notify_all();
         }
-        // Shutdown cancels queued work and drains job replies before the
-        // workspace releases its store or the script leaves its wait.
-        if (s) s->queue().shutdown();
+        // The close requests the end of each job and drains the replies before
+        // the workspace releases its store or the script leaves its wait.
+        if (s) s->queue().shutdown(std::move(end));
         if (script.joinable()) script.join();
         script_on.store(false);
         {
@@ -1245,8 +1247,8 @@ struct AppSession::Impl {
         binding.reset();
     }
 
-    void close() {
-        detach();
+    void close(cb::End end) {
+        detach(std::move(end));
         if (session) {
             session->close();
             session.reset();
@@ -1363,7 +1365,7 @@ private:
 }  // namespace
 
 AppSession::AppSession(std::unique_ptr<AppSession> previous) : impl_(std::make_unique<Impl>()) {
-    if (previous) previous->impl_->detach();
+    if (previous) previous->impl_->detach(cb::End(cb::EndReason::normal, "The person closed the workspace."));
     impl_->previous = std::move(previous);
 }
 
@@ -1412,7 +1414,7 @@ void AppSession::capture_failed(const std::string& why) {
 }
 
 void AppSession::close() {
-    impl_->close();
+    impl_->close(cb::End(cb::EndReason::shutdown, "Caliper App closed."));
     if (std::this_thread::get_id() == impl_->frame_thread) impl_->flush_lines();
 }
 
