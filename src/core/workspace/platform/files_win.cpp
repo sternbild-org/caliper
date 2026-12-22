@@ -137,8 +137,7 @@ std::error_code move_exclusive(const ParentDirectory& source, const fs::path& a,
     if (attr == INVALID_FILE_ATTRIBUTES) return last_error();
     if ((attr & FILE_ATTRIBUTE_REPARSE_POINT) || !(attr & FILE_ATTRIBUTE_DIRECTORY))
         return std::make_error_code(std::errc::not_a_directory);
-    if (!MoveFileExW(file.c_str(), (dest.path / b).c_str(), 0)) return last_error();
-    return {};
+    return caliper::publish_new_entry(file, dest.path / b);
 }
 
 std::error_code check_entry(const ParentDirectory& parent, const fs::path& name, bool directory) {

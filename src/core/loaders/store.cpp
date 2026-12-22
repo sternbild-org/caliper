@@ -1140,6 +1140,8 @@ StoreOpen LoaderStore::open(const std::string& workspace, const StoreOptions& op
     if ((r.error = im.read_inputs())) return r;
     const bool existed = fs::exists(im.ws() / "workspace.duckdb", ec);
     if ((r.error = im.open_db())) return r;
+    for (const auto& dir : {canonical, canonical / "loaders", canonical / "tensors"})
+        caliper::remove_old_stages(dir, caliper::publication_start);
     const bool had_schema = im.schema_exists();
     if ((r.error = im.ensure_schema())) return r;
     r.error = (existed && had_schema) ? im.sync() : im.rebuild();

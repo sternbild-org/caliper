@@ -39,8 +39,8 @@ bool export_write_png_atomic(const std::string& path,
     if (!rgba || w == 0 || h == 0) return refuse(why, "no pixels to write");
     std::string png;
     if (!export_encode_png(rgba, w, h, &png)) return refuse(why, "cannot encode the PNG " + path);
-    // An export is a file that the person asked for, thus disk durability.
-    if (std::error_code ec = caliper::write_whole_file(fs::path(path), png, caliper::FileDurability::disk))
+    // A person can export the image again. The frame must not wait for disk sync.
+    if (std::error_code ec = caliper::write_whole_file(fs::path(path), png, caliper::FileDurability::process))
         return refuse(why, "cannot write " + path + ": " + ec.message());
     return true;
 }

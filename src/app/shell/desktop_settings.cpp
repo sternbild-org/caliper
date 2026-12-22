@@ -134,6 +134,8 @@ void DesktopSettings::start(const fs::path& folder) {
     std::error_code ec;
     folder_ = fs::weakly_canonical(folder, ec);
     if (ec) folder_ = folder;
+    // The settings folder belongs to the app. A linked file can point outside it.
+    caliper::remove_old_stages(folder_, caliper::publication_start);
     path_ = folder_ / kSettings;
     load(inspect(path_));
     if (!revision_.missing()) return;

@@ -395,10 +395,11 @@ bool publish_demo_files(const fs::path& source, const fs::path& demos_root, cons
                                  sha256_hex(old_text.data(), old_text.size()) == old->second;
 #endif
         std::string digest;
+        // The frame thread can restore the bundled files from the demo.
         ec = copy_regular(source, rel, demos_root, workspace / rel, [&](FILE* in, FILE* out, std::uintmax_t size) {
             digest = copy_and_hash_file(in, out, size);
             return !digest.empty();
-        });
+        }, caliper::FileDurability::process);
         if (ec) return fail(rel, ec);
 #if CALIPER_HOST_BLUEPRINT_RUNTIME
         if (checked_old && digest != old->second) {
@@ -453,7 +454,7 @@ bool publish_demo_files(const fs::path& source, const fs::path& demos_root, cons
             text = caliper_net::Json::object_of(std::move(members)).dump() + "\n";
         }
         if (text.size() > kBundledFilesBytes) return std::make_error_code(std::errc::file_too_large);
-        return write_regular(demos_root, workspace / kBundledFiles, text);
+        return write_regular(demos_root, workspace / kBundledFiles, text, caliper::FileDurability::process);
     };
     const auto old_removed = removed;
     auto apply = [&](const std::string& id, Settle result, const std::map<std::string, std::string>& listed,

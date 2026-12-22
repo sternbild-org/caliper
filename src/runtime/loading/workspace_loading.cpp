@@ -123,7 +123,8 @@ void ProjectLoading::finish(bool complete) {
     nlohmann::json values = nlohmann::json::object();
     for (size_t i = 0; i < durations->size(); ++i)
         if ((*durations)[i] > 0) values[caliper::load_stage_keys[i]] = (*durations)[i];
-    caliper_workspace::write_regular(caliper::app_data_dir(), file_, values.dump());
+    // The frame thread can measure new durations on the next load.
+    caliper_workspace::write_regular(caliper::app_data_dir(), file_, values.dump(), caliper::FileDurability::process);
 }
 
 bool ProjectLoading::replacing_run(const RunReadout* run) const {

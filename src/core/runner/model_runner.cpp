@@ -128,8 +128,10 @@ std::vector<std::string> tail_lines(const std::string& path) {
 // current path, so a rename cannot strand later stdout or stderr writes.
 std::unique_ptr<ChildProcess> start_run(const ChildSpec& spec, std::string* error) {
     const fs::path path = fs::u8path(spec.output);
+    // This log belongs to the child process and each rotation keeps that durability.
     if (cb::touches_protected_file(spec.output) ||
-        caliper_workspace::write_regular(path.parent_path(), path.filename(), {}, caliper_workspace::FileAccess::owner)) {
+        caliper_workspace::write_regular(path.parent_path(), path.filename(), {}, caliper::FileDurability::process,
+                                         caliper_workspace::FileAccess::owner)) {
         *error = "The program " + spec.program + " could not start: the output file could not be opened.";
         return {};
     }
@@ -165,12 +167,13 @@ void rotate_output(const std::string& path, std::uint64_t limit) {
     const fs::path older = fs::u8path(path + ".1");
     constexpr auto access = caliper_workspace::FileAccess::owner;
     if (cb::touches_protected_file(path) || cb::touches_protected_file(older.u8string()) ||
-        caliper_workspace::copy_regular(dir, p.filename(), dir, older.filename(), copy_output, access)) return;
+        caliper_workspace::copy_regular(dir, p.filename(), dir, older.filename(), copy_output,
+                                        caliper::FileDurability::process, access)) return;
     const std::string marker = "caliper: output.log reached " + std::to_string(limit) +
         " bytes, so the runner moved its lines to output.log.1, which keeps only the latest such part, "
         "and output.log starts again here\n";
     // If publication fails, the oversized current file remains the append target.
-    caliper_workspace::write_regular(dir, p.filename(), marker, access);
+    caliper_workspace::write_regular(dir, p.filename(), marker, caliper::FileDurability::process, access);
 }
 
 }  // namespace

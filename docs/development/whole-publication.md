@@ -13,7 +13,7 @@ A file that a second process reads appears through a write to a new file in the 
 The writer chooses one of two durabilities for each kind of file, and it states the reason at the call:
 
 - **Process.** The file is whole for each reader, with no flush to the disk. This form is for content that a crash of the machine makes useless, such as the port and the token of a running process.
-- **Disk.** The file is on the disk when the call succeeds. The helper syncs the new file before the rename and the folder after it, as LevelDB does for its `CURRENT` file. On macOS the sync is `F_FULLFSYNC`, because `fsync` there does not make the drive write its cache. This form is for data of a person, such as a document, a setting or a checkpoint.
+- **Disk.** The file is on the disk when the call succeeds. The helper syncs the new file before the rename and the folder after it, as LevelDB does for its `CURRENT` file. On macOS the sync is `F_FULLFSYNC`, because `fsync` there does not make the drive write its cache. This form is for data of a person, such as a document or a checkpoint. The frame thread always uses process durability because a disk sync delays the frame.
 
 If the folder sync fails after the rename, the helper reports an error. A reader that opens the target then sees the new file. A machine crash can restore the old folder entry.
 
@@ -23,7 +23,7 @@ On Windows, the rename follows `std::fs::rename` of the Rust standard library. I
 
 `write_whole_file` in `sdk/python/caliper/_whole_file.py` is the same helper in Caliper Py, with the same steps and the two durabilities. It is a module of the lowest layer of Caliper Py, thus each module, Caliper AI and the interpretability package can import it. It imports only the standard library, because a child process of the app imports it before PyTorch. On Windows its rename is `os.replace`, which a reader without delete sharing blocks in the same way.
 
-A crash between the creation and the rename leaves the hidden new file in the folder. The owner of an app folder can call `remove_old_stages` when it opens the folder. The function removes only regular files with the exact name format and a modification time before the process started.
+A crash between the creation and the rename leaves the hidden new file in the folder. The owner of an app folder can call `remove_old_stages` when it opens the folder. The function removes only regular files with the exact name format and a modification time before the process started. The app checks the workspace, checkpoint, blobs, loaders, tensors and settings folders. It leaves export folders and the destinations of linked settings alone.
 
 ### Deferred Publication
 
@@ -49,16 +49,17 @@ The table lists each kind of file that one process writes and another process re
 | Recent workspaces | `src/app/pages/recent_workspaces.cpp` | The next app | Helper, process durability, under the lock file |
 | Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Helper, process durability, owner access, under the lock file. The writer follows a link and keeps the lock beside the link. Readers compare a stamp of the file. |
 | Desktop settings | `DesktopSettings` (`src/app/shell/desktop_settings.cpp`) | A second app, an editor of the person | Helper, process durability. The writer follows a link and checks the revision before publication. A first save refuses an existing file. |
-| Session checkpoint and its blobs | `write_file_atomic` (`src/core/session/util.cpp`) | The next session of the workspace | Helper, disk durability. The next publication removes a new file that a crash left. |
-| Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Folder form of the helper relative to the pinned parent folder, disk durability |
+| Session checkpoint and its blobs | `write_file_atomic` (`src/core/session/util.cpp`) | The next session of the workspace | Helper, disk durability. The next publication removes unused blobs. |
+| Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Helper relative to the pinned parent folder. Document jobs use disk durability. Demo files, stage markers, load durations, the last demo and run output use process durability. |
 | Loader files and run manifests | `write_text_atomic` (`src/core/loaders/store.cpp`) | The loader store, the Python loader | Helper, disk durability |
 | Derived tensors | `LoaderStore` (`src/core/loaders/store.cpp`) | The data store | Helper, disk durability. The writer closes each stage before the store commit and publishes it after the commit. |
 | Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Helper, process durability, before the index row that names the blob |
-| PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Helper, disk durability |
+| PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Helper, process durability |
 | Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Helper, process durability, under the lock file, with one read back |
 | Initial instrument files | `caliper new` in `src/cli/cli.cpp` | The instrument loader | Helper, process durability |
-| Demo receipts `demo.json` and `env.sh` | `src/cli/cli_demo.cpp` | The app | Helper, disk durability |
+| Demo receipts `demo.json` and `env.sh` | `src/cli/cli_demo.cpp` | The app | Helper, process durability |
 | Instrument installation | `caliper install` in `src/cli/cli.cpp` | The instrument loader | The helper publishes each complete entry at an unused name. |
+| Piece versions | `write_workspace_piece` in `src/core/session/piece_commands.cpp` | The workspace | The helper publishes a folder after each file closes. A version cannot replace another version. |
 | Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Helper, process durability. The `.json` file comes last and names the update that the other file holds. |
 | Model capability cache | `ProbeCache` (`sdk/python/caliper/agent/capabilities.py`) | The next agent sidecar | Helper, process durability, owner access |
 | Torch verification stamp | `mark_torch_verified` (`sdk/python/caliper/_load_stages.py`) | The next run | Helper, process durability. A lost stamp costs a new probe. |

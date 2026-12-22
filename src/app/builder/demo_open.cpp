@@ -108,7 +108,9 @@ bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
                     if (panel && !capture->find_panel(panel->id)) capture->panels.push_back(*panel);
                 }
                 if (changed) {
-                    if (auto ec = caliper_workspace::write_regular(workspace, relative, cb::blueprint::to_toml(parsed.blueprint))) {
+                    // The frame thread prepares the demo from its bundled source.
+                    if (auto ec = caliper_workspace::write_regular(workspace, relative, cb::blueprint::to_toml(parsed.blueprint),
+                                                                   caliper::FileDurability::process)) {
                         *error = "Cannot save demo instrument " + instrument + ": " + ec.message();
                         return false;
                     }

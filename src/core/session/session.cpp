@@ -2,6 +2,7 @@
 // bridges, and journal replay. Domain command groups live in
 // session_catalog.cpp, session_blueprint.cpp, session_preview.cpp, and
 // session_permissions.cpp.
+#include "protocol/platform/whole_file.h"
 #include "protocol/caliper_codes.gen.h"
 #include "core/blueprint/luau_checks.h"
 #include "core/session/session_internal.h"
@@ -611,6 +612,9 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
                               busy ? "Another session owns the workspace checkpoint." : ec.message(), workspace);
             return out;
         }
+        // The session owns the checkpoint lock before it examines old stages.
+        caliper::remove_old_stages(canonical / "session", caliper::publication_start);
+        caliper::remove_old_stages(canonical / "session" / "blobs", caliper::publication_start);
         StoreOpen opened = LoaderStore::open(workspace, im.options.store);
         if (opened.error) {
             out.error = opened.error;

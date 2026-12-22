@@ -7,7 +7,6 @@
 #include <core/loaders/paths.h>
 
 #include <map>
-#include <regex>
 #include <set>
 #include <stdexcept>
 
@@ -58,26 +57,18 @@ void consume(std::size_t& left, std::size_t bytes) {
     left -= bytes;
 }
 
-// The file helper leaves its new file .<name>.<16 hexadecimal digits>.tmp behind
-// when the process dies before the rename. The sweep runs after the write of the
-// one state writer of the session, as it did for the earlier temporary names.
+// Only the current manifest determines which complete blobs are unused.
 template<typename References>
 void collect_unused(const fs::path& folder, const References& referenced) {
-    static const std::regex manifest_temp(R"(^\.state\.json\.[0-9a-f]{16}\.tmp$)");
-    static const std::regex blob_temp(R"(^\.[0-9a-f]{64}\.[0-9a-f]{16}\.tmp$)");
     const auto blobs = folder / "blobs";
-    for (const auto& dir : {folder, blobs}) {
-        regular_path(dir);
-        if (!fs::exists(dir)) continue;
-        for (const auto& item : fs::directory_iterator(dir)) {
-            if (!fs::is_regular_file(item.symlink_status())) continue;
-            const auto name = item.path().filename().u8string();
-            const bool unused = dir == blobs && digest_name(name) && !referenced.count(name);
-            if (unused || std::regex_match(name, dir == blobs ? blob_temp : manifest_temp)) {
-                regular_path(item.path());
-                fs::remove(item.path());
-            }
-        }
+    regular_path(blobs);
+    if (!fs::exists(blobs)) return;
+    for (const auto& item : fs::directory_iterator(blobs)) {
+        if (!fs::is_regular_file(item.symlink_status())) continue;
+        const auto name = item.path().filename().u8string();
+        if (!digest_name(name) || referenced.count(name)) continue;
+        regular_path(item.path());
+        fs::remove(item.path());
     }
 }
 

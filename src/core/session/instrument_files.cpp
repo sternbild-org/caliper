@@ -7,7 +7,6 @@
 #include <cctype>
 #include <cstdio>
 #include <string_view>
-#include <fstream>
 #include <sstream>
 
 #include <core/commands/sha256.h>
@@ -372,8 +371,11 @@ Error publish_instrument(const fs::path& workspace, const SavedInstrument& files
     fs::path stage;
     if (auto ec = caliper_workspace::make_stage(workspace, stage)) return file_error(ec);
     const auto payload = stage / caliper_workspace::kStageFiles;
-    auto ec = caliper_workspace::write_regular(workspace, payload / (files.id + ".caliper.toml"), files.manifest);
-    if (!ec) ec = caliper_workspace::write_regular(workspace, payload / fs::u8path(files.blueprint_name), files.blueprint);
+    // The job saves both documents for the next session.
+    auto ec = caliper_workspace::write_regular(workspace, payload / (files.id + ".caliper.toml"), files.manifest,
+                                                caliper::FileDurability::disk);
+    if (!ec) ec = caliper_workspace::write_regular(workspace, payload / fs::u8path(files.blueprint_name), files.blueprint,
+                                                    caliper::FileDurability::disk);
     if (!ec) ec = caliper_workspace::move_directory(workspace, payload, fs::path("instruments") / files.id);
     caliper_workspace::discard_stage(workspace, stage);
     if (!ec) return {};

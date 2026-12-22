@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/platform/whole_file.h"
 #include <cstddef>
 #include <filesystem>
 #include <cstdio>
@@ -45,7 +46,8 @@ using StreamCopy = std::function<bool(std::FILE*, std::FILE*, std::uintmax_t)>;
 enum class FileAccess { workspace, owner };
 std::error_code copy_regular(const std::filesystem::path& source_root, const std::filesystem::path& from,
                              const std::filesystem::path& dest_root, const std::filesystem::path& to,
-                             const StreamCopy& copy, FileAccess access = FileAccess::workspace);
+                             const StreamCopy& copy, caliper::FileDurability durability,
+                             FileAccess access = FileAccess::workspace);
 std::error_code move_directory(const std::filesystem::path& root, const std::filesystem::path& from,
                                const std::filesystem::path& to);
 // Deletes one regular file, or one empty directory, below root. Each directory of the path stays pinned, and a link
@@ -65,7 +67,8 @@ std::error_code read_regular(const std::filesystem::path& root, const std::files
                              std::size_t limit, std::string& text);
 
 std::error_code write_regular(const std::filesystem::path& root, const std::filesystem::path& relative,
-                              const std::string& text, FileAccess access = FileAccess::workspace);
+                              const std::string& text, caliper::FileDurability durability,
+                              FileAccess access = FileAccess::workspace);
 
 // Append only to an existing private file. A missing name must not lead
 // to a new, unmarked file.

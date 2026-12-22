@@ -891,9 +891,11 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     if (!exists) {
         const SavedInstrument files{id, manifest_id, manifest_data, id + ".blueprint.toml", text};
         if (Error e = publish_instrument(ws(), files, false)) return CommandOutput::fail(e);
-    } else if (auto ec = caliper_workspace::write_regular(ws(), blueprint_file.lexically_relative(ws()), text))
+    } else if (auto ec = caliper_workspace::write_regular(ws(), blueprint_file.lexically_relative(ws()), text,
+                                                           caliper::FileDurability::disk))
         return fail(caliper_codes::kInstrumentWriteFailed, "The blueprint file could not be written: " + ec.message(), rel(blueprint_file));
-    else if (auto ec = caliper_workspace::write_regular(ws(), manifest.lexically_relative(ws()), manifest_data))
+    else if (auto ec = caliper_workspace::write_regular(ws(), manifest.lexically_relative(ws()), manifest_data,
+                                                         caliper::FileDurability::disk))
         return fail(caliper_codes::kInstrumentWriteFailed, "The manifest could not be written: " + ec.message(), rel(manifest));
     // Saving an unsaved blueprint, or saving under the open instrument's own id,
     // makes these files the open blueprint's home; saving an already-saved

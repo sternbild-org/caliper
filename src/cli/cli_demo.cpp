@@ -219,9 +219,8 @@ bool read_file_text(const fs::path& path, std::string* out, std::string* error) 
 bool write_file_atomic(const fs::path& path, const std::string& text, std::string* error) {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
-    // The receipt of a demo and its shell file serve the person after a restart,
-    // thus disk durability.
-    ec = caliper::write_whole_file(path, text, caliper::FileDurability::disk);
+    // Demo Manager can regenerate the receipt and shell file.
+    ec = caliper::write_whole_file(path, text, caliper::FileDurability::process);
     if (ec) {
         if (error) *error = "cannot write " + path.string() + ": " + ec.message();
         return false;

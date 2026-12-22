@@ -8,6 +8,7 @@
 // <workspace>/pieces/ and its size is inside its limit. Writes go to a fresh
 // hidden folder beside the version's folder and become the version with one
 // rename. The workspace lock serializes publication with demo updates.
+#include "protocol/platform/whole_file.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <compute/programs/sandbox.h>
@@ -322,6 +323,7 @@ Error write_workspace_piece(const std::string& workspace, const blueprint::Piece
     auto write = [&](const fs::path& file, const std::string& bytes) {
         std::ofstream out(file, std::ios::binary | std::ios::trunc);
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        out.close();
         return static_cast<bool>(out);
     };
     bool ok = write(tmp / "piece.toml", blueprint::piece_to_toml(piece));
@@ -330,7 +332,8 @@ Error write_workspace_piece(const std::string& workspace, const blueprint::Piece
         ok = fs::create_directory(tmp / "sample", ec) && !ec;
         for (const auto& [input, bytes] : samples) ok = ok && write(tmp / "sample" / (input + ".bin"), bytes);
     }
-    if (ok) fs::rename(tmp, final_folder, ec);
+    // Each version is immutable. A concurrent save can claim it first.
+    if (ok) ec = caliper::publish_new_entry(tmp, final_folder);
     if (!ok || ec) {
         std::error_code ignored;
         fs::remove_all(tmp, ignored);

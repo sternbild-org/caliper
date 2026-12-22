@@ -83,19 +83,20 @@ namespace {
 
 using Writer = std::function<bool(FILE*)>;
 
-std::error_code write_atomic(const fs::path& root, const fs::path& relative, const Writer& write, FileAccess access) {
+std::error_code write_atomic(const fs::path& root, const fs::path& relative, const Writer& write,
+                             caliper::FileDurability durability, FileAccess access) {
     ParentDirectory parent;
     if (auto ec = parent.open(root, relative, true)) return ec;
     const auto name = relative.filename();
-    // The workspace holds documents that a later session must restore.
-    return publish_file(parent, name, write, access, caliper::FileDurability::disk);
+    return publish_file(parent, name, write, access, durability);
 }
 } // namespace
 
-std::error_code write_regular(const fs::path& root, const fs::path& relative, const std::string& text, FileAccess access) {
+std::error_code write_regular(const fs::path& root, const fs::path& relative, const std::string& text,
+                              caliper::FileDurability durability, FileAccess access) {
     return write_atomic(root, relative, [&](FILE* out) {
         return std::fwrite(text.data(), 1, text.size(), out) == text.size();
-    }, access);
+    }, durability, access);
 }
 
 std::error_code append_private(const fs::path& root, const fs::path& relative, const std::string& text) {
@@ -119,9 +120,10 @@ std::error_code read_regular(const fs::path& root, const fs::path& relative, con
 }
 
 std::error_code copy_regular(const fs::path& source_root, const fs::path& from, const fs::path& dest_root,
-                             const fs::path& to, const StreamCopy& copy, FileAccess access) {
+                             const fs::path& to, const StreamCopy& copy,
+                             caliper::FileDurability durability, FileAccess access) {
     return read_regular(source_root, from, [&](FILE* in, std::uintmax_t size) {
-        return write_atomic(dest_root, to, [&](FILE* out) { return copy(in, out, size); }, access);
+        return write_atomic(dest_root, to, [&](FILE* out) { return copy(in, out, size); }, durability, access);
     });
 }
 
@@ -153,7 +155,8 @@ std::error_code make_stage(const fs::path& root, fs::path& stage) {
     ParentDirectory parent;
     if (auto ec = parent.open(root, stage, true)) return ec;
     if (auto ec = create_stage(parent, name)) return ec;
-    return write_regular(root, stage / marker_name, marker_text);
+    // This marker only identifies an unpublished directory for cleanup.
+    return write_regular(root, stage / marker_name, marker_text, caliper::FileDurability::process);
 }
 
 std::error_code move_directory(const fs::path& root, const fs::path& from, const fs::path& to) {
