@@ -56,7 +56,7 @@ if index_dir is not None:
     )
 ```
 
-Build a new disk index inside `<dictionary>/index` from a JSONL corpus with `python -m tools.interp.build_index --model <model> --dictionary <dir> --text-jsonl <corpus.jsonl>`. The service uses either index to publish top windows to `live:examples.*` for `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
+Build a new disk index inside `<dictionary>/index` from a JSONL corpus with `python -m tools.interp.build_index --model <model> --dictionary <dir> --text-jsonl <corpus.jsonl>`. For either index, `feature.examples` publishes valid tokens from positions 4 through 28 of each ranked window, with indices from 0. The `token_strip@1` piece reads the `live:examples.*` tensors ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
 
 ## Attribution Tracing
 
