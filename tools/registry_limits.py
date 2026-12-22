@@ -21,12 +21,9 @@ SDK = "sdk/cpp/include/caliper/limits.gen.hpp"
 PYTHON = "sdk/python/caliper/_limits_gen.py"
 WEB = "web/src/limits.gen.ts"
 TABLES = (CPP, SDK, PYTHON, WEB)
-UNITS = {
-    "s": ("Seconds", ""),
-    "ms": ("Milliseconds", ", std::milli"),
-    "us": ("Microseconds", ", std::micro"),
-    "ns": ("Nanoseconds", ", std::nano"),
-}
+# The unit reaches the type only in C++, where the compiler checks it. No type
+# checker runs over the Python and TypeScript code, and their names end in the unit.
+UNITS = {"s": "", "ms": ", std::milli", "us": ", std::micro", "ns": ", std::nano"}
 
 
 def table(file):
@@ -158,7 +155,7 @@ def cpp_definition(name, value, unit):
     rep = "double" if isinstance(value, float) else "int"
     if rep == "int" and not -(1 << 31) <= value < (1 << 31):
         rep = "long long"
-    return f"constexpr std::chrono::duration<{rep}{UNITS[unit][1]}> {name}{{{value}}};"
+    return f"constexpr std::chrono::duration<{rep}{UNITS[unit]}> {name}{{{value}}};"
 
 
 def render(data, target, banner):
@@ -174,35 +171,21 @@ def render(data, target, banner):
         item = (key, row["value"], row.get("unit"))
         if symbols.setdefault(name, item) != item:
             raise ValueError(f"{target}: duplicate symbol {name}")
-    units = sorted({unit for _, _, unit in symbols.values() if unit})
-    if target == PYTHON and units:
-        if "ms" in units and "s" in units:
-            lines.append("from datetime import timedelta")
-        lines.extend(["from typing import NewType", ""])
-        for unit in units:
-            name = UNITS[unit][0]
-            lines.append(f'{name} = NewType("{name}", float)')
-        lines.append("")
-        if "ms" in units and "s" in units:
-            lines.extend([
-                "",
-                "def seconds(value: Milliseconds) -> Seconds:",
-                "    return Seconds(timedelta(milliseconds=value).total_seconds())",
-                "",
-                "",
-            ])
-    if target == WEB and units:
-        for unit in units:
-            name = UNITS[unit][0]
-            lines.append(f"export type {name} = number & {{ readonly unit: '{unit}' }};")
-        lines.append("")
+    if target == PYTHON and any(unit == "ms" for _, _, unit in symbols.values()):
+        lines.extend([
+            "from datetime import timedelta",
+            "",
+            "",
+            "def seconds(milliseconds: float) -> float:",
+            "    return timedelta(milliseconds=milliseconds).total_seconds()",
+            "",
+            "",
+        ])
     for name, (_, value, unit) in sorted(symbols.items()):
         if target == PYTHON:
-            expr = f"{UNITS[unit][0]}({value!r})" if unit else repr(value)
-            lines.append(f"{name} = {expr}")
+            lines.append(f"{name} = {value!r}")
         elif target == WEB:
-            suffix = f" as {UNITS[unit][0]}" if unit else ""
-            lines.append(f"export const {name} = {json.dumps(value)}{suffix};")
+            lines.append(f"export const {name} = {json.dumps(value)};")
         else:
             lines.append("inline " + cpp_definition(name, value, unit))
     if target in (CPP, SDK):

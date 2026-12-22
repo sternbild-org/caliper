@@ -128,8 +128,8 @@ A contract explains why a value must stay compatible. It gives no evidence for t
 Such a value also takes `removed_by` when a plan item replaces it in a later version.
 
 Set `unit` to `s`, `ms`, `us` or `ns` for a duration. The generated C++ type uses `std::chrono::duration`.
-Python uses `NewType` and TypeScript uses a named number type for each unit.
 Keep the duration type until an interface requires a count. Use the language library to change units.
+Python and TypeScript hold a plain number, because CI runs no type checker over that code. The end of the name gives the unit.
 
 List each source file in `bindings`. A file path selects the shared table for that language.
 Native code uses `src/protocol/limits.gen.h`. The C++ SDK uses `sdk/cpp/include/caliper/limits.gen.hpp`.

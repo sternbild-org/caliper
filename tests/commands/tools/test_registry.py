@@ -3787,8 +3787,8 @@ bindings = ["src/protocol/frame.h", "sdk/clock.py", "web/frame.ts"]
         registry.write_registries(self.root, ["limits"])
         for file, declaration in (
             ("src/protocol/limits.gen.h", "std::chrono::duration<int, std::milli> kFrameMs{20}"),
-            ("sdk/python/caliper/_limits_gen.py", "FRAME_MS = Milliseconds(20)"),
-            ("web/src/limits.gen.ts", "FRAME_MS = 20 as Milliseconds"),
+            ("sdk/python/caliper/_limits_gen.py", "FRAME_MS = 20\n"),
+            ("web/src/limits.gen.ts", "FRAME_MS = 20;"),
         ):
             self.assertIn(declaration, (self.root / file).read_text())
 
