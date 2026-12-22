@@ -18,7 +18,6 @@
 #include <fcntl.h>
 #include <map>
 #include <mutex>
-#include <set>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -39,13 +38,34 @@ std::shared_ptr<void> create_shm(const std::string& name, uint64_t len, int* err
     return pages;
 }
 
-std::mutex& open_files_mu() {
-    static std::mutex m;
-    return m;
-}
-std::set<std::string>& open_files_set() {
-    static std::set<std::string> s;
-    return s;
+// Remove the names of a dead session. `dead` is its record, whose free lock states
+// the death. Without it, the control must name a process that has gone. A control
+// without a readable producer stays, because its producer can be about to write it.
+bool remove_dead_session(const std::string& session, const SessionFile* dead) {
+    const std::string control = ctl_name(session);
+    const int fd = shm_open(control.c_str(), O_RDONLY, 0);
+    if (fd < 0) return errno == ENOENT;
+    const uint64_t len = ctl_bytes();
+    struct stat st {};
+    void* p = fstat(fd, &st) == 0 && static_cast<uint64_t>(st.st_size) >= len
+                  ? mmap(nullptr, static_cast<size_t>(len), PROT_READ, MAP_SHARED, fd, 0)
+                  : MAP_FAILED;
+    ::close(fd);
+    if (p == MAP_FAILED) return false;
+    const auto mapping = own_mapping(p, static_cast<size_t>(len));
+    const auto* ctl = static_cast<const CaliperLiveControl*>(p);
+    if (load_acquire(&ctl->magic) != CALIPER_LIVE_CTL_MAGIC || ctl->struct_size < sizeof(CaliperLiveControl))
+        return false;
+    // The control of another session leaves only the record to this cleanup.
+    if (dead && (ctl->client_pid != dead->pid || ctl->start_unix_ms != dead->start_unix_ms)) return true;
+    if (!dead && (ctl->client_pid <= 0 || pid_alive(ctl->client_pid))) return false;
+    const std::string prefix = seg_prefix(session) + "v";
+    for (const auto& e : ctl->views) {
+        if (e.state != CALIPER_LIVE_ENTRY_ACTIVE) continue;
+        const std::string name(e.segment, strnlen(e.segment, sizeof e.segment));
+        if (name.compare(0, prefix.size(), prefix) == 0) shm_unlink(name.c_str());
+    }
+    return shm_unlink(control.c_str()) == 0 || errno == ENOENT;
 }
 
 std::string default_token() {
@@ -86,6 +106,7 @@ struct LocalShmClient::Impl {
     std::string ctl_shm;
     std::string file;
     SessionFile meta;
+    LockFd file_lock;   // the token of the session, on the last published record
     CaliperLiveControl* ctl = nullptr;
     std::shared_ptr<void> control;
     std::vector<std::unique_ptr<Segment>> rows;
@@ -114,7 +135,13 @@ struct LocalShmClient::Impl {
             meta.views.push_back(s->view_name);
             meta.segments.push_back(s->shm_name);
         }
-        write_session_file(file, meta, nullptr);
+        write_owned_session_file(file, {}, meta, nullptr, file_lock);
+    }
+
+    void release_record() {
+        if (!file.empty()) remove_session_file(file, meta, file_lock.get());
+        file_lock.close();
+        file.clear();
     }
 
     void unlink_row_locked(int row) {
@@ -243,12 +270,6 @@ struct LocalShmClient::Impl {
     void close_locked() {
         if (!open) return;
         open = false;
-        if (!file.empty()) {
-            unlink(file.c_str());
-            std::lock_guard<std::mutex> lk(open_files_mu());
-            open_files_set().erase(file);
-            file.clear();
-        }
         if (ctl) {
             store_release(&ctl->state, static_cast<uint32_t>(CALIPER_LIVE_SESSION_CLOSED));
             table_begin();
@@ -261,6 +282,7 @@ struct LocalShmClient::Impl {
         ctl_shm.clear();
         ctl = nullptr;
         control.reset();
+        release_record();   // last, because its lock protects the names
         session.clear();
     }
 };
@@ -278,41 +300,38 @@ void LocalShmClient::open(const LocalOptions& opts) {
 
     const std::string ctl_name_s = ctl_name(sess);
     const uint64_t len = ctl_bytes();
+    SessionFile& f = impl_->meta;
+    f = SessionFile{};
+    f.protocol = static_cast<int32_t>(CALIPER_LIVE_PROTOCOL_VERSION);
+    f.pid = static_cast<int32_t>(getpid());
+    f.proc_start_us = proc_start_us(f.pid);
+    f.session = sess;
+    const char* prog = opts.script.empty() ? getprogname() : opts.script.c_str();
+    f.script = std::string(prog ? prog : "caliper").substr(0, sizeof(CaliperLiveControl::script) - 1);
+    f.start_unix_ms = unix_ms();
+    f.segments.assign(1, ctl_name_s);
+    if (opts.write_session_file) {
+        // Take the token before the name of the control exists, because this name
+        // exists before the control can state its producer.
+        const std::string dir = sessions_dir(data_root(opts.data_dir.empty() ? nullptr : opts.data_dir.c_str()));
+        if (!ensure_dir(dir)) throw std::runtime_error("cannot create '" + dir + "': " + std::strerror(errno));
+        const std::string path = session_record_path(dir, sess);
+        std::string why;
+        f.record_lock = true;
+        if (!claim_session_record(path, f, &why, impl_->file_lock,
+                                  [&](const SessionFile* dead) { return remove_dead_session(sess, dead); }))
+            throw std::runtime_error("cannot open a local session: " + why);
+        impl_->file = path;
+    }
     int err_no = 0;
     auto p = create_shm(ctl_name_s, len, &err_no);
-    if (!p && err_no == EEXIST) {
-        int fd = shm_open(ctl_name_s.c_str(), O_RDONLY, 0);
-        int32_t owner = 0;
-        uint32_t state = 0;
-        std::vector<std::string> stale;
-        if (fd >= 0) {
-            struct stat st {};
-            const bool big = fstat(fd, &st) == 0 && static_cast<uint64_t>(st.st_size) >= len;
-            void* q = big ? mmap(nullptr, static_cast<size_t>(len), PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
-            ::close(fd);
-            if (q != MAP_FAILED) {
-                const auto* old = static_cast<const CaliperLiveControl*>(q);
-                if (old->magic == CALIPER_LIVE_CTL_MAGIC && old->struct_size >= sizeof(CaliperLiveControl)) {
-                    owner = old->client_pid;
-                    state = load_acquire(&old->state);
-                    const std::string prefix = "/" + sess + "-v";
-                    for (const auto& e : old->views) {
-                        if (e.state != CALIPER_LIVE_ENTRY_ACTIVE) continue;
-                        std::string n(e.segment, strnlen(e.segment, sizeof e.segment));
-                        if (n.compare(0, prefix.size(), prefix) == 0) stale.push_back(n);
-                    }
-                }
-                munmap(q, static_cast<size_t>(len));
-            }
-        }
-        if (pid_alive(owner) && state != CALIPER_LIVE_SESSION_CLOSED)
-            throw std::runtime_error("local session '" + sess + "' is already in use by pid " +
-                                     std::to_string(owner));
-        for (const auto& n : stale) shm_unlink(n.c_str());
-        shm_unlink(ctl_name_s.c_str());
-        p = create_shm(ctl_name_s, len, &err_no);
+    // A control can exist without a record in this data folder.
+    if (!p && err_no == EEXIST && remove_dead_session(sess, nullptr)) p = create_shm(ctl_name_s, len, &err_no);
+    if (!p) {
+        impl_->release_record();
+        if (err_no == EEXIST) throw std::runtime_error("local session '" + sess + "' is already in use");
+        throw std::runtime_error("shm_open('" + ctl_name_s + "') failed: " + std::strerror(err_no));
     }
-    if (!p) throw std::runtime_error("shm_open('" + ctl_name_s + "') failed: " + std::strerror(err_no));
 
     impl_->session = sess;
     impl_->ctl_shm = ctl_name_s;
@@ -327,44 +346,12 @@ void LocalShmClient::open(const LocalOptions& opts) {
     ctl->struct_size = sizeof(CaliperLiveControl);
     ctl->entry_size = sizeof(CaliperLiveViewEntry);
     ctl->max_views = CALIPER_LIVE_MAX_VIEWS;
-    ctl->client_pid = static_cast<int32_t>(getpid());
-    ctl->start_unix_ms = unix_ms();
+    ctl->client_pid = f.pid;
+    ctl->start_unix_ms = f.start_unix_ms;
     std::snprintf(ctl->session, sizeof ctl->session, "%s", sess.c_str());
-    const char* prog = opts.script.empty() ? getprogname() : opts.script.c_str();
-    std::snprintf(ctl->script, sizeof ctl->script, "%s", prog ? prog : "caliper");
+    std::snprintf(ctl->script, sizeof ctl->script, "%s", f.script.c_str());
     store_release(&ctl->state, static_cast<uint32_t>(CALIPER_LIVE_SESSION_OPEN));
     store_release(&ctl->magic, static_cast<uint64_t>(CALIPER_LIVE_CTL_MAGIC));
-
-    if (opts.write_session_file) {
-        const std::string dir = sessions_dir(data_root(opts.data_dir.empty() ? nullptr : opts.data_dir.c_str()));
-        if (!ensure_dir(dir)) {
-            const std::string why = "cannot create '" + dir + "': " + std::strerror(errno);
-            impl_->close_locked();
-            throw std::runtime_error(why);
-        }
-        const std::string pid = std::to_string(static_cast<int>(getpid()));
-        {
-            std::lock_guard<std::mutex> flk(open_files_mu());
-            std::string path = dir + "/" + pid + ".json";
-            if (open_files_set().count(path)) path = dir + "/" + pid + "-" + sess + ".json";
-            open_files_set().insert(path);
-            impl_->file = path;
-        }
-        SessionFile& f = impl_->meta;
-        f = SessionFile{};
-        f.protocol = static_cast<int32_t>(CALIPER_LIVE_PROTOCOL_VERSION);
-        f.pid = ctl->client_pid;
-        f.proc_start_us = proc_start_us(f.pid);
-        f.session = sess;
-        f.script = ctl->script;
-        f.start_unix_ms = ctl->start_unix_ms;
-        f.segments.assign(1, ctl_name_s);
-        std::string why;
-        if (!write_session_file(impl_->file, f, &why)) {
-            impl_->close_locked();
-            throw std::runtime_error("write_session_file failed: " + why);
-        }
-    }
 }
 
 void LocalShmClient::close() {

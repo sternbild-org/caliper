@@ -5,8 +5,9 @@
 // through the final draw. Only the reader thread changes a claim. A stale
 // name or invalid layout cannot supply a snapshot.
 //
-// Discovery reads <root>/live/*.json. Linux checks locks on a matching
-// control or the record itself. macOS uses the PID and process start time.
+// Discovery reads <root>/live/*.json. Linux checks locks on a matching control or
+// the record itself. macOS checks the lock on the record. A record of an earlier
+// macOS producer names no lock, and its PID and process start time decide.
 // Cleanup checks the identity of each object before it removes a name.
 #include "compute/live/audio_gate.h"
 #include "caliper/live.h"
@@ -607,9 +608,7 @@ private:
 
 // Read-only look at a session's control segment.
 struct CtlPeek {
-    bool     inspected = false;
     bool     ok = false;
-    uint64_t magic = 0;
     int32_t  client_pid = 0;
     int32_t  any_version_pid = 0;   // identity for any version with the same table shape
     uint32_t version = 0;
@@ -630,21 +629,13 @@ struct CtlPeek {
 CtlPeek peek_ctl(int fd, const struct stat& st, const std::string& session) {
     CtlPeek r;
     const uint64_t len = ctl_bytes();
-    const bool full = shm_size_ok(st, len);
-#ifdef __linux__
-    if (!full) return r;
-#else
-    if (st.st_size < (off_t)sizeof(r.magic)) return r;
-#endif
-    const size_t map_len = full ? (size_t)len : sizeof(r.magic);
-    void* p = mmap(nullptr, map_len, PROT_READ, MAP_SHARED, fd, 0);
+    if (!shm_size_ok(st, len)) return r;
+    void* p = mmap(nullptr, (size_t)len, PROT_READ, MAP_SHARED, fd, 0);
     if (p == MAP_FAILED) return r;
     const auto* c = static_cast<const CaliperLiveControl*>(p);
-    r.inspected = true;
-    r.magic = load_acquire(&c->magic);
     // Shared structs are append-only, so a control of another protocol version
     // with the same table shape has its PID and its rows in the same positions.
-    if (full && r.magic == CALIPER_LIVE_CTL_MAGIC &&
+    if (load_acquire(&c->magic) == CALIPER_LIVE_CTL_MAGIC &&
         c->struct_size >= sizeof(CaliperLiveControl) && c->struct_size <= len &&
         c->entry_size == sizeof(CaliperLiveViewEntry) &&
         c->max_views == CALIPER_LIVE_MAX_VIEWS && c->client_pid > 0 &&
@@ -671,7 +662,7 @@ CtlPeek peek_ctl(int fd, const struct stat& st, const std::string& session) {
             }
         }
     }
-    munmap(p, map_len);
+    munmap(p, (size_t)len);
     return r;
 }
 
@@ -719,16 +710,12 @@ void remove_stale_temp(const std::string& path, const std::string& name, size_t 
     int32_t writer = 0;
     const auto parsed = std::from_chars(first, last, writer);
     if (parsed.ec != std::errc{} || writer <= 0) return;
-#ifdef __linux__
     if (parsed.ptr != last) {
         if (*parsed.ptr != '-') return;
         uint64_t attempt = 0;
         const auto extra = std::from_chars(parsed.ptr + 1, last, attempt);
         if (extra.ec != std::errc{} || extra.ptr != last || attempt == 0) return;
     }
-#else
-    if (parsed.ptr != last) return;
-#endif
     const SessionDirectoryLock lock(path, /*wait=*/false);
     struct stat st{};
 #ifdef __linux__
@@ -736,6 +723,7 @@ void remove_stale_temp(const std::string& path, const std::string& name, size_t 
     // temporary file that exists while this lock is held has no writer.
     const bool abandoned = true;
 #else
+    // An earlier macOS writer holds no lock, so its process must be gone.
     const bool abandoned = !pid_alive(writer);
 #endif
     if (lock && lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == getuid() &&
@@ -802,10 +790,8 @@ bool reclaim_view(const std::string& session, const std::string& name, int32_t p
                        && header_ok(h, (uint64_t)st.st_size, nullptr)
 #endif
                        ;
-    // A legacy Darwin record can pair an empty control with an empty view.
-    const bool empty = ctl && !ctl->magic && !h->magic && !h->writer_pid && !h->view_id;
     auto mapping = own_mapping(p, sizeof(*h));
-    if (!owned && !empty) return foreign;
+    if (!owned) return foreign;
 
     if (!ctl) {
         const int current = shm_open(ctl_name(session).c_str(), kPeekFlags, 0);
@@ -829,8 +815,7 @@ bool control_is_current(const std::string& session, const struct stat& identity,
     // Darwin returns inode zero for POSIX shm. Check the control owner again.
     if (matches) {
         const CtlPeek now = peek_ctl(fd, current, session);
-        matches = current.st_size == identity.st_size && now.inspected == before.inspected &&
-                  now.magic == before.magic && now.version == before.version &&
+        matches = current.st_size == identity.st_size && now.version == before.version &&
                   now.any_version_pid == before.any_version_pid && now.start_ms == before.start_ms;
     }
 #else
@@ -910,8 +895,10 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
     return complete && unlink_owned_shm(name, st);
 }
 #else
-// Darwin has one PID namespace and no file locks on POSIX shared memory, so
-// the PID in the control is the proof of life there.
+// Darwin has no file locks on POSIX shared memory. A free lock on the session
+// record is the proof of death, and the caller then gives that record as stale.
+// Without a record, the control must name a PID that has no process. Darwin has
+// one PID namespace, so no other process can see that PID alive.
 bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
     const std::string name = ctl_name(session);
     const int fd = shm_open(name.c_str(), kPeekFlags, 0);
@@ -935,10 +922,10 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
         return true;   // Only the obsolete record belongs to this cleanup.
     }
     // A control of another version needs the same table shape to identify its
-    // producer and views. An initialized control of unknown layout stays.
+    // producer and views. A control that does not identify its producer stays. The
+    // name exists before the content, so its producer can be about to write it.
     const bool dead = ctl.any_version_pid > 0 && (stale || !pid_alive(ctl.any_version_pid));
-    const bool reclaimable = dead || (ctl.inspected && ctl.magic == 0) || st.st_size == 0;
-    if (!reclaimable || !control_is_current(session, st, ctl)) { close(fd); return false; }
+    if (!dead || !control_is_current(session, st, ctl)) { close(fd); return false; }
 
     bool complete = true;
     std::vector<std::string> names = ctl.segments;
@@ -1118,11 +1105,11 @@ bool list_sessions(const std::string& root, std::vector<SessionEntry>* out, std:
         if (owner != LockState::Held || (!owned && !c.missing) ||
             !session_file_matches(path, identity)) continue;
 #else
-        const bool live = same_process(f);
-        if (!live) {
-            reclaim(path, f, identity);
-            continue;
-        }
+        const LockState owner = f.record_lock   ? session_record_lock(path, identity)
+                                : same_process(f) ? LockState::Held
+                                                  : LockState::Free;
+        if (owner == LockState::Free) reclaim(path, f, identity);
+        if (owner != LockState::Held) continue;
 #endif
         SessionEntry e;
         e.path = path;

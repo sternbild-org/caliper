@@ -14,6 +14,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 #include "../support/gpu_skip.h"
+#include "../support/session_record.h"
 
 #import <Metal/Metal.h>
 
@@ -588,6 +589,28 @@ CaliperLiveControl* map_ctl(const std::string& session) {
 }
 void unmap_ctl(CaliperLiveControl* c) { munmap(c, (size_t)caliper_live::ctl_bytes()); }
 
+// The names that a script leaves when it dies: a complete control and one view.
+// Its record is up to the test. Returns the start time of the session.
+uint64_t abandon_session(const std::string& session, int32_t pid) {
+    CaliperLiveClientDesc d{};
+    d.struct_size = sizeof d;
+    d.session = session.c_str();
+    d.flags = CALIPER_LIVE_CLIENT_NO_SESSION_FILE;
+    CaliperLiveClient* c = caliper_live_client_open(&d);
+    REQUIRE(c != nullptr);
+    CaliperLiveViewDesc v = heatmap_desc("w", 8, 8);
+    CaliperLiveSegment* seg = caliper_live_client_add_view(c, &v);
+    REQUIRE(seg != nullptr);
+    ((CaliperLiveSegmentHeader*)seg_info(seg).host_ptr)->writer_pid = pid;
+    CaliperLiveControl* ctl = map_ctl(session);
+    ctl->client_pid = 0;   // a client removes only names of its own process
+    caliper_live_client_close(c);
+    ctl->client_pid = pid;
+    const uint64_t start_ms = ctl->start_unix_ms;
+    unmap_ctl(ctl);
+    return start_ms;
+}
+
 CaliperLiveStatus core_status(CaliperCore* core) {
     CaliperLiveStatus st{};
     st.struct_size = sizeof st;
@@ -623,7 +646,7 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     CaliperLiveClient* c = caliper_live_client_open(&d);
     REQUIRE(c != nullptr);
     const std::string file = caliper_live_client_session_file(c);
-    CHECK(file == live_dir() + "/" + std::to_string((int)getpid()) + ".json");
+    CHECK(file == caliper_live::session_record_path(live_dir(), s));
     struct stat st{};
     REQUIRE(stat(file.c_str(), &st) == 0);
     CHECK((st.st_mode & 0777) == 0600);
@@ -666,8 +689,7 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     const std::string s2 = test_session("f2");
     CaliperLiveClient* c2 = open_client(s2);
     REQUIRE(c2 != nullptr);
-    CHECK(std::string(caliper_live_client_session_file(c2)) ==
-          live_dir() + "/" + std::to_string((int)getpid()) + "-" + s2 + ".json");
+    CHECK(std::string(caliper_live_client_session_file(c2)) == caliper_live::session_record_path(live_dir(), s2));
     CHECK(list_all().size() == 2);
     caliper_live_client_close(c2);
 
@@ -699,8 +721,7 @@ TEST_CASE("live/sessions: the lister reclaims a dead or reused pid's session, ne
     // A SIGKILLed trainer: its file and shm names stay behind.
     const int32_t dead = dead_pid();
     const std::string tok = test_session("d");
-    make_shm("/" + tok + "-ctl", 4096);
-    make_shm("/" + tok + "-v1", 4096);
+    const uint64_t dead_start = abandon_session(tok, dead);
     const std::string foreign = "/clptz-" + std::to_string((int)getpid());   // outside its prefix
     make_shm(foreign, 4096);
     caliper_live::SessionFile f;
@@ -709,26 +730,26 @@ TEST_CASE("live/sessions: the lister reclaims a dead or reused pid's session, ne
     f.proc_start_us = 1;
     f.session = tok;
     f.script = "crashed.py";
-    f.start_unix_ms = caliper_live::unix_ms();
+    f.start_unix_ms = dead_start;
     f.views = {"w"};
     f.segments = {"/" + tok + "-ctl", "/" + tok + "-v1", foreign};
     REQUIRE(caliper_live::ensure_dir(live_dir()));
     const std::string dead_file = live_dir() + "/" + std::to_string(dead) + ".json";
-    REQUIRE(caliper_live::write_session_file(dead_file, f, nullptr));
+    REQUIRE(caliper_test::write_session_file(dead_file, f, nullptr));
 
     // A reused pid: our own (alive) pid, but another process start time.
     const std::string tok2 = test_session("r");
-    make_shm("/" + tok2 + "-ctl", 4096);
     caliper_live::SessionFile g = f;
     g.pid = (int32_t)getpid();
+    g.start_unix_ms = abandon_session(tok2, g.pid);
     g.proc_start_us = caliper_live::proc_start_us(g.pid) + 12345;
     g.session = tok2;
-    g.segments = {"/" + tok2 + "-ctl"};
+    g.segments = {"/" + tok2 + "-ctl", "/" + tok2 + "-v1"};
     const std::string reused_file = live_dir() + "/" + std::to_string((int)getpid()) + "-reused.json";
-    REQUIRE(caliper_live::write_session_file(reused_file, g, nullptr));
+    REQUIRE(caliper_test::write_session_file(reused_file, g, nullptr));
     // An interrupted atomic write of a dead writer.
     const std::string tmp_file = live_dir() + "/x.json.tmp." + std::to_string(dead);
-    REQUIRE(caliper_live::write_session_file(tmp_file, f, nullptr));
+    REQUIRE(caliper_test::write_session_file(tmp_file, f, nullptr));
 
     auto all = list_all();
     CHECK(find_token(all, tok) == nullptr);
@@ -739,6 +760,7 @@ TEST_CASE("live/sessions: the lister reclaims a dead or reused pid's session, ne
     CHECK_FALSE(shm_exists("/" + tok + "-ctl"));
     CHECK_FALSE(shm_exists("/" + tok + "-v1"));
     CHECK_FALSE(shm_exists("/" + tok2 + "-ctl"));
+    CHECK_FALSE(shm_exists("/" + tok2 + "-v1"));
     CHECK(shm_exists(foreign));   // not its name to unlink
     shm_unlink(foreign.c_str());
 
@@ -752,7 +774,7 @@ TEST_CASE("live/sessions: the lister reclaims a dead or reused pid's session, ne
     h.session = tok3;
     h.segments = {"/" + tok3 + "-ctl"};
     const std::string stale3 = live_dir() + "/" + std::to_string(h.pid) + ".json";
-    REQUIRE(caliper_live::write_session_file(stale3, h, nullptr));
+    REQUIRE(caliper_test::write_session_file(stale3, h, nullptr));
     all = list_all();
     CHECK(access(stale3.c_str(), F_OK) != 0);
     CHECK(shm_exists("/" + tok3 + "-ctl"));
@@ -840,11 +862,15 @@ TEST_CASE("live/attach: tolerant of a starting session; attach by pid; picker li
     CHECK(st.attached == 1);
     CHECK(st.pending == 1);
     CHECK(caliper_core_live_poll(core) == 0);
-    // The client opens it (reclaiming the uninitialised name) and publishes.
+    // A client of the same token cannot take this name, because its producer can still write it.
     CaliperLiveClientDesc d{};
     d.struct_size = sizeof d;
     d.session = s.c_str();
     d.script = "starting.py";
+    CHECK(caliper_live_client_open(&d) == nullptr);
+    CHECK(shm_exists("/" + s + "-ctl"));
+    // That producer gives up. The pending viewer finds the next client of the token.
+    REQUIRE(shm_unlink(("/" + s + "-ctl").c_str()) == 0);
     CaliperLiveClient* c = caliper_live_client_open(&d);
     REQUIRE(c != nullptr);
     CaliperLiveViewDesc v = heatmap_desc("w", H, W);
@@ -878,7 +904,7 @@ TEST_CASE("live/attach: tolerant of a starting session; attach by pid; picker li
     f.segments = {"/" + s2 + "-ctl"};
     REQUIRE(caliper_live::ensure_dir(live_dir()));
     const std::string early = live_dir() + "/" + std::to_string((int)getpid()) + "-early.json";
-    REQUIRE(caliper_live::write_session_file(early, f, nullptr));
+    REQUIRE(caliper_test::write_session_file(early, f, nullptr));
     REQUIRE(caliper_core_live_attach(core, s2.c_str()) == 1);
     CHECK(core_status(core).pending == 1);
     CHECK(std::string(core_status(core).script) == "early.py");
@@ -1355,7 +1381,7 @@ TEST_CASE("live/app: the session list shows script, pid, start time and views; r
     f.views = {"w"};
     f.segments = {"/" + f.session + "-ctl"};
     const std::string killed = live_dir() + "/" + std::to_string(f.pid) + ".json";
-    REQUIRE(caliper_live::write_session_file(killed, f, nullptr));
+    REQUIRE(caliper_test::write_session_file(killed, f, nullptr));
     REQUIRE(list.refresh(true));
     CHECK(list.find(f.session) < 0);
     CHECK(access(killed.c_str(), F_OK) != 0);

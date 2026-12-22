@@ -334,7 +334,7 @@ typedef struct CaliperLiveClientDesc {
     size_t      struct_size;
     /**
      * The session token, 1 to 20 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. With `NULL`, the client uses
-     * `clp-<pid>-<6 hex>`.
+     * `clp-<pid>-<6 hex>`. The open fails while another producer has the session with this token.
      */
     const char* session;
     /**
@@ -600,7 +600,8 @@ const char* caliper_live_data_root(void);
 /**
  * List the live sessions under `<data_root>/live` in the default root, newest first.
  * The call reclaims stale sessions when it can verify ownership. Linux checks the producer lock.
- * A different shared memory mount or an unknown layout can prevent cleanup. macOS checks process identity.
+ * A different shared memory mount or an unknown layout can prevent cleanup. macOS checks the lock on the
+ * session file, and the process identity for a file without a lock.
  * The call fills `min(n, cap)` entries and returns the number `n` of sessions, or -1 with a reason in
  * `caliper_live_last_error`. The argument `out` may be `NULL` when `cap` is 0. Any thread may call it.
  */

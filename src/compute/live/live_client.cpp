@@ -24,8 +24,6 @@ static_assert(sizeof(CaliperLivePublish) == 56, "CaliperLivePublish size must ma
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -96,12 +94,6 @@ struct NewShm {
     }
 };
 
-#ifdef __APPLE__
-// A second client in the same process uses "<pid>-<token>.json".
-std::mutex& files_mu() { static std::mutex m; return m; }
-std::set<std::string>& files_open() { static std::set<std::string> s; return s; }
-#endif
-
 std::string default_token() {
 #ifdef __APPLE__
     const uint32_t random = arc4random_uniform(0x1000000u);
@@ -152,13 +144,11 @@ struct CaliperLiveClient {
     std::shared_ptr<void> control;
     caliper::device::DeviceAdapter* adapter = nullptr;
     std::shared_ptr<void> device;
+    LockFd                file_lock;        // lock on the last published record
 #ifdef __linux__
     LockFd                ctl_lock;         // producer lock, held until unlink
-    LockFd                file_lock;        // lock on the last published record
     struct stat           pid_namespace{};
     pid_t                 owner_pid = 0;
-#else
-    int                   file_fd = -1;      // last published record
 #endif
     CaliperLiveSegment*  rows[CALIPER_LIVE_MAX_VIEWS] = {};
     uint64_t             next_view_id = 1;
@@ -198,11 +188,19 @@ struct CaliperLiveClient {
             meta.views.push_back(s->view_name);
             meta.segments.push_back(s->name);
         }
-#ifdef __linux__
         write_owned_session_file(file, {}, meta, nullptr, file_lock);
-#else
-        write_session_file(file, meta, nullptr, &file_fd);
-#endif
+    }
+
+    // What the record says about this process. The control has the same script and time.
+    void describe(const char* script) {
+        meta.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
+        meta.pid = (int32_t)getpid();
+        meta.proc_start_us = proc_start_us(meta.pid);
+        meta.session = session;
+        meta.script = std::string(script && script[0] ? script : program_name())
+                          .substr(0, sizeof(CaliperLiveControl::script) - 1);
+        meta.start_unix_ms = unix_ms();
+        meta.segments.assign(1, ctl_shm);
     }
 };
 
@@ -240,6 +238,9 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
     if (!owner->device) owner->adapter = caliper::device::find(CALIPER_DEV_CPU);
     owner->session = session;
     owner->ctl_shm = ctl_shm;
+    owner->describe(script);
+    const bool has_record = !(cflags & CALIPER_LIVE_CLIENT_NO_SESSION_FILE);
+    const std::string dir = has_record ? sessions_dir(data_root(droot)) : std::string{};
 #ifdef __linux__
     owner->owner_pid = getpid();
     if (stat("/proc/self/ns/pid", &owner->pid_namespace) != 0)
@@ -249,12 +250,29 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
     // pages. On a full volume the dead session can hold the only free pages.
     if (!reclaim_shm_session(session))
         return fail<CaliperLiveClient*>(nullptr, "live_client_open: session '" + session + "' is in use");
+#else
+    // Take the token before the name of the control exists, because this name
+    // exists before the control can state its producer.
+    if (has_record) {
+        if (!ensure_dir(dir))
+            return fail<CaliperLiveClient*>(nullptr, "live_client_open: cannot create '" + dir + "': " +
+                                                         std::strerror(errno));
+        const std::string path = session_record_path(dir, session);
+        owner->meta.record_lock = true;
+        if (!claim_session_record(path, owner->meta, &reason, owner->file_lock,
+                                  [&](const SessionFile* dead) { return reclaim_shm_session(session, dead); }))
+            return fail<CaliperLiveClient*>(nullptr, "live_client_open: " + reason);
+        owner->file = path;
+    }
 #endif
     NewShm control;
     owner->control = control.create(ctl_shm, len, &err_no);
 #ifdef __APPLE__
+    // A control can exist without a record in this data folder.
     if (!owner->control && err_no == EEXIST && reclaim_shm_session(session))
         owner->control = control.create(ctl_shm, len, &err_no);
+    if (!owner->control && has_record)
+        remove_session_file(owner->file, owner->meta, owner->file_lock.get());
     if (!owner->control && err_no == EEXIST)
         return fail<CaliperLiveClient*>(nullptr, "live_client_open: session '" + session + "' is in use");
 #endif
@@ -270,10 +288,10 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
     ctl->struct_size = sizeof(CaliperLiveControl);
     ctl->entry_size = sizeof(CaliperLiveViewEntry);
     ctl->max_views = CALIPER_LIVE_MAX_VIEWS;
-    ctl->client_pid = (int32_t)getpid();
-    ctl->start_unix_ms = unix_ms();
+    ctl->client_pid = c->meta.pid;
+    ctl->start_unix_ms = c->meta.start_unix_ms;
     std::snprintf(ctl->session, sizeof ctl->session, "%s", session.c_str());
-    std::snprintf(ctl->script, sizeof ctl->script, "%s", script && script[0] ? script : program_name());
+    std::snprintf(ctl->script, sizeof ctl->script, "%s", c->meta.script.c_str());
     store_release(&ctl->state, (uint32_t)CALIPER_LIVE_SESSION_OPEN);
     store_release(&ctl->magic, (uint64_t)CALIPER_LIVE_CTL_MAGIC);   // last: "initialised"
 
@@ -293,28 +311,14 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
 #endif
     owner.release();
 
-    if (!(cflags & CALIPER_LIVE_CLIENT_NO_SESSION_FILE)) {
-        const std::string dir = sessions_dir(data_root(droot));
+#ifdef __linux__
+    if (has_record) {
         if (!ensure_dir(dir)) {
             const std::string why = "live_client_open: cannot create '" + dir + "': " + std::strerror(errno);
             caliper_live_client_close(c);
             return fail<CaliperLiveClient*>(nullptr, why);
         }
-        const std::string pid = std::to_string((int)getpid());
-#ifdef __APPLE__
-        {
-            std::lock_guard<std::mutex> lk(files_mu());
-            std::string path = dir + "/" + pid + ".json";
-            if (files_open().count(path)) path = dir + "/" + pid + "-" + session + ".json";
-            files_open().insert(path);
-            c->file = path;
-        }
-#endif
         SessionFile& f = c->meta;
-        f.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
-        f.pid = ctl->client_pid;
-        f.proc_start_us = proc_start_us(f.pid);
-#ifdef __linux__
         f.boot = boot_id();
         struct stat shm{}, ctl_identity{};
         if (stat("/dev/shm", &shm) != 0 || fstat(c->ctl_lock.get(), &ctl_identity) != 0 ||
@@ -325,23 +329,14 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
         f.shm_dev = (uint64_t)shm.st_dev;
         f.shm_dir_ino = (uint64_t)shm.st_ino;
         f.control_ino = (uint64_t)ctl_identity.st_ino;
-#endif
-        f.session = session;
-        f.script = ctl->script;
-        f.start_unix_ms = ctl->start_unix_ms;
-        f.segments.assign(1, ctl_shm);
         std::string why;
-#ifdef __linux__
-        const std::string stem = dir + "/session-" + pid + "-" + session;
-        const bool written = write_owned_session_file(c->file, stem, f, &why, c->file_lock);
-#else
-        const bool written = write_session_file(c->file, f, &why, &c->file_fd);
-#endif
-        if (!written) {
+        const std::string stem = dir + "/session-" + std::to_string((int)getpid()) + "-" + session;
+        if (!write_owned_session_file(c->file, stem, f, &why, c->file_lock)) {
             caliper_live_client_close(c);
             return fail<CaliperLiveClient*>(nullptr, "live_client_open: " + why);
         }
     }
+#endif
     live_err().clear();
     return c;
 }
@@ -609,20 +604,9 @@ void caliper_live_client_close(CaliperLiveClient* c) {
 #else
         complete = complete && (shm_unlink(c->ctl_shm.c_str()) == 0 || errno == ENOENT);
 #endif
-        if (!c->file.empty()) {
-#ifdef __linux__
-            if (complete) remove_session_file(c->file, c->meta, c->file_lock.get());
-#else
-            if (complete && c->file_fd >= 0) remove_session_file(c->file, c->meta, c->file_fd);
-            std::lock_guard<std::mutex> lk(files_mu());
-            files_open().erase(c->file);
-#endif
-        }
+        if (!c->file.empty() && complete) remove_session_file(c->file, c->meta, c->file_lock.get());
     }
     for (int i = 0; i < CALIPER_LIVE_MAX_VIEWS; ++i) release_row(c, i);
-#ifdef __APPLE__
-    if (c->file_fd >= 0) close(c->file_fd);
-#endif
     delete c;
 }
 

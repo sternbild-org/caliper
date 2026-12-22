@@ -243,8 +243,9 @@ class SessionTransport:
         """Open the session: control segment + session file; with
         ``auto_launch`` also spawn ``caliper-viewer --session <token>``.
 
-        ``session``: the token (default ``clp-<pid>-<6 hex>``). ``data_dir``: the
-        session-file root (default $CALIPER_DATA_DIR or Caliper's app data).
+        ``session``: the token (default ``clp-<pid>-<6 hex>``). A token that another
+        producer has is an error. ``data_dir``: the session-file root (default
+        $CALIPER_DATA_DIR or Caliper's app data).
         ``viewer_log``: None discards the viewer's stderr, "-" inherits it, a
         path writes it there."""
         try:

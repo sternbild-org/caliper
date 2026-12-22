@@ -33,11 +33,10 @@
 #include <fcntl.h>
 #ifdef __APPLE__
 #include <libproc.h>
-#elif defined(__linux__)
-#include <pthread.h>
-#include <sys/file.h>
 #endif
+#include <pthread.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -303,6 +302,8 @@ struct SessionFile {
     uint64_t                 shm_dev = 0;
     uint64_t                 shm_dir_ino = 0;
     uint64_t                 control_ino = 0;
+#else
+    bool                     record_lock = false;   // the producer locks this record while it lives
 #endif
     std::string              script;
     std::vector<std::string> views;
@@ -340,6 +341,10 @@ inline std::string session_json(const SessionFile& f) {
         o += "  \"shm_dir_ino\": " + std::to_string(f.shm_dir_ino) + ",\n";
         o += "  \"control_ino\": " + std::to_string(f.control_ino) + ",\n";
     }
+#else
+    // A number, because an earlier reader ignores it and shows the session. Its
+    // process rule is correct here, where every process sees the same PIDs.
+    if (f.record_lock) o += "  \"record_lock\": 1,\n";
 #endif
     o += "  \"session\": "; json_str(o, f.session); o += ",\n";
     o += "  \"script\": "; json_str(o, f.script); o += ",\n";
@@ -398,6 +403,8 @@ public:
                 else if (key == "shm_dev") f->shm_dev = n;
                 else if (key == "shm_dir_ino") f->shm_dir_ino = n;
                 else if (key == "control_ino") f->control_ino = n;
+#else
+                else if (key == "record_lock") f->record_lock = n != 0;
 #endif
             }
             ws();
@@ -523,6 +530,12 @@ inline bool reader_lock_held(int fd) {
     return fcntl(fd, F_OFD_GETLK, &lock) == 0 && lock.l_type != F_UNLCK;
 }
 
+#endif
+
+// --- the producer's lock on its session record ------------------------------------
+// A producer holds flock(LOCK_EX) on its session record while it lives. The kernel
+// releases the lock when the producer dies, so a free lock states its death. The
+// lock says nothing about a record that names no lock.
 enum class LockState { Unknown, Free, Held };
 
 // The probe takes a shared lock for an instant when the producer has gone.
@@ -536,7 +549,9 @@ inline LockState probe_owner_lock(int fd) {
     return errno == EWOULDBLOCK ? LockState::Held : LockState::Unknown;
 }
 
+#ifdef __linux__
 inline bool producer_lock_held(int fd) { return probe_owner_lock(fd) == LockState::Held; }
+#endif
 
 // A fork child shares the parent's open file descriptions, and thus its locks.
 // O_CLOEXEC releases them on exec. For a child that does not exec, a fork
@@ -622,16 +637,14 @@ private:
     }
     int fd_ = -1;
 };
-#endif
 
-// Serialize Linux session file replacement with cleanup of a stale record. The
+// Serialize session file replacement with cleanup of a stale record. The
 // lock is on <dir>/.lock, which needs only the write and search permission that
 // the session file itself needs. A writer waits for the lock. The lister does
 // not wait, because it runs on the viewer's frame thread and can try again.
 class SessionDirectoryLock {
 public:
     explicit SessionDirectoryLock(const std::string& path, bool wait = true) {
-#ifdef __linux__
         const size_t slash = path.rfind('/');
         const std::string dir = slash == std::string::npos ? "." : path.substr(0, slash ? slash : 1);
         // A lock needs no access mode. Write access lets NFS emulate the lock,
@@ -653,25 +666,13 @@ public:
         int rc;
         do { rc = flock(lock_.get(), wait ? LOCK_EX : LOCK_EX | LOCK_NB); } while (rc < 0 && errno == EINTR);
         if (rc < 0) { const int error = errno; lock_.close(); errno = error; }
-#else
-        (void)path;
-        (void)wait;
-#endif
     }
     SessionDirectoryLock(const SessionDirectoryLock&) = delete;
     SessionDirectoryLock& operator=(const SessionDirectoryLock&) = delete;
-    explicit operator bool() const {
-#ifdef __linux__
-        return lock_.get() >= 0;
-#else
-        return true;
-#endif
-    }
+    explicit operator bool() const { return lock_.get() >= 0; }
 
 private:
-#ifdef __linux__
     LockFd lock_;
-#endif
 };
 
 inline bool session_file_matches(const std::string& path, const struct stat& identity) {
@@ -741,26 +742,33 @@ inline bool publish_session_file(const std::string& path, const std::string& tmp
     return true;
 }
 
-inline bool write_session_file(const std::string& path, const SessionFile& f, std::string* why,
-                               int* published_fd = nullptr) {
-    const SessionDirectoryLock lock(path);
-    if (!lock) { if (why) *why = std::string("lock(session directory): ") + std::strerror(errno); return false; }
-    const std::string tmp = session_temp_path(path);
-    const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0) { if (why) *why = "open('" + tmp + "'): " + std::strerror(errno); return false; }
-    const bool ok = publish_session_file(path, tmp, f, fd, false, why);
-    if (ok && published_fd) {
-        if (*published_fd >= 0) close(*published_fd);
-        *published_fd = fd;
-    } else {
-        close(fd);
+// Publish a new record that this producer locks before the record has its name. The
+// caller holds the directory lock. The old record stays locked until then.
+inline bool publish_owned_session_file(const std::string& path, const SessionFile& f, bool first,
+                                       std::string* why, LockFd& published) {
+    const std::string base = session_temp_path(path);
+    std::string tmp = base;
+    LockFd replacement;
+    for (uint64_t n = 1;; ++n) {
+        replacement.open([&] {
+            return open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        });
+        if (replacement.get() >= 0 || errno != EEXIST) break;
+        tmp = base + "-" + std::to_string(n);
     }
-    return ok;
+    const int fd = replacement.get();
+    if (fd < 0) { if (why) *why = "open('" + tmp + "'): " + std::strerror(errno); return false; }
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        if (why) *why = std::string("lock(session record): ") + std::strerror(errno);
+        unlink(tmp.c_str());
+        return false;
+    }
+    if (!publish_session_file(path, tmp, f, fd, first, why)) return false;
+    published.take(replacement);
+    return true;
 }
 
-#ifdef __linux__
-// The directory lock covers the choice of name and the transfer between
-// inodes. Keep the old record locked until the new record has its name.
+// The directory lock covers the choice of name and the transfer between inodes.
 inline bool write_owned_session_file(std::string& path, const std::string& stem, const SessionFile& f,
                                      std::string* why, LockFd& published) {
     const SessionDirectoryLock lock(path.empty() ? stem : path);
@@ -781,31 +789,16 @@ inline bool write_owned_session_file(std::string& path, const std::string& stem,
         return false;
     }
 
-    const std::string base = session_temp_path(next);
-    std::string tmp = base;
-    LockFd replacement;
-    for (uint64_t n = 1;; ++n) {
-        replacement.open([&] {
-            return open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-        });
-        if (replacement.get() >= 0 || errno != EEXIST) break;
-        tmp = base + "-" + std::to_string(n);
-    }
-    const int fd = replacement.get();
-    if (fd < 0) { if (why) *why = "open('" + tmp + "'): " + std::strerror(errno); return false; }
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        if (why) *why = std::string("lock(session record): ") + std::strerror(errno);
-        unlink(tmp.c_str());
-        return false;
-    }
-    if (!publish_session_file(next, tmp, f, fd, first, why)) return false;
-    published.take(replacement);
+    if (!publish_owned_session_file(next, f, first, why, published)) return false;
     if (first) path = std::move(next);   // callers can keep a pointer to the published path
     return true;
 }
 
 inline LockState session_record_lock(const std::string& path, const struct stat& identity) {
-    const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    const int flags = O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
+    int fd = open(path.c_str(), O_RDONLY | flags);
+    // A lock needs no access mode, and a umask can remove read permission.
+    if (fd < 0 && errno == EACCES) fd = open(path.c_str(), O_WRONLY | flags);
     if (fd < 0) return LockState::Unknown;
     struct stat st{};
     // The read descriptor never keeps an exclusive lock or backs a mapping.
@@ -814,7 +807,47 @@ inline LockState session_record_lock(const std::string& path, const struct stat&
     close(fd);
     return result;
 }
-#endif
+
+// A POSIX shm name exists before its content on macOS, and the object takes no
+// lock. A token thus has one record in a data folder, and the lock on that record
+// is the ownership of the token. The producer takes it before it creates a name.
+// A volume can ignore the case of a file name, so each capital letter gets a mark.
+inline std::string session_record_path(const std::string& dir, const std::string& session) {
+    std::string name;
+    for (const char c : session) {
+        const bool capital = c >= 'A' && c <= 'Z';
+        if (capital) name += '+';
+        name += capital ? (char)(c - 'A' + 'a') : c;
+    }
+    return dir + "/session-" + name + ".json";
+}
+
+// Take the token for the life of this producer. A held lock refuses the caller. A
+// free lock states that the previous producer died, and reclaim(record) then
+// removes the names that it left. reclaim gets null for a record without read
+// permission. It returns false when a name must stay.
+template <typename Reclaim>
+bool claim_session_record(const std::string& path, const SessionFile& f, std::string* why,
+                          LockFd& published, Reclaim&& reclaim) {
+    const SessionDirectoryLock lock(path);
+    if (!lock) { *why = std::string("lock(session directory): ") + std::strerror(errno); return false; }
+    struct stat st{};
+    if (lstat(path.c_str(), &st) == 0) {
+        const LockState owner = session_record_lock(path, st);
+        if (owner == LockState::Unknown) { *why = "cannot read the lock of '" + path + "'"; return false; }
+        SessionFile record;
+        const bool readable = read_session_file(path, &record);
+        if (owner == LockState::Held || !reclaim(readable ? &record : nullptr)) {
+            *why = "session '" + f.session + "' is in use";
+            if (owner == LockState::Held && readable) *why += " by pid " + std::to_string(record.pid);
+            return false;
+        }
+    } else if (errno != ENOENT) {
+        *why = "lstat('" + path + "'): " + std::strerror(errno);
+        return false;
+    }
+    return publish_owned_session_file(path, f, /*first=*/false, why, published);
+}
 
 inline bool ensure_dir(const std::string& d) {
     struct stat st{};

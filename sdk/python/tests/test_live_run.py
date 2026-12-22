@@ -82,7 +82,8 @@ def test_open_writes_session_file(root, tr):
         assert f == root / "live" / f"session-{os.getpid()}-{tr.session}.json"
         assert d["record_lock"] is True
     else:
-        assert f == root / "live" / f"{os.getpid()}.json"
+        assert f == root / "live" / f"session-{tr.session}.json"
+        assert d["record_lock"] == 1
     assert d["protocol"] == live._ext().PROTOCOL_VERSION
     assert d["pid"] == os.getpid()
     assert d["session"] == tr.session

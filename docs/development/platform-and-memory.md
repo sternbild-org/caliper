@@ -163,15 +163,15 @@ flowchart TB
 
 ### Session File
 
-The client writes one JSON file per session in `<data_root>/live/`. Linux uses `session-<pid>-<token>.json` and adds a number before the extension if the name is in use. macOS uses `<pid>.json` and adds the session token for another session in the same process. The root resolves from client `data_dir` first, then `CALIPER_DATA_DIR`, and finally the Caliper App data directory (`~/Library/Application Support/Caliper` on macOS, or the Caliper C++ view part `data_dir`).
+The client writes one JSON file per session in `<data_root>/live/`. Linux uses `session-<pid>-<token>.json` and adds a number before the extension if the name is in use. macOS uses `session-<token>.json`, with a `+` and the lowercase letter for each capital letter of the token. The root resolves from client `data_dir` first, then `CALIPER_DATA_DIR`, and finally the Caliper App data directory (`~/Library/Application Support/Caliper` on macOS, or the Caliper C++ view part `data_dir`).
 
-The client writes the file atomically on open and on each view change, and removes it on close. The file records the PID, start time, session token, script name, views, and segment names. The list uses the Unix timestamp to sort records. Linux uses the locks to check ownership.
+The client writes the file atomically on open and on each view change, and removes it on close. The file records the PID, start time, session token, script name, views, and segment names. The list uses the Unix timestamp to sort records. Locks check the ownership.
 
 ### Shared Memory, Permissions, and Cleanup
 
 The client creates page-aligned POSIX shared-memory segments with mode `0600` (same-user access only, as [Live Streaming](../python/live-streaming.md#security) states). The control segment `/<session>-ctl` stores a session header and up to 64 view rows guarded by a `generation` seqlock. The client writes `magic` last so a value of `0` signals startup in progress.
 
-Each view owns one segment `/<session>-v<id>` that starts with a header page of atomic sync words. Three slots follow that header, or 1 ring slot for a series. Each slot holds a payload, an optional auxiliary region, and a 256-byte stats region. The client removes its segment names on close. If a client dies, the next session list checks the owner of each view before it removes the name (see [Session Ownership on Linux](#session-ownership-on-linux)). If cleanup fails, the session file stays available for the next attempt. The viewer only maps segments, and every shared struct carries `magic`, `version`, and `struct_size` so incompatible readers refuse it safely.
+Each view owns one segment `/<session>-v<id>` that starts with a header page of atomic sync words. Three slots follow that header, or 1 ring slot for a series. Each slot holds a payload, an optional auxiliary region, and a 256-byte stats region. The client removes its segment names on close. If a client dies, the next session list checks the owner of each view before it removes the name (see [Session Ownership on Linux](#session-ownership-on-linux) and [Session Ownership on macOS](#session-ownership-on-macos)). If cleanup fails, the session file stays available for the next attempt. The viewer only maps segments, and every shared struct carries `magic`, `version`, and `struct_size` so incompatible readers refuse it safely.
 
 Each payload starts on a page boundary. The client aligns the auxiliary and stats regions to 256 bytes. A v2 reader accepts any `float` alignment for these regions if they fit in the segment and do not overlap.
 
@@ -191,7 +191,17 @@ Linux records include `"record_lock": true`. Older viewers skip these records, a
 
 The producer locks each new record before publication. It keeps the old record locked until the replacement takes its name. The record identifies the shared memory directory and the control segment by device and inode. A viewer that cannot see the same directory leaves the record in place. The control lock establishes ownership when the control matches. If the control is absent, the record lock protects the file. A legacy record without a matching control supplies no proof of death.
 
-macOS has one PID namespace and no file locks on POSIX shared memory. There, the PID in the control and the heartbeat keep their functions.
+### Session Ownership on macOS
+
+macOS has no file locks on POSIX shared memory, and the name of a segment exists before its content. Thus the session file has the lock. A token has one file in a data folder. The producer takes an exclusive `flock` on this file before it creates a segment name, and it holds the lock until it removes the names. The kernel releases the lock when the producer dies.
+
+A second producer with the same token in the same data folder gets an error while the lock has a holder. A free lock proves the death of the producer. The next producer or the session list then removes the names. Lock descriptors, fork children, new records and `<data_root>/live/.lock` follow the rules for Linux.
+
+Segment names are the same for the whole computer, but a session file belongs to one data folder. A producer can also ask for no session file. In these cases a second producer reads the PID in the control. It removes the names only when no process has that PID. A control that does not name its producer stays, because the producer can be about to write it. If a producer dies between the creation of this name and the first write, the name stays until a restart of the computer.
+
+macOS records include `"record_lock": 1`. An older viewer ignores this value and checks the PID and the process start time. The session list uses the same check for the record of an older producer, which has no lock.
+
+A viewer has no lock on macOS. The heartbeat admits a second viewer when the first viewer did not poll in the last second.
 
 ### Protocol Constants and Shared Structs
 

@@ -42,8 +42,10 @@
 #if defined(__APPLE__) || defined(__linux__)
 #  include "../../../examples/mnist/attach_rule.hpp"
 #  include "compute/live/live_shm.h"
+#  include <csignal>
 #  include <fcntl.h>
 #  include <sys/mman.h>
+#  include <sys/wait.h>
 #  include <unistd.h>
 #endif
 
@@ -262,6 +264,63 @@ TEST_CASE("open_local streams heatmaps, strided/typed views, images, points, ser
     sess.close_local();
     CHECK_FALSE(sess.local_open());
     CHECK_FALSE(fs::exists(sfile));
+}
+
+TEST_CASE("open_local gives a chosen token to one program until that program dies") {
+    const fs::path root = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "local_token_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    caliper::LocalOptions lo;
+    lo.session = "cpp-token-" + std::to_string(getpid());
+    lo.data_dir = root.string();
+    lo.write_session_file = true;
+    const std::string control = "/" + lo.session + "-ctl";
+    auto records = [&] {
+        size_t n = 0;
+        for (const auto& e : fs::directory_iterator(root / "live")) n += e.path().extension() == ".json";
+        return n;
+    };
+
+    SUBCASE("a program that has the name and no content yet keeps it") {
+        const int first = shm_open(control.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+        REQUIRE(first >= 0);
+        caliper::Session second;
+        CHECK_THROWS_AS(second.open_local(lo), std::runtime_error);
+        CHECK(second.local_session_file().empty());
+        fs::create_directories(root / "live");   // the refusal can come before the folder
+        CHECK(records() == 0);
+        // The name still leads to the object of the first program.
+        REQUIRE(ftruncate(first, 1) == 0);
+        const int named = shm_open(control.c_str(), O_RDONLY, 0);
+        REQUIRE(named >= 0);
+        struct stat st {};
+        REQUIRE(fstat(named, &st) == 0);
+        CHECK(st.st_size > 0);
+        ::close(named);
+        ::close(first);
+        REQUIRE(shm_unlink(control.c_str()) == 0);
+    }
+    SUBCASE("a dead program leaves its token to the next one") {
+        const pid_t program = fork();
+        REQUIRE(program >= 0);
+        if (program == 0) {
+            caliper::Session dead;
+            dead.open_local(lo);
+            const float value = 1.0f;
+            dead.show(caliper::TensorView::from_cpu(&value, caliper::DType::F32, {}), "view");
+            ::kill(getpid(), SIGKILL);
+        }
+        int status = 0;
+        REQUIRE(waitpid(program, &status, 0) == program);
+        REQUIRE(WIFSIGNALED(status));
+        CHECK(records() == 1);
+    }
+    caliper::Session next;
+    REQUIRE_NOTHROW(next.open_local(lo));
+    const fs::path record = next.local_session_file();
+    CHECK(fs::exists(record));
+    next.close_local();
+    CHECK_FALSE(fs::exists(record));
 }
 
 TEST_CASE("mnist_train attach mode starts for any macOS viewer and for a Linux local reader") {
