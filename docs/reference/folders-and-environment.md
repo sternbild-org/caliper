@@ -277,7 +277,7 @@ These expert variables override the default memory budgets and pressure level ac
 | `CALIPER_INTERP_MEMORY_BUDGET` | `string` | Unset | Overrides the byte budget of `MemoryGuard` in `caliper.interp` ([Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets)). |
 | `CALIPER_MACHINE_RAM_BYTES` | `string` | Unset | Overrides detected physical RAM in bytes across Caliper App and Caliper Py for testing and diagnosis. |
 | `CALIPER_GPU_MEMORY_BYTES` | `string` | Unset | Overrides detected active GPU memory capacity in bytes across Caliper App and Caliper Py for testing and diagnosis. |
-| `CALIPER_MEMORY_PRESSURE_OVERRIDE` | `string` | Unset | Forces the memory-pressure level to `normal`, `warning`, or `critical` for tests and diagnosis. |
+| `CALIPER_MEMORY_PRESSURE_OVERRIDE` | `string` | Unset | Sets the pressure level for tests and diagnosis. Direct reads and monitor subscribers get the same level (`normal`, `warning`, or `critical`). |
 <!-- END generated env memory -->
 
 ## Progress Watchdog Variables

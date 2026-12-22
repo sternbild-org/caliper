@@ -192,7 +192,7 @@ copies = [
 ]
 
 [limit.os_memory_pressure_monitor]
-summary = "Operating system memory-pressure monitor that drives cache shrink and critical job refusal."
+summary = "The monitor reports the override level or, if no override applies, the OS level. Subscribers use this level to shrink caches and stop jobs."
 source = "Uses macOS dispatch pressure events, Linux PSI and cgroup events, and Windows low-memory notifications. On Linux, critical pressure follows the systemd-oomd 255 defaults with PSI full avg10 above 60 percent for 30 seconds. Gaps longer than the 10-second avg10 period require a cumulative stall rate above 60 percent. Caliper Py samples every 0.5 seconds during an interval of high pressure."
 status = "active"
 class = "memory_budget"

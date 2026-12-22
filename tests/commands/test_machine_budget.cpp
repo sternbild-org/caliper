@@ -671,7 +671,7 @@ TEST_CASE("memory_pressure: Linux monitor gives its subscribers and its callers 
         CHECK(monitor.current_level() == MemoryPressureLevel::kNormal);
         CHECK(changes.empty());
     }
-    // The critical event of the operating system continues after the override ends.
+    // A direct read now exposes the last OS sample.
     CHECK(monitor.current_level() == MemoryPressureLevel::kCritical);
     events = "max 6\n";
     CHECK(monitor.sample() == MemoryPressureLevel::kCritical);
@@ -686,6 +686,20 @@ TEST_CASE("memory_pressure: Linux monitor gives its subscribers and its callers 
     CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
     CHECK(changes == std::vector{MemoryPressureLevel::kCritical, MemoryPressureLevel::kWarning,
                                  MemoryPressureLevel::kNormal});
+}
+
+TEST_CASE("memory_pressure: a sample returns its own level when a callback samples again") {
+    ScopedEnv clear_override("CALIPER_MEMORY_PRESSURE_OVERRIDE", nullptr);
+    std::string events = "max 0\n";
+    pressure_detail::LinuxPsiSource input([] { return std::string{}; }, [] { return 0.0; });
+    MemoryPressureMonitor monitor(input, [&](const std::string&) { return events; });
+    monitor.subscribe([&](MemoryPressureLevel level) {
+        // The second sample sees no further increase in the counter.
+        if (level == MemoryPressureLevel::kCritical) CHECK(monitor.sample() == MemoryPressureLevel::kNormal);
+    });
+    events = "max 1\n";
+    CHECK(monitor.sample() == MemoryPressureLevel::kCritical);
+    CHECK(monitor.current_level() == MemoryPressureLevel::kNormal);
 }
 #endif
 
