@@ -19,6 +19,7 @@
 #include <string>
 #if CALIPER_WITH_BUILDER
 #include "core/loaders/tensor.h"
+#include "protocol/caliper_codes.gen.h"
 #include "core/session/session.h"
 #include <caliper/live_net.h>
 #include <cstddef>
@@ -83,6 +84,17 @@ bool CaliperApp::start_api_here(ApiUser user, std::string* started) {
 // Caliper API's calls of this frame (api/api_server.h). A capture waits
 // for the read-back of a presented frame (captures_).
 void CaliperApp::serve_api() {
+#if CALIPER_WITH_BUILDER
+    while (!launch_replies_.empty()) {
+        auto& [ticket, reply] = launch_replies_.front();
+        if (reply.wait_for(std::chrono::seconds::zero()) != std::future_status::ready) break;
+        const auto result = reply.get();
+        if (result.ok) api_.reply(ticket, 200, result.result.dump());
+        else api_.reply_error(ticket, result.error.code == caliper_codes::kAppInstrumentNotFound ? 404 : 409,
+                              result.error.message);
+        launch_replies_.pop_front();
+    }
+#endif
     for (const caliper_api::Call& c : api_.take()) {
         switch (c.kind) {
             case caliper_api::Call::Kind::Instruments:
@@ -160,6 +172,14 @@ void CaliperApp::api_audio(const caliper_api::Call& c) {
 // first, as Home takes it: an instrument is torn down; an attached live
 // session stays attached.
 void CaliperApp::api_launch(const caliper_api::Call& c) {
+#if CALIPER_WITH_BUILDER
+    if (auto* s = session_->session()) {
+        auto launch = caliper_host::instrument_command("app.launch", c.instrument_id, c);
+        launch_replies_.emplace_back(c.ticket, s->queue().submit(std::move(launch)));
+        return;
+    }
+#endif
+    // The instrument route is also available before a session or in a library-only build.
     const caliper_host::LaunchOutcome o = launch_by_id(c.instrument_id, c);
     if (o.status == 200) api_.reply(c.ticket, 200, o.body);
     else api_.reply_error(c.ticket, o.status, o.body);

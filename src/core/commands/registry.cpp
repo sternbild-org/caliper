@@ -442,10 +442,9 @@ ApprovalNote CommandRegistry::ask_notes(const CommandDescriptor& d, const Comman
 }
 
 bool CommandRegistry::record_request(const CommandInvocation& inv, bool changed) const {
-    // A producer change belongs in the journal but cannot undo a document edit or clear redo.
     // Slider motion previews the edit. Only the final value is a completed request.
     if (inv.parameter_drag) return false;
-    if (is_run_control(inv.name)) return true;
+    if (journals_outside_history(inv.name)) return true;
     return changed || (journal_ && journal_->options().include_read_only);
 }
 

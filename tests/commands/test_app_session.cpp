@@ -636,6 +636,54 @@ struct FakeRenderer final : caliper_host::PanelRenderSeam {
 };
 }  // namespace
 
+TEST_CASE("app session: a window launch reaches the host on the drain and the next frame reaches another client") {
+    TempDir t("window-launch");
+    std::string shown;
+    std::ostringstream err;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    hooks.run_job = [](const std::string&, std::function<void()> work) {
+        work();
+        return std::string();
+    };
+    hooks.launch = [&](const std::string& id, const caliper_api::CommandSource& caller) {
+        CHECK(caller.origin == "ui");
+        shown = id;
+        return LaunchOutcome{200, json{{"id", id}, {"version", "1.0.0"}, {"status", "ACTIVE"},
+                                      {"already_open", false}}.dump(), {}};
+    };
+    app.start(options(t.str("ws")), hooks);
+    app.ensure_open();
+    app.frame();
+    REQUIRE_MESSAGE(app.session(), app.open_error());
+    auto& s = *app.session();
+    const auto cursor = s.events().latest();
+    auto launch = s.queue().submit(caliper_host::instrument_command("app.launch", "dev.example.one", {"ui"}));
+    CHECK(shown.empty());
+    app.frame();
+    REQUIRE(launch.get().ok);
+    REQUIRE(shown == "dev.example.one");
+    s.events().publish_frame({cb::AppPage::Instrument, s.workspace(), shown, false, {}, {}});
+
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"app"}}, {"follow", true}}, cb::CommandOrigin::api);
+    watch.connection = "observer";
+    auto read = s.queue().submit(std::move(watch));
+    app.frame();
+    const auto result = read.get();
+    REQUIRE_MESSAGE(result.ok, result.error.message);
+    const auto& events = result.result.at("events");
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().at("instrument") == shown);
+    CHECK(events.front().at("page") == "instrument");
+    const auto journal = cb::read_journal(s.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "app.launch");
+    CHECK(journal.events.front().origin == cb::CommandOrigin::ui);
+    CHECK(journal.events.front().args.at("id") == shown);
+    CHECK(journal.events.front().ok);
+}
+
 TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, capture.frame and panel.render") {
     TempDir t("host");
     FrameLoop loop;

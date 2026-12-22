@@ -194,7 +194,12 @@ Returns what `caliper list` prints for discovered instruments in the same order:
 
 ### `POST /v0/instruments/{id}/launch`
 
-Opens the page for the instrument with that manifest id, matching a click on its landing screen row. The app tears down any open instrument first while keeping an attached live session intact. If the new instrument fails to launch, the app stays on the landing screen and reports the reason in Activity.
+Opens the page for the instrument with that manifest ID. In an open session, the route and the window submit `app.launch`.
+The journal records the launch without a document undo step. The `app` event reports the page after the frame applies the change.
+A library can also open before a session exists. In that case there is no workspace journal.
+
+The app releases the previous instrument first and keeps the run attached.
+If the launch fails, the app stays on the start screen and reports the reason in Activity.
 
 For an [instrument written as a blueprint](../instruments/manifest.md#blueprint-based-instruments), the page is the blueprint page ([Caliper CLI](../reference/cli.md)). The response arrives after blueprint validation, and the page opens a frame or two later via `instrument.open` from the token origin. If the open blueprint has unsaved changes, a launch from `mcp` or `agent` waits on an approval card in the app. That response returns at once with `status` `PENDING_APPROVAL` instead of `ACTIVE` and a `note` that explains the wait. A denial leaves the open blueprint unchanged.
 

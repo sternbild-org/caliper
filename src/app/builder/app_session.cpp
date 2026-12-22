@@ -113,6 +113,21 @@ json parse_object(const std::string& text) {
 
 }  // namespace
 
+cb::CommandInvocation instrument_command(const char* name, const std::string& id, const caliper_api::CommandSource& source) {
+    cb::CommandInvocation inv;
+    inv.name = name;
+    inv.args = {{"id", id}};
+    // From who asked; a name that is not an origin is a program's (api), never
+    // the person's.
+    inv.origin = cb::command_origin_from_name(source.origin).value_or(cb::CommandOrigin::api);
+    inv.agent_turn = source.agent_turn;
+    inv.turn_open = source.turn_open;
+    inv.group = source.group;
+    inv.client = source.client;
+    inv.connection = source.connection;
+    return inv;
+}
+
 // What the API's gateway and its held commands reach the session through:
 // null once the session closes, so a command held by the server after that
 // answers command.shutdown instead of touching a closed session.

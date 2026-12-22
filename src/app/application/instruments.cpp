@@ -205,17 +205,19 @@ void CaliperApp::launch_from_landing(int idx) {
     }
 #endif
     const std::string ws_id = a.manifest.kind == caliper_host::InstrumentKind::Blueprint ? workspace_instrument_id(a) : "";
-    if (ws_id.empty()) {
-        launch_instrument(idx);
-        return;
-    }
-    save_prompt_.ask(
-        "open " + a.manifest.name,
-        [this, id = a.manifest.id] {
-            const int i = loader_->find(id);
-            if (i >= 0) launch_instrument(i);
-        },
-        ws_id, [this] { open_blueprint_page(); });
+    auto launch = [this, id = a.manifest.id] {
+#if CALIPER_WITH_BUILDER
+        if (auto* s = session_->session()) {
+            s->queue().submit(caliper_host::instrument_command("app.launch", id, {"ui"}));
+            return;
+        }
+#endif
+        // A library can run before the first workspace exists, also in a build without a session.
+        const int i = loader_->find(id);
+        if (i >= 0) launch_instrument(i);
+    };
+    if (ws_id.empty()) launch();
+    else save_prompt_.ask("open " + a.manifest.name, std::move(launch), ws_id, [this] { open_blueprint_page(); });
 }
 
 // `origin`: who asked, "ui" for the person (and CALIPER_AUTOLAUNCH, the

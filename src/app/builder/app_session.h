@@ -112,6 +112,10 @@ namespace caliper_host {
 class PanelRenderSeam;   // panel_renderer.h
 
 #if CALIPER_WITH_BUILDER
+// A launch and the saved instrument it opens must use the same caller for review.
+caliper_builder::CommandInvocation instrument_command(const char* name, const std::string& id,
+                                                       const caliper_api::CommandSource& source);
+
 // The app's run control (caliper_builder::RunControl, design/instruments.md,
 // Run Control in App): run.state, run.set_param, run.action and run.pause act
 // on the attached script through a caliper_live::RunLink, which in the app is

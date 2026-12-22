@@ -643,8 +643,8 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                                            const JournalEvent& e) {
             // The journal appends after the command's handler returned, so
             // the open blueprint is not locked here.
-            // A producer request has no document changes to reconcile.
-            if (is_run_control(e.name)) {
+            // A launch can submit a separate instrument.open. Only that command changes the document.
+            if (journals_outside_history(e.name)) {
                 if (app) app(e);
                 return;
             }

@@ -167,6 +167,12 @@ inline bool is_run_control(std::string_view name) {
     return name == "run.pause" || name == "run.action" || name == "run.set_param";
 }
 
+// These requests affect the app or the producer, outside the document history.
+// They need a journal entry even though they preserve redo.
+inline bool journals_outside_history(std::string_view name) {
+    return is_run_control(name) || name == "app.launch";
+}
+
 struct CommandInvocation {
     std::string id;  // empty: the registry assigns "c-<n>"
     std::string name;
