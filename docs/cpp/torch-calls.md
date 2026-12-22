@@ -92,7 +92,7 @@ Throws `std::invalid_argument` if `opts.every < 1` or if a `std::shared_ptr` mod
 
 ## Optimizer Watch Contract
 
-When you pass an optimizer, `watch()` enables GPU programs and registers `torch::mps::commit()` on macOS. If `scene` is enabled, it registers the `model` scene for the selected modules. It calls `serve()` when no server or hub link is active. When group 0 has a positive finite rate, it registers a log-scale `lr` parameter over `[start_lr / 1000, max(start_lr * 10, 2.0)]`.
+When you pass an optimizer, `watch()` enables GPU programs and registers `torch::mps::commit()` on macOS. If `scene` is enabled and the selection contains modules, it registers the `model` scene for those modules. It calls `serve()` when no server or hub link is active. For a positive finite rate in group 0, it requests a log-scale `lr` parameter over `[start_lr / 1000, max(start_lr * 10, 2.0)]`. Registration requires a positive lower bound and a finite upper bound.
 
 At the end of `backward()`, an autograd callback publishes the `loss` series and calls `Session::step()`. It then scales every optimizer group if `lr` changed and publishes the `lr` series. When watched, it also updates `model` 3-D box colors at up to 10 Hz. Do not call `Session::step()` manually alongside an optimizer watch.
 
