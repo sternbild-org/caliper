@@ -141,7 +141,7 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 
 The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
 
-The `Sanitizers` workflow runs `asan` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while `asan` accepts only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The `Sanitizers` workflow divides the suites of AddressSanitizer and ThreadSanitizer among parallel jobs on macOS. [Sanitizer Workflow](ci.md#sanitizer-workflow) in CI lists the jobs and their suites. After the suites of a job, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU suites. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while `asan` accepts only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
 
 On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards.
 

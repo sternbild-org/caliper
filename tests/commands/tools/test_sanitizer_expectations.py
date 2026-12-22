@@ -1433,16 +1433,22 @@ TEST CASE:  a demo update preserves the local piece version and the hash pin of 
                     se.read_expectations(path)
 
     def test_require_gpu_checks_only_the_suites_of_its_shard(self):
-        blueprint = ("caliper_blueprint_runtime_gpu", "caliper_blueprint_runtime_gpu_gallery", "caliper_blueprint_runtime_gpu_exemplars")
+        blueprint = ("caliper_blueprint_runtime_gpu", "caliper_blueprint_runtime_gpu_gallery")
+        exemplars = ("caliper_blueprint_runtime_gpu_exemplars",)
         other = ("caliper_gfx_tests", "caliper_shader_tests")
         self.assertEqual(se.GPU_SHARD_SUITES["blueprint"], blueprint)
         self.assertEqual(se.GPU_SHARD_SUITES["other"], other)
-        self.assertEqual(se.GPU_SHARD_SUITES["all"], other + blueprint)
+        self.assertEqual(se.GPU_SHARD_SUITES["exemplars"], exemplars)
+        self.assertEqual(se.GPU_SHARD_SUITES["all"], other + blueprint + exemplars)
         only_blueprint = self.suite_xml(*(self.case_xml(GPU_PASS_JUNIT, n) for n in blueprint))
+        only_exemplars = self.suite_xml(*(self.case_xml(GPU_PASS_JUNIT, n) for n in exemplars))
         only_other = self.suite_xml(*(self.case_xml(GPU_PASS_JUNIT, n) for n in other))
         self.assertEqual(self.run_main(["asan", "--require-gpu", "blueprint"], only_blueprint)[0], 0)
         self.assertEqual(self.run_main(["asan", "--require-gpu", "other"], only_other)[0], 0)
-        # A shard needs every one of its suites, and the all shard needs both halves.
+        self.assertEqual(self.run_main(["asan", "--require-gpu", "exemplars"], only_exemplars)[0], 0)
+        self.assertEqual(self.run_main(["asan", "--require-gpu", "exemplars"], only_blueprint)[0], 1)
+        self.assertEqual(self.run_main(["asan", "--require-gpu", "blueprint"], only_exemplars)[0], 1)
+        # A shard needs every one of its suites, and the all shard needs all parts.
         self.assertEqual(self.run_main(["asan", "--require-gpu", "all"], only_blueprint)[0], 1)
         self.assertEqual(self.run_main(["asan", "--require-gpu", "all"], only_other)[0], 1)
         self.assertEqual(self.run_main(["asan", "--require-gpu", "all"], GPU_PASS_JUNIT)[0], 0)

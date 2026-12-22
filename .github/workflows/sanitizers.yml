@@ -48,19 +48,23 @@ jobs:
       - id: decide
         uses: ./.github/actions/native-scope
 
-  # Median of eight hosted runs: 3948 s for TSan, 2587 s for ASan. Split serial blueprint
-  # cases from other TSan tests to reduce the longer of the two runs.
-  asan:
+  # Each job builds one sanitizer from the compiler cache and runs one part of its suites. In four merge
+  # groups of 22 December 2026, the build took 3 to 12 minutes. The CPU suites took 25 to 28 minutes under
+  # TSan, and the Blueprint Runtime suites took 26 to 30. Each of the two is thus divided once more.
+  asan-suites:
+    name: asan-${{ matrix.suites }}
     needs: scope
     # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
-    if: &shard-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    if: &suites-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    strategy:
+      fail-fast: false  # A finding of one part must not hide the findings of the others.
+      matrix:
+        suites: [cpu, gpu]
     runs-on: macos-15  # Apple Silicon LibTorch and the Metal device of run 50759850291.
     env:
       SANITIZER: asan
-      SHARD: all
       OBJECTS: asan-all  # The archives of main have this name.
-      GPU_STEP: test-gpu
-      GPU_PART: all
+      SUITES: ${{ matrix.suites }}
     steps: &sanitizer-steps
       - if: needs.scope.result != 'success'
         run: exit 1
@@ -98,81 +102,57 @@ jobs:
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
       # Save after compilation because later test failures leave valid objects. One job of each kind saves.
-      - if: env.SHARD == 'all' || env.SHARD == 'main'
+      - if: env.SUITES == 'cpu' || env.SUITES == 'cpu-builder'
         uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       # sanitize.sh exits with the status of ctest, which is non-zero when a test fails. The check after it
       # verifies the exit status, JUnit results, and sanitizer report directory, and decides the result.
-      - name: CPU suites
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (env.SHARD == 'all' || env.SHARD == 'main') }}
+      # The suites with a GPU label run on the runner's Metal device (Apple Paravirtual device). --require-gpu
+      # fails the step if a core GPU suite of the part skips or lacks native Metal evidence.
+      - name: Suites
         run: |
+          case "$SUITES" in
+            gpu) gpu="--require-gpu all" ;;
+            gpu-*) gpu="--require-gpu ${SUITES#gpu-}" ;;
+            *) gpu= ;;
+          esac
           set +e
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-cpu
-          rc=$?
-          echo "sanitize.sh exit status $rc. The check of the known failures and sanitizer reports decides the result."
-          set -e
-          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
-            "cmake-build-$SANITIZER/sanitize-junit-test-cpu.xml" \
-            --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-cpu" \
-            --ctest-exit-code "$rc"
-      # The suites with a GPU label run on the runner's Metal device (Apple Paravirtual device). The blueprint shard
-      # runs the suites with the blueprint_runtime label, the main shard runs the other GPU suites, and asan runs both.
-      # --require-gpu fails the step if a core GPU suite of the shard skips or lacks native Metal evidence.
-      - name: GPU suites
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD != 'stress' }}
-        run: |
-          set +e
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" "$GPU_STEP"
+          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" "test-$SUITES"
           rc=$?
           echo "sanitize.sh exit status $rc. The check of the known failures, GPU coverage, and sanitizer reports decides the result."
           set -e
+          # The flag and its value are two words, and a CPU part has neither.
+          # shellcheck disable=SC2086
           python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
-            "cmake-build-$SANITIZER/sanitize-junit-$GPU_STEP.xml" \
-            --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-$GPU_STEP" \
-            --require-gpu "$GPU_PART" \
-            --ctest-exit-code "$rc"
-      # The nightly stress job repeats the suites of the threaded modules (tools/sanitize.sh, STRESS_LABELS).
-      # Stop on a failed pass or report. Even a plain assertion needs review here
-      # because a single ASan or macOS pass can miss failures under repetition.
-      - name: Stress suites
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD == 'stress' }}
-        run: |
-          set +e
-          tools/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" test-stress
-          rc=$?
-          echo "sanitize.sh exit status $rc. The check of the last pass and of the sanitizer reports decides the result."
-          set -e
-          python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
-            "cmake-build-$SANITIZER/sanitize-junit-test-stress.xml" \
-            --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-stress" \
-            --ctest-exit-code "$rc"
-          if [ "$rc" -ne 0 ]; then
+            "cmake-build-$SANITIZER/sanitize-junit-test-$SUITES.xml" \
+            --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-$SUITES" \
+            $gpu --ctest-exit-code "$rc"
+          # The stress job repeats the suites of the threaded modules (tools/sanitize.sh, STRESS_LABELS).
+          # Even a plain assertion needs review there, because one ASan or macOS pass can miss a failure
+          # that appears under repetition.
+          if [ "$SUITES" = stress ] && [ "$rc" -ne 0 ]; then
             echo "::error title=Stress suites::A pass failed. A failure under repetition needs a classification."
             exit 1
           fi
-      # Each distinct sanitizer report with its first Caliper frame (tools/sanitize-summary.py), for each suite of the shard.
+      # Each distinct sanitizer report with its first Caliper frame (tools/sanitize-summary.py).
       - name: Sanitizer reports
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          suites="$GPU_STEP"
-          if [ "$SHARD" = all ] || [ "$SHARD" = main ]; then suites="test-cpu $suites"; fi
-          for suite in $suites; do
-            dir="cmake-build-$SANITIZER/sanitizer-reports-$suite"
-            if [ ! -d "$dir" ]; then
-              echo "::error title=Sanitizer reports::Missing report directory $dir"
-              exit 1
-            fi
-            {
-              echo "### Sanitizer Reports, ${SANITIZER} ${suite}"
-              echo
-              echo "$(ls "$dir" | wc -l | tr -d ' ') report files. Each line is one distinct report: count, kind and first Caliper frame."
-              echo
-              echo '```text'
-              python3 tools/sanitize-summary.py "$dir"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          done
+          dir="cmake-build-$SANITIZER/sanitizer-reports-test-$SUITES"
+          if [ ! -d "$dir" ]; then
+            echo "::error title=Sanitizer reports::Missing report directory $dir"
+            exit 1
+          fi
+          {
+            echo "### Sanitizer Reports, ${SANITIZER} ${SUITES}"
+            echo
+            echo "$(find "$dir" -type f | wc -l | tr -d ' ') report files. Each line is one distinct report: count, kind and first Caliper frame."
+            echo
+            echo '```text'
+            python3 tools/sanitize-summary.py "$dir"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       # A test that skipped did not run, and it is listed as not run, never as passed. The job's result does not change.
       - if: ${{ !cancelled() }}
         name: CTest summary
@@ -187,7 +167,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: sanitizer-${{ env.SANITIZER }}-${{ env.SHARD }}
+          name: sanitizer-${{ env.SANITIZER }}-${{ env.SUITES }}
           path: |
             cmake-build-${{ env.SANITIZER }}/sanitizer-reports-*
             cmake-build-${{ env.SANITIZER }}/sanitize-*.log
@@ -197,33 +177,24 @@ jobs:
       # Use !cancelled() to bypass the implicit success() check after a failed suite.
       - name: Warn about a failed diagnostic upload
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
-        run: echo "::warning title=Sanitizer artifacts::Upload failed for sanitizer-$SANITIZER-$SHARD. See the job log and summary."
+        run: echo "::warning title=Sanitizer artifacts::Upload failed for sanitizer-$SANITIZER-$SUITES. See the job log and summary."
       - uses: ./.github/actions/native-sources
         with:
           mode: save
 
-  tsan-main:
+  tsan-suites:
+    name: tsan-${{ matrix.suites }}
     needs: scope
-    if: *shard-check
+    if: *suites-check
+    strategy:
+      fail-fast: false
+      matrix:
+        suites: [cpu-builder, cpu-other, gpu-blueprint, gpu-exemplars, gpu-other]
     runs-on: macos-15
     env:
       SANITIZER: tsan
-      SHARD: main
-      OBJECTS: tsan-main  # The TSan jobs compile the same objects.
-      GPU_STEP: test-gpu-other
-      GPU_PART: other
-    steps: *sanitizer-steps
-
-  tsan-blueprint:
-    needs: scope
-    if: *shard-check
-    runs-on: macos-15
-    env:
-      SANITIZER: tsan
-      SHARD: blueprint
       OBJECTS: tsan-main
-      GPU_STEP: test-gpu-blueprint
-      GPU_PART: blueprint
+      SUITES: ${{ matrix.suites }}
     steps: *sanitizer-steps
 
   # The nightly lane (nightly.yml, or a manual run with stress) runs only this native job. It is not a
@@ -234,32 +205,41 @@ jobs:
     runs-on: macos-15
     env:
       SANITIZER: tsan
-      SHARD: stress
       OBJECTS: tsan-main
-      # The step name for the report summary. The GPU suites step does not run in this job.
-      GPU_STEP: test-stress
+      SUITES: stress
     steps: *sanitizer-steps
 
-  # Only TSan needs a separate result because both shards supply one required check.
-  # Report failed or missing shards, but never turn a superseded run into a failure.
+  # The jobs of one sanitizer supply one required check. A matrix has the result success only if each of
+  # its jobs has it. Report failed or missing jobs, but never turn a superseded run into a failure.
+  asan:
+    needs: [scope, asan-suites]
+    if: ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
+    steps:
+      - name: Require the ASan jobs
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          NATIVE: ${{ needs.scope.outputs.native }}
+          SUITES: ${{ needs.asan-suites.result }}
+        # Only a positive docs-only result skips the suites.
+        run: &require-suites |
+          case "$SCOPE/$NATIVE/$SUITES" in
+            success/true/success|success/false/skipped) ;;
+            *) exit 1 ;;
+          esac
+
   tsan:
     # Branch protection counts a skipped job as passed. A skipped job whose name is an expression keeps
     # the text of the expression as its name. Thus a draft leaves the required check tsan without a
     # result, and the pull request cannot merge before the native checks of the ready revision end.
     name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
-    needs: [scope, tsan-main, tsan-blueprint]
+    needs: [scope, tsan-suites]
     if: ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
+    runs-on: ubuntu-latest
     steps:
-      - name: Require both TSan shards
+      - name: Require the TSan jobs
         env:
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
-          MAIN: ${{ needs.tsan-main.result }}
-          BLUEPRINT: ${{ needs.tsan-blueprint.result }}
-        # Only a positive docs-only result skips both shards.
-        run: |
-          case "$SCOPE/$NATIVE/$MAIN/$BLUEPRINT" in
-            success/true/success/success|success/false/skipped/skipped) ;;
-            *) exit 1 ;;
-          esac
+          SUITES: ${{ needs.tsan-suites.result }}
+        run: *require-suites

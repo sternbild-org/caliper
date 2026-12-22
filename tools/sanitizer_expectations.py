@@ -4,7 +4,7 @@
 Usage:
   sanitizer_expectations.py --check-pr-paths <base_sha> <head_sha>
   sanitizer_expectations.py --classify-paths <path...>
-  sanitizer_expectations.py <asan|tsan> <expectations_file> <junit_file> [--reports-dir <dir>] [--require-gpu <all|blueprint|other>] [--ctest-exit-code <int>]
+  sanitizer_expectations.py <asan|tsan> <expectations_file> <junit_file> [--reports-dir <dir>] [--require-gpu <all|blueprint|exemplars|other>] [--ctest-exit-code <int>]
 
 The expectations file (tools/sanitizer-expectations.txt) lists known ASan failures with four
 pipe-delimited fields per line: ctest_test | test_case | diagnostic | reason. A plain failure is a
@@ -33,9 +33,9 @@ check even when ctest exited zero, retaining its full stack trace and first Cali
 summary.
 
 With --require-gpu, each core native GPU suite of the named shard must execute without skips and
-show its own positive native Metal execution evidence: `all` names the five suites, `blueprint` the
-three Blueprint Runtime suites, and `other` the remaining two (tools/sanitize.sh test-gpu,
-test-gpu-blueprint, test-gpu-other).
+show its own positive native Metal execution evidence: `all` names the five suites, `exemplars` the
+exemplars suite of Blueprint Runtime, `blueprint` its two other suites, and `other` the remaining two
+(tools/sanitize.sh test-gpu, test-gpu-exemplars, test-gpu-blueprint, test-gpu-other).
 """
 import argparse
 import importlib.util
@@ -122,12 +122,14 @@ REQUIRED_GPU_SUITE_MARKERS: dict[str, tuple[str, ...]] = {
     ),
 }
 REQUIRED_GPU_SUITES = tuple(REQUIRED_GPU_SUITE_MARKERS.keys())
-# The shards of tools/sanitize.sh: test-gpu-blueprint runs the tests with the CTest label blueprint_runtime,
-# test-gpu-other runs the other GPU tests, and test-gpu runs both.
+# The shards of tools/sanitize.sh: test-gpu-exemplars and test-gpu-blueprint divide the tests with the CTest
+# label blueprint_runtime, test-gpu-other runs the other GPU tests, and test-gpu runs all of them.
+EXEMPLARS_GPU_SUITE = "caliper_blueprint_runtime_gpu_exemplars"
 BLUEPRINT_GPU_SUITES = tuple(s for s in REQUIRED_GPU_SUITES if s.startswith("caliper_blueprint_runtime_"))
 GPU_SHARD_SUITES: dict[str, tuple[str, ...]] = {
     "all": REQUIRED_GPU_SUITES,
-    "blueprint": BLUEPRINT_GPU_SUITES,
+    "exemplars": (EXEMPLARS_GPU_SUITE,),
+    "blueprint": tuple(s for s in BLUEPRINT_GPU_SUITES if s != EXEMPLARS_GPU_SUITE),
     "other": tuple(s for s in REQUIRED_GPU_SUITES if s not in BLUEPRINT_GPU_SUITES),
 }
 

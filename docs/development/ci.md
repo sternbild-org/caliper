@@ -7,7 +7,7 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
 | Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The Mac work runs in [three jobs](#mac-jobs). The [Linux job](#linux-job) checks the CPU build. The [reach job](#reach-of-checks) joins the test inventories. Nightly Tests calls the macOS and Windows jobs. |
-| Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, skips native jobs for docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
+| Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, skips native jobs for docs-only changes, and runs the suites of `asan` in two jobs and the suites of `tsan` in five jobs on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, plus merge groups, manual runs and Nightly Tests | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
@@ -154,11 +154,25 @@ The Build workflow builds Caliper on GitHub's hosted Linux aarch64 runner (`ubun
 
 ## Sanitizer Workflow
 
-The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft runs only `scope`. The `asan` job runs AddressSanitizer and UndefinedBehaviorSanitizer. It reports its own result. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
+The Sanitizers workflow runs on native changes, merge groups, manual requests and pushes to `main` outside documentation paths. A draft runs only `scope`. The `asan` jobs run AddressSanitizer and UndefinedBehaviorSanitizer. The standalone UI tests link the session library for the virtual pointer checks on `RunControl`.
 
-ThreadSanitizer took 3948 seconds and AddressSanitizer took 2587 seconds in the median of eight runs. Thus two jobs share the ThreadSanitizer suites. The `tsan-blueprint` job runs serial `blueprint_runtime` tests. The `tsan-main` job runs the CPU tests and the other GPU tests. The required `tsan` job checks both results unless the run ends by cancellation.
+Each job builds one sanitizer from the compiler cache and runs one part of its suites:
 
-`tools/sanitize.sh` selects suites by label. It uses one worker per CPU unless `CMAKE_BUILD_PARALLEL_LEVEL` specifies a lower limit.
+| Job | Step of `tools/sanitize.sh` | Suites |
+|---|---|---|
+| `asan-cpu` | `test-cpu` | The suites without a GPU label |
+| `asan-gpu` | `test-gpu` | The suites with a GPU label |
+| `tsan-cpu-builder` | `test-cpu-builder` | The CPU suites with the label `builder` |
+| `tsan-cpu-other` | `test-cpu-other` | The other CPU suites |
+| `tsan-gpu-exemplars` | `test-gpu-exemplars` | The exemplars suite of Blueprint Runtime |
+| `tsan-gpu-blueprint` | `test-gpu-blueprint` | The other suites with the label `blueprint_runtime` |
+| `tsan-gpu-other` | `test-gpu-other` | The GPU suites without the label `blueprint_runtime` |
+
+A part of a sanitizer can cost more time than its build. In four merge groups of December 22, 2026, the ThreadSanitizer build took 3 to 9 minutes. The CPU suites then took 25 to 28 minutes, and the suites with the label `blueprint_runtime` took 26 to 30 minutes. Thus two jobs divide each of the two sets. The two selections of a set are complements, and a new suite enters exactly one of them.
+
+The required checks `asan` and `tsan` report the jobs of their sanitizer. Each one fails when a job fails or gives no result, unless the scope check skipped the jobs.
+
+`tools/sanitize.sh` selects suites by label, and the exemplars suite by its name. It uses one worker per CPU unless `CMAKE_BUILD_PARALLEL_LEVEL` specifies a lower limit.
 
 [Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives what `tools/sanitizer-suppressions/` can suppress. The `evidence/` folder of `tools/sanitizer-suppressions/` holds programs that reproduce the two causes of a false ThreadSanitizer report on macOS without Caliper. `source-cache` saves only after archive restore, submodule setup, and the build succeed, and `submodule-cache` saves only when the job succeeds.
 
@@ -166,13 +180,13 @@ ThreadSanitizer on macOS can report a data race between two accesses to differen
 
 Each native job fails on a sanitizer finding. Any UBSan, TSan, or unexpected ASan report from Caliper or third-party code fails the job, even when `ctest` exits zero. A crash of a test process, an abort, a timeout, an unknown exception, truncated output, or an incomplete doctest summary also fails the job. So do a test that fails to start, a JUnit file in which every test skipped, and a `ctest` exit status that the failed tests do not explain. After each suite, the workflow passes `--ctest-exit-code` and `--reports-dir` to `tools/sanitizer_expectations.py`. The script applies the rule to the JUnit file and the report directory.
 
-The two sanitizers differ for a plain assertion failure, which is a failed doctest assertion with a complete summary and no sanitizer report. The `asan` job fails on it, unless `tools/sanitizer-expectations.txt` lists it. Each entry has four pipe-delimited fields: the CTest test, the exact doctest `TEST CASE`, the diagnostic text, and the reason. The `file:line` of an assertion is not a key, because it moves when lines above it change. In the merge lane, a plain assertion failure alone does not fail a TSan shard. The shard writes a warning annotation and a table in the job summary. The `macos` and `asan` jobs run the same assertions, and an unlisted failure fails them. Thus a slow assertion under ThreadSanitizer stays visible and does not block a merge.
+The two sanitizers differ for a plain assertion failure, which is a failed doctest assertion with a complete summary and no sanitizer report. The `asan` jobs fail on it, unless `tools/sanitizer-expectations.txt` lists it. Each entry has four pipe-delimited fields: the CTest test, the exact doctest `TEST CASE`, the diagnostic text, and the reason. The `file:line` of an assertion is not a key, because it moves when lines above it change. In the merge lane, a plain assertion failure alone does not fail a TSan job. The job writes a warning annotation and a table in the job summary. The `macos` and `asan` checks run the same assertions, and an unlisted failure fails them. Thus a slow assertion under ThreadSanitizer stays visible and does not block a merge.
 
-The `GPU suites` step passes `--require-gpu` with the job's part (`all`, `blueprint`, or `other`) to verify native Metal execution in each required GPU suite of that part. Each suite step of a job runs when the build succeeds, thus one run reports both CPU and GPU findings.
+A GPU job passes `--require-gpu` with its part (`all`, `blueprint`, `exemplars` or `other`) to verify native Metal execution in each required GPU suite of that part. A failure in one job does not stop the other jobs, thus one run reports the findings of each part.
 
 An absent report directory fails the job. Under ASan, the checker classifies only deliberate zero-page signals in `test_crash_guard.cpp` as expected crash-guard signals. Each unexpected report keeps its full stack trace and first Caliper frame in the job summary. `tools/sanitize-summary.py` also lists each distinct report with its first Caliper frame in the job summary.
 
-Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-asan-all`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. An upload failure raises a warning and leaves the shard result unchanged because the checks already read the local files.
+Each job attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The name of an artifact is `sanitizer-` and the name of its job, for example `sanitizer-asan-cpu`. An upload failure raises a warning and leaves the job result unchanged because the checks already read the local files.
 
 The nightly workflow calls Sanitizers with `stress: true` to run `tsan-stress`. [Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives the suites that it repeats.
 

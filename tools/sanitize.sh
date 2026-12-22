@@ -7,11 +7,15 @@
 # tools/sanitize-summary.py groups them by their first Caliper frame. A report in Caliper code is
 # a blocking fault, like a review finding.
 #
-# usage: sanitize.sh <worktree> asan|tsan build|test|test-cpu|test-gpu|test-gpu-blueprint|test-gpu-other|test-stress [configure arguments]
+# usage: sanitize.sh <worktree> asan|tsan <step> [configure arguments]
+# The steps are build, test, test-cpu, test-cpu-builder, test-cpu-other, test-gpu, test-gpu-blueprint,
+# test-gpu-exemplars, test-gpu-other and test-stress.
 # test-gpu runs the suites with a GPU label (gfx, export, embed, torch, live, blueprint_runtime,
 # the match suites and the shot and wgsl suites). test-cpu runs the others, and test runs both.
-# test-gpu-blueprint and test-gpu-other are the two parts of test-gpu for the CI shards: the suites
-# with the blueprint_runtime label, and the other GPU suites.
+# The CI jobs divide both sets. test-cpu-builder runs the CPU suites with the builder label, and
+# test-cpu-other runs the other CPU suites. test-gpu-exemplars runs the exemplars suite of Blueprint
+# Runtime, which takes as long as the other suites with the blueprint_runtime label together.
+# test-gpu-blueprint runs those, and test-gpu-other runs the other GPU suites.
 # test-stress repeats the suites of the threaded modules (STRESS_LABELS) for the nightly lane. A sanitizer
 # reports a race only in a run that takes the bad order of the threads, thus each pass is one more chance to
 # take it. Two passes are the minimum that exercises a repeat.
@@ -21,7 +25,7 @@
 # cmake and ninja must be on PATH. Each test step also writes <build>/sanitize-junit-<step>.xml.
 set -u
 if [ $# -lt 3 ]; then
-  echo "usage: sanitize.sh <worktree> asan|tsan build|test|test-cpu|test-gpu|test-gpu-blueprint|test-gpu-other|test-stress [configure arguments]" >&2
+  echo "usage: sanitize.sh <worktree> asan|tsan <step> [configure arguments]" >&2
   exit 2
 fi
 W=$1
@@ -29,8 +33,8 @@ KIND=$2
 STEP=$3
 shift 3
 case $STEP in
-  build|test|test-cpu|test-gpu|test-gpu-blueprint|test-gpu-other|test-stress) ;;
-  *) echo "step must be build, test, test-cpu, test-gpu, test-gpu-blueprint, test-gpu-other, or test-stress" >&2; exit 2 ;;
+  build|test|test-cpu|test-cpu-builder|test-cpu-other|test-gpu|test-gpu-blueprint|test-gpu-exemplars|test-gpu-other|test-stress) ;;
+  *) echo "unknown step $STEP. The head of this file lists the steps." >&2; exit 2 ;;
 esac
 # Keep frame pointers and line tables for report attribution.
 case $KIND in
@@ -82,6 +86,8 @@ export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1
 GPU_LABELS='^(gpu|gfx|export|embed|torch|live|blueprint_runtime|ui_parity|wgsl|shot|surface_match|image_match|depth_match|segmentation_match|boxes_match|mesh_match)$'
 # The blueprint_runtime label is one of GPU_LABELS. Its suites run one at a time and take most of the tsan GPU time.
 BLUEPRINT_LABEL='^blueprint_runtime$'
+EXEMPLARS_TEST='^caliper_blueprint_runtime_gpu_exemplars$'
+BUILDER_LABEL='^builder$'
 # The suites of test-stress. live_session is caliper_live_tests: the network receiver and the shared-memory
 # session. live is the hidden app on a live stream (caliper_app_live_tests and caliper_app_live_controls).
 # The owner of a module with threads adds its label here.
@@ -102,7 +108,10 @@ run_ctest() {
 case $STEP in
   test-gpu) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
   test-cpu) run_ctest -LE "$SKIP_LABELS|$GPU_LABELS" -E "$SKIP_TESTS" ;;
-  test-gpu-blueprint) run_ctest -L "$BLUEPRINT_LABEL" -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
+  test-cpu-builder) run_ctest -L "$BUILDER_LABEL" -LE "$SKIP_LABELS|$GPU_LABELS" -E "$SKIP_TESTS" ;;
+  test-cpu-other) run_ctest -LE "$SKIP_LABELS|$GPU_LABELS|$BUILDER_LABEL" -E "$SKIP_TESTS" ;;
+  test-gpu-blueprint) run_ctest -L "$BLUEPRINT_LABEL" -LE "$SKIP_LABELS" -E "$SKIP_TESTS|$EXEMPLARS_TEST" ;;
+  test-gpu-exemplars) run_ctest -L "$BLUEPRINT_LABEL" -LE "$SKIP_LABELS" -R "$EXEMPLARS_TEST" -E "$SKIP_TESTS" ;;
   test-gpu-other) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS|$BLUEPRINT_LABEL" -E "$SKIP_TESTS" ;;
   test) run_ctest -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
   test-stress)
@@ -116,7 +125,6 @@ case $STEP in
       if [ "$stress_rc" -ne 0 ] || [ -n "$(ls -A "$R")" ]; then break; fi
     done
     (exit "$stress_rc") ;;
-  *) echo "step must be build, test, test-cpu, test-gpu, test-gpu-blueprint, test-gpu-other, or test-stress" >&2; exit 2 ;;
 esac
 rc=$?
 cp $LOG $B/sanitize-ctest.log
