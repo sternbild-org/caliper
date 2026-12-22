@@ -30,6 +30,7 @@
 #include <mutex>
 #include <thread>
 #include "../../../../tests/support/test_wait.h"
+#include "../../../../tests/support/test_proc.h"
 
 using namespace caliper_builder;
 using caliper_builder::acp::ExitStatus;
@@ -249,7 +250,7 @@ TEST_CASE("caliper-mcp drives the real app end to end") {
 
     // SIGTERM closes the hidden window as its close button would, and the app
     // removes its API file.
-    const ExitStatus app_exit = app->terminate(20000);
+    const ExitStatus app_exit = caliper_test::end_process(*app);
     app_out.join();
     MESSAGE("the app ended with " << app_exit.describe());
     CHECK(app_exit.exited);
@@ -410,6 +411,6 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     next->close_stdin();
     REQUIRE(next->wait_for(10000, &mcp_exit));
     next_err.join();
-    app->terminate(20000);
+    caliper_test::end_process(*app);
     app_out.join();
 }

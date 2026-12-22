@@ -27,8 +27,10 @@ dev = metal.MTLCreateSystemDefaultDevice()
 assert dev
 
 PAGE = mmap.PAGESIZE
+# Match the 4 MiB float heatmap of the live benchmark. The two extrema
+# follow the payload on a separate page of the host's actual size.
 H, W = 1024, 1024
-nbytes = H * W * 4 + 4096                 # payload + a stats page
+nbytes = H * W * 4 + PAGE
 length = (nbytes + PAGE - 1) // PAGE * PAGE
 mm = mmap.mmap(-1, length, flags=mmap.MAP_SHARED | mmap.MAP_ANON)   # stand-in for shm
 addr = ctypes.addressof(ctypes.c_char.from_buffer(mm))
@@ -103,8 +105,9 @@ t0 = time.perf_counter(); ev.record(); t_rec = (time.perf_counter() - t0) * 1e3
 q0 = ev.query()
 # Does record() commit? If yes, query() turns true WITHOUT any synchronize().
 t1 = time.perf_counter()
-while not ev.query() and time.perf_counter() - t1 < 2.0:
-    time.sleep(0.0005)
+while not ev.query():
+    # Probe completion without a synchronize call that could cause a commit.
+    time.sleep(sys.getswitchinterval())
 print(f"event: record {t_rec:.3f} ms, query right after = {q0}, completed without sync after "
       f"{(time.perf_counter() - t1) * 1e3:.2f} ms -> {ev.query()}")
 print(aminmax_out)
@@ -122,8 +125,9 @@ def one():
     torch.aminmax(src, out=(stats[0:1].squeeze(), stats[1:2].squeeze()))
     ev.record()
     ev.query()
-for _ in range(20): one()
+one()  # Compile the operations before the steady-state sample.
 torch.mps.synchronize()
+# Compare with the memory probe's sample of successful snapshots.
 N = 200
 t0 = time.perf_counter()
 for _ in range(N): one()

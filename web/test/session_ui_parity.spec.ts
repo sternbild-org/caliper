@@ -19,7 +19,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appSideMissing, recordParityMetrics, REPO, shotPath } from './util.js';
+import { appSideMissing, recordParityMetrics, REPO, shotPath } from '../../tests/support/browser/util.js';
 import {
   applySnapshot, capturePageFrame, comparePictures, MODULE_FILES, moreFrames, openSessionPage, pageStats, regionsOf, sideBySide,
   sizeArea, summarize, WASM, withSessionPage, type Json,

@@ -412,7 +412,7 @@ copies = []
         )
 
         scanned_env_rels = {rel for _, rel in registry._iter_env_scan_files(self.root)}
-        scanned_retired_rels = {rel for _, rel in registry._iter_retired_scan_files(self.root)}
+        scanned_retired_rels = {rel for rel, _ in registry._retired_tree_texts(self.root)}
         for rel in targets:
             self.assertNotIn(rel, scanned_env_rels)
             self.assertNotIn(rel, scanned_retired_rels)

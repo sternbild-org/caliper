@@ -29,13 +29,20 @@ class DeviceRegistryTest(unittest.TestCase):
         data = tomllib.loads((HERE.parent / "registry/devices.toml").read_text())
         first, second, *_ = data["devices"].values()
         # A repeated key would select two adapters or hide a device from a binding.
-        for key in ("value", "dlpack", "adapter", "cpp"):
+        for key in ("value", "dlpack", "adapter", "cpp", "torch"):
             with self.subTest(key=key):
                 original = second[key]
                 second[key] = first[key]
                 with self.assertRaisesRegex(ValueError, "duplicates"):
                     registry.validate_devices(data)
                 second[key] = original
+
+    def test_dlpack_alias_cannot_hide_a_device(self):
+        data = tomllib.loads((HERE.parent / "registry/devices.toml").read_text())
+        first, second, *_ = data["devices"].values()
+        second["dlpack_aliases"] = [first["dlpack"]]
+        with self.assertRaisesRegex(ValueError, "duplicate DLPack alias"):
+            registry.validate_devices(data)
 
     def test_public_device_value_fits_the_cpp_byte(self):
         data = tomllib.loads((HERE.parent / "registry/devices.toml").read_text())
@@ -3368,7 +3375,7 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         # registry/names.toml and the generated naming page hold every retired word by design.
         self.assertNotIn("in registry/names.toml:", stderr)
         self.assertNotIn(registry.NAMES_DOC_REL, stderr)
-        scanned = {rel for _, rel in registry._iter_retired_scan_files(self.root)}
+        scanned = {rel for rel, _ in registry._retired_tree_texts(self.root)}
         self.assertNotIn("registry/names.toml", scanned)
         self.assertNotIn(registry.NAMES_DOC_REL, scanned)
         self.assertIn("sdk/js/element.ts", scanned)

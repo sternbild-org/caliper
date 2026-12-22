@@ -1,0 +1,15 @@
+name: Emscripten
+description: Install the compiler that produces the WebAssembly module and its JavaScript glue.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=$(cat web/wasm/emscripten-version.txt)
+        # A restored toolchain already has the SDK checkout. A cold build needs only the pinned tag.
+        if [ ! -x "$HOME/emsdk/emsdk" ]; then
+          git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+        fi
+        "$HOME/emsdk/emsdk" install "$version"
+        "$HOME/emsdk/emsdk" activate "$version"
+        echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"

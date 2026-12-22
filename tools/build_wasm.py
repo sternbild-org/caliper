@@ -75,8 +75,8 @@ def tool(name: str, env: dict[str, str], hint: str) -> str:
 
 def emscripten_version(emcc: str, env: dict[str, str]) -> str:
     try:
-        r = subprocess.run([emcc, "--version"], env=env, capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        r = subprocess.run([emcc, "--version"], env=env, capture_output=True, text=True)
+    except OSError as e:
         raise Fail(f"`emcc --version` failed: {e}")
     first = (r.stdout or r.stderr).splitlines()[0] if (r.stdout or r.stderr) else ""
     m = re.search(r"\)\s+(\d+\.\d+\.\d+)", first) or re.search(r"\b(\d+\.\d+\.\d+)\b", first)
