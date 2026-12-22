@@ -118,10 +118,10 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
     double exit_after = 0.0;
     if (const char* ea = std::getenv(caliper_env::kExitAfter))
         exit_after = std::atof(ea);
-    const double t0 = glfwGetTime();
+    const double t0 = frame_clock();
 
     while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
-        if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
+        if (exit_after > 0.0 && frame_clock() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (hidden_) {
@@ -171,8 +171,8 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         if (!builtin_demos_.empty() && agent_settings_.revision() != demo_python_.revision) {
             refresh_demo_python_state();
         }
-        if (page_ == AppPage::Landing && glfwGetTime() >= demo_refresh_at_) {
-            demo_refresh_at_ = glfwGetTime() + 2.0;
+        if (page_ == AppPage::Landing && frame_clock() >= demo_refresh_at_) {
+            demo_refresh_at_ = frame_clock() + 2.0;
             const auto previous = caliper_host::installed_demo_instrument_dirs(external_demos_);
             refresh_external_demos();
             if (previous != caliper_host::installed_demo_instrument_dirs(external_demos_)) {
@@ -221,7 +221,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
         poll_recent_updates();
         save_prompt_.frame(*session_);   // "Save changes to <name>?" and what waits on it
-        approvals_->frame(session_->session(), session_->worker_busy(), glfwGetTime());
+        approvals_->frame(session_->session(), session_->worker_busy(), frame_clock());
 #if CALIPER_WITH_BUILDER
         // The same note in the instrument's status bar while the demo is open and no run is attached.
         blueprint_page_->set_status_note(
@@ -356,7 +356,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         {
             auto views = caliper_host::host_job_system().views();
             note_failed_jobs(views);
-            jobs_tray_.begin_frame(std::move(views), glfwGetTime());
+            jobs_tray_.begin_frame(std::move(views), frame_clock());
         }
         sync_alive_host();
 
@@ -520,8 +520,8 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             if (const char* ha = std::getenv(caliper_env::kHomeAfter)) {
                 static double page_t0 = -1.0;
                 static bool fired = false;   // once: a blueprint page opened later stays
-                if (page_t0 < 0) page_t0 = glfwGetTime();
-                if (!fired && glfwGetTime() - page_t0 >= std::atof(ha)) go_back = fired = true;
+                if (page_t0 < 0) page_t0 = frame_clock();
+                if (!fired && frame_clock() - page_t0 >= std::atof(ha)) go_back = fired = true;
             }
             if (blueprint_page_->draw(*session_, renderer_->name(), &jobs_tray_, blueprint_escape_pressed(),
                                       &save_prompt_, popup_open_prev_).home || go_back)
@@ -538,11 +538,11 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             if (const char* ha = std::getenv(caliper_env::kHomeAfter)) {
                 static double page_t0 = -1.0;
                 static bool fired = false;   // once: an instrument page opened later stays
-                if (page_t0 < 0) page_t0 = glfwGetTime();
-                if (!fired && glfwGetTime() - page_t0 >= std::atof(ha)) go_back = fired = true;
+                if (page_t0 < 0) page_t0 = frame_clock();
+                if (!fired && frame_clock() - page_t0 >= std::atof(ha)) go_back = fired = true;
             }
 
-            double now = glfwGetTime();
+            double now = frame_clock();
             CaliperFrameInfo fi{};
             fi.struct_size = sizeof fi;
             fi.fb_width = dw; fi.fb_height = dh;              // physical px

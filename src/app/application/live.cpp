@@ -332,9 +332,9 @@ void CaliperApp::wait_for_live_frame() {
     const double next = live_frame_t_ + kFrame;
     // glfwWaitEventsTimeout dispatches callbacks during the wait. Leave events queued
     // until the renderer finishes its display wait and can consume them immediately.
-    for (double t = glfwGetTime(); t < next; t = glfwGetTime())
+    for (double t = frame_clock(); t < next; t = frame_clock())
         std::this_thread::sleep_for(std::chrono::duration<double>(next - t));
-    live_frame_t_ = glfwGetTime();
+    live_frame_t_ = frame_clock();
 }
 
 // The live page: the session's views as windows on a docked desktop like
@@ -353,8 +353,8 @@ void CaliperApp::draw_live_page() {
     if (const char* ha = std::getenv(caliper_env::kHomeAfter)) {
         static double page_t0 = -1.0;
         static bool fired = false;
-        if (page_t0 < 0) page_t0 = glfwGetTime();
-        if (!fired && glfwGetTime() - page_t0 >= std::atof(ha)) go_back = fired = true;
+        if (page_t0 < 0) page_t0 = frame_clock();
+        if (!fired && frame_clock() - page_t0 >= std::atof(ha)) go_back = fired = true;
     }
 
     // Page bar: Home, Detach, the script, then its state. The live

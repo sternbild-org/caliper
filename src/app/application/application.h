@@ -31,6 +31,7 @@
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
+#include <chrono>
 #include <condition_variable>
 #include <csignal>
 #include <cstdint>
@@ -230,7 +231,14 @@ private:
     void api_launch(const caliper_api::Call& c);
     void capture_error(uint64_t t, int status, const std::string& why);
     std::string api_address() const;
+    // Seconds since the app started. The frame loop, the pages and the
+    // trays read this clock, and not the clock of the window library, so
+    // that a session without a window keeps the same time.
+    double frame_clock() const {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count();
+    }
 
+    const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
     std::vector<std::string> instrument_dirs_;  // --instruments, in order
     bool hidden_ = false;                       // --hidden: the window is never shown
     caliper_host::DesktopSettings desktop_settings_;

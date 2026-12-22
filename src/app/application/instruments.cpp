@@ -318,7 +318,7 @@ void CaliperApp::restart_instrument(int idx) {
 void CaliperApp::enter_instrument(int idx) {
     active_instrument_ = idx;
     page_view_.enter();
-    last_frame_time_ = glfwGetTime();
+    last_frame_time_ = frame_clock();
     page_ = AppPage::Instrument;
     glfwSetWindowTitle(window_, app_window_title(loader_->at(idx).manifest.name).c_str());
 }
