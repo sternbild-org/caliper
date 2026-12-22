@@ -22,7 +22,7 @@ The `script` is a path in the workspace, relative or absolute. The command fails
 
 ## Start and State
 
-A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code, or writes no link file within 120 seconds, enters `failed`.
+A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code or by a signal, or writes no link file within 120 seconds, enters `failed`. For a signal, `error` names the signal and says that the script did not end by itself. The system can send such a signal when the machine has no more memory.
 
 Each entry of `run.list` has `id`, `managed`, `state`, `script`, `args`, `params`, `parent`, `step`, `exit_code`, `attached`, `stopping` and `error`. The script that you attached yourself, with `--url` or from the landing screen, shows with the id `user` and `managed` false.
 

@@ -13,6 +13,7 @@
 #include <core/loaders/paths.h>
 #include <core/loaders/python_loader.h>
 #include <core/loaders/tensor.h>
+#include <core/platform/subprocess.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1603,8 +1604,14 @@ void ModelRunner::loop() {
                 // when the runner ended it after the limit. A script that ends on its
                 // own with another code during a stop failed, as without a stop.
                 const bool clean = (code == 0 || (r.entry.stopping && r.terminated_at.has_value())) && !r.entry.error;
-                if (!clean && !r.entry.error)
-                    r.entry.error = "The script ended with exit code " + std::to_string(code) + "; run.logs shows its output.";
+                if (!clean && !r.entry.error) {
+                    // ChildProcess gives a signal as its negative number.
+                    const std::string end =
+                        code < 0 ? "did not end by itself but by " +
+                                       cb::acp::ExitStatus{false, -1, static_cast<int>(-code)}.describe()
+                                 : "ended with exit code " + std::to_string(code);
+                    r.entry.error = "The script " + end + "; run.logs shows its output.";
+                }
                 set_state(r, clean ? "exited" : "failed");
                 for (const std::string& other : s.order) {   // forks that wait for its checkpoint
                     Run& f = *s.runs.at(other);
