@@ -9,6 +9,7 @@ text   = { literal | "{{" | "}}" | field }
 field  = "{" name [ ":" format ] "}"
 name   = a key of the fields table or the implicit value of a bound value slot
 format = [ "," ] "d" | [ "," ] [ "." digits ] ( "f" | "e" | "g" | "%" ) | "s" | "si" [ "." digits ]
+digits = one to three decimal digits with a value from 0 to 20, or 1 to 20 for "si"
 ```
 
 ```toml
