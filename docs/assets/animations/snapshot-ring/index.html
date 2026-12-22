@@ -136,11 +136,11 @@
         <text id="t-win-counts1" x="94" y="766" class="win-count-hi">window: 0 calls · 0 rate-limited · 0 published</text>
         <text id="t-win-counts2" x="94" y="790" class="win-count-lo">0 read · 0 replaced unread · 0 dropped</text>
         <rect id="n-ctl" x="588" y="134" width="424" height="100" rx="5" class="blk"/>
-        <text x="606" y="162" class="node-title">/session-ctl</text>
+        <text x="606" y="162" class="node-title">control segment</text>
         <text x="606" y="186" class="node-sub">view rows, the viewer's heartbeat</text>
         <text id="t-ctl-hb" x="606" y="214" class="status-mono">viewer heartbeat: 0.4 ms ago · alive</text>
         <rect x="588" y="264" width="424" height="368" rx="5" class="blk"/>
-        <text x="606" y="292" class="node-title">/session-v1</text>
+        <text x="606" y="292" class="node-title">view segment</text>
         <text id="t-v1-hdr" x="994" y="292" class="status-mono" text-anchor="end">pub=0 · claimed=0</text>
         <text x="606" y="315" class="node-sub">header: published, claimed</text>
         <rect id="s0" x="604" y="336" width="292" height="84" rx="4" class="slot claimed"/>
@@ -521,7 +521,7 @@
         // Column 3: Viewer Process
         nodes.shm.setAttribute("class", hbActive ? "blk ctl-teal" : "blk");
         setStatus("t-shm-status",
-          hbActive ? ("heartbeat -> /session-ctl · check pub=" + publishedSlot)
+          hbActive ? ("heartbeat -> control segment · check pub=" + publishedSlot)
                    : (DATA.vfps.toFixed(1) + " fps · claimed slot " + claimedSlot + " (seq " + viewerSeq + ")"),
           hbActive ? "teal" : "hi");
 

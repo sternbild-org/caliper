@@ -97,9 +97,9 @@ for y0, y1 in ((126, 150), (212, 236), (318, 342)):
 text(52, 524, "step 1,216 · loss 0.074", "mono small dim", ident="t-step")
 
 # Shared memory: the control table and one view's segment with its three slots.
-node(406, 64, 288, 62, "/session-ctl", ["view rows, the viewer's heartbeat"], ident="n-ctl")
+node(406, 64, 288, 62, "control segment", ["view rows, the viewer's heartbeat"], ident="n-ctl")
 rect(406, 150, 288, 262, "blk")
-text(422, 174, "/session-v1", "mono")
+text(422, 174, "view segment", "mono")
 text(422, 194, "header: published, claimed", "n")
 for k, (state, label) in enumerate((("writing", "being written"), ("published", "published"), ("claimed", "claimed"))):
     y = SLOT_Y[k]
