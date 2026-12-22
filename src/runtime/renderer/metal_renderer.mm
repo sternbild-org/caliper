@@ -461,8 +461,6 @@ public:
             frame_enc_ = nil;
             frame_cmd_ = nil;
             drawable_ = nil;
-        frame_tex_ = nil;
-        offscreen_tex_ = nil;
             frame_tex_ = nil;
             stats_frame();
         }
@@ -670,6 +668,8 @@ public:
         pass_desc_ = nil;
         queue_ = nil;
         layer_ = nil;
+        frame_tex_ = nil;
+        offscreen_tex_ = nil;
         device_ = nil;
         window_ = nullptr;
     }

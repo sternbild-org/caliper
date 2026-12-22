@@ -210,7 +210,7 @@ private:
     void show_live_page();
     void leave_live_page();
     void set_live_title();
-    void wait_for_live_frame();
+    void wait_for_frame_tick();
     void draw_live_page();
     std::string live_display_text(const std::string& text, const std::string& fallback) const;
     void note_control_lines();
@@ -340,7 +340,7 @@ private:
     caliper_host::WindowCaptures captures_;   // the API's and the session's captures of the window's frame
     std::unique_ptr<caliper_host::AppSession> session_ =
         std::make_unique<caliper_host::AppSession>();       // the builder session of the workspace
-    double live_frame_t_ = 0.0;       // start of the live page's current frame
+    double frame_tick_t_ = 0.0;       // start of the current frame that waited for the 60 Hz tick
     bool press_at_valid_ = false;     // a UI driver's press gives the pointer's place (platform_button())
     double press_at_[2] = {0.0, 0.0};
     // The log stays open through teardown. The frame loop owns its samples.
