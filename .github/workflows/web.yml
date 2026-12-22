@@ -11,7 +11,8 @@ on:
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
             'tools/build_wasm.py', 'tools/fetch_wasm.py', 'tools/wasm_views.py',
-            'tools/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/workflows/web.yml']
+            'package.json', 'package-lock.json', 'tsconfig.base.json', 'tests/support/browser/**',
+            'tools/shared_colors.py', 'tools/shared_colors.json', 'tools/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/workflows/web.yml']
   merge_group:
     types: [checks_requested]
   pull_request:
@@ -24,7 +25,8 @@ on:
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
             'tools/build_wasm.py', 'tools/fetch_wasm.py', 'tools/wasm_views.py',
-            'tools/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/workflows/web.yml']
+            'package.json', 'package-lock.json', 'tsconfig.base.json', 'tests/support/browser/**',
+            'tools/shared_colors.py', 'tools/shared_colors.json', 'tools/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/workflows/web.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -183,12 +185,11 @@ jobs:
               src/runtime/tensor_bridge/tensor_bridge.cpp -o "$RUNNER_TEMP/caliper_colormap_cases"
           "$RUNNER_TEMP/caliper_colormap_cases" "$RUNNER_TEMP/colormap_cases.bin"
           echo "CALIPER_COLORMAP_CASES=$RUNNER_TEMP/colormap_cases.bin" >> "$GITHUB_ENV"
-      # The module tests install only playwright-core. The bundle needs esbuild from web/.
+      # The module tests install only playwright-core. Both browser projects use the root npm workspace.
       # After a test failure, install it only if setup supplied Node and CALIPER_PYTHON.
       - name: Install web dependencies
         id: web-deps
         if: ${{ !cancelled() && steps.test-python.outcome == 'success' }}
-        working-directory: web
         run: npm ci
       # The element with the fresh module from sdk/python/caliper/_web/, and without it
       # (fallback.spec.ts). The webgpu project needs a GPU and is left out. The
@@ -201,29 +202,31 @@ jobs:
       # (uploaded below); the report never opens a browser.
       - name: Build the web package for its tests
         id: web-build
-        working-directory: web
         run: |
           npx playwright install chromium-headless-shell
-          node build.mjs --test
+          "$CALIPER_PYTHON" tools/shared_colors.py --check
+          npm run typecheck
+          npm run build:test
+          npm test
       - name: Test the web package on SwiftShader
-        working-directory: web
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/swiftshader
         run: |
           echo "This runner has $(sysctl -n hw.ncpu) cores."
-          npx playwright test ${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=swiftshader --reporter=list,html --trace=retain-on-failure --output=test-results/swiftshader
+          # The nightly parity cases use the app. The merge lane also checks the elements.
+          npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- ${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=swiftshader --reporter=list,html --trace=retain-on-failure --output=test-results/swiftshader
       - name: Test the web package on Canvas 2D
         if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
-        working-directory: web
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/canvas2d
         run: |
           echo "This runner has $(sysctl -n hw.ncpu) cores."
-          npx playwright test ${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=canvas2d --reporter=list,html --trace=retain-on-failure --output=test-results/canvas2d
+          # The nightly parity cases use the app. The merge lane also checks the elements.
+          npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- ${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=canvas2d --reporter=list,html --trace=retain-on-failure --output=test-results/canvas2d
       # A test failure does not affect the bundle inputs. !cancelled() allows the comparison
-      # after a failure but respects cancellation. --no-install requires a successful npm ci in web/.
+      # after a failure but respects cancellation. --no-install requires a successful npm ci at the root.
       - if: ${{ !cancelled() && steps.web-deps.outcome == 'success' }}
         run: '"$CALIPER_PYTHON" tools/build_web.py --check --no-install'
       - run: '"$CALIPER_PYTHON" -m pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py'
@@ -245,6 +248,8 @@ jobs:
           name: browser-views-report
           path: |
             ${{ runner.temp }}/shots
+            sdk/js/playwright-report
+            sdk/js/test-results
             web/playwright-report
             web/test-results
           if-no-files-found: ignore

@@ -203,7 +203,10 @@ The check selects these two categories because a callback or a test fixture can 
 CI does not identify unused Python functions.
 Maintainers compare coverage reports from macOS and Linux, then check callers, public interfaces and callbacks by hand before they remove a function.
 
-Knip starts at the Caliper JS bundle entry points in `sdk/js/` and the page and test entry points in `web/`.
+Knip reads the root workspace and both packages.
+It starts at the Caliper JS bundles, the Caliper Web pages and the tests of both packages.
+The shell expands the Node test patterns for esbuild. Knip reads the same patterns as entry points because they are not module names.
+Caliper Web copies the bundles of `@caliper/view` in `web/build.mjs`. Knip cannot see this dependency in an import.
 The registry generates a complete set of constants for each language.
 Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
 The device table in `sdk/js/devices.gen.ts` has no web reader.
@@ -234,6 +237,7 @@ Run the commands from the repository root in a Python environment.
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
 The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the [public interface](system-architecture.md#layers) of each module.
+When a layer permits only that interface, the check rejects headers outside the CMake property `PUBLIC_HEADER`.
 Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
 Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
 
@@ -271,13 +275,14 @@ Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolate
 
 ## Caliper JS Tests
 
-The Caliper JS Playwright tests run in two steps on a hosted macOS runner with three cores and no GPU.
+The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
+The Playwright tests use a hosted macOS runner with three cores and no GPU.
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It runs only WebGPU drawing blueprints, including WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection, and pixel readback.
 
 The second step runs the `canvas2d` project with WebGPU off on two workers across all blueprints. Protocol blueprints (`codec`, `controls`, and `e2e`) run here. Both browser projects apply the selected lane filter.
 
-`web/playwright.config.ts` applies this split when `CI` is set. Locally, every project runs every blueprint, and `webgpu` runs on the local GPU. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
+`tests/support/browser/playwright.ts` applies this split when `CI` is set. Locally, every project runs every blueprint, and `webgpu` runs on the local GPU. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
 ## Caches
 

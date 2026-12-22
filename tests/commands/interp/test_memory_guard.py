@@ -176,7 +176,7 @@ def test_mps_machine_derived_budget_uses_working_set_directly_without_085(monkey
         resident=lambda: 0, footprint=lambda: 0, peak=lambda: 0, driver=lambda: 0,
     )
     assert guard.limit == working_set
-    assert guard.mps_memory_fraction == pytest.approx(1.0)
+    assert guard.buffer_memory_fraction == pytest.approx(1.0)
     assert fractions == [pytest.approx(1.0)]
 
     explicit = MemoryGuard(
@@ -184,7 +184,7 @@ def test_mps_machine_derived_budget_uses_working_set_directly_without_085(monkey
         pressure=lambda: PressureLevel.NORMAL,
         resident=lambda: 0, footprint=lambda: 0, peak=lambda: 0, driver=lambda: 0,
     )
-    assert explicit.mps_memory_fraction == pytest.approx(0.4)
+    assert explicit.buffer_memory_fraction == pytest.approx(0.4)
     assert fractions[-1] == pytest.approx(0.4)
 
 
@@ -192,7 +192,7 @@ def test_cuda_guard_bounds_device_and_host_and_empties_cache_on_warning(monkeypa
     def discrete(_device):
         return True, False
 
-    monkeypatch.setattr(_memory, "_cuda_device_capabilities", discrete)
+    monkeypatch.setattr(_memory, "_stream_memory", discrete)
     monkeypatch.delenv("CALIPER_INTERP_MEMORY_BUDGET", raising=False)
     monkeypatch.delenv("CALIPER_GPU_MEMORY_BYTES", raising=False)
     cuda_total = 24 << 30
@@ -215,7 +215,7 @@ def test_cuda_guard_bounds_device_and_host_and_empties_cache_on_warning(monkeypa
         "cuda:0",
         ram_bytes=host_ram,
         gpu_bytes=cuda_total,
-        cuda_memory=lambda: (state["reserved"], state["free"], cuda_total),
+        allocator_memory=lambda: (state["reserved"], state["free"], cuda_total),
         resident=lambda: state["rss"],
         footprint=lambda: None,
         peak=lambda: state["rss"],
@@ -258,7 +258,7 @@ def test_unshared_bare_cuda_guard_follows_current_device(monkeypatch, platform):
     monkeypatch.setattr(_memory.sys, "platform", platform)
     monkeypatch.delenv("CALIPER_INTERP_MEMORY_BUDGET", raising=False)
     current = [0]
-    monkeypatch.setattr(_memory, "_cuda_device_capabilities", lambda device: (False, False))
+    monkeypatch.setattr(_memory, "_stream_memory", lambda device: (False, False))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: current[0])
     monkeypatch.setattr(torch.cuda, "memory_reserved",
@@ -290,14 +290,14 @@ def test_integrated_cuda_guard_combines_rss_reservation_and_incremental_room(mon
     def unexpected(*_args):
         pytest.fail("integrated CUDA must use host capacity and incremental room")
 
-    monkeypatch.setattr(_memory, "_cuda_device_capabilities", capabilities)
+    monkeypatch.setattr(_memory, "_stream_memory", capabilities)
     monkeypatch.setattr(_memory, "_linux_available_memory_bytes", lambda: state["available"])
     monkeypatch.setenv("CALIPER_MACHINE_RAM_BYTES", "8GiB")
     monkeypatch.setattr(torch.cuda, "get_device_properties", unexpected)
     monkeypatch.setattr(torch.cuda, "mem_get_info", unexpected)
     monkeypatch.setattr(torch.cuda, "memory_reserved", reserved)
     monkeypatch.setattr(torch.cuda, "memory_allocated", unexpected)
-    monkeypatch.setattr(_machine_budget, "_cuda_device_capabilities", unexpected)
+    monkeypatch.setattr(_machine_budget, "_stream_memory", unexpected)
     seam = dict(resident=lambda: state["rss"], footprint=lambda: 1,
                 pressure=lambda: PressureLevel.NORMAL, clock=lambda: 0)
 
@@ -337,11 +337,11 @@ def test_integrated_cuda_zero_cgroup_cap_blocks_reservations(monkeypatch, tmp_pa
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.delenv("CALIPER_MACHINE_RAM_BYTES", raising=False)
     monkeypatch.delenv("CALIPER_INTERP_MEMORY_BUDGET", raising=False)
-    monkeypatch.setattr(_memory, "_cuda_device_capabilities", lambda device: (False, True))
+    monkeypatch.setattr(_memory, "_stream_memory", lambda device: (False, True))
     monkeypatch.setattr(_machine_budget, "_linux_cgroup_dirs", lambda: (tmp_path,))
     (tmp_path / "memory.max").write_text("0\n")
     (tmp_path / "memory.current").write_text("0\n")
-    inputs = dict(cuda_memory=lambda: (0, None, None), resident=lambda: 0,
+    inputs = dict(allocator_memory=lambda: (0, None, None), resident=lambda: 0,
                   footprint=lambda: None, pressure=lambda: "normal")
     guard = MemoryGuard(None, "cuda:0", **inputs)
     assert guard.limit == 0

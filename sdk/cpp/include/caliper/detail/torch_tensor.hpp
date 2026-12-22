@@ -6,10 +6,34 @@
 
 #include <torch/torch.h>
 #include <ATen/record_function.h>
-#if defined(__APPLE__)
-#  include <torch/mps.h>
-#elif defined(__linux__)
-#  include <caliper/detail/torch_cuda.hpp>
+namespace caliper::detail {
+inline c10::Device torch_host() {
+    // Use an explicit host target even when the caller changes the default device.
+    for (const auto& row : devices)
+        if (row.type == Device{}.type) return c10::Device(row.torch);
+    throw std::logic_error("No host device in the registry");
+}
+
+// LibTorch can expose storage on backends that cannot export a capsule.
+// Use the registered framework name without taking ownership of a DLPack tensor.
+inline const DeviceDescriptor* torch_descriptor(const at::Tensor& tensor) {
+    const auto name = c10::DeviceTypeName(tensor.device().type(), /*lower_case=*/true);
+    for (const auto& row : devices)
+        if (name == row.torch) return &row;
+    return nullptr;
+}
+}  // namespace caliper::detail
+
+#if __has_include(<caliper/detail/torch_submit.hpp>)
+#  include <caliper/detail/torch_submit.hpp>
+#endif
+#if defined(__linux__)
+#  include <caliper/detail/torch_stream.hpp>
+#else
+namespace caliper::detail {
+// Only the Linux sender writes slots on a stream, and only its package holds the header.
+inline void stage_on_stream(TensorView&, const at::Tensor&, DType) {}
+}  // namespace caliper::detail
 #endif
 
 #include <cmath>
@@ -22,7 +46,7 @@
 
 namespace caliper {
 
-// ---- Tensor conversion (CPU + zero-copy MPS via DLPack) ---------------------
+// ---- Tensor conversion by storage representation ---------------------
 
 inline TensorView from_torch(const torch::Tensor& input) {
     at::DisableRecordFunctionGuard no_rf;
@@ -63,7 +87,8 @@ inline TensorView from_torch(const torch::Tensor& input) {
     std::vector<int64_t> shape(t.sizes().begin(), t.sizes().end());
     std::vector<int64_t> strides(t.strides().begin(), t.strides().end());
 
-    if (t.is_cpu()) {
+    const auto* row = detail::torch_descriptor(t);
+    if (row && row->type == Device{}.type) {
         auto owner = std::make_shared<torch::Tensor>(t);
         TensorView tv = TensorView::from_cpu(owner->data_ptr(), dt, std::move(shape), std::move(strides), owner);
         return tv;
@@ -71,41 +96,32 @@ inline TensorView from_torch(const torch::Tensor& input) {
 
     auto make_cpu_stage = [t]() -> TensorView {
         at::DisableRecordFunctionGuard inner_no_rf;
-        return from_torch(t.to(torch::kCPU, /*non_blocking=*/false).contiguous());
+        return from_torch(t.to(detail::torch_host()).contiguous());
     };
 
-    if (t.is_mps()) {
-        torch::Tensor mt = t.is_contiguous() ? t : t.contiguous();
-        auto owner = std::make_shared<torch::Tensor>(mt);
-        void* mtl_buf = const_cast<void*>(owner->storage().data());
-        const uint64_t byte_off = static_cast<uint64_t>(owner->storage_offset()) * dtype_size(dt);
-        std::vector<int64_t> mshape(owner->sizes().begin(), owner->sizes().end());
-        std::vector<int64_t> mstrides(owner->strides().begin(), owner->strides().end());
-        TensorView tv = TensorView::from_metal(mtl_buf, byte_off, dt, std::move(mshape), std::move(mstrides),
-                                               std::move(owner), std::move(make_cpu_stage));
-        tv.device = Device::metal(static_cast<int>(mt.get_device()));
-        return tv;
+    if (!row) return make_cpu_stage();
+    // A buffer object represents the complete allocation. Its byte offset
+    // travels separately. A device pointer already includes the view offset.
+    if (row->object && !t.is_contiguous()) {
+        t = t.contiguous();
+        strides = t.strides().vec();
     }
-
-    if (t.is_cuda()) {
-        auto owner = std::make_shared<torch::Tensor>(t);
-        TensorView tv;
+    auto owner = std::make_shared<torch::Tensor>(t);
+    TensorView tv;
+    tv.dtype = dt;
+    tv.shape = std::move(shape);
+    tv.strides = std::move(strides);
+    tv.device = Device{row->type, static_cast<int>(t.get_device())};
+    tv.owner = owner;
+    tv.to_cpu = std::move(make_cpu_stage);
+    if (row->object) {
+        tv.native_handle = const_cast<void*>(owner->storage().data());
+        tv.byte_offset = static_cast<uint64_t>(owner->storage_offset()) * dtype_size(dt);
+    } else {
         tv.native_handle = owner->data_ptr();
-        tv.dtype = dt;
-        tv.shape = std::move(shape);
-        tv.strides = std::move(strides);
-        tv.device = Device::cuda(static_cast<int>(t.get_device()));
-        tv.owner = std::move(owner);
-#if defined(__linux__)
-        if constexpr (detail::CaptureCheck<c10::Stream>::available)
-            tv.to_cpu = detail::torch_stage(t, dt);
-        else
-#endif
-            tv.to_cpu = std::move(make_cpu_stage);
-        return tv;
+        detail::stage_on_stream(tv, t, dt);
     }
-
-    return make_cpu_stage();
+    return tv;
 }
 
 // ---- torch::Tensor overloads for Session and default_session() --------------
@@ -213,9 +229,7 @@ inline bool audio(Session& s, const std::string& name, const torch::Tensor& samp
     if (t.scalar_type() != torch::kFloat32) {
         t = t.to(torch::kFloat32);
     }
-    if (!t.is_cpu()) {
-        t = t.to(torch::kCPU, /*non_blocking=*/false);
-    }
+    t = t.to(detail::torch_host());
     if (!t.is_contiguous()) {
         t = t.contiguous();
     }

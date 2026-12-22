@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { ColorStats, DELTA_E_JND, pixelDeltaE, sameColor } from './color.js';
-import { decodePng, REPO } from './util.js';
+import { decodePng, REPO } from '../../tests/support/browser/util.js';
 
 export type Json = Record<string, any>;
 

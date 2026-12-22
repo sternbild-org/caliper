@@ -1,0 +1,20 @@
+{
+  "ignoreIssues": { "sdk/js/*.gen.ts": ["exports", "types"] },
+  "ignoreUnresolved": ["^tests?/\\*\\.node\\.ts$"],
+  "workspaces": {
+    ".": {
+      "entry": ["tests/support/browser/*.ts"],
+      "project": ["tests/support/browser/*.ts"]
+    },
+    "sdk/js": {
+      "entry": ["index.ts", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
+      "project": ["**/*.ts", "*.mjs"],
+      "ignoreFiles": ["devices.gen.ts"]
+    },
+    "web": {
+      "ignoreDependencies": ["@caliper/view"],
+      "entry": ["src/page/main.ts", "src/blueprint/main.ts", "test/*.node.ts", "wasm/test/*.mjs"],
+      "project": ["src/**/*.ts", "test/**/*.ts", "wasm/test/*.mjs", "*.mjs", "*.ts"]
+    }
+  }
+}

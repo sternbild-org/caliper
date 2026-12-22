@@ -6,14 +6,13 @@ from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
 import json
-import os
 from pathlib import Path
 import threading
 import time
 
 from .._codes_gen import INTERPRET_MISSING_TRACE
 from .._controls_types import RUN_PAUSING, RUN_STEPPING, intervention_key
-from .._env_gen import CALIPER_FIXTURE_DISPLAY_MPS
+from .. import _device
 from .._inference_checkpoint import CHECKPOINT_FORMAT, checkpoint_metadata
 from .._interpret_protocol import Refused
 from .._intervention_protocol import internal_forward, specification
@@ -106,8 +105,8 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
         self.tokenizer = self.backend.tokenizer
         self.dictionary = self.backend.dictionary
         self.backend.progress_callback = self._on_backend_progress
-        mps_display = os.environ.get(CALIPER_FIXTURE_DISPLAY_MPS, "0") == "1" and self.model_name == "tiny-lm"
-        self.fixture_display = _FixtureDisplay(MemoryGuard(device="mps")) if mps_display else None
+        buffer_display = _device.fixture_display() and self.model_name == "tiny-lm"
+        self.fixture_display = _FixtureDisplay(MemoryGuard(device=_device.BUFFER)) if buffer_display else None
         prompt_inputs(self.backend, self.tokenizer, self.initial_prompt)
         self.backend.record_prompt(self.initial_prompt)
 

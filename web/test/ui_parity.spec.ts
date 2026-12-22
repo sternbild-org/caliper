@@ -9,7 +9,7 @@ import {
   VIEWS_FILES, WASM, type Json, type MockApp, type Rect,
 } from './blueprint-mock.js';
 import { attachUiPiece, bindUiFixtureSlots, stateDeclarations } from './ui-snapshot.js';
-import { appSideMissing, decodePng, REPO } from './util.js';
+import { appSideMissing, decodePng, REPO } from '../../tests/support/browser/util.js';
 
 const WAIT_MS = 90_000;
 

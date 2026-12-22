@@ -7,7 +7,7 @@ on:
     paths: ['site/**', 'docs/**', 'docs-theme/**', 'mkdocs.yml',
             'sdk/instrument/include/**', 'sdk/c/include/caliper/**', 'sdk/python/caliper/**', 'examples/**',
             'pyproject.toml', '.gitmodules', 'third_party/*',
-            'cmake/Dependencies.cmake', 'web/package.json', 'web/docs-embed/**',
+            'cmake/Dependencies.cmake', 'sdk/js/package.json', 'web/docs-embed/**',
             'web/wasm/emscripten-version.txt', 'registry/**',
             'tools/registry.py', 'tools/registry_examples.py', 'tools/registry_offerings.py', 'tools/registry_demos.py',
             'tools/generate_examples_docs.py', 'tools/generate_packages_reference.py',

@@ -461,7 +461,7 @@ def test_waiter_cap_closed_refusal_and_shape_error_recovery(eval_env):
         cap_replies = []
         for _ in range(WE.EVAL_WAITERS_MAX):
             svc.submit(good_req, lambda *args: cap_replies.append(args))
-        with pytest.raises(WE.Refused) as exc_info:
+        with pytest.raises(protocol.Refused) as exc_info:
             svc.submit(good_req, lambda *args: cap_replies.append(args))
         assert exc_info.value.code == "interpret.busy"
 
@@ -469,7 +469,7 @@ def test_waiter_cap_closed_refusal_and_shape_error_recovery(eval_env):
         handle.remove()
         assert len(cap_replies) == WE.EVAL_WAITERS_MAX
         assert all(r[0] == "error" and r[2]["code"] == "interpret.closed" for r in cap_replies)
-        with pytest.raises(WE.Refused) as closed_exc:
+        with pytest.raises(protocol.Refused) as closed_exc:
             svc.submit(good_req, lambda *args: None)
         assert closed_exc.value.code == "interpret.closed"
     finally:
@@ -865,7 +865,6 @@ def test_coexistence_with_interpretation_service_and_ack_order(eval_env, monkeyp
         def __init__(self):
             self.pending = False
             self.failure = None
-            self.stop_exception = ()
 
         def submit(self, metadata, reply, *, acknowledge=None):
             return "ok", {"state": "idle", "method": metadata["method"]}
@@ -1673,7 +1672,7 @@ def test_scores_reply_refuses_more_rows_than_its_view_keeps(eval_env):
     try:
         svc = eval_env.eval_service
         grid = {"dx": list(range(64)), "dy": list(range(64)), "angles": [0], "fill": 0}   # 1 + 4,096 rows
-        with pytest.raises(WE.Refused) as refused:
+        with pytest.raises(protocol.Refused) as refused:
             svc.submit(_scores_request(torch.ones(1, 1, 1, 1), reply="scores", expand={"affine": grid}),
                        lambda *a: None)
         assert refused.value.code == "interpret.bad_request"
@@ -2229,7 +2228,7 @@ def test_waiting_keys_share_the_waiter_bound(eval_env):
         for i in range(WE.EVAL_WAITERS_MAX):
             svc.submit(_keyed(x, f"k{i % 2}", i), lambda *r: replies.append(r))
         for request in (_keyed(x, "late", 0), _keyed(x, "k0", 0), _eval_request(x)):
-            with pytest.raises(WE.Refused) as refused:
+            with pytest.raises(protocol.Refused) as refused:
                 svc.submit(request, lambda *r: replies.append(r))
             assert refused.value.code == "interpret.busy"
         assert svc.step(3) == 2
@@ -2462,7 +2461,7 @@ def test_a_new_key_past_the_view_limit_is_refused_and_harms_no_view_or_key(eval_
             replies.clear()
             # A new key that waits takes the last view; the next new key is refused at once and plainly.
             svc.submit(_keyed(x, "last", 2), lambda *r: replies.append(("last",) + r))
-            with pytest.raises(WE.Refused) as refused:
+            with pytest.raises(protocol.Refused) as refused:
                 svc.submit(_keyed(x, "over", 3), lambda *r: replies.append(("over",) + r))
             assert refused.value.code == "interpret.refused"
             assert str(w.MAX_VIEWS) in str(refused.value) and "wire_max_views" in str(refused.value)
@@ -2476,7 +2475,7 @@ def test_a_new_key_past_the_view_limit_is_refused_and_harms_no_view_or_key(eval_
             assert {"eval.reply.first", "eval.reply.last"} <= set(ring.views)
             assert "eval.reply.over" not in ring.views
             # Once the limit is reached, a new key is refused at once while no key waits.
-            with pytest.raises(WE.Refused) as again:
+            with pytest.raises(protocol.Refused) as again:
                 svc.submit(_keyed(x, "over", 5), lambda *r: None)
             assert again.value.code == "interpret.refused"
 
@@ -2594,7 +2593,7 @@ def test_waiting_keys_keep_the_bound_of_the_host(eval_env):
         for i in range(WE.EVAL_KEYS_MAX):
             svc.submit(_keyed(x, f"k{i}", i), lambda *r: replies.append(r))
         for request in (_keyed(x, "late", 0), _eval_request(x)):     # a new key, and the key without a name
-            with pytest.raises(WE.Refused) as refused:
+            with pytest.raises(protocol.Refused) as refused:
                 svc.submit(request, lambda *r: replies.append(r))
             assert refused.value.code == "interpret.busy"
             assert str(WE.EVAL_KEYS_MAX) in str(refused.value)
@@ -2625,7 +2624,7 @@ def test_a_key_whose_view_name_is_taken_is_refused(eval_env):
             caliper.show(torch.zeros(2), "eval.reply.other", rate=0)
             assert "eval.reply.other" in ring.views
             for key, owner in (("act", "eval.reply.act"), ("other", "eval.reply.other")):
-                with pytest.raises(WE.Refused) as refused:
+                with pytest.raises(protocol.Refused) as refused:
                     svc.submit(_keyed(x, key, 1), lambda *r: None)
                 assert refused.value.code == "interpret.refused"
                 assert owner in str(refused.value) and "already" in str(refused.value)
