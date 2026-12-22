@@ -946,13 +946,14 @@ TEST_CASE("Home stops only the workers of the instrument that owns the page") {
     const auto host = jobs.submit("workspace", fn, &unrelated);
     instrument.release.set_value();
     instrument.returned.get_future().get();
-    CHECK(instrument.cancelled);
     CHECK(jobs.close_owner(page));
+    CHECK(instrument.cancelled);
     REQUIRE(host);
     unrelated.started.get_future().get();
     CHECK(jobs.is_running(host));
     unrelated.release.set_value();
     unrelated.returned.get_future().get();
+    jobs.reap_finished();
     CHECK_FALSE(unrelated.cancelled);
 }
 
