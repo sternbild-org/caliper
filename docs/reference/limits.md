@@ -360,7 +360,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wire_text_retain_min` | `4096` | None | Minimum retained lines that a producer keeps per text log view. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_max_bars` | `4096` | None | Maximum bars in one bar-chart snapshot. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_max_recordings` | `1024` | None | Maximum recordings listed in one RECORDINGS message. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `wire_max_recorded` | `64` | None | Maximum recorded data views advertised per view in VIEWS. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `wire_max_recorded` | `64` | None | Maximum number of recorded data views that a stream advertises. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_max_cursor_step` | `1000` | None | Maximum step count in one CURSOR step message. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_cursor_rate_hz` | `30` | None | Maximum CURSOR messages per second sent by a viewer. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_time_state_rate_hz` | `30` | None | Maximum TIME_STATE messages per second sent during recording playback. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -412,7 +412,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `live_shm_slots` | `3` | None | Number of snapshot ring slots per non-series view in shared memory. | Fixed by the shared memory protocol v2. A different field width changes the binary layout. |
 | `live_shm_name_max` | `64` | None | Fixed byte buffer size of a NUL-terminated view name in shared memory. | Fixed by the shared memory protocol v2. A different field width changes the binary layout. |
 | `live_shm_segname_max` | `32` | None | Fixed byte buffer size of a POSIX shared-memory segment name. | Matches the macOS 31-character POSIX shm_open name limit plus NUL terminator. |
-| `live_shm_session_max` | `20` | None | Maximum character length of a shared-memory live session token. | Fixed by the shared memory protocol v2. A different field width changes the binary layout. |
+| `live_shm_session_max` | `20` | None | Maximum length of the shared memory access token in characters. | Fixed by the shared memory protocol v2. A different field width changes the binary layout. |
 | `live_shm_script_max` | `128` | None | Fixed byte buffer size of a NUL-terminated script name in shared memory. | Fixed by the shared memory protocol v2. A different field width changes the binary layout. |
 | `live_shm_stats_bytes` | `256` | None | Fixed byte size of the per-slot float statistics region in shared memory. | Fixed by the shared memory protocol v2. A different field width changes the binary layout. |
 | `api_max_command_body` | `1048576` | None | Maximum byte size of a JSON command request body in Caliper API. | No reason. [Registered Limits](#registered-limits) removes this value. |

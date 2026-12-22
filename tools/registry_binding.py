@@ -38,8 +38,8 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Environment variables that configure host paths, sessions, renderers, tests, and agents.",
     ),
     "names": (
-        "Product and Surface Names",
-        "Canonical product, component, CLI, and protocol names across code and documentation.",
+        "Names and Terms",
+        "Product names, identifier rules, shared strings, glossary terms, and retired words with their replacements.",
     ),
     "limits": (
         "Product Limits",

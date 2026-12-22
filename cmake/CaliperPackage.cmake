@@ -54,6 +54,12 @@ install(FILES
     COMPONENT cpp
 )
 
+install(FILES
+    "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/torch_tensor.hpp"
+    DESTINATION include/caliper-cpp/caliper/detail
+    COMPONENT cpp
+)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES
         "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/local_cuda.hpp"
