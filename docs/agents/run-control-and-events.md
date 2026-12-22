@@ -173,6 +173,9 @@ The request waits for the next event. If `lost` is positive, request a new snaps
 Read `result` from the `done` event.
 A `failed` or `cancelled` event gives the error code, reason and location.
 Each job has one end. Two clients can follow the same ID independently.
+Only the client that submitted the command and the person in Caliper App receive the result or the error.
+Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
+The token of the client and the browser session decide who submitted the command, by the rule of `approval.result`.
 
 Use `job.cancel` with `{"job":12}` to request a stop.
 The reply says whether the job accepted the request.

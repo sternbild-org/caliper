@@ -313,7 +313,7 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     // Decision and publication share the registry lock. Keep the answers
     // for every card that can close in one batch.
-    answers_.push_back({card.approval, ApprovalOwner(card.invocation), result});
+    answers_.push_back({card.approval, CommandOwner(card.invocation), result});
     while (answers_.size() > options_.max_pending) answers_.pop_front();
     return result;
 }
@@ -786,6 +786,13 @@ CommandResult CommandRegistry::run(std::unique_lock<std::recursive_mutex>& lock,
         if (queue_) lock.unlock();
         CommandOutput out = call(entry, inv, false, approved, allowed_by);
         if (queue_) lock.lock();
+        // The row promises its result in this drain turn, and its callers
+        // read that result from the response. They would not follow a job.
+        if (out.start && entry.descriptor.job == JobUse::never)
+            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed,
+                                            "The command table gives " + inv.name +
+                                                " an immediate result, but its handler started a job.",
+                                            inv.name));
         if (out.start) {
             // The card and its arguments can leave the registry before the reply.
             result = out.start([this, command = inv, allowed_by](CommandOutput reply) mutable {

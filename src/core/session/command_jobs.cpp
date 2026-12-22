@@ -14,6 +14,8 @@ struct CommandJobs::Job {
     ResourceClaims claims;
     std::string name;
     std::string origin;
+    // The submitter of the command. Only it and the person read the end.
+    std::shared_ptr<const CommandOwner> owner;
     Event record;
     JobControl control;
     std::string command_id;
@@ -58,6 +60,7 @@ void CommandJobs::publish(Job& job, JobState state, std::shared_ptr<const Comman
         e.fields["where"] = result->error.where;
     }
     e.end = std::move(result);
+    e.owner = job.owner;
     ring_.publish(std::move(e), &job.record, state == JobState::Removed);
 }
 
@@ -68,7 +71,8 @@ CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, c
     std::string label = inv.name;
     if (inv.args.contains("id") && inv.args["id"].is_string()) label += " " + inv.args["id"].get<std::string>();
     CommandOutput out;
-    out.start = [this, claims, id = inv.id, name = inv.name, origin = inv.origin, label = std::move(label),
+    out.start = [this, claims, id = inv.id, name = inv.name, origin = inv.origin,
+                 owner = std::make_shared<const CommandOwner>(inv), label = std::move(label),
                  plan = std::move(plan), gather = std::move(gather)](CommandOutput::Finish complete) mutable {
         const auto number = next_job_id();
         auto& job = *jobs_.emplace(number, std::make_unique<Job>()).first->second;
@@ -77,6 +81,7 @@ CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, c
         job.name = name;
         job.origin = command_origin_name(origin);
         job.command_id = id;
+        job.owner = std::move(owner);
         job.gather = std::move(gather);
         job.plan = std::move(plan);
         job.complete = std::move(complete);
@@ -361,6 +366,8 @@ void CommandJobs::stop() {
     if (thread_.joinable()) thread_.join();
 }
 
+// Only the drain owner in the process of the session calls it, as the local
+// window of the person does. Thus it reads each end, as the person can.
 CommandResult CommandJobs::follow(CommandResult receipt) {
     if (!receipt.ok || !receipt.result.contains("job")) return receipt;
     if (!queue_.can_follow_job())

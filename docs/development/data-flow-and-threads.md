@@ -126,6 +126,12 @@ The worker receives values, immutable snapshots and store handles.
 Its function cannot capture the session.
 It can report progress but cannot change the session.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
+The end of a command job carries the answer of the command: the result of a success, or the code, reason and location of a failure.
+The answer belongs to the client that submitted the command, because job IDs are sequential and an answer can hold the data of the person.
+The job stores that client as its owner at admission (`CommandOwner` in `src/core/commands/command.h`).
+`event_json` writes the answer only for a reader that the owner allows.
+The rule is the rule of `approval.result`: the same origin, client and browser session, or the local window of the person.
+Every other client follows the same job states without the answer, live and in a snapshot alike.
 
 The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
 The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.

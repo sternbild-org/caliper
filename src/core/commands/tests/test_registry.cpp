@@ -207,6 +207,28 @@ TEST_CASE("no handler throws across the registry, and handlers cannot invoke com
     CHECK_FALSE(state(r).can_undo);
 }
 
+TEST_CASE("a handler that starts a job for a row with an immediate result gets a handler fault") {
+    CommandRegistry r;
+    int started = 0;
+    const auto start_job = [&started](const CommandContext& c) {
+        CommandOutput out;
+        out.start = [&started, id = c.invocation.id](CommandOutput::Finish) {
+            ++started;
+            return CommandResult::success(id, {{"job", started}});
+        };
+        return out;
+    };
+    REQUIRE(r.add(descriptor("toy.now", false), start_job).ok());
+    CommandDescriptor job = descriptor("toy.job", false);
+    job.job = JobUse::always;
+    REQUIRE(r.add(job, start_job).ok());
+    const auto refused = r.invoke(inv("toy.now"));
+    CHECK(refused.error.code == "command.handler_failed");
+    CHECK(started == 0);
+    // The same handler on a job row returns its receipt.
+    CHECK(r.invoke(inv("toy.job")).result == json{{"job", 1}});
+}
+
 TEST_CASE("results are checked against their schema when asked") {
     RegistryOptions options;
     options.check_results = true;

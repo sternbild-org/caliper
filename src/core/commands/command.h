@@ -225,6 +225,32 @@ struct CommandInvocation {
     bool parameter_drag = false;
 };
 
+// The party that submitted a command: its origin, client and browser session.
+// The answer of the command belongs to this party. That answer is the
+// response that approval.result reads and the result or error at the end of
+// a command job. A caller that is not the owner sees that the command ended,
+// but not its answer, because IDs are sequential and an answer can hold the
+// data of the person. The token of a transport fixes the origin and the
+// client, thus the rule separates the parties that the tokens separate.
+// Only the identity stays, because the command can carry large buffers.
+struct CommandOwner {
+    CommandOrigin origin;
+    std::string client;
+    std::string session;
+
+    explicit CommandOwner(const CommandInvocation& request)
+        : origin(request.origin), client(request.client), session(request.session) {}
+
+    // Whether `caller` reads the answer, or withdraws a request that waits.
+    bool allows(const CommandInvocation& caller) const {
+        // Only the local window represents the person. Browser pages share
+        // the UI origin and need the session identity from the server.
+        if (caller.origin == CommandOrigin::ui && caller.client.empty() && caller.session.empty()) return true;
+        return origin == caller.origin && client == caller.client && session == caller.session &&
+               (client != "browser" || !session.empty());
+    }
+};
+
 // Checks the id, the name, the group and the merge key, and that `args` is an
 // object ("command.invalid_invocation").
 Error check_command_invocation(const CommandInvocation& invocation);
