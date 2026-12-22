@@ -1319,7 +1319,6 @@ Json resolve_data_view(const OfferDesc& offer, const Json& request, size_t serie
     return out;
 }
 
-#ifdef __linux__
 std::optional<CudaPlan> cuda_heatmap(const SourceDesc& src, int64_t kind, const Json& resolved,
                                      int32_t colormap, std::optional<double> vmin,
                                      std::optional<double> vmax, bool raw) {
@@ -1389,7 +1388,6 @@ CudaPlan cuda_histogram(const TensorView& tensor, const HistogramOptions& opts) 
     plan.slot.maximum = opts.max;
     return plan;
 }
-#endif
 
 PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, int64_t kind,
                                  const Json& resolved, int32_t colormap, std::optional<double> vmin,

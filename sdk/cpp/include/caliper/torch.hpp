@@ -16,11 +16,7 @@
 #include <torch/torch.h>
 #include <ATen/record_function.h>
 #include <torch/csrc/autograd/engine.h>
-#if defined(__APPLE__)
-#  include <torch/mps.h>
-#elif defined(__linux__)
-#  include <caliper/detail/torch_cuda.hpp>
-#endif
+#include <caliper/detail/torch_device.hpp>
 
 #include <algorithm>
 #include <array>
@@ -119,12 +115,7 @@ inline TensorView from_torch(const torch::Tensor& input) {
         tv.strides = std::move(strides);
         tv.device = Device::cuda(static_cast<int>(t.get_device()));
         tv.owner = std::move(owner);
-#if defined(__linux__)
-        if constexpr (detail::CaptureCheck<c10::Stream>::available)
-            tv.to_cpu = detail::torch_stage(t, dt);
-        else
-#endif
-            tv.to_cpu = std::move(make_cpu_stage);
+        if (!detail::install_stream_stage(tv, t, dt)) tv.to_cpu = std::move(make_cpu_stage);
         return tv;
     }
 
@@ -1231,11 +1222,7 @@ inline WatchHandle watch_impl(torch::nn::Module& model, torch::optim::Optimizer*
     // reading CALIPER_RUN_LINK_FILE immediately observes them in the initial snapshot.
     if (optimizer != nullptr) {
         sess.enable_programs(true);
-#if defined(__APPLE__)
-        sess.set_pre_program_sync([]() {
-            if (torch::mps::is_available()) torch::mps::commit();
-        });
-#endif
+        detail::install_program_sync(sess);
         auto& pgroups = optimizer->param_groups();
         if (!pgroups.empty()) {
             const double start_lr = pgroups[0].options().get_lr();

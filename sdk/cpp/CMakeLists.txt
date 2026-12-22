@@ -3,7 +3,6 @@
 
 add_library(caliper_cpp SHARED
     src/tensor_ops.cpp
-    src/local_shm.cpp
     src/scene_packer.cpp
     src/controls_state.cpp
     src/selection_details_wait.cpp
@@ -11,10 +10,35 @@ add_library(caliper_cpp SHARED
     src/run_impl.cpp
 )
 add_library(Caliper::Caliper ALIAS caliper_cpp)
+if(APPLE)
+    set(_cpp_host mac)
+    target_sources(caliper_cpp PRIVATE src/platform/local_shm_mac.cpp src/platform/producer_mac.cpp)
+else()
+    target_sources(caliper_cpp PRIVATE src/platform/producer_unsupported.cpp)
+    if(WIN32)
+        set(_cpp_host win)
+        target_sources(caliper_cpp PRIVATE src/platform/local_shm_win.cpp)
+    else()
+        set(_cpp_host linux)
+        target_sources(caliper_cpp PRIVATE src/platform/local_shm_linux.cpp)
+    endif()
+endif()
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_cpp PRIVATE src/platform/host_slots.cpp)
+endif()
+if(WIN32)
+    target_sources(caliper_cpp PRIVATE src/platform/run_link_win.cpp)
+else()
+    target_sources(caliper_cpp PRIVATE src/platform/run_link_posix.cpp)
+endif()
 
+set_property(TARGET caliper_cpp PROPERTY CALIPER_CPP_HOST "${_cpp_host}")
+# Consumers include the same adapter through the build and install targets.
+configure_file("src/platform/torch_${_cpp_host}.hpp" include/caliper/detail/torch_device.hpp COPYONLY)
 target_include_directories(caliper_cpp
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
         $<INSTALL_INTERFACE:include/caliper-cpp>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -74,6 +98,7 @@ if(TARGET caliper_embed)
     add_library(Caliper::Embed ALIAS caliper_cpp_embed)
     target_include_directories(caliper_cpp_embed INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
     )
     target_link_libraries(caliper_cpp_embed INTERFACE
         caliper_embed

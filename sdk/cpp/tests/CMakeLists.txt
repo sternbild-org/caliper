@@ -33,10 +33,20 @@ endif()
 # 2. Core sending tests (otool isolation, local shm, serve, Hub connect, data views, scenes, controls)
 add_executable(caliper_cpp_sending_tests test_cpp_sending.cpp test_cpp_audio.cpp)
 target_link_libraries(caliper_cpp_sending_tests PRIVATE Caliper::Caliper caliper_net doctest::doctest)
+get_target_property(_cpp_host caliper_cpp CALIPER_CPP_HOST)
+set(_host_tests "${CMAKE_CURRENT_SOURCE_DIR}/../src/platform/tests")
+target_link_libraries(caliper_cpp_sending_tests PRIVATE caliper_system)
+target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
+target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
+if(UNIX)
+    target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
+    target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
+        "${_host_tests}/test_audio_posix.cpp")
+    target_sources(caliper_cpp_wire_tests PRIVATE "${_host_tests}/test_wire_posix.cpp")
+endif()
 target_include_directories(caliper_cpp_sending_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/sdk/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/sdk/c/include
     ${CMAKE_SOURCE_DIR}/sdk/instrument/include
@@ -118,6 +128,27 @@ if(CALIPER_WITH_TORCH)
         test_cpp_audio.cpp
     )
     target_compile_definitions(caliper_cpp_torch_tests PRIVATE CALIPER_TEST_WITH_TORCH=1)
+    # RecordFunction has an extra inputs_valid_ member without NDEBUG. A
+    # release-only LibTorch never sets it, even during a valid start callback.
+    # Match the binary layout in this test. Doctest checks stay active.
+    if(TARGET torch_cpu)
+        get_target_property(_torch_configs torch_cpu IMPORTED_CONFIGURATIONS)
+        if(_torch_configs STREQUAL "RELEASE")
+            target_compile_definitions(caliper_cpp_torch_tests PRIVATE $<$<CONFIG:Debug>:NDEBUG>)
+        endif()
+    endif()
+    target_link_libraries(caliper_cpp_torch_tests PRIVATE caliper_system)
+    target_include_directories(caliper_cpp_torch_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
+    target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_audio_${_cpp_host}.cpp")
+    if(UNIX)
+        target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_audio_posix.cpp"
+            "${_host_tests}/test_torch_posix.cpp" "${_host_tests}/test_torch_${_cpp_host}.cpp")
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_main_linux.cpp")
+    else()
+        target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_main_desktop.cpp")
+    endif()
     if(APPLE AND TARGET caliper_producer_shared)
         add_dependencies(caliper_cpp_torch_tests caliper_producer_shared)
     endif()
@@ -154,6 +185,7 @@ if(CALIPER_WITH_TORCH)
         if(USE_CUDA AND TARGET CUDA::cudart AND CUDAToolkit_NVCC_EXECUTABLE AND
            TARGET caliper_live_posix_tests AND (TARGET torch_cuda OR TORCH_CUDA_LIBRARIES))
             add_dependencies(caliper_cpp_torch_tests caliper_live_posix_tests)
+            target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/test_slot_reader_linux.cpp")
             # live.h needs SDK tensor types. Keep Caliper::Caliper first for caliper/caliper.hpp.
             target_link_libraries(caliper_cpp_torch_tests PRIVATE CUDA::cudart caliper::sdk caliper_device)
             target_compile_definitions(caliper_cpp_torch_tests PRIVATE
@@ -196,6 +228,7 @@ if(TARGET caliper_cpp_embed)
     endif()
 
     add_executable(caliper_cpp_embed_tests ${_cpp_embed_test_sources})
+    target_sources(caliper_cpp_embed_tests PRIVATE "${_host_tests}/test_embed_${_cpp_host}.cpp")
     target_link_libraries(caliper_cpp_embed_tests PRIVATE
         Caliper::Embed
         doctest::doctest

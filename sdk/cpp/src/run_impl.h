@@ -200,11 +200,9 @@ private:
     static uint64_t wall_ms();
     static std::string random_hex(size_t bytes);
     static TensorView copy_cpu_owned(const TensorView& cpu);
-#ifdef __linux__
     // Whether a call writes the CUDA slot of a local session. Every other call
     // prepares its host data on the caller thread.
     bool local_stream(const TensorView& input) const;
-#endif
 
     // A call can publish only while the local session generation and the view
     // epoch match the values it read before it prepared the input.

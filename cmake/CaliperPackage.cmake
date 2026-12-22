@@ -52,6 +52,9 @@ install(FILES
     DESTINATION include/caliper-cpp/caliper
     COMPONENT cpp
 )
+install(FILES "${CMAKE_BINARY_DIR}/cpp/include/caliper/detail/torch_device.hpp"
+    "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/run_link.hpp"
+    DESTINATION include/caliper-cpp/caliper/detail COMPONENT cpp)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES
