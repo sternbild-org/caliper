@@ -4,10 +4,11 @@
 
 namespace {
 std::unique_ptr<caliper::device::Segment> output(void* buffer) {
-    auto& adapter = caliper::device::buffer_adapter();
     std::string error;
+    auto* adapter = caliper::device::select(caliper::device::Export::NativeBuffer, error);
+    if (!adapter) return {};
     // A one-byte view at the base identifies the entire external allocation.
-    return adapter.wrap_tensor({caliper::device::dlpack_type(adapter.kind()), 0,
+    return adapter->wrap_tensor({caliper::device::dlpack_type(adapter->kind()), 0,
                                 buffer, 0, sizeof(uint8_t), {}}, error);
 }
 }

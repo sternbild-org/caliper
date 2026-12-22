@@ -12,8 +12,21 @@ Large host translation units split along clear functional seams so builds stay m
 
 `src/core/runner/` implements managed child processes and viewer links in `caliper_runner`. Its files are `model_runner.cpp`, `run_connection.cpp`, `child_process_posix.cpp`, and `child_process_win.cpp`. On macOS, `src/runtime/instrument_process/` builds `caliper-instrument-host` and `caliper_process_services` for out-of-process library instruments, `IOSurface` frames, and store proxies over Arrow IPC. Other host subdirectories supply Caliper API routes (`src/app/api/`), offscreen screenshots (`src/app/shell/`), host catalog adapters (`src/runtime/catalog_providers/`), and the Caliper C++ view part wrappers (`src/runtime/embed/`). Top-level pages live in `src/app/pages/`, headless GPU derive passes live in `src/compute/producer/`, native blueprint rendering lives in `src/runtime/blueprint_runtime/`, and Sternbild UI assets live in `src/runtime/ui/`.
 
+The entry point in `src/app/main.cpp` dispatches Caliper CLI and starts Caliper App. The header `src/app/application/application.h` declares `CaliperApp`, the window title function and the stop flag in the `caliper_app` namespace. The class stores the pointer state from `window_input.h` and the demo probes from `demo_feature_probe.h`. CMake compiles each source file separately. A change to one method body requires a new build of that file and a link of the app.
+
+| Source in `src/app/application/` | Responsibility |
+|---|---|
+| `application.cpp` | Startup, window and pointer state, desktop menus and shutdown |
+| `frame_loop.cpp` | Frame order, zoom shortcuts, page draw, scripted input, status and frame log |
+| `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
+| `instruments.cpp` | Instrument catalog and launch, blueprint navigation, file drops and teardown of instrument and blueprint pages |
+| `demos.cpp` | Python feature checks, demo catalog and launch |
+| `live.cpp` | Live attachment, events, controls, live page entry and exit, and model runner |
+| `api.cpp` | Caliper API server, request dispatch and browser handoff |
+
 | Folder | CMake Targets | Role |
 |---|---|---|
+| `src/app/application/` | `caliper` | Class declaration, method definitions and shared helpers for `CaliperApp` |
 | `src/app/api/` | `caliper_api`, `caliper_api_session` | Caliper API (`/v0`), tokens, `CommandGateway` |
 | `src/app/shell/` | `caliper` | Offscreen capture driver (`shot.cpp`) |
 | `src/app/builder/` | `caliper_builder_pane`, `caliper_side_chat`, `caliper_widget_surface`, `caliper_agent_settings`, `caliper_runs_panel` | `AppSession`, `BlueprintPage`, `BuilderPane`, `SideChat`, approvals |
@@ -54,6 +67,18 @@ A node key has the form `<kind>:<id>`, and the editor registers screen rectangle
 
 The patch commands accept no `x` key. Thus a node drag writes the positions into the root extension `x.node_editor` with one `blueprint.set_text` command. A compound wire runs as one plan group, and a failed step undoes the whole group.
 
+### Caliper C++ Tensor Views
+
+`sdk/cpp/include/caliper/torch.hpp` exposes the model hooks and manages their lifetime. It includes `detail/torch_tensor.hpp` for tensor conversion and the view overloads. Callers still include `caliper/torch.hpp`.
+
+### Caliper CLI
+
+`src/cli/cli.h` parses the arguments and declares the commands. `src/cli/cli.cpp` dispatches the commands and implements instrument operations, reports and the hub. Build, setup and demo commands keep their own source files.
+
+### UI Piece Runtime
+
+The headers in `src/runtime/interface_engine/` separate frame data from the draw interface. `ui_frame.h` defines inputs, writes and results. `ui_backend.h` defines the draw options and the calls that each host implements. `ui_vm.h` exposes the piece checks and the VM that runs a piece.
+
 ## Headless Builder Modules
 
 The file `src/core/CMakeLists.txt` adds 11 modules from `src/core/`, `src/compute/` and `src/agent/`. Each module keeps its headers and tests with the implementation.
@@ -82,9 +107,11 @@ The programmable graphics library in `src/compute/programs/library/` holds four 
 
 Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The Vulkan and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
 
+`_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
+
 Core Python modules in `sdk/python/caliper/` split protocol and runtime logic into focused files beside `__init__.py`, `live.py`, and `loader_host.py`. The wire codec splits across `_wire.py`, `_wire_frame.py`, `_wire_messages.py`, `_wire_controls.py`, `_wire_dataview.py`, `_wire_programs.py`, `_wire_recordings.py`, and `_wire_scenes.py`. Controls and interventions split across `_controls.py`, `_controls_blueprint.py`, `_controls_interventions.py`, `_controls_selection.py`, `_intervention_protocol.py`, `_interpret_protocol.py`, and `_ablate.py`. GPU program management splits across `_programs.py`, `_programs_types.py`, `_programs_cadence.py`, `_programs_outputs.py`, `_programs_pieces.py`, and `_programs_step.py`. Model hooks and managed runs live in `_watch.py`, `_watch_run.py`, `_managed.py`, and `_adapter.py`. Network and local routes split across `_net.py`, `_net_native.py`, `_net_ring.py`, `_net_controls.py`, `_net_dataview.py`, `_net_programs.py`, `_net_scene.py`, `_ring.py`, `_dataview.py`, `_scene.py`, `_scene_pieces.py`, `_inproc.py`, `_widget.py`, `_assets.py`, `_colors_gen.py`, and `_convert.py`.
 
-The mechanistic interpretability package in `sdk/python/caliper/interp/` comprises `__init__.py` and 20 private modules. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels. `_memory.py` enforces machine-derived memory budgets and OS memory-pressure reactions, and `_admission.py` validates local checkpoints.
+The mechanistic interpretability package in `sdk/python/caliper/interp/` has a public interface in `__init__.py`. `_features.py` provides dictionary access and the hooks for feature edits. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors. `_index_build.py` defines the disk format and builds the index. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels. `_memory.py` enforces machine-derived memory budgets and OS memory-pressure reactions, and `_admission.py` validates local checkpoints.
 
 Hosted interpretability RPC and interactive inference runs live in the final eight modules of `sdk/python/caliper/interp/`. `_service.py` owns the step-boundary `InterpretationService` queue. `_entry.py` serves as the native managed-run entry point into `_hosted.py` (`HostedInference`). Three helper modules handle resources (`_hosted_resources.py`), RPC dispatch (`_hosted_service.py`), and selection or slider clamps (`_hosted_controls.py`). Two final helpers handle circuit presets (`_hosted_presets.py`) and progress status parameters (`_hosted_progress.py`).
 
@@ -94,7 +121,7 @@ Utilities and Rust shader crates live under `tools/`. `tools/interp/` holds thre
 |---|---|---|
 | Native extensions | `sdk/python/src/_native.mm`, `_live.cpp`, `_netio.cpp`, `_producer.cpp`, `_producer.mm` | Embedded views, shared memory, network streams, Vulkan and Metal producers |
 | Caliper Py | `sdk/python/caliper/_wire*.py`, `_controls*.py`, `_programs*.py`, `_watch*.py`, `_net*.py` | the Caliper Net wire protocol (version 3.2) codec, controls, GPU programs, hooks, streaming |
-| Interpretability | `sdk/python/caliper/interp/_backend.py`, `_graph.py`, `_index.py`, `_sweep.py`, `_validate.py`, `_output.py`, `_service.py`, `_hosted*.py`, `_memory.py`, `_admission.py` | TransformerLens backend, traces, indexes, patching, hosted runs |
+| Interpretability | `sdk/python/caliper/interp/_backend.py`, `_features.py`, `_graph.py`, `_index_build.py`, `_index.py`, `_sweep.py`, `_validate.py`, `_output.py`, `_service.py`, `_hosted*.py`, `_memory.py`, `_admission.py` | TransformerLens backend, traces, indexes, patching, hosted runs |
 | Interp scripts | `tools/interp/build_index.py`, `stop_records.py`, `text_stream.py` | Offline index builder, stop records, token streams |
 | Rust crates | `tools/shaders/caliper-wgsl/`, `tools/shaders/naga-driver/` | Runtime WGSL compiler library and build-time shader driver |
 

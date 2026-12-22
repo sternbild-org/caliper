@@ -68,7 +68,9 @@ struct NewShm {
     int lock_description() const { return open(proc_path().c_str(), O_WRONLY | O_CLOEXEC); }
 #endif
 
-    std::shared_ptr<void> create(const std::string& name, uint64_t len, int* error) {
+    std::shared_ptr<void> create(const std::string& name, uint64_t len, int* error,
+                                 caliper::device::DeviceAdapter* adapter = caliper::device::find(CALIPER_DEV_CPU),
+                                 void* device = nullptr, void** native = nullptr) {
         if (!mapping_length_ok(len)) { *error = EOVERFLOW; return {}; }
 #ifdef __linux__
         (void)name;
@@ -79,13 +81,14 @@ struct NewShm {
         if (fd < 0) { *error = errno; return {}; }
         caliper::device::SegmentFile file{fd};
         std::string reason;
-        auto* host = caliper::device::find(CALIPER_DEV_CPU);
-        auto segment = host->create_segment({{}, len, 0, &file}, reason);
+        auto segment = adapter->create_segment({{}, len, 0, &file, device}, reason);
         if (segment) {
             *error = 0;
-            return std::move(segment->memory.owner);
+            if (native && segment->memory.kind == caliper::device::ExternalKind::NativeBuffer)
+                *native = segment->data;
+            return {segment->memory.owner, segment->host_pointer};
         }
-        *error = file.failure;
+        *error = file.failure ? file.failure : EINVAL;
 #ifdef __APPLE__
         shm_unlink(name.c_str());
 #endif
@@ -129,7 +132,7 @@ struct CaliperLiveSegment {
     std::string      view_name;
     std::shared_ptr<void> mapping;       // this process's mapping
     CaliperLiveSegmentHeader* hdr = nullptr;
-    std::unique_ptr<caliper::device::Segment> buffer;
+    void* buffer = nullptr;  // the mapping retains this native view
     Layout           layout;
     uint32_t         kind = 0;
     int              table_index = -1;   // control-table row, -1 once removed
@@ -147,6 +150,7 @@ struct CaliperLiveClient {
     SessionFile          meta;               // what the file says (views/segments refreshed)
     CaliperLiveControl*  ctl = nullptr;
     std::shared_ptr<void> control;
+    caliper::device::DeviceAdapter* adapter = nullptr;
     std::shared_ptr<void> device;
 #ifdef __linux__
     LockFd                ctl_lock;         // producer lock, held until unlink
@@ -226,6 +230,14 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
     const uint64_t len = ctl_bytes();
     int err_no = 0;
     auto owner = std::make_unique<CaliperLiveClient>();
+    std::string reason;
+    owner->adapter = caliper::device::local_storage(reason);
+    if (!owner->adapter) return fail<CaliperLiveClient*>(nullptr, reason);
+    owner->device = owner->adapter->native_device(desc->mtl_device, nullptr).handle;
+    if (desc->mtl_device && !owner->device)
+        return fail<CaliperLiveClient*>(nullptr, "live_client_open: invalid native device");
+    // A CPU publisher can start on a machine with no default graphics device.
+    if (!owner->device) owner->adapter = caliper::device::find(CALIPER_DEV_CPU);
     owner->session = session;
     owner->ctl_shm = ctl_shm;
 #ifdef __linux__
@@ -279,7 +291,6 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
         return fail<CaliperLiveClient*>(nullptr, "live_client_open: cannot publish shm '" + ctl_shm +
                                                      "': " + std::strerror(err_no));
 #endif
-    c->device = caliper::device::buffer_adapter().native_device(desc->mtl_device, nullptr).handle;
     owner.release();
 
     if (!(cflags & CALIPER_LIVE_CLIENT_NO_SESSION_FILE)) {
@@ -456,13 +467,13 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
 #ifdef __APPLE__
     do {
         if (!next_name()) return vfail(exhausted);
-        s->mapping = view.create(shm, L.segment_bytes, &err_no);
+        s->mapping = view.create(shm, L.segment_bytes, &err_no, c->adapter, c->device.get(), &s->buffer);
         if (!s->mapping && err_no == EEXIST && reclaim_orphan_view(c->session, shm))
-            s->mapping = view.create(shm, L.segment_bytes, &err_no);
+            s->mapping = view.create(shm, L.segment_bytes, &err_no, c->adapter, c->device.get(), &s->buffer);
     } while (!s->mapping && err_no == EEXIST);
 #else
     if (c->next_view_id > kMaxViewId) return vfail(exhausted);
-    s->mapping = view.create(shm, L.segment_bytes, &err_no);
+    s->mapping = view.create(shm, L.segment_bytes, &err_no, c->adapter, c->device.get(), &s->buffer);
     if (s->mapping && fstat(view.fd, &s->identity) != 0)
         return vfail(std::string("fstat(view): ") + std::strerror(errno));
 #endif
@@ -492,21 +503,6 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     h->published_slot = CALIPER_LIVE_SLOT_NONE;
     h->viewer_prev_slot = CALIPER_LIVE_SLOT_NONE;
     store_release(&h->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
-
-    // The session retains the inode and lock for orphan recovery. The adapter
-    // retains these same pages until the last framework reference disappears.
-    if (c->device) {
-        caliper::device::ExternalMemory pages;
-        pages.owner = s->mapping;
-        pages.handle = s->mapping.get();
-        pages.size = L.segment_bytes;
-        std::string reason;
-        s->buffer = caliper::device::buffer_adapter().import_memory(pages, 0, reason, c->device.get());
-        if (!s->buffer) {
-            shm_unlink(shm.c_str());
-            return vfail(reason);
-        }
-    }
 
     c->table_begin();
     CaliperLiveViewEntry& e = c->ctl->views[row];
@@ -643,7 +639,7 @@ int caliper_live_segment_info(CaliperLiveSegment* s, CaliperLiveSegmentInfo* o) 
     if (!s || !o || o->struct_size < sizeof(I))
         return fail(0, "live_segment_info: null segment or null/short CaliperLiveSegmentInfo");
     const CaliperLiveSegmentHeader* h = s->hdr;
-    o->mtl_buffer = s->buffer ? s->buffer->data : nullptr;
+    o->mtl_buffer = s->buffer;
     o->host_ptr = s->mapping.get();
     o->segment_bytes = s->layout.segment_bytes;
     o->payload_bytes = s->layout.payload_bytes;

@@ -5,7 +5,7 @@
 #include "compute/gfx/vulkan_device.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
-#include "compute/device/cuda/cuda_pool.h"
+#include "compute/gfx/vulkan_pool.h"
 #include "compute/device/cuda/cuda_storage.h"
 #include "compute/producer/producer_linux.h"
 #include "compute/device/cuda/cuda_driver.h"
@@ -339,11 +339,11 @@ TEST_CASE("a Vulkan pool segment returns to CUDA between weight updates") {
     REQUIRE(context.push(context.context) == 0);
     std::string error;
     const uint64_t bytes = 2u << 20;
-    auto segment = linux_producer::CudaPoolSegment::create(fixture.device, context.ordinal, bytes, &error);
+    auto segment = linux_producer::VulkanPoolSegment::create(fixture.device, storage, bytes, &error);
     void* previous = nullptr;
     REQUIRE(context.pop(&previous) == 0);
     REQUIRE_MESSAGE(segment, error);
-    const auto address = segment->cuda_base();
+    const auto address = segment->address();
     auto owner = storage.register_segment(address, bytes, segment, &error);
     REQUIRE_MESSAGE(owner, error);
     CHECK_FALSE(storage.register_segment(address + 256, bytes - 256, segment, &error));

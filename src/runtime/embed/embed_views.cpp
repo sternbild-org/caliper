@@ -373,7 +373,8 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
         (uint64_t)H * (uint64_t)W * (mapped ? sizeof(float) : 4u);
     auto* adapter = caliper::device::find(src.device);
     const auto caps = adapter ? adapter->capabilities(src.device_index) : caliper::device::Capabilities{};
-    const auto handle = caps.buffer_handle;
+    const auto handle = adapter && caliper::device::description(src.device)->supports(caliper::device::Export::NativeBuffer)
+                            ? adapter->allocation_handle() : 0;
     if (src.device != CALIPER_DEV_CPU && !handle)
         return vfail(std::string("unsupported tensor device: ") + view_device_name(src.device));
     if (!src.data) return vfail("null data");

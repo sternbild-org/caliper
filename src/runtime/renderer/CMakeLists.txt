@@ -1,7 +1,7 @@
 # The Linux session and its offscreen renderer share the producer's Vulkan device.
 add_library(caliper_vulkan_slot STATIC vulkan_slot.cpp)
 target_link_libraries(caliper_vulkan_slot PUBLIC caliper_gfx volk::volk caliper_live_posix
-    PRIVATE caliper_tensor_bridge caliper_cuda_storage)
+    PRIVATE caliper_tensor_bridge caliper_device)
 target_compile_features(caliper_vulkan_slot PUBLIC cxx_std_17)
 set_target_properties(caliper_vulkan_slot PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -34,7 +34,7 @@ if(NOT SKBUILD)
         PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
     target_link_libraries(caliper_vulkan_backend
         PUBLIC caliper_vulkan_slot
-        PRIVATE caliper_cuda_storage caliper_tensor_bridge caliper::ui_stack imgui_backends glfw)
+        PRIVATE caliper_device caliper_tensor_bridge caliper::ui_stack imgui_backends glfw)
     target_include_directories(caliper_vulkan_backend PRIVATE ${CMAKE_SOURCE_DIR}/src)
     set_target_properties(caliper_vulkan_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -51,7 +51,7 @@ endif()
 if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET caliper::wgsl)
     add_executable(caliper_vulkan_graphics_tests ${CMAKE_SOURCE_DIR}/src/compute/gfx/tests/vulkan_graphics.cpp)
     target_link_libraries(caliper_vulkan_graphics_tests PRIVATE
-        caliper_gfx caliper_cuda_storage caliper::wgsl volk::volk)
+        caliper_gfx caliper_device caliper::wgsl volk::volk)
     if(TARGET caliper_draw_host)
         target_link_libraries(caliper_vulkan_graphics_tests PRIVATE caliper_draw_host)
     endif()

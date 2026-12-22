@@ -134,7 +134,7 @@ WINDOWS_ONLY = {
     "src/compute/device/cuda/cuda_storage.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/interop_win.cpp": "src/compute/device/host/host.cpp",
     "src/compute/gfx/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
-    "src/compute/producer/tests/test_cuda_storage.cpp": "src/compute/producer/tests/test_producer.cpp",
+    "src/compute/device/cuda/tests/test_cuda_storage.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/runtime/live/live_unsupported.cpp": "src/runtime/live/live_controls.cpp",
     "src/runtime/renderer/vulkan_renderer.cpp": "src/runtime/embed/core_lifecycle.cpp",
     "examples/embed_host/main_win32.cpp": "tests/interface/test_embed.cpp",

@@ -11,6 +11,24 @@
 
 namespace caliper::device {
 
+// Each successful import consumes its descriptor and sets it to -1. The
+// exporter owns the buffer and closes all descriptors that remain.
+struct PoolExport {
+    int& memory;
+    int& ready;
+    int& done;
+    uint64_t allocation_bytes;
+    uint64_t buffer_bytes;
+};
+
+struct PoolMapping {
+    virtual ~PoolMapping() = default;
+    virtual uint64_t address() const = 0;
+    virtual bool acquire(std::string* error) = 0;
+    virtual bool release(std::string* error) = 0;
+    virtual bool drain() = 0;
+};
+
 // One graphics allocation can back multiple tensors. Transfer ownership once
 // per allocation, after the writer drains and before the next queue submits.
 struct PoolSegment {
@@ -69,6 +87,7 @@ struct Storage {
     virtual int device_ordinal() const = 0;
     virtual const std::array<uint8_t, 16>& uuid() const = 0;
     virtual std::shared_ptr<Allocation> allocate(uint64_t bytes, uint64_t alignment, std::string* error) = 0;
+    virtual std::unique_ptr<PoolMapping> import_pool(PoolExport, std::string* error) = 0;
     virtual std::shared_ptr<Allocation> register_segment(uint64_t address, uint64_t bytes,
                                                         std::shared_ptr<PoolSegment>, std::string* error) = 0;
     virtual bool resolve(const PoolView&, std::shared_ptr<void> capsule, uint64_t alignment,

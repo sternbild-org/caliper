@@ -1,19 +1,41 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_executable(caliper_device_tests conformance.cpp)
 target_link_libraries(caliper_device_tests PRIVATE caliper_device doctest::doctest)
-
-# Exercise the same folder and registration functions in an isolated registry.
-# Its CPU entry must never replace the host in a production binary.
-set(device_target caliper_device_tests)
-caliper_device_folder(test_adapter CALIPER_DEV_CPU)
-caliper_device_registry(find_test)
-
-get_target_property(adapters caliper_device adapters)
-get_target_property(fixtures caliper_device_tests adapters)
-foreach(adapter IN LISTS adapters fixtures)
-    add_test(NAME caliper_device_${adapter}
-        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/round_trip.py"
-                $<TARGET_FILE:caliper_device_tests> "${adapter}")
-    # The reader reply and process exit bound the test, independent of machine speed.
-    set_tests_properties(caliper_device_${adapter} PROPERTIES LABELS device TIMEOUT 0)
+get_target_property(compiled caliper_device adapters)
+foreach(folder IN LISTS compiled)
+    set(stream_fixture "${CMAKE_CURRENT_SOURCE_DIR}/../${folder}/tests/stream.cpp")
+    if(EXISTS "${stream_fixture}")
+        target_sources(caliper_device_tests PRIVATE "${stream_fixture}")
+    endif()
 endforeach()
+
+# Compile a second registry because the extra public kind must stay out of the
+# installed headers. Only the fixture and its host storage need this enum.
+set(device_target caliper_device_fixture)
+set(overlay "${CMAKE_CURRENT_BINARY_DIR}/registry")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    devices.toml registry_fixture.py "${device_root}/registry/devices.toml"
+    "${device_root}/tools/registry_devices.py" "${device_root}/sdk/instrument/include/caliper/services/device_v1.h")
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/registry_fixture.py"
+    "${device_root}" "${overlay}" COMMAND_ERROR_IS_FATAL ANY)
+add_executable(${device_target} conformance.cpp)
+target_include_directories(${device_target} PRIVATE "${overlay}" "${device_root}/src" "${device_root}/sdk/instrument/include")
+target_link_libraries(${device_target} PRIVATE doctest::doctest)
+include("${overlay}/devices.gen.cmake")
+caliper_device_registry()
+add_dependencies(caliper_device_tests ${device_target})
+
+function(adapter_tests target registry)
+    get_target_property(adapters ${registry} adapters)
+    foreach(adapter IN LISTS adapters)
+        if(NOT TEST caliper_device_${adapter})
+            add_test(NAME caliper_device_${adapter}
+                COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/round_trip.py"
+                        $<TARGET_FILE:${target}> "${adapter}")
+            # The reply and process exit bound the test, independent of machine speed.
+            set_tests_properties(caliper_device_${adapter} PROPERTIES LABELS device TIMEOUT 0 SKIP_RETURN_CODE 77)
+        endif()
+    endforeach()
+endfunction()
+adapter_tests(caliper_device_tests caliper_device)
+adapter_tests(${device_target} ${device_target})

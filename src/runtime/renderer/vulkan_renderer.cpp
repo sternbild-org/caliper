@@ -54,6 +54,7 @@
 #include <GLFW/glfw3.h>           // sees VK_VERSION_1_0 -> vulkan support on
 
 #include "runtime/renderer/host_renderer.h"
+#include "runtime/tensor_bridge/tensor_bridge.h"
 #include "protocol/env_gen.h"
 #include "compute/device/device_adapter.h"
 #include <caliper/services/tensor_bridge_v1_2.h>   // CALIPER_ALLOC_HANDLE_OPAQUE_WIN32
@@ -91,17 +92,6 @@ namespace caliper_host {
 const uint32_t* colormap_lut(int32_t colormap);
 
 namespace {
-
-// Byte extent a tensor addresses (same derivation as metal_renderer.mm).
-// Unlike Metal — where the incoming MTLBuffer knows its own length — a CUDA
-// device pointer carries no size, so this extent (already sanity-bounded by
-// the bridge) is also what we size the shared buffer with.
-uint64_t tensor_extent_bytes(const CaliperTensor& t, uint64_t elem_size) {
-    uint64_t maxidx = 0;
-    for (int i = 0; i < t.ndim; ++i)
-        maxidx += (uint64_t)(t.shape[i] - 1) * (uint64_t)t.strides[i];
-    return (maxidx + 1) * elem_size;
-}
 
 struct CmapPush {
     uint32_t w, h, sx, sy;
@@ -596,6 +586,7 @@ public:
     // Device-resident update: t.data is a CUDA device pointer (torch CUDA
     // tensor). One in-VRAM DtoD into the exported shared buffer, then one
     // Vulkan pass into the texture. Returns false -> caller CPU-stages.
+    unsigned tensor_imports() const override { return caliper::device::Export::SharedHandle; }
     bool tex_update_from_device(uint64_t tex, const CaliperTensor& t,
                                 const uint32_t* lut256,
                                 float vmin, float vmax) override {
@@ -606,10 +597,10 @@ public:
             return dev_bail("tensor not CUDA-resident");
         if (!interop_ok_) return dev_bail("external-memory interop unavailable");
 
-        const uint64_t elem = (t.dtype == CALIPER_DT_F32) ? 4 : 1;
         if (t.dtype != CALIPER_DT_F32 && t.dtype != CALIPER_DT_U8)
             return dev_bail("dtype not f32/u8");
-        const uint64_t bytes = tensor_extent_bytes(t, elem);
+        const uint64_t bytes = tensor_extent_bytes(t);
+        if (!bytes) return dev_bail("invalid tensor extent");
 
         if (!pairing_->current()) return dev_bail("Device context init failed");
         std::string error;
@@ -630,7 +621,7 @@ public:
         // When the tensor's data IS our shared buffer (the alloc_shared
         // literal-zero-copy path, spec §3.5), there is nothing to copy — the
         // instrument's kernels already wrote it in place.
-        const bool shared_in_place = (src == dst.interop.device_ptr);
+        const bool shared_in_place = (src == uintptr_t(dst.interop.ext->data()));
 
         bool ok = false;
         if (pipelined_ok_ && ensure_pipeline_objects(dst)) {
@@ -641,7 +632,7 @@ public:
         } else {
             // Synchronous fallback (the v1 model, Metal's waitUntilCompleted
             // shape): in-VRAM copy, drain, fence-waited Vulkan pass.
-            if (!pairing_->copy_and_wait(dst.interop.device_ptr, src, bytes))
+            if (!dst.interop.ext->write(reinterpret_cast<void*>(src), bytes, nullptr))
                 return dev_bail("Device transfer failed");
             if (t.dtype == CALIPER_DT_F32 && lut256 != nullptr)
                 ok = colormap_compute(dst, t, lut256, vmin, vmax);
@@ -675,7 +666,7 @@ public:
         if (it == textures_.end()) return false;
         if (!pairing_ || !pairing_->current()) return false;
         if (!ensure_shared_buffer(it->second, bytes)) return false;
-        *out = (void*)(uintptr_t)it->second.interop.device_ptr;
+        *out = it->second.interop.ext->data();
         return true;
     }
 
@@ -796,8 +787,8 @@ public:
 
         if (desc.dtype != CALIPER_DT_F32 && desc.dtype != CALIPER_DT_U8)
             return dev_bail("import-update: dtype not f32/u8");
-        const uint64_t elem = (desc.dtype == CALIPER_DT_F32) ? 4 : 1;
-        const uint64_t bytes = tensor_extent_bytes(desc, elem);
+        const uint64_t bytes = tensor_extent_bytes(desc);
+        if (!bytes) return dev_bail("invalid tensor extent");
         // offset + bytes <= size, phrased to never overflow.
         if (bytes > (uint64_t)src.size || offset_bytes > (uint64_t)src.size - bytes)
             return dev_bail("import-update: extent exceeds imported allocation");
@@ -852,8 +843,7 @@ private:
     struct Interop {
         Buffer shared;                       // exported device-local buffer
         void* win32_handle = nullptr;        // NT handle from Vulkan
-        std::shared_ptr<void> ext;
-        uint64_t device_ptr = 0;
+        std::shared_ptr<caliper::device::SharedBuffer> ext;
 
         // V4 pipelining (per texture): a shared timeline semaphore orders
         // CUDA-copy -> Vulkan-pass -> frame-draw entirely on the GPU. The
@@ -861,7 +851,7 @@ private:
         // a host wait on it retires the whole prior chain.
         VkSemaphore timeline = VK_NULL_HANDLE;
         void* sem_handle = nullptr;          // NT handle exported to CUDA
-        std::shared_ptr<void> producer_sem;
+        std::shared_ptr<caliper::device::SharedEvent> producer_sem;
         uint64_t timeline_value = 0;
         VkCommandBuffer cb = VK_NULL_HANDLE; // re-recorded per update (retired first)
         VkDescriptorSet set = VK_NULL_HANDLE;// per-texture cmap descriptor set
@@ -877,7 +867,7 @@ private:
         bool broken = false;                 // import failed: stay on the buffer path
         VkDeviceSize mem_size = 0;
         void* win32_handle = nullptr;
-        caliper::device::ExternalMemory image;
+        std::shared_ptr<caliper::device::SharedImage> image;
     };
     struct Tex {
         VkImage image = VK_NULL_HANDLE;
@@ -1536,7 +1526,6 @@ private:
             pairing_->current();
             io.ext.reset();
         }
-        io.device_ptr = 0;
         if (io.win32_handle) {
 #ifdef _WIN32
             caliper_gfx::close_win32_handle(io.win32_handle);
@@ -1598,7 +1587,7 @@ private:
         }
         io.sem_handle = h;
 
-        io.producer_sem = pairing_->timeline(h);
+        io.producer_sem = pairing_->import_event(h);
         if (!io.producer_sem) {
             destroy_sync_objects(io);
             return false;
@@ -1630,7 +1619,7 @@ private:
     }
 
     void destroy_direct(Direct& d) {
-        if (d.image.owner) pairing_->current();
+        if (d.image) pairing_->current();
         d.image = {};
 #ifdef _WIN32
         if (d.win32_handle) caliper_gfx::close_win32_handle(d.win32_handle);
@@ -1663,13 +1652,15 @@ private:
     // (init()) and the embed canvas path (canvas_init()) so the interop caps are
     // identical under both — otherwise embed advertises 0 and instruments fall back.
     void resolve_interop_pairing() {
-        if (external_memory_ok_) pairing_ = caliper::device::pair(device_uuid_);
+        std::string error;
+        if (external_memory_ok_) pairing_ = caliper::device::pair(device_uuid_, error);
+        if (!error.empty()) dev_note(error.c_str());
         interop_ok_ = bool(pairing_);
 
         // V4 semaphore pipelining: available when the device also exports
         // timeline semaphores CUDA can import. Per-texture creation can still
         // fall back to the synchronous path if a runtime step fails.
-        pipelined_ok_ = interop_ok_ && timeline_ok_ && pairing_->timelines();
+        pipelined_ok_ = interop_ok_ && timeline_ok_ && pairing_->supports_events();
         if (interop_ok_)
             dev_note(pipelined_ok_
                          ? "sync mode: pipelined (shared timeline semaphores)"
@@ -1682,7 +1673,7 @@ private:
     // buffer path, whose Vulkan pass the composite's queue order covers.
     bool direct_available() const {
         static const bool off = std::getenv(caliper_env::kVulkanNoDirect) != nullptr;
-        return !off && pipelined_ok_ && pairing_->images() &&
+        return !off && pipelined_ok_ && pairing_->supports_images() &&
                !direct_failed_ && !(canvas_active_ && canvas_mode_ == CANVAS_OFFSCREEN);
     }
 
@@ -1715,7 +1706,7 @@ private:
 
     bool ensure_shared_buffer(Tex& t, uint64_t bytes) {
         Interop& io = t.interop;
-        if (io.shared.buf != VK_NULL_HANDLE && io.shared.size >= bytes && io.device_ptr)
+        if (io.shared.buf != VK_NULL_HANDLE && io.shared.size >= bytes && io.ext)
             return true;
         retire(t);   // a direct update may be in flight on the timeline torn down here
         t.direct_value = 0;
@@ -1739,7 +1730,7 @@ private:
         }
         io.win32_handle = h;
 
-        io.ext = pairing_->buffer(h, io.shared.size, io.device_ptr);
+        io.ext = pairing_->import_buffer(h, io.shared.size);
         if (!io.ext) {
             destroy_interop(io);
             return false;
@@ -1991,9 +1982,9 @@ private:
         // elided. NULL keeps the legacy default stream (v1 drained handoff).
         void* stream = t.stream;
         const uint64_t base = io.timeline_value;
-        if (!shared_in_place && !pairing_->copy(io.device_ptr, src, bytes, stream))
+        if (!shared_in_place && !io.ext->write(reinterpret_cast<void*>(src), bytes, stream))
             return dev_bail("pipelined: device transfer failed");
-        if (!pairing_->signal(io.producer_sem.get(), base + 1, stream))
+        if (!io.producer_sem->signal(base + 1, stream))
             return dev_bail("pipelined: semaphore signal failed");
 
         // Vulkan side: re-record this texture's command buffer (retired above)
@@ -2041,7 +2032,7 @@ private:
     // Frames submitted before the timeline existed never signal it, so let them
     // finish first. Any failure turns the path off for this renderer.
     bool ensure_direct_globals() {
-        if (kernels_) return true;
+        if (producer_frame_sem_) return true;
         if (!direct_available()) return false;
         const auto fail = [&](const char* why) {
             dev_note(why);
@@ -2049,8 +2040,6 @@ private:
             destroy_direct_globals();
             return false;
         };
-        kernels_ = pairing_->kernels();
-        if (!kernels_) return fail("direct image: kernel load failed, using the buffer path");
 
 #ifdef _WIN32
         VkSemaphoreTypeCreateInfoKHR sti{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO_KHR};
@@ -2071,7 +2060,7 @@ private:
         if (vkGetSemaphoreWin32HandleKHR(device_, &gi, &h) != VK_SUCCESS)
             return fail("direct image: frame timeline export failed, using the buffer path");
         frame_sem_handle_ = h;
-        producer_frame_sem_ = pairing_->timeline(h);
+        producer_frame_sem_ = pairing_->import_event(h);
         if (!producer_frame_sem_)
             return fail("direct image: frame timeline import failed, using the buffer path");
         vkQueueWaitIdle(queue_);
@@ -2094,13 +2083,12 @@ private:
         direct_frame_timeline_ = VK_NULL_HANDLE;
         frame_timeline_ = VK_NULL_HANDLE;
         frame_value_ = 0;
-        kernels_.reset();
     }
 
     // Import the image's memory into CUDA once and make it a surface.
     bool ensure_direct_image(Tex& t) {
         Direct& d = t.direct;
-        if (d.image.surface) return true;
+        if (d.image) return true;
         if (!d.exportable || d.broken) return false;
         d.broken = true;   // cleared below on success; a failed import is not retried
 #ifdef _WIN32
@@ -2111,8 +2099,8 @@ private:
         if (vkGetMemoryWin32HandleKHR(device_, &gi, &h) != VK_SUCCESS) return false;
         d.win32_handle = h;
 
-        d.image = pairing_->image(h, d.mem_size, t.w, t.h);
-        if (!d.image.surface) {
+        d.image = pairing_->import_image(h, d.mem_size, t.w, t.h);
+        if (!d.image) {
             destroy_direct(d);
             dev_note("direct image: CUDA import failed, using the buffer path");
             return false;
@@ -2166,7 +2154,7 @@ private:
         // After anything but a direct update on this stream, wait on the GPU for
         // that update to finish; it may still be writing this image.
         if (base != 0 && !(dst.direct_value == base && dst.direct_stream == stream)) {
-            if (!pairing_->wait(io.producer_sem.get(), base, stream))
+            if (!io.producer_sem->wait(base, stream))
                 return dev_bail("direct: chain wait failed");
         }
         // Only frames from before the last swap can still be sampling the back
@@ -2178,14 +2166,14 @@ private:
             vkGetSemaphoreCounterValueKHR(device_, frame_timeline_, &frames_done) == VK_SUCCESS &&
             frames_done < last_sampler) {
             ++stats_frame_waits_;
-            if (!pairing_->wait(producer_frame_sem_.get(), last_sampler, stream))
+            if (!producer_frame_sem_->wait(last_sampler, stream))
                 return dev_bail("direct: frame wait failed");
         }
 
         std::string error;
-        if (!kernels_->write_image(t, target.direct.image, is_cmap ? lut256 : nullptr, vmin, vmax, error))
+        if (!target.direct.image->write(t, is_cmap ? lut256 : nullptr, vmin, vmax, error))
             return dev_bail(error.c_str());
-        if (!pairing_->signal(io.producer_sem.get(), base + 1, stream))
+        if (!io.producer_sem->signal(base + 1, stream))
             return dev_bail("direct: semaphore signal failed");
 
         io.timeline_value = base + 1;
@@ -2278,7 +2266,7 @@ private:
         }
 
         const uint64_t base = io.timeline_value;
-        if (!pairing_->signal(io.producer_sem.get(), base + 1, desc.stream))
+        if (!io.producer_sem->signal(base + 1, desc.stream))
             return dev_bail("import-pipelined: semaphore signal failed");
 
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -2414,14 +2402,13 @@ private:
     uint64_t stats_direct_ = 0, stats_buffer_ = 0;
     uint64_t stats_frame_waits_ = 0, stats_retire_blocks_ = 0;
     double stats_retire_ms_ = 0.0;
-    std::unique_ptr<caliper::device::Kernels> kernels_;
     // Each frame submission signals ++frame_value_ on this timeline, which CUDA
     // has imported. frame_timeline_ is null until the direct path first runs.
     VkSemaphore direct_frame_timeline_ = VK_NULL_HANDLE;
     VkSemaphore frame_timeline_ = VK_NULL_HANDLE;
     uint64_t frame_value_ = 0;
     void* frame_sem_handle_ = nullptr;
-    std::shared_ptr<void> producer_frame_sem_;
+    std::shared_ptr<caliper::device::SharedEvent> producer_frame_sem_;
     uint8_t device_uuid_[16] = {};
     std::unique_ptr<caliper::device::Interop> pairing_;
 

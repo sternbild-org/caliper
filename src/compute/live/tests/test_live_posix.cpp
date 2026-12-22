@@ -250,7 +250,7 @@ struct Producer {
 
 std::shared_ptr<void> reader_device() {
 #ifdef __APPLE__
-    if (!caliper_test::force_no_gpu()) return caliper::device::buffer_adapter().native_device(nullptr, nullptr).handle;
+    if (!caliper_test::force_no_gpu()) return caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
 #endif
     return {};
 }
@@ -409,8 +409,10 @@ int cuda_session(const char* token, const char* file, int ordinal) {
             const auto& slot = next.slot;
             const auto& snap = slot.snapshot;
             last[view->key] = snap.seq;
+            void* context = nullptr;
+            if (caliper_host::cudadrv::host_api().cuCtxGetCurrent(&context)) std::_Exit(1);
             std::cout << "held " << slot.key << ' ' << snap.seq << ' ' << snap.slot << ' '
-                      << (uintptr_t)slot.context << ' ' << (uintptr_t)snap.host_base << ' ' << slot.segment_bytes;
+                      << (uintptr_t)context << ' ' << (uintptr_t)snap.host_base << ' ' << slot.segment_bytes;
             for (auto span : {slot.payload, slot.aux, slot.stats})
                 std::cout << ' ' << (uintptr_t)span.data << ' ' << span.bytes;
             std::cout << std::endl;
@@ -549,7 +551,7 @@ TEST_CASE("live/posix: discovery, snapshots and claims across processes") {
     CHECK(next.auxiliary().data == next.memory.handle);
 #ifdef __APPLE__
     CHECK(next.device == CALIPER_DEV_METAL);
-    CHECK(next.memory.kind == caliper::device::ExternalKind::MetalBuffer);
+    CHECK(next.memory.kind == caliper::device::ExternalKind::NativeBuffer);
     std::unique_ptr<const void, decltype(&CFRelease)> keep(CFRetain(next.memory.handle), CFRelease);
 #else
     CHECK(next.device == CALIPER_DEV_CPU);

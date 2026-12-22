@@ -303,7 +303,7 @@ bool apply_typed(CaliperCore* core, View& v, const Snapshot& s) {
         ls.flags |= CALIPER_LIVE_APPLY_HAS_STEP;
         ls.step = s.step;
     }
-    if (!caliper_core_live_apply(core, &ls)) {
+    if (!caliper_live_views::apply(core, &ls, &s.memory)) {
         v.error = caliper_core_last_error(core);
         return false;
     }

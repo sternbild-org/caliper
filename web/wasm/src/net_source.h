@@ -24,7 +24,7 @@
 // and a series ring of fixed capacity indexed by absolute value index.
 #pragma once
 
-#include "runtime/live/live_clock.h"
+#include "compute/live/live_clock.h"
 #include "compute/live/live_source.h"
 #include "runtime/live/scene_piece_form.h"
 #include "runtime/live/scene_queue.h"

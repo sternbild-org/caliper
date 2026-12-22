@@ -1067,8 +1067,8 @@ def compile_helper(work_dir: Path, repo_root: Path, build_dir: Path) -> Path:
 
     cmd = [
         "clang++", "-std=c++17", "-fobjc-arc", "-O2", "-dynamiclib",
-        "-I", str(repo_root / "include"),
-        "-I", str(repo_root / "sdk" / "include"),
+        "-I", str(repo_root / "sdk" / "c" / "include"),
+        "-I", str(repo_root / "sdk" / "instrument" / "include"),
         str(src_path),
         "-o", str(dylib_path),
         "-L", str(build_dir), f"-Wl,-rpath,{build_dir}", "-lcaliper_embed",

@@ -57,15 +57,8 @@ std::unique_ptr<Segment> Host::allocate(uint64_t bytes, void*, std::string& erro
         memory.handle = memory.owner.get();
         memory.size = bytes;
     }
-    return import_memory(memory, cpu, error, nullptr);
-}
-
-std::unique_ptr<Segment> Host::import_memory(const ExternalMemory& memory, int index,
-                                             std::string& error, void*) {
-    // A host import must keep its pages valid until the last reader releases them.
-    if (index != cpu || memory.kind != ExternalKind::HostMemory || !memory.handle ||
-        !memory.owner || !memory.size || memory.size > SIZE_MAX) {
-        error = "Expected a retained host allocation.";
+    if (!memory.handle) {
+        error = "Could not allocate host memory.";
         return {};
     }
     auto result = std::make_unique<Segment>();
@@ -122,15 +115,6 @@ bool Host::copy_to_host(const Segment& segment, void* destination, std::string& 
         return false;
     }
     std::memmove(destination, segment.host_pointer, static_cast<size_t>(segment.bytes));
-    return true;
-}
-
-bool Host::copy_from_host(const void* source, Segment& segment, std::string& error) {
-    if (segment.memory.read_only || !segment.host_pointer || !source || segment.bytes > SIZE_MAX) {
-        error = "A host write needs a source and a writable segment.";
-        return false;
-    }
-    std::memmove(segment.host_pointer, source, static_cast<size_t>(segment.bytes));
     return true;
 }
 

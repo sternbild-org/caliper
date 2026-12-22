@@ -16,16 +16,9 @@ namespace caliper::device {
 // A host alias addresses bytes without a device driver.
 inline constexpr auto host_kind = CALIPER_DEV_CPU;
 
-inline const DeviceKind& descriptor(CaliperDeviceKind kind) {
-    for (const auto& row : device_kinds)
-        if (row.kind == kind) return row;
-    throw std::invalid_argument("Unregistered device kind");
-}
-
 constexpr int dlpack_type(CaliperDeviceKind kind) {
-    for (const auto& row : device_kinds)
-        if (row.kind == kind) return row.dlpack;
-    return 0;  // DLPack reserves zero outside DLDeviceType
+    const auto* row = description(kind);
+    return row ? row->dlpack : 0;  // DLPack reserves zero outside DLDeviceType
 }
 
 struct Info {
@@ -41,8 +34,6 @@ struct Capabilities {
     bool shared_segments;  // a browser cannot open another process's storage
     bool wraps_in_place;
     bool stream_ordered;
-    // A nonzero Instrument ABI handle type denotes an importable buffer object.
-    uint32_t buffer_handle = 0;
     // Diagnostics use the native object name when a caller passes a buffer.
     const char* buffer_name = "data pointer";
     const char* device_name = "CPU";
@@ -69,6 +60,7 @@ struct SegmentSpec {
     uint64_t bytes;
     int index;
     SegmentFile* file = nullptr;  // named storage unless a session lends a file
+    void* device = nullptr;       // a viewer can require its own native device
 };
 
 // DLPack data is the storage base. The binding checks shape and strides and
@@ -80,11 +72,6 @@ struct TensorMemory {
     uint64_t byte_offset;
     uint64_t bytes;
     std::shared_ptr<void> owner;
-    uint64_t generation = 0;  // no prior pool registration
-    // A process mapping supplies an independently known host extent. A raw
-    // accelerator address alone is never proof that the CPU can access it.
-    void* host_base = nullptr;
-    uint64_t host_bytes = 0;
 };
 
 struct Segment {
@@ -94,7 +81,6 @@ struct Segment {
     uint64_t offset;     // view within the external allocation
     uint64_t bytes;
     int index = 0;  // single-domain host, overridden for a stream submission
-    void* context = nullptr;
 };
 
 enum class ReadStatus { Pending, Complete, Failed };
@@ -124,6 +110,7 @@ public:
 
     // Pointer-based devices have no object to retain. Object-based devices
     // resolve the caller's device, the buffer's device or the system default.
+    virtual uint32_t allocation_handle() const { return 0; }
     virtual NativeDevice native_device(void*, void*) const { return {}; }
     virtual std::unique_ptr<Segment> allocate(uint64_t bytes, void* device, std::string& error) = 0;
 
@@ -132,13 +119,9 @@ public:
     virtual std::unique_ptr<Segment> wrap_tensor(const TensorMemory&, std::string& error) = 0;
     virtual std::unique_ptr<Read> read(const Segment&, const ReadSpec&, std::string& error) = 0;
 
-    // A backend can export its allocation instead of accepting a tensor handle.
-    virtual std::unique_ptr<Segment> import_memory(const ExternalMemory&, int, std::string& error,
-                                                  void* device = nullptr) = 0;
     // A backend without a matching import needs a host copy. Both buffers
     // must cover the segment's byte span, as in the producer storage calls.
     virtual bool copy_to_host(const Segment&, void* destination, std::string& error) = 0;
-    virtual bool copy_from_host(const void* source, Segment&, std::string& error) = 0;
     // Registered pools are optional. Object buffers already carry their owner.
     virtual std::shared_ptr<Storage> open_storage(int, std::string& error) {
         error = "This adapter has no registered producer pool.";
@@ -158,30 +141,59 @@ public:
 // An ABI kind can exist on a platform without its adapter.
 DeviceAdapter* find(CaliperDeviceKind kind);
 
-inline std::unique_ptr<Interop> pair(const uint8_t* uuid) {
+inline DeviceAdapter* from_dlpack(int type) {
     for (const auto& row : device_kinds)
-        if (auto* adapter = find(row.kind))
-            if (auto match = adapter->pair(uuid)) return match;
-    return {};
-}
-
-inline DeviceAdapter* stream_adapter() {
-    // Only a device with ordered reads can consume an asynchronous slot.
-    for (const auto& row : device_kinds)
-        if (auto* adapter = find(row.kind); adapter && adapter->capabilities(0).stream_ordered)
-            return adapter;
+        if (row.dlpack == type) return find(row.kind);
     return nullptr;
 }
 
-// Local session buffers must expose CPU bytes to the publisher and the viewer.
-// A pointer-based device can read those pages directly through its stream.
-inline DeviceAdapter& buffer_adapter() {
+// Only requests without a device kind use capability selection. A registry
+// order cannot decide which driver may interpret a caller's opaque handle.
+inline DeviceAdapter* select(unsigned mechanisms, std::string& error) {
+    DeviceAdapter* match = nullptr;
     for (const auto& row : device_kinds) {
-        // Registry metadata avoids opening unrelated device drivers for a host mapping.
-        if (row.object_buffer)
-            if (auto* adapter = find(row.kind)) return *adapter;
+        if (!row.supports(mechanisms)) continue;
+        auto* adapter = find(row.kind);
+        if (!adapter) continue;
+        if (match) {
+            error = "Multiple device adapters match. Specify the device kind.";
+            return nullptr;
+        }
+        match = adapter;
     }
-    return *find(CALIPER_DEV_CPU);
+    if (!match) error = "No compiled device adapter provides the requested access.";
+    return match;
+}
+
+inline DeviceAdapter& require_adapter(unsigned mechanisms) {
+    std::string error;
+    auto* adapter = select(mechanisms, error);
+    if (!adapter) throw std::runtime_error(error);
+    return *adapter;
+}
+
+inline DeviceAdapter* local_storage(std::string& error) {
+    // A host mapping suffices when no compiled adapter exports native buffers.
+    for (const auto& row : device_kinds)
+        if (row.supports(Export::NativeBuffer) && find(row.kind))
+            return select(Export::NativeBuffer, error);
+    return find(CALIPER_DEV_CPU);
+}
+
+inline std::unique_ptr<Interop> pair(const uint8_t* uuid, std::string& error) {
+    std::unique_ptr<Interop> result;
+    for (const auto& row : device_kinds) {
+        if (!row.supports(Export::SharedHandle)) continue;
+        auto* adapter = find(row.kind);
+        auto match = adapter ? adapter->pair(uuid) : nullptr;
+        if (!match) continue;
+        if (result) {
+            error = "Multiple device adapters match this graphics device.";
+            return {};
+        }
+        result = std::move(match);
+    }
+    return result;
 }
 
 inline std::unique_ptr<Segment> wrap(const CaliperTensor& t, uint64_t offset,

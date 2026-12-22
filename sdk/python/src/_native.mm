@@ -330,8 +330,9 @@ CaliperTensor to_caliper_tensor(const DLTensor& dl, uint64_t extra_offset,
     t.device_index = dl.device.device_id;
     t.stream = nullptr;
     const uint64_t off = dl.byte_offset + extra_offset;
-    if (dl.device.device_type == caliper::device::dlpack_type(caliper::device::buffer_adapter().kind())) {
-        t.device = caliper::device::buffer_adapter().kind();
+    auto* adapter = caliper::device::from_dlpack(dl.device.device_type);
+    if (adapter && caliper::device::description(adapter->kind())->supports(caliper::device::Export::NativeBuffer)) {
+        t.device = adapter->kind();
         t.data = dl.data;               // the MTLBuffer object
         *out_byte_offset = off;
     } else if (dl.device.device_type == caliper::device::dlpack_type(caliper::device::host_kind)) {
@@ -381,7 +382,7 @@ public:
     explicit SharedBuffer(size_t nbytes) {
         if (!nbytes) throw std::invalid_argument("SharedBuffer needs addressable bytes");
         std::string error;
-        buf_ = caliper::device::buffer_adapter().allocate(nbytes, nullptr, error);
+        buf_ = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).allocate(nbytes, nullptr, error);
         if (!buf_) throw std::runtime_error(error);
         // DLPack exposes the entire allocation before the first producer update.
         std::memset(buf_->host_pointer, 0, nbytes);
@@ -416,7 +417,7 @@ public:
         DLTensor& t = ctx->managed.dl_tensor;
         t.data = object ? buf_->data : buf_->host_pointer;
         t.device = DLDevice{static_cast<DLDeviceType>(caliper::device::dlpack_type(
-            object ? caliper::device::buffer_adapter().kind() : caliper::device::host_kind)), 0};
+            object ? caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind() : caliper::device::host_kind)), 0};
         t.ndim = (int)shape.size();
         t.dtype = dl;
         t.shape = ctx->shape;
@@ -780,9 +781,8 @@ public:
         d["width"] = info.width;
         d["height"] = info.height;
         d["device"] = "other";
-        for (const auto& row : caliper::device::device_kinds)
-            if (info.device == row.kind)
-                d["device"] = row.kind == caliper::device::host_kind ? row.torch : row.adapter;
+        if (const auto* row = caliper::device::description(info.device))
+            d["device"] = row->kind == caliper::device::host_kind ? row->torch : row->adapter;
         d["updates"] = info.updates;
         d["last_update_ms"] = info.last_update_ms;
         d["imported"] = info.imported != 0;
@@ -1438,7 +1438,7 @@ private:
             t.strides[i] = stride;
             stride *= s.shape[i];
         }
-        t.device = caliper::device::buffer_adapter().kind();
+        t.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
         t.device_index = 0;
         t.stream = nullptr;
 
@@ -1470,7 +1470,7 @@ private:
             a.ndim = 1;
             a.shape[0] = s.aux_n;
             a.strides[0] = 1;
-            a.device = caliper::device::buffer_adapter().kind();
+            a.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
         }
         CaliperLiveSnapshot snap{};
         snap.struct_size = sizeof snap;

@@ -321,18 +321,15 @@ private:
     }
     SlotDevice dl_device(const std::string& device) const {
         using namespace caliper::device;
-        if (device == descriptor(host_kind).torch) return slot_device(host_kind, 0);
-        const auto& buffer = descriptor(buffer_adapter().kind());
-        if (buffer.object_buffer && device == buffer.torch) {
-            if (!info_.mtl_buffer) throw std::runtime_error("The segment has no device buffer");
-            return slot_device(buffer.kind, 0, info_.mtl_buffer);
-        }
+        if (device == description(host_kind)->torch) return slot_device(host_kind, 0);
         if (stream_device_) {
             const auto [kind, index] = *stream_device_;
-            const auto& row = descriptor(static_cast<CaliperDeviceKind>(kind));
-            if (device == std::string(row.torch) + ":" + std::to_string(index))
-                return slot_device(row.kind, index);
+            const auto* row = description(static_cast<CaliperDeviceKind>(kind));
+            if (row && device == std::string(row->torch) + ":" + std::to_string(index))
+                return slot_device(row->kind, index);
         }
+        if (info_.mtl_buffer && caliper_py::buffer_output(device))
+            return slot_device(require_adapter(Export::NativeBuffer).kind(), 0, info_.mtl_buffer);
         throw std::invalid_argument("device does not match a supported live slot");
     }
 
@@ -367,8 +364,7 @@ public:
         d.struct_size = sizeof d;
         std::string s = session.value_or("");
         d.session = s.empty() ? nullptr : s.c_str();
-        auto& adapter = caliper::device::buffer_adapter();
-        auto native = mtl_buffer_ptr ? adapter.native_device(nullptr, reinterpret_cast<void*>(mtl_buffer_ptr))
+        auto native = mtl_buffer_ptr ? caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, reinterpret_cast<void*>(mtl_buffer_ptr))
                                      : caliper::device::NativeDevice{};
         if (mtl_buffer_ptr && !native.handle) throw std::invalid_argument("Unsupported buffer device");
         d.mtl_device = native.handle.get();
@@ -458,7 +454,7 @@ private:
 
 uint64_t registry_id_of_buffer(uintptr_t ptr) {
     if (!ptr) return 0;  // no device identity without a buffer
-    auto native = caliper::device::buffer_adapter().native_device(nullptr, reinterpret_cast<void*>(ptr));
+    auto native = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, reinterpret_cast<void*>(ptr));
     if (!native.handle) throw std::invalid_argument("Unsupported buffer device");
     return native.identity;
 }

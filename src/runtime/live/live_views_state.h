@@ -14,6 +14,7 @@
 #pragma once
 
 #include "caliper/live_views.h"
+#include "compute/live/live_clock.h"
 #include "runtime/embed/embed_core.h"
 #include "compute/gfx/gfx.h"
 #include "compute/live/live_source.h"   // PayloadMap
@@ -48,7 +49,7 @@ struct SceneSettings {
     bool scale_bar = true;
 };
 
-uint64_t now_ns();   // CLOCK_UPTIME_RAW ns on Apple (== Python time.monotonic_ns)
+using caliper_live::now_ns;
 
 // ---- the look of a view window's header ---------------------------------------
 // A host sets it (set_look) to draw the headers in its own type and colours;
@@ -180,7 +181,7 @@ struct View {
     std::vector<void*> pending;
     float              vmin = 0.0f, vmax = 1.0f;
     bool               have_range = false;    // last finite AUTO range
-    void*              tex_buf = nullptr;     // MTLBuffer of the last METAL payload
+    void*              tex_buf = nullptr;     // last native buffer
     const uint8_t*     tex_cpu = nullptr;     // its CPU view at data_offset (hover)
     // CPU payloads: a copy of the last one's bytes (the caller may free its own
     // on return), so hover shows values for them too; tex_cpu points here.
@@ -384,6 +385,9 @@ bool set_link(CaliperCore* core, const char* name, const char* axis, std::vector
 // How the last applied snapshot of view `name` maps onto its source; the
 // host calls it right after caliper_core_live_apply. False: no such view.
 bool set_payload_map(CaliperCore* core, const char* name, const caliper_live::PayloadMap& map);
+// Source snapshots carry the allocation for both payload and labels.
+// Direct C callers supply separate tensors and no allocation descriptor.
+int apply(CaliperCore*, const CaliperLiveSnapshot*, const caliper::device::ExternalMemory*);
 // Host-internal audio snapshot apply (keeps v1.3 caliper_core_live_apply C ABI unchanged).
 bool audio_apply(CaliperCore* core, const std::string& name, const caliper_live::Snapshot& snap,
                  std::string* why);

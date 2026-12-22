@@ -251,8 +251,8 @@ TEST_CASE("demo workspace: materialize_demo_workspace copies regular files and p
     require_regular_non_symlink(ws / "instruments" / "stroke_evidence" / "stroke_evidence.caliper.toml");
     require_regular_non_symlink(ws / "instruments" / "stroke_evidence" / "stroke_evidence.blueprint.toml");
     // Instrument id stroke_evidence and workspace piece stroke_evidence coexist without collision.
-    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "1" / "piece.toml");
-    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "1" / "ui.luau");
+    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "3" / "piece.toml");
+    require_regular_non_symlink(ws / "pieces" / "stroke_evidence" / "3" / "ui.luau");
     require_regular_non_symlink(ws / "instruments" / "decision_boundary" / "decision_boundary.caliper.toml");
     require_regular_non_symlink(ws / "instruments" / "decision_boundary" / "decision_boundary.blueprint.toml");
 
@@ -261,14 +261,18 @@ TEST_CASE("demo workspace: materialize_demo_workspace copies regular files and p
         require_regular_non_symlink(ws / "instruments" / name / (name + ".blueprint.toml"));
     }
 
-    // Verify all 13 workspace pieces were copied as regular non-symlink files.
+    // Verify every workspace piece of the bundle was copied as regular non-symlink files.
     const fs::path pieces_dir = ws / "pieces";
     REQUIRE(fs::is_directory(pieces_dir));
-    int piece_dirs = 0;
-    for (const auto& entry : fs::directory_iterator(pieces_dir)) {
-        if (entry.is_directory()) ++piece_dirs;
-    }
-    CHECK(piece_dirs == 13);
+    auto count_dirs = [](const fs::path& folder) {
+        int dirs = 0;
+        for (const auto& entry : fs::directory_iterator(folder))
+            if (entry.is_directory()) ++dirs;
+        return dirs;
+    };
+    const int bundled_pieces = count_dirs(fs::path(CALIPER_TEST_SOURCE_ROOT) / "examples" / "mnist" / "pieces");
+    REQUIRE(bundled_pieces > 0);
+    CHECK(count_dirs(pieces_dir) == bundled_pieces);
     int piece_files = 0;
     for (const auto& entry : fs::recursive_directory_iterator(pieces_dir)) {
         std::error_code ec;

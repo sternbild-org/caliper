@@ -5,29 +5,15 @@ import argparse
 import ast
 from pathlib import Path
 import re
-import tomllib
+
+import registry
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# These are the source of the mapping, the generated tables and the upstream
-# protocol declarations. Tests need concrete devices as independent inputs.
-EXTERNAL = {
-    "sdk/python/caliper/_device.py",
-    "sdk/python/caliper/_devices_gen.py",
-    "sdk/python/caliper/_env_gen.py",
-    "sdk/python/src/dlpack.h",
-}
-# The registry check verifies these exact blocks in the installed headers and
-# in the standalone startup hook. A generated marker elsewhere has no effect.
-BLOCKS = {
-    "sdk/cpp/include/caliper/caliper.hpp": ("device types", "device descriptors", "device accessors", "buffer factories"),
-    "sdk/cpp/include/caliper/embed.hpp": ("device cases",),
-    "sdk/python/caliper/_load_stages.py": ("warmup device",),
-}
 
 
 def names(root):
-    rows = tomllib.loads((root / "registry/devices.toml").read_text())["devices"]
+    rows = registry.load_registry(root, "devices")["devices"]
     # Vendor names and framework aliases can precede a new registry entry.
     words = {"apple", "amd", "intel", "nvidia", "rocm", "hip", "xpu"}
     for kind, row in rows.items():
@@ -60,9 +46,11 @@ def python_tokens(text):
 
 
 def violations(path, text, words):
-    for block in BLOCKS.get(path, ()):
-        text = re.sub(rf"(?m)^ *(?://|#) BEGIN generated {block}\n([\s\S]*?)^ *(?://|#) END generated {block}$",
-                      lambda m: "\n" * m[0].count("\n"), text)
+    # Only the exact blocks that the registry generates can contain device names.
+    for block in registry.HANDLERS["devices"].block_targets:
+        if path == block.rel:
+            pattern = rf"(?ms)^{re.escape(block.begin)}\n.*?^{re.escape(block.end)}$"
+            text = re.sub(pattern, lambda m: "\n" * m[0].count("\n"), text)
     # Match words in identifiers as well as qualified names and strings.
     device = rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])"
     if path.endswith((".py", ".pyi")):
@@ -86,10 +74,18 @@ def main():
     root = parser.parse_args().root
     words = names(root)
     errors = []
+    generated = {target.rel for handler in registry.HANDLERS.values() for target in handler.full_targets}
+    # The sole dispatch module sits beside its generated type table.
+    table = next(Path(target.rel) for target in registry.HANDLERS["devices"].full_targets
+                 if target.rel.endswith(".py"))
     for folder in ("sdk/python", "sdk/cpp"):
         for file in sorted((root / folder).rglob("*")):
             path = file.relative_to(root).as_posix()
-            if path in EXTERNAL or "tests" in file.relative_to(root).parts:
+            if path in generated or "tests" in file.relative_to(root).parts:
+                continue
+            # Dispatch belongs to the device module. The upstream DLPack header
+            # declares the protocol constants that the adapters must interpret.
+            if file == root / table.with_name("_device.py") or file.name == "dlpack.h":
                 continue
             if file.suffix in {".py", ".pyi", ".c", ".cc", ".cpp", ".h", ".hpp", ".inc", ".m", ".mm", ".cu", ".cuh"}:
                 errors.extend(violations(path, file.read_text(encoding="utf-8"), words))

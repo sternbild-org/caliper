@@ -79,7 +79,7 @@ struct Backend final : caliper_ui::UiBackend {
 };
 
 std::string read_piece() {
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/spatial_robustness/1/ui.luau";
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/spatial_robustness/2/ui.luau";
     std::ifstream in(path, std::ios::binary);
     REQUIRE_MESSAGE(in.good(), path.string());
     std::ostringstream ss;
@@ -344,23 +344,6 @@ TEST_CASE("landscape: a complete job is processed once and later frames draw the
     }
 }
 
-TEST_CASE("landscape: another digit removes the old frame in the same frame and sends at once") {
-    Harness h;
-    h.complete({7, 8});
-    REQUIRE(h.backend.shows("wrong 55"));
-    h.input.states["probe_digit"] = 9;
-    h.set_digit_image(9, one_pixel(10, 10));
-    const auto before = h.sent.size();
-    h.frame();
-    CHECK(h.sent.size() == before + 1);
-    CHECK_FALSE(h.backend.shows("of 775 grid points"));
-    CHECK_FALSE(h.backend.shows("Digit 0"));
-    // The new digit replaces the input in this frame: its header shows, with no result and no waiting text, because
-    // the piece draws only complete frames and a first frame was already shown.
-    CHECK_MESSAGE(h.backend.shows("Digit 9  label 3"), h.backend.all_texts());
-    CHECK_FALSE(h.backend.shows("Waiting for scores"));
-}
-
 TEST_CASE("landscape: the next digit button replaces the rendered frame and the pending request together") {
     Harness h;
     h.set_digit_image(1, one_pixel(10, 10));
@@ -371,40 +354,12 @@ TEST_CASE("landscape: the next digit button replaces the rendered frame and the 
     h.backend.click = ">";
     h.frame();
     CHECK(h.input.states.at("probe_digit") == 1);
-    CHECK(h.input.states.at("sr_digit") == -1);
+    CHECK(h.input.states.at("sr_digit") == 0);
     CHECK(h.backend.shows("Digit 1  label 3"));
     CHECK_FALSE(h.backend.shows("of 775 grid points"));
     REQUIRE(h.sent.size() == before + 1);
     REQUIRE(h.backend.digit.size() == 784);
     CHECK(brightest(h.backend.digit) == std::pair{10, 10});
-}
-
-TEST_CASE("landscape: while the scores of a new digit are pending the grid area shows the progress bar and its counts") {
-    Harness h;
-    h.complete({7, 8});
-    REQUIRE(h.backend.shows("wrong 55"));
-    REQUIRE(h.backend.bars.empty());  // the settled frame has no bar
-    h.input.states["probe_digit"] = 9;
-    h.set_digit_image(9, one_pixel(10, 10));
-    h.frame();
-    // No result of the old digit, the header of the new digit, and the progress with its counts.
-    CHECK_FALSE(h.backend.shows("of 775 grid points"));
-    CHECK_FALSE(h.backend.shows("Digit 0"));
-    CHECK(h.backend.shows("Digit 9  label 3"));
-    REQUIRE(h.backend.bars.size() == 1);
-    CHECK(h.backend.bars[0] == doctest::Approx(0.0f));
-    CHECK_MESSAGE(h.backend.shows("Scanning 0 of 13 up-down shifts"), h.backend.all_texts());
-    // The first request is answered: the bar moves on to the shifts that have their scores, and never back.
-    const std::size_t first_rows = Harness::up_down_count(h.sent.back());
-    h.answer_last(9);
-    REQUIRE(h.backend.bars.size() == 1);
-    CHECK(h.backend.bars[0] == doctest::Approx(static_cast<float>(first_rows) / 13.0f));
-    CHECK(h.backend.shows("Scanning " + std::to_string(first_rows) + " of 13 up-down shifts"));
-    // The last reply completes the frame: the area changes in one step to the result, with no bar and no counts.
-    h.answer_last(9);
-    CHECK(h.backend.bars.empty());
-    CHECK_FALSE(h.backend.shows("Scanning"));
-    CHECK(h.backend.shows("Digit 9  label 3  wrong 55"));
 }
 
 TEST_CASE("landscape: a late reply for the old digit changes nothing") {
@@ -836,15 +791,8 @@ TEST_CASE("landscape: draw projection identifies a different or unknown model st
     CHECK_MESSAGE(h.backend.shows("draws: step unknown"), h.backend.all_texts());
 }
 
-TEST_CASE("landscape v2: changing probe_digit keeps the previous complete landscape with a thin recompute bar and swaps in one frame") {
+TEST_CASE("landscape: changing probe_digit keeps the previous complete landscape with a thin recompute bar and swaps in one frame") {
     Harness h;
-    const auto v2_path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/spatial_robustness/2/ui.luau";
-    std::ifstream in_file(v2_path, std::ios::binary);
-    REQUIRE_MESSAGE(in_file.good(), v2_path.string());
-    std::ostringstream ss;
-    ss << in_file.rdbuf();
-    REQUIRE_MESSAGE(h.vm.load(ss.str()), h.vm.diagnostic().message);
-
     auto labels = h.input.tensors["labels"];
     labels.values[9] = 7.0;
     h.input.tensors["labels"] = labels;

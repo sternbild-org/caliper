@@ -3,7 +3,7 @@
 namespace caliper::device {
 
 @declarations@
-DeviceAdapter* @lookup@(CaliperDeviceKind kind) {
+DeviceAdapter* find(CaliperDeviceKind kind) {
     switch (kind) {
 @registrations@        default: return nullptr;  // the build lacks this adapter
     }

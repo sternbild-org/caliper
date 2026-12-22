@@ -90,11 +90,8 @@ struct VulkanSource final : SlotSource {
         if (!source) return {};
         renderer = host.slots(error);
         if (!renderer) return {};
-        adapter = caliper::device::stream_adapter();
-        if (!adapter) {
-            error = "No device adapter can read shared slots.";
-            return {};
-        }
+        adapter = caliper::device::select(caliper::device::Export::Stream, error);
+        if (!adapter) return {};
         stream = adapter->create_stream(error);
         if (!stream) return {};
         return source;

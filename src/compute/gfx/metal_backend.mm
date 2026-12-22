@@ -218,8 +218,8 @@ Caps metal_caps(id<MTLDevice> device) {
     static std::string adapter;
     adapter = device ? [[device name] UTF8String] : "";
     Caps c;
-    c.bits = kCapVertexStorage | kCapPersistentMap | kCapBlockingWait | kCapTimestamps | kCapImportMetalBuffer |
-             kCapImportHostMemory | kCapImportMetalTexture | kCapWaitMetalEvent;
+    c.bits = kCapVertexStorage | kCapPersistentMap | kCapBlockingWait | kCapTimestamps | kCapImportNativeBuffer |
+             kCapImportHostMemory | kCapImportNativeTexture | kCapWaitEvent;
     c.backend = "metal";
     c.adapter = adapter.c_str();
     if (device) {
@@ -611,9 +611,9 @@ protected:
         return b.storageMode == MTLStorageModePrivate ? nullptr : b.contents;   // private storage has no CPU view
     }
 
-    bool on_import_buffer(uint32_t slot, const ExternalBuffer& ext, ImportResult* r) override {
+    bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) override {
         grow(buffers_, slot);
-        if (ext.kind == ExternalKind::MetalBuffer) {
+        if (ext.kind == ExternalKind::NativeBuffer) {
             id<MTLBuffer> b = (__bridge id<MTLBuffer>)ext.handle;
             if (b.device.registryID != device_.registryID) {
                 r->reason = "the MTLBuffer belongs to another device";
@@ -885,7 +885,7 @@ protected:
             for (size_t i = 0; i < frame.passes().size; ++i) {
                 const Pass& pass = frame.passes()[i];
                 if (const auto* w = std::get_if<WaitPass>(&pass)) {
-                    if (w->sync.kind == ExternalSync::MetalEvent)
+                    if (w->sync.kind == ExternalSync::Event)
                         [cb encodeWaitForEvent:(__bridge id<MTLEvent>)w->sync.object value:w->sync.value];
                 } else if (const auto* c = std::get_if<CopyPass>(&pass)) {
                     const MTex& t = textures_[handle_slot(c->dst.id)];

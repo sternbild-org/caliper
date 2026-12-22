@@ -12,7 +12,7 @@ struct DeviceInfo {
     uint64_t free_memory_hint = 0;   // bytes; 0 = unknown
 };
 
-// The service caches the first available device for the process lifetime.
+// The service caches the sole available accelerator or the host for the process lifetime.
 const DeviceInfo& device_info();
 
 } // namespace caliper_host

@@ -41,7 +41,10 @@ const char* no_device_message() {
 }
 
 bool ensure_device(caliper_producer* rt) {
-    return rt->be || open_device(rt, caliper::device::buffer_adapter().native_device(nullptr, nullptr));
+    if (rt->be) return true;
+    std::string error;
+    auto* adapter = caliper::device::select(caliper::device::Export::NativeBuffer, error);
+    return adapter && open_device(rt, adapter->native_device(nullptr, nullptr));
 }
 
 Buffer output_buffer(caliper_producer* rt, const BufferDesc& bd) {
@@ -86,7 +89,10 @@ caliper_producer_status caliper_producer_create(void* device, caliper_producer**
         auto rt = std::make_unique<caliper_producer>();
         rt->created_ms = now_ms();
         if (device) {
-            auto d = caliper::device::buffer_adapter().native_device(device, nullptr);
+            std::string reason;
+            auto* provider = caliper::device::select(caliper::device::Export::NativeBuffer, reason);
+            if (!provider) return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, reason);
+            auto d = provider->native_device(device, nullptr);
             if (!d.handle)
                 return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The device is not an MTLDevice.");
             if (!open_device(rt.get(), d))
@@ -105,7 +111,10 @@ caliper_producer_status caliper_producer_import(caliper_producer* rt, const cali
     if (rt->dead) return refuse_dead(rt, error);
     const std::string name = t->name ? t->name : "";
     CALIPER_PRODUCER_POOL {
-        auto& adapter = caliper::device::buffer_adapter();
+        std::string reason;
+        auto* provider = caliper::device::select(caliper::device::Export::NativeBuffer, reason);
+        if (!provider) return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, reason);
+        auto& adapter = *provider;
         auto native = adapter.native_device(nullptr, t->buffer);
         if (!t->buffer || !native.handle)
             return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
@@ -120,7 +129,6 @@ caliper_producer_status caliper_producer_import(caliper_producer* rt, const cali
             return fail(error, CALIPER_PRODUCER_ARGUMENT, kImportRefused,
                         "The tensor " + name + " has no bytes, too many dimensions or an unknown type.");
         const uint64_t end = t->byte_offset + t->byte_size;
-        std::string reason;
         auto view = adapter.wrap_tensor({caliper::device::dlpack_type(adapter.kind()), 0,
                                          t->buffer, t->byte_offset, t->byte_size, {}}, reason);
         if (!view || end < t->byte_offset)
@@ -177,7 +185,10 @@ caliper_producer_status caliper_producer_prepare(void* device, const char* wgsl,
                 "This build of the runtime has no WGSL compiler, so a program cannot run.");
 #else
     CALIPER_PRODUCER_POOL {
-        auto dev = caliper::device::buffer_adapter().native_device(device, nullptr);
+        std::string reason;
+        auto* provider = caliper::device::select(caliper::device::Export::NativeBuffer, reason);
+        if (!provider) return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, reason);
+        auto dev = provider->native_device(device, nullptr);
         if (!dev.handle) return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, no_device_message());
         ModuleOwner owner(nullptr, &caliper_wgsl_module_destroy);
         std::string name;

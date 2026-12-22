@@ -5,18 +5,36 @@
 
 namespace caliper::device {
 
+namespace Export {
+inline constexpr unsigned HostMemory = 1u << 0;
+inline constexpr unsigned NativeBuffer = 1u << 1;
+inline constexpr unsigned BackendBuffer = 1u << 2;
+inline constexpr unsigned Event = 1u << 3;
+inline constexpr unsigned Stream = 1u << 4;
+inline constexpr unsigned SharedHandle = 1u << 5;
+}
+
 struct DeviceKind {
     CaliperDeviceKind kind;
     int dlpack;
     const char* adapter;
     const char* torch;
-    bool object_buffer;
+    unsigned exports;
+    constexpr bool supports(unsigned mechanisms) const {
+        return (exports & mechanisms) == mechanisms;
+    }
 };
 
 inline constexpr DeviceKind device_kinds[] = {
-    {CALIPER_DEV_CPU, 1, "host", "cpu", false},
-    {CALIPER_DEV_CUDA, 2, "cuda", "cuda", false},
-    {CALIPER_DEV_METAL, 8, "metal", "mps", true},
+    {CALIPER_DEV_CPU, 1, "host", "cpu", Export::HostMemory},
+    {CALIPER_DEV_CUDA, 2, "cuda", "cuda", Export::HostMemory | Export::BackendBuffer | Export::Stream | Export::SharedHandle},
+    {CALIPER_DEV_METAL, 8, "metal", "mps", Export::NativeBuffer | Export::Event},
 };
+
+constexpr const DeviceKind* description(CaliperDeviceKind kind) {
+    for (const auto& row : device_kinds)
+        if (row.kind == kind) return &row;
+    return nullptr;
+}
 
 }  // namespace caliper::device

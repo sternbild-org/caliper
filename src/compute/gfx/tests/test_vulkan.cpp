@@ -151,8 +151,8 @@ void store_word(std::vector<uint8_t>* bytes, uint64_t offset, uint32_t value) {
     std::memcpy(bytes->data() + size_t(offset), &value, sizeof(value));
 }
 
-gfx::ExternalBuffer external(const Allocation& allocation, bool read_only) {
-    gfx::ExternalBuffer result;
+gfx::ExternalMemory external(const Allocation& allocation, bool read_only) {
+    gfx::ExternalMemory result;
     result.kind = gfx::ExternalKind::HostMemory;
     result.handle = allocation.owner->info().host_base;
     result.size = allocation.owner->info().allocation_bytes;
@@ -211,8 +211,8 @@ void retained_buffer(gfx::Backend& backend, gfx::VulkanDevice& device) {
     auto owner = std::make_shared<gfx::VulkanBuffer>();
     require(device.allocate(*owner, 4096, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &error), error);
     gfx::VulkanBufferView view{VK_NULL_HANDLE, owner->buffer, owner->size};
-    gfx::ExternalBuffer ext;
-    ext.kind = gfx::ExternalKind::VulkanBuffer;
+    gfx::ExternalMemory ext;
+    ext.kind = gfx::ExternalKind::BackendBuffer;
     ext.handle = &view;
     ext.owner = owner;
     ext.size = view.bytes;

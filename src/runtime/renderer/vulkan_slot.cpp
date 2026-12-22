@@ -172,7 +172,7 @@ struct VulkanSlotFrame::State {
             failure = "The Vulkan import would exceed the claimed pages.";
             return false;
         }
-        gfx::ExternalBuffer ext;
+        gfx::ExternalMemory ext;
         ext.handle = static_cast<uint8_t*>(s.host_base) + s.byte_offset;
         ext.size = bytes + padding;
         ext.usage = gfx::kStorage;

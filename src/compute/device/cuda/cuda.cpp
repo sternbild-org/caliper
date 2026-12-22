@@ -103,7 +103,7 @@ public:
         const auto p = cu::query_device(index);
         // Direct process mappings require both pageable access and host page tables.
         Capabilities caps{p.ats_access, p.found, p.found};
-        caps.registered_storage = p.ats_access && p.shared_physical_memory;
+        caps.registered_storage = p.registered_storage;
         return caps;
     }
 
@@ -158,31 +158,12 @@ public:
         return host().open_segment({spec.name, spec.bytes, 0, spec.file}, error);
     }
 
-    std::unique_ptr<Segment> import_memory(const ExternalMemory& memory, int index,
-                                          std::string& error, void* device) override {
-        if (!shared(index, error)) return {};
-        return host().import_memory(memory, 0, error, device);
-    }
 
     std::unique_ptr<Segment> wrap_tensor(const TensorMemory& tensor, std::string& error) override {
         if (tensor.dlpack != dlpack_type(kind()) || !tensor.data || !tensor.bytes ||
             !capabilities(tensor.index).wraps_in_place) {
             error = "Invalid CUDA tensor device or byte range.";
             return {};
-        }
-        if (tensor.host_base) {
-            // Only a known process mapping supplies a CPU alias. A device
-            // pointer with the same numeric value does not prove host access.
-            if (!shared(tensor.index, error) || tensor.data != tensor.host_base ||
-                !tensor.owner || tensor.byte_offset > tensor.host_bytes ||
-                tensor.bytes > tensor.host_bytes - tensor.byte_offset) {
-                error = "Invalid CUDA mapping extent.";
-                return {};
-            }
-            auto view = tensor;
-            view.index = 0;
-            view.dlpack = dlpack_type(CALIPER_DEV_CPU);
-            return host().wrap_tensor(view, error);
         }
         const auto& driver = cu::host_api();
         const auto address = reinterpret_cast<uintptr_t>(tensor.data);
@@ -199,14 +180,14 @@ public:
             return {};
         }
         auto view = std::make_unique<Segment>();
-        view->memory.kind = ExternalKind::DevicePointer;
-        view->memory.handle = reinterpret_cast<void*>(base);
+        // Only a copy can expose private tensor bytes to a graphics backend.
+        // Keep the address on the tensor side and leave the import handle empty.
         view->memory.size = bytes;
         view->memory.owner = tensor.owner;
         view->memory.read_only = true;
         view->data = tensor.data;
         view->bytes = tensor.bytes;
-        view->offset = address - base + tensor.byte_offset;
+        view->offset = tensor.byte_offset;
         return view;
     }
 
@@ -236,7 +217,6 @@ public:
         }
         auto input = segment;
         input.index = ordinal;
-        input.context = read->context;
         if (!spec.submit(input, spec.stream) || !read->current() || d.cuEventRecord(read->event, spec.stream)) {
             error = "CUDA could not submit or record the live slot read.";
             return {};
@@ -248,16 +228,8 @@ public:
     bool copy_to_host(const Segment& s, void* dst, std::string& error) override {
         if (s.host_pointer) return host().copy_to_host(s, dst, error);
         const auto& d = cu::host_api();
-        if (d.ok && dst && !d.cuMemcpyDtoH(dst, uintptr_t(s.memory.handle) + s.offset, s.bytes)) return true;
+        if (d.ok && dst && !d.cuMemcpyDtoH(dst, uintptr_t(s.data) + s.offset, s.bytes)) return true;
         error = "CUDA could not copy the tensor to CPU memory.";
-        return false;
-    }
-    bool copy_from_host(const void* src, Segment& s, std::string& error) override {
-        if (s.host_pointer) return host().copy_from_host(src, s, error);
-        const auto& d = cu::host_api();
-        if (d.ok && src && !s.memory.read_only &&
-            !d.cuMemcpyHtoD(uintptr_t(s.memory.handle) + s.offset, src, s.bytes)) return true;
-        error = "CUDA could not write the destination tensor.";
         return false;
     }
 

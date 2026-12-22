@@ -39,6 +39,8 @@ public:
     CudaStorage(const CudaStorage&) = delete;
     CudaStorage& operator=(const CudaStorage&) = delete;
 
+    std::unique_ptr<caliper::device::PoolMapping> import_pool(caliper::device::PoolExport,
+                                                               std::string* error) override;
     int device_ordinal() const override;
     const std::array<uint8_t, 16>& uuid() const override;
     std::shared_ptr<Allocation> allocate(uint64_t logical_bytes, uint64_t host_alignment,

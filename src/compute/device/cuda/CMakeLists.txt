@@ -17,11 +17,3 @@ if(WIN32)
     target_sources(${device_target} PRIVATE interop_win.cpp)
     target_include_directories(${device_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
-
-# Only the graphics producer needs the Vulkan file descriptor exporter.
-if(CALIPER_WITH_VULKAN AND NOT WIN32)
-    add_library(caliper_cuda_storage STATIC cuda_pool.cpp)
-    target_link_libraries(caliper_cuda_storage PUBLIC ${device_target} volk::volk)
-    set_target_properties(caliper_cuda_storage PROPERTIES
-        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-endif()

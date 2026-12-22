@@ -55,7 +55,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     nanobind_add_module(_live NB_STATIC src/_live.cpp)
     set_target_properties(_live PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     if(APPLE)
-        target_link_libraries(_live PRIVATE libcaliper caliper_device caliper::sdk "-framework Metal" "-framework Foundation")
+        target_link_libraries(_live PRIVATE libcaliper caliper_device caliper::sdk)
         target_link_options(_live PRIVATE "LINKER:-exported_symbol,_PyInit__live")
     else()
         target_link_libraries(_live PRIVATE caliper_live_posix ${CMAKE_DL_LIBS})
@@ -81,7 +81,7 @@ if(APPLE AND TARGET caliper_producer)
     target_link_libraries(_producer PRIVATE caliper_producer "-framework Metal" "-framework Foundation")
     target_link_options(_producer PRIVATE "LINKER:-exported_symbol,_PyInit__producer")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    if(TARGET caliper_cuda_storage AND TARGET caliper::wgsl AND TARGET caliper_builder_programs)
+    if(CALIPER_WITH_VULKAN AND TARGET caliper::wgsl AND TARGET caliper_builder_programs)
         nanobind_add_module(_producer NB_STATIC src/_producer.cpp)
         target_link_libraries(_producer PRIVATE caliper_producer volk::volk)
         set(producer_exports "${CMAKE_CURRENT_BINARY_DIR}/producer.exports")
@@ -101,13 +101,10 @@ endif()
 
 # caliper._netio — the native sender of caliper.serve() (sdk/python/src/_netio.cpp):
 # sockets, the protocol's upgrade checks, encoding and sending on a thread that
-# never takes the GIL. It links only caliper_net (src/protocol/net), no libcaliper;
+# never takes the GIL. It links caliper_net and the device registry, without libcaliper;
 # sdk/python/netio/CMakeLists.txt builds the same module on its own.
 nanobind_add_module(_netio NB_STATIC src/_netio.cpp)
-target_link_libraries(_netio PRIVATE caliper_net caliper_device)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_DL_LIBS)
-    target_link_libraries(_netio PRIVATE ${CMAKE_DL_LIBS})
-endif()
+target_link_libraries(_netio PRIVATE caliper_net caliper_device ${CMAKE_DL_LIBS})
 set_target_properties(_netio PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(APPLE)
     target_link_options(_netio PRIVATE "LINKER:-exported_symbol,_PyInit__netio")

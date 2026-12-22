@@ -19,13 +19,16 @@ std::shared_ptr<void> map(const SegmentSpec& spec, bool create, std::string& err
     if (spec.name.find('/') != std::string::npos ||
         spec.bytes > static_cast<uint64_t>(std::numeric_limits<off_t>::max())) {
         error = "Invalid POSIX segment name or length.";
+        errno = EINVAL;
         return {};
     }
     const bool named = !spec.file;
     const int fd = named ? shm_open(name.c_str(), create ? O_CREAT | O_EXCL | O_RDWR : O_RDWR, 0600)
                          : spec.file->descriptor;
     if (fd < 0) {
-        error = std::strerror(errno);
+        const int reason = errno;
+        error = std::strerror(reason);
+        errno = reason;
         return {};
     }
     const auto bytes = static_cast<off_t>(spec.bytes);
@@ -63,6 +66,7 @@ std::shared_ptr<void> map(const SegmentSpec& spec, bool create, std::string& err
     if (failure) {
         if (named && create) shm_unlink(name.c_str());
         error = std::strerror(failure);
+        errno = failure;
         return {};
     }
     // The reader can finish after the producer removes the name.

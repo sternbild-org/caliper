@@ -7,17 +7,22 @@
 
 namespace caliper_live {
 
-using NetDevice = caliper::device::NativeDevice;
-inline NetDevice net_device(void* device) {
-    return caliper::device::buffer_adapter().native_device(device, nullptr);
+struct NetDevice {
+    caliper::device::DeviceAdapter* adapter;
+    std::shared_ptr<void> handle;
+};
+inline NetDevice net_device(void* device, std::string& error) {
+    auto* adapter = caliper::device::local_storage(error);
+    return {adapter, adapter ? adapter->native_device(device, nullptr).handle : nullptr};
 }
 
 class NetBuffer {
 public:
     bool allocate(const NetDevice& device, size_t bytes) {
         std::string error;
-        auto next = caliper::device::buffer_adapter().allocate(bytes, device.handle.get(), error);
+        auto next = device.adapter->allocate(bytes, device.handle.get(), error);
         if (!next) return false;
+        kind_ = device.adapter->kind();
         buffer_ = std::move(next);
         return true;
     }
@@ -25,13 +30,14 @@ public:
     void* data() const { return buffer_->host_pointer; }
     void describe(Snapshot& out, uint64_t bytes) const {
         out.borrow_host(data(), bytes);
-        out.device = caliper::device::buffer_adapter().kind();
+        out.device = kind_;
         out.memory = buffer_->memory;
         out.memory.size = bytes;
         out.memory.read_only = true;  // the next write requires a free slot
     }
 
 private:
+    CaliperDeviceKind kind_ = CALIPER_DEV_CPU;
     std::unique_ptr<caliper::device::Segment> buffer_;
 };
 

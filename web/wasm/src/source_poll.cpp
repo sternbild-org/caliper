@@ -45,7 +45,7 @@ bool apply(CaliperCore* core, PolledView& v, const caliper_live::Snapshot& s, bo
     ls.label_count = s.label_count;
     ls.seq = s.seq;
     ls.stamp_ns = s.stamp_ns;   // already in the viewer's clock (live_clock.h)
-    if (!caliper_core_live_apply(core, &ls)) {
+    if (!caliper_live_views::apply(core, &ls, &s.memory)) {
         v.error = caliper_core_last_error(core);
         return false;
     }

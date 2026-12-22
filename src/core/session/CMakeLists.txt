@@ -68,6 +68,7 @@ add_library(caliper_builder_session STATIC
     annotation_commands.cpp
     values.cpp
     history.cpp
+    cursor.cpp
     references.cpp
     steps_window.cpp
     operator_steps.cpp

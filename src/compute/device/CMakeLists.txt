@@ -10,6 +10,9 @@ function(caliper_device_folder folder kind)
     # Public bindings describe all kinds, even those without an implementation.
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${folder}/CMakeLists.txt")
         add_subdirectory("${folder}")
+    elseif(folder STREQUAL "host")
+        # The isolated test registry uses the same host storage implementation.
+        add_subdirectory("${device_root}/src/compute/device/host" host)
     endif()
 endfunction()
 
@@ -23,7 +26,7 @@ function(caliper_register_adapter)
     set_property(TARGET ${device_target} APPEND PROPERTY adapters "${folder}")
 endfunction()
 
-function(caliper_device_registry lookup)
+function(caliper_device_registry)
     get_target_property(declarations ${device_target} declarations)
     get_target_property(registrations ${device_target} registrations)
     set(output "${CMAKE_CURRENT_BINARY_DIR}/${device_target}_registry.cpp")
@@ -32,7 +35,7 @@ function(caliper_device_registry lookup)
 endfunction()
 
 include("${device_root}/src/compute/devices.gen.cmake")
-caliper_device_registry(find)
+caliper_device_registry()
 
 if(BUILD_TESTS)
     enable_testing()

@@ -282,17 +282,27 @@ enum Cap : uint64_t {
     kCapPersistentMap      = 1ull << 1,   // host-visible buffers stay mapped
     kCapBlockingWait       = 1ull << 2,   // wait(serial) may block; never in a browser
     kCapTimestamps         = 1ull << 3,   // GPU time per pass
-    kCapImportMetalBuffer  = 1ull << 8,   // an id<MTLBuffer> of this device, in place
+    kCapImportNativeBuffer = 1ull << 8,   // a native buffer object on this device
     kCapImportHostMemory   = 1ull << 9,   // page-aligned host memory wrapped in place
-    kCapImportWin32Memory  = 1ull << 10,  // an exportable CUDA allocation, through Vulkan external memory
-    kCapImportMetalTexture = 1ull << 11,
-    kCapCudaWritesTexture  = 1ull << 12,  // a CUDA kernel writes a layer texture (the direct path)
-    kCapWaitMetalEvent     = 1ull << 13,  // reads ordered after an MTLSharedEvent value
-    kCapWaitCudaStream     = 1ull << 14,  // reads ordered after a CUDA stream, by a shared timeline semaphore
+    kCapImportBackendBuffer = 1ull << 10, // retained view of a buffer the backend allocated
+    kCapImportNativeTexture = 1ull << 11,
+    kCapWaitEvent          = 1ull << 13,  // the queue can wait on a producer event value
     kCapDepthWholeCopy     = 1ull << 15,  // a copy from a depth texture covers all of it (WebGPU): no region of it is read
 };
 
+using caliper::device::ExternalKind;
+
 struct Caps {
+    bool imports(ExternalKind kind) const {
+        switch (kind) {
+            case ExternalKind::NativeBuffer: return has(kCapImportNativeBuffer);
+            case ExternalKind::BackendBuffer: return has(kCapImportBackendBuffer);
+            case ExternalKind::HostMemory: return has(kCapImportHostMemory);
+            case ExternalKind::NativeTexture: return has(kCapImportNativeTexture);
+        }
+        return false;
+    }
+
     uint64_t bits = 0;
     Limits limits;
     const char* backend = "";      // metal, vulkan, webgpu (browser), dawn, recording
@@ -357,12 +367,11 @@ private:
 enum class Route : uint32_t { InPlace, CopiedOnGpu, CopiedFromHost, Refused };
 const char* route_name(Route r);   // in-place, copied-on-gpu, copied-from-host, refused
 
-using caliper::device::ExternalKind;
 using caliper::device::ExternalSync;
-using ExternalBuffer = caliper::device::ExternalMemory;
+using caliper::device::ExternalMemory;
 
 struct ExternalTexture {
-    ExternalKind kind = ExternalKind::MetalTexture;
+    ExternalKind kind = ExternalKind::NativeTexture;
     void* handle = nullptr;
     uint32_t width = 0, height = 0;
     Format format = Format::RGBA8Unorm;
@@ -464,7 +473,7 @@ public:
     // layer never writes imported memory, and neither may a caller through this pointer.
     void* mapped(Buffer b);
 
-    ImportResult import_buffer(const ExternalBuffer& ext);
+    ImportResult import_buffer(const ExternalMemory& ext);
     ImportResult import_texture(const ExternalTexture& ext);
 
     Serial submit(Frame&& frame);                    // 0: refused and nothing encoded (decision 13)
@@ -541,7 +550,7 @@ protected:
                                   std::string* error) = 0;
     virtual void* on_mapped(uint32_t slot) = 0;
     // Fills route, bytes_copied and reason; the core sets the handle, path and the stats.
-    virtual bool on_import_buffer(uint32_t slot, const ExternalBuffer& ext, ImportResult* r) = 0;
+    virtual bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) = 0;
     virtual bool on_import_texture(uint32_t slot, const ExternalTexture& ext, ImportResult* r) = 0;
     // Encodes and commits a validated frame. Reports completion with complete(serial).
     virtual bool on_submit(Serial s, const Frame& frame, Stats* stats, std::string* error) = 0;

@@ -34,7 +34,7 @@ std::unique_ptr<Segment> describe(id<MTLBuffer> buffer, uint64_t offset, uint64_
     }
     auto result = std::make_unique<Segment>();
     auto& memory = result->memory;
-    memory.kind = ExternalKind::MetalBuffer;
+    memory.kind = ExternalKind::NativeBuffer;
     memory.owner = retain(buffer);
     result->data = memory.handle = memory.owner.get();
     memory.size = buffer.length;
@@ -69,10 +69,12 @@ public:
         }
     }
 
+    uint32_t allocation_handle() const override { return CALIPER_ALLOC_HANDLE_MTLBUFFER; }
+
     Capabilities capabilities(int index) const override {
         if (index != 0) return {};
         // A published shared buffer is already coherent. The renderer orders its own queue.
-        return {true, true, false, CALIPER_ALLOC_HANDLE_MTLBUFFER, "MTLBuffer", "METAL"};
+        return {true, true, false, "MTLBuffer", "METAL"};
     }
 
     std::unique_ptr<Segment> allocate(uint64_t bytes, void* device, std::string& error) override {
@@ -87,8 +89,9 @@ public:
         }
     }
 
+private:
     std::unique_ptr<Segment> import_memory(const ExternalMemory& memory, int index,
-                                          std::string& error, void* device) override {
+                                          std::string& error, void* device) {
         @autoreleasepool {
             auto dev = resolve(device);
             // newBufferWithBytesNoCopy requires page-aligned pages and a page multiple.
@@ -107,6 +110,7 @@ public:
         }
     }
 
+public:
     std::unique_ptr<Segment> create_segment(const SegmentSpec& spec, std::string& error) override {
         return mapped(spec, true, error);
     }
@@ -130,9 +134,6 @@ public:
     bool copy_to_host(const Segment& s, void* dst, std::string& error) override {
         return host().copy_to_host(s, dst, error);
     }
-    bool copy_from_host(const void* src, Segment& s, std::string& error) override {
-        return host().copy_from_host(src, s, error);
-    }
 
 private:
     static DeviceAdapter& host() { return *find(CALIPER_DEV_CPU); }
@@ -147,7 +148,7 @@ private:
         spec.bytes = ((bytes + page - 1) / page) * page;
         auto pages = create ? host().create_segment(spec, error) : host().open_segment(spec, error);
         if (!pages) return {};
-        auto result = import_memory(pages->memory, spec.index, error, nullptr);
+        auto result = import_memory(pages->memory, spec.index, error, spec.device);
         if (result) result->bytes = bytes;
         return result;
     }

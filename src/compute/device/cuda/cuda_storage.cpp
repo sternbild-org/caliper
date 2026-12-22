@@ -181,16 +181,9 @@ std::shared_ptr<CudaStorage> CudaStorage::create(int device_ordinal, std::string
     impl->driver = &driver;
     impl->ordinal = device_ordinal;
     if (!cuda_ok(driver, driver.cuDeviceGet(&impl->device, device_ordinal), "cuDeviceGet", error)) return {};
-    // The first three attributes are the Linux shared physical pool contract.
-    const int attributes[] = {18, 88, 100, 19, 41, 99};
-    for (const int attribute : attributes) {
-        int value = 0;
-        if (!cuda_ok(driver, driver.cuDeviceGetAttribute(&value, attribute, impl->device),
-                     "cuDeviceGetAttribute", error)) return {};
-        if (value != 1) {
-            fail(error, "The CUDA device does not support the registered host memory contract.");
-            return {};
-        }
+    if (!cu::query_device(device_ordinal).registered_storage) {
+        fail(error, "The CUDA device does not support the registered host memory contract.");
+        return {};
     }
     cu::CUuuid uuid{};
     if (!cuda_ok(driver, driver.cuDeviceGetUuid(&uuid, impl->device), "cuDeviceGetUuid", error)) return {};
@@ -198,6 +191,79 @@ std::shared_ptr<CudaStorage> CudaStorage::create(int device_ordinal, std::string
     if (!cuda_ok(driver, driver.cuDevicePrimaryCtxRetain(&impl->context, impl->device),
                  "cuDevicePrimaryCtxRetain", error)) return {};
     return std::shared_ptr<CudaStorage>(new CudaStorage(std::move(impl)));
+}
+
+namespace {
+struct Mapping final : caliper::device::PoolMapping {
+    const cu::HostApi& driver;
+    cu::CUcontext context;
+    cu::CUexternalMemory memory{};
+    cu::CUdeviceptr pointer{};
+    cu::CUexternalSemaphore ready{}, done{};
+
+    Mapping(const cu::HostApi& api, cu::CUcontext ctx) : driver(api), context(ctx) {}
+    ~Mapping() override {
+        CurrentContext active(driver, context, nullptr);
+        if (!active) return;
+        if (pointer) driver.cuMemFree(pointer);
+        if (memory) driver.cuDestroyExternalMemory(memory);
+        if (ready) driver.cuDestroyExternalSemaphore(ready);
+        if (done) driver.cuDestroyExternalSemaphore(done);
+    }
+    uint64_t address() const override { return pointer; }
+    bool drain() override {
+        CurrentContext active(driver, context, nullptr);
+        return active && driver.cuCtxSynchronize() == cu::CUDA_SUCCESS;
+    }
+    bool acquire(std::string* error) override {
+        CurrentContext active(driver, context, error);
+        cu::ExternalSemaphoreWaitParams wait{};
+        return active && cuda_ok(driver, driver.cuWaitExternalSemaphoresAsync(&ready, &wait, 1, nullptr),
+                                "cuWaitExternalSemaphoresAsync", error) &&
+               cuda_ok(driver, driver.cuCtxSynchronize(), "cuCtxSynchronize", error);
+    }
+    bool release(std::string* error) override {
+        CurrentContext active(driver, context, error);
+        cu::ExternalSemaphoreSignalParams signal{};
+        return active && cuda_ok(driver, driver.cuSignalExternalSemaphoresAsync(&done, &signal, 1, nullptr),
+                                 "cuSignalExternalSemaphoresAsync", error);
+    }
+    bool event(int& fd, cu::CUexternalSemaphore* out, std::string* error) {
+        cu::ExternalSemaphoreHandleDesc desc{};
+        desc.type = cu::kExtSemHandleTypeOpaqueFd;
+        desc.handle.fd = fd;
+        if (!cuda_ok(driver, driver.cuImportExternalSemaphore(out, &desc), "cuImportExternalSemaphore", error))
+            return false;
+        fd = -1;
+        return true;
+    }
+};
+}  // namespace
+
+std::unique_ptr<caliper::device::PoolMapping> CudaStorage::import_pool(
+        caliper::device::PoolExport handles, std::string* error) {
+    if (!check_thread(error)) return {};
+    const auto& driver = cu::host_api();
+    cu::CUcontext current{};
+    if (!driver.ok || driver.cuCtxGetCurrent(&current) || !current || current != impl_->context) {
+        if (error) *error = "The pool needs its device's current primary context.";
+        return {};
+    }
+    auto result = std::make_unique<Mapping>(driver, current);
+    cu::ExternalMemoryHandleDesc desc{};
+    desc.type = cu::kExtMemHandleTypeOpaqueFd;
+    desc.handle.fd = handles.memory;
+    desc.size = handles.allocation_bytes;
+    if (!cuda_ok(driver, driver.cuImportExternalMemory(&result->memory, &desc), "cuImportExternalMemory", error))
+        return {};
+    handles.memory = -1;
+    cu::ExternalMemoryBufferDesc mapping{};
+    mapping.size = handles.buffer_bytes;
+    if (!cuda_ok(driver, driver.cuExternalMemoryGetMappedBuffer(&result->pointer, result->memory, &mapping),
+                 "cuExternalMemoryGetMappedBuffer", error) ||
+        !result->event(handles.ready, &result->ready, error) ||
+        !result->event(handles.done, &result->done, error)) return {};
+    return result;
 }
 
 int CudaStorage::device_ordinal() const { return impl_->ordinal; }

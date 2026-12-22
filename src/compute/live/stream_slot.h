@@ -13,7 +13,6 @@ struct SlotSpan {
 
 struct StreamSlot {
     int device = -1;
-    void* context = nullptr;
     uint64_t key = 0;
     Snapshot snapshot;
     size_t segment_bytes = 0;
@@ -27,7 +26,7 @@ std::unique_ptr<Source> open_stream_source(const std::string& session, const std
                                          std::string* error, OpenFail* why = nullptr);
 
 // A completed frame can still occupy the second claim until its final draw retires.
-inline constexpr char kClaimsBusy[] = "Both CUDA slot claims are in use.";
+inline constexpr char kClaimsBusy[] = "Both stream slot claims are in use.";
 
 // Enqueue all reads in submit on the supplied non-default stream. Keep its
 // context current and its resources alive through completion. The spans stay

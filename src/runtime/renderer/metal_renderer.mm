@@ -14,8 +14,10 @@
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
 #include "runtime/renderer/host_renderer.h"
+#include "runtime/tensor_bridge/tensor_bridge.h"
 #include "protocol/env_gen.h"
 #include "compute/gfx/gfx.h"
+#include "compute/device/device_adapter.h"
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
 #include "runtime/ui/frame_textures.h"
@@ -101,19 +103,6 @@ struct CmapParams {
     uint32_t w, h, sx, sy;
     float    vmin, vmax;
 };
-
-// Byte extent a tensor addresses: (max linear element index + 1) * elem_size,
-// from shape×strides. The bridge already bounds this in *elements* against a
-// sane cap, but only the backend sees the actual id<MTLBuffer> — so the device
-// paths bound the buffer's real byte length here before dispatch. A short
-// buffer (e.g. a caller passing a half-sized MTLBuffer) is rejected rather than
-// letting the shader/blit read past the allocation and fault the GPU.
-static uint64_t tensor_extent_bytes(const CaliperTensor& t, uint64_t elem_size) {
-    uint64_t maxidx = 0;
-    for (int i = 0; i < t.ndim; ++i)
-        maxidx += (uint64_t)(t.shape[i] - 1) * (uint64_t)t.strides[i];
-    return (maxidx + 1) * elem_size;
-}
 
 class MetalRenderer final : public HostRenderer {
 public:
@@ -695,14 +684,18 @@ public:
 
     // Device-resident update: t.data is an id<MTLBuffer> living on this device.
     // No CPU roundtrip on either path. Returns false -> caller CPU-stages.
+    unsigned tensor_imports() const override { return caliper::device::Export::NativeBuffer; }
     bool tex_update_from_device(uint64_t tex, const CaliperTensor& t,
                                 const uint32_t* lut256,
                                 float vmin, float vmax) override {
         id<MTLTexture> dst = lookup(tex);
         if (dst == nil) return false;
-        if (t.device != CALIPER_DEV_METAL || t.data == nullptr) return false;
-        id<MTLBuffer> src = (__bridge id<MTLBuffer>)t.data;
-        if (src == nil) return false;
+        if (t.device != interop_device()) return false;
+        std::string error;
+        auto view = caliper::device::wrap(t, 0, tensor_extent_bytes(t), error);
+        if (!view) return false;
+        id<MTLBuffer> src = (__bridge id<MTLBuffer>)view->data;
+        if (src.device.registryID != device_.registryID) return false;
 
         if (t.dtype == CALIPER_DT_F32 && lut256 != nullptr)
             return colormap_compute_from(tex, dst, src, 0, t, lut256, vmin, vmax,
@@ -722,10 +715,14 @@ public:
                                         uint32_t handle_type) override {
         if (handle_type != CALIPER_ALLOC_HANDLE_MTLBUFFER) return 0;
         if (os_handle == nullptr || size_bytes == 0 || device_ == nil) return 0;
-        id<MTLBuffer> buf = (__bridge id<MTLBuffer>)os_handle;
-        if (buf == nil) return 0;
+        CaliperTensor allocation{};
+        allocation.device = interop_device();
+        allocation.data = os_handle;
+        std::string error;
+        auto view = caliper::device::wrap(allocation, 0, size_bytes, error);
+        if (!view) return 0;
+        id<MTLBuffer> buf = (__bridge id<MTLBuffer>)view->data;
         if (buf.device.registryID != device_.registryID) return 0;  // wrong GPU
-        if (buf.length < size_bytes) return 0;   // caller overclaims — refuse
         const uint64_t iid = next_import_id_++;
         imported_[iid] = buf;                    // ARC strong ref IS the dup
         return iid;
@@ -779,7 +776,7 @@ public:
         id<MTLTexture> dst = lookup(tex);
         id<MTLBuffer>  src = lookup_import(alloc);
         if (dst == nil || src == nil) return false;
-        if (offset_bytes % 4 != 0 || offset_bytes > src.length) return false;
+        if (offset_bytes % 4 != 0) return false;
         if (desc.dtype == CALIPER_DT_F32) {
             const uint32_t* lut = colormap_lut(colormap);
             if (lut == nullptr) return false;
@@ -1114,8 +1111,6 @@ private:
                                const uint32_t* lut256, float vmin, float vmax,
                                bool imported) {
         if (!ensure_pipeline()) return false;
-        if (tensor_extent_bytes(t, sizeof(float)) > src.length - src_offset)
-            return false;   // buffer too short for the declared extent at offset
 
         CmapParams p{};
         p.w = (uint32_t)dst.width;
@@ -1168,8 +1163,6 @@ private:
         NSUInteger w = (NSUInteger)t.shape[1];
         NSUInteger c = (t.ndim >= 3) ? (NSUInteger)t.shape[2] : 1;
         if (c != 4 || w != dst.width || h != dst.height) return false;  // RGBA8 only
-        if (tensor_extent_bytes(t, 1) > src.length - src_offset)
-            return false;   // buffer too short for the declared extent at offset
 
         NSUInteger bytesPerRow = w * 4;
         id<MTLCommandBuffer> cb = [queue_ commandBuffer];

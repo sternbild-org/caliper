@@ -61,9 +61,9 @@ public:
     virtual void tex_release(uint64_t tex) = 0;
     virtual uint64_t tex_imtexture_id(uint64_t tex) = 0;            // for ImGui::Image
 
-    // Device-resident update: src is a CaliperTensor whose data lives on this
-    // backend's device (METAL buffer for metal). Returns false -> caller
-    // falls back to CPU staging.
+    // The renderer declares the access mechanism it needs on its paired
+    // device. Zero means the renderer accepts only host uploads.
+    virtual unsigned tensor_imports() const { return 0; }
     virtual bool tex_update_from_device(uint64_t tex, const CaliperTensor& t,
                                         const uint32_t* lut256 /*nullable*/,
                                         float vmin, float vmax) = 0;

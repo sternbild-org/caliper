@@ -1,0 +1,9 @@
+# A private kind for the copy route. DLPack reserves kDLExtDev for extensions.
+[devices.TEST]
+value = 3
+dlpack = 12
+adapter = "test_adapter"
+cpp = "Test"
+torch = "test"
+exports = ["HostMemory"]
+description = "A test device that copies a tensor into host storage."

@@ -29,6 +29,7 @@ struct DeviceProbe {
     bool found = false;
     bool ats_access = false;
     bool shared_physical_memory = false;
+    bool registered_storage = false;
     std::size_t total_bytes = 0;
     char name[256] = {};
 };
@@ -58,6 +59,11 @@ inline DeviceProbe query_device(int ordinal, const DeviceQueryApi& cu) {
     };
     probe.ats_access = has_attribute(pageable_memory_access) && has_attribute(uses_host_page_tables);
     probe.shared_physical_memory = has_attribute(integrated);
+    // cuda.h requires host mapping, unified addresses and host registration
+    // in addition to coherent shared physical pages for the display pool.
+    constexpr int map_host = 19, unified_address = 41, host_register = 99;
+    probe.registered_storage = probe.ats_access && probe.shared_physical_memory &&
+        has_attribute(map_host) && has_attribute(unified_address) && has_attribute(host_register);
 
     std::size_t total = 0;
     if (cu.total && cu.total(&total, device) == CUDA_SUCCESS) probe.total_bytes = total;
@@ -345,7 +351,7 @@ const DirectApi* direct_api();
 
 // ---------------------------------------------------------------------------
 // Headless host and producer surface (src/compute/producer): unified CUDA driver
-// table shared by cuda_storage.cpp, cuda_pool.cpp, and producer tests on both
+// table shared by cuda_storage.cpp and producer tests on both
 // Linux and Windows without GLFW, ImGui, or desktop dependencies.
 // ---------------------------------------------------------------------------
 

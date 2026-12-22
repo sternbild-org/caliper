@@ -1044,7 +1044,7 @@ TEST_CASE("audio HTTP: Condition 4 all 10 security stages on GET /v0/audio") {
 TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO is off") {
     void* dev_ptr = nullptr;
 #  ifdef __APPLE__
-    auto dev = caliper::device::buffer_adapter().native_device(nullptr, nullptr).handle;
+    auto dev = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
     if (!dev) return;
     dev_ptr = dev.get();
 #  endif

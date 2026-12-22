@@ -120,8 +120,8 @@ void check_submit_loss(caliper_gfx::VulkanDevice& device, std::unique_ptr<Vulkan
 
 void run(const char* session, const char* file, int ordinal, cudaStream_t stream) {
     std::string error;
-    auto* adapter = caliper::device::stream_adapter();
-    require(adapter != nullptr, "No device for shared slots");
+    auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
+    require(adapter != nullptr, error);
     auto storage = adapter->activate(ordinal, error);
     require(bool(storage), error);
     auto device = caliper_gfx::make_vulkan_device(storage->uuid, &error, true);
@@ -207,7 +207,7 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
         previous = std::move(frame);
         source->drew(slot.key, s.seq, 0);
         std::cerr << name << " seq " << s.seq << " slot " << s.slot << " offset " << s.byte_offset
-                  << " bytes " << slot.payload.bytes << " imported in place, exact RGBA8\n";
+                  << " bytes " << slot.payload.bytes << " copied_bytes " << s.copied_bytes << " imported in place, exact RGBA8\n";
         std::cout << "frame " << s.seq << ' ' << s.slot << ' ' << s.shape[1] << ' ' << s.shape[0]
                   << ' ' << s.byte_offset << ' ' << slot.payload.bytes << std::endl;
     }

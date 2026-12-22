@@ -32,12 +32,7 @@ constexpr int kWebSocketOpenTimeoutMs = 10000;
 
 double now_ms() { return emscripten_get_now(); }
 
-// The live views' clock off Apple (live_views.cpp now_ns()), which the stamps
-// are mapped into.
-uint64_t now_ns() {
-    return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
-               std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+using caliper_live::now_ns;
 
 bool on_open_cb(int, const EmscriptenWebSocketOpenEvent*, void* ud) {
     static_cast<NetSource*>(ud)->on_open();

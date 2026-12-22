@@ -45,6 +45,9 @@ struct PayloadMap {
     int64_t tile_rows = 0, tile_cols = 0;   // a tiled heatmap's mosaic of cells, 0 = not tiled
 };
 
+// A snapshot borrows its bytes until the source releases the slot claim.
+// A shared mapping can also retain the allocation in memory.owner. That
+// extends the mapping lifetime, never the claim on the published contents.
 struct Snapshot {
     caliper::device::ExternalMemory memory;
     CaliperDeviceKind device = CALIPER_DEV_CPU;  // host bytes need no device import

@@ -17,7 +17,7 @@ inline void bind_devices(nanobind::module_& m) {
         result["shared_segments"] = caps.shared_segments;
         result["wraps_in_place"] = caps.wraps_in_place;
         result["stream_ordered"] = caps.stream_ordered;
-        result["object_buffer"] = caps.buffer_handle != 0;
+        result["object_buffer"] = caliper::device::description(adapter->kind())->supports(caliper::device::Export::NativeBuffer);
         result["registered_storage"] = caps.registered_storage;
         return result;
     });
@@ -36,9 +36,9 @@ inline void bind_devices(nanobind::module_& m) {
 // the buffer by its adapter name or by its framework name.
 inline bool buffer_output(const std::string& name) {
     using namespace caliper::device;
-    if (name == descriptor(host_kind).torch) return false;
-    const auto& row = descriptor(buffer_adapter().kind());
-    if (row.object_buffer && (name == row.torch || name == row.adapter)) return true;
+    if (name == description(host_kind)->torch) return false;
+    const auto* row = description(require_adapter(Export::NativeBuffer).kind());
+    if (name == row->torch || name == row->adapter) return true;
     throw std::invalid_argument("The device cannot address this buffer");
 }
 

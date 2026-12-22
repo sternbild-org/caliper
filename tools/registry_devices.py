@@ -20,10 +20,14 @@ def validate(data: dict[str, Any]) -> None:
         where = f"registry/devices.toml: devices.{name}"
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name) or not isinstance(row, dict):
             raise ValueError(f"{where} must be an uppercase device table")
-        if set(row) - {"dlpack_aliases"} != {*seen, "description", "object_buffer"}:
-            raise ValueError(f"{where} requires {', '.join(seen)}, object_buffer and description")
-        if type(row["object_buffer"]) is not bool:
-            raise ValueError(f"{where}.object_buffer must be a boolean")
+        if set(row) - {"dlpack_aliases"} != {*seen, "description", "exports"}:
+            raise ValueError(f"{where} requires {', '.join(seen)}, description and exports")
+        exports = row["exports"]
+        mechanisms = {"HostMemory", "NativeBuffer", "BackendBuffer", "Event", "Stream", "SharedHandle"}
+        if (not isinstance(exports, list) or not exports or
+                any(not isinstance(key, str) or key not in mechanisms for key in exports)
+                or len(set(exports)) != len(exports)):
+            raise ValueError(f"{where}.exports requires distinct memory or synchronization mechanisms")
         description = row["description"]
         if not isinstance(description, str) or not description.strip() or "*/" in description:
             raise ValueError(f"{where}.description must fit a C comment")
@@ -76,7 +80,7 @@ def cpp_buffer_factories(data):
     # a separate buffer and byte offset, as specified by DLPack.
     factories = []
     for row in data["devices"].values():
-        if not row["object_buffer"]:
+        if "NativeBuffer" not in row["exports"]:
             continue
         name = row["cpp"].lower()
         factories.append(f"""    static TensorView from_{name}(void* buffer, uint64_t byte_offset, DType dt,
@@ -105,7 +109,7 @@ def warmup_device(data):
 
 def cpp_devices(data):
     return "".join(
-        f'    {{DeviceType::{d["cpp"]}, "{d["torch"]}", {d["dlpack"]}, {str(d["object_buffer"]).lower()}}},\n'
+        f'    {{DeviceType::{d["cpp"]}, "{d["torch"]}", {d["dlpack"]}, {str("NativeBuffer" in d["exports"]).lower()}}},\n'
         for d in data["devices"].values()
     )
 
@@ -118,8 +122,11 @@ def cpp_cases(data):
 
 
 def header(data):
+    def exports(row):
+        return " | ".join(f"Export::{key}" for key in row["exports"])
+
     rows = "".join(
-        f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}", "{d["torch"]}", {str(d["object_buffer"]).lower()}}},\n'
+        f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}", "{d["torch"]}", {exports(d)}}},\n'
         for name, d in data["devices"].items()
     )
     return f"""// {BANNER}
@@ -129,16 +136,34 @@ def header(data):
 
 namespace caliper::device {{
 
+namespace Export {{
+inline constexpr unsigned HostMemory = 1u << 0;
+inline constexpr unsigned NativeBuffer = 1u << 1;
+inline constexpr unsigned BackendBuffer = 1u << 2;
+inline constexpr unsigned Event = 1u << 3;
+inline constexpr unsigned Stream = 1u << 4;
+inline constexpr unsigned SharedHandle = 1u << 5;
+}}
+
 struct DeviceKind {{
     CaliperDeviceKind kind;
     int dlpack;
     const char* adapter;
     const char* torch;
-    bool object_buffer;
+    unsigned exports;
+    constexpr bool supports(unsigned mechanisms) const {{
+        return (exports & mechanisms) == mechanisms;
+    }}
 }};
 
 inline constexpr DeviceKind device_kinds[] = {{
 {rows}}};
+
+constexpr const DeviceKind* description(CaliperDeviceKind kind) {{
+    for (const auto& row : device_kinds)
+        if (row.kind == kind) return &row;
+    return nullptr;
+}}
 
 }}  // namespace caliper::device
 """

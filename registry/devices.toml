@@ -9,7 +9,7 @@ dlpack = 1
 dlpack_aliases = [3, 11]
 torch = "cpu"
 adapter = "host"
-object_buffer = false
+exports = ["HostMemory"]
 cpp = "CPU"
 description = "The CPU, which is the fallback when the host finds no other device."
 
@@ -18,7 +18,7 @@ value = 1
 dlpack = 2
 torch = "cuda"
 adapter = "cuda"
-object_buffer = false
+exports = ["HostMemory", "BackendBuffer", "Stream", "SharedHandle"]
 cpp = "CUDA"
 description = "An NVIDIA GPU that the CUDA driver reports."
 
@@ -27,7 +27,6 @@ value = 2
 dlpack = 8
 torch = "mps"
 adapter = "metal"
-# DLPack uses the buffer object as data and carries the byte offset separately.
-object_buffer = true
+exports = ["NativeBuffer", "Event"]
 cpp = "Metal"
 description = "The Metal memory and API domain of Apple GPUs."

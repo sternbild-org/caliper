@@ -2373,10 +2373,11 @@ std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device,
         if (err) *err = "no renderer device";
         return nullptr;
     }
-    auto native = net_device(device);
+    std::string reason;
+    auto native = net_device(device, reason);
     // A rejected renderer handle must not allocate slots on the default device.
-    if (!native.handle && caliper::device::buffer_adapter().capabilities(0).buffer_handle) {
-        if (err) *err = "invalid renderer device";
+    if (!native.adapter || (!native.handle && caliper::device::description(native.adapter->kind())->supports(caliper::device::Export::NativeBuffer))) {
+        if (err) *err = native.adapter ? "invalid renderer device" : reason;
         return nullptr;
     }
     return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention));

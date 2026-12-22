@@ -42,8 +42,10 @@ struct Display {
 
     void start(GLFWwindow* window, VkSurfaceKHR* surface) {
         std::string error;
-        auto* adapter = caliper::device::stream_adapter();
-        if (!adapter) throw std::runtime_error("No device for shared slots.");
+        auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
+        if (!adapter) throw std::runtime_error(error);
+        if (!adapter->capabilities(0).registered_storage)
+            throw std::runtime_error("The display requires registered shared storage.");
         context = adapter->activate(0, error);  // the display uses the framework default
         if (!context) throw std::runtime_error(error);
         device = make_vulkan_display(window, context->uuid, surface, &error);

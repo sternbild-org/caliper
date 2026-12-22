@@ -226,6 +226,7 @@ add_library(caliper_page_runtime STATIC
     ${_builder}/session/evaluation_scope.cpp
     ${_builder}/session/event.cpp
     ${_builder}/session/history.cpp
+    ${_builder}/session/cursor.cpp
     ${_builder}/session/page_snapshot.cpp
     ${_builder}/session/panel_snapshot.cpp
     ${_builder}/session/piece_library.cpp

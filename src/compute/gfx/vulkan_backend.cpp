@@ -100,7 +100,7 @@ Caps device_caps(const VulkanDevice& device, const VkQueueFamilyProperties* grap
     Caps out;
     out.backend = "vulkan";
     out.adapter = device.properties.deviceName;
-    out.bits = kCapBlockingWait | kCapPersistentMap;
+    out.bits = kCapBlockingWait | kCapPersistentMap | kCapImportBackendBuffer;
     if (device.host_alignment) out.bits |= kCapImportHostMemory;
     out.limits.max_bind_groups = std::min(kMaxBindGroups, limits.maxBoundDescriptorSets);
     out.limits.max_dynamic_uniform_buffers = std::min(kMaxDynamicOffsets, limits.maxDescriptorSetUniformBuffersDynamic);
@@ -541,11 +541,11 @@ protected:
 
     void* on_mapped(uint32_t slot) override { return objects_->buffers[slot].mapped; }
 
-    bool on_import_buffer(uint32_t slot, const ExternalBuffer& ext, ImportResult* result) override {
+    bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* result) override {
         if (!healthy(&result->reason)) return false;
         VulkanBuffer buffer;
         result->route = Route::InPlace;
-        if (ext.kind == ExternalKind::VulkanBuffer) {
+        if (ext.kind == ExternalKind::BackendBuffer) {
             if (!objects_->device->retain_buffer(buffer, ext, &result->reason)) return false;
         } else if (!objects_->device->host_alignment ||
                    !objects_->device->import_host(buffer, ext, &result->reason)) {

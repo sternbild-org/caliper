@@ -10,10 +10,59 @@ namespace caliper::device {
 namespace {
 namespace cu = caliper_host::cudadrv;
 
-class ImageKernels final : public Kernels {
+struct Primary {
+    cu::CUdevice ordinal{};
+    cu::CUcontext context = nullptr;
+    bool current() const { return !cu::api()->cuCtxSetCurrent(context); }
+    ~Primary() {
+        if (context) cu::api()->cuDevicePrimaryCtxRelease(ordinal);
+    }
+};
+
+struct Event final : SharedEvent {
+    std::shared_ptr<Primary> device;
+    cu::CUexternalSemaphore semaphore{};
+    ~Event() override {
+        if (semaphore && device->current()) cu::api()->cuDestroyExternalSemaphore(semaphore);
+    }
+    bool signal(uint64_t value, void* stream) override {
+        cu::ExternalSemaphoreSignalParams params{};
+        params.params.fence.value = value;
+        return !cu::api()->cuSignalExternalSemaphoresAsync(&semaphore, &params, 1, stream);
+    }
+
+    bool wait(uint64_t value, void* stream) override {
+        cu::ExternalSemaphoreWaitParams params{};
+        params.params.fence.value = value;
+        return !cu::direct_api()->cuWaitExternalSemaphoresAsync(&semaphore, &params, 1, stream);
+    }
+
+};
+
+struct Buffer final : SharedBuffer {
+    std::shared_ptr<Primary> device;
+    cu::CUexternalMemory memory{};
+    cu::CUdeviceptr pointer{};
+    ~Buffer() override {
+        if (!device->current()) return;
+        if (pointer) cu::api()->cuMemFree(pointer);
+        if (memory) cu::api()->cuDestroyExternalMemory(memory);
+    }
+    void* data() const override { return reinterpret_cast<void*>(uintptr_t(pointer)); }
+    bool write(const void* source, size_t bytes, void* queue) override {
+        if (!device->current()) return false;
+        const auto src = reinterpret_cast<uintptr_t>(source);
+        if (queue) return !cu::api()->cuMemcpyDtoDAsync(pointer, src, bytes, queue);
+        return (pointer == src || !cu::api()->cuMemcpyDtoD(pointer, src, bytes)) &&
+               !cu::api()->cuCtxSynchronize();
+    }
+};
+
+class ImageKernels final {
 public:
-    ~ImageKernels() override {
-        if (module_) cu::direct_api()->cuModuleUnload(module_);
+    std::shared_ptr<Primary> device;
+    ~ImageKernels() {
+        if (module_ && device->current()) cu::direct_api()->cuModuleUnload(module_);
     }
 
     bool load() {
@@ -23,9 +72,8 @@ public:
                !api->cuModuleGetFunction(&blit_, module_, "caliper_blit_rgba8");
     }
 
-    bool write_image(const CaliperTensor& t, const ExternalMemory& image, const uint32_t* lut,
-                     float vmin, float vmax, std::string& error) override {
-        auto surface = image.surface;
+    bool write_image(const CaliperTensor& t, cu::CUsurfObject surface, const uint32_t* lut,
+                     float vmin, float vmax, std::string& error) {
         int w = int(t.shape[1]), h = int(t.shape[0]);
         // The two kernels take byte strides. The lookup maps one f32 per pixel.
         const auto item = lut ? sizeof(float) : sizeof(uint8_t);
@@ -49,11 +97,16 @@ private:
     cu::CUfunction map_ = nullptr, blit_ = nullptr;
 };
 
-struct Image {
+struct Image final : SharedImage {
+    std::shared_ptr<ImageKernels> kernels;
+    bool write(const CaliperTensor& tensor, const uint32_t* lut, float lo, float hi, std::string& error) override {
+        return kernels->device->current() && kernels->write_image(tensor, surface, lut, lo, hi, error);
+    }
     cu::CUexternalMemory memory = nullptr;
     cu::CUmipmappedArray mip = nullptr;
     cu::CUsurfObject surface = 0;
-    ~Image() {
+    ~Image() override {
+        if (!kernels->device->current()) return;
         if (surface) cu::direct_api()->cuSurfObjectDestroy(surface);
         if (mip) cu::direct_api()->cuMipmappedArrayDestroy(mip);
         if (memory) cu::api()->cuDestroyExternalMemory(memory);
@@ -62,70 +115,47 @@ struct Image {
 
 class Pair final : public Interop {
 public:
-    cu::CUdevice ordinal{};
-    cu::CUcontext context = nullptr;
-    ~Pair() override {
-        if (context) cu::api()->cuDevicePrimaryCtxRelease(ordinal);
-    }
-
+    std::shared_ptr<Primary> device = std::make_shared<Primary>();
+    std::shared_ptr<ImageKernels> kernels;
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CUDA; }
-    bool current() override { return !cu::api()->cuCtxSetCurrent(context); }
-    bool timelines() const override { return cu::api()->cuImportExternalSemaphore != nullptr; }
-    bool images() const override { return cu::direct_api() != nullptr; }
-    std::unique_ptr<Kernels> kernels() override {
-        auto result = std::make_unique<ImageKernels>();
-        if (!current() || !result->load()) return {};
-        return result;
-    }
+    bool current() override { return device->current(); }
+    bool supports_events() const override { return cu::api()->cuImportExternalSemaphore != nullptr; }
+    bool supports_images() const override { return cu::direct_api() != nullptr; }
 
-    std::shared_ptr<void> timeline(void* handle) override {
+    std::shared_ptr<SharedEvent> import_event(void* handle) override {
         cu::ExternalSemaphoreHandleDesc d{};
         d.type = cu::kExtSemHandleTypeTimelineOpaqueWin32;
         d.handle.win32.handle = handle;
-        cu::CUexternalSemaphore semaphore{};
-        if (!current() || cu::api()->cuImportExternalSemaphore(&semaphore, &d)) return {};
-        return {semaphore, cu::api()->cuDestroyExternalSemaphore};
+        auto event = std::make_shared<Event>();
+        event->device = device;
+        if (!current() || cu::api()->cuImportExternalSemaphore(&event->semaphore, &d)) return {};
+        return event;
     }
 
-    bool signal(void* semaphore, uint64_t value, void* stream) override {
-        cu::ExternalSemaphoreSignalParams params{};
-        params.params.fence.value = value;
-        return !cu::api()->cuSignalExternalSemaphoresAsync(&semaphore, &params, 1, stream);
-    }
-
-    bool wait(void* semaphore, uint64_t value, void* stream) override {
-        cu::ExternalSemaphoreWaitParams params{};
-        params.params.fence.value = value;
-        return !cu::direct_api()->cuWaitExternalSemaphoresAsync(&semaphore, &params, 1, stream);
-    }
-
-    bool copy(uint64_t dst, uint64_t src, size_t bytes, void* stream) override {
-        return !cu::api()->cuMemcpyDtoDAsync(dst, src, bytes, stream);
-    }
-
-    bool copy_and_wait(uint64_t dst, uint64_t src, size_t bytes) override {
-        return (dst == src || !cu::api()->cuMemcpyDtoD(dst, src, bytes)) &&
-               !cu::api()->cuCtxSynchronize();
-    }
-
-    std::shared_ptr<void> buffer(void* handle, uint64_t size, uint64_t& address) override {
+    std::shared_ptr<SharedBuffer> import_buffer(void* handle, uint64_t size) override {
         cu::ExternalMemoryHandleDesc d{};
         d.type = cu::kExtMemHandleTypeOpaqueWin32;
         d.handle.win32.handle = handle;
         d.size = size;
-        cu::CUexternalMemory memory{};
-        if (!current() || cu::api()->cuImportExternalMemory(&memory, &d)) return {};
-        std::shared_ptr<void> owner(memory, cu::api()->cuDestroyExternalMemory);
+        auto buffer = std::make_shared<Buffer>();
+        buffer->device = device;
+        if (!current() || cu::api()->cuImportExternalMemory(&buffer->memory, &d)) return {};
         cu::ExternalMemoryBufferDesc b{};
         b.size = size;
-        cu::CUdeviceptr ptr{};
-        if (cu::api()->cuExternalMemoryGetMappedBuffer(&ptr, memory, &b)) return {};
-        address = ptr;
-        return owner;
+        if (cu::api()->cuExternalMemoryGetMappedBuffer(&buffer->pointer, buffer->memory, &b)) return {};
+        return buffer;
     }
 
-    ExternalMemory image(void* handle, uint64_t size, int w, int h) override {
+    std::shared_ptr<SharedImage> import_image(void* handle, uint64_t size, int w, int h) override {
+        if (!current()) return {};
+        if (!kernels) {
+            auto loaded = std::make_shared<ImageKernels>();
+            loaded->device = device;
+            if (!loaded->load()) return {};
+            kernels = std::move(loaded);
+        }
         auto owner = std::make_shared<Image>();
+        owner->kernels = kernels;
         cu::ExternalMemoryHandleDesc d{};
         d.type = cu::kExtMemHandleTypeOpaqueWin32;
         d.handle.win32.handle = handle;
@@ -148,13 +178,7 @@ public:
             api->cuMipmappedArrayGetLevel(&level, owner->mip, 0)) return {};
         rd.res.array.hArray = level;
         if (api->cuSurfObjectCreate(&owner->surface, &rd)) return {};
-        ExternalMemory image;
-        image.kind = ExternalKind::Win32Memory;
-        image.handle = handle;
-        image.size = size;
-        image.surface = owner->surface;
-        image.owner = std::move(owner);
-        return image;
+        return owner;
     }
 };
 }  // namespace
@@ -168,8 +192,8 @@ std::unique_ptr<Interop> pair_device(const uint8_t* uuid) {
         // Ordinals can differ between graphics and compute drivers.
         if (api->cuDeviceGetUuid(&id, index) || std::memcmp(id.bytes, uuid, sizeof(id.bytes))) continue;
         auto result = std::make_unique<Pair>();
-        result->ordinal = index;
-        if (api->cuDevicePrimaryCtxRetain(&result->context, index)) return {};
+        result->device->ordinal = index;
+        if (api->cuDevicePrimaryCtxRetain(&result->device->context, index)) return {};
         return result;
     }
     return {};
