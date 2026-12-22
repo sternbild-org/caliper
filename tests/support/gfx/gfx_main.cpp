@@ -55,6 +55,22 @@ using caliper_test::vk_cuda_ready;
 
 using namespace caliper_host;
 
+using caliper_test::f32_2d;
+
+CaliperTensor caliper_test::f32_2d(const float* values, int64_t height, int64_t width) {
+    CaliperTensor t{};
+    t.struct_size = sizeof(t);
+    t.data = const_cast<float*>(values);
+    t.dtype = CALIPER_DT_F32;
+    t.ndim = 2;
+    t.shape[0] = height;
+    t.shape[1] = width;
+    t.strides[0] = width;
+    t.strides[1] = 1;
+    t.device = CALIPER_DEV_CPU;
+    return t;
+}
+
 namespace {
 
 // One GLFW init/terminate for the whole binary regardless of how many backend
@@ -72,12 +88,6 @@ struct GlfwGuard {
 GlfwGuard& glfw_guard() { static GlfwGuard g; return g; }
 
 // ---- CPU-tensor builders (shared by every backend) -------------------------
-CaliperTensor f32_2d(const float* d, int64_t h, int64_t w) {
-    CaliperTensor t{};
-    t.struct_size = sizeof(t); t.data = (void*)d; t.dtype = CALIPER_DT_F32;
-    t.ndim = 2; t.shape[0] = h; t.shape[1] = w; t.strides[0] = w; t.strides[1] = 1;
-    t.device = CALIPER_DEV_CPU; return t;
-}
 CaliperTensor u8_3d(const uint8_t* d, int64_t h, int64_t w, int64_t c) {
     CaliperTensor t{};
     t.struct_size = sizeof(t); t.data = (void*)d; t.dtype = CALIPER_DT_U8;

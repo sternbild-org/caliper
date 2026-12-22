@@ -111,15 +111,6 @@ bool vmm_rows_ready() {
     return true;
 }
 
-// Row-major 2D f32 CPU tensor over `data` (the CPU seed shape the §16 matrix uses).
-CaliperTensor f32_2d(float* data, int w, int h) {
-    CaliperTensor t{};
-    t.struct_size = sizeof(t); t.data = data; t.dtype = CALIPER_DT_F32;
-    t.ndim = 2; t.shape[0] = h; t.shape[1] = w; t.strides[0] = w; t.strides[1] = 1;
-    t.device = CALIPER_DEV_CPU;
-    return t;
-}
-
 // The same tensor re-phrased as an imported-allocation update desc: data is
 // IGNORED by contract (alloc + offset are the address), device is the active
 // CUDA backend.
@@ -164,7 +155,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported allocation f32 byte-exact at offsets 0 and 
         REQUIRE(cu->cuMemcpyHtoD(blk.va + off, data.data(),
                                  (size_t)n * sizeof(float)) == cudadrv::CUDA_SUCCESS);
         std::vector<float> seed((size_t)n, 0.0f);
-        CaliperTensor t = f32_2d(seed.data(), w, h);
+        CaliperTensor t = caliper_test::f32_2d(seed.data(), h, w);
         CaliperTextureId id = bk.bridge->texture_from_tensor_mapped(
             &t, CALIPER_CMAP_VIRIDIS, 0.0f, (float)(n - 1), 0);
         REQUIRE(id != 0);
@@ -207,7 +198,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported f32 misaligned offset falls back, pixels un
     const int w = 4, h = 4, n = w * h;
     std::vector<float> seed((size_t)n);
     for (int i = 0; i < n; ++i) seed[i] = (float)i;
-    CaliperTensor t = f32_2d(seed.data(), w, h);
+    CaliperTensor t = caliper_test::f32_2d(seed.data(), h, w);
     CaliperTextureId id = bk.bridge->texture_from_tensor_mapped(
         &t, CALIPER_CMAP_VIRIDIS, 0.0f, (float)(n - 1), 0);
     REQUIRE(id != 0);
@@ -315,7 +306,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported alloc release contract + 50x import/release
                              (size_t)n * sizeof(float)) == cudadrv::CUDA_SUCCESS);
 
     std::vector<float> seed((size_t)n, 0.0f);
-    CaliperTensor t = f32_2d(seed.data(), w, h);
+    CaliperTensor t = caliper_test::f32_2d(seed.data(), h, w);
     CaliperTextureId id = bk.bridge->texture_from_tensor_mapped(
         &t, CALIPER_CMAP_VIRIDIS, 0.0f, (float)(n - 1), 0);
     REQUIRE(id != 0);
@@ -357,7 +348,7 @@ TEST_CASE("gfx/Vulkan+CUDA: imported window exceeding the allocation is rejected
     const int w = 4, h = 4, n = w * h;                 // 64-byte f32 window
     std::vector<float> seed((size_t)n);
     for (int i = 0; i < n; ++i) seed[i] = (float)i;
-    CaliperTensor t = f32_2d(seed.data(), w, h);
+    CaliperTensor t = caliper_test::f32_2d(seed.data(), h, w);
     CaliperTextureId id = bk.bridge->texture_from_tensor_mapped(
         &t, CALIPER_CMAP_VIRIDIS, 0.0f, (float)(n - 1), 0);
     REQUIRE(id != 0);

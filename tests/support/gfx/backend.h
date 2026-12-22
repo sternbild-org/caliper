@@ -12,6 +12,9 @@ struct Backend {
     std::function<std::vector<uint8_t>(CaliperTextureId, int, int)> readback;
 };
 
+// Tensor shape and strides use row-major order on every backend.
+CaliperTensor f32_2d(const float* values, int64_t height, int64_t width);
+
 Backend vk_backend();
 bool vk_cuda_ready();
 bool vulkan_available();
