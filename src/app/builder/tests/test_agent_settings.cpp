@@ -1009,6 +1009,21 @@ TEST_CASE("desktop settings: a save preserves permissions and truncates shorter 
                                       std::to_string(desktop.zoom().percent()) + "}\n");
 }
 
+TEST_CASE("agent settings keep the link of a hand-edited file") {
+    const fs::path dir = tmp_dir("linked-agent");
+    const auto target = dir / "settings-copy.json";
+    const auto path = dir / "widget-agent.json";
+    write_text(target, "{}");
+    fs::create_symlink(target.filename(), path);
+    AgentSettingsData data;
+    data.preset = "custom";
+    REQUIRE(write_agent_settings(path.string(), data));
+    REQUIRE(fs::is_symlink(path));
+    AgentSettingsData read;
+    REQUIRE(read_agent_settings(target.string(), &read));
+    CHECK(read.preset == data.preset);
+}
+
 TEST_CASE("desktop settings: out-of-range numbers never lose their original values") {
     const fs::path dir = tmp_dir("desktop-number-range");
     const auto path = dir / "settings.json";

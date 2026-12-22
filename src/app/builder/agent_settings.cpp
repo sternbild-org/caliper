@@ -117,12 +117,13 @@ bool loopback_host(const std::string& host) {
     return dots == 3;
 }
 
-bool write_settings_file(const std::string& path, const std::string& text, std::string* why) {
+bool write_settings_file(const std::string& path, const std::string& text, bool follow_link, std::string* why) {
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
-    // A choice of the person must stay after a crash of the machine, thus disk durability.
-    ec = caliper::write_whole_file(fs::path(path), text, caliper::FileDurability::disk);
+    const auto target = follow_link ? caliper::settings_destination(path, ec) : fs::path(path);
+    // The frame thread saves these choices without a disk sync.
+    if (!ec) ec = caliper::write_whole_file(target, text, caliper::FileDurability::process);
     if (ec) {
         if (why) *why = "cannot write " + fs::path(path).filename().string() + ": " + ec.message();
         return false;
@@ -211,7 +212,7 @@ bool read_agent_settings(const std::string& path, AgentSettingsData* out, std::s
 }
 
 bool write_agent_settings(const std::string& path, const AgentSettingsData& d, std::string* why) {
-    return write_settings_file(path, agent_settings_to_json(d).dump(1) + "\n", why);
+    return write_settings_file(path, agent_settings_to_json(d).dump(1) + "\n", true, why);
 }
 
 // ---- the choice ---------------------------------------------------------------------------
@@ -1280,7 +1281,7 @@ bool read_first_launch_state(const std::string& path, bool* cli_skipped, bool* p
 bool write_first_launch_state(const std::string& path, bool cli_skipped, bool python_skipped, std::string* why) {
     if (path.empty()) return true;
     const json j = {{"cli_skipped", cli_skipped}, {"python_skipped", python_skipped}};
-    return write_settings_file(path, j.dump(1) + "\n", why);
+    return write_settings_file(path, j.dump(1) + "\n", false, why);
 }
 
 }  // namespace
