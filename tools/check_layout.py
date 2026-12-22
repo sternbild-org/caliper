@@ -8,16 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments
 from registry_devices import adapter_folders
-from check_app_names_no_instrument import (
-    SOURCE_SUFFIXES,
-    STRING_LITERAL,
-    strip_comments,
-)
 
-NATIVE = SOURCE_SUFFIXES | {".cu", ".inc"}
 WEB = {".ts", ".js", ".mjs", ".cjs", ".tsx"}
-SOURCES = NATIVE | WEB | {".py", ".rs", ".sh", ".cmake"}
+SOURCES = SOURCE_SUFFIXES | WEB | {".py", ".rs", ".sh", ".cmake"}
 ARCHITECTURE = Path("docs/development/system-architecture.md")
 ADAPTERS = adapter_folders()
 
@@ -127,7 +122,7 @@ def case_kind(path, text, registered):
         for node in ast.walk(ast.parse(text, filename=str(path))):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
                 return "Python test case"
-    if suffix in NATIVE:
+    if suffix in SOURCE_SUFFIXES:
         # A doctest main or a fixture header alone registers no case.
         text = STRING_LITERAL.sub("", strip_comments(text))
         if re.search(r"\b(?:DOCTEST_)?(?:TEST_CASE\w*|SCENARIO\w*)\s*\(", text):
