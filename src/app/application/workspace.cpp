@@ -200,9 +200,12 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
             cb::Session* s = session_->session();
             const auto m = cb::agent_mode_from_name(mode);
             if (!s || !m) return;
-            const cb::Error e = s->set_agent_mode(who_of(who), *m);
-            landing_.log(e ? "mode not set" : (who == "mcp" ? "mcp mode" : "side chat mode"), cb::agent_mode_label(*m),
-                         e ? e.code : "");
+            s->submit_window_action(cb::Session::WindowAction::set_mode, [this, s, principal = who_of(who), mode = *m] {
+                const auto e = s->set_agent_mode(principal, mode);
+                const auto label = principal == cb::AgentPrincipal::mcp ? "mcp mode" : "side chat mode";
+                landing_.log(e ? "mode not set" : label, cb::agent_mode_label(mode), e.code);
+                return e;
+            });
         };
         ph.rules = [this]() {
             std::vector<std::pair<std::string, std::string>> out;
@@ -215,8 +218,11 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
             return s ? caliper_host::permission_save_note(*s) : std::string();
         };
         ph.revoke = [this](const std::string& agent, const std::string& command) {
-            if (cb::Session* s = session_->session(); s && s->revoke_agent_rule({agent, command}))
-                landing_.log("rule revoked", command, agent);
+            if (auto* s = session_->session())
+                s->submit_window_action(cb::Session::WindowAction::remove_rule, [this, s, agent, command] {
+                    if (s->revoke_agent_rule({agent, command})) landing_.log("rule revoked", command, agent);
+                    return cb::Error{};
+                });
         };
         agent_settings_.set_permissions(std::move(ph));
         // Every page's status bar says so while Allow all is on, saved

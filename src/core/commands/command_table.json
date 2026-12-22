@@ -14450,11 +14450,12 @@
                 "cursor",
                 "chat",
                 "job",
-                "app"
+                "app",
+                "window"
               ],
               "type": "string"
             },
-            "maxItems": 12,
+            "maxItems": 13,
             "minItems": 1,
             "type": "array"
           },
@@ -14575,7 +14576,7 @@
                   "type": "integer"
                 },
                 "command": {
-                  "description": "Blueprint, approval or job command, such as panel.create.",
+                  "description": "Blueprint, approval, job or local window action, such as panel.create or window.permissions.",
                   "type": "string"
                 },
                 "control": {
@@ -14715,7 +14716,8 @@
                     "cursor",
                     "chat",
                     "job",
-                    "app"
+                    "app",
+                    "window"
                   ],
                   "type": "string"
                 },

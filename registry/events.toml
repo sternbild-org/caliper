@@ -23,6 +23,7 @@ chat = ["state", "stamp"]
 
 job = ["job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"]
 app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
+window = ["command"]
 
 [causes]
 pick = "A click on an item of a scene, or `selection.set`"
@@ -37,6 +38,7 @@ program = "A program changed its state or issued a warning ([GPU Programs](gpu-p
 chat = "An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands))"
 job = "The job system reports a change"
 app = "The page, instrument, workspace or attachment changes"
+window = "The local window applies an action. A permission change reports only `window.permissions`."
 
 # Host modules consume these complete records without a JSON dependency.
 # Other kinds use the same public schema but can omit fields by operation.
@@ -96,7 +98,7 @@ status = { type = "string", enum = ["ok", "error"], description = "run with chan
 text = { type = "string", description = "run with change action: the text the action returned, or its error message." }
 attached = { type = "boolean", description = "True while a live source is attached, even before it sends its session ID." }
 script = { type = "string", description = "run with change attach: the attached script's name." }
-command = { type = "string", description = "Blueprint, approval or job command, such as panel.create." }
+command = { type = "string", description = "Blueprint, approval, job or local window action, such as panel.create or window.permissions." }
 event = { type = "string", enum = ["do", "undo", "redo"], description = "blueprint: whether the command was done, undone or redone." }
 instrument = { type = "string", description = "Instrument ID of the open blueprint or app page. Empty outside an instrument." }
 approval = { type = "string", description = "approval: the approval's id." }

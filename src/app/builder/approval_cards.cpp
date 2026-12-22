@@ -418,6 +418,17 @@ void ApprovalCards::sync_source(ApprovalSource* s, bool busy, double now) {
     }
     if (!s) return;
     if (!busy && s->changed()) read_pending(*s, now);
+    // A failed save leaves the approval open and produces no approval event.
+    // The decision can be made again once its refusal arrives.
+    for (auto& c : cards_) {
+        if (busy || c.state != ApprovalState::deciding) continue;
+        auto it = decisions_made_.find(c.id);
+        if (it != decisions_made_.end() && it->second.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
+            const auto result = it->second.get();
+            decisions_made_.erase(it);
+            if (!result.ok) c.state = ApprovalState::waiting;
+        }
+    }
     apply_decisions();
     cards_.erase(std::remove_if(cards_.begin(), cards_.end(),
                                 [&](const ApprovalCard& c) {
@@ -548,8 +559,14 @@ std::future<cb::CommandResult> SessionApprovals::decide(const std::string& id, b
     return approve ? q.approve(id) : q.deny(id);
 }
 
-cb::Error SessionApprovals::allow_always(const cb::CommandInvocation& parked, bool saved) {
-    return session_.allow_always(parked, saved ? cb::RuleScope::saved : cb::RuleScope::session);
+std::future<cb::CommandResult> SessionApprovals::allow_always(
+    const ApprovalCard& card, bool saved, std::function<void(const cb::Error&)> recorded) {
+    return session_.submit_window_action(cb::Session::WindowAction::add_rule,
+        [s = &session_, parked = card.invocation, saved, recorded = std::move(recorded)] {
+            const auto error = s->allow_always(parked, saved ? cb::RuleScope::saved : cb::RuleScope::session);
+            recorded(error);
+            return error;
+        }, card.id);
 }
 
 void ApprovalCards::settle(ApprovalSource& s, ApprovalCard& c, double now) {
@@ -611,20 +628,18 @@ bool ApprovalCards::decide_rule(const std::string& id, bool saved) {
     if (!source_) return false;
     for (ApprovalCard& c : cards_) {
         if (c.id != id || c.state != ApprovalState::waiting || !c.rules) continue;
-        const cb::Error e = source_->allow_always(c.invocation, saved);
-        if (e) {
-            std::ostringstream o;
-            o << "[approval] " << c.name << ": no rule added: " << e.code;
-            approval_line(hooks_.err, o.str());
-            return false;
-        }
-        if (hooks_.log)
-            hooks_.log(saved ? "rule saved" : "rule for this session", c.name, c.origin == "mcp" ? "mcp" : "side chat");
-        std::ostringstream o;
-        o << "[approval] " << c.id << " " << c.name << " (" << c.origin << ") "
-          << (saved ? "rule saved" : "rule for this session");
-        approval_line(hooks_.err, o.str());
-        return decide(id, true);
+        decisions_made_[id] = source_->allow_always(c, saved,
+            [hooks = hooks_, id, name = c.name, origin = c.origin, saved](const cb::Error& error) {
+                if (error) {
+                    approval_line(hooks.err, "[approval] " + name + ": no rule added: " + error.code);
+                    return;
+                }
+                const char* label = saved ? "rule saved" : "rule for this session";
+                if (hooks.log) hooks.log(label, name, origin == "mcp" ? "mcp" : "side chat");
+                approval_line(hooks.err, "[approval] " + id + " " + name + " (" + origin + ") " + label);
+            });
+        c.state = ApprovalState::deciding;
+        return true;
     }
     return false;
 }

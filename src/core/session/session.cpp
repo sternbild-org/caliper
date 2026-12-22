@@ -644,7 +644,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             // The journal appends after the command's handler returned, so
             // the open blueprint is not locked here.
             // A launch can submit a separate instrument.open. Only that command changes the document.
-            if (journals_outside_history(e.name)) {
+            if (journals_outside_history(e.name) || e.name.rfind("window.", 0) == 0) {
                 if (app) app(e);
                 return;
             }
@@ -772,6 +772,37 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
 const std::string& Session::workspace() const { return impl_->workspace; }
 CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
+
+std::future<CommandResult> Session::submit_window_action(WindowAction action, std::function<Error()> apply,
+                                                         std::string approval) {
+    CommandQueue::Item item;
+    item.kind = QueuedItem::Kind::window;
+    item.approval = approval;
+    item.window = [this, action, apply = std::move(apply), approval = std::move(approval)] {
+        if (!approval.empty()) {
+            const auto pending = registry().pending_approvals();
+            if (std::none_of(pending.begin(), pending.end(), [&](const auto& p) { return p.approval == approval; }))
+                return Error(caliper_codes::kCommandUnknownApproval, "The approval is no longer pending.");
+        }
+        const auto error = apply();
+        JournalEvent entry;
+        switch (action) {
+            case WindowAction::set_mode: entry.name = "window.set_mode"; break;
+            case WindowAction::add_rule: entry.name = "window.add_rule"; break;
+            case WindowAction::remove_rule: entry.name = "window.remove_rule"; break;
+        }
+        entry.ok = !error;
+        entry.error = error.code;
+        impl_->journal->append(entry);
+        // A permission notice reveals neither the principal nor the rule or mode.
+        Event notice;
+        notice.kind = EventKind::window;
+        notice.fields = {{"command", "window.permissions"}};
+        events().push(std::move(notice));
+        return error;
+    };
+    return queue().enqueue(std::move(item));
+}
 LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
 

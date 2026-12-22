@@ -5,8 +5,8 @@
 
 namespace caliper_builder {
 
-enum class EventKind { pick, select, control, run, blueprint, approval, program, state, cursor, chat, job, app };
-inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat", "job", "app"};
+enum class EventKind { pick, select, control, run, blueprint, approval, program, state, cursor, chat, job, app, window };
+inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat", "job", "app", "window"};
 
 enum class ApprovalState { Requested, Allowed, Denied, Cancelled };
 struct ApprovalEvent {

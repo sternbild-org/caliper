@@ -185,6 +185,66 @@ TEST_CASE("approval cards: an mcp blueprint edit waits as a card with its diff, 
     CHECK(r.cards->cards().empty());
 }
 
+TEST_CASE("approval cards: a second client sees permission changes without rule data") {
+    namespace cb = caliper_builder;
+    using Action = cb::Session::WindowAction;
+    Rig r("permission-events");
+    auto& s = *r.s;
+    const auto first = cb::read_journal(r.ws + "/journal/commands.jsonl").events.size();
+    const auto cursor = s.events().latest();
+    auto mode = s.submit_window_action(Action::set_mode, [&] {
+        return s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::read_only);
+    });
+    CHECK(s.agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::ask);
+    auto edit = r.submit("panel.patch", y_log_patch(false));
+    r.frame();
+    REQUIRE(mode.get().ok);
+    CHECK(s.agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::read_only);
+    REQUIRE(r.cards->allow_always(r.only().id, true));
+    CHECK(s.saved_agent_rules().empty());
+    r.frame();
+    REQUIRE(r.outcome(edit).ok);
+    REQUIRE(s.saved_agent_rules().size() == 1);
+    auto remove = s.submit_window_action(Action::remove_rule, [&] {
+        CHECK(s.revoke_agent_rule({"mcp", "panel.patch"}));
+        return cb::Error{};
+    });
+    cb::CommandInvocation watch;
+    watch.name = "events.wait";
+    watch.args = {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}};
+    watch.origin = cb::CommandOrigin::api;
+    watch.connection = "observer";
+    auto seen = s.queue().submit(watch);
+    r.frame();
+    REQUIRE(remove.get().ok);
+    CHECK(s.saved_agent_rules().empty());
+    const auto result = seen.get();
+    REQUIRE_MESSAGE(result.ok, result.error.message);
+    const auto& changes = result.result.at("events");
+    REQUIRE(changes.size() == 3);
+    for (auto event : changes) {
+        for (auto field : {"seq", "time", "origin", "kind", "panel", "view"}) event.erase(field);
+        CHECK(event == json{{"command", "window.permissions"}});
+    }
+    const auto journal = cb::read_journal(r.ws + "/journal/commands.jsonl");
+    REQUIRE(journal.error.ok());
+    std::vector<std::string> names;
+    for (auto i = first; i < journal.events.size(); ++i) {
+        const auto& event = journal.events[i];
+        if (event.name.rfind("window.", 0) != 0) continue;
+        CHECK(event.ok);
+        CHECK(event.origin == cb::CommandOrigin::ui);
+        CHECK(event.args.empty());
+        names.push_back(event.name);
+    }
+    CHECK(names == std::vector<std::string>{"window.set_mode", "window.add_rule", "window.remove_rule"});
+    for (const auto& name : names) {
+        watch.name = name;
+        watch.args = json::object();
+        CHECK_FALSE(s.invoke(watch).ok);
+    }
+}
+
 TEST_CASE("approval cards: a governed agent's card offers its rules; Always allow saves one and approves") {
     Rig r("rules");
     // An mcp client's edit: the card offers the three answers.

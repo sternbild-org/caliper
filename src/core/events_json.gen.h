@@ -20,6 +20,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"state", "stamp"},
         {"job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"},
         {"page", "workspace", "instrument", "attached", "attachment", "run"},
+        {"command"},
     };
     return keys[static_cast<unsigned>(kind)];
 }
@@ -262,7 +263,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "command": {
       "type": "string",
-      "description": "Blueprint, approval or job command, such as panel.create."
+      "description": "Blueprint, approval, job or local window action, such as panel.create or window.permissions."
     },
     "event": {
       "type": "string",

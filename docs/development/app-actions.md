@@ -71,10 +71,12 @@ The following table lists the intended replacements for direct calls. A name in 
 ## Permissions
 
 Only a person can set a [lasting permission](code-conventions.md#limits-behaviors-and-permissions).
-The settings in `workspace.cpp`, the chat pane and the approval cards call the session directly for mode and rule changes.
+Settings, the chat pane and the approval cards send the person's choice through the session queue.
+The drain records the local action without permission data.
+An approval card adds the rule before it approves the request. If the save fails, the card stays open.
 A command to approve one request gives no lasting permission.
 
 `chat.get` reports the side chat mode in `header.caliper_mode`.
 The command table gives no read access to the saved rules or the mode for MCP clients.
-The public notice of a permission change needs only the event envelope and the name `window.permissions`.
+The public `window` event carries only the event envelope and the command name `window.permissions`.
 It omits the mode, agent, rule, command arguments and file path.
