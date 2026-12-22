@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from types import SimpleNamespace
 from typing import Any, Callable
 
 from ._colors_gen import LIVE_COLORMAPS
@@ -97,22 +96,6 @@ def _is_image_hwc(t) -> bool:
     if t.shape[-1] not in (3, 4):
         return False
     return t.dtype == torch.uint8 or t.shape[0] not in (1, 3, 4)
-
-
-def _image(x):
-    """(H, W, 3|4) -> contiguous (H, W, 4) uint8 on x's device (kept for
-    caliper.live, the session prototype)."""
-    import torch
-    if x.dtype == torch.uint8:
-        u8 = x
-    elif x.is_floating_point():
-        u8 = (x.float().clamp(0.0, 1.0) * 255.0 + 0.5).to(torch.uint8)
-    else:
-        u8 = x.clamp(0, 255).to(torch.uint8)
-    if u8.shape[-1] == 3:
-        alpha = torch.full((*u8.shape[:-1], 1), 255, dtype=torch.uint8, device=u8.device)
-        u8 = torch.cat([u8, alpha], -1)
-    return SimpleNamespace(tensor=u8.contiguous())   # the spike's Prepared shape
 
 
 # ---------------------------------------------------------------------------

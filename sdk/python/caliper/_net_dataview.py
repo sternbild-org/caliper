@@ -73,10 +73,6 @@ class Call:
                                 #   histogram  (t, bins, None, None, None)
     cache: dict = field(default_factory=dict)   # per-call scratch an engine may use
 
-    @property
-    def device(self):
-        return self.plan.device
-
 
 @dataclass(eq=False)
 class Reduced:
