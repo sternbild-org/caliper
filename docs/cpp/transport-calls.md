@@ -23,7 +23,7 @@ Session& default_session();
 void close();
 ```
 
-`Session` is move-only and non-copyable. Its destructor calls `close()`, which joins the pump thread, wakes any paused `step()`, shuts down GPU programs, unlinks local shared-memory segments, and closes network sockets. `default_session()` returns a process-wide singleton `Session`.
+`Session` is move-only and non-copyable. Its destructor calls `close()`, which joins the pump thread or detaches it if the pump itself calls `close()`, wakes any paused `step()`, shuts down GPU programs, unlinks local shared-memory segments, and closes network sockets. `default_session()` returns a process-wide singleton `Session`.
 
 ## Local Shared Memory Calls
 
@@ -71,7 +71,7 @@ int Session::attached() const;
 | `control` | `bool` | `true` | Allow connected loopback clients to issue run-control mutations |
 | `programs` | `bool` | `true` | Advertise GPU derive program support in `WELCOME` |
 | `audio` | `std::optional<bool>` | unset | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
-| `max_connections` | `int` | `64` | Maximum concurrent TCP connections (`kDefaultMaxConnections`) |
+| `max_connections` | `int` | `64` | Maximum concurrent connections with a complete protocol handshake (`kDefaultMaxConnections`) |
 | `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, floor `4096`) |
 | `assets_dir` | `std::string` | empty | Optional folder of static Caliper Web files served over HTTP |
 
@@ -85,7 +85,7 @@ bool Session::connected() const;
 bool Session::wait_connected(int timeout_ms = kDefaultWaitConnectedMs) const;
 ```
 
-`connect()` starts a background upstream WebSocket connection to a `caliper serve` hub and returns immediately. It normalizes `http://` to `ws://`, appends `/v3/stream` if absent, and appends `?token=` when `opts.token` is set and absent from `hub_url`. It throws `std::invalid_argument` if `hub_url` lacks a scheme.
+`connect()` waits for any previous upstream thread to exit, then starts a background WebSocket connection to a `caliper serve` hub. It normalizes `http://` to `ws://`, adds `/v3/stream` for an empty or root path, and appends `?token=` when `opts.token` is set and absent from `hub_url`. It throws `std::invalid_argument` if `hub_url` lacks a scheme.
 
 `connected()` reports whether the upstream session handshake is active. `wait_connected()` polls every 10 ms until `connected()` becomes `true` or `timeout_ms` expires. `disconnect()` closes the upstream link while any local `serve()` listener or local shared-memory session stays open.
 

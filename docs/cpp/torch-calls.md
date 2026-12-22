@@ -82,7 +82,7 @@ Throws `std::invalid_argument` if `opts.every < 1` or if a `std::shared_ptr` mod
 | `activations` | `bool` | `true` | Emit `<module>.act` forward activation views and publications |
 | `gradients` | `bool` | `false` | Emit `<module>.<param>.grad` (`rdbu`) views for 2-D+ parameters |
 | `every` | `int` | `1` | Sample one of every `every` forward invocations per module |
-| `include` | `std::vector<std::string>` | empty | Glob patterns (`*`, `?`) that select modules (empty selects all leaves) |
+| `include` | `std::vector<std::string>` | empty | Glob patterns (`*`, `?`) that select modules (empty selects leaves, and an empty result selects the root model) |
 | `rate_hz` | `std::optional<double>` | unset | Rate limit applied to watch views and grouped offers |
 | `groups` | `bool` | `true` | Register grouped `weights`, `activations`, and `gradients` offers (up to 64 sources each) |
 | `group_prefix` | `std::string` | empty | Optional prefix prepended with `.` to grouped view names |
@@ -92,7 +92,7 @@ Throws `std::invalid_argument` if `opts.every < 1` or if a `std::shared_ptr` mod
 
 ## Optimizer Watch Contract
 
-When you pass an optimizer, `watch()` enables GPU programs and registers `torch::mps::commit()` on macOS. It registers the `lr` parameter and `model` scene, then calls `serve()` when no server or hub link is active. When group 0 has a positive finite rate, it registers a log-scale `lr` parameter over `[start_lr / 1000, max(start_lr * 10, 2.0)]`.
+When you pass an optimizer, `watch()` enables GPU programs and registers `torch::mps::commit()` on macOS. If `scene` is enabled, it registers the `model` scene for the selected modules. It calls `serve()` when no server or hub link is active. When group 0 has a positive finite rate, it registers a log-scale `lr` parameter over `[start_lr / 1000, max(start_lr * 10, 2.0)]`.
 
 At the end of `backward()`, an autograd callback publishes the `loss` series and calls `Session::step()`. It then scales every optimizer group if `lr` changed and publishes the `lr` series. When watched, it also updates `model` 3-D box colors at up to 10 Hz. Do not call `Session::step()` manually alongside an optimizer watch.
 

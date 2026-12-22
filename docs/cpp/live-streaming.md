@@ -36,7 +36,7 @@ On macOS, Caliper App, Caliper Viewer (`caliper-viewer`), and `caliper::embed::C
 
 An attached viewer writes a timestamp heartbeat into the shared control block on every poll. `Session::attached()` counts an open local session as one attached viewer when that heartbeat stays within 1 second. It then adds any attached WebSocket viewers.
 
-Use `Session::local_attached()` to check only the local heartbeat. On Linux, one reader holds a lock on the session until it releases its last claim and disconnects. The kernel releases the lock when the reader exits, and another reader can then attach. A heartbeat timeout cannot release a slot that a GPU can still read. On macOS, when a viewer detaches or exits, its heartbeat expires after 1 second and another viewer can attach.
+Use `Session::local_attached()` to check only the local heartbeat. On Linux, one reader holds a lock on the session until it releases its last claim and disconnects. The kernel releases the lock when the reader exits, and another reader can then attach. A heartbeat timeout cannot release a slot that a GPU can still read. On macOS a normal detach clears the heartbeat immediately. If a viewer exits without a detach, the stale heartbeat expires after 1 second.
 
 The calls `close_local()` and `close()` mark the session closed, unlink its segments and remove the discovery file. Existing reader mappings stay valid. Neither call waits for the GPU. A view call that is in progress during `close_local()`, `open_local()`, `remove()` or a new `offer()` of its view publishes nothing after that call. Its data does not go to the new session or to the new view.
 
@@ -61,7 +61,7 @@ When a write fails after its first GPU operation, the view call throws. The send
 
 ## Rate Limits and Non-Wait Behavior
 
-Every view enforces a default rate limit of `kDefaultRateHz` (`60.0` Hz). A call that arrives inside the interval returns `false` after one monotonic clock check with no tensor copy or conversion. Set `rate_hz` to `0.0` to snapshot on every call when a slot is free, or set a positive frequency to throttle one view.
+Snapshot views default to `kDefaultRateHz` (`60.0` Hz). Local series publication has no default rate limit. A rate check can return `false` before conversion. A concurrent call can also trigger a second refusal after conversion. Set `rate_hz` to `0.0` to snapshot on every call when a slot is free, or set a positive frequency to throttle one view.
 
 A series call records every value on open transports and uses `rate_hz` only to pace local shared-memory publication. For views registered with `offer()`, `update_source()` and `trigger_source()` skip the copy when no local default or network subscription selects that source.
 
@@ -75,6 +75,6 @@ Local shared-memory sessions target single-machine inspection on macOS and Linux
 | Viewers per Local Session | 1 at a time |
 | Views per Local Session | 64 (`1` to `63` byte names) |
 | Slots per View | 3, or 1 for a series (`4096` local float capacity) |
-| Default Rate Limit | `60.0` Hz (`kDefaultRateHz`) |
+| Default Rate Limit | `60.0` Hz (`kDefaultRateHz`) for snapshots. Local series publication defaults to `0.0`. |
 
 Every shared-memory segment and session file uses POSIX mode `0600`, which restricts access to the same local user. A local session opens no network socket. Use [Network Streaming](network-streaming.md) when multiple viewers attach at once or when your program runs on Windows.
