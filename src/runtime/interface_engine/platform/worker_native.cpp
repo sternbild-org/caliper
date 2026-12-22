@@ -1,5 +1,7 @@
 #include "runtime/interface_engine/ui_live.h"
 
+#include "runtime/interface_engine/ui_service.h"
+#include <future>
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/loading/view_loading.h"
 #include "runtime/ui/sternbild_fonts.h"
@@ -92,7 +94,95 @@ void record_output(UiPanelDrawOutput& out, UiFrameResult&& result) {
 
 } // namespace
 
-struct UiLivePanel::Generation {
+class LiveWorker final : public UiLivePanel {
+public:
+    explicit LiveWorker(UiPieceInput& router) : input_(router) {}
+    ~LiveWorker() override;
+    void set_provider(UiSceneProvider* provider) override;
+    void load(const std::string& id, const std::string& source, const UiFrameLimits& limits, bool restart = false) override;
+    void stop() override;
+    void clear() override;
+    bool pressed() override;
+    bool busy() const override;
+    std::optional<bool> compiled() const override;
+    UiPanelDrawOutput draw(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look,
+                           UiLiveFrameBudget* display_budget, Placement* placement) override;
+    bool ready_to_publish() const override;
+    bool kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look) override;
+    void cancel_action() override { queued_action_ = false; }
+    const UiFrameInput* displayed_frame(int frame) const override {
+        return frame >= 0 && linked_frame_ == frame ? shown_.sources.get() : nullptr;
+    }
+
+private:
+    friend struct UiLivePanel::Placement;
+    struct Generation;
+    struct Frame {
+        UiPieceReplay pixels;
+        UiPieceInput::HitRect pen{};
+        UiPanelDrawOutput output;
+        std::shared_ptr<UiFrameInput> sources;
+        nlohmann::json display_states = nlohmann::json::object();
+        std::shared_ptr<const UiSceneProvider::SourceSnapshot> scene;
+        std::set<std::string> state_reads;
+        std::set<std::string> param_reads;
+        std::set<std::string> key_space_reads;
+        std::set<std::string> mutated_mask_spaces;
+        std::uint64_t dismissal = 0;
+    };
+    struct PendingScan {
+        caliper::LoadStage stage{caliper::LoadStageId::scan, {}};
+        UiFrameInput source;
+        nlohmann::json display_states = nlohmann::json::object();
+        std::vector<UiStateWrite> state_writes;
+        std::vector<UiCommandCall> commands;
+        std::set<std::string> state_reads;
+        std::set<std::string> param_reads;
+        std::set<std::string> key_space_reads;
+    };
+
+    void cancel(std::exception_ptr failure = {});
+    void finish_masks(bool commit);
+    void dispatch(const UiPieceContextScope& parent, const ImGuiViewport& viewport, const ImRect& body_clip,
+                  ImVec2 min, ImVec2 max, const UiLookColors& look, UiFrameInput input, bool retained);
+    void receive(ImGuiContext& display, UiPanelDrawOutput& out, Placement* placement);
+    void discard();
+    void promote(ImVec2 min, const ImRect& surface, const UiFrameInput& now, UiPanelDrawOutput& out);
+    UiPiecePopup project(const UiPieceReplay& pixels, ImVec2 min, const ImRect& surface, bool publish);
+    void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out);
+
+    UiPieceInput& input_;
+    UiSceneProvider* provider_ = nullptr;
+    std::shared_ptr<Generation> worker_;
+    std::future<void> thread_;
+    UiImageTexturePool images_;
+    std::map<ImTextureData*, ImTextureData*> bindings_;
+    std::string id_;
+    UiFrameLimits limits_;
+    UiClock::Clock::time_point start_;
+    ImRect button_;
+    int control_frame_ = -1;
+    int linked_frame_ = -1;
+    int start_frame_ = -1;
+    std::chrono::duration<double, std::milli> wait_left_{};
+    std::uint64_t frames_ = 0;
+    std::uint64_t dismissal_ = 0;
+    Frame shown_;
+    Frame candidate_;
+    std::function<bool()> uploads_;
+    bool mask_open_ = false;
+    bool retry_ = false;
+    bool queued_action_ = false;
+    bool drawing_action_ = false;
+    UiStagedScan scan_;
+    std::optional<PendingScan> pending_scan_;
+};
+
+std::unique_ptr<UiLivePanel> make_live_worker(UiPieceInput& input) {
+    return std::make_unique<LiveWorker>(input);
+}
+
+struct LiveWorker::Generation {
     // Release/acquire transitions hand the private contexts to exactly one
     // owner. While Drawing, only a synchronous renderer loan can switch them.
     enum Phase { Loading, Idle, Drawing, Complete, Failed };
@@ -222,9 +312,9 @@ struct UiLivePanel::Generation {
     }
 };
 
-UiLivePanel::~UiLivePanel() { cancel(); }
+LiveWorker::~LiveWorker() { cancel(); }
 
-void UiLivePanel::set_provider(UiSceneProvider* provider) {
+void LiveWorker::set_provider(UiSceneProvider* provider) {
     if (provider_ && provider_ != provider) {
         const bool was_stopped = stopped;
         clear();
@@ -233,11 +323,11 @@ void UiLivePanel::set_provider(UiSceneProvider* provider) {
     provider_ = provider;
 }
 
-void UiLivePanel::finish_masks(bool commit) {
+void LiveWorker::finish_masks(bool commit) {
     if (std::exchange(mask_open_, false)) provider_->finish_key_mask_frame(commit);
 }
 
-void UiLivePanel::cancel(std::exception_ptr failure) {
+void LiveWorker::cancel(std::exception_ptr failure) {
     if (worker_) {
         worker_->service.cancel();
         retire(std::move(thread_));
@@ -281,7 +371,7 @@ void UiLivePanel::cancel(std::exception_ptr failure) {
     }
 }
 
-void UiLivePanel::clear() {
+void LiveWorker::clear() {
     cancel();
     stopped = false;
     shown_ = {};
@@ -290,13 +380,13 @@ void UiLivePanel::clear() {
     diagnostic = {};
 }
 
-void UiLivePanel::stop() {
+void LiveWorker::stop() {
     cancel();
     diagnostic = {};
     stopped = true;
 }
 
-void UiLivePanel::load(const std::string& id, const std::string& source, const UiFrameLimits& limits, bool restart) {
+void LiveWorker::load(const std::string& id, const std::string& source, const UiFrameLimits& limits, bool restart) {
     if (restart) cancel();
     else clear();
     stopped = false;
@@ -312,24 +402,24 @@ void UiLivePanel::load(const std::string& id, const std::string& source, const U
     });
 }
 
-bool UiLivePanel::busy() const {
+bool LiveWorker::busy() const {
     if (!worker_) return false;
     const auto phase = worker_->phase.load();
     return phase == Generation::Loading || phase == Generation::Drawing || candidate_.pixels.valid();
 }
 
-std::optional<bool> UiLivePanel::compiled() const {
+std::optional<bool> LiveWorker::compiled() const {
     if (!worker_ || stopped) return std::nullopt;
     const auto phase = worker_->phase.load();
     if (phase == Generation::Failed) return std::nullopt;
     return phase != Generation::Loading;
 }
 
-bool UiLivePanel::ready_to_publish() const {
+bool LiveWorker::ready_to_publish() const {
     return candidate_.pixels.valid() || (worker_ && worker_->phase.load() == Generation::Complete);
 }
 
-void UiLivePanel::dispatch(const UiPieceContextScope& parent, const ImGuiViewport& viewport, const ImRect& clip,
+void LiveWorker::dispatch(const UiPieceContextScope& parent, const ImGuiViewport& viewport, const ImRect& clip,
                            ImVec2 min, ImVec2 max, const UiLookColors& look, UiFrameInput input, bool retained) {
     auto& job = *worker_;
     auto& context = *job.context;
@@ -412,7 +502,7 @@ void UiLivePanel::dispatch(const UiPieceContextScope& parent, const ImGuiViewpor
     job.service.wake.notify_one();
 }
 
-void UiLivePanel::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placement* placement) {
+void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placement* placement) {
     drawing_action_ = false;
     auto& job = *worker_;
     auto& result = job.output;
@@ -532,7 +622,7 @@ void UiLivePanel::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placeme
     images_.end_frame(true, true);
 }
 
-bool UiLivePanel::pressed() {
+bool LiveWorker::pressed() {
     const auto& io = ImGui::GetIO();
     if (control_frame_ < 0 || ImGui::GetFrameCount() != control_frame_ + 1 ||
         !io.MouseClicked[ImGuiMouseButton_Left] || !button_.Contains(io.MousePos)) return false;
@@ -544,7 +634,7 @@ bool UiLivePanel::pressed() {
     return true;
 }
 
-void UiLivePanel::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
+void LiveWorker::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
     auto* list = UiPieceReplay::control_draw_list();
     const char* action = stopped ? "Restart" : "Stop";
     char status[80];
@@ -569,7 +659,7 @@ void UiLivePanel::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPa
     out.widgets.push_back({"button", action, {left, top, button_.GetWidth(), height}});
 }
 
-void UiLivePanel::discard() {
+void LiveWorker::discard() {
     finish_masks(false);
     candidate_ = {};
     uploads_ = {};
@@ -578,7 +668,7 @@ void UiLivePanel::discard() {
     pending_scan_.reset();
 }
 
-UiPiecePopup UiLivePanel::project(const UiPieceReplay& pixels, ImVec2 min, const ImRect& surface, bool publish) {
+UiPiecePopup LiveWorker::project(const UiPieceReplay& pixels, ImVec2 min, const ImRect& surface, bool publish) {
     std::vector<UiPieceOverlay> overlays;
     auto popup = pixels.recorded_popup(min, surface, overlays);
     std::vector<UiPieceInput::HitRect> hits;
@@ -588,7 +678,7 @@ UiPiecePopup UiLivePanel::project(const UiPieceReplay& pixels, ImVec2 min, const
     return popup;
 }
 
-void UiLivePanel::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& now, UiPanelDrawOutput& out) {
+void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& now, UiPanelDrawOutput& out) {
     const auto& source = *candidate_.sources;
     uploads_ = {};
     images_.promote_pending();
@@ -720,7 +810,7 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
                              shown.dismissal == panel->input_.dismissal(), anchor.window);
 }
 
-bool UiLivePanel::kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look) {
+bool LiveWorker::kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look) {
     if (stopped || !diagnostic.ok() || !worker_ || candidate_.pixels.valid()) return false;
     if (worker_->phase.load() != Generation::Idle) return false;
     if (linked_frame_ >= 0 && (queued_action_ || input_.pending_action())) return false;
@@ -781,7 +871,7 @@ bool UiLivePanel::kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const 
     return worker_ && worker_->phase.load() != Generation::Idle;
 }
 
-UiPanelDrawOutput UiLivePanel::draw(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look,
+UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look,
                                     UiLiveFrameBudget* display_budget, Placement* placement) {
     UiPanelDrawOutput out;
     UiPieceContextScope parent;

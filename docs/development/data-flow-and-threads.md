@@ -142,7 +142,7 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 | Thread | Owner | Responsibility | Synchronization |
 |---|---|---|---|
 | Desktop frame thread | `CaliperApp` (`src/app/main.cpp`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Single-thread owner, skips session while `worker_busy()` |
-| Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
+| Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/platform/worker_native.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
 | Browser page thread | Caliper Web | Browser events, Luau slices, and WebGPU replay | Keeps each private context across slices |
 | Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | `data.import`, `data.query`, `loader.run`, instrument `caliper.jobs.v1` tasks | One queued loader job at a time, future delivers result |
 | Wire hub thread | `Hub` (`src/protocol/net/hub.cpp`) | Asynchronous `poll(2)` over WebSocket streams and HTTP endpoints | Single-thread socket owner, thread-safe `respond()` and `stop()` |

@@ -1,4 +1,5 @@
 #include "runtime/interface_engine/luau_checks.h"
+#include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"

@@ -77,6 +77,6 @@ set_target_properties(caliper_ui_vector caliper_ui_imgui PROPERTIES
 # Only native panels can subscribe to local services.
 if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
-    target_sources(caliper_ui_imgui PRIVATE ui_service.cpp ui_live.cpp)
+    target_sources(caliper_ui_imgui PRIVATE ui_service.cpp)
     target_link_libraries(caliper_ui_imgui PRIVATE Threads::Threads)
 endif()

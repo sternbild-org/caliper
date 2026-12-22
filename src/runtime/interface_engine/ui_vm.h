@@ -293,10 +293,8 @@ struct UiAudioClipMeta {
     std::uint32_t channels = 0;
     std::uint64_t frames = 0;
     double duration_s = 0.0;
-#ifdef __EMSCRIPTEN__
     // The source, step and generation of the clip that a sliced draw can control.
     std::string key;
-#endif
 };
 
 struct UiAudioInfo {
@@ -361,10 +359,8 @@ struct UiFrameInput {
     bool held_mark_in_chrome = false;
     // The requested cursor still needs a snapshot before the piece can draw at that cursor.
     bool snapshot_pending = false;
-#ifdef __EMSCRIPTEN__
     // Visible peers on the shared browser page. A standalone view uses its RAF deadline alone.
     std::size_t browser_panels = 0;
-#endif
     bool flush_padding = false;
     bool control_chrome = false;
     std::function<void()> plot_overlay_hook;
@@ -1702,13 +1698,11 @@ public:
 
 private:
     void begin_frame(const UiFrameInput& input, UiBackend& backend);
-#ifdef __EMSCRIPTEN__
     friend class UiPanelHost;
     void slice_until(double deadline_ms, double late_slice_ms);
     void begin_browser_slice();
     bool suspended() const;
     bool resume_module();
-#endif
     std::unique_ptr<Impl> impl_;
 };
 

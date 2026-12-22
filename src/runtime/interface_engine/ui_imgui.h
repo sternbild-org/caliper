@@ -159,9 +159,7 @@ struct UiPanelDrawOutput {
     bool running = false;
     bool stopped = false;
     bool published = false;
-#ifdef __EMSCRIPTEN__
     bool browser_close_reserved = false;
-#endif
     double elapsed_ms = 0.0;
     // The retained frame shows another step than the requested one, and its plate says so.
     bool held_mark = false;
@@ -281,13 +279,10 @@ class UiPanelHost {
 public:
     enum class Mode { Synchronous, Live };
     explicit UiPanelHost(Mode mode = Mode::Synchronous);
-#ifndef __EMSCRIPTEN__
     void stop();
     void restart();
     bool busy() const;
-#else
     bool frame_suspended() const;
-#endif
     bool stopped() const;
     // No result for an absent, stopped or refused piece.
     std::optional<bool> compiled() const;
@@ -308,14 +303,12 @@ public:
 
     void set_foreign_review(UiForeignReviewInfo info);
 
-#ifndef __EMSCRIPTEN__
     bool has_ready_live_frame() const;
     bool kick_live(
         ImVec2 content_min,
         ImVec2 content_max,
         const UiFrameInput& input,
         const UiLookColors& look);
-#endif
 
     UiPanelDrawOutput draw(
         ImVec2 content_min,

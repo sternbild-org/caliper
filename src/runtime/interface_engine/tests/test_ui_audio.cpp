@@ -1,3 +1,4 @@
+#include "protocol/platform/process.h"
 // test_ui_audio.cpp: Strict Luau `audio` global gating, type checking, frozen
 // sandbox, intra-frame mirror, seek validation/coalescing, action cap, viewer_only
 // allowance, and UiLivePanel worker-thread cancellation safety.
@@ -38,12 +39,7 @@ struct EnvGuard {
     }
 
     void set(const char* v) {
-#if defined(_WIN32)
-        _putenv_s(key.c_str(), v ? v : "");
-#else
-        if (v) ::setenv(key.c_str(), v, 1);
-        else ::unsetenv(key.c_str());
-#endif
+        caliper::platform::set_environment(key.c_str(), v);
     }
 
     void unset() { set(nullptr); }

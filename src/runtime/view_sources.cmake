@@ -56,6 +56,11 @@ set(CALIPER_VM_SOURCES
     ${_engine}/ui_vm.cpp
     ${_engine}/ui_vm_widgets.cpp
     ${_engine}/ui_vm_graphics.cpp)
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_web.cpp)
+else()
+    list(APPEND CALIPER_VM_SOURCES ${_engine}/platform/schedule_native.cpp)
+endif()
 set(CALIPER_VM_LIBS Luau.VM Luau.Compiler Luau.Analysis)
 set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui.cpp
@@ -65,6 +70,11 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_input.cpp
     ${_engine}/ui_replay.cpp)
 set(_page "${_runtime_dir}/blueprint_runtime")
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_PANEL_SOURCES ${_engine}/platform/worker_web.cpp)
+else()
+    list(APPEND CALIPER_PANEL_SOURCES ${_engine}/platform/worker_native.cpp)
+endif()
 set(CALIPER_PAGE_SOURCES
     ${_page}/blueprint_annotations.cpp
     ${_page}/blueprint_controls.cpp
