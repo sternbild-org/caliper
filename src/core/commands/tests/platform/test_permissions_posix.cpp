@@ -34,6 +34,23 @@ TEST_CASE("a permissions file writable by another user grants nothing") {
     CHECK(r.problems.size() == 1);
 }
 
+TEST_CASE("saving permissions follows a relative link and keeps its destination private") {
+    const fs::path root = dir("linked");
+    const auto path = root / "agent-permissions.json";
+    const auto target = root / "private.json";
+    fs::create_symlink(target.filename(), path);
+    AgentPermissionsFile f;
+    f.chat = AgentMode::accept_edits;
+    REQUIRE(write_agent_permissions(path.string(), f).ok());
+    REQUIRE(fs::is_symlink(path));
+    check_saved_file(target.string());
+    CHECK(read_agent_permissions(target.string()).file.chat == AgentMode::accept_edits);
+    f.chat = AgentMode::ask;
+    REQUIRE(write_agent_permissions(path.string(), f).ok());
+    CHECK(fs::is_symlink(path));
+    CHECK(read_agent_permissions(path.string()).file.chat == AgentMode::ask);
+}
+
 TEST_CASE("owner and mode checks protect saved Allow all decisions") {
     const std::string path = dir("owner-only") + "/agent-permissions.json";
     AgentPermissionsRead r;

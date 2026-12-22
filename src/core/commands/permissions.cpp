@@ -382,7 +382,8 @@ Error write_agent_permissions(const std::string& path, const AgentPermissionsFil
         return true;
     };
     // Only the owner may grant a permission. The frame thread must not wait for a disk sync.
-    ec = caliper::write_whole_file(p, fill, caliper::FileDurability::process, caliper::FileAccess::owner);
+    const auto target = caliper::settings_destination(p, ec);
+    if (!ec) ec = caliper::write_whole_file(target, fill, caliper::FileDurability::process, caliper::FileAccess::owner);
     if (ec) return Error(caliper_codes::kPermissionsWriteFailed,
                          "The agent permissions could not be saved: " + ec.message(), path);
     if (written) *written = command_files::published_stamp(path, stamp);
