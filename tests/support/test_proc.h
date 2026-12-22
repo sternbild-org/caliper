@@ -154,10 +154,7 @@ struct Proc {
         return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     }
     ~Proc() {
-        if (pid > 0) {
-            ::kill(pid, SIGKILL);
-            ::waitpid(pid, &status, 0);
-        }
+        if (stop()) wait();
         if (out >= 0) ::close(out);
         if (input_reader >= 0) ::close(input_reader);
         if (input_writer >= 0) ::close(input_writer);

@@ -160,7 +160,7 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | On POSIX, Caliper Py handles SIGTERM when the main thread opens a route and the script uses the default signal action. The interpreter runs the exit handler that closes the routes. |
 | Managed run script at the close of the app | SIGTERM with no stop action | The same |
 | Instrument process, page close | A half close of the frame socket (`src/runtime/instrument_process/surface.mm`) | The child leaves its loop and runs its cleanup. |
-| Instrument process, `app.stop_instrument` | SIGKILL | None. The child has no window and no layer. |
+| Instrument process, `app.stop_instrument` | A half close of the frame socket | The child runs its cleanup. A separate stop during cleanup kills a child that still runs. |
 | Viewer process that Caliper Py starts | None. `sdk/python/caliper/live.py` starts the viewer in its own session and never ends it. | The viewer turns SIGTERM and SIGINT into a close of its window. |
 | Caliper App | SIGTERM sets a stop flag, and the frame loop then runs the quit path (`src/app/main.cpp`, `src/app/application/frame_loop.cpp`). | A SIGTERM before the handler is installed gets the default action. |
 | Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |

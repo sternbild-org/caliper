@@ -42,6 +42,17 @@
 
 namespace fs = std::filesystem;
 
+bool caliper_surface::Session::stop(caliper_host::InstrumentEntry& entry) {
+    if (!running()) return false;
+    // A separate Stop during cleanup asks to end a child that did not exit.
+    if (close_requested_) kill_child();
+    else close_page();
+    entry.status = caliper_host::InstrumentStatus::Quarantined;
+    entry.process_fault = true;
+    entry.status_text = "The instrument process was stopped.";
+    return true;
+}
+
 namespace caliper_host {
 namespace {
 

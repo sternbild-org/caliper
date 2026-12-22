@@ -606,12 +606,9 @@ struct StalledCleanup final : caliper_surface::Session {
         }
     }
     void draw(InstrumentEntry&, const CaliperFrameInfo&) override {}
-    void close_page() override { closing = true; }
-    bool stop(InstrumentEntry&) override {
-        if (exited) return false;
-        stopped = true;
-        return true;
-    }
+    void half_close() override { closing = true; }
+    bool running() override { return !exited; }
+    void kill_child() override { stopped = true; }
     bool reaped() override { return exited && services_closed; }
     bool waiting() const override { return waiting_for_frame; }
     bool captures_escape() const override { return false; }
@@ -633,6 +630,18 @@ TEST_CASE("loader: Stop reaches a closing child after the workspace changes") {
     loader.scan(CALIPER_TEST_FIXTURES_DIR);
     int active = loader.find(id);
     REQUIRE(loader.launch(active, {}));
+    SUBCASE("Stop asks the child to clean up before a separate Stop can kill it") {
+        REQUIRE(loader.stop_process(id));
+        CHECK(child->closing);
+        CHECK_FALSE(child->stopped);
+        CHECK(loader.at(active).status == InstrumentStatus::Quarantined);
+        CHECK_FALSE(loader.restartable(active));
+        REQUIRE(loader.stop_process(id));
+        CHECK(child->stopped);
+        child->exited = true;
+        loader.poll_processes();
+        CHECK(loader.restartable(active));
+    }
     SUBCASE("Stop refuses a child that exited while its app services close") {
         child->exited = true;
         child->services_closed = false;

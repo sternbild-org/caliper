@@ -22,10 +22,19 @@ public:
     virtual void poll(caliper_host::InstrumentEntry& entry) = 0;
     virtual void draw(caliper_host::InstrumentEntry& entry, const CaliperFrameInfo& frame) = 0;
     virtual bool reaped() = 0;
-    virtual void close_page() = 0;
-    virtual bool stop(caliper_host::InstrumentEntry& entry) = 0;
+    void close_page() {
+        if (!close_requested_) half_close();
+        close_requested_ = true;
+    }
+    bool stop(caliper_host::InstrumentEntry& entry);
     virtual bool waiting() const = 0;
     virtual bool captures_escape() const = 0;
+
+private:
+    virtual void half_close() = 0;
+    virtual bool running() = 0;
+    virtual void kill_child() = 0;
+    bool close_requested_ = false;
 };
 using Factory = std::function<std::unique_ptr<Session>(caliper_host::InstrumentEntry&)>;
 
