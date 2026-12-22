@@ -23,11 +23,14 @@ runs:
     # later. Thus the limit must hold the restored objects and the new ones of one build. A debug build
     # has 1019 MiB of objects, so two builds need 2 GiB, and 4 GiB leaves the same space for growth.
     # The saved archive stays small, because save-compiler-cache removes the unused objects.
+    # By default the server stops after ten minutes without a compile and loses its counts. The tests of
+    # a job take longer, so the server stays active until the job ends and the summary shows the hit rate.
     - shell: bash
       run: |
         echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
         echo "SCCACHE_DIRECT=false" >> "$GITHUB_ENV"
         echo "SCCACHE_CACHE_SIZE=4G" >> "$GITHUB_ENV"
+        echo "SCCACHE_IDLE_TIMEOUT=0" >> "$GITHUB_ENV"
     # Repeat builds of a commit reuse its immutable key. The common prefix selects the latest archive from main.
     - id: restore
       uses: actions/cache/restore@v6

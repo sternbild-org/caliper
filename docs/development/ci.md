@@ -394,7 +394,7 @@ The release build and the debug build of macOS each have an archive, because the
 
 ### `sccache` Statistics
 
-Check two fields in the `sccache` summary:
+The `sccache` summary at the end of a job counts all compiles of the job. The server of `sccache` keeps these counts in memory, thus `compiler-cache` turns its idle timeout off. Check two fields in the summary:
 
 - **Cache hits and misses:** A warm run produces mostly hits.
 - **Non-cacheable compilations:** `sccache` reports each reason. Known cases include:
