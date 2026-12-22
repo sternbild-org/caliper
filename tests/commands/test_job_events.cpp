@@ -233,7 +233,9 @@ TEST_CASE("a job end gives its answer only to the submitting connection and the 
             const json hidden = without_answer(json::array({answered})).front();
             for (const auto* reader : {&first, &second, &shared}) {
                 CAPTURE(reader->connection);
-                CHECK(read_end(*reader) == (reader == owner && owner != &shared ? answered : hidden));
+                const bool window = reader->origin == CommandOrigin::ui;
+                const bool submitter = reader == owner && owner != &shared;
+                CHECK(read_end(*reader) == (window || submitter ? answered : hidden));
             }
         }
     }
@@ -256,11 +258,12 @@ TEST_CASE("only the submitting connection and the person cancel a command job") 
         caller.args = {{"job", job}};
         return bench.session->invoke(std::move(caller));
     };
-    for (const auto& other : {second, Bench::reader(CommandOrigin::mcp), Bench::reader(CommandOrigin::ui, "browser", "page")})
+    for (const auto& other : {second, Bench::reader(CommandOrigin::mcp), Bench::reader(CommandOrigin::ui, "browser")})
         CHECK(cancel(other).error.code == "command.not_allowed");
     CommandInvocation caller = first;
     SUBCASE("the submitter") {}
     SUBCASE("the person") { caller = Bench::reader(CommandOrigin::ui); }
+    SUBCASE("the browser window") { caller = Bench::reader(CommandOrigin::ui, "browser", "page"); }
     const auto stopped = cancel(caller);
     REQUIRE_MESSAGE(stopped.ok, stopped.error.message);
     CHECK(stopped.result.at("requested") == true);
@@ -284,7 +287,9 @@ TEST_CASE("the label of a command job names its argument only to the submitter a
     };
     for (const auto& label : labels(owner)) CHECK(label == "loader.run private_name");
     for (const auto& label : labels(Bench::reader(CommandOrigin::ui))) CHECK(label == "loader.run private_name");
-    for (const auto& label : labels(Bench::reader(CommandOrigin::ui, "browser", "second"))) CHECK(label == "loader.run");
+    for (const auto& label : labels(Bench::reader(CommandOrigin::ui, "browser", "second")))
+        CHECK(label == "loader.run private_name");
+    for (const auto& label : labels(Bench::reader(CommandOrigin::mcp, {}, "other"))) CHECK(label == "loader.run");
 }
 
 TEST_CASE("each job descriptor starts a job for its example") {
