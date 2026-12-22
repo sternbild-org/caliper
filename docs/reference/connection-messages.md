@@ -62,7 +62,8 @@ Each session object has the identity keys `id`, `script`, `pid` and `start_unix_
 
 | Key | Type | Meaning |
 |---|---|---|
-| `state` | string | `live`, or `ended` after its producer disconnected without a resume |
+| `state` | string | `live`, `ended`, or `lost` after a disconnect without BYE if the viewer announced `session_ends` |
+| `end` | string, optional | With `session_ends`, the BYE reason or `lost` after a disconnect without BYE. Absent for a live session. |
 | `views` | integer | The number of views the session has |
 | `capabilities` | array of strings, optional | The capabilities of the producer |
 

@@ -136,7 +136,8 @@ CLOSE_IDLE_TIMEOUT = 4004
 CLOSE_SERVER_FULL = 4005
 
 ROLE_VIEWER, ROLE_PRODUCER, ROLE_HUB = "viewer", "producer", "hub"
-SESSION_LIVE, SESSION_ENDED = "live", "ended"
+SESSION_LIVE, SESSION_ENDED, SESSION_LOST = "live", "ended", "lost"
+CAP_SESSION_ENDS = "session_ends"
 BYE_NORMAL, BYE_SHUTDOWN, BYE_REPLACED, BYE_ERROR = "normal", "shutdown", "replaced", "error"
 ERR_BAD_REQUEST = "bad_request"
 ERR_UNKNOWN_SESSION = "unknown_session"

@@ -751,6 +751,7 @@ public:
 
     AttachmentState attachment_state() const override {
         std::lock_guard<std::mutex> g(mu_);
+        if (lost_) return AttachmentState::reconnecting;
         if (failed_ || ended_) return AttachmentState::ended;
         if (attached_) return AttachmentState::attached;
         return ever_attached_ ? AttachmentState::reconnecting : AttachmentState::pending;
@@ -1061,7 +1062,7 @@ private:
                         // it draws scenes.
                         wire::Hello h;
                         h.role = CALIPER_NET_ROLE_VIEWER;
-                        h.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
+                        h.capabilities = {CALIPER_NET_CAP_SESSION_ENDS, CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
                                           CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS, CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                           CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
                                           CALIPER_NET_CAP_FINISHED_RUNS};
@@ -1082,7 +1083,7 @@ private:
                         std::lock_guard<std::mutex> g(mu_);
                         connected_ = true;
                         // A goodbye or ended session belongs to the previous socket.
-                        ended_ = false;
+                        ended_ = lost_ = false;
                         break;
                     }
                     case caliper_net::Event::Type::Message:
@@ -1814,7 +1815,8 @@ private:
             if (x.identity.id != session_id_ || session_id_.empty()) continue;
             remember_identity(x.identity);
             std::lock_guard<std::mutex> g(mu_);
-            ended_ = x.state == CALIPER_NET_SESSION_ENDED;
+            lost_ = x.state == CALIPER_NET_SESSION_LOST;
+            ended_ = x.state != CALIPER_NET_SESSION_LIVE;
         }
         note_session_caps();
         if (control_connection() && !producer_alive()) end_controls();
@@ -1869,11 +1871,12 @@ private:
         }
         note_session_caps();
         session_seen_on_connection_ = true;
-        bool live = true;
+        bool live = true, lost = false;
         for (const auto& x : sessions_)
             if (x.identity.id == session_id_) {
                 remember_identity(x.identity);
-                live = x.state != CALIPER_NET_SESSION_ENDED;
+                live = x.state == CALIPER_NET_SESSION_LIVE;
+                lost = x.state == CALIPER_NET_SESSION_LOST;
             }
         std::vector<std::shared_ptr<NetView>> old = views_snapshot();
         const bool same_session = views_session_ == session_id_;
@@ -1943,6 +1946,7 @@ private:
             attached_ = true;
             ever_attached_ = true;
             ended_ = !live;
+            lost_ = lost;
             problem_.clear();
             cv_.notify_all();
         }
@@ -2257,7 +2261,7 @@ private:
     int32_t pid_ CALIPER_GUARDED_BY(mu_) = 0;
     bool connected_ CALIPER_GUARDED_BY(mu_) = false, attached_ CALIPER_GUARDED_BY(mu_) = false,
          ever_attached_ CALIPER_GUARDED_BY(mu_) = false, ended_ CALIPER_GUARDED_BY(mu_) = false,
-         failed_ CALIPER_GUARDED_BY(mu_) = false;
+         lost_ CALIPER_GUARDED_BY(mu_) = false, failed_ CALIPER_GUARDED_BY(mu_) = false;
     std::optional<std::size_t> probe_offer_rows_ CALIPER_GUARDED_BY(mu_);
     std::string views_session_;  // Network thread only, kept across reconnects.
     // 3.1, guarded by mu_.

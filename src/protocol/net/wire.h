@@ -151,8 +151,9 @@ struct Identity {   // a session identity: {"id", "script", "pid", "start_unix_m
 
 struct SessionInfo {   // an entry of SESSIONS: an identity plus "state" and "views"
     Identity identity;
-    std::string state;   // CALIPER_NET_SESSION_LIVE or _ENDED
+    std::string state;   // CALIPER_NET_SESSION_LIVE, _ENDED or _LOST
     uint64_t views = 0;
+    std::optional<std::string> end;   // producer BYE reason, or lost without BYE
     Json to_json() const;
 };
 

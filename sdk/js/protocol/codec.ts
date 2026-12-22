@@ -219,7 +219,9 @@ function decodeMessage(f: Frame): Message | UnknownMsg {
       return {
         type: 'sessions',
         sessions: req(f, 'sessions', (v) => Array.isArray(v) && v.every((s) => isIdentity(s)
-          && ((s as SessionIdentity).state === 'live' || (s as SessionIdentity).state === 'ended')
+          && (((s as SessionIdentity).state === 'live' && !('end' in s))
+            || ((s as SessionIdentity).state === 'ended' && (!('end' in s) || typeof s.end === 'string'))
+            || ((s as SessionIdentity).state === 'lost' && (s as SessionIdentity).end === 'lost'))
           && isUint((s as SessionIdentity).views)
           && ((s as SessionIdentity).recording == null || isRecordingRef((s as SessionIdentity).recording))
           && ((s as SessionIdentity).capabilities == null || isStrs((s as SessionIdentity).capabilities))), 'a list of sessions'),

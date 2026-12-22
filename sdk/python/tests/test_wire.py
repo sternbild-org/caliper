@@ -741,3 +741,10 @@ def test_page_worked_example_is_the_golden_frame():
 
 def test_page_embeds_the_header():
     assert '--8<-- "sdk/c/include/caliper/live_net.h"' in _pages()
+
+
+@pytest.mark.parametrize("state,end", [("ended", "shutdown"), ("lost", "lost")])
+def test_session_end_round_trip(state, end):
+    entry = {"id": "script", "script": "run.py", "pid": 1, "start_unix_ms": 1,
+             "views": 0, "state": state, "end": end}
+    assert w.decode(w.encode(w.Sessions([entry]))).sessions == [entry]

@@ -91,7 +91,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Caliper Net connection | Each peer owns its side (`src/protocol/net/ws.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. |
-| Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal` or `shutdown` from the producer sets the ended state | A SESSIONS entry with the state `ended` also sets the ended state, and that entry can come from a loss at the hub. |
+| Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal` or `shutdown` from the producer sets the ended state | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
 | Run connection of a managed run | `ModelRunner`, on its thread (`src/core/runner/run_connection.cpp`) | A close event with the code and the text | None. The exit of the process decides the run, and the close of the connection does not. |
 | Hub at its stop | `Hub` | BYE `shutdown` and close code 1001 to each peer | None |
 | Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. A command that did not end in 600,000 ms gets 504 with the text that it may still complete. A dropped connection releases its event wait. |

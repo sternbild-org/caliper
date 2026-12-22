@@ -261,6 +261,8 @@ typedef enum CaliperNetEncoding {
 
 #define CALIPER_NET_SESSION_LIVE  "live"
 #define CALIPER_NET_SESSION_ENDED "ended"
+#define CALIPER_NET_SESSION_LOST  "lost"      /* producer connection lost without BYE */
+#define CALIPER_NET_CAP_SESSION_ENDS "session_ends" /* SESSIONS end reason and lost state */
 
 #define CALIPER_NET_BYE_NORMAL    "normal"     /* done; closes with 1000                */
 #define CALIPER_NET_BYE_SHUTDOWN  "shutdown"   /* the process is exiting; 1001          */

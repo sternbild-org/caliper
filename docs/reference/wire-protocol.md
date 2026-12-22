@@ -411,7 +411,9 @@ RFC 6455 section 7.4.1 assigns 1000 to a connection that served its purpose and 
 
 The viewer response applies to Caliper App and Caliper Viewer after the first attachment. Before that attachment, the native viewer reports a connection failure and stops. After a hub restart or socket loss, it tries to reconnect because the producer can [resume the session](../python/stream-links.md#producer-connection).
 
-The hub keeps the viewer connection open when the producer disconnects. It lists the session as `ended` in SESSIONS and the viewer keeps the last frames. This state alone does not confirm a complete transfer.
+The hub keeps the viewer connection open when the producer disconnects. A viewer can announce `session_ends` in HELLO. The hub confirms that capability in WELCOME. With that capability, SESSIONS gives the producer BYE reason in `end` for an `ended` session. Without BYE, the hub reports state `lost` and end `lost`, even after a socket close with code 1000. A producer that resumes its session restores state `live` and clears `end`.
+
+Older viewers receive `ended` in both cases because their codecs accept only `live` and `ended`. The viewer keeps the last frames in both cases. This state alone cannot confirm a complete transfer.
 
 Caliper JS ends its connection after any BYE or a close with code 1000, 1001, 4000, 4001 or 4002. After other unexpected closes it tries to reconnect.
 

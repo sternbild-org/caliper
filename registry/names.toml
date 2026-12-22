@@ -1189,7 +1189,7 @@ copies = []
 term = "session (script process that streams)"
 names = [
     "SESSIONS", "CALIPER_NET_MSG_SESSIONS", "\"sessions\"", "\"unknown_session\"",
-    "CALIPER_NET_ERR_UNKNOWN_SESSION", "CALIPER_NET_SESSION_LIVE", "CALIPER_NET_SESSION_ENDED",
+    "CALIPER_NET_ERR_UNKNOWN_SESSION", "CALIPER_NET_SESSION_LIVE", "CALIPER_NET_SESSION_ENDED", "CALIPER_NET_SESSION_LOST",
     "CALIPER_NET_SESSION_ID_MAX", "SessionsMsg", "SessionIdentity", "isSessionId", "onSession",
     "CaliperLiveSessionInfo", "CaliperLiveSessionState", "CALIPER_LIVE_SESSION_OPEN",
     "CALIPER_LIVE_SESSION_CLOSED", "CALIPER_LIVE_SESSION_MAX", "CALIPER_LIVE_CLIENT_NO_SESSION_FILE",

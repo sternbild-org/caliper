@@ -933,6 +933,39 @@ TEST_CASE("net/hub: events reach the producer of the viewer's session, with its 
     REQUIRE(w.until([&] { return h.stats().events_forwarded == 1; }));
 }
 
+TEST_CASE("net/hub: only a producer BYE states the end of a session") {
+    HubRunner h;
+    World w;
+    auto p = producer(w, h, "owned", 20, 555);
+    auto v = viewer(w, h, {CALIPER_NET_CAP_SESSION_ENDS});
+    auto legacy = viewer(w, h);
+    REQUIRE(w.until([&] { return v->views() && v->views()->session; }));
+    const auto* live = find_session(*v, "owned");
+    REQUIRE(live);
+    CHECK_FALSE(live->end);
+    SUBCASE("a socket close without BYE is a loss even with code 1000") {
+        p->close(1000);
+        REQUIRE(w.until([&] { return find_session(*v, "owned")->state != CALIPER_NET_SESSION_LIVE; }));
+        CHECK(find_session(*v, "owned")->state == CALIPER_NET_SESSION_LOST);
+        CHECK(find_session(*v, "owned")->end == "lost");
+    }
+    SUBCASE("the sender reports shutdown") {
+        p->send(wire::Bye{CALIPER_NET_BYE_SHUTDOWN, "shutdown"});
+        p->close(1001);
+        REQUIRE(w.until([&] { return find_session(*v, "owned")->state != CALIPER_NET_SESSION_LIVE; }));
+        CHECK(find_session(*v, "owned")->state == CALIPER_NET_SESSION_ENDED);
+        CHECK(find_session(*v, "owned")->end == "shutdown");
+    }
+    REQUIRE(w.until([&] { return find_session(*legacy, "owned")->state == CALIPER_NET_SESSION_ENDED; }));
+    CHECK_FALSE(find_session(*legacy, "owned")->end);
+    auto late = viewer(w, h, {CALIPER_NET_CAP_SESSION_ENDS});
+    REQUIRE(find_session(*late, "owned"));
+    CHECK(find_session(*late, "owned")->end == find_session(*v, "owned")->end);
+    auto resumed = producer(w, h, "owned", 20, 555);
+    REQUIRE(w.until([&] { return find_session(*v, "owned")->state == CALIPER_NET_SESSION_LIVE; }));
+    CHECK_FALSE(find_session(*v, "owned")->end);
+}
+
 TEST_CASE("net/hub: a producer that leaves keeps its session viewable; a resumed one replaces it") {
     HubRunner h;
     World w;

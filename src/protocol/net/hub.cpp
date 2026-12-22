@@ -284,6 +284,7 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     }
     p.role = Peer::Role::Viewer;
     p.cap_controls = has_cap(h.capabilities, CALIPER_NET_CAP_CONTROLS);
+    p.cap_session_ends = has_cap(h.capabilities, CALIPER_NET_CAP_SESSION_ENDS);
     p.cap_finished_runs = p.cap_controls && has_cap(h.capabilities, CALIPER_NET_CAP_FINISHED_RUNS);
     p.cap_selection = has_cap(h.capabilities, CALIPER_NET_CAP_SELECTION);
     p.cap_scenes = has_cap(h.capabilities, CALIPER_NET_CAP_SCENES);
@@ -298,10 +299,11 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     p.cap_timelines = has_cap(h.capabilities, CALIPER_NET_CAP_TIMELINES);
     p.cap_audio = opt.allow_audio && has_cap(h.capabilities, CALIPER_NET_CAP_AUDIO);
     wire::Welcome w = hub_welcome(p.cap_controls, p.cap_eval_full_occlude);
+    if (p.cap_session_ends) w.capabilities.push_back(CALIPER_NET_CAP_SESSION_ENDS);
     if (p.cap_controls && p.watch_only) w.control = false;
     send(p.conn, w);
     std::vector<uint8_t> sb;
-    if (wire::encode(sessions_msg(), &sb))
+    if (wire::encode(sessions_msg(p.cap_session_ends), &sb))
         offer_sessions(p, std::make_shared<const Bytes>(std::move(sb)));
     reconsider_defaults();
 }

@@ -175,9 +175,13 @@ Sessions sessions(const Frame& f) {
         for (const Json& x : v.items()) {
             const Json* st = x.find("state");
             const Json* views = x.find("views");
+            const Json* end = x.find("end");
             const Json* rec = x.find("recording");   // 3.2 draft
             if (!(is_identity(x) && st && st->is_string() &&
-                  (st->as_string() == CALIPER_NET_SESSION_LIVE || st->as_string() == CALIPER_NET_SESSION_ENDED) &&
+                  ((st->as_string() == CALIPER_NET_SESSION_LIVE && !end) ||
+                   (st->as_string() == CALIPER_NET_SESSION_ENDED && (!end || end->is_string())) ||
+                   (st->as_string() == CALIPER_NET_SESSION_LOST && end && end->is_string() &&
+                    end->as_string() == CALIPER_NET_SESSION_LOST)) &&
                   views && is_uint(*views) && (!rec || rec->is_null() || is_recording_ref(*rec))))
                 return false;
         }
@@ -189,6 +193,7 @@ Sessions sessions(const Frame& f) {
         Identity::parse(x, &si.identity);
         si.state = x.find("state")->as_string();
         si.views = u64(*x.find("views"));
+        if (const Json* end = x.find("end")) si.end = end->as_string();
         s.list.push_back(std::move(si));
     }
     return s;
@@ -623,6 +628,7 @@ Json SessionInfo::to_json() const {
     Json j = identity.to_json();
     j.set("state", state);
     j.set("views", views);
+    if (end) j.set("end", *end);
     return j;
 }
 
