@@ -40,7 +40,7 @@
 // route (switch off: caliper_core_view_tensor + WAIT_GPU on this thread) has
 // retired its read when the call returns, so it leaves no claim.
 #import <Cocoa/Cocoa.h>
-#import <Metal/Metal.h>
+#include "compute/device/device_adapter.h"
 #import <QuartzCore/QuartzCore.h>
 
 #include <nanobind/nanobind.h>
@@ -330,8 +330,9 @@ CaliperTensor to_caliper_tensor(const DLTensor& dl, uint64_t extra_offset,
     t.device_index = dl.device.device_id;
     t.stream = nullptr;
     const uint64_t off = dl.byte_offset + extra_offset;
-    if (dl.device.device_type == kDLMetal) {
-        t.device = CALIPER_DEV_METAL;
+    auto* adapter = caliper::device::from_dlpack(dl.device.device_type);
+    if (adapter && caliper::device::description(adapter->kind())->supports(caliper::device::Export::NativeBuffer)) {
+        t.device = adapter->kind();
         t.data = dl.data;               // the MTLBuffer object
         *out_byte_offset = off;
     } else if (dl.device.device_type == kDLCPU) {
@@ -349,21 +350,16 @@ CaliperTensor to_caliper_tensor(const DLTensor& dl, uint64_t extra_offset,
 // ---------------------------------------------------------------------------
 // SharedBuffer: a caliper-made shared-storage MTLBuffer, exported to torch
 // ---------------------------------------------------------------------------
-id<MTLDevice> metal_device() {
-    static id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-    return dev;
-}
 
 struct BufferCapsuleCtx {
     DLManagedTensor managed{};
     int64_t shape[8] = {0};
     int64_t strides[8] = {0};
-    void* retained = nullptr;   // +1 id<MTLBuffer> (CFBridgingRetain)
+    std::shared_ptr<caliper::device::Segment> retained;
 };
 
 void buffer_capsule_deleter(DLManagedTensor* m) {
     auto* ctx = static_cast<BufferCapsuleCtx*>(m->manager_ctx);
-    if (ctx->retained) CFRelease(ctx->retained);
     delete ctx;
 }
 
@@ -384,14 +380,12 @@ bool dtype_from_name(const std::string& s, DLDataType* dl, CaliperDType* cd, siz
 class SharedBuffer {
 public:
     explicit SharedBuffer(size_t nbytes) {
-        if (nbytes == 0 || nbytes > (size_t(1) << 34))
-            throw std::invalid_argument("SharedBuffer: nbytes must be in [1, 2^34]");
-        id<MTLDevice> dev = metal_device();
-        if (!dev) throw std::runtime_error("SharedBuffer: no Metal device");
-        buf_ = [dev newBufferWithLength:nbytes options:MTLResourceStorageModeShared];
-        if (!buf_) throw std::runtime_error("SharedBuffer: allocation of " +
-                                            std::to_string(nbytes) + " bytes failed");
-        std::memset([buf_ contents], 0, nbytes);
+        if (!nbytes) throw std::invalid_argument("SharedBuffer needs addressable bytes");
+        std::string error;
+        buf_ = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).allocate(nbytes, nullptr, error);
+        if (!buf_) throw std::runtime_error(error);
+        // DLPack exposes the entire allocation before the first producer update.
+        std::memset(buf_->host_pointer, 0, nbytes);
         nbytes_ = nbytes;
     }
 
@@ -418,7 +412,7 @@ public:
         if (!metal && device != "cpu")
             throw std::invalid_argument("SharedBuffer.dlpack: device must be 'mps' or 'cpu'");
         auto* ctx = new BufferCapsuleCtx();
-        ctx->retained = (void*)CFBridgingRetain(buf_);
+        ctx->retained = buf_;
         int64_t st = 1;
         for (int i = (int)shape.size() - 1; i >= 0; --i) {
             ctx->shape[i] = shape[i];
@@ -426,7 +420,7 @@ public:
             st *= shape[i];
         }
         DLTensor& t = ctx->managed.dl_tensor;
-        t.data = metal ? (void*)(__bridge void*)buf_ : [buf_ contents];
+        t.data = metal ? buf_->data : buf_->host_pointer;
         t.device = DLDevice{metal ? kDLMetal : kDLCPU, 0};
         t.ndim = (int)shape.size();
         t.dtype = dl;
@@ -444,19 +438,19 @@ public:
     }
 
     size_t nbytes() const { return nbytes_; }
-    uintptr_t address() const { return (uintptr_t)[buf_ contents]; }
-    uintptr_t handle() const { return (uintptr_t)(__bridge void*)buf_; }
-    id<MTLBuffer> buffer() const { return buf_; }
+    uintptr_t address() const { return (uintptr_t)buf_->host_pointer; }
+    uintptr_t handle() const { return (uintptr_t)buf_->data; }
+    std::shared_ptr<caliper::device::Segment> buffer() const { return buf_; }
 
     // Test helper: copy of the first `count` float32 values (CPU side).
     std::vector<float> read_f32(size_t count) const {
         count = std::min(count, nbytes_ / sizeof(float));
-        const float* p = static_cast<const float*>([buf_ contents]);
+        const float* p = static_cast<const float*>(buf_->host_pointer);
         return std::vector<float>(p, p + count);
     }
 
 private:
-    id<MTLBuffer> buf_ = nil;
+    std::shared_ptr<caliper::device::Segment> buf_;
     size_t nbytes_ = 0;
 };
 
@@ -468,13 +462,13 @@ struct LiveSnap {
     std::string name;
     int32_t kind = 0;
     int slot = -1;                       // the producer's ring slot (claims)
-    id<MTLBuffer> payload = nil;
+    std::shared_ptr<caliper::device::Segment> payload;
     CaliperDType dtype = CALIPER_DT_F32;
     int32_t ndim = 0;
     int64_t shape[4] = {0, 0, 0, 0};
-    id<MTLBuffer> aux = nil;             // POINTS labels (N,) f32 or nil
+    std::shared_ptr<caliper::device::Segment> aux;             // POINTS labels (N,) f32 or nil
     int64_t aux_n = 0;
-    id<MTLBuffer> stats = nil;           // CALIPER_LIVE stats floats, CPU-readable
+    std::shared_ptr<caliper::device::Segment> stats;           // CALIPER_LIVE stats floats, CPU-readable
     int32_t stats_count = 0;
     int32_t colormap = 0;
     float vmin = 0.0f, vmax = 1.0f;
@@ -790,7 +784,7 @@ public:
         d["path"] = path;
         d["width"] = info.width;
         d["height"] = info.height;
-        d["device"] = info.device == CALIPER_DEV_METAL ? "metal"
+        d["device"] = info.device == caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind() ? "metal"
                       : info.device == CALIPER_DEV_CPU ? "cpu"
                                                        : "other";
         d["updates"] = info.updates;
@@ -1398,7 +1392,7 @@ private:
         *lo = s.vmin;
         *hi = s.vmax;
         if (s.stats && s.stats_count > 0) {
-            const float* p = static_cast<const float*>([s.stats contents]);
+            const float* p = static_cast<const float*>(s.stats->host_pointer);
             if (p) {
                 *count = std::min(s.stats_count, kMaxStats);
                 std::memcpy(st, p, sizeof(float) * (size_t)*count);
@@ -1439,7 +1433,7 @@ private:
 
         CaliperTensor t{};
         t.struct_size = sizeof t;
-        t.data = (__bridge void*)s.payload;
+        t.data = s.payload->data;
         t.dtype = s.dtype;
         t.ndim = s.ndim;
         int64_t stride = 1;
@@ -1448,7 +1442,7 @@ private:
             t.strides[i] = stride;
             stride *= s.shape[i];
         }
-        t.device = CALIPER_DEV_METAL;
+        t.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
         t.device_index = 0;
         t.stream = nullptr;
 
@@ -1475,12 +1469,12 @@ private:
         CaliperTensor a{};
         if (s.aux) {
             a.struct_size = sizeof a;
-            a.data = (__bridge void*)s.aux;
+            a.data = s.aux->data;
             a.dtype = CALIPER_DT_F32;
             a.ndim = 1;
             a.shape[0] = s.aux_n;
             a.strides[0] = 1;
-            a.device = CALIPER_DEV_METAL;
+            a.device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind();
         }
         CaliperLiveSnapshot snap{};
         snap.struct_size = sizeof snap;

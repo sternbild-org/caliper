@@ -69,7 +69,10 @@
 // _MEMORY_RESOURCE_NOTIFICATION_TYPE, so it is resolved from kernel32.dll
 // via GetProcAddress to avoid C2733/redefinition collisions in translation
 // units that also include <windows.h> or <winsock2.h>.
+struct HINSTANCE__;
 extern "C" {
+__declspec(dllimport) HINSTANCE__* __stdcall GetModuleHandleA(const char*);
+__declspec(dllimport) intptr_t (__stdcall* __stdcall GetProcAddress(HINSTANCE__*, const char*))();
 __declspec(dllimport) int __stdcall QueryMemoryResourceNotification(
     void* ResourceNotificationHandle, int* ResourceState);
 __declspec(dllimport) int __stdcall CloseHandle(void* hObject);

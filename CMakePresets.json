@@ -15,7 +15,7 @@
       "name": "release",
       "inherits": "native",
       "displayName": "Release",
-      "description": "Optimize the host and instruments for training and link the release LibTorch archive available on macOS.",
+      "description": "Optimize Caliper App and instruments for training and link the release LibTorch archive available on macOS.",
       "binaryDir": "${sourceDir}/cmake-build-release",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
@@ -52,7 +52,6 @@
       "output": { "outputOnFailure": true }
     },
     { "name": "release", "inherits": "diagnostics", "configurePreset": "release" },
-    { "name": "debug", "inherits": "diagnostics", "configurePreset": "debug" },
     { "name": "release-notorch", "inherits": "diagnostics", "configurePreset": "release-notorch" }
   ]
 }

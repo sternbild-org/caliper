@@ -67,6 +67,7 @@ public:
     void window_hints() override {}
 
     // The graphics layer's backend, from init() until shutdown().
+    const caliper_gfx::ProgramDesc* scene_programs() const override;
     caliper_gfx::WebGpuBackend* gfx() override { return gfx_.get(); }
 
     // ---- instrumentation (not part of HostRenderer) ------------------------

@@ -98,7 +98,7 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 The merge lane runs deterministic behavior tests on macOS and Windows. It keeps wire golden tests, crash and data-loss tests, and acceptance suites. SDK install checks, Windows builds, the macOS minimum version check, registry checks, and documentation links also remain in this lane. The packaged install check runs nightly.
 
-The nightly lane runs native and browser tests with measured bounds, soak runs, saved image comparisons, and pixel parity. Mixed doctest binaries have separate CTest entries, which select cases through the `nightly` test suite. Other behavior cases remain in the original entry. Mock clock tests and product resource limits remain in the merge lane because they check deterministic behavior.
+The nightly lane sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. The merge lane supplies the app path to `builder_mcp_app`. The nightly lane runs native and browser tests with measured bounds, soak runs, saved image comparisons, and pixel parity. Mixed doctest binaries have separate CTest entries, which select cases through the `nightly` test suite. Other behavior cases remain in the original entry. Mock clock tests and product resource limits remain in the merge lane because they check deterministic behavior.
 
 Run either native lane with these commands:
 
@@ -115,7 +115,7 @@ The nightly macOS job compares native captures with browser output on SwiftShade
 
 The nightly lane also runs the browser memory soak on the machine's GPU. The other nightly browser job uses SwiftShader and Canvas 2D.
 
-The scripts `check_app_names_no_instrument.py`, `check_theme_colors.py`, and `check_api_reference.py` remain available for local use. CI does not run them. The host-name and theme checks have CTest entries with the `manual` label. An unfiltered local CTest run still includes all entries.
+The merge lane checks host names and theme colors. Docs checks the coverage of the public reference.
 
 `caliper_tests`, `caliper_app_session` (from `test_app_session.cpp`), and `caliper_api_commands` use `RUN_SERIAL`. Thus their network and timer cases do not compete with other CTest entries.
 
@@ -145,6 +145,14 @@ On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented fal
 ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The merge lane runs each test once. The nightly `tsan-stress` job repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitize.sh`.
 
 Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
+
+## Local Test Selection
+
+The [reach table](ci.md#reach-of-checks) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
+
+On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
+
+Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
 ## Local Real-Model Gate
 
@@ -375,7 +383,7 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 `caliper_theme_colors` (label `boundary`) runs `tools/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/shared_colors.json`, like `python3 tools/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
 
-`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `instruments/` or `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script skips comments. CMake registers the test only when it finds Python 3.
+`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. The built-in MNIST guide can display each instrument title. CMake registers the test only when it finds Python 3.
 
 ## Builder Suites
 
@@ -386,7 +394,9 @@ Two environment variables control the entries that need outside tools:
 - `CALIPER_BUILDER_TEST_PYTHON` names an interpreter with numpy, pyarrow and the test dependencies of `caliper-agent`. Without it, the cases that run Python are skipped and say so.
 - `CALIPER_BUILDER_TEST_APP` names a `caliper` executable. Without it, `builder_mcp_app` is skipped. With it, the entry runs `caliper-mcp` against that app.
 
-The builder session in the app has its own entries. The entries that start the hidden app are skipped without a Metal device, and all of them run with `CALIPER_AGENT_OFFLINE=1`. The hidden app takes scripted input through `CALIPER_TEST_BLUEPRINT_UI`.
+The builder session in the app has its own entries. The entries that start the hidden app run with `CALIPER_AGENT_OFFLINE=1`. The hidden app takes scripted input through `CALIPER_TEST_BLUEPRINT_UI`.
+
+`caliper_builder_app` checks the startup message for Metal on macOS and Vulkan on supported Linux builds. It follows [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test.
 
 | Entry | Coverage |
 |---|---|
@@ -584,6 +594,12 @@ The instrument page cases in `web/test/interp_pieces.spec.ts` open snapshots fro
 
 The runner subprocess suite `src/core/runner/tests/test_inference_entry.py` checks `caliper.interp._entry` prompt isolation, parameter precedence, and invalid launch flag refusal on the CPU.
 
+## Device Adapter Conformance
+
+Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --output-on-failure` after you build `caliper_device_tests`. CMake adds a case for each adapter in the build. The suite checks the probe, tensor offset, copy policy and read order. It also checks anonymous storage and the identity of a buffer device. A registered pool must reject a stale allocation generation. An adapter without a pool must report that refusal. The Mac runs the same suite for Metal. The GPU skip rule applies if the runner has no device for an adapter. The DGX Spark submits a device copy on a separate CUDA stream. The test checks the bytes after the completion event. The claim must survive the completion event until the reader releases it. The suite checks that a failed file reservation cannot create a named segment. A producer and a reader exchange data through a named segment. They wait for publication and the reply through pipes.
+
+A separate build adds one adapter folder and one registry row for a private device kind. The production generator supplies its enum, device table and folder list. Both builds use the same lookup and conformance code. A request without a device kind must fail when two adapters match. The same checks prove that the `host` adapter retains an alias and the test adapter keeps a copy.
+
 ## GPU Tests
 
 A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_embed_tests`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
@@ -610,7 +626,7 @@ Several test-only environment variables control scripted UI input, approval deci
 
 - `CALIPER_TEST_UI` and `CALIPER_TEST_BLUEPRINT_UI` accept scripted interaction grammars defined in `src/runtime/live/live_ui_driver.h` and `src/app/builder/blueprint_ui_driver.h`. `CALIPER_TEST_BLUEPRINT_UI_SHOTS` saves captures from scripted blueprint UI steps (`src/app/builder/blueprint_ui_driver.h`).
 - `CALIPER_TEST_APPROVALS` reads decision lines (`approve`, `deny`, `session`, and `always`) defined in `src/app/builder/approval_cards.h`.
-- `CALIPER_TEST_OPEN_URL` intercepts browser opens in app tests (`src/app/main.cpp`), and `CALIPER_AGENT_TEST_SCRIPT` supplies scripted agent turns (`src/app/builder/agent_settings.h`).
+- `CALIPER_TEST_OPEN_URL` intercepts browser opens in app tests (`src/app/application/api.cpp`), and `CALIPER_AGENT_TEST_SCRIPT` supplies scripted agent turns (`src/app/builder/agent_settings.h`).
 - Python suites read `CALIPER_TEST_NO_WINDOW`, `CALIPER_REQUIRE_WEB_VIEWS`, `CALIPER_PY_LIVE_APPLY`, and `CALIPER_THROWING_WHERE`.
 - `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset.
 - `tools/fetch_wasm.py` reads `GITHUB_TOKEN` or `GH_TOKEN` to download CI artifacts.
@@ -648,7 +664,7 @@ Only compare transfer times when the producer and viewer use the same clock.
 
 ## Test Runs
 
-The `release`, `debug`, and `release-notorch` presets configure with `BUILD_TESTS=ON`:
+The three native presets build tests. The two release presets also supply CTest commands. Use the build directory for a Debug test.
 
 ```bash
 cmake --preset release

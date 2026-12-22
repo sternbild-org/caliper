@@ -198,15 +198,6 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     caliper_headless_test(caliper_blueprint_instrument_session_tests TESTS caliper_blueprint_instrument_session)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
 endif()
-# On Windows the socket cases of the WebSocket layer, the hub and Caliper API
-# are not built or run: every feature built on them is refused there
-# (windows_unavailable in src/cli/cli.h), and their socket and timer
-# behaviour has not run on Winsock yet. This entry says so in the ctest log.
-if(WIN32)
-    add_test(NAME caliper_net_tests COMMAND "${CMAKE_COMMAND}" -E echo
-        "skipped on Windows: the socket tests of the WebSocket layer, the hub and Caliper API do not run there yet")
-    set_tests_properties(caliper_net_tests PROPERTIES TIMEOUT 0 SKIP_REGULAR_EXPRESSION "skipped on Windows")
-endif()
 # The throwing fixture (a raw descriptor that throws across the ABI) backs the
 # crash guard's exception case; it builds into test-instruments, not instruments.
 add_subdirectory(support/fixtures/throwing)
@@ -358,7 +349,7 @@ target_include_directories(caliper_colormap_exhaustive PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_tensor_bridge caliper::sdk Threads::Threads)
 set_target_properties(caliper_colormap_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_exhaustive COMMAND caliper_colormap_exhaustive)
-    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
 # The generated colormap_texture on Metal, through the layer as it compiles it, against the
 # reference for all 2^32 inputs on the same ranges, also under the label slow (Apple only).
@@ -371,7 +362,7 @@ if(APPLE)
     set_target_properties(caliper_colormap_gpu_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_gpu_exhaustive COMMAND caliper_colormap_gpu_exhaustive)
-    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
 endif()
 
@@ -725,11 +716,9 @@ endif()
 
 # On Windows the §16 matrix runs on the Vulkan backend (CPU-staged path),
 # plus hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
-# Vulkan HostRenderer backend and compile cuda_driver.cpp in (the backend refs
-# it, and the CUDA tests build device tensors through it).
+# Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
-    target_sources(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/protocol/base/cuda_driver.cpp)
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend)
+    target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=nightly)
@@ -1173,7 +1162,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             --staged "${CALIPER_PACKAGED_STAGED}"
             --work "${CMAKE_CURRENT_BINARY_DIR}/stroke-live-work" --ctest)
         set_tests_properties(caliper_stroke_evidence_live_pen_acceptance PROPERTIES
-            LABELS "mnist;ui;acceptance" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
+            LABELS "mnist;ui;acceptance;packaged" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
     endif()
     if(CALIPER_PACKAGED_STAGED)
         set(_eval_reply_package --staged "${CALIPER_PACKAGED_STAGED}")
@@ -1188,7 +1177,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-captures"
             --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" ${_eval_reply_package}
             --work "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-work" --ctest)
-        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance;packaged" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
 endif()

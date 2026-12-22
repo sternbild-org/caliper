@@ -360,7 +360,7 @@ TEST_CASE("an input bound again to new storage of the same size runs without a c
     caliper_producer_output out{};
     REQUIRE(caliper_producer_read_output(f.rt, prog, "positions", &out, &e) == CALIPER_PRODUCER_OK);
     REQUIRE(out.count == kRows);
-    const float* p = static_cast<const float*>([(__bridge id<MTLBuffer>)out.buffer contents]);
+    const float* p = static_cast<const float*>(caliper_gfx::metal_buffer_contents(out.buffer));
     // Metal Shading Language spec Table 7.3: f32 sqrt <= 3 ULP, plus f32 sum and multiply rounding.
     for (uint32_t i = 0; i < kRows; ++i)
         CHECK(p[i * 3 + 1] == doctest::Approx((p[i * 3] + 5.0f) * std::sqrt(8.0f)).epsilon(8 * FLT_EPSILON));
@@ -400,7 +400,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
     REQUIRE(caliper_producer_read_output(f.rt, prog, "pixels", &out, &e) == CALIPER_PRODUCER_OK);
     CHECK(out.count == 8);
     CHECK(out.byte_size == 32);
-    const uint32_t* px = static_cast<const uint32_t*>([(__bridge id<MTLBuffer>)out.buffer contents]);
+    const uint32_t* px = static_cast<const uint32_t*>(caliper_gfx::metal_buffer_contents(out.buffer));
     CHECK(px[0] == 0xFF000000u);       // x 0, y 0: black, opaque
     CHECK(px[7] == 0xFF00FFFFu);       // x 3, y 1: red and green, opaque (R in the low byte)
     caliper_producer_error_free(&e);
@@ -493,7 +493,7 @@ TEST_CASE("a store far outside an output leaves a tensor after it and the rest o
     }
     for (bool s : seen) CHECK(s);
     REQUIRE(caliper_producer_read_output(f.rt, prog, "positions", &out, &e) == CALIPER_PRODUCER_OK);
-    const float* pos = static_cast<const float*>([(__bridge id<MTLBuffer>)out.buffer contents]);
+    const float* pos = static_cast<const float*>(caliper_gfx::metal_buffer_contents(out.buffer));
     for (uint32_t i = 0; i < 4; ++i) CHECK(pos[i * 3 + 1] == kSentinel);
     caliper_producer_error_free(&e);
 }
@@ -524,7 +524,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
     caliper_producer_output out{};
     REQUIRE(caliper_producer_read_output(f.rt, prog, "positions", &out, &e) == CALIPER_PRODUCER_OK);
     REQUIRE(out.count == 4);
-    const float* p = static_cast<const float*>([(__bridge id<MTLBuffer>)out.buffer contents]);
+    const float* p = static_cast<const float*>(caliper_gfx::metal_buffer_contents(out.buffer));
     for (uint32_t i = 0; i < 4; ++i) {
         const auto row = uint32_t(p[i * 3]);
         CHECK(p[i * 3 + 1] == float(row) + 1.0f);   // in range: the row's first column, row + 1
@@ -920,7 +920,7 @@ void* caliper_test_shared_buffer(size_t bytes, void** contents) {
 
 // The contents of a buffer that caliper_producer_read_output() gave.
 const void* caliper_test_buffer_contents(void* buffer) {
-    return buffer ? [(__bridge id<MTLBuffer>)buffer contents] : nullptr;
+    return caliper_gfx::metal_buffer_contents(buffer);
 }
 
 void caliper_test_release_buffer(void* buffer) {

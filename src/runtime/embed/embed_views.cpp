@@ -26,9 +26,8 @@
 #include <imgui.h>
 
 #include "runtime/embed/embed_core.h"
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-#include "runtime/renderer/linux_vulkan.h"
-#endif
+#include "compute/device/device_adapter.h"
+#include "runtime/live/slot_view.h"
 #include "runtime/instrument_host/host_services.h"   // services_bridge
 #include "runtime/embed/render_stats.h"    // copy counters
 #include "runtime/renderer/host_renderer.h"
@@ -132,12 +131,10 @@ namespace {
 constexpr int64_t kMaxViewDim = 16384;   // Metal's 2-D texture limit
 
 const char* view_device_name(int32_t d) {
-    switch (d) {
-        case CALIPER_DEV_CPU:   return "cpu";
-        case CALIPER_DEV_METAL: return "metal";
-        case CALIPER_DEV_CUDA:  return "cuda";
-        default:                return "device?";
-    }
+    if (d == CALIPER_DEV_CPU) return "cpu";
+    for (const auto& row : caliper::device::device_kinds)
+        if (d == row.kind) return row.adapter;
+    return "device?";
 }
 
 const char* view_dtype_name(CaliperDType d) {
@@ -162,12 +159,10 @@ TensorView* find_view(CaliperCore* core, const char* name) {
 // zero). The bridge may be null only if no renderer is bound — then the
 // renderer is gone and its tables went with it.
 void release_view(TensorBridge* b, TensorView& v) {
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
     if (v.slot) {
         v.tex = 0;
         v.slot.reset();
     }
-#endif
     if (b) {
         if (v.tex)   b->release_texture(v.tex);
         if (v.alloc) b->release_allocation(v.alloc);
@@ -244,12 +239,7 @@ void caliper_embed_views_draw(CaliperCore* core) {
     const ImDrawCallback linear  = pio.DrawCallback_SetSamplerLinear;
 
     for (auto& v : core->views) {
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
-        if (v.slot) {
-            auto* renderer = static_cast<LinuxVulkanRenderer*>(core->renderer.get());
-            v.tex = renderer->sample(v.slot->texture(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, v.slot);
-        }
-#endif
+        if (v.slot) v.tex = v.slot->sample();
         if (!v.tex) continue;
         // Logical size at which one texel covers one PHYSICAL pixel.
         const ImVec2 img((float)v.w / core->scale, (float)v.h / core->scale);
@@ -381,17 +371,19 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     }
     const uint64_t extent_bytes =
         (uint64_t)H * (uint64_t)W * (mapped ? sizeof(float) : 4u);
-    const bool metal = (src.device == CALIPER_DEV_METAL);
-    if (src.device != CALIPER_DEV_CPU && !metal)
-        return vfail(std::string("device must be CPU or METAL; got ") +
-                     view_device_name(src.device));
-    if (src.data == nullptr)
-        return vfail(metal ? "null MTLBuffer (tensor->data)" : "null data");
-    if (metal) {
-        if (core->renderer->interop_device() != CALIPER_DEV_METAL)
-            return vfail("METAL tensor, but the active renderer is not Metal");
-        if (desc->byte_offset % 4 != 0)
-            return vfail("METAL byte_offset must be a multiple of 4; got " +
+    auto* adapter = caliper::device::find(src.device);
+    const auto caps = adapter ? adapter->capabilities(src.device_index) : caliper::device::Capabilities{};
+    const auto handle = adapter && caliper::device::description(src.device)->supports(caliper::device::Export::NativeBuffer)
+                            ? adapter->allocation_handle() : 0;
+    if (src.device != CALIPER_DEV_CPU && !handle)
+        return vfail(std::string("unsupported tensor device: ") + view_device_name(src.device));
+    if (!src.data) return vfail("null data");
+    if (handle) {
+        if (core->renderer->interop_device() != src.device)
+            return vfail("The active renderer cannot import this tensor device");
+        // Both formats use one 32-bit shader word per texel.
+        if (desc->byte_offset % sizeof(uint32_t) != 0)
+            return vfail(std::string(caps.device_name) + " byte_offset must be a multiple of 4; got " +
                          std::to_string(desc->byte_offset));
         if (desc->byte_offset > UINT64_MAX - extent_bytes)
             return vfail("byte_offset overflows");
@@ -404,20 +396,17 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
             return vfail("vmin/vmax must be finite");
     }
 
-    // What the bridge sees. METAL: data = the MTLBuffer; byte_offset rides the
-    // import window (update_texture_from_alloc). CPU: bytes at data+byte_offset.
+    // An object import carries its own offset. A pointer addresses the first byte.
     CaliperTensor t = src;
     t.struct_size = sizeof(CaliperTensor);
-    if (!metal) t.data = (uint8_t*)src.data + desc->byte_offset;
+    if (!handle) t.data = (uint8_t*)src.data + desc->byte_offset;
     const int32_t cm   = mapped ? desc->colormap : 0;
     const float   vmin = mapped ? desc->vmin : 0.0f;
     const float   vmax = mapped ? desc->vmax : 1.0f;
 
     TensorView* v = find_view(core, name.c_str());
     const bool need_create = !v ||
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
                              v->slot ||
-#endif
                              v->mapped != mapped || v->w != (int)W ||
                              v->h != (int)H;
     bridge_clear_last_reject();
@@ -425,20 +414,20 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     // are the renderer's count from here to the commit (embed/render_stats.h).
     const caliper_stats::CopyCount copies0 = caliper_stats::renderer_total(core);
 
-    // ---- 1. METAL: import first, so the device path is proven before any
+    // ---- 1. Import the buffer before the renderer creates a
     // texture exists. Cached per view by buffer pointer (our strong retain keeps
     // that object alive, so an equal pointer IS the same buffer).
     CaliperAllocId alloc = 0;
     bool fresh_import = false;
     const uint64_t window = desc->byte_offset + extent_bytes;
-    if (metal) {
+    if (handle) {
         if (v && v->alloc && v->alloc_buf == src.data && v->alloc_bytes >= window) {
             alloc = v->alloc;
         } else {
             alloc = bridge->import_allocation(src.data, window,
-                                              CALIPER_ALLOC_HANDLE_MTLBUFFER);
+                                              handle);
             if (!alloc)
-                return vfail("MTLBuffer import refused — the buffer is shorter than "
+                return vfail(std::string(caps.buffer_name) + " import refused — the buffer is shorter than "
                              "byte_offset + extent (" + std::to_string(window) +
                              " bytes), lives on another GPU, or the renderer "
                              "cannot import" + bridge_reason());
@@ -464,7 +453,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
             drop_fresh_import();
             return vfail("texture creation failed" + bridge_reason());
         }
-        cpu_uploaded = !metal;
+        cpu_uploaded = !handle;
     } else if (mapped && (v->colormap != cm || v->vmin != vmin || v->vmax != vmax)) {
         // Mapping change on a live view: re-pin, keep the texture.
         if (!bridge->set_mapping(tex, cm, vmin, vmax)) {
@@ -478,7 +467,7 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     bool ok = true;
     bool imported = false;
     std::string path = "cpu-staged";
-    if (metal) {
+    if (handle) {
         ok = bridge->update_texture_from_alloc(tex, alloc, desc->byte_offset, &t);
         if (ok) {
             imported = true;
@@ -490,13 +479,13 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
     } else if (!cpu_uploaded) {
         ok = bridge->update_texture(tex, &t);
     }
-    if (ok && !metal) path = bridge->last_upload_path();   // "cpu-staged", or the GPU map's path
+    if (ok && !handle) path = bridge->last_upload_path();   // "cpu-staged", or the GPU map's path
     if (!ok) {
         if (need_create) bridge->release_texture(tex);
         drop_fresh_import();
-        return vfail(metal
-            ? "device update from the imported MTLBuffer was refused (METAL "
-              "tensors never fall back to a host copy)" + bridge_reason()
+        return vfail(handle
+            ? "device update from the imported " + std::string(caps.buffer_name) + " was refused (" +
+              caps.device_name + " tensors never fall back to a host copy)" + bridge_reason()
             : "CPU-staged upload refused" + bridge_reason());
     }
 
@@ -505,14 +494,12 @@ int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
         core->views.emplace_back();
         v = &core->views.back();
         v->name = name;
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
     } else if (v->slot) {
         v->slot.reset();
-#endif
     } else if (need_create && v->tex && v->tex != tex) {
         bridge->release_texture(v->tex);
     }
-    if (metal) {
+    if (handle) {
         if (fresh_import) {
             if (v->alloc) bridge->release_allocation(v->alloc);   // stale import
             v->alloc = alloc;
@@ -602,17 +589,16 @@ int caliper_core_view_readback(CaliperCore* core, const char* name, void* buf,
                    " bytes)");
         return 0;
     }
-#if defined(__linux__) && defined(CALIPER_HAVE_VULKAN)
     if (v->slot) {
         std::string error;
-        if (!v->slot->read_pixels(error)) {
+        const auto* pixels = v->slot->pixels(error);
+        if (!pixels) {
             core->fail("view_readback: " + error);
             return 0;
         }
-        std::memcpy(buf, v->slot->pixels(), need);
+        std::memcpy(buf, pixels, need);
         return 1;
     }
-#endif
     // Same-queue readback: commit order retires every prior update first.
     std::vector<uint8_t> px = core->renderer->debug_readback_rgba8(v->tex, v->w, v->h);
     if (px.size() != need) {
@@ -629,4 +615,3 @@ int caliper_core_colormap_lut(int32_t colormap, uint32_t out256[256]) {
     std::memcpy(out256, lut, 256 * sizeof(uint32_t));
     return 1;
 }
-

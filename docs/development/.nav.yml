@@ -4,6 +4,7 @@ nav:
       - System Architecture: system-architecture.md
       - Code Conventions: code-conventions.md
       - Testing: testing.md
+      - Development Practices: development-practices.md
       - UI Principles: ui-principles.md
   - Setup and Build: setup-and-build.md
   - Subsystems:

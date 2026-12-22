@@ -18,9 +18,8 @@ from caliper._env_gen import (
     CALIPER_WATCH_TIMING,
 )
 import overhead_targets
-from conftest import live_views_or_skip, mps_available
+from conftest import DEVICES, live_views_or_skip
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 @pytest.fixture(scope="module")

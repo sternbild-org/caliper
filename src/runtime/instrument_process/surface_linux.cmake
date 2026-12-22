@@ -49,7 +49,7 @@ if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET doctest::doctest)
         ${CMAKE_SOURCE_DIR}/tests/support/test_main.cpp
         ${_surface_dir}/shared_surface_linux.cpp)
     target_link_libraries(caliper_instrument_surface_tests PRIVATE
-        doctest::doctest libcaliper caliper_process_services caliper_cuda_storage caliper_test_run_marker)
+        doctest::doctest libcaliper caliper_process_services caliper_device caliper_test_run_marker)
     target_include_directories(caliper_instrument_surface_tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_instrument_surface_tests PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK
@@ -60,6 +60,6 @@ if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET doctest::doctest)
     add_test(NAME caliper_instrument_surface_tests COMMAND caliper_instrument_surface_tests)
     # The stores of the service lane go to a work folder, never the user's app data. The
     # validation layer also checks synchronization, as for caliper_vulkan_graphics_tests.
-    set_tests_properties(caliper_instrument_surface_tests PROPERTIES LABELS gpu RESOURCE_LOCK gpu TIMEOUT 0
+    set_tests_properties(caliper_instrument_surface_tests PROPERTIES LABELS "gpu;spark" RESOURCE_LOCK gpu TIMEOUT 0
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_BINARY_DIR}/tests/app-data/caliper_instrument_surface_tests;VK_LAYER_VALIDATE_SYNC=1;VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true")
 endif()

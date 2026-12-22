@@ -133,7 +133,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("CALIPER_SESSION", "0")
     monkeypatch.setenv("CALIPER_NETIO", "0")
     monkeypatch.delenv("CALIPER_AUDIO", raising=False)
-    yield tmp_path
+    yield
     caliper.close()
 
 
@@ -141,7 +141,8 @@ def isolated_env(tmp_path, monkeypatch):
 # Off-by-default behavior and validation matrix
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("env_val", [None, "0", "", "false", "true"])
-def test_off_by_default_returns_false_without_routes(isolated_env, monkeypatch, env_val):
+@pytest.mark.usefixtures("isolated_env")
+def test_off_by_default_returns_false_without_routes(monkeypatch, env_val):
     if env_val is None:
         monkeypatch.delenv("CALIPER_AUDIO", raising=False)
     else:
@@ -158,7 +159,8 @@ def test_off_by_default_returns_false_without_routes(isolated_env, monkeypatch, 
     assert len(caliper._routes) == 0
 
 
-def test_off_by_default_server_omits_audio_capability(isolated_env, monkeypatch):
+@pytest.mark.usefixtures("isolated_env")
+def test_off_by_default_server_omits_audio_capability(monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "0")
     s = caliper.serve(port=0)
     try:
@@ -175,7 +177,8 @@ def test_off_by_default_server_omits_audio_capability(isolated_env, monkeypatch)
         s.close()
 
 
-def test_validation_matrix_runs_even_when_audio_is_off(isolated_env, monkeypatch):
+@pytest.mark.usefixtures("isolated_env")
+def test_validation_matrix_runs_even_when_audio_is_off(monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "0")
     good = np.zeros(160, dtype=np.float32)
 
@@ -244,7 +247,8 @@ def test_validation_matrix_runs_even_when_audio_is_off(isolated_env, monkeypatch
     assert caliper.audio("clip", _ShapeStub((w.AUDIO_MAX_FRAMES // 2, 2)), 16000) is False
 
 
-def test_nan_and_inf_rejected_when_enabled(isolated_env, monkeypatch):
+@pytest.mark.usefixtures("isolated_env")
+def test_nan_and_inf_rejected_when_enabled(monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "1")
     for bad in (
         np.array([0.0, np.nan, 0.25], dtype=np.float32),
@@ -261,7 +265,8 @@ def test_nan_and_inf_rejected_when_enabled(isolated_env, monkeypatch):
 # ---------------------------------------------------------------------------
 # Condition 3: Zero-device-work proofs
 # ---------------------------------------------------------------------------
-def test_condition3_device_trap_tensor_zero_work_when_off(isolated_env, monkeypatch):
+@pytest.mark.usefixtures("isolated_env")
+def test_condition3_device_trap_tensor_zero_work_when_off(monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "0")
 
     trap_mono = DeviceTrapTensor((1600,), dtype=torch.float32)
@@ -285,7 +290,8 @@ def test_condition3_device_trap_tensor_zero_work_when_off(isolated_env, monkeypa
     not (torch.backends.mps.is_available() or torch.cuda.is_available()),
     reason="no MPS or CUDA accelerator available",
 )
-def test_condition3_real_accelerator_zero_sync_when_off(isolated_env, monkeypatch):
+@pytest.mark.usefixtures("isolated_env")
+def test_condition3_real_accelerator_zero_sync_when_off(monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "0")
     dev_type = "mps" if torch.backends.mps.is_available() else "cuda"
     t = torch.randn((1600, 2), device=dev_type, dtype=torch.float32)
@@ -385,7 +391,8 @@ print("OK_NO_TORCH")
 # End-to-end Wire 3.2 round-trip over caliper.serve()
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("netio", ["0", "1"], ids=["python_net", "native_netio"])
-def test_e2e_wire_32_round_trip_gating_and_errors(isolated_env, monkeypatch, netio):
+@pytest.mark.usefixtures("isolated_env")
+def test_e2e_wire_32_round_trip_gating_and_errors(monkeypatch, netio):
     if netio == "1":
         pytest.importorskip("caliper._netio")
     monkeypatch.setenv("CALIPER_NETIO", netio)
@@ -472,7 +479,8 @@ def test_e2e_wire_32_round_trip_gating_and_errors(isolated_env, monkeypatch, net
         s.close()
 
 
-def test_rate_limit_and_no_route_when_enabled(isolated_env, monkeypatch):
+@pytest.mark.usefixtures("isolated_env")
+def test_rate_limit_and_no_route_when_enabled(monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "1")
     pcm = np.zeros((160, 1), dtype=np.float32)
 
@@ -506,8 +514,10 @@ def test_rate_limit_and_no_route_when_enabled(isolated_env, monkeypatch):
         s.close()
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device")
-def test_mps_torch_tensor_publishes_when_enabled(isolated_env, monkeypatch):
+@pytest.mark.usefixtures("isolated_env")
+def test_mps_torch_tensor_publishes_when_enabled(monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "1")
     s = caliper.serve(port=0)
     try:

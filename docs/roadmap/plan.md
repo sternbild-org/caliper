@@ -86,7 +86,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
     7. **Metal and CUDA Adapters.** The Metal memory code and the CUDA memory code move into the adapter folders `src/compute/device/<name>/` named metal and cuda, with one adapter per pull request. The sources are the device queries, the live client, the tensor bridge, the producer, the CUDA driver table, the CUDA storage and pool, the CUDA kernels and the Vulkan slot import. The tensor bridge, the live client and the producer select an adapter by the device kind, with no condition. The memory budget of `protocol` takes its device figure as a value. Thus `protocol` includes no GPU header. The live views draw the same pixels, and the copy counters of the real-model acceptance stay the same.
     8. **Device Kinds in Caliper Py.** One Python module maps a tensor to its device kind through the DLPack protocol and asks the native registry for the capabilities. The other modules of Caliper Py and Caliper C++ name no device kind, and a lint rule holds this.
     9. **Platform Conditions.** Each shared file loses its conditions on an OS. The code for one OS moves to a file with the OS in its name in a platform folder, and CMake selects the file. One pull request holds one module, and these pull requests run side by side.
-    10. **File Splits.** The first pull request adds the split list to this page. For each product or test file that combines independent areas, the list names the original file and each proposed file by area. The reviewer applies the [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) and keeps small helpers with the code that uses them. Each subsequent pull request splits one original file and changes no behavior. These pull requests touch separate files and run side by side.
+    10. **File Splits.** The [file split list](#file-split-list) names each input and the files for its areas. The first pull request includes the list and the first group. Each commit splits one input without a change to behavior. The reviewer checks each group against the [file shape rule](../development/code-conventions.md#file-shape-unused-code-and-repeated-code).
     11. **Python and Web Boundaries.** The import cycle between `caliper` and `caliper.interp` goes. `web/src` splits, and its public part, Caliper JS, moves into `sdk/`.
     12. **Tools Folders.** `tools/` splits into folders by purpose.
     13. **Workflow and Build Values.** Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
@@ -94,6 +94,56 @@ Each module gets one test target, and the shared test executable `caliper_tests`
     15. **Reach of Checks.** A generated table lists each CMake preset and each test with the CI job, the lane or the local gate that reaches it, and a CI check fails on a preset or a test with no row. The site and docs links resolve in a check. Each preset, test and link that no check reaches today gets a check or goes, as [Code Conventions](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) states.
     16. **Unused Code.** Vulture, knip and the CMake membership check run in CI. A coverage run over the full suite and the real-model acceptance, on the Mac and on Linux, lists the functions that never run. A function goes only when the run of each platform that compiles it shows it unused. Each other function on the list gets a named reason to stay.
     17. **Empty Baseline Lists.** The last pull request removes the empty lists and the move script, and the checks then have no exceptions. The Migration State section states the result.
+
+#### File Split List
+
+Each row names one input. Each output stays in the input folder unless the row gives a subfolder. A file name that appears again keeps part of the input. Each commit moves one input and keeps its behavior.
+
+The first group uses existing targets. The other cuts follow the changes to the layer targets, devices, live client, producer, event stream and approvals. Their source lists or state owners change with that work.
+
+| Group | Input | Areas and Output Files |
+|---|---|---|
+| Runtime | `src/runtime/interface_engine/ui_vm.h` | Piece checks and VM lifetime in `ui_vm.h`, frame data and results in `ui_frame.h`, draw options and host calls in `ui_backend.h` |
+| Caliper CLI | `src/cli/cli.h` | Argument parser and command declarations in `cli.h`, command operations and their helpers in `cli.cpp` |
+| Caliper C++ | `sdk/cpp/include/caliper/torch.hpp` | Model hooks and watch lifetime in `torch.hpp`, tensor conversion and view overloads in `detail/torch_tensor.hpp` |
+| Caliper Py | `sdk/python/caliper/_dataview.py` | Request checks, offers and layout in `_dataview_request.py`, tensor execution and the live registry in `_dataview.py` |
+| Caliper Py | `sdk/python/caliper/interp/_backend.py` | Model access and inference in `_backend.py`, dictionary access and feature hooks in `_features.py` |
+| Caliper Py | `sdk/python/caliper/interp/_index.py` | Disk and live queries in `_index.py`, index format and construction in `_index_build.py` |
+| Later | `src/protocol/net/ws.cpp` | Socket transport in `ws.cpp`, WebSocket handshake and frames in `ws_frames.cpp` |
+| Later | `src/protocol/net/net_sender.cpp` | Connection and send loop in `net_sender.cpp`, subscriptions and sample queues in `net_subscriptions.cpp` |
+| Later | `src/compute/live/live_run.cpp` | Session discovery and lifetime in `live_run.cpp`, shared slots and control exchange in `live_slots.cpp` |
+| Later | `src/compute/producer/producer_runtime.inc` | Device and resource lifetime in `producer_runtime.inc`, program construction and execution in `producer_programs.inc` |
+| Later | `src/core/commands/command_table.cpp` | Command descriptors in `command_table.cpp`, argument checks and patches in `command_arguments.cpp` |
+| Later | `src/core/session/history.cpp` | Step retention and cursors in `history.cpp`, evaluation claims and results in `evaluation_history.cpp` |
+| Later | `src/core/runner/model_runner.cpp` | Child process and run state in `model_runner.cpp`, control exchange in `model_connection.cpp` |
+| Later | `src/runtime/interface_engine/ui_vm.cpp` | Luau compilation and VM lifetime in `ui_vm.cpp`, source access in `ui_vm_sources.cpp`, state and command bindings in `ui_vm_state.cpp` |
+| Later | `src/runtime/interface_engine/ui_vm_graphics.cpp` | Shared graphics bindings and theme in `ui_vm_graphics.cpp`, plots in `ui_vm_plots.cpp`, canvas and gestures in `ui_vm_canvas.cpp`, scenes in `ui_vm_scene.cpp` |
+| Later | `src/runtime/interface_engine/ui_imgui.cpp` | ImGui backend in `ui_imgui.cpp`, panel lifetime and recovery in `ui_panel_host.cpp`, texture pool in `ui_image_pool.cpp` |
+| Later | `src/runtime/interface_engine/ui_imgui_graphics.cpp` | Plot and image draw in `ui_imgui_graphics.cpp`, vector canvas in `ui_imgui_canvas.cpp`, scene interaction in `ui_imgui_scene.cpp` |
+| Later | `src/runtime/interface_engine/ui_vector.cpp` | Vector surface and draw commands in `ui_vector.cpp`, fill and stroke geometry in `ui_tessellation.cpp` |
+| Later | `src/runtime/blueprint_runtime/blueprint_runtime.cpp` | Frame preparation and state in `blueprint_runtime.cpp`, panel draw in `blueprint_panels.cpp`, scene picks and gestures in `blueprint_picks.cpp` |
+| Later | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Render target and frame capture in `blueprint_offscreen.cpp`, replay sources and cursor state in `blueprint_replay.cpp` |
+| Later | `src/runtime/live/ui_scene_host.cpp` | Viewports and overlays in `ui_scene_host.cpp`, source textures in `ui_scene_textures.cpp`, picks and gestures in `ui_scene_picks.cpp` |
+| Later | `src/runtime/live/live_views_draw.cpp` | View chrome and selection in `live_views_draw.cpp`, image and heatmap draw in `live_images.cpp`, numeric plots in `live_plots.cpp` |
+| Later | `src/runtime/live/live_net_source.mm` | Connection and stream state in `live_net_source.mm`, message and event dispatch in `live_net_messages.mm` |
+| Later | `src/runtime/renderer/vulkan_renderer.cpp` | Frame submission and swap chain in `vulkan_renderer.cpp`, external textures and copies in `vulkan_textures.cpp` |
+| Later | `src/cli/cli_demo.cpp` | Command dispatch and reports in `cli_demo.cpp`, catalog in `demo_catalog.cpp`, environment and downloads in `demo_install.cpp` |
+| Later | `src/app/pages/landing_screen.cpp` | Page layout and navigation in `landing_screen.cpp`, demo launch and progress in `landing_demos.cpp` |
+| Later | `src/app/builder/agent_settings.cpp` | Settings state and persistence in `agent_settings.cpp`, provider probes in `agent_probes.cpp`, forms and dialogs in `agent_settings_draw.cpp` |
+| Later | `src/app/builder/app_session.cpp` | Workspace and frame ownership in `app_session.cpp`, run controls in `app_run_control.cpp`, command and event delivery in `app_commands.cpp` |
+| Later | `src/app/builder/blueprint_page.cpp` | Page lifetime in `blueprint_page.cpp`, edit and save actions in `blueprint_actions.cpp` |
+| Later | `src/app/builder/builder_pane_draw.cpp` | Pane and inspector in `builder_pane_draw.cpp`, graph edits and gestures in `builder_graph.cpp` |
+| Later | `src/app/builder/approval_cards.cpp` | Decisions and pending requests in `approval_cards.cpp`, card layout and input in `approval_card_draw.cpp` |
+| Later | `sdk/cpp/src/run_impl.cpp` | Session lifecycle in `run_impl.cpp`, subscriptions and publication in `run_delivery.cpp`, scene updates in `run_scene.cpp` |
+| Later | `sdk/cpp/include/caliper/embed.hpp` | Core and live views in `embed.hpp`, image encoding and export in `detail/png.hpp` |
+| Later | `sdk/python/src/_native.mm` | Python bindings in `_native.mm`, embedded window and events in `_native_window.mm` |
+| Later | `sdk/python/caliper/__init__.py` | Public calls and exports in `__init__.py`, route dispatch in `_routes.py`, window and readback in `_window.py` |
+| Later | `sdk/python/caliper/_net.py` | Server and route lifetime in `_net.py`, link and producer delivery in `_net_delivery.py`, local stream files in `_stream_file.py` |
+| Later | `sdk/python/caliper/_scene.py` | Scene objects and validation in `_scene.py`, batch admission and snapshots in `_scene_batch.py` |
+| Later | `sdk/python/caliper/agent/loop.py` | Prompt turns and tool decisions in `loop.py`, request estimates in `context_size.py`, pane events in `pane_events.py` |
+| Later | `web/wasm/src/main.cpp` | Browser startup and frames in `main.cpp`, source and view exchange in `view_bridge.cpp` |
+
+The blueprint JSON reader and writer share the same field rules in `json_form.cpp`. The syntax visitors in `ui_lint.cpp` share one analysis. Both files stay intact. The tests for the first group still exercise the same modules and use the same fixtures.
 
 ### One Command Path
 

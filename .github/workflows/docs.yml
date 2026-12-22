@@ -3,12 +3,12 @@ name: Docs
 on:
   pull_request:
     # The docs site, its theme and MkDocs config
-    # (the landing site in site/ has its own fast check in site.yml),
+    # the landing site and every input to both trees of the Pages artifact,
     # the sources the docs embed as snippets, the docstrings and headers
     # the API reference is built from, and the command table, piece
     # definitions, and root docs checked here.
     # Registry checks read manual mirrors across languages. Directory globs include new mirrors.
-    paths: ['docs/**', 'docs-theme/**', 'mkdocs.yml', '*.md', 'registry/**',
+    paths: ['site/**', '.github/actions/site-build/**', 'docs/**', 'docs-theme/**', 'mkdocs.yml', '*.md', 'registry/**',
             'sdk/**', 'src/**', 'examples/**', 'web/**', 'tools/**', 'tests/commands/tools/**',
             'pyproject.toml', '.gitmodules', 'third_party/*', 'cmake/**', 'CMakeLists.txt',
             '.github/pull_request_template.md', '.github/workflows/docs.yml',
@@ -29,6 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/docs-build
+      # Resolve cross-tree links against the exact pages that Pages will serve.
+      - uses: ./.github/actions/site-build
+      - run: python tools/check_site.py
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/generate_mcp_reference.py --check
       - run: python tools/generate_piece_reference.py --check
@@ -36,4 +39,9 @@ jobs:
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/check_doc_references.py
-      - run: python -m unittest tests/commands/tools/test_doc_generators.py tests/commands/tools/test_check_doc_references.py tests/commands/tools/test_registry.py tests/commands/tools/test_registry_demos.py tests/commands/tools/test_ctest_summary.py tests/commands/tools/test_sanitizer_expectations.py tests/commands/tools/test_sanitize_summary.py -v
+      - run: python tools/check_api_reference.py
+      # Python unittest can exit successfully when discovery finds no cases.
+      - run: |
+          set -o pipefail
+          python -m unittest discover -s tests/commands/tools -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
+          grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"

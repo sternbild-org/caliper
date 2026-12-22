@@ -160,7 +160,7 @@ if(CALIPER_WITH_TORCH)
            TARGET caliper_live_posix_tests AND (TARGET torch_cuda OR TORCH_CUDA_LIBRARIES))
             add_dependencies(caliper_cpp_torch_tests caliper_live_posix_tests)
             # live.h needs SDK tensor types. Keep Caliper::Caliper first for caliper/caliper.hpp.
-            target_link_libraries(caliper_cpp_torch_tests PRIVATE CUDA::cudart caliper::sdk)
+            target_link_libraries(caliper_cpp_torch_tests PRIVATE CUDA::cudart caliper::sdk caliper_device)
             target_compile_definitions(caliper_cpp_torch_tests PRIVATE
                 CALIPER_CPP_CUDA_READER="$<TARGET_FILE:caliper_live_posix_tests>"
                 CALIPER_CPP_TEST_SCRATCH_DIR="${_cpp_test_scratch}")

@@ -1,0 +1,34 @@
+"""Coverage must come from a selector or a recorded result."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+
+import check_reach  # noqa: E402
+
+
+class ReachTests(unittest.TestCase):
+    def test_only_the_selected_kind_and_its_parents_have_a_job(self):
+        config = {
+            "configurePresets": [{"name": "base", "hidden": True}, {"name": "app", "inherits": "base"}],
+            "buildPresets": [{"name": "app"}],
+            "testPresets": [{"name": "unused"}],
+        }
+        rows = dict(check_reach.presets(config, [("build", "cmake --preset app")]))
+        self.assertEqual(rows["configure preset base"], ["build"])
+        self.assertEqual(rows["configure preset app"], ["build"])
+        self.assertFalse(rows["build preset app"])
+        self.assertFalse(rows["test preset unused"])
+
+    @patch.object(check_reach, "tracked", return_value=[])
+    def test_an_unselected_registration_fails_even_when_another_suite_passes(self, _tracked):
+        with tempfile.TemporaryDirectory() as temp:
+            data = dict(tests={"runs": [], "lost": ["nightly"]}, results={"runs": "passed"}, scripts={}, native={})
+            for job in ("macos", "linux", "windows"):
+                (Path(temp) / f"{job}.json").write_text(json.dumps(data))
+            with self.assertRaisesRegex(SystemExit, "lost"):
+                check_reach.report(Path(temp))

@@ -9,7 +9,7 @@
 #include "compute/gfx/vulkan_surface.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/shared_surface_linux.h"
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/cuda/cuda_storage.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
 #include "../support/test_temp.h"
 

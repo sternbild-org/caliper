@@ -38,8 +38,11 @@ import time
 from typing import NamedTuple
 
 
+SUBSCRIPTION_REPLY = "view_reply"
+
+
 class Msg(NamedTuple):
-    type: str           # "snapshot", "series", "views", "view_reply", "ping", ...
+    type: str
     meta: dict          # the message's fields, without its payload sections
     sections: list      # payload sections (memoryviews, or caliper._wire Sections)
 
@@ -74,10 +77,11 @@ def wire_codec(name: str, wire_py: str | None = None):
 
 
 async def handshake(ws, codec_name, codec, views) -> dict:
-    """Subscribe to every view with its default data view. v3: HELLO, WELCOME,
-    then SUBSCRIBE each view once VIEWS lists it, until VIEW_REPLY confirms all.
-    The stand-in accepts subscriptions immediately after welcome and
-    confirms each one with the same view_reply. Returns the welcome."""
+    """Return the welcome after the server confirms each subscription.
+
+    Caliper Net lists available streams after the welcome. The stand-in
+    accepts subscriptions at once. Both use the same reply type.
+    """
     encode, decode = codec
     await ws.send(encode({"type": "hello", "role": "viewer",
                           "software": {"name": "bench_net", "version": "1"}}))
@@ -96,7 +100,7 @@ async def handshake(ws, codec_name, codec, views) -> dict:
                 if v in listed and v not in asked:
                     asked.add(v)
                     await ws.send(encode({"type": "subscribe", "sub": i, "view": v, "request_id": i}))
-        elif msg.type == "view_reply":
+        elif msg.type == SUBSCRIPTION_REPLY:
             err = msg.meta.get("error")
             if err is None:
                 done.add(msg.meta["view"])

@@ -25,6 +25,10 @@ _CMAKE_CANONICAL_ALIASES: tuple[tuple[str, str], ...] = (
 )
 
 _REGISTRY_META: dict[str, tuple[str, str]] = {
+    "devices": (
+        "Device Kinds",
+        "Public device values, DLPack device types and adapter folders.",
+    ),
     "versions": (
         "Versions and Epochs",
         "Active contract epochs, package versions, protocol versions, and format versions.",
@@ -34,8 +38,8 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Environment variables that configure host paths, sessions, renderers, tests, and agents.",
     ),
     "names": (
-        "Product and Surface Names",
-        "Canonical product, component, CLI, and protocol names across code and documentation.",
+        "Names and Terms",
+        "Product names, identifier rules, shared strings, glossary terms, and retired words with their replacements.",
     ),
     "limits": (
         "Product Limits",
@@ -365,8 +369,11 @@ def _registry_doc_and_code_targets(handler: Any) -> tuple[list[str], list[str]]:
         rel = target.rel
         if rel == REGISTRIES_INDEX_REL:
             continue
-        if rel.startswith("docs/") and rel.endswith(".md") and rel not in doc_rels:
-            doc_rels.append(rel)
+        if rel.startswith("docs/") and rel.endswith(".md"):
+            if rel not in doc_rels:
+                doc_rels.append(rel)
+        elif rel not in code_rels:
+            code_rels.append(rel)
 
     return doc_rels, code_rels
 
