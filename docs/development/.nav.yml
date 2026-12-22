@@ -23,3 +23,4 @@ nav:
       - CI: ci.md
       - Platform and Memory: platform-and-memory.md
       - Compatibility and Epochs: compatibility-and-epochs.md
+      - Session Containers: session-containers.md

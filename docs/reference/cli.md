@@ -118,7 +118,7 @@ Both test variables work only in this mode. At start-up the app prints one line 
 
 ### Headless Session
 
-`--headless` starts a headless session. This is the app with no window: it draws each frame into the offscreen canvas of its renderer, and it needs no display server. The session has the same frame loop, command queue, model runner and builder session as the app. [Caliper API](../agents/http-api.md) is its only client, thus `--headless` needs `--api`. The option is accepted when starting the app and with `dev`, and it takes no value. It is a usage error with `--hidden`, which asks for a window, and with any other subcommand.
+`--headless` starts a headless session. This is the app with no window: it draws each frame into the offscreen canvas of its renderer, and it needs no display server. The session has the same frame loop, command queue, model runner and builder session as the app. [Caliper API](../agents/http-api.md) is its only client, thus `--headless` needs `--api`. The option is accepted when starting the app and with `dev`, and it takes no value. It is a usage error with `--hidden`, which asks for a window, and with any other subcommand. [Session Containers](../development/session-containers.md) runs one headless session in a container on a Linux machine with an NVIDIA GPU.
 
 The session differs from the app in these points:
 
