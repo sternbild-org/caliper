@@ -87,7 +87,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `ws_connect_timeout_ms` | `10000` | None | Default WebSocket opening timeout in milliseconds for the native and direct WebAssembly clients, including TCP connect and HTTP upgrade. | websockets 15.0.1 open_timeout defaults to 10 s for the complete opening exchange. |
 | `hub_shutdown_timeout_ms` | `10000` | None | Maximum wait in milliseconds for peers to answer close frames during hub shutdown. | websockets 15.0.1 close_timeout defaults to 10 s. Hub shutdown drains local output before the peer interval starts. |
 | `hub_ended_session_ttl_ms` | `86400000` | None | Retention period in milliseconds for an ended session inside the hub. | 24-hour ended-session TTL documented in docs/python/stream-links.md. |
-| `job_shutdown_deadline_ms` | `5000` | None | Maximum wait in milliseconds for background jobs to stop before JobSystem detaches workers. | Trust-model 5 s shutdown rule documented in docs/instruments/trust-model.md. |
 | `frame_watchdog_budget_ms` | `250` | None | Frame time threshold in milliseconds above which FrameWatchdog counts a slow instrument frame. | Trust-model 250 ms budget (15 times a 16.7 ms frame) documented in docs/instruments/trust-model.md. |
 | `frame_watchdog_threshold_frames` | `3` | None | Consecutive slow frames required before FrameWatchdog flags an instrument. | Three-frame threshold documented in docs/instruments/trust-model.md. |
 | `program_draw_timeout_ms` | `30000` | None | Wall-clock hang guard in milliseconds before a pending workspace or inline draw pass stops. | Matches Chromium GPU watchdog maximum base timeout of 30 s on Windows. |
@@ -714,6 +713,7 @@ Retired limits record former fixed caps and name the active rule that replaces e
 |---|---|---|---|---|
 | `wire_release_grace_ms` | `wait` | `pause_route_lifetime` | Former pause release deadline after controller absence. | A transport route now holds a pause until explicit resume or route removal. |
 | `wire_order_wait_ms` | `wait` | `pause_data_order` | Former deadline before a producer sent a pause without its earlier data. | Earlier snapshots and series data now precede pause, with cancellation through resume. |
+| `job_shutdown_deadline_ms` | `wait` | `job_worker_return` | Former deadline for a host worker to return after cancellation. | A job can still use instrument state until its callback returns. The host joins the worker before it releases that state. |
 | `py_pause_copy_wait_s` | `wait` | `pause_device_copy_completion` | Former device copy deadline at a run pause. | Earlier device copies now complete before pause. Resume cancels the wait and the ring retains the copies. |
 | `py_netio_close_flush_ms` | `wait` | `ws_close_timeout_ms` | Former total close flush limit for the native producer hub link. | The sender drains local output without a queue-age limit. Only blocked socket writes and the peer close exchange have limits. |
 | `retired_query_max_rows` | `result_cap` | `workspace_query_paging` | Former fixed 100,000-row ceiling on workspace SQL queries. | Replaced by zero-based cursor paging and total_rows in Db::query and data.query. |

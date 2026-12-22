@@ -713,9 +713,12 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         // still referenced by the Metal pass (leave_instrument_page gives
         // the order).
         if (pending_home_ >= 0) {
-            const int idx = pending_home_;
-            pending_home_ = -1;
-            leave_instrument_page(idx);
+            auto& jobs = caliper_host::host_job_system();
+            jobs.cancel_all();
+            if (!jobs.workers_pending()) {
+                const int idx = std::exchange(pending_home_, -1);
+                leave_instrument_page(idx);
+            }
         }
         log_frame(trace);
     }

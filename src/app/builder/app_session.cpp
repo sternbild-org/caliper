@@ -1249,6 +1249,10 @@ struct AppSession::Impl {
 
     // Called with m held at the request or at adoption, whichever comes last.
     void submit_close() {
+        auto& open = session->queue().close_steps().open;
+        open = [commands = std::move(open), pending = hooks.workers_pending] {
+            return (commands && commands()) || (pending && pending());
+        };
         cb::CommandInvocation command;
         command.name = "session.close";
         command.origin = cb::CommandOrigin::ui;
@@ -1472,6 +1476,7 @@ void AppSession::begin_close(cb::End end) {
     std::lock_guard<std::mutex> lock(im.m);
     if (im.close_request || im.state == Impl::State::closed) return;
     im.close_request = std::move(end);
+    if (im.hooks.stop_workers) im.hooks.stop_workers();
     if (im.state == Impl::State::ready) im.submit_close();
 }
 
@@ -1480,7 +1485,8 @@ bool AppSession::closed() const {
     std::lock_guard<std::mutex> lock(im.m);
     if (im.state == Impl::State::closed) return true;
     if (!im.close_request || im.in_flight || im.state == Impl::State::opened) return false;
-    return !im.session || im.session->queue().is_shut_down();
+    if (!im.session) return !im.hooks.workers_pending || !im.hooks.workers_pending();
+    return im.session->queue().is_shut_down();
 }
 
 void AppSession::close() {

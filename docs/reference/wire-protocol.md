@@ -57,7 +57,7 @@ A refusal before the worker starts goes directly from `accepted` to `failed`.
 Exactly one of `done`, `failed` and `cancelled` ends the job.
 A cancel request alone cannot confirm an end because the worker can still fail.
 A worker that returns without a cancellation check reports success unless it fails.
-If the session detaches a worker, the job reports `failed` with the reason.
+A session close waits for each worker to report its end.
 A clear or eviction sends `removed` because the tray no longer contains that job.
 
 A new progress value replaces the previous one for that job and gets a new sequence number.

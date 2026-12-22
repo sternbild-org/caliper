@@ -24,7 +24,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 | Command queue | `Session` (`src/core/commands/queue.cpp`) | The close steps of the queue: admission closes, each job gets its end request, the drain applies the replies, and each item that waited gets `command.shutdown`. No step waits on the session sequence. | The form `shutdown` runs the same steps and waits between replies. It is for an owner with no frame to draw. |
 | Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled` and the field `end`: `normal`, `error`, `cancelled` for a request of a client, or `shutdown` for the close of the session | None |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
-| Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function, with the field `end` | `cancel_all_and_join` ends a worker that did not return in 5,000 ms. It polls each 1 ms, detaches the thread, keeps its record for the life of the process and publishes the end as failed. Thirteen call sites use it, and eleven of them ignore its result. |
+| Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function, with the field `end` | None. The host waits for each worker to return and joins it before it releases the instrument. |
 | Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | A close during an open waits for adoption or failure. The worker does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
 
@@ -109,9 +109,9 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
-| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, 5,000 ms for each host job that does not return, the join of each network source |
+| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
-| Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | 5,000 ms for each host job that does not return. The cleanup of a library instrument runs with no bound. |
+| Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | The app draws frames until each host job returns. The cleanup of a library instrument runs with no bound. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
 | Shot mode | Caliper API, session, host jobs, instruments, blueprint page, services, renderer | The same joins as the quit |
 

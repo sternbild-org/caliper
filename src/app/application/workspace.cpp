@@ -242,6 +242,8 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
 // Wires session_, runner_, blueprint_page_, approvals_, and chat_ for `so`.
 void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options so) {
     caliper_host::AppSession::Hooks h = caliper_host::app_session_hooks();
+    h.stop_workers = [] { caliper_host::host_job_system().cancel_all(); };
+    h.workers_pending = [] { return caliper_host::host_job_system().workers_pending(); };
     h.stop_instrument = [this](const std::string& id) { return loader_->stop_process(id); };
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };

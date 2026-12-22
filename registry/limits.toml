@@ -805,14 +805,12 @@ copies = [
 ]
 
 [limit.job_shutdown_deadline_ms]
-summary = "Maximum wait in milliseconds for background jobs to stop before JobSystem detaches workers."
-source = "Trust-model 5 s shutdown rule documented in docs/instruments/trust-model.md."
-status = "active"
+summary = "Former deadline for a host worker to return after cancellation."
+source = "A job can still use instrument state until its callback returns. The host joins the worker before it releases that state."
+status = "retired"
+replaced_by = "job_worker_return"
 class = "wait"
-value = 5000
-copies = [
-    { file = "src/core/jobs/job_system.h", pattern = 'kShutdownDeadline\{(?P<value>\d+)\};' },
-]
+copies = []
 
 [limit.frame_watchdog_budget_ms]
 summary = "Frame time threshold in milliseconds above which FrameWatchdog counts a slow instrument frame."

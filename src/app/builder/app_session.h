@@ -230,6 +230,10 @@ public:
         // Starts fn once on a worker thread, under a label for the jobs tray.
         // An empty string means accepted. A refusal gives the reason and never calls fn.
         // Without this hook, fn runs on a thread of its own.
+        // Request the end of the host workers and keep the session event
+        // stream open until each worker has published its result.
+        std::function<void()> stop_workers;
+        std::function<bool()> workers_pending;
         std::function<bool()> critical_pressure;
         std::function<std::string(const std::string& label, std::function<void()> fn)> run_job;
         std::function<std::string()> info_json;      // the body of GET /v0/info

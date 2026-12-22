@@ -895,16 +895,9 @@ TEST_CASE("follow through the command queue returns the frame or releases a disc
     CHECK(bench.ring->waiting() == 0);
 }
 
-TEST_CASE("shutdown reports a detached worker before its record leaves the tray") {
-    Bench bench("detached");
-    using Jobs = caliper_host::JobSystem;
-    // Advance the shutdown clock by the product deadline while the callback
-    // stays inside its release barrier. No machine speed determines the end.
-    Jobs jobs([now = std::chrono::steady_clock::time_point{}]() mutable {
-        const auto sample = now;
-        now += Jobs::kShutdownDeadline;
-        return sample;
-    });
+TEST_CASE("a shutdown request cannot publish a worker end before its return") {
+    Bench bench("held");
+    caliper_host::JobSystem jobs;
     jobs.set_events(bench.ring);
     std::promise<void> entered, release, exited;
     auto job = jobs.submit("held", [&, resume = release.get_future().share()] {
@@ -914,15 +907,17 @@ TEST_CASE("shutdown reports a detached worker before its record leaves the tray"
     });
     REQUIRE(job.refusal.empty());
     entered.get_future().wait();
-    CHECK_FALSE(jobs.cancel_all_and_join());
+    jobs.cancel_all();
+    CHECK(jobs.workers_pending());
     const auto before_exit = bench.ring->latest();
     release.set_value();
     exited.get_future().wait();
-    CHECK(bench.ring->latest() == before_exit);
+    CHECK_FALSE(jobs.workers_pending());
+    CHECK(bench.ring->latest() > before_exit);
+    jobs.cancel_all_and_join();
     const auto events = bench.read(json::object()).at("events");
-    REQUIRE(events.size() == 4);  // Acceptance, start, failure and removal.
-    const auto end = events[2].get<JobEvent>();
-    CHECK(end.state == JobState::Failed);
-    CHECK(end.reason.find("detached") != std::string::npos);
+    REQUIRE(events.size() == 4);  // Acceptance, start, return and removal.
+    // The callback did not observe the request. Its return was successful.
+    CHECK(events[2].get<JobEvent>().state == JobState::Done);
     CHECK(events.back().get<JobEvent>().state == JobState::Removed);
 }

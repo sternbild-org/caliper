@@ -627,6 +627,30 @@ TEST_CASE("app session: a workspace change waits for the earlier capture and sea
     CHECK(session.events().latest() == end.events.front().seq);
 }
 
+TEST_CASE("app session: the session end follows the host worker end") {
+    TempDir temp("host-close");
+    AppSession app;
+    AppSession::Hooks hooks;
+    bool requested = false, open = true;
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.stop_workers = [&] { requested = true; };
+    hooks.workers_pending = [&] { return open; };
+    app.start(options(temp.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& events = app.session()->events();
+    app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    app.frame();
+    CHECK(requested);
+    CHECK_FALSE(app.closed());
+    CHECK(events.read(0, {{cb::EventKind::session}}, 1).events.empty());
+    open = false;
+    app.frame();
+    CHECK(app.closed());
+    CHECK(events.read(0, {{cb::EventKind::session}}, 1).events.size() == 1);
+}
+
 TEST_CASE("app session: quit during a workspace open closes the session on adoption") {
     TempDir temp("quit-open");
     AppSession app;
