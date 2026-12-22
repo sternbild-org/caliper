@@ -74,10 +74,12 @@ jobs:
     steps:
       # Checkout v7 supports sparse checkout on hosted runners. Keep the
       # upper layers absent even from the compiler's include search path.
+      # The compute fixture reads registry/devices.toml to add its test device.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             cmake
+            registry
             src/protocol
             src/compute
             sdk
