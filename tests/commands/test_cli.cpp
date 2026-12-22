@@ -3,6 +3,11 @@
 // touches the user's instruments and no window ever opens. `dev` starts the app,
 // so only its parsing is tested.
 #include <doctest/doctest.h>
+#ifdef CALIPER_WITH_BUILDER
+#include "core/commands/command_table.h"
+#include "core/session/command_server.h"
+#include "core/session/session.h"
+#endif
 #include "cli/cli_build.h"
 #include "cli/cli.h"
 #include "protocol/caliper_versions.gen.h"
@@ -111,6 +116,83 @@ std::string slurp(const fs::path& p) {
 }
 
 } // namespace
+
+#ifdef CALIPER_WITH_BUILDER
+TEST_CASE("cli: session help and flags come from each command row") {
+    TempDir t("command-help");
+    auto ctx = context(t);
+    for (const auto& d : caliper_builder::command_table()) {
+        CAPTURE(d.name);
+        const auto dot = d.name.find('.');
+        const auto group = d.name.substr(0, dot), verb = d.name.substr(dot + 1);
+        const auto help = run({group.c_str(), verb.c_str(), "--help"}, ctx);
+        REQUIRE(help.code == 0);
+        CHECK(help.out.find(d.summary) != std::string::npos);
+        for (const auto& item : d.args.at("properties").items())
+            CHECK(help.out.find("--" + item.key()) != std::string::npos);
+    }
+    CHECK(run({"instrument", "--help"}, ctx).out.find("list") != std::string::npos);
+    CHECK(run({"instrument", "missing"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--unknown"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--input-json", "[]"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--input-json", "{}", "--include_occupied"}, ctx).code == 2);
+    CHECK(run({"instrument", "list", "--input-json", R"({"include_occupied":2})"}, ctx).code == 1);
+}
+
+TEST_CASE("cli: session verbs wait for approval and job events on the command server") {
+    using namespace caliper_builder;
+    TempDir t("command-client");
+    auto ctx = context(t);
+    auto opened = Session::open(t.str("workspace"));
+    REQUIRE_FALSE(opened.error);
+    auto& session = *opened.session;
+    CommandServerOptions options;
+    options.token = generate_session_token();
+    CommandServer server(session, options);
+    REQUIRE_FALSE(server.start());
+    REQUIRE_FALSE(write_api_file(t.path.string(), server.port(), options.token, &ctx.api_file, true));
+    session.queue().start_headless([&] {
+        for (const auto& pending : session.registry().pending_approvals())
+            session.queue().approve(pending.approval);
+    });
+    const auto create = run({"blueprint", "new", "--title", "CLI document", "--no-layout_locked"}, ctx);
+    INFO(create.err);
+    REQUIRE(create.code == 0);
+    const auto edit = run({"source", "add", "--id", "one", "--sql", "SELECT 1 AS one"}, ctx);
+    INFO(edit.err);
+    REQUIRE(edit.code == 0);
+    CHECK(edit.err.find("Waiting for approval") != std::string::npos);
+    CHECK(nlohmann::json::parse(create.out).contains("text"));
+    const auto receipt = run({"instrument", "list", "--include_occupied", "--async"}, ctx);
+    INFO(receipt.err);
+    REQUIRE(receipt.code == 0);
+    CHECK(nlohmann::json::parse(receipt.out).contains("job"));
+    const auto list = run({"instrument", "list", "--input-json", "{}"}, ctx);
+    INFO(list.err);
+    REQUIRE(list.code == 0);
+    CHECK(nlohmann::json::parse(list.out).contains("instruments"));
+    server.stop();
+    options.origin = CommandOrigin::api;
+    options.token = generate_session_token();
+    CommandServer owner(session, options);
+    REQUIRE_FALSE(owner.start());
+    // Discovery still supplies the agent token. Only the explicit token works here.
+    REQUIRE_FALSE(write_api_file(t.path.string(), owner.port(), generate_session_token(), &ctx.api_file, true));
+    const auto file = t.str("session-token");
+    std::ofstream(file) << options.token << '\n';
+    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
+    ctx.api_token_env = options.token.c_str();
+    CHECK(run({"review", "status"}, ctx).code == 0);
+    ctx.api_token_env = "invalid";
+    CHECK(run({"review", "status"}, ctx).code == 1);
+    const auto direct = run({"review", "status", "--api-token-file", file.c_str()}, ctx);
+    INFO(direct.err);
+    REQUIRE(direct.code == 0);
+    CHECK(direct.out.find(options.token) == std::string::npos);
+    session.queue().shutdown();
+    owner.stop();
+}
+#endif
 
 TEST_CASE("cli: --allow-control applies to serve, and to the app, dev and shot with --api") {
     CHECK(parse({"serve", "--allow-control"}).allow_control);

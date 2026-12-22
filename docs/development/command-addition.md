@@ -39,6 +39,9 @@ The deferred interpretation commands are the `feature`, `trace` and `patch` grou
 
 ## Command Rules and Tool Order
 
+Caliper CLI gets each group, verb and argument flag from the compiled row.
+Check the [session command](../reference/cli.md#session-commands) with `--help`.
+
 Command names must match `group.verb` within 64 characters (`check_command_name()` in `src/core/commands/command.cpp`). The group matches `[a-z][a-z0-9]*`, and the verb matches `[a-z][a-z0-9_]*`. Four words are forbidden inside any command name: `mode`, `rule`, `permission`, and `allow`. The test `src/core/session/tests/test_agent_modes.cpp` enforces this ban, and no agent can alter permission modes or saved rules.
 
 Schema property names in `args` and `result` must never contain secret words: `token`, `secret`, `password`, `api_key`, `apikey`, `authorization`, or `key`. `src/core/commands/tests/test_command_table.cpp` fails on any match outside the allowlist (`key`, `keys`, `positive_token`, `negative_token`). The validator in `src/core/commands/schema.cpp` checks the JSON Schema subset.

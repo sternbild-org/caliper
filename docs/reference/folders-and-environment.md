@@ -86,6 +86,7 @@ The `caliper` executable reads these. The first six are development hooks.
 | `CALIPER_FONTS_DIR` | `path` | Unset | Sets the folder that Caliper App searches first for Sternbild UI fonts. |
 | `CALIPER_DISPLAY_FONT` | `path` | Unset | Sets the path of the display font file in place of `CaliperDisplay-Regular.otf`. |
 | `CALIPER_HUB_FILE` | `path` | Unset | Sets the path of the hub file that `caliper serve` writes and `caliper.connect()` reads. Settings file: `hub.json`. |
+| `CALIPER_API_TOKEN` | `string` | Unset | Supplies the session token for [Caliper CLI](cli.md#session-commands) when you omit `--api-token-file`. |
 | `CALIPER_API` | `bool` | `0` | Set to `1` to serve [Caliper API](../agents/http-api.md) as `--api` does. Caliper App ignores it on Windows ([Windows Limits](cli.md#windows-limits)). Settings file: `api.json`. |
 | `CALIPER_AUDIO` | `bool` | `0` | Set to `1` to enable audio publication, wire `audio` negotiation, HTTP `/v0/audio`, playback engines, and the Luau `audio` API. |
 | `CALIPER_AUDIO_BACKEND` | `string` | Unset | Selects the desktop audio backend: empty or `auto` for native OS audio, or `null` for headless `ma_backend_null`. |

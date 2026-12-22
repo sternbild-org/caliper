@@ -95,6 +95,9 @@ The patch commands accept no `x` key. Thus a node drag writes the positions into
 
 ### Caliper CLI
 
+`src/cli/cli_commands.cpp` reads the compiled command rows for the verbs and help.
+It uses the loopback client in `src/agent/mcp/` to send each command and read its events.
+
 `src/cli/cli.h` parses the arguments and declares the commands. `src/cli/cli.cpp` dispatches the commands and implements instrument operations, reports and the hub. Build, setup and demo commands keep their own source files.
 
 ### UI Piece Runtime

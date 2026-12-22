@@ -100,7 +100,7 @@
 namespace caliper_host {
 
 struct CommandLine {
-    enum class Command { Run, Help, Dev, List, Check, Install, New, Build, Info, Shot, Serve, Setup, Demo };
+    enum class Command { Run, Help, Dev, List, Check, Install, New, Build, Info, Shot, Serve, Setup, Demo, Session };
     Command command = Command::Run;
     std::vector<std::string> instrument_dirs;   // dev's folder, then --instruments, in order
     std::vector<std::string> operands;          // the subcommand's operands
@@ -153,6 +153,9 @@ inline const char* usage_text() {
            "       caliper setup [<feature>...] [--list] [--python] [--json]\n"
            "       caliper setup --remove <feature>...\n"
            "       caliper demo [list | install <id> | update [<id>] | remove <id>] [--accept-license] [--no-models] [--json]\n"
+#ifdef CALIPER_WITH_BUILDER
+           "       caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]\n"
+#endif
            "       caliper --help\n"
            "       On macOS, --url - reads one stream link from non-interactive stdin.\n";
 }
@@ -206,9 +209,20 @@ inline std::string windows_unavailable_message(const char* what) {
     return std::string(what) + " is not available on Windows";
 }
 
+#ifdef CALIPER_WITH_BUILDER
+bool command_group(const std::string& group);
+#endif
+
 inline CommandLine parse_command_line(int argc, const char* const* argv) {
     using C = CommandLine::Command;
     CommandLine cl;
+#ifdef CALIPER_WITH_BUILDER
+    if (argc > 1 && argv[1] && command_group(argv[1])) {
+        cl.command = C::Session;
+        for (int i = 1; i < argc; ++i) cl.operands.emplace_back(argv[i] ? argv[i] : "");
+        return cl;
+    }
+#endif
     const std::string kInstruments = "--instruments";
     bool have_command = false;
     // shot's options, in the order of their first appearance.
@@ -587,6 +601,7 @@ inline CommandLine parse_command_line(int argc, const char* const* argv) {
                 }
             }
             break;
+        case C::Session: break;
         case C::Demo:
             if (cl.operands.empty() || cl.operands[0] == "list") {
                 if (cl.operands.size() > 1) {
@@ -712,6 +727,8 @@ struct CliContext {
     std::string demo_catalog_path;
     std::istream* input = nullptr;
     bool input_is_tty = false;
+    const char* api_token_env = nullptr;       // CALIPER_API_TOKEN
+    std::string api_file;                      // Empty selects the app data folder.
 };
 
 namespace cli_detail {
@@ -738,6 +755,9 @@ bool install_all(const std::vector<InstallCopy>& copies, std::string& error, int
 
 } // namespace cli_detail
 
+#ifdef CALIPER_WITH_BUILDER
+int run_command(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
+#endif
 int run_list(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
 int run_check(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
 int run_install(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
