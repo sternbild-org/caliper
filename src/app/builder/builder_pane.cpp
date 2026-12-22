@@ -39,7 +39,11 @@ bool SessionBuilderPort::ready() const { return !busy_ || !busy_(); }
 CommandResult SessionBuilderPort::run(CommandInvocation inv) { return session_.invoke(std::move(inv)); }
 
 std::future<CommandResult> SessionBuilderPort::submit(CommandInvocation inv) {
-    return session_.queue().submit(std::move(inv));
+    auto& queue = session_.queue();
+    auto result = queue.submit_following(std::move(inv));
+    // The headless owner has no next frame to dispatch the input.
+    if (queue.can_follow_job()) queue.drain();
+    return result;
 }
 
 std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const { return session_.open_blueprint(); }
@@ -50,9 +54,16 @@ uint64_t SessionBuilderPort::catalog_revision() const { return session_.catalog(
 
 uint64_t SessionBuilderPort::version() const { return version_ ? version_() : BuilderPort::version(); }
 
-bool SessionBuilderPort::can_undo() const { return session_.registry().history_state(1).can_undo; }
+bool SessionBuilderPort::history_job_open() const { return session_.history_job_open(); }
 
-bool SessionBuilderPort::can_redo() const { return session_.registry().history_state(1).can_redo; }
+// The history does not move for a second caller while a history job is open.
+bool SessionBuilderPort::can_undo() const {
+    return !session_.history_job_open() && session_.registry().history_state(1).can_undo;
+}
+
+bool SessionBuilderPort::can_redo() const {
+    return !session_.history_job_open() && session_.registry().history_state(1).can_redo;
+}
 
 std::vector<std::string> SessionBuilderPort::dim_names(const std::string& catalog_id) const {
     return names_ ? names_(catalog_id) : std::vector<std::string>();
@@ -231,6 +242,7 @@ void BuilderPane::invalidate_caches() {
 
 void BuilderPane::update() {
     if (!port_->ready()) return;
+    finish_inputs();
     if (save_ && save_->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const CommandResult result = save_->get();
         save_.reset();
@@ -644,8 +656,8 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     for (auto& c : plan.commands) {
         const CommandResult r = send(c, group, plan.commands.size() == 1 ? key : std::string());
         if (!r.ok) {
-            // Take back what ran of the group, so a gesture is all or nothing.
-            if (ran > 0) send(invocation("history.undo", json::object()), std::string(), std::string());
+            // A gesture contains only blueprint edits. Its rollback has no worker leg.
+            if (ran > 0) send(invocation("history.undo", json::object()), {}, {});
             error_ = r.error;
             reread();
             return false;
@@ -1467,28 +1479,45 @@ bool BuilderPane::set_draft(std::string text) {
 
 // ---- history and saving -----------------------------------------------------------------
 
-bool BuilderPane::undo() {
+bool BuilderPane::undo() { return move_history("history.undo"); }
+bool BuilderPane::redo() { return move_history("history.redo"); }
+
+bool BuilderPane::move_history(const char* name) {
     if (!port_->ready()) return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    // The submitted future carries the end, and the session owns the claim in the meantime.
+    if (port_->history_job_open()) return refuse(Error(caliper_codes::kBuilderBusy, "An undo or a redo is running.", ""));
     end_gesture();
     if (editing_ && draft_pending_) set_editing(false);
-    const CommandResult r = send(invocation("history.undo", json::object()), {}, {});
-    if (!r.ok) return refuse(r.error);
-    error_ = {};
-    reread();
-    if (editing_) draft_ = open_ ? open_->text : std::string();
-    return true;
+    auto inv = invocation(name, json::object());
+    inv.origin = origin_;
+    return submit_input(std::move(inv), true);
 }
 
-bool BuilderPane::redo() {
-    if (!port_->ready()) return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
-    end_gesture();
-    if (editing_ && draft_pending_) set_editing(false);
-    const CommandResult r = send(invocation("history.redo", json::object()), {}, {});
-    if (!r.ok) return refuse(r.error);
-    error_ = {};
-    reread();
-    if (editing_) draft_ = open_ ? open_->text : std::string();
-    return true;
+bool BuilderPane::submit_input(CommandInvocation inv, bool changes_document) {
+    // A reply can arrive during draw. Keep each click and key press behind that reply.
+    record_sent(inv);
+    inputs_.push_back({port_->submit(std::move(inv)), changes_document});
+    return finish_inputs();
+}
+
+bool BuilderPane::finish_inputs() {
+    bool ok = true;
+    // The frame must return to the drain before it can observe a pending result.
+    while (!inputs_.empty() && inputs_.front().result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const auto result = inputs_.front().result.get();
+        const bool changed = inputs_.front().changes_document;
+        inputs_.pop_front();
+        if (!result.ok) {
+            ok = refuse(result.error);
+            continue;
+        }
+        error_ = {};
+        // Live values come from the run. Only a document edit replaces the editor text.
+        if (!changed) continue;
+        reread();
+        if (editing_ && !draft_pending_) draft_ = open_ ? open_->text : std::string();
+    }
+    return ok;
 }
 
 bool BuilderPane::can_undo() const { return port_->ready() && port_->can_undo(); }

@@ -88,6 +88,7 @@ add_executable(caliper_tests
 if(NOT TARGET ZLIB::ZLIB)
     find_package(ZLIB REQUIRED)
 endif()
+target_include_directories(caliper_tests PRIVATE support)
 target_link_libraries(caliper_tests PRIVATE doctest::doctest caliper::sdk caliper_host_lib
     caliper_tensor_bridge caliper::sdk_testing caliper::ui_stack ZLIB::ZLIB caliper_test_run_marker)
 # Wire protocol v3 networking (src/protocol/net): the codec against the golden
@@ -125,6 +126,9 @@ target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_dock_layout.cp
 # The work area a page's bars leave, and when the jobs tray takes its strip
 # (src/runtime/ui/work_area.h, header-only), on a headless ImGui context.
 target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_work_area.cpp)
+# The stop request that a signal handler makes for the frame loops (src/app/shell/stop_request.h).
+target_sources(caliper_tests PRIVATE ../src/app/shell/tests/test_stop_request.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/shell/stop_request.cpp)
 # The instrument search order, copies of one id, and the command line
 # (src/cli/cli.h); the acceptance check for instruments built outside the
 # core runs only when CALIPER_TEST_INSTRUMENT_DIR is set.
@@ -187,7 +191,7 @@ set_tests_properties(caliper_loader_noblueprint PROPERTIES TIMEOUT 0)
 # Job publications cross the host and the command layer. A headless session
 # can prove them without an app, a network listener or a graphics backend.
 if(CALIPER_WITH_BUILDER)
-    add_executable(caliper_job_events_tests commands/test_job_events.cpp)
+    add_executable(caliper_job_events_tests commands/test_job_events.cpp commands/test_command_claims.cpp)
     target_link_libraries(caliper_job_events_tests PRIVATE caliper_builder_test_main caliper_host_lib
         caliper_builder_session caliper_net caliper_test_run_marker)
     target_compile_definitions(caliper_job_events_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
@@ -207,15 +211,6 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     set_target_properties(caliper_blueprint_instrument_session_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
-endif()
-# On Windows the socket cases of the WebSocket layer, the hub and Caliper API
-# are not built or run: every feature built on them is refused there
-# (windows_unavailable in src/cli/cli.h), and their socket and timer
-# behaviour has not run on Winsock yet. This entry says so in the ctest log.
-if(WIN32)
-    add_test(NAME caliper_net_tests COMMAND "${CMAKE_COMMAND}" -E echo
-        "skipped on Windows: the socket tests of the WebSocket layer, the hub and Caliper API do not run there yet")
-    set_tests_properties(caliper_net_tests PROPERTIES TIMEOUT 0 SKIP_REGULAR_EXPRESSION "skipped on Windows")
 endif()
 # The throwing fixture (a raw descriptor that throws across the ABI) backs the
 # crash guard's exception case; it builds into test-instruments, not instruments.
@@ -362,7 +357,7 @@ target_include_directories(caliper_colormap_exhaustive PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_tensor_bridge caliper::sdk Threads::Threads)
 set_target_properties(caliper_colormap_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_exhaustive COMMAND caliper_colormap_exhaustive)
-    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
 # The generated colormap_texture on Metal, through the layer as it compiles it, against the
 # reference for all 2^32 inputs on the same ranges, also under the label slow (Apple only).
@@ -375,7 +370,7 @@ if(APPLE)
     set_target_properties(caliper_colormap_gpu_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_gpu_exhaustive COMMAND caliper_colormap_gpu_exhaustive)
-    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
 endif()
 
@@ -1174,7 +1169,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             --staged "${CALIPER_PACKAGED_STAGED}"
             --work "${CMAKE_CURRENT_BINARY_DIR}/stroke-live-work" --ctest)
         set_tests_properties(caliper_stroke_evidence_live_pen_acceptance PROPERTIES
-            LABELS "mnist;ui;acceptance" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
+            LABELS "mnist;ui;acceptance;packaged" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
     endif()
     if(CALIPER_PACKAGED_STAGED)
         set(_eval_reply_package --staged "${CALIPER_PACKAGED_STAGED}")
@@ -1189,7 +1184,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-captures"
             --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" ${_eval_reply_package}
             --work "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-work" --ctest)
-        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance;packaged" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
 endif()

@@ -110,23 +110,41 @@ std::string error_code(const json& tool_result) {
     return json::parse(tool_result["content"][0]["text"].get<std::string>())["error"]["code"].get<std::string>();
 }
 
-// Sends a tool call that the host holds for approval, answers the approval
-// with `decision` when the host asks, and returns the tool result.
+// A snapshot includes a job that ends before the tool sends its first read.
+json job_result(McpChild& child, const json& receipt) {
+    json args{{"job", receipt.at("job")}, {"snapshot", true}};
+    for (;;) {
+        const auto page = structured(child.call("job", "events_wait", args), "events.wait");
+        REQUIRE_FALSE(page.at("events").empty());
+        const auto& last = page.at("events").back();
+        if (last.at("state") == "done") return last.at("result");
+        REQUIRE_MESSAGE(!last.contains("code"), last.dump());
+        args = {{"job", receipt.at("job")}, {"follow", true}, {"cursor", page.at("cursor")}};
+    }
+}
+
+// The caller can subscribe before the person decides.
 json call_with_approval(McpChild& child, Host& host, const json& id, const std::string& command, const json& args,
                         const std::string& decision, const std::string& origin = "mcp") {
-    child.send({{"jsonrpc", "2.0"},
-                {"id", id},
-                {"method", "tools/call"},
-                {"params", {{"name", command_tool_name(command)}, {"arguments", args}, {"_meta", modern_meta()}}}});
+    const auto reply = child.call(id, command_tool_name(command), args);
+    REQUIRE(error_code(reply) == "command.needs_approval");
+    const auto request = json::parse(reply.at("content").at(0).at("text").get<std::string>());
     const json asked = host.next_approval();
     REQUIRE_MESSAGE(asked.is_object(), "the host asked for no approval for " << command);
     CHECK(asked["name"] == command);
     CHECK(asked["origin"] == origin);
     CHECK(asked["args"] == args);
+    CHECK(asked["approval"] == request["error"]["approval"]);
+    const json snapshot = structured(child.call("cards", "events_wait", {{"snapshot", true}, {"kinds", {"approval"}}}),
+                                     "events.wait");
     host.decide(asked, decision);
-    const json r = child.await(id, 30000);
-    REQUIRE_MESSAGE(r.contains("result"), r.dump());
-    return r["result"];
+    const auto page = structured(child.call("answer", "events_wait",
+        {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}}, {"follow", true}}), "events.wait");
+    REQUIRE(page["events"].size() == 1);
+    CHECK(page["events"][0]["approval"] == asked["approval"]);
+    CHECK(page["events"][0]["state"] == (decision == "allow" ? "allowed" : "denied"));
+    return structured(child.call("output", "approval_result", {{"approval", asked["approval"]}}),
+                      "approval.result").at("response");
 }
 
 }  // namespace
@@ -185,17 +203,18 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
 
     // Import the two files of the workspace, then run their loaders, which
     // the stand-in holds until the person allows them.
-    const json imported = structured(
+    const json imported = job_result(child, structured(
         child.call("import", "data_import",
                    {{"paths", {"data/run42_metrics.parquet", "data/attn.safetensors"}}, {"run", false}}),
-        "data.import");
+        "data.import"));
     REQUIRE(imported["refused"].empty());
     REQUIRE(imported["loaders"].size() == 2);
     int n = 0;
     for (const auto& l : imported["loaders"]) {
         const json ran = call_with_approval(child, host, "run-" + std::to_string(n++), "loader.run", {{"id", l["id"]}},
                                             "allow");
-        CHECK(structured(ran, "loader.run")["outputs"].size() == 1);
+        REQUIRE(ran["ok"] == true);
+        CHECK(job_result(child, ran.at("result")).at("outputs").size() == 1);
     }
 
     // Read the catalog and query the table.
@@ -206,8 +225,8 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     const json described = structured(child.call("describe", "catalog_describe", {{"id", "tensor:attn_weights"}}),
                                       "catalog.describe");
     CHECK(described["entry"]["shape"] == json{2, 3, 4, 4});
-    const json queried = structured(
-        child.call("query", "data_query", {{"sql", "SELECT step, loss FROM run42_metrics ORDER BY step"}}), "data.query");
+    const json queried = job_result(child, structured(
+        child.call("query", "data_query", {{"sql", "SELECT step, loss FROM run42_metrics ORDER BY step"}}), "data.query"));
     REQUIRE(queried["rows"].size() == 10);
     CHECK(queried["rows"][3][0] == 3);
 
@@ -218,7 +237,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
         structured(child.call("build-" + std::to_string(step++), command_tool_name(command.first), command.second),
                    command.first);
     }
-    const json saved = structured(child.call("save", "instrument_save", json::object()), "instrument.save");
+    const json saved = job_result(child, structured(child.call("save", "instrument_save", json::object()), "instrument.save"));
     CHECK(saved["id"] == "run-42");
     const json got = structured(child.call("get", "blueprint_get", json::object()), "blueprint.get");
     CHECK(got["text"] == blueprint::to_toml(dashboard));
@@ -266,7 +285,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
 
     // The same server under the origin agent, as the app's agent pane runs it,
     // against a host whose token is the agent's: the stand-in asks with that
-    // origin, and a denial is a tool error.
+    // origin, and the same event carries the denial.
     {
         Host agent_host(ws, root + "/api-agent", "agent");
         const std::string agent_token =
@@ -274,7 +293,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
         McpChild pane({"--api-file", agent_host.api_file, "--origin", "agent"});
         const json denied = call_with_approval(pane, agent_host, "delete", "loader.delete",
                                                {{"id", imported["loaders"][0]["id"]}}, "deny", "agent");
-        CHECK(error_code(denied) == "command.denied");
+        CHECK(denied["error"]["code"] == "command.denied");
         CHECK(pane.finish().success());
         CHECK(pane.all_out().find(agent_token) == std::string::npos);
         CHECK(pane.all_err().find(agent_token) == std::string::npos);

@@ -12,6 +12,7 @@
 // It checks the final launch state through Caliper API, stops the app with
 // SIGTERM, and reads what the app left in the workspace.
 #include <doctest/doctest.h>
+#include <imgui.h>
 
 #include "protocol/caliper_versions.gen.h"
 
@@ -21,8 +22,10 @@
 #include "app/builder/panel_renderer.h"
 #include "app/builder/blueprint_page.h"
 #include "runtime/live/live_attach.h"
+#include "runtime/live/live_controls.h"
 #include "runtime/live/live_programs.h"
 #include "core/jobs/job_system.h"
+#include "core/workspace/workspace_files.h"
 #include "../support/test_temp.h"
 #include "../support/probe_metadata.h"
 #include "../support/intervention_metadata.h"
@@ -48,6 +51,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -57,6 +61,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 #include "../support/test_wait.h"
 
@@ -158,6 +163,11 @@ cb::CommandInvocation inv(const std::string& name, json args = json::object(),
     i.args = std::move(args);
     i.origin = origin;
     return i;
+}
+
+// The arguments of panel.create for one text panel.
+json note_args(const std::string& text = "a note") {
+    return {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", text}}}};
 }
 
 cb::CommandDescriptor toy(const std::string& name, bool frame_thread) {
@@ -263,7 +273,7 @@ AppSession::Options options(const std::string& workspace, bool chosen = true) {
 }
 
 cb::CommandResult call(cb::Session& s, cb::CommandInvocation i) {
-    auto f = s.queue().submit(std::move(i));
+    auto f = s.queue().submit_following(std::move(i));
     f.wait();
     return f.get();
 }
@@ -473,66 +483,32 @@ TEST_CASE("app session: deferred managed streams preserve blueprint navigation")
     CHECK(demo.keeps_page(true, false));
 }
 
-TEST_CASE("app session: a long loader runs on the job system and never holds a frame") {
-    TempDir t("worker");
+TEST_CASE("app session: a file job leaves the frame free for edits and preserves the newer draft") {
+    TempDir t("save-during-edit");
     FrameLoop loop;
     loop.run(options(t.str("ws")));
-    cb::Session& s = loop.open();
-
-    std::atomic<bool> loader_running{false};
-    std::thread::id loader_thread, mark_thread;
-    std::atomic<bool> mark_ran_during_loader{false};
-    std::atomic<bool> release{false};   // the test thread has read the worker state
-    std::atomic<uint64_t> frames_at_start{0};
-    REQUIRE(s.registry().bind("loader.run", [&](const cb::CommandContext& ctx) {
-                             loader_running = true;
-                             loader_thread = std::this_thread::get_id();
-                             // On the frame thread this would never end, so it fails at once.
-                             if (loader_thread == loop.frame_id) {
-                                 loader_running = false;
-                                 return cb::CommandOutput::fail(cb::Error("test.loader_on_frame_thread", "the loader ran on the frame thread"));
-                             }
-                             // The loader holds until two frames passed while it runs and the
-                             // test read the worker state. A frame thread that waited for the
-                             // loader would stop the test here.
-                             frames_at_start = loop.frames.load();
-                             while (loop.frames < frames_at_start + 2 || !release) std::this_thread::sleep_for(1ms);
-                             loader_running = false;
-                             return cb::CommandOutput::ok({{"id", ctx.invocation.args.at("id")}, {"outputs", json::array()},
-                                                           {"elapsed_ms", 600}});
-                         }).ok());
-    REQUIRE(s.registry().add(toy("toy.mark", true), [&](const cb::CommandContext&) {
-                             mark_thread = std::this_thread::get_id();
-                             if (loader_running) mark_ran_during_loader = true;
-                             return cb::CommandOutput::ok({});
-                         }).ok());
-
-    auto ran = s.queue().submit(inv("loader.run", {{"id", "slow"}}));
-    auto mark = s.queue().submit(inv("toy.mark"));
-    // The worker starts at the next frame; while it runs, frames keep coming.
-    while (!loader_running) {
-        REQUIRE_MESSAGE(ran.wait_for(0s) != std::future_status::ready, "the loader command ended without a start");
-        std::this_thread::sleep_for(1ms);
+    auto& session = loop.open();
+    REQUIRE(call(session, inv("blueprint.new", {{"title", "Draft"}})).ok);
+    std::future<cb::CommandResult> saved;
+    {
+        std::error_code ec;
+        caliper_workspace::WorkspaceLock held(session.workspace(), ec);
+        REQUIRE_FALSE(ec);
+        saved = session.queue().submit_following(inv("instrument.save", {{"id", "draft"}}));
+        REQUIRE(call(session, inv("panel.create", note_args("A later edit"))).ok);
+        const auto scan = call(session, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
+        REQUIRE(scan.ok);
+        const auto& entries = scan.result.at("events");
+        REQUIRE_FALSE(entries.empty());
+        CHECK(entries.back().at("command") == "instrument.save");
+        CHECK_FALSE(entries.back().contains("result"));
     }
-    CHECK(loop.session.worker_busy());
-    bool labelled = false;
-    for (const auto& v : loop.jobs.views()) labelled = labelled || (v.running && v.label == "loader.run slow");
-    CHECK(labelled);
-    release = true;
-    ran.wait();
-    const cb::CommandResult r = ran.get();
-    CHECK(r.ok);
-    const uint64_t frames_during = loop.frames.load() - frames_at_start;
-    mark.wait();
-    CHECK(mark.get().ok);
+    REQUIRE(saved.get().ok);
+    const auto current = session.open_blueprint();
+    REQUIRE(current);
+    CHECK(current->dirty);
+    CHECK(current->blueprint.find_panel("note") != nullptr);
     loop.finish();
-
-    CHECK(loader_thread != loop.frame_id);
-    CHECK(mark_thread == loop.frame_id);
-    CHECK_FALSE(mark_ran_during_loader);   // the later command waited, in order
-    // The loader ends only after two frames. A frame thread that waited for the
-    // loader would thus stop this test before it gets here.
-    CHECK(frames_during >= 2);
 }
 
 TEST_CASE("app session: a refused worker refuses a workspace open and lets the session close") {
@@ -554,112 +530,22 @@ TEST_CASE("app session: a refused worker refuses a workspace open and lets the s
     next.finish();
 }
 
-TEST_CASE("app session: refused queue workers leave the session usable") {
-    TempDir t("refused-worker");
-    const std::string workspace = t.str("ws");
-    FrameLoop loop;
-    loop.run(options(workspace));
-    cb::Session& s = loop.open();
-    REQUIRE(call(s, inv("blueprint.new", {{"title", "Draft"}})).ok);
-    loop.close_jobs();
-
-    auto save_call = inv("instrument.save", {{"id", "unsaved"}});
-    save_call.id = "refused-save";
-    auto save = s.queue().submit(std::move(save_call));
-    auto list = s.queue().submit(inv("piece.list"));
-    auto read = s.queue().submit(inv("blueprint.get"));
-    save.wait();
-    const auto refused_save = save.get();
-    CHECK(refused_save.id == "refused-save");
-    CHECK(refused_save.error.code == "command.failed");
-    CHECK(refused_save.error.message.find("The job system is closed.") != std::string::npos);
-    list.wait();
-    CHECK(list.get().error.code == "command.failed");
-    read.wait();
-    CHECK(read.get().ok);
-    CHECK_FALSE(loop.session.worker_busy());
-    CHECK_FALSE(fs::exists(fs::path(workspace) / "instruments" / "unsaved"));
-
-    loop.finish();
-    CHECK(cb::Session::open(workspace).session != nullptr);
-}
-
-TEST_CASE("app session: a refused worker settles the approval and the original save call") {
-    TempDir t("refused-approval");
-    FrameLoop loop;
-    loop.run(options(t.str("ws")));
-    cb::Session& s = loop.open();
-    REQUIRE(call(s, inv("blueprint.new", {{"title", "Draft"}})).ok);
-    REQUIRE(call(s, inv("instrument.save", {{"id", "draft"}})).ok);
-
-    auto save_call = inv("instrument.save", {{"id", "draft"}, {"overwrite", true}}, cb::CommandOrigin::mcp);
-    save_call.id = "approved-save";
-    auto save = s.queue().submit(std::move(save_call));
-    std::string approval;
-    while (approval.empty()) {
-        // An answered save means no approval card can come.
-        REQUIRE_MESSAGE(save.wait_for(0s) != std::future_status::ready, "the save ended without an approval card");
-        for (const auto& pending : s.registry().pending_approvals()) approval = pending.approval;
-        std::this_thread::sleep_for(2ms);
-    }
-    REQUIRE_FALSE(approval.empty());
-    loop.close_jobs();
-    auto decide = s.queue().approve(approval);
-    decide.wait();
-    save.wait();
-    const auto decision = decide.get();
-    CHECK(decision.id == "approved-save");
-    CHECK(decision.error.code == "command.failed");
-    CHECK(save.get().error.code == decision.error.code);
-    CHECK(s.registry().pending_approvals().empty());
-    const auto saved = s.queue().approval_outcome(approval);
-    REQUIRE(saved);
-    CHECK(saved->error.code == decision.error.code);
-    CHECK(call(s, inv("blueprint.get")).ok);
-    CHECK_FALSE(loop.session.worker_busy());
-    loop.finish();
-}
-
 TEST_CASE("app session: shutdown answers waiting commands and closes the journal and the database") {
     TempDir t("shutdown");
     const std::string ws = t.str("ws");
-    std::future<cb::CommandResult> slow, b, c;
-    std::shared_future<cb::CommandResult> a;
-    std::string err;
-    {
-        FrameLoop loop;
-        loop.run(options(ws));
-        cb::Session& s = loop.open();
-        CHECK(call(s, inv("blueprint.new", {{"title", "Kept"}})).ok);
-        std::atomic<bool> running{false};
-        std::atomic<bool> a_queued{false};
-        REQUIRE(s.registry().bind("loader.run", [&](const cb::CommandContext&) {
-                                 running = true;
-                                 // The shutdown answers a before it waits for this loader.
-                                 while (!a_queued) std::this_thread::sleep_for(1ms);
-                                 a.wait();
-                                 return cb::CommandOutput::ok({{"id", "x"}, {"outputs", json::array()}, {"elapsed_ms", 400}});
-                             }).ok());
-        slow = s.queue().submit(inv("loader.run", {{"id", "x"}}));
-        a = s.queue().submit(inv("blueprint.get")).share();
-        a_queued = true;
-        b = s.queue().submit(inv("panel.create", {{"id", "late"}, {"primitive", "text"}, {"options", {{"text", "t"}}}}));
-        c = s.queue().submit(inv("history.undo"));
-        while (!running) {
-            REQUIRE_MESSAGE(slow.wait_for(0s) != std::future_status::ready, "the loader ended without a start");
-            std::this_thread::sleep_for(1ms);
-        }
-        loop.finish();   // closes the session on the frame thread while the loader runs
-        err = loop.err.str();
-    }
-    // The running command finished; the waiting ones were answered.
-    REQUIRE(slow.wait_for(0s) == std::future_status::ready);
-    CHECK(slow.get().ok);
-    CHECK(a.get().error.code == "command.shutdown");
-    CHECK(b.get().error.code == "command.shutdown");
-    CHECK(c.get().error.code == "command.shutdown");
-    CHECK(err.find("[session] workspace " + ws) != std::string::npos);
-    CHECK(err.find("closed") != std::string::npos);
+    auto opened = cb::Session::open(ws);
+    REQUIRE(opened.session);
+    auto& session = *opened.session;
+    REQUIRE(session.invoke(inv("blueprint.new", {{"title", "Kept"}})).ok);
+    auto read_back = session.queue().submit(inv("blueprint.get"));
+    auto edit = session.queue().submit(inv("panel.create", {{"id", "late"}, {"primitive", "text"},
+                                                           {"options", {{"text", "t"}}}}));
+    auto undo = session.queue().submit(inv("history.undo"));
+    session.close();
+    CHECK(read_back.get().error.code == "command.shutdown");
+    CHECK(edit.get().error.code == "command.shutdown");
+    CHECK(undo.get().error.code == "command.shutdown");
+    opened.session.reset();
 
     // The journal holds what ran, and the database is closed: the workspace
     // opens again in this process.
@@ -667,7 +553,7 @@ TEST_CASE("app session: shutdown answers waiting commands and closes the journal
     REQUIRE(read.error.ok());
     std::vector<std::string> names;
     for (const auto& e : read.events) names.push_back(e.name);
-    CHECK(names == std::vector<std::string>{"blueprint.new", "loader.run"});
+    CHECK(names == std::vector<std::string>{"blueprint.new"});
     auto again = cb::Session::open(ws);
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
     const cb::BlueprintReplay replay = cb::replay_blueprint_journal(ws);
@@ -733,7 +619,7 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
 
     // panel.render: command.not_available until the blueprint runtime gives a renderer.
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}})).ok);
+    REQUIRE(call(s, inv("panel.create", note_args())).ok);
     const cb::CommandResult none = call(s, inv("panel.render", {{"id", "note"}}));
     CHECK(none.error.code == "command.not_available");
     CHECK(none.error.message.find("blueprint runtime") != std::string::npos);
@@ -766,7 +652,7 @@ TEST_CASE("app session: one Activity line per journaled command, with its origin
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = note_args();
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     json dry = note;
     dry["dry_run"] = true;
@@ -811,7 +697,7 @@ TEST_CASE("app session: the journal line of a command from the ui origin goes to
     };
     loop.run(options(t.str("ws")), h);
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = note_args();
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     REQUIRE(call(s, inv("panel.create", note, cb::CommandOrigin::api)).ok);
     CHECK(call(s, inv("panel.create", note)).error.code == "panel.exists");   // the person's own, failed
@@ -958,23 +844,16 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // From mcp, reviewed by default: the edit waits for the person.
     auto held = s.queue().submit(
-        inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}},
+        inv("panel.create", note_args(),
             cb::CommandOrigin::mcp));
-    std::string id;
-    json pending;
-    while (id.empty()) {
-        // An answered edit means no approval card can come.
-        REQUIRE_MESSAGE(held.wait_for(0s) != std::future_status::ready, "the edit ended without an approval card");
-        for (const auto& p : s.registry().pending_approvals()) {
-            id = p.approval;
-            pending = cb::pending_approval_to_json(p);
-        }
-        std::this_thread::sleep_for(2ms);
-    }
-    REQUIRE_FALSE(id.empty());
-    // The queue runs in order, so this answer shows the held edit is parked.
+    const auto request = held.get();
+    REQUIRE(request.error.code == "command.needs_approval");
+    const auto& id = request.approval;
+    const auto approvals = s.registry().pending_approvals();
+    REQUIRE(approvals.size() == 1);
+    CHECK(approvals.front().approval == id);
+    const json pending = cb::pending_approval_to_json(approvals.front());
     REQUIRE(call(s, inv("blueprint.get")).ok);
-    CHECK(held.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
     INFO(pending.dump());
     CHECK(pending["invocation"]["name"] == "panel.create");
     REQUIRE(pending["review"].is_object());
@@ -984,12 +863,7 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // GET /v0/approvals/{id} gives the same review, read from the pending
     // approvals of the last frame.
-    json looked = json::object();
-    while (looked.value("state", "") != "pending") {
-        REQUIRE_MESSAGE(held.wait_for(0s) != std::future_status::ready, "the edit ended before its card showed");
-        looked = json::parse(gateway->approval_json(id));
-        std::this_thread::sleep_for(2ms);
-    }
+    const json looked = json::parse(gateway->approval_json(id));
     CHECK(looked["state"] == "pending");
     CHECK(looked["name"] == "panel.create");
     CHECK(looked["origin"] == "mcp");
@@ -997,8 +871,8 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // Approved, it runs as it was shown.
     REQUIRE(s.queue().approve(id).get().ok);
-    held.wait();
-    CHECK(held.get().ok);
+    REQUIRE(s.queue().approval_outcome(id));
+    CHECK(s.queue().approval_outcome(id)->ok);
     CHECK(s.open_blueprint()->blueprint.panels.size() == 1);
     CHECK(json::parse(gateway->approval_json(id))["state"] == "decided");
 }
@@ -1037,7 +911,7 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    caliper_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     // Tiny valid 2x3 PNG base64 for the fake seam.
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
@@ -1234,7 +1108,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    caliper_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +
@@ -1359,7 +1233,7 @@ TEST_CASE("app session: displayed panel resolution stays on displayed blueprint 
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    caliper_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +
@@ -1476,7 +1350,7 @@ TEST_CASE("app session: non-boolean staged argument on blueprint.new fails clean
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    caliper_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const cb::CommandResult bad_str =
         call(s, inv("blueprint.new", {{"title", "Bad Staged"}, {"staged", "bad"}}, cb::CommandOrigin::agent));
@@ -1499,7 +1373,7 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    caliper_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +
@@ -1609,7 +1483,7 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    s.set_review(cb::CommandOrigin::agent, false);
+    caliper_test::on_drain(s, [&] { s.set_review(cb::CommandOrigin::agent, false); });
 
     const std::string tiny_png_b64 = b64(std::string("\x89PNG\r\n\x1a\n", 8) + std::string("\0\0\0\x0d", 4) +
                                          "IHDR" + std::string("\0\0\0\x02", 4) + std::string("\0\0\0\x03", 4) +
@@ -1911,7 +1785,7 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
     CHECK(env["ok"] == true);
     CHECK(fs::exists(t.str("default-ws") + "/journal/commands.jsonl"));
     CHECK(json::parse(gateway->approval_json("ap-9")) ==
-          json{{"approval", "ap-9"}, {"state", "unknown"}, {"result", nullptr}});
+          json{{"approval", "ap-9"}, {"state", "unknown"}});
 
     // A refused request answers at once; after the session closes, commands
     // answer command.shutdown. The server never sends the origin builder (the
@@ -2077,7 +1951,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     CHECK(replay.blueprint->panels.size() == 2);
     auto again = cb::Session::open(ws);
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
-    const cb::CommandResult listed = again.session->invoke(inv("instrument.list"));
+    const cb::CommandResult listed = again.session->follow_job(again.session->invoke(inv("instrument.list")));
     REQUIRE(listed.ok);
     CHECK(listed.result["instruments"][0]["id"] == "temps-board");
 }
@@ -2140,6 +2014,21 @@ struct FakeLink final : caliper_live::RunLink {
         return it == param_errors.end() ? std::string() : it->second;
     }
     std::string control_session() const override { return session; }
+    // The refusals that the run bar shows: op, name, why and whether the script is the same.
+    std::vector<std::tuple<std::string, std::string, std::string, bool>> shown;
+    std::condition_variable shown_changed;
+    void show_refusal(const std::string& op, const std::string& n, const std::string& why, bool same_run) override {
+        std::lock_guard<std::mutex> lock(m);
+        shown.emplace_back(op, n, why, same_run);
+        shown_changed.notify_all();
+    }
+    std::tuple<std::string, std::string, std::string, bool> next_refusal() {
+        std::unique_lock<std::mutex> lock(m);
+        shown_changed.wait(lock, [&] { return !shown.empty(); });
+        auto first = std::move(shown.front());
+        shown.erase(shown.begin());
+        return first;
+    }
 
     FakeLink() {
         ctl.run_state = "running";
@@ -2407,29 +2296,170 @@ TEST_CASE("app session: the session holds the app's run control, and the run com
 
     // An mcp client's request waits for the person's card, then runs.
     auto held = s.queue().submit(inv("run.set_param", {{"name", "lr"}, {"value", 0.03}}, cb::CommandOrigin::mcp));
-    std::string id;
-    while (id.empty()) {
-        // An answered request means no approval card can come.
-        REQUIRE_MESSAGE(held.wait_for(0s) != std::future_status::ready, "the request ended without an approval card");
-        for (const auto& p : s.registry().pending_approvals())
-            if (p.invocation.name == "run.set_param") id = p.approval;
-        std::this_thread::sleep_for(2ms);
-    }
+    const auto request = held.get();
+    REQUIRE(request.error.code == "command.needs_approval");
+    const auto& id = request.approval;
     REQUIRE_FALSE(id.empty());
-    // The queue runs in order, so this answer shows the held request is parked.
     REQUIRE(call(s, inv("run.state")).ok);
-    CHECK(held.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
     {
         std::lock_guard<std::mutex> lock(link.m);
         REQUIRE(link.sent.size() == 1);
         CHECK(link.sent[0].value == "0.02");
     }
     REQUIRE(s.queue().approve(id).get().ok);
-    held.wait();
-    CHECK(held.get().ok);
+    REQUIRE(s.queue().approval_outcome(id));
+    CHECK(s.queue().approval_outcome(id)->ok);
     std::lock_guard<std::mutex> lock(link.m);
     REQUIRE(link.sent.size() == 2);
     CHECK(link.sent[1].value == "0.03");
+}
+
+TEST_CASE("app session: the run bar shows why the command layer refused a click") {
+    TempDir t("run-bar");
+    // The frame thread owns the session, thus the test plays the frame loop itself.
+    const auto frames_until = [](AppSession& app, const std::function<bool()>& done) {
+        while (!done()) app.frame();
+    };
+    FakeLink link;
+    caliper_host::JobSystem jobs;
+    std::ostringstream err;
+    const auto start = [&](AppSession& app, const std::string& workspace) {
+        AppSession::Hooks hooks;
+        hooks.err = &err;
+        hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+            return jobs.submit(label, std::move(fn)).refusal;
+        };
+        app.set_run_link(&link);
+        app.start(options(workspace, false), hooks);
+    };
+    const auto shown = [&] { return !link.shown.empty(); };
+    {
+        AppSession app;
+        start(app, t.str("ws"));
+        // The first click opens the workspace and keeps its place until then.
+        app.submit_run_control("run", "evaluate", {}, 0, false);
+        frames_until(app, shown);
+        auto [op, name, why, same] = link.next_refusal();
+        CHECK(op == "run");
+        CHECK(name == "evaluate");
+        CHECK_FALSE(why.empty());
+        CHECK(same);
+        // A click that belongs to a script that left does not mark the parameter of the next one.
+        app.submit_run_control("set", "lr", caliper_net::Json(0.02), 0, false);
+        link.session = "second";
+        frames_until(app, shown);
+        std::tie(op, name, why, same) = link.next_refusal();
+        CHECK(op == "set");
+        CHECK_FALSE(same);
+        CHECK(link.sent.empty());
+        // A success leaves the bar alone.
+        app.submit_run_control("run", "save", {}, 0, false);
+        frames_until(app, [&] { return !link.sent.empty(); });
+        CHECK_FALSE(shown());
+        app.close();
+    }
+    write_text(t.str("file"), "not a folder");
+    AppSession app;
+    start(app, t.str("file"));
+    app.submit_run_control("pause", "", {}, 0, false);
+    frames_until(app, shown);
+    CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    app.submit_run_control("pause", "", {}, 0, false);
+    CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    app.close();
+}
+
+namespace {
+
+// The source of a run bar. It records each request that passes by the session.
+struct BarSource final : caliper_live::Source {
+    caliper_live::Controls ctl;
+    std::vector<std::string> direct;
+    std::string label() const override { return "first"; }
+    std::string script() const override { return "train.py"; }
+    std::uint64_t start_unix_ms() const override { return 0; }
+    std::int32_t producer_pid() const override { return 0; }
+    bool producer_alive() override { return true; }
+    bool sync(std::vector<caliper_live::SourceView>*) override { return false; }
+    bool take(std::uint64_t, std::uint64_t, caliper_live::Snapshot*) override { return false; }
+    void release_prev(std::uint64_t) override {}
+    void unclaim(std::uint64_t) override {}
+    void drew(std::uint64_t, std::uint64_t, std::uint64_t) override {}
+    std::uint64_t producer_dropped(std::uint64_t) override { return 0; }
+    void heartbeat() override {}
+    bool controls(caliper_live::Controls* out) override {
+        *out = ctl;
+        return true;
+    }
+    caliper_live::ControlAccess control_access() override { return {true, ""}; }
+    std::uint32_t send_control(const std::string& op, const std::string&, const caliper_net::Json&, std::uint32_t,
+                               std::string*) override {
+        direct.push_back(op);
+        return static_cast<std::uint32_t>(direct.size());
+    }
+};
+
+// Draws one frame of the run bar without a window or a renderer, and presses the button `pressed`.
+void draw_bar(caliper_live::RunControls& bar, caliper_live::ControlsLook look, const std::string& pressed) {
+    look.button = [&](const char* label, bool enabled, const char*) { return enabled && pressed == label; };
+    ImGui::NewFrame();
+    ImGui::Begin("bar");
+    caliper_live::draw_run_bar(bar, look, 1080);
+    ImGui::End();
+    ImGui::Render();
+}
+
+}  // namespace
+
+TEST_CASE("app session: each press on the run bar is one command of the session") {
+    TempDir t("run-bar-commands");
+    FakeLink link;
+    AppSession app;
+    std::ostringstream err;
+    caliper_host::JobSystem jobs;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+        return jobs.submit(label, std::move(fn)).refusal;
+    };
+    app.set_run_link(&link);
+    app.start(options(t.str("ws")), hooks);
+
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.DisplaySize = ImVec2(1100, 200);
+    BarSource source;
+    source.ctl = link.ctl;
+    caliper_live::RunControls bar;
+    bar.update(&source, 1);
+    caliper_live::ControlsLook look;
+    look.submit = app.run_bar_submit();
+    struct Press {
+        std::string button, op, name;
+    };
+    for (const auto& [button, op, name] :
+         std::vector<Press>{{"Pause", "pause", ""}, {"Step", "step", ""}, {"save", "run", "save"}}) {
+        CAPTURE(button);
+        draw_bar(bar, look, button);
+        CHECK(link.sent.empty());   // the frame submits, and only the drain sends
+        while (link.sent.empty()) app.frame();
+        REQUIRE(link.sent.size() == 1);
+        CHECK(link.sent[0].op == op);
+        CHECK(link.sent[0].name == name);
+        link.sent.clear();
+    }
+    CHECK(source.direct.empty());
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
+    const std::string workspace = app.session()->workspace();
+    app.close();
+    std::vector<std::string> names;
+    for (const auto& e : cb::read_journal(workspace + "/journal/commands.jsonl").events) names.push_back(e.name);
+    CHECK(names == std::vector<std::string>{"run.pause", "run.pause", "run.action"});
 }
 
 TEST_CASE("app session: the run control reads the CONTROLS key interventions in the run control's form") {

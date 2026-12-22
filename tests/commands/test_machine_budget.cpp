@@ -1,21 +1,17 @@
-// Tests for caliper_host::MachineBudget / machine_budget.h.
+// Machine budgets. Each test restores its environment.
 #include <doctest/doctest.h>
 
 #include "protocol/base/machine_budget.h"
+#include "test_env.h"
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <map>
 #include <optional>
 #include <string>
 
-#ifdef _WIN32
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#endif
-
 using namespace caliper_host;
+using caliper_test::ScopedEnv;
 
 namespace {
 
@@ -23,25 +19,6 @@ constexpr uint64_t kKiB = 1ull << 10;
 constexpr uint64_t kMiB = 1ull << 20;
 constexpr uint64_t kGiB = 1ull << 30;
 constexpr uint64_t kTiB = 1ull << 40;
-
-struct ScopedEnv {
-    std::string key;
-    bool had_old = false;
-    std::string old_val;
-
-    ScopedEnv(const char* name, const char* value) : key(name) {
-        if (const char* cur = std::getenv(name)) {
-            had_old = true;
-            old_val = cur;
-        }
-        if (value) setenv(key.c_str(), value, 1);
-        else unsetenv(key.c_str());
-    }
-    ~ScopedEnv() {
-        if (had_old) setenv(key.c_str(), old_val.c_str(), 1);
-        else unsetenv(key.c_str());
-    }
-};
 
 }  // namespace
 

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "app/builder/chat_conversation.h"
-#include "app/builder/side_chat.h"
+#include "app/chat/chat_conversation.h"
 
 #include <core/commands/approval.h>
 
@@ -45,11 +44,5 @@ AgentPresenceSnapshot summarize_agent_presence(
     const caliper_host::ChatHeader& header,
     const std::vector<caliper_host::ChatItem>& items,
     const std::vector<caliper_builder::PendingApproval>& pending_approvals = {});
-
-inline AgentPresenceSnapshot summarize_agent_presence(
-    const caliper_host::SideChat& chat,
-    const std::vector<caliper_builder::PendingApproval>& pending_approvals = {}) {
-    return summarize_agent_presence(chat.header(), chat.items(), pending_approvals);
-}
 
 }  // namespace caliper_alive

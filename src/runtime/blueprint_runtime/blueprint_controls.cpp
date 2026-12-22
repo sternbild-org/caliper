@@ -5,8 +5,8 @@
 // draws these kinds:
 //   slider     bound to param:<name>, it shows the script's parameter on the
 //              parameter's own range and scale, narrowed by the options, and
-//              sends each new value through the run control while the person
-//              drags; bound to `value` or to a state, it holds the value in the
+//              submits a run command for each new value. A slider bound
+//              to `value` or to a state holds the value in the
 //              session's values.
 //   button     bound to action:<name>, it queues the action; bound to
 //              run:pause, it pauses a run that runs and resumes a paused one.
@@ -15,27 +15,26 @@
 // when no script is attached, when the connection takes no control or when
 // the script has no such parameter or action.
 //
-// The widget sends through RunControl directly with the origin of the person
-// (design/instruments.md, Open Points): the change is the person's own, the
-// run commands' card is for agents, and the runtime has no command queue. A
-// `control` event goes to the ring once per edit, when the person lets go of
-// the slider or presses the button, with the value sent; the drag itself is
-// rate-limited by the run control and not recorded value by value.
+// RunControl supplies the current values and requests that await a reply. Each
+// edit is a command in the outbox of the host: run.set_param, run.action and
+// run.pause for a widget bound to the script, and control.set for one bound to
+// `value` or to a state. While a slider moves, its commands carry
+// `parameter_drag`: they preview the edit, and the release sends the committed
+// value without it. The session records and publishes only the committed value.
 //
-// A control bound to `value` or to a state writes the session's ValueStore
-// (values.h) at once, so that references read each new value at the next
-// frame; the `control` event, and the `state` event of a state, go to the ring
-// once, when the edit ends. Without a session the control holds its value
-// itself.
+// Without a session a control bound to `value` holds its value itself.
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 
 #include <core/blueprint/state.h>
+#include <core/commands/registry.h>
+
+#include "protocol/caliper_codes.gen.h"
+#include "core/names_gen.h"
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <map>
 #include <string>
@@ -49,24 +48,28 @@ namespace cb = caliper_builder;
 namespace blueprint = caliper_builder::blueprint;
 using nlohmann::json;
 
-// A value the person set that the script has not shown yet: the slider keeps
-// showing it until the script's value or pending value matches it, or for a
-// few seconds.
-struct Held {
-    double value = 0.0;
-    std::chrono::steady_clock::time_point at;
-};
-std::map<std::string, Held>& held_values() {
-    static std::map<std::string, Held> m;
-    return m;
+// Adds the person's edit to the outbox. False when the control only shows a value.
+bool submit(BlueprintLiveHost& host, const blueprint::Control& c, const std::string& command, json args,
+            bool drag = false) {
+    if (!host.commands) return false;
+    cb::CommandInvocation inv;
+    inv.origin = cb::CommandOrigin::ui;
+    inv.source_panel = c.id;
+    inv.parameter_drag = drag;
+    // A run command names the script that the person saw, so that a new script never receives it.
+    if (cb::is_run_control(command)) {
+        if (!host.run) return false;
+        inv.control_attachment = host.run->control_session();
+    }
+    inv.name = command;
+    inv.args = std::move(args);
+    host.commands->push_back(std::move(inv));
+    return true;
 }
-constexpr std::chrono::seconds kHoldFor{5};
 
 std::string key_of(const blueprint::Control& c) {
     return std::to_string(ImGui::GetID(c.id.c_str())) + "/" + c.id + "/" + c.bind;
 }
-
-bool same(double a, double b) { return std::fabs(a - b) <= 1e-12 * std::max(1.0, std::max(std::fabs(a), std::fabs(b))); }
 
 void push_control_event(BlueprintLiveHost& host, const blueprint::Control& c, json value) {
     if (!host.events) return;
@@ -114,9 +117,10 @@ std::map<std::string, json>& own_json() {
     static std::map<std::string, json> m;
     return m;
 }
-// The value a control showed when the person's drag began, by window and control.
-std::map<std::string, json>& drag_starts() {
-    static std::map<std::string, json> m;
+// The value that a moving slider sent last, by window and control. The release commits it: the
+// value that the control reads can still be the one before, while the command waits for its turn.
+std::map<std::string, double>& drag_values() {
+    static std::map<std::string, double> m;
     return m;
 }
 
@@ -179,26 +183,11 @@ json current(const BlueprintLiveHost& host, const blueprint::Control& c) {
     return it != own_json().end() ? it->second : start_of(host, c);
 }
 
-// Writes the value of a control bound to `value` or to a state. While a drag
-// goes on (`end` false) the value goes to the session without an event; at
-// the end of the edit the value goes again with its events, from the value
-// the drag began with, so that the `state` event gives the right previous
-// value. Returns whether the session took it.
+// Sends the value of a control bound to `value` or to a state: a preview while a drag goes on, and
+// the committed value at the end of the edit. Returns whether anything took it.
 bool write(BlueprintLiveHost& host, const blueprint::Control& c, const json& v, bool end) {
-    const std::string key = key_of(c);
-    if (!end && !drag_starts().count(key)) drag_starts()[key] = current(host, c);
-    if (end) {
-        const auto start = drag_starts().find(key);
-        if (start != drag_starts().end()) {
-            if (host.values) host.values->set_control(c.id, start->second, cb::CommandOrigin::ui, nullptr);
-            drag_starts().erase(start);
-        }
-    }
-    if (host.values) {
-        const cb::Error e = host.values->set_control(c.id, v, cb::CommandOrigin::ui, end ? host.events : nullptr);
-        return e.ok();
-    }
-    own_json()[key] = v;
+    if (host.values) return submit(host, c, "control.set", {{"id", c.id}, {"value", v}}, !end);
+    own_json()[key_of(c)] = v;
     if (end) push_control_event(host, c, v);
     return true;
 }
@@ -208,7 +197,6 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     const LibraryUiComponent* comp = find_library_ui_component(control_component_name(blueprint::ControlKind::slider));
     if (!comp) return false;
 
-    const std::string key = key_of(c);
     double lo = c.options.min.value_or(0.0);
     double hi = c.options.max.value_or(1.0);
     bool log = c.options.log.value_or(false);
@@ -234,14 +222,6 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
                 hi = std::max(lo + 1.0, param->value.is_number() ? 2.0 * std::fabs(param->value.get<double>()) : 1.0);
             const json& now = param->pending.is_number() ? param->pending : param->value;
             shown = now.is_number() ? now.get<double>() : lo;
-            auto& held = held_values();
-            const auto h = held.find(key);
-            if (h != held.end()) {
-                const bool confirmed = same(h->second.value, shown) ||
-                                       (param->value.is_number() && same(h->second.value, param->value.get<double>()));
-                if (confirmed || std::chrono::steady_clock::now() - h->second.at > kHoldFor) held.erase(h);
-                else shown = h->second.value;
-            }
         }
     } else {
         lo = bound_of(host, c, "min").value_or(0.0);
@@ -293,6 +273,20 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     record_component_draw_output(host_id, out);
     if (!why.empty() || !out.error.ok()) return false;
 
+    const std::string key = key_of(c);
+    // The value to send for one edit: the release repeats the last preview unless it moved again.
+    auto edited = [&](double v, bool moved, bool commit) {
+        if (!commit) {
+            drag_values()[key] = v;
+            return v;
+        }
+        const auto last = drag_values().find(key);
+        if (last == drag_values().end()) return v;
+        const double sent = moved ? v : last->second;
+        drag_values().erase(last);
+        return sent;
+    };
+
     auto to_sent = [integer](double v) -> json {
         return integer ? json(static_cast<std::int64_t>(std::llround(v))) : json(v);
     };
@@ -304,15 +298,12 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
             if (!cmd.args.contains("value") || !cmd.args["value"].is_number()) continue;
             const double v = cmd.args["value"].get<double>();
             if (!std::isfinite(v)) continue;
-            const bool cmd_changed = cmd.args.value("changed", true);
-            const bool cmd_committed = cmd.args.value("committed", false);
-            const json sent = to_sent(v);
-            if (cmd_changed) {
-                host.run->set_param(t.name, sent);
-                held_values()[key] = Held{v, std::chrono::steady_clock::now()};
-                changed = true;
-            }
-            if (cmd_committed) push_control_event(host, c, sent);
+            // Keep the live preview during a drag. The release records its final value once.
+            const bool commit = cmd.args.value("committed", false);
+            const bool moved = cmd.args.value("changed", true);
+            if (commit || moved)
+                changed |= submit(host, c, cmd.name, {{"name", t.name}, {"value", to_sent(edited(v, moved, commit))}},
+                                  !commit);
         }
         return changed;
     }
@@ -332,13 +323,10 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
         if (std::isfinite(v)) committed_val = v;
     }
     if (committed_val) {
-        write(host, c, to_sent(*committed_val), true);
+        write(host, c, to_sent(edited(*committed_val, written_val.has_value(), true)), true);
         return written_val.has_value();
     }
-    if (written_val) {
-        write(host, c, to_sent(*written_val), false);
-        return true;
-    }
+    if (written_val) return write(host, c, to_sent(edited(*written_val, true, false)), false);
     return false;
 }
 
@@ -348,7 +336,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
     if (!comp) return false;
 
     const cb::RunState st = host.run ? host.run->state() : cb::RunState{};
-    std::string why = why_disabled(host, st);
+    std::string why = blueprint_button_disabled_reason(t, st);
     const std::string label = blueprint_button_label(c, st);
     const bool pause = st.state != "paused" && st.state != "pausing";
     std::string bind_kind;
@@ -356,15 +344,9 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
     if (t.kind == blueprint::ControlTarget::Kind::action) {
         bind_kind = "action";
         bind_name = t.name;
-        if (why == "The run finished. Start a new run." &&
-            (t.name == "caliper.checkpoint" || t.name == "caliper.stop")) why.clear();
-        if (why.empty() && !find_action(st, t.name)) why = "The script " + st.script + " has no action " + t.name + ".";
     } else if (t.kind == blueprint::ControlTarget::Kind::run_pause) {
         bind_kind = "run_pause";
         bind_name = pause ? "pause" : "resume";
-        if (why.empty() && st.state == "finished") why = "The run finished. Start a new run.";
-        if (why.empty() && (st.state == "none" || !st.step))
-            why = "The script has not made its first step; a run pauses only at a step.";
     } else {
         why = "A button binds an action or run:pause.";
     }
@@ -397,13 +379,9 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
     bool acted = false;
     for (const caliper_ui::UiCommandCall& cmd : out.commands) {
         if (cmd.name == "run.action" && t.kind == blueprint::ControlTarget::Kind::action) {
-            host.run->run_action(t.name);
-            push_control_event(host, c, true);
-            acted = true;
+            acted |= submit(host, c, cmd.name, {{"name", t.name}});
         } else if (cmd.name == "run.pause" && t.kind == blueprint::ControlTarget::Kind::run_pause) {
-            host.run->pause(pause ? cb::RunPauseOp::pause : cb::RunPauseOp::resume, 1);
-            push_control_event(host, c, pause ? "pause" : "resume");
-            acted = true;
+            acted |= submit(host, c, cmd.name, {{"op", pause ? "pause" : "resume"}});
         }
     }
     return acted;
@@ -413,6 +391,25 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
 
 std::string blueprint_run_control_disabled_reason(const BlueprintLiveHost& host, const caliper_builder::RunState& state) {
     return why_disabled(host, state);
+}
+
+std::string blueprint_button_disabled_reason(const blueprint::ControlTarget& t, const cb::RunState& st) {
+    if (!st.attached) return "No script is attached.";
+    if (!st.control) return st.why_not.empty() ? "The stream takes no control." : st.why_not;
+    const bool action = t.kind == blueprint::ControlTarget::Kind::action;
+    // A managed producer can still save the final checkpoint or release the finished run.
+    if (st.state == "finished" && !(action && (t.name == "caliper.checkpoint" || t.name == "caliper.stop")))
+        return "The run finished. Start a new run.";
+    if (action) {
+        const auto* a = find_action(st, t.name);
+        if (!a) return "The script " + st.script + " has no action " + t.name + ".";
+        if (a->running) return "The action runs now.";
+        if (a->queued) return "The action waits for a checkpoint.";
+    } else {
+        if (st.stop_pending) return "Stop requested.";
+        if (st.state == "none" || !st.step) return "The script has no checkpoint at which to pause.";
+    }
+    return {};
 }
 
 std::string blueprint_button_label(const caliper_builder::blueprint::Control& control, const caliper_builder::RunState& state) {
@@ -448,6 +445,18 @@ bool draw_blueprint_control(const caliper_builder::blueprint::Control& control, 
     ImGui::PopID();
     ImGui::SetCursorScreenPos(cursor);
     return changed;
+}
+
+cb::CommandResult apply_local_control(const cb::CommandInvocation& command, cb::ValueStore* values,
+                                      cb::EventSink* events) {
+    if (command.name != "control.set" || !values)
+        return cb::CommandResult::failure(command.id, cb::Error(caliper_codes::kCommandNotAvailable,
+            std::string("This view only reads: use ") + std::string(caliper_names::kProductAppTitle) +
+                " to change this control.", ""));
+    const std::string id = command.args.at("id").get<std::string>();
+    if (cb::Error e = values->set_control(id, command.args.at("value"), command.origin, events, command.parameter_drag))
+        return cb::CommandResult::failure(command.id, std::move(e));
+    return cb::CommandResult::success(command.id, json{{"value", values->control_value(id)}});
 }
 
 void record_blueprint_pick(const std::string& panel, const caliper_builder::Event& pick, BlueprintLiveHost& host) {

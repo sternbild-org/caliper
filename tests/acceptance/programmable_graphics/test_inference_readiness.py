@@ -250,8 +250,13 @@ def test_dispatch_without_a_successful_pass_retains_activation_evidence(producer
     producer.step(12)
     assert producer.runtime.runs == [9] and P.inference_pending()
     producer.runtime.ran = True
-    producer.step(13)
-    assert producer.runtime.runs == [9, 13] and not P.inference_pending()
+    # A dispatch consumes a cadence slot even when the runtime reports no pass.
+    next_pass = 12 + P._CAD.n_min()
+    for step in range(13, next_pass):
+        producer.step(step)
+        assert P.inference_pending()
+    producer.step(next_pass)
+    assert producer.runtime.runs == [9, next_pass] and not P.inference_pending()
     assert float(producer.shown[-1].item()) == 7.
 
 

@@ -445,7 +445,7 @@ def render_registries_index(
         f"{_github_link('pyproject.toml')}, "
         f"{_github_link('.gitmodules')}, "
         f"{_github_link('cmake/Dependencies.cmake')}, "
-        f"{_github_link('web/package.json')}, and "
+        f"{_github_link('sdk/js/package.json')}, and "
         f"{_github_link('web/wasm/emscripten-version.txt')}"
     )
 

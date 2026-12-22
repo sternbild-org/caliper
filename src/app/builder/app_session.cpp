@@ -4,7 +4,6 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 
-
 #if CALIPER_WITH_BUILDER
 #include "app/api/session_gateway.h"
 #include "app/api/snapshot_encoder.h"
@@ -14,6 +13,7 @@
 #include <core/commands/command_table.h>
 #include <core/commands/journal.h>
 #include <core/commands/queue.h>
+#include <core/workspace/workspace_files.h>
 #include <core/session/program_host.h>
 #include <core/session/session.h>
 
@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <limits>
 #include <fstream>
+#include <future>
 #include <optional>
 #include <set>
 #include <thread>
@@ -101,33 +102,6 @@ std::string base64(const std::string& in) {
 
 cb::CommandOutput failed(const std::string& code, const std::string& message, const std::string& where = {}) {
     return cb::CommandOutput::fail(cb::Error(code, message, where));
-}
-
-enum class WorkerTask { none, workspace_scan, other_command };
-
-// The commands that may take long enough to hold a frame: they read files or
-// run queries. history.redo of an import runs its loaders again, but the
-// history commands must run on the frame thread (design/command-layer.md).
-WorkerTask worker_task(const cb::CommandInvocation& inv) {
-    const std::string& n = inv.name;
-    if (n == "instrument.list" || n == "piece.list") return WorkerTask::workspace_scan;
-    if (n == "instrument.save" || n == "instrument.copy" || n == "instrument.rename" || n == "instrument.remove")
-        return WorkerTask::other_command;
-    if (n == "data.import" || n == "data.query" || n == "loader.run" || n == "piece.remove")
-        return WorkerTask::other_command;
-    if (n == "loader.create" || n == "loader.update") {
-        const auto it = inv.args.find("run");
-        if (it != inv.args.end() && it->is_boolean() && it->get<bool>()) return WorkerTask::other_command;
-    }
-    return WorkerTask::none;
-}
-
-// The jobs tray's label of a command on the worker: its name and, when it
-// names one, the loader.
-std::string job_label(const cb::CommandInvocation& inv) {
-    const auto it = inv.args.find("id");
-    if (it != inv.args.end() && it->is_string()) return inv.name + " " + it->get<std::string>();
-    return inv.name;
 }
 
 json parse_object(const std::string& text) {
@@ -243,6 +217,7 @@ cb::RunState AppRunControl::state() {
         st.why_not = "The script has sent no controls yet.";
     if (!c) return st;
     st.state = c->run_state;
+    st.stop_pending = link_->stop_pending();
     if (c->has_step) st.step = static_cast<std::int64_t>(c->step);
     if (c->run_state == CALIPER_NET_RUN_STEPPING) st.steps_left = static_cast<std::int64_t>(c->steps_left);
     for (const caliper_live::ControlParam& p : c->params) {
@@ -250,7 +225,7 @@ cb::RunState AppRunControl::state() {
         r.name = p.name;
         r.type = p.type;
         r.value = from_net(p.value);
-        r.pending = from_net(p.pending);
+        r.pending = from_net(link_->pending_value(p));
         if (p.has_min) r.min = p.min;
         if (p.has_max) r.max = p.max;
         r.log = p.log;
@@ -263,7 +238,7 @@ cb::RunState AppRunControl::state() {
         r.name = a.name;
         r.help = a.help;
         r.running = a.running;
-        r.queued = a.queued;
+        r.queued = link_->action_waiting(a);
         st.actions.push_back(std::move(r));
     }
     return st;
@@ -575,7 +550,8 @@ struct AppSession::Impl {
             return failed(caliper_codes::kCommandNotAvailable, "app.launch needs the origin of whoever asked.");
         }
         cb::CommandOutput app_launch(const std::string& id, const cb::CommandInvocation& inv) override {
-            return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open});
+            return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open,
+                                       inv.connection});
         }
         cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                        int height) override {
@@ -613,7 +589,6 @@ struct AppSession::Impl {
     double open_ms = 0.0;
     bool failure_reported = false;
     int in_flight = 0;   // worker jobs that make or use the session
-    std::atomic<WorkerTask> worker{WorkerTask::none};
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
     std::atomic<cb::ModelRunner*> runner{nullptr};   // the session's model runner from its adoption until close()
@@ -632,14 +607,13 @@ struct AppSession::Impl {
     std::atomic<uint64_t> instruments_saved{0};  // saved file changes, including history
 
     // Caliper API's gateway (command_gateway()), and the pending approvals as
-    // the last frame without a worker read them, for its approval lookups.
+    // the last frame read them for its approval lookups.
     std::shared_ptr<GatewayCore> gateway;
     std::mutex pending_m;
     std::vector<cb::PendingApproval> pending;
 
     // capture.frame: touched on the frame thread only.
     Capture cap = Capture::none;
-    Clock::time_point armed_at;
     uint32_t cap_w = 0, cap_h = 0;
     std::vector<uint8_t> cap_px;
     std::string cap_why;
@@ -659,13 +633,11 @@ struct AppSession::Impl {
 
     struct InFlightGuard {
         Impl* im;
-        bool owns_worker = false;
-        explicit InFlightGuard(Impl* im, bool owns_worker = false) : im(im), owns_worker(owns_worker) {}
+        explicit InFlightGuard(Impl* im) : im(im) {}
         InFlightGuard(const InFlightGuard&) = delete;
         InFlightGuard& operator=(const InFlightGuard&) = delete;
         ~InFlightGuard() {
             std::lock_guard<std::mutex> lock(im->m);
-            if (owns_worker) im->worker.store(WorkerTask::none, std::memory_order_release);
             --im->in_flight;
             im->cv.notify_all();
         }
@@ -783,7 +755,15 @@ struct AppSession::Impl {
             return;
         }
         if (!s) return;
-        s->registry().set_frame_thread(frame_thread);
+        s->queue().bind_to_current_thread([this] {
+            // An unsupported renderer must reach the handler to report its reason.
+            if (!hooks.capture_unavailable.empty() || !hooks.request_capture) return true;
+            if (cap == Capture::none) {
+                cap = Capture::armed;
+                hooks.request_capture();
+            }
+            return cap != Capture::armed;
+        });
         binding = std::make_shared<HostBinding>(this);
         s->set_host(binding);
         s->set_run_control(&run_ctl);
@@ -887,71 +867,59 @@ struct AppSession::Impl {
         }
     }
 
-    WorkerTask queued_worker_task(cb::Session& s, const cb::QueuedItem& item) {
-        if (item.kind == cb::QueuedItem::Kind::invoke) return worker_task(item.invocation);
-        if (item.kind == cb::QueuedItem::Kind::deny) return WorkerTask::none;
-        for (const cb::PendingApproval& p : s.registry().pending_approvals())
-            if (p.approval == item.approval) return worker_task(p.invocation);
-        return WorkerTask::none;
-    }
-
-    bool worker_busy() const { return worker.load(std::memory_order_acquire) != WorkerTask::none; }
-
-    void start_worker(cb::CommandQueue& q, const std::string& label, WorkerTask task) {
-        {
-            std::lock_guard<std::mutex> lock(m);
-            if (state != State::ready) return;
-            ++in_flight;
-            worker.store(task, std::memory_order_release);
-        }
-        std::string refusal = run(label, [this, &q] {
-            InFlightGuard guard{this, true};
-            q.drain(1);
-        });
-        if (!refusal.empty()) {
-            InFlightGuard guard{this, true};
-            q.reject_next(cb::Error(caliper_codes::kCommandFailed, std::move(refusal), label));
-        }
-    }
-
     void pump(cb::Session& s) {
         cb::CommandQueue& q = s.queue();
-        q.drain(0);   // withdraws the approvals whose wait ran out
-        if (cap == Capture::armed) {
-            const double waited = std::chrono::duration<double>(Clock::now() - armed_at).count();
-            if (waited < opt.capture_timeout_s) return;
-            cap = Capture::failed;
-            cap_why = "No frame was read back within the capture's time limit.";
-        }
         const auto deadline =
             Clock::now() + std::chrono::microseconds((int64_t)(opt.budget_ms * 1000.0));
         std::size_t ran = 0;
-        while (ran < opt.max_per_frame) {
-            const std::optional<cb::QueuedItem> next = q.peek();
-            if (!next) break;
-            const WorkerTask task = queued_worker_task(s, *next);
-            if (task != WorkerTask::none) {
-                const auto label = next->kind == cb::QueuedItem::Kind::invoke
-                                     ? job_label(next->invocation) : "approved command";
-                start_worker(q, label, task);
-                break;
+        // Check the frame budget between commands. A pending readback stops the drain.
+        while (ran < opt.max_per_frame && q.drain(1)) {
+            // A request can fail validation before the capture handler consumes its frame.
+            if (cap == Capture::ready || cap == Capture::failed) {
+                cap = Capture::none;
+                cap_px.clear();
             }
-            if (next->kind == cb::QueuedItem::Kind::invoke && next->invocation.name == "capture.frame" &&
-                cap == Capture::none && hooks.capture_unavailable.empty() && hooks.request_capture) {
-                cap = Capture::armed;
-                armed_at = Clock::now();
-                hooks.request_capture();
-                break;
-            }
-            q.drain(1);
             ++ran;
             if (Clock::now() >= deadline) break;
         }
     }
 
     std::set<std::string> requested_stops;
+    // A command of the run bar, from the click to its result.
+    struct RunBarControl {
+        std::string op, name, attachment;
+        cb::CommandInvocation invocation;          // until the queue takes it
+        std::future<cb::CommandResult> result;     // from then on
+    };
+    // The first click can open a lazy workspace. Keep it until adoption creates the queue.
+    std::vector<RunBarControl> opening_controls;
+    std::vector<RunBarControl> sent_controls;
+
+    void send_run_control(cb::Session& s, RunBarControl control) {
+        control.result = s.queue().submit(std::move(control.invocation));
+        sent_controls.push_back(std::move(control));
+    }
+
+    void refuse_run_control(const RunBarControl& control, const std::string& why) {
+        if (auto* link = run_ctl.link())
+            link->show_refusal(control.op, control.name, why, control.attachment == run_ctl.control_session());
+    }
+
+    // The bar shows each refusal of the command layer, as it shows a refusal of the script.
+    void note_run_controls() {
+        for (auto it = sent_controls.begin(); it != sent_controls.end();) {
+            if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            const cb::CommandResult r = it->result.get();
+            if (!r.ok) refuse_run_control(*it, r.error.message.empty() ? r.error.code : r.error.message);
+            it = sent_controls.erase(it);
+        }
+    }
 
     void frame() {
+        caliper_workspace::WorkspaceLock::NoWait no_wait;
         {
             std::lock_guard<std::mutex> lock(m);
             if (!started || state == State::closed) return;
@@ -971,13 +939,19 @@ struct AppSession::Impl {
             std::lock_guard<std::mutex> lock(m);
             if (state == State::ready) s = session.get();
         }
-        // The run events of what the attached script changed; the ring is
-        // safe while a worker holds the registry.
         if (s) run_ctl.feed(s->events());
         // A change of agent-permissions.json on disk shows in Settings, the
         // chat header, the banner and the status bar from this frame on.
         if (s && s->refresh_permissions()) say_permissions_reloaded(*s);
-        if (!s || worker_busy()) return;
+        if (!s) {
+            if (const std::string why = open_failure(); !why.empty()) {
+                for (const auto& control : opening_controls) refuse_run_control(control, why);
+                opening_controls.clear();
+            }
+            return;
+        }
+        for (auto& control : opening_controls) send_run_control(*s, std::move(control));
+        opening_controls.clear();
         s->reconcile_hosts();
         for (const auto& id : requested_stops) {
             cb::CommandInvocation invocation;
@@ -988,14 +962,15 @@ struct AppSession::Impl {
         }
         requested_stops.clear();
         pump(*s);
+        note_run_controls();
         flush_lines();
-        // The approvals Caliper API's lookups read, while the registry is free.
+        // The API reads the cards of this frame.
         std::shared_ptr<GatewayCore> current_gateway;
         {
             std::lock_guard<std::mutex> lock(m);
             current_gateway = gateway;
         }
-        if (current_gateway && !worker_busy()) {
+        if (current_gateway) {
             std::vector<cb::PendingApproval> p = s->registry().pending_approvals();
             std::lock_guard<std::mutex> lock(pending_m);
             pending = std::move(p);
@@ -1148,12 +1123,10 @@ struct AppSession::Impl {
                 if (p.error) {
                     r = cb::CommandResult::failure("", p.error);
                 } else {
-                    cb::SubmitOptions so;
-                    so.wait_for_approval = false;
-                    r = s.queue().submit(std::move(p.invocation), so).get();
+                    r = s.queue().submit_following(std::move(p.invocation)).get();
                     if (approve && !r.ok && r.error.code == caliper_codes::kCommandNeedsApproval && !r.approval.empty()) {
                         approved = r.approval;
-                        r = s.queue().approve(approved).get();
+                        r = s.queue().approve(approved, true).get();
                     }
                 }
             }
@@ -1200,8 +1173,8 @@ struct AppSession::Impl {
             s = session.get();
             cv.notify_all();
         }
-        // Waiting calls and approvals get command.shutdown; a command running
-        // on the worker finishes first, since it holds the registry.
+        // Shutdown cancels queued work and drains job replies before the
+        // workspace releases its store or the script leaves its wait.
         if (s) s->queue().shutdown();
         if (script.joinable()) script.join();
         script_on.store(false);
@@ -1245,8 +1218,11 @@ std::string shutdown_envelope(const std::string& id) {
 // session is there, by whichever thread asks first whether it is ready.
 class AppCommand final : public caliper_api::PendingCommand {
 public:
-    AppCommand(std::shared_ptr<GatewayCore> core, cb::CommandInvocation inv, cb::SubmitOptions options)
-        : core_(std::move(core)), inv_(std::move(inv)), options_(options) {}
+    AppCommand(std::shared_ptr<GatewayCore> core, cb::CommandInvocation inv)
+        : core_(std::move(core)), inv_(std::move(inv)),
+          follow_(inv_.name == "events.wait" && cb::is_event_follow(inv_.args)) {}
+
+    bool follows_events() const override { return follow_; }
 
     bool ready() override {
         std::lock_guard<std::mutex> lock(m_);
@@ -1256,7 +1232,7 @@ public:
                 inner_ = caliper_api::ready_command(shutdown_envelope(inv_.id));
             } else if (cb::Session* s = core_->im->ready_session()) {
                 // events.wait: a long poll; page.snapshot: written on the encoder's thread
-                inner_ = caliper_api::session_command(*s, std::move(inv_), options_, &core_->encoder);
+                inner_ = caliper_api::session_command(*s, std::move(inv_), &core_->encoder);
             } else {
                 const std::string why = core_->im->open_failure();
                 if (why.empty()) return false;   // still opening
@@ -1276,7 +1252,7 @@ private:
     std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
-    cb::SubmitOptions options_;
+    const bool follow_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;
 };
 
@@ -1301,25 +1277,25 @@ public:
             if (!core_->im) return caliper_api::ready_command(shutdown_envelope(r.invocation.id));
             core_->im->ensure_open();
         }
-        auto cmd = std::make_unique<AppCommand>(core_, std::move(r.invocation), r.options);
+        auto cmd = std::make_unique<AppCommand>(core_, std::move(r.invocation));
         cmd->ready();   // to the queue now when the session is there
         return cmd;
     }
 
     // On the frame thread: the queue's outcomes and the pending approvals of
-    // the last frame without a worker, never the registry itself.
-    std::string approval_json(const std::string& approval_id, const std::string& browser_session) override {
-        std::optional<cb::CommandResult> outcome;
+    // the last frame.
+    std::string approval_json(const std::string& approval_id, const std::string& browser) override {
+        bool decided = false;  // A closed workspace has no retained answers.
         std::vector<cb::PendingApproval> pending;
         {
             std::lock_guard<std::mutex> lock(core_->m);
             if (core_->im) {
-                if (cb::Session* s = core_->im->ready_session()) outcome = s->queue().approval_outcome(approval_id);
+                if (cb::Session* s = core_->im->ready_session()) decided = s->registry().approval_decided(approval_id);
                 std::lock_guard<std::mutex> p(core_->im->pending_m);
                 pending = core_->im->pending;
             }
         }
-        return caliper_api::approval_state_json(approval_id, outcome, pending, browser_session);
+        return caliper_api::approval_state_json(approval_id, decided, pending, browser);
     }
 
 private:
@@ -1444,10 +1420,9 @@ std::string AppSession::open_error() const {
 
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
 
-bool AppSession::worker_busy() const { return impl_->worker_busy(); }
-
-bool AppSession::worker_blocks_open_review() const {
-    return impl_->worker.load(std::memory_order_acquire) == WorkerTask::other_command;
+bool AppSession::has_command_jobs() const {
+    auto* s = impl_->ready_session();
+    return s && s->has_command_jobs();
 }
 
 bool AppSession::script_running() const { return impl_->script_on.load(); }
@@ -1464,10 +1439,45 @@ void AppSession::set_camera_seam(CameraSeam seam) {
 
 void AppSession::set_run_link(caliper_live::RunLink* link) { impl_->run_ctl.set_link(link); }
 
+void AppSession::submit_run_control(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                                    std::uint32_t count, bool drag) {
+    auto request = caliper_api::run_control_request(op, name, value, count);
+    request.origin = "ui";
+    auto call = caliper_api::request_invocation(std::move(request));
+    Impl::RunBarControl control{op, name, impl_->run_ctl.control_session(), std::move(call.invocation), {}};
+    if (!call.refused.empty()) {
+        // The refusal is the answer that an API client receives. The bar shows its reason.
+        const json answer = parse_object(call.refused);
+        const json error = answer.is_object() ? answer.value("error", json::object()) : json::object();
+        impl_->refuse_run_control(control, error.value("message", std::string("The request is not valid.")));
+        return;
+    }
+    control.invocation.parameter_drag = drag;
+    control.invocation.control_attachment = control.attachment;
+    if (auto* s = session()) {
+        impl_->send_run_control(*s, std::move(control));
+        return;
+    }
+    ensure_open();
+    if (opening()) {
+        impl_->opening_controls.push_back(std::move(control));
+        return;
+    }
+    const std::string why = impl_->open_failure();
+    impl_->refuse_run_control(control, why.empty() ? std::string("The workspace is not open.") : why);
+}
+
+std::function<void(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool)>
+AppSession::run_bar_submit() {
+    return [this](const auto& op, const auto& name, const auto& value, std::uint32_t count, bool drag) {
+        submit_run_control(op, name, value, count, drag);
+    };
+}
+
 caliper_builder::RunControl* AppSession::run_control() { return &impl_->run_ctl; }
 
 void AppSession::set_model_runner(caliper_builder::ModelRunner* runner) {
-    impl_->runner.store(runner);
+    impl_->runner.store(runner, std::memory_order_release);
     impl_->run_ctl.set_model_runner(runner);
     std::lock_guard<std::mutex> lock(impl_->m);
     if (impl_->session) impl_->session->set_model_runner(runner);
@@ -1663,11 +1673,13 @@ bool AppSession::opening() const { return false; }
 bool AppSession::restored_document() const { return false; }
 std::string AppSession::open_error() const { return "the builder is not in this build"; }
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
-bool AppSession::worker_busy() const { return false; }
-bool AppSession::worker_blocks_open_review() const { return false; }
+bool AppSession::has_command_jobs() const { return false; }
 bool AppSession::script_running() const { return false; }
 void AppSession::set_panel_renderer(std::shared_ptr<PanelRenderSeam>) {}
 void AppSession::set_run_link(caliper_live::RunLink*) {}
+void AppSession::submit_run_control(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool) {}
+std::function<void(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool)>
+AppSession::run_bar_submit() { return {}; }
 caliper_builder::RunControl* AppSession::run_control() { return nullptr; }
 void AppSession::set_model_runner(caliper_builder::ModelRunner*) {}
 void AppSession::set_program_host(caliper_builder::ProgramHost*) {}

@@ -707,7 +707,16 @@ bool reclaim_orphan_view(const std::string& session, const std::string& name);
 #endif
 
 // The client and the lister use the same control ownership checks.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale = nullptr);
+// `ended` says that the kernel reported the exit of the producer. Linux then
+// waits for the producer lock, because a child of the producer or the probe of
+// a lister can hold it. Without `ended`, a lock in use means a live producer.
+bool reclaim_shm_session(const std::string& session, const SessionFile* stale = nullptr,
+                         bool ended = false);
+
+// Remove the names of a session whose producer ended. The caller must have a
+// kernel statement that the process `pid` ended. The names of another producer
+// with the same token stay.
+bool reclaim_ended_session(const std::string& session, int32_t pid);
 
 inline std::string session_temp_path(const std::string& path) {
     return path + ".tmp." + std::to_string((int)getpid());

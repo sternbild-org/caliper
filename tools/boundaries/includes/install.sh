@@ -2,9 +2,12 @@
 # Pin Chromium's DEPS syntax and the diagnostic format together.
 set -eu
 dest=.venv/checkdeps
-mkdir -p "$dest"
-curl -fsSL 'https://chromium.googlesource.com/chromium/src/+archive/refs/tags/131.0.6778.85/buildtools/checkdeps.tar.gz' -o "$dest.tar.gz"
-tar -xzf "$dest.tar.gz" -C "$dest"
+if [ ! -f "$dest/checkdeps.py" ]; then
+    mkdir -p "$dest"
+    # One transient HTTP 503 from Gitiles must not stop the merge queue.
+    curl -fsSL --retry 1 'https://chromium.googlesource.com/chromium/src/+archive/refs/tags/131.0.6778.85/buildtools/checkdeps.tar.gz' -o "$dest.tar.gz"
+    tar -xzf "$dest.tar.gz" -C "$dest"
+fi
 # Gitiles sets each archive timestamp on request. Pin the Python contents
 # instead. The C locale gives shasum the same file order on Linux and macOS.
 cd "$dest"

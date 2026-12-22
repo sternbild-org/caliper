@@ -24,7 +24,6 @@ import os
 import re
 import secrets
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -40,6 +39,7 @@ from typing import Iterable, Iterator
 import nbformat
 from playwright.sync_api import Page
 
+from ..process_end import end_processes
 from .browser import DEFAULT_MODE, MODES, launch, new_page, playwright_ms, probe_page, work_dir
 from .screenshot import PixelStats, WaitFor, check, element_png, nonblank_now, png_stats
 
@@ -285,14 +285,6 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def _kill_group(pid: int, sig: int) -> None:
-    with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-        if hasattr(os, "killpg"):
-            os.killpg(pid, sig)
-        else:
-            os.kill(pid, sig)
-
-
 @dataclass
 class LabServer:
     """A running JupyterLab server started by `jupyter_lab`."""
@@ -445,7 +437,7 @@ def _wait_ready(server: LabServer) -> bool:
 
 
 def _stop_server(server: LabServer) -> None:
-    """Shut down the server and its kernels; escalate to signals if needed.
+    """Shut down the server and its kernels; ask with a signal if needed.
 
     The times here are steps of the cleanup, not checks: a server or kernel that is slow to
     end gets a signal, and the cleanup always ends, also after a failed test."""
@@ -457,19 +449,12 @@ def _stop_server(server: LabServer) -> None:
         try:
             proc.wait(timeout=15)
         except subprocess.TimeoutExpired:
-            _kill_group(proc.pid, signal.SIGTERM)
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                _kill_group(proc.pid, signal.SIGKILL)
-                proc.wait()                   # a killed process always ends
+            end_processes(proc)
     # Kernels run in their own process groups; make sure none outlives the server.
     deadline = time.monotonic() + 5
     while any(_alive(k) for k in kernels) and time.monotonic() < deadline:
         time.sleep(0.1)
-    for k in kernels:
-        if _alive(k):
-            _kill_group(k, signal.SIGKILL)
+    end_processes(*filter(_alive, kernels))
 
 
 # Starts a request in the kernel and keeps its output under `key`; _EXECUTED_JS reads it.

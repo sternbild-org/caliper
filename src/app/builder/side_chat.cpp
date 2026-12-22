@@ -610,7 +610,8 @@ void SideChat::applied(std::uint64_t seq, const std::string& command, const std:
 }
 
 int SideChat::undoable_turn() const {
-    if (!hooks_.top_step) return 0;
+    // No second undo while one runs as a job.
+    if (!hooks_.top_step || undo_job_) return 0;
     const auto top = hooks_.top_step();
     if (top.agent_turn.empty()) return 0;
     for (const auto& item : items_)
@@ -625,13 +626,28 @@ bool SideChat::undo_turn(int turn) {
         return item.kind == ChatItem::Kind::person && item.turn == turn;
     });
     if (top.agent_turn.empty() || prompt == items_.end() || prompt->history_turn != top.agent_turn ||
-        !hooks_.undo_step(top.id)) return false;
+        undo_job_)
+        return false;
+    std::uint64_t job = 0;
+    if (const Error refused = hooks_.undo_step(top.id, &job)) {
+        notice("UNDO FAILED", refused);
+        return false;
+    }
+    if (job && hooks_.undo_end) {
+        undo_job_ = job;
+        undo_seqs_ = top.seqs;
+        return true;
+    }
+    mark_undone(top.seqs);
+    return true;
+}
+
+void SideChat::mark_undone(const std::vector<std::uint64_t>& seqs) {
     for (auto& item : items_)
-        if (item.kind == ChatItem::Kind::applied && std::find(top.seqs.begin(), top.seqs.end(), item.seq) != top.seqs.end()) {
+        if (item.kind == ChatItem::Kind::applied && std::find(seqs.begin(), seqs.end(), item.seq) != seqs.end()) {
             item.answer = "undone";
             touch(item);
         }
-    return true;
 }
 
 bool SideChat::undo_applied(std::uint64_t serial) {
@@ -648,22 +664,25 @@ std::string SideChat::permission_word() const { return hooks_.permission_mode ? 
 
 std::string SideChat::permission_note() const { return hooks_.permission_note ? hooks_.permission_note() : std::string(); }
 
-void SideChat::cycle_permission_mode() {
+void SideChat::set_permission_mode(const std::string& mode) {
     if (!hooks_.set_permission_mode) return;
+    if (const Error failed = hooks_.set_permission_mode(mode)) notice("MODE NOT SAVED", failed);
+}
+
+void SideChat::cycle_permission_mode() {
     const std::string now = permission_word();
-    hooks_.set_permission_mode(now == "Ask" ? "accept_edits" : now == "Accept edits" ? "read_only" : "ask");
+    set_permission_mode(now == "Ask" ? "accept_edits" : now == "Accept edits" ? "read_only" : "ask");
 }
 
 void SideChat::set_allow_all(bool on) {
-    if (!hooks_.set_permission_mode) return;
     const std::string word = permission_word();
     if (on) {
-        hooks_.set_permission_mode("allow_all");
+        set_permission_mode("allow_all");
     } else if (word == "Allow all") {
-        hooks_.set_permission_mode("ask");
+        set_permission_mode("ask");
     } else if (!permission_note().empty()) {
         // After a failed save: save the mode the person chose again, never a looser one.
-        hooks_.set_permission_mode(word == "Read only" ? "read_only" : word == "Accept edits" ? "accept_edits" : "ask");
+        set_permission_mode(word == "Read only" ? "read_only" : word == "Accept edits" ? "accept_edits" : "ask");
     }
 }
 
@@ -810,6 +829,14 @@ Error SideChat::answer_item(std::uint64_t serial, const std::string& option_id, 
 
 void SideChat::update() {
     finish_start();
+    if (undo_job_)
+        if (const auto end = hooks_.undo_end(undo_job_)) {
+            undo_job_ = 0;
+            // A failed undo leaves the items as they are, as a refusal does.
+            if (end->ok()) mark_undone(undo_seqs_);
+            else notice("UNDO FAILED", *end);
+            undo_seqs_.clear();
+        }
     if (client_ && state_ != ChatState::starting) {
         acp::AcpEvent e;
         for (int n = 0; n < 1024 && client_ && client_->poll(&e); ++n) on_event(e);
@@ -1089,9 +1116,7 @@ public:
     }
     void clear_draft() override { chat_.clear_draft(); }
     void undo_turn(int turn) override { chat_.undo_turn(turn); }
-    void set_permission_mode(const std::string& mode) override {
-        if (chat_.hooks_.set_permission_mode) chat_.hooks_.set_permission_mode(mode);
-    }
+    void set_permission_mode(const std::string& mode) override { chat_.set_permission_mode(mode); }
     void cycle_permission_mode() override { chat_.cycle_permission_mode(); }
     void set_allow_all(bool on) override { chat_.set_allow_all(on); }
     void permission_notice_act(std::size_t line, const std::string& text) override {

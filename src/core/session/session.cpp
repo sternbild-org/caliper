@@ -5,10 +5,12 @@
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
+#include "core/session/run_control.h"
 #include "core/workspace/workspace_files.h"
 
 #include <core/session/evaluation_scope.h>
 
+#include <algorithm>
 #include <cctype>
 #include <exception>
 
@@ -206,25 +208,26 @@ void Session::Impl::refuse_unresolved_pins(const blueprint::Blueprint& s) {
     }
 }
 
-bool Session::Impl::instrument_saved(const std::string& id) const {
+bool Session::Impl::instrument_saved(const fs::path& root, const std::string& id) {
     if (!valid_id(id)) return false;
     std::error_code ec;
-    const fs::path folder = ws() / "instruments" / fs::u8path(id);
-    if (check_instrument_folder(ws(), id)) return false;
+    const fs::path folder = root / "instruments" / fs::u8path(id);
+    if (check_instrument_folder(root, id)) return false;
     return fs::exists(fs::symlink_status(folder / fs::u8path(id + ".caliper.toml"), ec)) ||
            fs::exists(fs::symlink_status(folder / fs::u8path(id + ".blueprint.toml"), ec));
 }
 
-std::string Session::Impl::default_save_id(const Document& d) const {
+std::string Session::Impl::default_save_id(const fs::path& root, const Document& d) {
     if (d.instrument_id) return *d.instrument_id;
     const std::string id = session_detail::title_save_id(d.blueprint.instrument.title.value_or(""));
-    if (!instrument_saved(id)) return id;
+    if (!instrument_saved(root, id)) return id;
+    // The base occupies the first name. The instrument ID grammar allows 64 bytes.
     for (int n = 2;; ++n) {
         const std::string suffix = "-" + std::to_string(n);
         std::string base = id;
         if (base.size() + suffix.size() > 64) base.resize(64 - suffix.size());
         const std::string candidate = base + suffix;
-        if (!instrument_saved(candidate)) return candidate;
+        if (!instrument_saved(root, candidate)) return candidate;
     }
 }
 
@@ -263,7 +266,27 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
-    return run_command(ctx, run_control.load(), model_runner.load());
+    const auto& inv = ctx.invocation;
+    auto* control = run_control.load();
+    if (inv.control_attachment && (!control || control->control_session() != *inv.control_attachment))
+        return fail(kRunNotAttached, "The script changed before the control reached the session.");
+    auto out = run_command(ctx, control, model_runner.load());
+    if (out.error || inv.parameter_drag || !is_run_control(inv.name)) return out;
+
+    // Every client sees the same accepted request. The producer's events
+    // report the actual state change at its checkpoint.
+    const bool parameter = inv.name == "run.set_param";
+    const bool action = inv.name == "run.action";
+    const std::string bind = parameter ? "param:" + inv.args.at("name").get<std::string>()
+                           : action ? "action:" + inv.args.at("name").get<std::string>() : "run:pause";
+    Event e;
+    e.kind = EventKind::control;
+    e.origin = command_origin_name(inv.origin);
+    e.panel = inv.source_panel.empty() ? bind : inv.source_panel;
+    e.fields = json{{"control", e.panel}, {"bind", bind},
+                    {"value", parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
+    events->push(std::move(e));
+    return out;
 }
 
 CommandOutput Session::Impl::runner_cmd(const CommandContext& ctx) {
@@ -285,10 +308,19 @@ blueprint::Blueprint Session::Impl::open_copy() const {
 
 CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
     const auto& args = ctx.invocation.args;
-    if (ctx.invocation.name == "piece.remove") {
-        // The registry serializes undo and edits. Release the document lock before the disk scan.
-        const bool retained = history_pins_piece(args.at("name").get<std::string>(), args.at("version").get<std::uint32_t>());
-        return piece_command(ctx, open_copy(), workspace, PieceLibrary::builtin(), retained);
+    if (ctx.descriptor.job == JobUse::always) {
+        // The registry owns history on the drain. The worker reads a copy of
+        // the open document and checks saved pins under the workspace lock.
+        auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
+            const auto& inv = request.invocation;
+            const bool retained = inv.name == "piece.remove" &&
+                owner.history_pins_piece(inv.args.at("name").get<std::string>(), inv.args.at("version").get<std::uint32_t>());
+            return std::make_tuple(inv, request.descriptor, owner.open_copy(), owner.workspace, retained);
+        };
+        return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
+            auto [inv, descriptor, draft, root, pinned] = std::move(values);
+            return piece_command({inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
+        });
     }
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
         return piece_command(ctx, open_copy(), workspace);
@@ -378,7 +410,6 @@ void Session::Impl::reset_instruments() {
             instrument_id = doc->instrument_id.value_or("");
         }
     }
-    std::lock_guard<std::mutex> lock(instrument_mutex);
     if (instrumented && *instrumented == now && instrumented_doc_id == doc_id &&
         instrumented->evaluation_owner == now.evaluation_owner) return;
     instrumented = now;
@@ -386,14 +417,6 @@ void Session::Impl::reset_instruments() {
     values.reset(now, doc_id);
     deps.rebuild(now);
     history.configure(now, instrument_id, &values);
-}
-
-void Session::Impl::retain_saved_depths() {
-    std::map<std::string, std::int64_t> depths;
-    // An instrument that cannot be read keeps the depth of the others; its own
-    // commands report the problem.
-    (void)saved_history_depths(workspace, depths, options.scope_instrument_evaluations);
-    history.retain_depths(std::move(depths));
 }
 
 // The intervention commands (design/gpu-programs.md).
@@ -445,25 +468,6 @@ CommandOutput Session::Impl::intervene_cmd(const CommandContext& ctx) {
     return intervene_command(ctx, run_control.load(), &src);
 }
 
-// ---- the approval feed -----------------------------------------------------
-// The registry tells of each approval as it goes (set_approval_observer):
-// parked, approved, denied or withdrawn, with its own id, also for the
-// commands that the journal does not record, such as run commands. The
-// person approves and denies; a park and a withdrawal are the caller's.
-void Session::Impl::approval_event(const PendingApproval& p, std::string_view state) {
-    Event e;
-    e.kind = EventKind::approval;
-    const bool person = state == "approved" || state == "denied";
-    e.origin = command_origin_name(person ? CommandOrigin::ui : p.invocation.origin);
-    e.fields = {{"approval", p.approval}, {"command", p.invocation.name}, {"state", std::string(state)}};
-    const std::string& n = p.invocation.name;
-    if (n == "run.set_param" || n == "run.action") {
-        const std::string target = str_arg(p.invocation.args, "name");
-        if (!target.empty()) e.fields["target"] = target;
-    }
-    events->push(std::move(e));
-}
-
 // The instrument id of the open blueprint, for the blueprint events of the journal.
 std::string Session::Impl::open_instrument_id() const {
     std::lock_guard<std::mutex> lock(doc_mutex);
@@ -475,12 +479,10 @@ std::string Session::Impl::open_instrument_id() const {
 // journaled command (an edit, an undo, a redo, an open), each host's
 // reconcile() gets the open blueprint when it differs from what the hosts got
 // last, or when a host was set since; with no blueprint open, an empty one.
-// A journal callback off the frame thread only marks the hosts dirty. The
-// frame thread reconciles them after the worker finishes.
+// Journal callbacks and host reconciliation share the drain thread.
 void Session::Impl::reconcile_hosts() {
     reset_instruments();
     ProgramHost* programs = program_host.load();
-    std::lock_guard<std::mutex> lock(reconcile_mutex);
     if (!programs && !reconciled) return;
     blueprint::Blueprint now;
     {
@@ -577,6 +579,8 @@ void Session::Impl::bind_all() {
     bind("panel.data", &Impl::panel_data);
     bind("page.snapshot", &Impl::page_snapshot);
     bind("review.status", &Impl::review_status);
+    bind("approval.cancel", &Impl::approval_cancel);
+    bind("approval.result", &Impl::approval_result);
     bind("approval.decide", &Impl::approval_decide);
     bind("provenance.approve", &Impl::provenance_approve);
 }
@@ -639,12 +643,16 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                                            const JournalEvent& e) {
             // The journal appends after the command's handler returned, so
             // the open blueprint is not locked here.
+            // A producer request has no document changes to reconcile.
+            if (is_run_control(e.name)) {
+                if (app) app(e);
+                return;
+            }
             note_journal_event(*ring, e, self->open_instrument_id());
             self->reset_instruments();
-            // The program host may send and compile, thus only the frame
-            // thread reconciles it. A worker leaves that work for the next frame.
+            // The drain owns the host and the journal, including job replies.
             self->hosts_dirty.store(true, std::memory_order_release);
-            if (self->registry->on_frame_thread()) self->reconcile_hosts_on_frame();
+            self->reconcile_hosts_on_frame();
             if (app) app(e);
         };
         const std::string journal_file = (im.ws() / "journal" / "commands.jsonl").u8string();
@@ -712,24 +720,47 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.registry->set_approval_notes(
             [raw](const CommandDescriptor&, const CommandInvocation& inv) { return raw->note_of(inv); });
         im.registry->set_approval_observer(
-            [raw](const PendingApproval& p, std::string_view state) { raw->approval_event(p, state); });
+            [raw](const std::string& id, const CommandInvocation& inv) {
+                std::string target;
+                if (inv.name == "run.set_param" || inv.name == "run.action") target = str_arg(inv.args, "name");
+                return raw->events->request_approval({id, inv.name, ApprovalState::Requested, target, {}, {}}, inv.origin);
+            });
         if (!im.options.permissions_file.empty()) im.load_perms();
         for (CommandOrigin o : {CommandOrigin::ui, CommandOrigin::builder, CommandOrigin::agent, CommandOrigin::mcp,
                                 CommandOrigin::api})
             im.review_on[static_cast<std::size_t>(o)].store(im.options.review.on(o));
         im.bind_all();
         const bool repaired = im.restore_state();
-        im.state_writer = std::make_unique<SessionStateWriter>([raw] { raw->write_state(); },
-            [raw](const std::string& message) { raw->state_problem(caliper_codes::kSessionStateWrite, message); });
-        im.registry->set_history_observer([raw](bool changed) { raw->state_writer->schedule(changed); });
+        im.state_writer = std::make_unique<SessionStateWriter>(
+            [report = im.options.on_state_problem](const std::string& message) {
+                Impl::report_state_problem(report, caliper_codes::kSessionStateWrite, message);
+            });
+        im.registry->set_history_observer([raw](bool changed) {
+            if (changed) raw->state_changed();
+            else raw->state_writer->retry();
+        });
         if (repaired) im.state_changed();
+        im.checkpoint();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
-        // Each change of the saved instruments also sets the depths of the raw rings (rule G3).
-        im.options.on_instruments_changed = [raw, app = std::move(im.options.on_instruments_changed)] {
-            raw->retain_saved_depths();
-            if (app) app();
-        };
-        im.retain_saved_depths();
+        im.queue->on_applied([raw](const DrainToken&) { raw->checkpoint(); });
+        im.jobs = std::make_unique<CommandJobs>(im, *im.queue, *im.events, im.options.job_worker,
+                                                im.store->take_writer());
+        // The registry asks the claim table at admission and starts the
+        // history jobs through it.
+        im.registry->set_claim_gate({
+            [raw](const ResourceClaims& claims) { return raw->jobs->holder(claims); },
+            [raw](const CommandContext& ctx, const ResourceClaims& claims, JobPlan plan) {
+                return raw->jobs->prepare_history(raw->queue->token(), ctx, claims, std::move(plan));
+            }});
+        im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
+            const auto job = ctx.invocation.args.at("job").get<std::uint64_t>();
+            if (!raw->jobs->allows(job, ctx.invocation))
+                return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this job.",
+                            "args.job");
+            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, job)}});
+        });
+        // Later file jobs supply the saved depths with their replies (rule G3).
+        im.history.retain_depths(saved_history_depths(workspace, im.options.scope_instrument_evaluations));
         out.session = std::move(s);
     } catch (const std::exception& e) {
         out.error = Error(caliper_codes::kSessionOpenFailed,
@@ -745,39 +776,91 @@ LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
 
 CommandResult Session::invoke(CommandInvocation invocation) {
-    {
-        std::lock_guard<std::mutex> lock(impl_->close_mutex);
-        if (impl_->closed)
-            return CommandResult::failure(invocation.id,
-                                          Error(caliper_codes::kCommandShutdown, "The session is closed."));
-    }
-    return impl_->registry->invoke(std::move(invocation));
+    return queue().invoke(std::move(invocation));
 }
 
-void Session::set_run_control(RunControl* control) { impl_->run_control.store(control); }
-void Session::set_model_runner(ModelRunner* runner) { impl_->model_runner.store(runner); }
+CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->follow(std::move(receipt)); }
+bool Session::has_command_jobs() const { return impl_->jobs->active(); }
+bool Session::history_job_open() const {
+    // A shared claim conflicts only with the exclusive claim of a history job.
+    return impl_->jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
+}
+std::optional<CommandResult> Session::job_end(std::uint64_t job) {
+    const auto records = impl_->events->snapshot({{EventKind::job}, {}, job}).events;
+    // The tray drops the record of a finished job when a client clears it.
+    if (records.empty())
+        return CommandResult::failure({}, Error(caliper_codes::kCommandFailed, "The record of the job is gone.",
+                                                "job " + std::to_string(job)));
+    if (!records.back().end) return std::nullopt;
+    return *records.back().end;
+}
+void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
+
+void Session::set_run_control(RunControl* control) {
+    impl_->queue->check_sequence();
+    impl_->run_control.store(control);
+}
+void Session::set_model_runner(ModelRunner* runner) {
+    impl_->queue->check_sequence();
+    impl_->model_runner.store(runner);
+}
 ModelRunner* Session::model_runner() const { return impl_->model_runner.load(); }
-void Session::set_chat_control(ChatControl* control) { impl_->chat_control.store(control); }
+void Session::set_chat_control(ChatControl* control) {
+    impl_->queue->check_sequence();
+    impl_->chat_control.store(control);
+}
 void Session::set_program_host(ProgramHost* host) {
+    impl_->queue->check_sequence();
     impl_->program_host.store(host);
     impl_->hosts_dirty.store(true, std::memory_order_release);
 }
 ProgramHost* Session::program_host() const { return impl_->program_host.load(); }
-void Session::set_draw_host(DrawStatusHost* host) { impl_->draw_host.store(host); }
-void Session::set_page_run_transition(PageRunTransition transition) { impl_->page_run_transition.store(transition); }
+void Session::set_draw_host(DrawStatusHost* host) {
+    impl_->queue->check_sequence();
+    impl_->draw_host.store(host);
+}
+void Session::set_page_run_transition(PageRunTransition transition) {
+    impl_->queue->check_sequence();
+    impl_->page_run_transition.store(transition);
+}
 
 void Session::set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices) {
-    std::lock_guard<std::mutex> lock(impl_->page_notices_mutex);
+    impl_->queue->check_sequence();
     impl_->page_notices = std::move(notices);
 }
 DrawStatusHost* Session::draw_host() const { return impl_->draw_host.load(); }
-void Session::reconcile_hosts() { impl_->reconcile_hosts_on_frame(); }
+void Session::reconcile_hosts() {
+    impl_->queue->check_sequence();
+    impl_->reconcile_hosts_on_frame();
+}
 RunControl* Session::run_control() const { return impl_->run_control.load(); }
 EventRing& Session::events() { return *impl_->events; }
+
+std::optional<CommandResult> Session::follow_approval(const std::string& id, std::optional<std::uint64_t>& cursor) {
+    const EventFilter filter{{EventKind::approval}, {}};
+    if (cursor && *cursor == events().latest()) return {};
+    auto matches = [&](const Event& event) { return event.fields.at("approval") == id; };
+    if (cursor) {
+        const auto changes = events().read(*cursor, filter, EventRing::kCapacity);
+        cursor = changes.cursor;
+        if (!changes.lost && std::none_of(changes.events.begin(), changes.events.end(), [&](const Event& event) {
+                return matches(event) && event.fields.at("state") != "requested";
+            })) return {};
+    }
+    // A missed end and a still open card differ in the current snapshot.
+    const auto current = events().snapshot(filter);
+    cursor = current.cursor;
+    if (std::any_of(current.events.begin(), current.events.end(), matches)) return {};
+    cursor.reset();
+    if (auto result = queue().approval_outcome(id)) return result;
+    return CommandResult::failure({}, Error(caliper_codes::kCommandUnknownApproval,
+                                             "The command result is no longer available.", id));
+}
 ValueStore& Session::values() { return impl_->values; }
 StepHistory& Session::history() { return impl_->history; }
 
 void Session::set_host(std::shared_ptr<SessionHost> host) {
+    impl_->queue->check_sequence();
     Impl& im = *impl_;
     {
         std::lock_guard<std::mutex> lock(im.host_mutex);
@@ -936,7 +1019,7 @@ void Session::close() {
         impl_->closed = true;
     }
     if (impl_->queue) impl_->queue->shutdown();
-    if (impl_->registry) impl_->registry->stop_commands();
+    else if (impl_->registry) impl_->registry->stop_commands();
     if (impl_->state_writer) impl_->state_writer->close();
     // Only the creator closes the ring. A failed open may share it with
     // the host job that must still publish the failure.

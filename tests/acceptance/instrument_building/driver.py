@@ -35,6 +35,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from approval import command_answer
+
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -97,19 +102,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: protocol answer without a result: {json.dumps(r)[:600]}")
-        return r["result"]
-
-
-def stop(p):
-    """Stops a child by its own pid: SIGTERM, then SIGKILL after 20 seconds."""
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
+        return command_answer(self.request, r["result"])
 
 
 def alive(pid):
@@ -568,7 +561,9 @@ class Test:
         every = re.search(r"every (\d+) steps", note)
         budget = note.startswith("Updates every ") and "keep to 2 % of the training time" in note
         floor = note.startswith("Updates on passes of the views alone")
-        if not every or int(every.group(1)) < 3 or not (budget or floor):
+        # This fixture sets --pace. The producer can then use a single step
+        # per pass because the pace supplies the step time (cadence.n_min).
+        if not every or int(every.group(1)) < 1 or not (budget or floor):
             raise Fail(f"step {self.cur}: the cadence warning of {ACT_ID} is {note!r}")
         print(f"  cadence warning of {ACT_ID}: {note}")
         self.capture("terrain-full")
@@ -940,7 +935,7 @@ class Test:
                     p.stdin.close()
                 except OSError:
                     pass
-            stop(p)
+            end_processes(p)
             if alive(p.pid):
                 raise Fail(f"step {self.cur}: {name} pid {p.pid} is still alive")
         self.res["sent_edits"] = dict(self.sent)
@@ -1079,19 +1074,18 @@ def run(a):
                     p.stdin.close()
             except OSError:
                 pass
-            stop(p)
-        if test is not None:
-            left = [pid for pid in sorted(test.pids | {p.pid for p in procs.values()}) if alive(pid)]
-            for pid in left:
-                print(f"a process is left after the test: {pid}", file=sys.stderr)
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except OSError:
-                    pass
-            test.res["left_after_cleanup"] = left
-            (work / "result.json").write_text(json.dumps(test.res, indent=2, default=str))
-            if left and err is None:
-                raise Fail(f"processes are left: {left}")
+        try:
+            end_processes(*reversed(list(procs.values())))
+        finally:
+            if test is not None:
+                left = [pid for pid in sorted(test.pids | {p.pid for p in procs.values()}) if alive(pid)]
+                for pid in left:
+                    print(f"a process is left after the test: {pid}", file=sys.stderr)
+                test.res["left_after_cleanup"] = left
+                (work / "result.json").write_text(json.dumps(test.res, indent=2, default=str))
+                end_processes(*left)
+                if left and err is None:
+                    raise Fail(f"processes are left: {left}")
 
 
 def main():

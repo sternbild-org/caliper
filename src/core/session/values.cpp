@@ -194,6 +194,7 @@ struct ValueStore::Impl {
     std::map<std::string, blueprint::StateWrite> selects;      // panel id to its `select`
     std::set<std::string> panels;
     std::map<std::string, json> state_values;
+    std::map<std::string, json> stated;   // a previewed state id to the value that the last event stated
     std::map<std::string, json> control_values;
     std::map<std::string, PickFields> picks;
     CursorState cursor;
@@ -300,16 +301,24 @@ struct ValueStore::Impl {
 
     // Stores a state's value; returns the event when it changed.
     std::optional<Event> store_state(const std::string& id, const json& value, const std::string& writer,
-                                     CommandOrigin origin) {
+                                     CommandOrigin origin, bool preview = false) {
         const blueprint::StateVar& s = states.at(id);
         const json now = normalized(s.type, value);
+        const auto same = [&now](const json& v) { return same_value(v, now) && v.type() == now.type(); };
         json& slot = state_values[id];
-        if (same_value(slot, now) && slot.type() == now.type()) return std::nullopt;
-        const json previous = slot;
-        slot = now;
-        bump(InputKey{InputKey::Kind::state, id});
-        for (const auto& [cid, sid] : control_states)
-            if (sid == id) bump(InputKey{InputKey::Kind::control, cid});
+        json previous = slot;
+        if (preview) stated.emplace(id, slot);
+        else if (const auto before = stated.find(id); before != stated.end()) {
+            previous = std::move(before->second);
+            stated.erase(before);
+        }
+        if (!same(slot)) {
+            slot = now;
+            bump(InputKey{InputKey::Kind::state, id});
+            for (const auto& [cid, sid] : control_states)
+                if (sid == id) bump(InputKey{InputKey::Kind::control, cid});
+        }
+        if (preview || same(previous)) return std::nullopt;
         Event e;
         e.kind = EventKind::state;
         e.origin = command_origin_name(origin);
@@ -350,6 +359,7 @@ void ValueStore::reset(const blueprint::Blueprint& blueprint, std::uint64_t doc_
     const auto old_states = std::move(m.states);
     const auto old_controls = std::move(m.controls);
     const auto old_state_values = std::move(m.state_values);
+    const auto old_stated = std::move(m.stated);
     const auto old_control_values = std::move(m.control_values);
     m.states.clear();
     m.controls.clear();
@@ -357,6 +367,7 @@ void ValueStore::reset(const blueprint::Blueprint& blueprint, std::uint64_t doc_
     m.selects.clear();
     m.panels.clear();
     m.state_values.clear();
+    m.stated.clear();
     m.control_values.clear();
 
     for (const auto& s : blueprint.states) {
@@ -367,8 +378,10 @@ void ValueStore::reset(const blueprint::Blueprint& blueprint, std::uint64_t doc_
             const auto os = old_states.find(s.id);
             const auto ov = old_state_values.find(s.id);
             if (os != old_states.end() && os->second.type == s.type && ov != old_state_values.end() &&
-                blueprint::state_value_problem(s, ov->second).empty())
+                blueprint::state_value_problem(s, ov->second).empty()) {
                 v = ov->second;
+                if (const auto before = old_stated.find(s.id); before != old_stated.end()) m.stated.insert(*before);
+            }
         }
         m.state_values[s.id] = normalized(s.type, v);
     }
@@ -446,7 +459,7 @@ Error ValueStore::set_state(const std::string& id, const nlohmann::json& value, 
 }
 
 Error ValueStore::set_control(const std::string& id, const nlohmann::json& value, CommandOrigin origin,
-                              EventSink* events) {
+                              EventSink* events, bool preview) {
     std::vector<Event> out;
     {
         std::lock_guard<std::mutex> lock(impl_->mutex);
@@ -490,9 +503,9 @@ Error ValueStore::set_control(const std::string& id, const nlohmann::json& value
         e.panel = id;
         e.origin = command_origin_name(origin);
         e.fields = json{{"control", id}, {"bind", c->second.bind}, {"value", fitted}};
-        out.push_back(std::move(e));
+        if (!preview) out.push_back(std::move(e));
         if (st != m.control_states.end()) {
-            if (auto se = m.store_state(st->second, fitted, id, origin)) out.push_back(std::move(*se));
+            if (auto se = m.store_state(st->second, fitted, id, origin, preview)) out.push_back(std::move(*se));
         } else if (!same_value(m.control_values[id], fitted)) {
             m.control_values[id] = fitted;
             m.bump(InputKey{InputKey::Kind::control, id});
@@ -589,6 +602,7 @@ std::unique_ptr<ValueStore> ValueStore::clone() const {
     dst.selects = src.selects;
     dst.panels = src.panels;
     dst.state_values = src.state_values;
+    dst.stated = src.stated;
     dst.control_values = src.control_values;
     dst.picks = src.picks;
     dst.cursor = src.cursor;

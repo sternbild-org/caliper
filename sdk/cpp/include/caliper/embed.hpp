@@ -184,7 +184,7 @@ inline bool to_caliper_tensor(const caliper::TensorView& tv, CaliperTensor* out,
             t.strides[i] = tv.strides[static_cast<size_t>(i)];
         }
     }
-    if (tv.device.is_cpu()) {
+    if (tv.device.is_host()) {
         t.data = const_cast<void*>(tv.data);
     } else if (tv.device.uses_buffer_object()) {
         t.data = tv.native_handle;
@@ -199,7 +199,7 @@ inline bool to_caliper_tensor(const caliper::TensorView& tv, CaliperTensor* out,
 }
 
 inline bool compute_cpu_f32_minmax(const caliper::TensorView& tv, float* out_min, float* out_max) noexcept {
-    if (!tv.device.is_cpu() || tv.dtype != caliper::DType::F32 || tv.data == nullptr || !tv.is_contiguous()) {
+    if (!tv.device.is_host() || tv.dtype != caliper::DType::F32 || tv.data == nullptr || !tv.is_contiguous()) {
         return false;
     }
     const int64_t n = tv.numel();
@@ -858,7 +858,7 @@ public:
         std::vector<float> padded_xyz;
         caliper::TensorView pts_view = xyz;
         int32_t dims = opts.points_dims;
-        if (xyz.device.is_cpu() && xyz.dtype == caliper::DType::F32 && xyz.shape.size() == 2u &&
+        if (xyz.device.is_host() && xyz.dtype == caliper::DType::F32 && xyz.shape.size() == 2u &&
             xyz.shape[1] == 2 && xyz.shape[0] > 0 && xyz.data != nullptr && xyz.is_contiguous()) {
             const int64_t n = xyz.shape[0];
             if (static_cast<uint64_t>(n) > static_cast<uint64_t>(padded_xyz.max_size() / 3u)) {

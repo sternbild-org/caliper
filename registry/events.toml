@@ -15,24 +15,24 @@ select = ["entities", "truncated"]
 control = ["control", "bind", "value", "key"]
 run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"]
 blueprint = ["command", "event", "instrument"]
-approval = ["approval", "command", "state", "target"]
+approval = ["approval", "command", "state", "target", "reason", "replacement"]
 program = ["program", "change", "host", "half", "pass", "code", "message", "line", "column"]
 state = ["state", "value", "previous", "writer"]
 cursor = ["change", "step", "first", "latest", "playing", "speed"]
 chat = ["state", "stamp"]
 
-job = ["job", "label", "state", "progress", "message", "reason"]
+job = ["job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"]
 app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
 
 [causes]
 pick = "A click on an item of a scene, or `selection.set`"
 select = "A selection in a scene, made or cleared"
-control = "The person finished an edit of a control, or `control.set` set one"
+control = "The session accepted a run control, a person completed an edit or `control.set` set a value"
 state = "A state variable changed"
 cursor = "The time cursor changed"
 run = "The attached script changed"
 blueprint = "A command changed the open blueprint"
-approval = "A card asked or was decided"
+approval = "A command requests approval or its card closes"
 program = "A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events))"
 chat = "An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands))"
 job = "The job system reports a change"
@@ -40,9 +40,31 @@ app = "The page, instrument, workspace or attachment changes"
 
 # Host modules consume these complete records without a JSON dependency.
 # Other kinds use the same public schema but can omit fields by operation.
+# Command fields extend the common job record only for command jobs.
+# The host also reports instrument jobs without a JSON library.
+[extensions]
+job = ["command", "result", "code", "where"]
+
 [records]
+approval = { state = ["requested", "allowed", "denied", "cancelled"] }
 job = { state = ["accepted", "started", "progress", "done", "failed", "cancelled", "removed"] }
 app = {}
+
+# The wire type is shared. The reference describes each use in its own kind.
+[meanings.approval]
+state = "Decision on the request."
+command = "Command that needs consent."
+reason = "Cause of denial or cancellation. Empty for consent."
+
+[meanings.job]
+state = "Phase of this job."
+command = "Name of the command for a command job."
+code = "Refusal code if the command failed or was cancelled. Only the submitter of the command and the person receive it."
+message = "Last progress message from the job."
+reason = "Cause of failure or cancellation. Empty on success. For a command job, only the submitter of the command and the person receive it."
+
+[meanings.app]
+run = "ID of the managed run of the attachment. Empty without a managed run."
 
 [fields]
 index = { type = ["integer", "array"], items = { type = "integer" }, description = "Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1." }
@@ -74,7 +96,7 @@ status = { type = "string", enum = ["ok", "error"], description = "run with chan
 text = { type = "string", description = "run with change action: the text the action returned, or its error message." }
 attached = { type = "boolean", description = "True while a live source is attached, even before it sends its session ID." }
 script = { type = "string", description = "run with change attach: the attached script's name." }
-command = { type = "string", description = "blueprint and approval: the command, such as panel.create." }
+command = { type = "string", description = "Blueprint, approval or job command, such as panel.create." }
 event = { type = "string", enum = ["do", "undo", "redo"], description = "blueprint: whether the command was done, undone or redone." }
 instrument = { type = "string", description = "Instrument ID of the open blueprint or app page. Empty outside an instrument." }
 approval = { type = "string", description = "approval: the approval's id." }
@@ -89,14 +111,17 @@ program = { type = "string", description = "ID of the program that sent the even
 half = { type = "string", enum = ["derive", "draw"], description = "program of an instance of a piece: the half that compiled, warned, was refused or stopped." }
 pass = { type = ["integer", "null"], minimum = 0, description = "program of an instance of a piece: the index of the pass in its half, or null for the whole half." }
 host = { type = "string", enum = ["script", "viewer"], description = "program: where it compiled, warned, was refused or stopped." }
-code = { type = "string", description = "program with change warned, refused or stopped: a stable code, such as program.writes_input." }
+code = { type = "string", description = "Stable code for a program diagnostic or command error." }
+where = { type = "string", description = "Location of the command error, if known. Only the submitter of the command and the person receive it." }
+result = { type = "object", additionalProperties = true, description = "Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result." }
 message = { type = "string", description = "Last job message or program diagnostic." }
 line = { type = "integer", minimum = 0, description = "program with change refused: the line in the source, or 0." }
 column = { type = "integer", minimum = 0, description = "program with change refused: the column in the source, or 0." }
 job = { type = "integer", description = "Job ID. Caliper App reserves zero for submissions without an ID." }
-label = { type = "string", description = "Job name in the tray." }
+label = { type = "string", description = "Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command." }
 progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
-reason = { type = "string", description = "Cause of failure or cancellation. Empty for other states." }
+reason = { type = "string", description = "Cause of failure, denial or cancellation. Empty for other states." }
+replacement = { type = "string", description = "New approval ID after a change to the reviewed content. Empty without a replacement." }
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }
 attachment = { type = "string", description = "Attachment ID, or an empty string when absent." }

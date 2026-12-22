@@ -34,6 +34,7 @@ from caliper import _wire as w
 pytest.importorskip("websockets")
 from websockets.exceptions import ConnectionClosedOK  # noqa: E402
 from net_helpers import views_entry  # noqa: E402
+from process_end import end_processes  # noqa: E402
 from test_net_controls import CAPS, MODES, Viewer, run  # noqa: E402
 
 PYTHONPATH = str(pathlib.Path(caliper.__file__).parent.parent)
@@ -164,10 +165,10 @@ class Run:
                                           None), f"step {step}")
 
     def close(self) -> None:
-        if self.proc.poll() is None:
-            self.proc.kill()                      # by its own pid
-        self.proc.wait()
-        self.log.close()
+        try:
+            end_processes(self.proc)
+        finally:
+            self.log.close()
 
 
 @pytest.fixture

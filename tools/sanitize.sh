@@ -14,8 +14,8 @@
 # with the blueprint_runtime label, and the other GPU suites.
 # test-stress repeats the suites of the threaded modules (STRESS_LABELS) for the nightly lane. A sanitizer
 # reports a race only in a run that takes the bad order of the threads, thus each pass is one more chance to
-# take it. CALIPER_STRESS_SECONDS gives the time for the passes.
-# The configure arguments after the step go to the first configure of the build folder. They hold
+# take it. Two passes are the minimum that exercises a repeat.
+# The configure arguments after the step go to each configure of the build folder. They hold
 # what belongs to the machine: the compiler launcher (-DCMAKE_<LANG>_COMPILER_LAUNCHER=ccache or
 # sccache), a LibTorch folder (-DTorch_DIR=...) and the test Python (-DCALIPER_ACCEPTANCE_PYTHON=...).
 # cmake and ninja must be on PATH. Each test step also writes <build>/sanitize-junit-<step>.xml.
@@ -32,38 +32,45 @@ case $STEP in
   build|test|test-cpu|test-gpu|test-gpu-blueprint|test-gpu-other|test-stress) ;;
   *) echo "step must be build, test, test-cpu, test-gpu, test-gpu-blueprint, test-gpu-other, or test-stress" >&2; exit 2 ;;
 esac
+# Keep frame pointers and line tables for report attribution.
 case $KIND in
-  asan) SAN="-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer -gline-tables-only" ;;
+  asan) SAN="-fsanitize=address,undefined -fno-omit-frame-pointer -gline-tables-only" ;;
   tsan) SAN="-fsanitize=thread -fno-omit-frame-pointer -gline-tables-only" ;;
   *) echo "kind must be asan or tsan" >&2; exit 2 ;;
 esac
 cd $W || exit 2
 W=$PWD
-# Cap build and CTest workers to the machine's CPU count (3 on hosted macos-15, as in
-# .github/workflows/build.yml) and at most 6 locally (docs/development/testing.md).
-NCPU=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-JOBS=$(( NCPU < 6 ? NCPU : 6 ))
+# Use one worker per CPU. Respect a lower machine limit from CMake.
+NCPU=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN) || exit 1
+JOBS=$NCPU
+if [[ -n ${CMAKE_BUILD_PARALLEL_LEVEL:-} ]]; then
+  JOBS=$(( NCPU < CMAKE_BUILD_PARALLEL_LEVEL ? NCPU : CMAKE_BUILD_PARALLEL_LEVEL ))
+fi
 B=cmake-build-$KIND
 mkdir -p $B
 echo "HEAD $(git rev-parse --short HEAD) $KIND $STEP"
 if [ $STEP = build ]; then
-  if [ ! -f $B/CMakeCache.txt ]; then
-    # Use a factor of 4 for waits inside tests.
-    cmake --preset release -B $B \
+  # Refresh existing trees too. Keep the factor of four until Old Test
+  # Conversion removes scaled_wait and its deadlines together.
+  cmake --preset release -B $B -DCALIPER_TEST_TIMEOUT_SCALE:STRING=4 \
       "-DCMAKE_C_FLAGS=$SAN" "-DCMAKE_CXX_FLAGS=$SAN" "-DCMAKE_OBJC_FLAGS=$SAN" "-DCMAKE_OBJCXX_FLAGS=$SAN" \
       "-DCMAKE_EXE_LINKER_FLAGS=$SAN" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN" "-DCMAKE_MODULE_LINKER_FLAGS=$SAN" \
-      -DCALIPER_TEST_TIMEOUT_SCALE:STRING=4 \
       "$@" \
-      > $B/sanitize-configure.log 2>&1 || { echo "configure failed"; tail -20 $B/sanitize-configure.log; exit 1; }
-  fi
-  # Apply the same factor to an existing build folder.
-  grep -q '^CALIPER_TEST_TIMEOUT_SCALE:STRING=4$' $B/CMakeCache.txt || cmake -B $B -DCALIPER_TEST_TIMEOUT_SCALE:STRING=4 > $B/sanitize-reconfigure.log 2>&1 || { echo "reconfigure failed"; tail -20 $B/sanitize-reconfigure.log; exit 1; }
-  cmake --build $B --parallel $JOBS > $B/sanitize-build.log 2>&1 || { echo "build failed"; grep -E "error|FAILED" $B/sanitize-build.log | head -20; exit 1; }
+      > $B/sanitize-configure.log 2>&1 || { echo "configure failed"; cat $B/sanitize-configure.log; exit 1; }
+  cmake --build $B --parallel $JOBS > $B/sanitize-build.log 2>&1 || {
+    # Keep linker diagnostics such as undefined symbols. They can span
+    # several lines before the compiler prints the word "error".
+    echo "build failed"
+    grep -vE '^\[[0-9]+/[0-9]+\] ' $B/sanitize-build.log
+    exit 1
+  }
   echo "build done"
   exit 0
 fi
 R=$W/$B/sanitizer-reports-$STEP
 rm -rf $R && mkdir -p $R
+# ASan stops on memory damage. The macOS runtime lacks LeakSanitizer.
+# UBSan and TSan can log multiple findings for the report checker.
 export ASAN_OPTIONS="halt_on_error=1:detect_leaks=0:log_path=$R/asan:detect_container_overflow=1"
 # The UBSan runtime reads UBSAN_OPTIONS after ASAN_OPTIONS or TSAN_OPTIONS, thus its log_path names every report
 # file of the process (ASan reports were in ubsan.<pid> files). The files are asan.<pid> or tsan.<pid> by the build.
@@ -87,7 +94,7 @@ rm -f $JUNIT
 # Each test registration sets TIMEOUT 0. The output size options keep full JUnit output.
 # Write the notice and thread stacks to the job log while the test runs.
 run_ctest() {
-  ctest --test-dir "$B" --parallel "$JOBS" --output-on-failure -V \
+  ctest --test-dir "$B" --no-tests=error --parallel "$JOBS" --output-on-failure -V \
     --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$JUNIT" "$@" 2>&1 | tee -a "$LOG"
   return ${pipestatus[1]}
 }
@@ -99,38 +106,26 @@ case $STEP in
   test-gpu-other) run_ctest -L "$GPU_LABELS" -LE "$SKIP_LABELS|$BLUEPRINT_LABEL" -E "$SKIP_TESTS" ;;
   test) run_ctest -LE "$SKIP_LABELS" -E "$SKIP_TESTS" ;;
   test-stress)
-    # One pass after the other until a pass fails or a sanitizer report exists. A new pass starts only while
-    # two passes of the longest duration so far still fit in CALIPER_STRESS_SECONDS: one pass and one in reserve,
-    # thus a last pass of up to twice that duration ends in time. The JUnit file and the exit status are those
-    # of the last pass, and the report folder and the log hold every pass.
-    if [ -z "${CALIPER_STRESS_SECONDS:-}" ]; then echo "test-stress needs CALIPER_STRESS_SECONDS" >&2; exit 2; fi
-    stress_start=$SECONDS
-    longest=0
-    passes=0
-    while true; do
-      pass_start=$SECONDS
-      passes=$(( passes + 1 ))
-      echo "== stress pass $passes" >> $LOG
-      rm -f $JUNIT
+    # Two passes are the minimum for repetition. A new thread order is possible, never guaranteed.
+    # Stop at the first failure or report because a new pass would replace its JUnit file.
+    for pass in initial repeat; do
+      echo "== stress pass $pass" >> "$LOG"
+      rm -f "$JUNIT"
       run_ctest -L "$STRESS_LABELS" -LE "$SKIP_LABELS" -E "$SKIP_TESTS"
       stress_rc=$?
-      took=$(( SECONDS - pass_start ))
-      if [ $took -gt $longest ]; then longest=$took; fi
-      if [ $stress_rc -ne 0 ] || [ -n "$(ls -A $R)" ]; then break; fi
-      if [ $(( SECONDS - stress_start + 2 * longest )) -gt $CALIPER_STRESS_SECONDS ]; then break; fi
+      if [ "$stress_rc" -ne 0 ] || [ -n "$(ls -A "$R")" ]; then break; fi
     done
-    echo "stress passes: $passes, longest pass $longest s"
-    (exit $stress_rc) ;;
+    (exit "$stress_rc") ;;
   *) echo "step must be build, test, test-cpu, test-gpu, test-gpu-blueprint, test-gpu-other, or test-stress" >&2; exit 2 ;;
 esac
 rc=$?
 cp $LOG $B/sanitize-ctest.log
-grep -E "tests passed|\(Failed\)|\(Timeout\)|\(SEGFAULT\)|\(Subprocess aborted\)" $LOG | tail -25
+grep -E "tests passed|\(Failed\)|\(Timeout\)|\(SEGFAULT\)|\(Subprocess aborted\)" $LOG
 echo "ctest status $rc"
 n=$(ls $R | wc -l | tr -d ' ')
 echo "report files: $n"
 for f in $R/*(N); do
   echo "== $(basename $f)"
   grep -m1 -E "^SUMMARY:|runtime error:" $f
-done | head -80
+done
 exit $rc

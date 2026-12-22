@@ -1,6 +1,8 @@
 """Bounded prompt tokenization across Backend, HookedTransformer, and Hugging Face models."""
 from __future__ import annotations
 
+from .. import _device
+
 import torch
 
 from .._interpret_protocol import MAX_STRING, text as _valid_text
@@ -40,7 +42,7 @@ def prompt_inputs(model_or_backend, tokenizer, prompt: str) -> dict[str, torch.T
     if vocab is not None and (int(ids.min().item()) < 0 or int(ids.max().item()) >= int(vocab)):
         raise ValueError("prompt contains a token outside the vocabulary")
     param = next(model.parameters(), None)
-    dev = param.device if param is not None else torch.device("cpu")
+    dev = param.device if param is not None else torch.device(_device.HOST)
     out = {"input_ids": ids.to(dev, dtype=torch.long)}
     if isinstance(encoded, dict) and "attention_mask" in encoded:
         mask = encoded["attention_mask"]

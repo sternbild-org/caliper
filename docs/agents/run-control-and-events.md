@@ -24,7 +24,9 @@ The run commands act on the script attached to the app. The app sends each reque
 
 ## Approval Rules
 
-The mutating run commands (`run.set_param`, `run.action`, and `run.pause`) have the effect class `run`. Each changes the running script and nothing in the workspace. It has no undo, and the journal does not record it. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. `run.state` and `run.eval` have the effect class `read` and run with no card.
+The commands `run.set_param`, `run.action` and `run.pause` have the effect class `run`. Each changes the script. The journal records the request, but a document undo cannot reverse a script action. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. The commands `run.state` and `run.eval` have the effect class `read` and need no card.
+
+The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
 | Mode | A `run` command |
 |---|---|
@@ -104,10 +106,11 @@ The app keeps a separate history for each kind in one ring. The command `events.
 | Argument | Meaning |
 |---|---|
 | `cursor` | The cursor of the previous result. The default 0 reads from the oldest event that the ring keeps. |
+| `job` | Only the events of this job ID. Omit the ID for all jobs. |
 | `kinds` | Only these kinds. Every kind when absent. |
 | `panels` | Only the events of these panels or controls. An event without a panel never matches. |
 | `limit` | The most events returned, from 1 to 256. The default is 64. |
-| `snapshot` | Set to true for the [current job and app states](../reference/wire-protocol.md#command-events). The snapshot replaces cursor replay and ignores the limit because it must be complete. |
+| `snapshot` | Set to true for the [pending approvals, jobs and app state](../reference/wire-protocol.md#command-events). The snapshot replaces cursor replay and ignores the limit because it must be complete. |
 | `follow` | Set to true to wait for a match, a gap or session close without a deadline. A snapshot always returns immediately. |
 | `timeout_s` | Without `follow`, how long to wait for a first event, from 0 to 60 seconds. The default is 10. The value 0 answers at once. |
 
@@ -126,15 +129,15 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 |---|---|---|
 | `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
-| `control` | The person finished an edit of a control, or `control.set` set one | `control`, `bind`, `value`, `key` |
+| `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
-| `approval` | A card asked or was decided | `approval`, `command`, `state`, `target` |
+| `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |
 | `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column` |
 | `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
 | `cursor` | The time cursor changed | `change`, `step`, `first`, `latest`, `playing`, `speed` |
 | `chat` | An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands)) | `state`, `stamp` |
-| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason` |
+| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `command`, `result`, `code`, `where` |
 | `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
 <!-- END generated event kinds -->
 
@@ -142,7 +145,7 @@ A pick in a scene panel has the panel id in `panel` and the name of the scene in
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. The `writer` of a `state` event is a control id, a panel id or the command name. The `change` of a `cursor` event is `live`, `held`, `playing`, `moved` or `clamped`. A move by play or by a new live step adds no event.
 
-A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click.
+A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. A run command of an agent, an MCP client or the HTTP API also gives one `control` event when the session accepts it.
 
 | Change of `run` | Keys | Cause |
 |---|---|---|
@@ -154,6 +157,76 @@ A `control` event is one event for each finished edit. A slider sends each value
 
 A `chat` event has the origin `ui` and holds no text of the conversation. Its `state` is the state of the chat, and its `stamp` is the stamp of the newest change. The app adds at most one in a frame, and a text that only grows adds none. Only the origin `ui` reads the items, with `chat.get`.
 
-A `blueprint` event comes from the journal. Its `event` is `do`, `undo` or `redo`, and `instrument` is the id of the blueprint that is open after the command. An `approval` event has the `state` `pending`, `approved`, `denied` or `expired`. It also comes for a run command that you deny or that expires. For a run command, `target` names the parameter or the action.
+A `blueprint` event comes from the journal. Its `event` is `do`, `undo` or `redo`, and `instrument` is the id of the blueprint that is open after the command.
+
+### Command Jobs
+
+The [command table](../reference/mcp-commands.md) gives each job two schemas.
+The `result` schema describes the receipt with the job ID.
+The `job_result` schema describes the output of the command.
+
+After a receipt such as `{"job":12}`, call `events.wait` with `{"snapshot":true,"job":12}`.
+Read the current state first because the command can finish before you receive the ID.
+For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
+The request waits for the next event. If `lost` is positive, request a new snapshot.
+
+Read `result` from the `done` event.
+A `failed` or `cancelled` event gives the error code, reason and location.
+Each job has one end. Two clients can follow the same ID independently.
+Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
+Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
+Its `label` is the name of the command alone, because the full label names an argument.
+
+Use `job.cancel` with `{"job":12}` to request a stop.
+Only the owner and the person can stop a job. Another client gets `command.not_allowed`, because a stop ends the work of the owner.
+The reply says whether the job accepted the request.
+A query can stop during a scan. A file operation can stop before publication.
+After an irreversible change starts, the job must report its actual outcome.
+
+### Answer Owner
+
+The answer of a command belongs to the connection that submitted the command.
+One rule decides who reads the end of a job and the response of `approval.result`, and who uses `job.cancel` and `approval.cancel`.
+The server gives each connection a random identity when it issues the token of that connection.
+No request can name an identity, and no response shows one.
+Two connections with the same origin and client name are thus two owners.
+The identity is random because a restarted server must not repeat an earlier one.
+
+| Client | Connection |
+|---|---|
+| Local window of the person | None. The person reads each answer and can stop each job. |
+| Browser page | One for each browser session. A new launch code starts a new session. |
+| Side chat or inline chat | One for each agent token, thus one for each start of the agent. |
+| Outside agent (`mcp`) | One for each open [`GET /v0/mcp/connection`](http-api.md#post-v0commandsname). Caliper MCP and the Caliper Py agent open it themselves. |
+| Outside agent with the token of `api.json` alone | None, because every outside agent can read that token. It reads no answer of a job and no approval response. |
+| Script, Caliper Py or Caliper CLI with your access token | One for all, because the holder of that token is the person. It changes when the API server restarts. |
+| Viewer page | One for all, because all pages share the viewer token and read only the instrument list. |
+
+A side chat that starts again does not read the answers of the commands that its predecessor sent.
+The app revokes the earlier token at the end of the agent process.
+The new process can be another agent or another model, its conversation can be empty, and it did not submit those commands.
+The person still reads the answers in the app, and the new agent can submit a read again.
+An outside agent that loses its connection also becomes a new owner, for the same reason.
+
+### Approval Events
+
+A command that needs review returns `command.needs_approval` with its ID in `error.approval`.
+Keep this ID and do not submit the command again.
+Call `events.wait` with `{"snapshot":true,"kinds":["approval"]}` for all pending requests.
+Each request has `state` set to `requested`.
+For a run command, `target` names the parameter or action.
+
+Pass the returned `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
+Match the `approval` ID on each event.
+Each request ends once with `allowed`, `denied` or `cancelled`.
+The registry sends `allowed` before the command starts because consent and execution have separate results.
+A denial or cancellation includes a `reason`.
+If `replacement` names a new ID, follow that ID because the content now needs a new review.
+
+If the snapshot omits your ID, the command can already have a result.
+Read `approval.result` with `{"approval":"ap-3"}` for ID `ap-3`.
+Its `response` contains the original command result or error.
+Check `response.ok` even after `allowed` because execution can fail.
+If you lose events, request a new snapshot before you continue.
 
 The `step` of a `run` event is the step of the script when it changed, or null before the first step.

@@ -53,7 +53,7 @@ def allowed(path, expected, files):
             # A layer without module folders is itself one module, such as Caliper CLI.
             folders = {p.parts[2] for p in files if p.parts[:2] == ("src", layer) and len(p.parts) > 3}
             return layer in expected and folders == {"tests"}
-        case ("sdk", "python" | "instrument" | "cpp", "tests", *_):
+        case ("sdk", "python" | "js" | "instrument" | "cpp", "tests", *_):
             return True
         case ("examples", module, "tests", *_):
             return Path("examples", module, "CMakeLists.txt") in files
