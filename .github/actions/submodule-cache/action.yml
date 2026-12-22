@@ -12,7 +12,7 @@ runs:
     # The key is the hash of the pinned commits (the gitlinks), so a changed pin makes a new key and that run
     # starts from the last cache and fetches only the new commits. All systems share one archive, because Git
     # stores the same objects on each of them. One archive has 1.2 GB, thus one for each of three systems
-    # would take more than a third of the 10 GB that GitHub gives a repository.
+    # would store the same 2.4 GB again.
     - id: pins
       shell: bash
       run: echo "hash=$(git ls-files -s | grep '^160000' | git hash-object --stdin)" >> "$GITHUB_OUTPUT"

@@ -19,13 +19,15 @@ runs:
     # Direct mode compares the headers that an earlier compile read and skips the preprocessor. A header
     # that a later commit adds, first on the include path or behind __has_include, then returns the old
     # object. The merge queue decides on these builds, so the preprocessed source stays in each key.
-    # save-compiler-cache removes each object that a build did not use. Thus the
-    # limit must hold the objects of one build, and the archive stays smaller.
+    # At its limit, sccache removes the object with the oldest use, and a build can need that object
+    # later. Thus the limit must hold the restored objects and the new ones of one build. A debug build
+    # has 1019 MiB of objects, so two builds need 2 GiB, and 4 GiB leaves the same space for growth.
+    # The saved archive stays small, because save-compiler-cache removes the unused objects.
     - shell: bash
       run: |
         echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
         echo "SCCACHE_DIRECT=false" >> "$GITHUB_ENV"
-        echo "SCCACHE_CACHE_SIZE=1G" >> "$GITHUB_ENV"
+        echo "SCCACHE_CACHE_SIZE=4G" >> "$GITHUB_ENV"
     # Repeat builds of a commit reuse its immutable key. The common prefix selects the latest archive from main.
     - id: restore
       uses: actions/cache/restore@v6
