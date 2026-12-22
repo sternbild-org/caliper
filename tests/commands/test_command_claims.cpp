@@ -129,7 +129,9 @@ TEST_CASE("two write jobs on the loader store run in the order of their admissio
 
 TEST_CASE("a job that is cancelled before its start ends on the drain at once") {
     Bench bench("claims-cancel");
-    const auto first = bench.job("loader.create", {{"text", points_recipe}});
+    const auto receipt = bench.submit("loader.create", {{"text", points_recipe}});
+    REQUIRE(receipt.ok);
+    const auto first = receipt.result.at("job").get<std::uint64_t>();
     const auto second = bench.job("loader.run", {{"id", "points"}});
     SUBCASE("while it waits for its claims") {
         CHECK(bench.submit("job.cancel", {{"job", second}}).result.at("requested") == true);
@@ -149,6 +151,10 @@ TEST_CASE("a job that is cancelled before its start ends on the drain at once") 
         // withdrawn leg has no effect when the worker reaches it.
         REQUIRE(bench.legs.size() == 2);
         bench.run_leg();
+        const auto followed = bench.session->follow_job(receipt);
+        CHECK(followed.error.code == "command.cancelled");
+        CHECK(command_result_to_json(followed) == command_result_to_json(bench.end(first)));
+        CHECK(bench.states(first) == std::vector<std::string>{"accepted", "cancelled"});
         CHECK(bench.session->store().list().empty());
         bench.run_leg();
         CHECK(bench.end(second).error.code == "loader.not_found");
