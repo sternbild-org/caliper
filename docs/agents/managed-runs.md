@@ -48,6 +48,8 @@ A managed run executes Python code on your computer. As a result, `run.start` wa
 
 The runner writes the standard output and the standard error of each run into `output.log` of its folder, `runs/<id>/` in the workspace. The same folder holds the link file and the checkpoint files. `run.logs` returns the last lines of the log, from at most the last 256 KiB of the file. The default is 50 lines, and the most is 200.
 
+The stream link of a run holds the token of its stream. Caliper writes this link only to the link file, which only you can read. In a managed run, `caliper.serve()` and the MNIST example print no link. Do not print `server.url` in your own script, because `run.logs` returns each line of the output.
+
 ## Two Runs in One Panel
 
 The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` take an optional `run` argument. When it names a run that the app does not show, the app switches its attachment to that run at the next frame.

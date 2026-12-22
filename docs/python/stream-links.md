@@ -30,7 +30,7 @@ import caliper
 server = caliper.serve()
 ```
 
-The server binds to `127.0.0.1` on an available port (or a specific `port=`), generates a random session token, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. Pass `control=False` to serve views read-only. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame.
+The server binds to `127.0.0.1` on an available port (or a specific `port=`), generates a random session token, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. In a [managed run](../agents/managed-runs.md#logs-and-files), it prints no link. Pass `control=False` to serve views read-only. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame.
 
 An orderly close waits for socket output and the peer close or a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait.
 
@@ -96,7 +96,7 @@ In a private terminal on the Spark, start the producer with the desktop demo set
 )
 ```
 
-Keep the producer terminal open. Find the port in the private HTTP link after `or open`. On the Mac, replace both instances of `8765` with that port. Replace `ssh.example.invalid` with your SSH host. Keep the tunnel open.
+Keep the producer terminal open. The producer writes its private HTTP link to `link.txt` in the run directory and prints no link. In a second private terminal on the Spark, show this file with `cat`, and find the port in the link. On the Mac, replace both instances of `8765` with that port. Replace `ssh.example.invalid` with your SSH host. Keep the tunnel open.
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 ssh.example.invalid

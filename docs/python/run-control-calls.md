@@ -129,7 +129,7 @@ The app's model runner starts a script as a managed run and sets `CALIPER_RUN_DI
 2. It loads the checkpoint that `CALIPER_RUN_RESUME` names into the model and the optimizer, and the step count continues from the step of the checkpoint. The run repeats the step with its own parameters unless the checkpoint already includes the final update.
 3. It applies the parameter values of the checkpoint, and then those of `CALIPER_RUN_PARAMS`, when each parameter is registered. A value of the wrong type causes a warning, and a number out of range is clamped.
 4. It registers the actions `caliper.checkpoint` and `caliper.stop`.
-5. It writes the link file that `CALIPER_RUN_LINK_FILE` names, with the stream link and no newline. The file comes last, thus the app that attaches finds the parameters and the actions.
+5. It writes the link file that `CALIPER_RUN_LINK_FILE` names, with the stream link and no newline. The file comes last, thus the app that attaches finds the parameters and the actions. The link goes only to this file, and `caliper.serve()` does not print it.
 
 The action `caliper.checkpoint` writes `checkpoint-<step>.pt` in the run folder at the next checkpoint and returns its path. The file holds the model state, the optimizer state, the step and the parameter values. After the last update, call `caliper.finish()` before you close the watch or the server. In a managed run with an optimizer, this call also tries to save `kept/checkpoint-<step>.pt`. The action `caliper.stop` makes the script end with `SystemExit(0)` at its next checkpoint, after it sends what is pending and before the weights change. It also ends a pause.
 
