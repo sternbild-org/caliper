@@ -64,6 +64,7 @@ public:
     void finish_frame(bool commit);
 
 private:
+    void collect_readbacks();
     struct CapturedMask {
         caliper_gfx::Buffer buffer;
         std::uint32_t capacity = 0;

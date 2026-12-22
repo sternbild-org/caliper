@@ -26,6 +26,16 @@ set(CALIPER_DRAW_SOURCES
     ${_runtime_dir}/draw/draw_pick.cpp
     ${_runtime_dir}/draw/draw_text.cpp
     ${_runtime_dir}/draw/key_mask.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/region_program_linux.cpp)
+else()
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/region_program_inline.cpp)
+endif()
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_web.cpp)
+else()
+    list(APPEND CALIPER_DRAW_SOURCES ${_runtime_dir}/draw/platform/poll_native.cpp)
+endif()
 set(CALIPER_STYLE_SOURCES
     ${_runtime_dir}/ui/sternbild_theme.cpp
     ${_runtime_dir}/ui/sternbild_fonts.cpp)
