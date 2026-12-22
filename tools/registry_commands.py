@@ -285,7 +285,10 @@ def validate(data: dict[str, Any]) -> None:
     if not isinstance(rows, list) or not rows:
         _fail("commands", "must be a list of command rows")
     groups = data.get("groups")
-    if not isinstance(groups, dict) or any(sorted(g) != ["summary", "title"] for g in groups.values()):
+    if not isinstance(groups, dict) or any(
+        not isinstance(g, dict) or sorted(g) != ["summary", "title"]
+        or not all(isinstance(value, str) and value.strip() for value in g.values()) for g in groups.values()
+    ):
         _fail("groups", "must give each group a title and a summary")
     used = {str(row.get("name", "")).split(".", 1)[0] for row in rows}
     if used != set(groups):

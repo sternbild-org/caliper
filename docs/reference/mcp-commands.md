@@ -17,24 +17,23 @@ The server still validates every tool call against the full command `args` schem
 Commands that return `png_base64` (`capture_frame` and `panel_render`) return MCP `image/png` content alongside the JSON metadata.
 See [Caliper MCP](../agents/mcp-server.md) and [Caliper API](../agents/http-api.md) for transport, token, and approval rules.
 
-## Table Columns
+## Parameters and Results
 
-The Parameters column gives each top-level argument with its type and states whether it is required or optional.
-A null on an optional argument counts as its absence, unless the type of the argument includes null.
-The Result column gives the top-level fields of the value that the command produces.
-The Flags column uses these words:
+Each path starts at the argument or result object `$`. A dot separates keys. The suffix `[*]` selects list items. A map uses `.*`.
+A null or empty string on an optional argument counts as its absence when the schema excludes that value.
+For a job, the initial reply gives the positive integer `job`. Use `events.wait` with that ID to read the result.
+Only the caller and the person in the app can read the result. Keep the same connection for the complete request.
 
-- `read-only`: The effect of the command is `read`. The command changes nothing.
-- `mutates`: The command changes the workspace. The journal records it, and undo reverses it.
-- `destructive`: The command deletes or overwrites saved data, or runs a Python loader.
-- `frame-thread`: The command runs on the frame thread of Caliper App.
-- `job`: The response carries only a job ID, and the `done` event of that job carries the result. `job-by-step` marks a command that answers in either form.
-- `approval`: The command can return `command.needs_approval` with an approval ID at once. The `approval` event carries the decision, and `approval.result` reads the output.
-- `barrier`: The queue waits for a rendered frame before the next command.
-- `png-image`: The result holds a PNG image.
+The effect `read` gives the flag `read-only`. The flag `mutates` identifies changes that the journal records for undo.
+The flag `destructive` indicates deletion, replacement or a Python loader.
+A command with `frame-thread` runs on the frame thread. A `barrier` requires a frame before the next command.
+The flag `png-image` indicates a PNG result.
 
-The Errors column gives the refusal codes that the command table states for the command.
-The list is not complete, and [Refusal Codes](refusal-codes.md) gives each code.
+## Common Refusal Codes
+
+The command layer can return `command.unknown`, `command.invalid_args` and `command.invalid_invocation`.
+The code `command.needs_approval` gives an approval ID. The `approval` event reports the decision.
+Each section lists the codes in the command summary. Other failures are possible. See [Refusal Codes](refusal-codes.md).
 
 ## Group Summary
 
@@ -71,335 +70,5859 @@ The command table defines 113 commands across 33 groups: 104 MCP tools for agent
 | Attribution Trace Commands | `trace.*` | 4 | `read`, `run` |
 | Activation Patch Commands | `patch.*` | 1 | `run` |
 | Model Intervention Commands | `intervene.*` | 4 | `read`, `run` |
-| History Commands | `history.*` | 1 | `read` |
+| Provenance Commands | `provenance.*` | 0 | `edit` |
+| Side Chat Commands | `chat.*` | 0 | `change`, `read` |
+| History Commands | `history.*` | 1 | `change`, `read` |
+| Page Snapshot Commands | `page.*` | 0 | `read` |
 
 ## Application Commands
 
 Application commands inspect host versions, list instruments, and switch the active instrument.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `app_info` | `app.info` | `read` | `read-only` | None | `abi_epoch` (integer, required), `host` (string, required), `libtorch` (string or null, required), `sdk` (string or null, required), `services` (list of string, required), `ui_stack` (string or null, required), `version` (string, required) | None stated | Returns the Caliper App version, ABI epoch, SDK version, and active services. | Describes the running Caliper App: its version, the Instrument ABI epoch its instrument libraries must be built for, the services it offers, and the versions of Caliper SDK, libtorch and its interface libraries. It changes nothing. |
-| `app_instruments` | `app.instruments` | `read` | `read-only`, `frame-thread` | None | `instruments` (list of object, required) | None stated | Lists discovered instruments with their manifest IDs, versions, kinds, and statuses. | Lists the instruments that the app found. Each entry includes its manifest id, version, kind, folder, and status. The reason describes a refusal or a fault. Use the id with app.launch. |
-| `app_launch` | `app.launch` | `change` | `frame-thread` | `id` (string, required) | `already_open` (boolean, required), `id` (string, required), `status` (string, required), `version` (string, required), `note` (string, optional) | None stated | Opens an instrument page or reports PENDING_APPROVAL for a blueprint review. | Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page. |
-| `app_stop_instrument` | `app.stop_instrument` | `run` | `frame-thread`, `approval` | `id` (string, required) | `stopped` (boolean, required) | None stated | Stops a named instrument process without undo or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Stops the named instrument process. If its page is open, the app shows its fault card. The command cannot be undone. |
+### `app.info`
+
+Returns the Caliper App version, ABI epoch, SDK version, and active services. The MCP tool is `app_info`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Describes the running Caliper App: its version, the Instrument ABI epoch its instrument libraries must be built for, the services it offers, and the versions of Caliper SDK, libtorch and its interface libraries. It changes nothing.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.abi_epoch` | Required | integer | The Instrument ABI epoch that instrument libraries must be built for. |
+| `$.host` | Required | string | The app's host compatibility version, which min_host checks. |
+| `$.libtorch` | Required | string or null | The libtorch version, or null when the app has none. |
+| `$.sdk` | Required | string or null | The Caliper SDK version, or null when it is not known. |
+| `$.services` | Required | list of string | The service ids the app offers to instruments, such as caliper.data.v1. |
+| `$.ui_stack` | Required | string or null | A fingerprint of the interface libraries, or null. |
+| `$.version` | Required | string | The Caliper version. |
+
+### `app.instruments`
+
+Lists discovered instruments with their manifest IDs, versions, kinds, and statuses. The MCP tool is `app_instruments`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Lists the instruments that the app found. Each entry includes its manifest id, version, kind, folder, and status. The reason describes a refusal or a fault. Use the id with app.launch.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.instruments` | Required | list of object | The instruments, in the app's search order. |
+| `$.instruments[*].folder` | Required | string | The folder the instrument was found in. |
+| `$.instruments[*].kind` | Optional | one of `"library"`, `"blueprint"` | library for an instrument with a library, blueprint for an instrument written as a blueprint. |
+| `$.instruments[*].id` | Required | string | The instrument's manifest id. |
+| `$.instruments[*].reason` | Required | string | Why the instrument cannot run; empty for a READY instrument. |
+| `$.instruments[*].status` | Required | string | READY, PENDING, ACTIVE, CLOSING, REFUSED, FAILED, QUARANTINED, or SHADOWED. |
+| `$.instruments[*].version` | Required | string | The instrument's version. |
+
+### `app.launch`
+
+Opens an instrument page or reports PENDING_APPROVAL for a blueprint review. The MCP tool is `app_launch`.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `128`, pattern `"^[a-z0-9-]+([.][a-z0-9-]+)*$"` | The instrument's manifest id, such as com.example.my-viewer, from app.instruments. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.already_open` | Required | boolean | Whether the instrument's page was already open. |
+| `$.id` | Required | string | The instrument's manifest id. |
+| `$.status` | Required | string | ACTIVE when the instrument opens. PENDING_APPROVAL when a blueprint needs approval. PENDING while the app waits for the first frame or a blueprint command. |
+| `$.version` | Required | string | The instrument's version. |
+| `$.note` | Optional | string | Describes what a pending launch needs. For a blueprint, blueprint.get names the open blueprint. |
+
+### `app.stop_instrument`
+
+Stops a named instrument process without undo or returns an approval ID at once. The MCP tool is `app_stop_instrument`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Stops the named instrument process. If its page is open, the app shows its fault card. The command cannot be undone.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The manifest id of the instrument to stop. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.stopped` | Required | boolean | Whether the app stopped the process. |
 
 ## Catalog Commands
 
 Catalog commands list, describe, and sample data sources across workspace stores and live feeds.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `catalog_list` | `catalog.list` | `read` | `read-only` | `kind` (one of `"table"`, `"tensor"`, `"live"`, `"feed"`, `"metric"`, `"run"`, optional), `prefix` (string, optional), `limit` (integer, optional, default `100`) | `entries` (list of object, required), `truncated` (boolean, required), `warnings` (list of string, required) | None stated | Lists catalog tables, tensors, live feeds, metrics, and runs available to bind. | Lists the sources in the catalog: every table, tensor, live view, feed channel and metric that a blueprint can bind, with its schema, shape and rate. A source id is &lt;kind&gt;:&lt;name&gt;, such as table:run42_metrics or live:attn.weights; a blueprint source names it in its catalog field. Filter by kind or by the start of the name. It changes nothing. |
-| `catalog_describe` | `catalog.describe` | `read` | `read-only` | `id` (string, required) | `entry` (object, required) | None stated | Returns the schema, shape, dtype, row count, and origin of one catalog source. | Gives one catalog source in full: its kind, where it comes from, its columns and row count for a table, feed or metric, its dtype and shape for a tensor or live view, its rate, its size, whether it can run in Caliper Web, and any warnings. The id comes from catalog.list. |
-| `catalog_sample` | `catalog.sample` | `read` | `read-only` | `id` (string, required), `limit` (integer, optional, default `20`), `start` (list of integer, optional), `count` (list of integer, optional) | `id` (string, required), `kind` (one of `"table"`, `"tensor"`, `"live"`, `"feed"`, `"metric"`, `"run"`, required), `columns` ((list of object) or null, required), `rows` ((list of list of string or number or boolean or null) or null, required), `total_rows` (integer or null, required), `truncated` (boolean, required), `cut_cells` (integer, required), `dtype` (string or null, required), `shape` ((list of integer) or null, required), `stats` (object or null, required), `slice` (object or null, required) | None stated | Reads sample rows or tensor slice values and summary statistics from a catalog source. | Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing. |
+### `catalog.list`
+
+Lists catalog tables, tensors, live feeds, metrics, and runs available to bind. The MCP tool is `catalog_list`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Lists the sources in the catalog: every table, tensor, live view, feed channel and metric that a blueprint can bind, with its schema, shape and rate. A source id is &lt;kind&gt;:&lt;name&gt;, such as table:run42_metrics or live:attn.weights; a blueprint source names it in its catalog field. Filter by kind or by the start of the name. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.kind` | Optional | one of `"table"`, `"tensor"`, `"live"`, `"feed"`, `"metric"`, `"run"` | Only sources of this kind. |
+| `$.prefix` | Optional | string, maxLength `256` | Only sources whose name starts with this text, case-sensitive. |
+| `$.limit` | Optional | integer, minimum `1`, maximum `1000`, default `100` | The most entries to return, from 1 to 1000; 100 when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.entries` | Required | list of object | The matching sources, sorted by id. |
+| `$.entries[*].id` | Required | string | The source id, &lt;kind&gt;:&lt;name&gt;; a blueprint source names it in its catalog field. |
+| `$.entries[*].kind` | Required | one of `"table"`, `"tensor"`, `"live"`, `"feed"`, `"metric"`, `"run"` | table: a DuckDB table or view, such as a loader made; tensor: a tensor read from a file, an image or an audio clip; live: a live view of the attached live session; feed: a channel of live telemetry; metric: a run and tag of logged metrics; run: a series of a managed run of the model runner, run:&lt;run id&gt;/&lt;view&gt;. |
+| `$.entries[*].name` | Required | string | The name part of the id. For a table it is the table's name in SQL. |
+| `$.entries[*].title` | Required | string | A name for a person. |
+| `$.entries[*].origin` | Required | object | Where the source comes from: a loader and its file, a database table, a live view, a feed channel, or a metrics run and tag. |
+| `$.entries[*].origin.loader` | Optional | string | The id of the loader that made the source. |
+| `$.entries[*].origin.file` | Optional | string | The file or glob the loader read, relative to the workspace. |
+| `$.entries[*].origin.output` | Optional | string | The name of the loader output that made the source. |
+| `$.entries[*].origin.tensor` | Optional | string | The tensor's name inside the file. |
+| `$.entries[*].origin.database` | Optional | string | The database that holds the table, workspace for the workspace's own. |
+| `$.entries[*].origin.schema` | Optional | string | The table's DuckDB schema. |
+| `$.entries[*].origin.table` | Optional | string | The table's or view's name in DuckDB. |
+| `$.entries[*].origin.session` | Optional | string | The live session that publishes the view. |
+| `$.entries[*].origin.view` | Optional | string | The live view's name, as the training script published it with Caliper Py. |
+| `$.entries[*].origin.view_type` | Optional | string | The live view's type: heatmap, points, histogram or series. |
+| `$.entries[*].origin.service` | Optional | string | The app service that holds the data: feed for live telemetry, metrics for logged metrics. |
+| `$.entries[*].origin.channel` | Optional | string | The feed channel's id, such as sys.cpu.util. |
+| `$.entries[*].origin.units` | Optional | string | The feed channel's units, such as % or W. |
+| `$.entries[*].origin.experiment` | Optional | string | The metrics experiment. |
+| `$.entries[*].origin.run` | Optional | integer | The metrics run's id. |
+| `$.entries[*].origin.run_name` | Optional | string | The metrics run's name. |
+| `$.entries[*].origin.tag` | Optional | string | The metrics tag, such as train/loss. |
+| `$.entries[*].columns` | Required | list of object or null | For a table, feed or metric, its columns with their DuckDB types; null for a tensor or live view. |
+| `$.entries[*].columns[*].name` | Required | string | The column's name. |
+| `$.entries[*].columns[*].type` | Required | string | The column's DuckDB type, such as BIGINT, DOUBLE or VARCHAR. |
+| `$.entries[*].rows` | Required | integer or null | For a table, feed or metric, its number of rows, or null when it is not known; null for a tensor or live view. |
+| `$.entries[*].dtype` | Required | one of `"u8"`, `"i8"`, `"u16"`, `"i16"`, `"u32"`, `"i32"`, `"u64"`, `"i64"`, `"f16"`, `"f32"`, `"f64"`, `"bool"` or null | For a tensor or live view, its element type; null for a tabular source, and for a live view before its first snapshot. |
+| `$.entries[*].shape` | Required | list of integer, maxItems `8` or null | For a tensor or live view, the size of each axis, at most 8 axes; null otherwise. |
+| `$.entries[*].shape[*]` | Each item | integer, minimum `0` |  |
+| `$.entries[*].rate_hz` | Required | number or null | How often new values arrive, in hertz: snapshots per second for a live view, the nominal rate of a feed channel, or the sampling rate along axis 0 of an audio tensor; null when the source has no rate. |
+| `$.entries[*].bytes` | Required | integer or null | The size of the data in bytes, or null when it is not known. |
+| `$.entries[*].wire` | Required | boolean | Whether the source can be streamed to Caliper Web, so that a blueprint that binds it also runs on the web. |
+| `$.entries[*].warnings` | Required | list of string | Notes about the source, such as that it was loaded weights-only from a pickle file. |
+| `$.entries[*].updated_at` | Required | string or null | When the source's data last changed, in UTC ISO 8601, or null. |
+| `$.truncated` | Required | boolean | Whether more sources matched than limit. |
+| `$.warnings` | Required | list of string | Notes about the catalog itself, such as an origin that failed to answer or an id offered twice. |
+
+### `catalog.describe`
+
+Returns the schema, shape, dtype, row count, and origin of one catalog source. The MCP tool is `catalog_describe`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Gives one catalog source in full: its kind, where it comes from, its columns and row count for a table, feed or metric, its dtype and shape for a tensor or live view, its rate, its size, whether it can run in Caliper Web, and any warnings. The id comes from catalog.list.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `3`, maxLength `263`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | The source id, &lt;kind&gt;:&lt;name&gt;, from catalog.list. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.entry` | Required | object | The source. |
+| `$.entry.id` | Required | string | The source id, &lt;kind&gt;:&lt;name&gt;; a blueprint source names it in its catalog field. |
+| `$.entry.kind` | Required | one of `"table"`, `"tensor"`, `"live"`, `"feed"`, `"metric"`, `"run"` | table: a DuckDB table or view, such as a loader made; tensor: a tensor read from a file, an image or an audio clip; live: a live view of the attached live session; feed: a channel of live telemetry; metric: a run and tag of logged metrics; run: a series of a managed run of the model runner, run:&lt;run id&gt;/&lt;view&gt;. |
+| `$.entry.name` | Required | string | The name part of the id. For a table it is the table's name in SQL. |
+| `$.entry.title` | Required | string | A name for a person. |
+| `$.entry.origin` | Required | object | Where the source comes from: a loader and its file, a database table, a live view, a feed channel, or a metrics run and tag. |
+| `$.entry.origin.loader` | Optional | string | The id of the loader that made the source. |
+| `$.entry.origin.file` | Optional | string | The file or glob the loader read, relative to the workspace. |
+| `$.entry.origin.output` | Optional | string | The name of the loader output that made the source. |
+| `$.entry.origin.tensor` | Optional | string | The tensor's name inside the file. |
+| `$.entry.origin.database` | Optional | string | The database that holds the table, workspace for the workspace's own. |
+| `$.entry.origin.schema` | Optional | string | The table's DuckDB schema. |
+| `$.entry.origin.table` | Optional | string | The table's or view's name in DuckDB. |
+| `$.entry.origin.session` | Optional | string | The live session that publishes the view. |
+| `$.entry.origin.view` | Optional | string | The live view's name, as the training script published it with Caliper Py. |
+| `$.entry.origin.view_type` | Optional | string | The live view's type: heatmap, points, histogram or series. |
+| `$.entry.origin.service` | Optional | string | The app service that holds the data: feed for live telemetry, metrics for logged metrics. |
+| `$.entry.origin.channel` | Optional | string | The feed channel's id, such as sys.cpu.util. |
+| `$.entry.origin.units` | Optional | string | The feed channel's units, such as % or W. |
+| `$.entry.origin.experiment` | Optional | string | The metrics experiment. |
+| `$.entry.origin.run` | Optional | integer | The metrics run's id. |
+| `$.entry.origin.run_name` | Optional | string | The metrics run's name. |
+| `$.entry.origin.tag` | Optional | string | The metrics tag, such as train/loss. |
+| `$.entry.columns` | Required | list of object or null | For a table, feed or metric, its columns with their DuckDB types; null for a tensor or live view. |
+| `$.entry.columns[*].name` | Required | string | The column's name. |
+| `$.entry.columns[*].type` | Required | string | The column's DuckDB type, such as BIGINT, DOUBLE or VARCHAR. |
+| `$.entry.rows` | Required | integer or null | For a table, feed or metric, its number of rows, or null when it is not known; null for a tensor or live view. |
+| `$.entry.dtype` | Required | one of `"u8"`, `"i8"`, `"u16"`, `"i16"`, `"u32"`, `"i32"`, `"u64"`, `"i64"`, `"f16"`, `"f32"`, `"f64"`, `"bool"` or null | For a tensor or live view, its element type; null for a tabular source, and for a live view before its first snapshot. |
+| `$.entry.shape` | Required | list of integer, maxItems `8` or null | For a tensor or live view, the size of each axis, at most 8 axes; null otherwise. |
+| `$.entry.shape[*]` | Each item | integer, minimum `0` |  |
+| `$.entry.rate_hz` | Required | number or null | How often new values arrive, in hertz: snapshots per second for a live view, the nominal rate of a feed channel, or the sampling rate along axis 0 of an audio tensor; null when the source has no rate. |
+| `$.entry.bytes` | Required | integer or null | The size of the data in bytes, or null when it is not known. |
+| `$.entry.wire` | Required | boolean | Whether the source can be streamed to Caliper Web, so that a blueprint that binds it also runs on the web. |
+| `$.entry.warnings` | Required | list of string | Notes about the source, such as that it was loaded weights-only from a pickle file. |
+| `$.entry.updated_at` | Required | string or null | When the source's data last changed, in UTC ISO 8601, or null. |
+
+### `catalog.sample`
+
+Reads sample rows or tensor slice values and summary statistics from a catalog source. The MCP tool is `catalog_sample`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `3`, maxLength `263`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | The source id, &lt;kind&gt;:&lt;name&gt;, from catalog.list. |
+| `$.limit` | Optional | integer, minimum `1`, maximum `1000`, default `20` | For a tabular source, the most rows to give, from 1 to 1000; 20 when absent. |
+| `$.start` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's first index on each axis, one per axis; zeros when absent. |
+| `$.start[*]` | Each item | integer, minimum `0` |  |
+| `$.count` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all; as many as fit when absent. |
+| `$.count[*]` | Each item | integer, minimum `0`, maximum `64` |  |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The source id. |
+| `$.kind` | Required | one of `"table"`, `"tensor"`, `"live"`, `"feed"`, `"metric"`, `"run"` | The source's kind. |
+| `$.columns` | Required | list of object or null | For a tabular source, its columns, in the order of each row's cells; null otherwise. |
+| `$.columns[*].name` | Required | string | The column's name. |
+| `$.columns[*].type` | Required | string | The column's DuckDB type, such as BIGINT, DOUBLE or VARCHAR. |
+| `$.rows` | Required | list of list of string or number or boolean or null or null | For a tabular source, the rows given, each a list of cells in column order: a table's first rows, a feed's newest, a metric's last by step. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text. Null otherwise. |
+| `$.rows[*]` | Each item | list of string or number or boolean or null |  |
+| `$.rows[*][*]` | Each item | string or number or boolean or null |  |
+| `$.total_rows` | Required | integer or null | The source's row count when it is known, else null. |
+| `$.truncated` | Required | boolean | Whether the source has more rows than were given. |
+| `$.cut_cells` | Required | integer | How many string cells were cut to 1024 bytes. |
+| `$.dtype` | Required | string or null | For a tensor-shaped source, its element type; null otherwise. |
+| `$.shape` | Required | list of integer or null | For a tensor-shaped source, its shape; null otherwise. |
+| `$.stats` | Required | object or null | For a tensor-shaped source, statistics over its elements; null otherwise. |
+| `$.stats.count` | Required | integer | The tensor's number of elements. |
+| `$.stats.sampled` | Required | integer | How many elements were read: all of them up to 2^26, else an even stride. |
+| `$.stats.exact` | Required | boolean | Whether every element was read. |
+| `$.stats.nonfinite` | Required | integer | How many of the elements read are NaN or infinite. |
+| `$.stats.min` | Required | number or null | The smallest finite value, or null when there is none. |
+| `$.stats.max` | Required | number or null | The largest finite value, or null. |
+| `$.stats.mean` | Required | number or null | The mean of the finite values, or null. |
+| `$.stats.std` | Required | number or null | The population standard deviation of the finite values, or null. |
+| `$.slice` | Required | object or null | For a tensor-shaped source, a box of its values; null otherwise. |
+| `$.slice.start` | Required | list of integer | The box's first index on each axis. |
+| `$.slice.shape` | Required | list of integer | The box's size on each axis. |
+| `$.slice.values` | Required | list of number or boolean or string | The box's values in row-major order; NaN and infinities are the strings nan, inf and -inf. |
+| `$.slice.values[*]` | Each item | number or boolean or string |  |
 
 ## Data Store Commands
 
 Data store commands run read-only SQL queries and import tabular files into the workspace store.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `data_query` | `data.query` | `read` | `read-only`, `job` | `sql` (string, required), `limit` (integer, optional, default `1000`), `cursor` (integer, optional, default `0`), `timeout_ms` (integer, optional, default `30000`) | `columns` (list of object, required), `rows` (list of list of string or number or boolean or null, required), `total_rows` (integer, required), `next_cursor` (integer or null, required), `truncated` (boolean, required), `elapsed_ms` (number, required) | None stated | Runs a read-only DuckDB SQL SELECT query with cursor pagination over workspace tables. | Returns a job ID. Follow job events with events.wait for the result or failure. Runs one read-only SQL SELECT, in DuckDB's dialect, over the workspace's tables, which are the table: sources of the catalog named without the table: prefix. It returns a page of up to limit rows (1000 by default) starting at cursor (0 by default), along with total_rows and next_cursor for paging through larger results, and stops only after timeout_ms of silence without progress (30000 by default). Use it to explore data or to try the SQL of a blueprint source. It changes nothing. |
-| `data_import` | `data.import` | `change` | `mutates`, `job` | `paths` (list of string, required), `run` (boolean, optional, default `true`) | `loaders` (list of object, required), `refused` (list of object, required) | None stated | Imports workspace tabular, tensor, image, or audio files into the data catalog. | Returns a job ID. Follow job events with events.wait for the result or failure. Creates a loader for each file path given, choosing the reader from the file's extension (csv, tsv, parquet, json, jsonl, arrow, npy, npz, safetensors, hdf5, png, jpg, wav), and runs the new loaders unless run is false, so that the files' contents appear in the catalog as table: and tensor: sources. Paths are relative to the workspace; a path outside it is accepted only from the person's own drop or file dialog. Pickle files are refused. Undo deletes the loaders it created and their outputs. |
+### `data.query`
+
+Runs a read-only DuckDB SQL SELECT query with cursor pagination over workspace tables. The MCP tool is `data_query`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `job`
+
+**Summary**
+
+Returns a job ID. Follow job events with events.wait for the result or failure. Runs one read-only SQL SELECT, in DuckDB's dialect, over the workspace's tables, which are the table: sources of the catalog named without the table: prefix. It returns a page of up to limit rows (1000 by default) starting at cursor (0 by default), along with total_rows and next_cursor for paging through larger results, and stops only after timeout_ms of silence without progress (30000 by default). Use it to explore data or to try the SQL of a blueprint source. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.sql` | Required | string, minLength `1`, maxLength `65536` | One SELECT statement, such as SELECT step, loss FROM run42_metrics ORDER BY step. |
+| `$.limit` | Optional | integer, minimum `1`, default `1000` | The page size in rows, at least 1; 1000 when absent. Pages larger than 8 MiB of JSON stop early and return next_cursor. |
+| `$.cursor` | Optional | integer, minimum `0`, default `0` | Zero-based row offset from a previous result's next_cursor; 0 when absent. |
+| `$.timeout_ms` | Optional | integer, minimum `100`, default `30000` | Silence limit in milliseconds while the query makes no progress; 30000 when absent. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.columns` | Required | list of object | The result's columns, in order. |
+| `$.columns[*].name` | Required | string | The column's name. |
+| `$.columns[*].type` | Required | string | The column's DuckDB type, such as BIGINT, DOUBLE or VARCHAR. |
+| `$.rows` | Required | list of list of string or number or boolean or null | The rows, each a list of cells in column order. NaN and infinities are the strings nan, inf and -inf; dates are ISO 8601 strings; nested values are their JSON text. |
+| `$.rows[*]` | Each item | list of string or number or boolean or null |  |
+| `$.rows[*][*]` | Each item | string or number or boolean or null |  |
+| `$.total_rows` | Required | integer, minimum `0` | Total rows produced by the SELECT across all pages. |
+| `$.next_cursor` | Required | integer, minimum `0` or null | Cursor to pass to the next data.query call when more rows remain, or null at the end. |
+| `$.truncated` | Required | boolean | Whether more rows remain after this page (true when next_cursor is non-null). |
+| `$.elapsed_ms` | Required | number | How long the query took, in milliseconds. |
+
+### `data.import`
+
+Imports workspace tabular, tensor, image, or audio files into the data catalog. The MCP tool is `data_import`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `job`
+
+**Summary**
+
+Returns a job ID. Follow job events with events.wait for the result or failure. Creates a loader for each file path given, choosing the reader from the file's extension (csv, tsv, parquet, json, jsonl, arrow, npy, npz, safetensors, hdf5, png, jpg, wav), and runs the new loaders unless run is false, so that the files' contents appear in the catalog as table: and tensor: sources. Paths are relative to the workspace; a path outside it is accepted only from the person's own drop or file dialog. Pickle files are refused. Undo deletes the loaders it created and their outputs.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.paths` | Required | list of string, minItems `1`, maxItems `256` | The files to import, relative to the workspace, such as data/run42/metrics.parquet. |
+| `$.paths[*]` | Each item | string, minLength `1`, maxLength `4096` |  |
+| `$.run` | Optional | boolean, default `true` | Whether to run the new loaders at once; true when absent. A Python loader is never run by an import. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.loaders` | Required | list of object | One entry for each loader created. |
+| `$.loaders[*].id` | Required | string | The new loader's id, for the loader commands. |
+| `$.loaders[*].path` | Required | string | The file it reads. |
+| `$.loaders[*].reader` | Required | string | The reader chosen, such as parquet or safetensors. |
+| `$.loaders[*].outputs` | Required | list of string | The catalog ids of the sources it made, such as table:metrics. |
+| `$.loaders[*].ran` | Required | boolean | Whether it ran. |
+| `$.refused` | Required | list of object | One entry for each path that was refused. |
+| `$.refused[*].path` | Required | string | The path refused. |
+| `$.refused[*].code` | Required | string | Why, such as loader.pickle_refused or loader.path_refused. |
+| `$.refused[*].message` | Required | string | One plain sentence, naming the safe route when there is one. |
 
 ## Loader Commands
 
 Loader commands manage and execute workspace file and Python data loaders.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `loader_list` | `loader.list` | `read` | `read-only` | None | `loaders` (list of object, required) | None stated | Lists saved workspace data loaders with their readers, input paths, and run statuses. | Lists the workspace's saved loaders. A loader is a saved recipe that turns files into catalog sources: a file or glob, a reader, and optional SQL or tensor transforms. Each has an id, which the other loader commands take. It changes nothing. |
-| `loader_describe` | `loader.describe` | `read` | `read-only` | `id` (string, required) | `id` (string, required), `title` (string, required), `text` (string, required), `reader` (string, required), `path` (string, required), `status` (one of `"never_run"`, `"ok"`, `"failed"`, required), `last_run` (object or null, required), `outputs` (list of string, required) | None stated | Returns the TOML recipe, last run outcome, and catalog outputs of one saved loader. | Gives one loader in full: its TOML recipe, its reader and input path, how its last run went and the catalog sources it made. The id comes from loader.list. |
-| `loader_create` | `loader.create` | `change` | `mutates`, `job`, `approval` | `text` (string, required), `run` (boolean, optional, default `false`) | `id` (string, required), `outputs` (list of string, required) | None stated | Saves a TOML data loader that can run Python or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Saves a new loader from its TOML recipe, as loaders/&lt;id&gt;.loader.toml in the workspace, and runs it when run is true. The recipe holds caliper_loader = 0; a [loader] table with id and title; an [input] table with path (a file or glob relative to the workspace) and an optional reader; optional [reader] options; and one or more [[output]] tables, each with a name and an optional SQL SELECT over the relation input, or a tensor to select. It fails when a loader with that id exists. Undo deletes it. |
-| `loader_update` | `loader.update` | `change` | `mutates`, `destructive`, `job`, `approval` | `id` (string, required), `text` (string, required), `run` (boolean, optional, default `false`) | `id` (string, required), `outputs` (list of string, required) | None stated | Replaces a saved loader recipe that can run Python or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Replaces the recipe of an existing loader with new TOML text, whose [loader] id must stay the same, and runs it when run is true. It overwrites the saved recipe, so an agent's call needs the person's approval. Undo restores the previous recipe; the tables the new recipe made stay until the loader runs again. The id comes from loader.list. |
-| `loader_run` | `loader.run` | `change` | `mutates`, `destructive`, `job`, `approval` | `id` (string, required) | `id` (string, required), `outputs` (list of object, required), `elapsed_ms` (number, required) | None stated | Runs a saved or Python loader process without undo or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Runs a loader: reads its input files and rebuilds its outputs, which replaces the tables and tensors its previous run made. A Python loader runs as a separate process. This cannot be undone, and an agent's call needs the person's approval. The id comes from loader.list. |
-| `loader_delete` | `loader.delete` | `change` | `mutates`, `destructive`, `job`, `approval` | `id` (string, required), `keep_outputs` (boolean, optional, default `false`) | `id` (string, required), `removed` (list of string, required) | None stated | Deletes a saved data loader and optional outputs or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from loader.list. |
+### `loader.list`
+
+Lists saved workspace data loaders with their readers, input paths, and run statuses. The MCP tool is `loader_list`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Lists the workspace's saved loaders. A loader is a saved recipe that turns files into catalog sources: a file or glob, a reader, and optional SQL or tensor transforms. Each has an id, which the other loader commands take. It changes nothing.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.loaders` | Required | list of object | The loaders, sorted by id. |
+| `$.loaders[*].id` | Required | string | The loader's id. |
+| `$.loaders[*].title` | Required | string | The loader's title. |
+| `$.loaders[*].reader` | Required | string | The reader it uses, such as csv or npz. |
+| `$.loaders[*].path` | Required | string | The file or glob it reads, relative to the workspace. |
+| `$.loaders[*].status` | Required | one of `"never_run"`, `"ok"`, `"failed"` | How its last run went. |
+| `$.loaders[*].outputs` | Required | list of string | The catalog ids of the sources it made. |
+| `$.loaders[*].updated_at` | Required | string or null | When its recipe last changed, in UTC ISO 8601. |
+
+### `loader.describe`
+
+Returns the TOML recipe, last run outcome, and catalog outputs of one saved loader. The MCP tool is `loader_describe`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Gives one loader in full: its TOML recipe, its reader and input path, how its last run went and the catalog sources it made. The id comes from loader.list.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The loader's id, from loader.list. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The loader's id. |
+| `$.title` | Required | string | The loader's title. |
+| `$.text` | Required | string | The recipe, as the TOML text saved in loaders/&lt;id&gt;.loader.toml. |
+| `$.reader` | Required | string | The reader it uses. |
+| `$.path` | Required | string | The file or glob it reads. |
+| `$.status` | Required | one of `"never_run"`, `"ok"`, `"failed"` | How its last run went. |
+| `$.last_run` | Required | object or null | Its last run, or null when it never ran. |
+| `$.last_run.at` | Required | string | When the run ended, in UTC ISO 8601. |
+| `$.last_run.ok` | Required | boolean | Whether it succeeded. |
+| `$.last_run.error` | Required | string or null | The error code of a failed run, or null. |
+| `$.last_run.elapsed_ms` | Required | number or null | How long it took, in milliseconds, or null when it is not known, as after the workspace was reopened. |
+| `$.outputs` | Required | list of string | The catalog ids of the sources it made. |
+
+### `loader.create`
+
+Saves a TOML data loader that can run Python or returns an approval ID at once. The MCP tool is `loader_create`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Saves a new loader from its TOML recipe, as loaders/&lt;id&gt;.loader.toml in the workspace, and runs it when run is true. The recipe holds caliper_loader = 0; a [loader] table with id and title; an [input] table with path (a file or glob relative to the workspace) and an optional reader; optional [reader] options; and one or more [[output]] tables, each with a name and an optional SQL SELECT over the relation input, or a tensor to select. It fails when a loader with that id exists. Undo deletes it.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.text` | Required | string, minLength `1`, maxLength `65536` | The recipe as TOML text. |
+| `$.run` | Optional | boolean, default `false` | Whether to run the loader at once; false when absent. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The new loader's id, from its recipe. |
+| `$.outputs` | Required | list of string | The catalog ids of the sources it made; empty when it did not run. |
+
+### `loader.update`
+
+Replaces a saved loader recipe that can run Python or returns an approval ID at once. The MCP tool is `loader_update`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Replaces the recipe of an existing loader with new TOML text, whose [loader] id must stay the same, and runs it when run is true. It overwrites the saved recipe, so an agent's call needs the person's approval. Undo restores the previous recipe; the tables the new recipe made stay until the loader runs again. The id comes from loader.list.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The loader's id, from loader.list. |
+| `$.text` | Required | string, minLength `1`, maxLength `65536` | The new recipe as TOML text. |
+| `$.run` | Optional | boolean, default `false` | Whether to run the loader at once; false when absent. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The loader's id. |
+| `$.outputs` | Required | list of string | The catalog ids of the sources it made; empty when it did not run. |
+
+### `loader.run`
+
+Runs a saved or Python loader process without undo or returns an approval ID at once. The MCP tool is `loader_run`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Runs a loader: reads its input files and rebuilds its outputs, which replaces the tables and tensors its previous run made. A Python loader runs as a separate process. This cannot be undone, and an agent's call needs the person's approval. The id comes from loader.list.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The loader's id, from loader.list. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The loader's id. |
+| `$.outputs` | Required | list of object | The sources the run made. |
+| `$.outputs[*].id` | Required | string | The source's catalog id. |
+| `$.outputs[*].rows` | Required | integer or null | For a table, its row count; null for a tensor. |
+| `$.outputs[*].shape` | Required | list of integer or null | For a tensor, its shape; null for a table. |
+| `$.elapsed_ms` | Required | number | How long the run took, in milliseconds. |
+
+### `loader.delete`
+
+Deletes a saved data loader and optional outputs or returns an approval ID at once. The MCP tool is `loader_delete`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from loader.list.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The loader's id, from loader.list. |
+| `$.keep_outputs` | Optional | boolean, default `false` | Whether to keep the sources it made; false when absent. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The deleted loader's id. |
+| `$.removed` | Required | list of string | The catalog ids of the sources removed with it. |
 
 ## Blueprint Document Commands
 
 Blueprint document commands create, open, read, replace, and validate the active blueprint document.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `blueprint_new` | `blueprint.new` | `change` | `mutates`, `frame-thread`, `approval` | `title` (string, optional), `description` (string, optional), `layout_locked` (boolean, optional), `staged` (boolean, optional) | `text` (string, required) | None stated | Creates a new empty or staged blueprint or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Starts a new, empty blueprint and makes it the open blueprint: the one the builder shows and that the source, panel and layout commands edit. Pass staged true to hold the blueprint offscreen while adding sources, pieces, and panels, then validate pieces with piece.check and run blueprint.check to inspect and reveal it on first display (docs/agents/instrument-design.md). Undo returns to the blueprint that was open before. |
-| `blueprint_open` | `blueprint.open` | `change` | `mutates`, `frame-thread`, `approval` | `path` (string, required) | `path` (string, required), `warnings` (list of object, required) | None stated | Opens a workspace blueprint TOML file by path or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Opens a blueprint file of the workspace as the open blueprint. The path is relative to the workspace and ends in .blueprint.toml, such as instruments/attention-entropy/attention-entropy.blueprint.toml. To open a saved instrument by its id, use instrument.open. Undo returns to the blueprint that was open before, with its unsaved changes. |
-| `blueprint_get` | `blueprint.get` | `read` | `read-only`, `frame-thread` | `instrument` (string, optional) | `open` (boolean, required), `id` (string or null, optional), `path` (string or null, optional), `dirty` (boolean, optional), `open_in_app` (boolean, optional), `text` (string, optional), `json` (object, optional) | None stated | Returns the active or saved blueprint as TOML text and canonical JSON. | Returns the open blueprint as its TOML text and as its canonical JSON form, with its saved instrument id (or null when unsaved), the file it was saved to or opened from, and whether it has unsaved changes. With instrument, it returns that saved instrument's blueprint instead, read from its files without opening it. When no blueprint is open and no instrument is named, it answers open false and nothing else, which is not an error: make one with blueprint.new or open one with blueprint.open or instrument.open. It changes nothing. |
-| `blueprint_set_text` | `blueprint.set_text` | `edit` | `mutates`, `frame-thread`, `approval` | `text` (string, required), `staged` (boolean, optional), `dry_run` (boolean, optional, default `false`) | `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Replaces or stages the active blueprint TOML or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Replaces the whole open blueprint with new TOML text after checking it; text with an error is refused, and the open blueprint stays as it was. Pass staged true to hold the replacement offscreen until blueprint.check passes cleanly (docs/agents/instrument-design.md). Use blueprint.validate first to see every error. Undo restores the previous text. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `blueprint_validate` | `blueprint.validate` | `read` | `read-only`, `frame-thread` | `text` (string, optional) | `valid` (boolean, required), `errors` (list of object, required), `warnings` (list of object, required) | None stated | Checks blueprint TOML text for schema errors, camera conflicts, and UI lint warnings. | Checks a blueprint and lists its schema errors, camera conflicts, and UI design lint warnings, each with a code, a message and where it is (docs/agents/instrument-design.md). Follow static validation with blueprint.check to render every panel offscreen before first display. It checks the given text, or the open blueprint when no text is given. An invalid blueprint is reported in the result, not as an error. It changes nothing. |
-| `blueprint_check` | `blueprint.check` | `read` | `read-only`, `frame-thread` | `text` (string, optional), `width` (integer, optional), `height` (integer, optional), `reveal` (boolean, optional), `gestures` (list of object, optional), `check_sizes` (boolean, optional), `sizes` (list of list of integer, optional), `check_bad_data` (boolean, optional) | `ok` (boolean, required), `staged` (boolean, required), `revealed` (boolean, required), `total_frame_ms` (number, required), `peak_heap_bytes` (integer, required), `heap_growth_bytes` (integer, required), `guard_usage` (object, required), `panels` (list of object, required), `replay` (list of object, required), `runtime_errors` (list of string, required), `missing_sources` (list of string, required), `empty_sources` (list of string, required), `nan_values` (list of string, required), `clipped_text` (list of string, required), `overlapping_text` (list of string, required), `lint` (list of object, required), `checks` (list of object, optional) | None stated | Renders a blueprint offscreen to check layout, gestures, sizes, bad data, and lints. | Checks a staged blueprint offscreen before display. Follow the five-step method in docs/agents/instrument-design.md and the generated docs/reference/ui-call-card.md. Reports static token and drag lints, gesture replay with same-frame linked_changed, window-size checks, bad-data probes, post-GC heap growth, the 16 ms quality rule, and peak guard use. Pass check_sizes true or sizes, and check_bad_data true. Inspect every returned image. Review design warnings and fix errors before reveal. |
+### `blueprint.new`
+
+Creates a new empty or staged blueprint or returns an approval ID at once. The MCP tool is `blueprint_new`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Starts a new, empty blueprint and makes it the open blueprint: the one the builder shows and that the source, panel and layout commands edit. Pass staged true to hold the blueprint offscreen while adding sources, pieces, and panels, then validate pieces with piece.check and run blueprint.check to inspect and reveal it on first display (docs/agents/instrument-design.md). Undo returns to the blueprint that was open before.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The instrument's title for a person. |
+| `$.description` | Optional | string, maxLength `4096` | What the instrument shows, in a sentence or two. |
+| `$.layout_locked` | Optional | boolean | Whether the whole layout is locked, making every component non-closable and fixing its layout; false when absent. |
+| `$.staged` | Optional | boolean | Hold the blueprint offscreen until blueprint.check passes cleanly, so the person never sees an unchecked draft; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.text` | Required | string | The new blueprint's TOML text. |
+
+### `blueprint.open`
+
+Opens a workspace blueprint TOML file by path or returns an approval ID at once. The MCP tool is `blueprint_open`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Opens a blueprint file of the workspace as the open blueprint. The path is relative to the workspace and ends in .blueprint.toml, such as instruments/attention-entropy/attention-entropy.blueprint.toml. To open a saved instrument by its id, use instrument.open. Undo returns to the blueprint that was open before, with its unsaved changes.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.path` | Required | string, minLength `1`, maxLength `1024`, pattern `"\\.blueprint\\.toml$"` | The blueprint file, relative to the workspace. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.path` | Required | string | The file opened, relative to the workspace. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as a source with no wire form. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+
+### `blueprint.get`
+
+Returns the active or saved blueprint as TOML text and canonical JSON. The MCP tool is `blueprint_get`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the open blueprint as its TOML text and as its canonical JSON form, with its saved instrument id (or null when unsaved), the file it was saved to or opened from, and whether it has unsaved changes. With instrument, it returns that saved instrument's blueprint instead, read from its files without opening it. When no blueprint is open and no instrument is named, it answers open false and nothing else, which is not an error: make one with blueprint.new or open one with blueprint.open or instrument.open. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | A saved instrument's id, from instrument.list; the open blueprint when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.open` | Required | boolean | True with a blueprint in the result, the open one or the named instrument's; false when no instrument is named and no blueprint is open, and then no other field is given. |
+| `$.id` | Optional | string or null | The saved instrument's id in the workspace, or null when the open blueprint has not been saved as an instrument. |
+| `$.path` | Optional | string or null | Its file, relative to the workspace, or null when it was never saved. |
+| `$.dirty` | Optional | boolean | Whether it has changes that are not saved. |
+| `$.open_in_app` | Optional | boolean | With instrument: whether the app has that instrument open, so that its live sources, values and kept steps reach panel.data; a saved instrument that is not open shows no live data. |
+| `$.text` | Optional | string | The blueprint as TOML text, in canonical form. |
+| `$.json` | Optional | object | The blueprint's canonical JSON form: the TOML tables as JSON objects, as the blueprint format's JSON Schema describes them. |
+
+### `blueprint.set_text`
+
+Replaces or stages the active blueprint TOML or returns an approval ID at once. The MCP tool is `blueprint_set_text`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Replaces the whole open blueprint with new TOML text after checking it; text with an error is refused, and the open blueprint stays as it was. Pass staged true to hold the replacement offscreen until blueprint.check passes cleanly (docs/agents/instrument-design.md). Use blueprint.validate first to see every error. Undo restores the previous text. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.text` | Required | string, minLength `1`, maxLength `262144` | The whole blueprint as TOML text, with caliper_blueprint = 4, an optional &#91;instrument&#93; table, &#91;&#91;source&#93;&#93; and &#91;&#91;panel&#93;&#93; tables and a &#91;layout&#93; table. |
+| `$.staged` | Optional | boolean | Hold the blueprint offscreen until blueprint.check passes cleanly, so the person never sees an unchecked draft; false when absent. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `blueprint.validate`
+
+Checks blueprint TOML text for schema errors, camera conflicts, and UI lint warnings. The MCP tool is `blueprint_validate`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Checks a blueprint and lists its schema errors, camera conflicts, and UI design lint warnings, each with a code, a message and where it is (docs/agents/instrument-design.md). Follow static validation with blueprint.check to render every panel offscreen before first display. It checks the given text, or the open blueprint when no text is given. An invalid blueprint is reported in the result, not as an error. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.text` | Optional | string, minLength `1`, maxLength `262144` | A blueprint as TOML text; the open blueprint when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.valid` | Required | boolean | Whether the blueprint has no errors. |
+| `$.errors` | Required | list of object | The errors, in the order of the text. |
+| `$.errors[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.errors[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.errors[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.warnings` | Required | list of object | The warnings, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+
+### `blueprint.check`
+
+Renders a blueprint offscreen to check layout, gestures, sizes, bad data, and lints. The MCP tool is `blueprint_check`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Checks a staged blueprint offscreen before display. Follow the five-step method in docs/agents/instrument-design.md and the generated docs/reference/ui-call-card.md. Reports static token and drag lints, gesture replay with same-frame linked_changed, window-size checks, bad-data probes, post-GC heap growth, the 16 ms quality rule, and peak guard use. Pass check_sizes true or sizes, and check_bad_data true. Inspect every returned image. Review design warnings and fix errors before reveal.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.text` | Optional | string, minLength `1`, maxLength `262144` | Standalone blueprint TOML text to check without opening it; checks the open blueprint or active preview when absent. |
+| `$.width` | Optional | integer, minimum `320`, maximum `4096` | Target layout width in pixels; 1440 when absent. |
+| `$.height` | Optional | integer, minimum `240`, maximum `4096` | Target layout height in pixels; 900 when absent. |
+| `$.reveal` | Optional | boolean | When ok is true and the open blueprint is staged, reveal it on the live display; true when absent. |
+| `$.gestures` | Optional | list of object, maxItems `64` | Optional scripted pointer and key steps replayed offscreen across all panels without mutating live session state. |
+| `$.gestures[*].op` | Required | one of `"move"`, `"down"`, `"up"`, `"click"`, `"drag"`, `"wheel"`, `"key"`, `"wait"`, `"settle"` | Gesture operation to inject on this step. |
+| `$.gestures[*].x` | Optional | number | Start or target window X coordinate in logical pixels. |
+| `$.gestures[*].y` | Optional | number | Start or target window Y coordinate in logical pixels. |
+| `$.gestures[*].x2` | Optional | number | End window X coordinate in logical pixels for drag. |
+| `$.gestures[*].y2` | Optional | number | End window Y coordinate in logical pixels for drag. |
+| `$.gestures[*].panel` | Optional | string, minLength `1`, maxLength `128` | Panel or control id for fractional coordinates fx and fy. |
+| `$.gestures[*].fx` | Optional | number, minimum `0.0`, maximum `1.0` | Start X fraction (0.0 to 1.0) inside the panel content rectangle. |
+| `$.gestures[*].fy` | Optional | number, minimum `0.0`, maximum `1.0` | Start Y fraction (0.0 to 1.0) inside the panel content rectangle. |
+| `$.gestures[*].fx2` | Optional | number, minimum `0.0`, maximum `1.0` | End X fraction (0.0 to 1.0) inside the panel content rectangle for drag. |
+| `$.gestures[*].fy2` | Optional | number, minimum `0.0`, maximum `1.0` | End Y fraction (0.0 to 1.0) inside the panel content rectangle for drag. |
+| `$.gestures[*].button` | Optional | integer, minimum `0`, maximum `2` | Mouse button (0 left, 1 right, 2 middle); 0 when absent. |
+| `$.gestures[*].wheel_x` | Optional | number | Horizontal scroll wheel delta for wheel. |
+| `$.gestures[*].wheel_y` | Optional | number | Vertical scroll wheel delta for wheel. |
+| `$.gestures[*].key` | Optional | string, minLength `1`, maxLength `32` | Key name for key (for example Escape, Space, LeftArrow, RightArrow, Return). |
+| `$.gestures[*].frames` | Optional | integer, minimum `1`, maximum `240` | Interpolation frames for drag (default 4, max 32), idle frames for wait (default 1, max 32), or maximum settle frames for settle (default 60, max 240). |
+| `$.gestures[*].dt` | Optional | number, minimum `0.001`, maximum `1.0` | Per-frame delta time in seconds; 1/60 when absent. |
+| `$.gestures[*].expect_linked_change` | Optional | boolean | Require a linked panel or companion area to change rendered pixels on the same frame. |
+| `$.check_sizes` | Optional | boolean | Check 960x600 and 1440x900 in addition to the requested viewport. Explicit sizes replace this pair. |
+| `$.sizes` | Optional | list of list of integer, minItems `1`, maxItems `4` | Window sizes as &#91;width, height&#93;. Width is at least 320 and height is at least 240. |
+| `$.sizes[*]` | Each item | list of integer, minItems `2`, maxItems `2` |  |
+| `$.sizes[*][*]` | Each item | integer, minimum `240`, maximum `4096` |  |
+| `$.check_bad_data` | Optional | boolean | Probe empty, NaN, constant, and oversized sources at each selected size. Report expected source faults in checks and fail on runtime or layout faults. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.ok` | Required | boolean | True when schema validation passes, at least one panel exists, all panels are ready, and the check reports no blocking findings. Runtime errors, non-finite values, clipped or overlapping text, non-eval missing or empty sources, broken same-frame links, and error-severity lints block reveal. Design and slow-frame warnings allow reveal when all other checks pass. |
+| `$.staged` | Required | boolean | Whether the open blueprint remains staged offscreen after this call. |
+| `$.revealed` | Required | boolean | True when this call promoted a staged blueprint onto the live display. |
+| `$.total_frame_ms` | Required | number | Sum of settle-frame render times across all panels, in milliseconds. |
+| `$.peak_heap_bytes` | Required | integer, minimum `0` | Total peak Luau VM heap bytes across all UI panels during the check. |
+| `$.heap_growth_bytes` | Required | integer | Net post-GC Luau VM heap delta across settle frames across all UI panels, in bytes. |
+| `$.guard_usage` | Required | object | Highest observed usage of each UI runaway guard across all panels. |
+| `$.guard_usage.memory_bytes` | Optional | object | Peak Luau VM heap bytes against the per-VM memory guard. |
+| `$.guard_usage.memory_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.memory_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.memory_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.frame_host_bytes` | Optional | object | Native bytes that one frame allocated (draw lists, textures, staged scene data, widget records, state values) against the frame host memory guard. |
+| `$.guard_usage.frame_host_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.frame_host_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.frame_host_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.source_bytes` | Optional | object | Loaded ui.luau UTF-8 source bytes against the source size guard. |
+| `$.guard_usage.source_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.source_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.source_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.scene_views` | Optional | object | Highest per-frame embedded scene viewport count against the scene viewport guard. |
+| `$.guard_usage.scene_views.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.scene_views.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.scene_views.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.tensor_values` | Optional | object | Highest tensor element count exposed through sources.tensor against the tensor value guard. |
+| `$.guard_usage.tensor_values.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.tensor_values.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.tensor_values.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.table_rows` | Optional | object | Highest table row count exposed through sources.table against the table row guard. |
+| `$.guard_usage.table_rows.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.table_rows.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.table_rows.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.resource_elements` | Optional | object | Highest resource element count exposed through sources.resource against the resource element guard. |
+| `$.guard_usage.resource_elements.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.resource_elements.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.resource_elements.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.commands` | Optional | object | Highest per-frame outbound cmd.run count against the command count guard. |
+| `$.guard_usage.commands.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.commands.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.commands.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.cmd_array_values` | Optional | object | Highest flat numeric command array length against the command array guard. |
+| `$.guard_usage.cmd_array_values.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.cmd_array_values.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.cmd_array_values.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.cmd_buffer_bytes` | Optional | object | Highest per-frame binary command buffer bytes against the command buffer guard. |
+| `$.guard_usage.cmd_buffer_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.cmd_buffer_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.cmd_buffer_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.anim_channels` | Optional | object | Peak retained animation channels against the LRU capacity. |
+| `$.guard_usage.anim_channels.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.anim_channels.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.anim_channels.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.area_depth` | Optional | object | Highest nested area depth against the area guard. |
+| `$.guard_usage.area_depth.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.area_depth.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.area_depth.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.source_texture_side` | Optional | object | Largest source texture dimension against the texture side guard. |
+| `$.guard_usage.source_texture_side.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.source_texture_side.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.source_texture_side.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.source_texture_texels` | Optional | object | Largest source texture count against the texel guard. |
+| `$.guard_usage.source_texture_texels.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.source_texture_texels.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.source_texture_texels.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.source_scene_points` | Optional | object | Largest source scene batch against the vertex guard. |
+| `$.guard_usage.source_scene_points.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.source_scene_points.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.source_scene_points.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.guard_usage.pick_mask_bytes` | Optional | object | Cumulative mask exports, GPU readbacks, and CPU mask bytes against the frame guard. |
+| `$.guard_usage.pick_mask_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.guard_usage.pick_mask_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.guard_usage.pick_mask_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels` | Required | list of object | Per-panel render images and runtime/layout telemetry. |
+| `$.panels[*].id` | Required | string | The panel's id. |
+| `$.panels[*].primitive` | Required | string | The panel's primitive. |
+| `$.panels[*].width` | Required | integer, minimum `1` | Rendered panel width in pixels. |
+| `$.panels[*].height` | Required | integer, minimum `1` | Rendered panel height in pixels. |
+| `$.panels[*].png_base64` | Required | string | The rendered panel PNG image encoded in base64. |
+| `$.panels[*].frame_ms` | Required | number | Settle-frame render time for this panel, in milliseconds. |
+| `$.panels[*].peak_heap_bytes` | Required | integer, minimum `0` | Peak Luau VM heap bytes for this panel during the check. |
+| `$.panels[*].heap_growth_bytes` | Required | integer | Net post-GC Luau VM heap delta across settle frames for this panel, in bytes. |
+| `$.panels[*].guard_usage` | Required | object | Highest observed usage of each UI runaway guard for this panel. |
+| `$.panels[*].guard_usage.memory_bytes` | Optional | object | Peak Luau VM heap bytes against the per-VM memory guard. |
+| `$.panels[*].guard_usage.memory_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.memory_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.memory_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.frame_host_bytes` | Optional | object | Native bytes that one frame allocated (draw lists, textures, staged scene data, widget records, state values) against the frame host memory guard. |
+| `$.panels[*].guard_usage.frame_host_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.frame_host_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.frame_host_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.source_bytes` | Optional | object | Loaded ui.luau UTF-8 source bytes against the source size guard. |
+| `$.panels[*].guard_usage.source_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.source_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.source_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.scene_views` | Optional | object | Highest per-frame embedded scene viewport count against the scene viewport guard. |
+| `$.panels[*].guard_usage.scene_views.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.scene_views.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.scene_views.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.tensor_values` | Optional | object | Highest tensor element count exposed through sources.tensor against the tensor value guard. |
+| `$.panels[*].guard_usage.tensor_values.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.tensor_values.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.tensor_values.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.table_rows` | Optional | object | Highest table row count exposed through sources.table against the table row guard. |
+| `$.panels[*].guard_usage.table_rows.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.table_rows.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.table_rows.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.resource_elements` | Optional | object | Highest resource element count exposed through sources.resource against the resource element guard. |
+| `$.panels[*].guard_usage.resource_elements.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.resource_elements.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.resource_elements.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.commands` | Optional | object | Highest per-frame outbound cmd.run count against the command count guard. |
+| `$.panels[*].guard_usage.commands.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.commands.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.commands.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.cmd_array_values` | Optional | object | Highest flat numeric command array length against the command array guard. |
+| `$.panels[*].guard_usage.cmd_array_values.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.cmd_array_values.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.cmd_array_values.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.cmd_buffer_bytes` | Optional | object | Highest per-frame binary command buffer bytes against the command buffer guard. |
+| `$.panels[*].guard_usage.cmd_buffer_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.cmd_buffer_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.cmd_buffer_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.anim_channels` | Optional | object | Peak retained animation channels against the LRU capacity. |
+| `$.panels[*].guard_usage.anim_channels.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.anim_channels.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.anim_channels.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.area_depth` | Optional | object | Highest nested area depth against the area guard. |
+| `$.panels[*].guard_usage.area_depth.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.area_depth.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.area_depth.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.source_texture_side` | Optional | object | Largest source texture dimension against the texture side guard. |
+| `$.panels[*].guard_usage.source_texture_side.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.source_texture_side.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.source_texture_side.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.source_texture_texels` | Optional | object | Largest source texture count against the texel guard. |
+| `$.panels[*].guard_usage.source_texture_texels.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.source_texture_texels.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.source_texture_texels.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.source_scene_points` | Optional | object | Largest source scene batch against the vertex guard. |
+| `$.panels[*].guard_usage.source_scene_points.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.source_scene_points.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.source_scene_points.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].guard_usage.pick_mask_bytes` | Optional | object | Cumulative mask exports, GPU readbacks, and CPU mask bytes against the frame guard. |
+| `$.panels[*].guard_usage.pick_mask_bytes.used` | Required | integer, minimum `0` | Highest observed count or byte usage for this guard. |
+| `$.panels[*].guard_usage.pick_mask_bytes.limit` | Required | integer, minimum `0` | Configured runaway guard ceiling. |
+| `$.panels[*].guard_usage.pick_mask_bytes.ratio` | Required | number, minimum `0.0` | Peak usage divided by limit. |
+| `$.panels[*].runtime_error` | Required | string | Runtime or piece error message for this panel, or empty when none. |
+| `$.panels[*].sources_ready` | Optional | integer, minimum `0` | Sources ready for the candidate step. |
+| `$.panels[*].sources_bound` | Optional | integer, minimum `0` | Sources required by the panel. |
+| `$.panels[*].loading` | Optional | boolean | The panel awaits sources or GPU uploads. |
+| `$.panels[*].empty_state` | Optional | boolean | A required source cannot arrive. |
+| `$.panels[*].partial_frame` | Optional | boolean | Caliper refused a candidate that it could not retain safely. |
+| `$.panels[*].shown_step` | Optional | integer or null | The complete step on display, or null for static data. |
+| `$.panels[*].missing_sources` | Required | list of string | Missing or unresolved source names encountered by this panel. |
+| `$.panels[*].empty_sources` | Required | list of string | Empty or unprimed source names encountered by this panel. |
+| `$.panels[*].nan_sources` | Required | list of string | Sources or draw calls in this panel containing NaN or infinite values. |
+| `$.panels[*].clipped_text` | Required | list of string | Rendered text items extending past their clip rectangle beyond tolerance. |
+| `$.panels[*].overlapping_text` | Required | list of string | Pairs of rendered text items whose bounding boxes collide. |
+| `$.replay` | Required | list of object | Per-step offscreen gesture replay frames and same-frame link telemetry; empty when gestures is omitted. |
+| `$.replay[*].step` | Required | integer, minimum `0` | Zero-based index of the replayed gesture step. |
+| `$.replay[*].op` | Required | string | Gesture operation executed on this step. |
+| `$.replay[*].png_base64` | Required | string | Full-frame rendered PNG image after this step, encoded in base64. |
+| `$.replay[*].changed_panels` | Required | list of string | Panel ids whose rendered pixels changed on this step relative to the previous frame. |
+| `$.replay[*].mutated_links` | Required | boolean | True when a panel, control, or shortcut wrote linked state, pick, or cursor values on this step. |
+| `$.replay[*].linked_changed` | Required | boolean | True when linked panels or areas updated their pixels in the same frame as a link write, or when no link write or link assertion occurred. |
+| `$.replay[*].anim_settled` | Required | boolean | True when every UI panel reports that all active host animations have reached their targets after this step. |
+| `$.runtime_errors` | Required | list of string | Runtime errors aggregated across all panels. |
+| `$.missing_sources` | Required | list of string | Missing or unresolved sources aggregated across all panels. |
+| `$.empty_sources` | Required | list of string | Empty or unprimed sources aggregated across all panels. |
+| `$.nan_values` | Required | list of string | Non-finite value sources aggregated across all panels. |
+| `$.clipped_text` | Required | list of string | Clipped text findings aggregated across all panels. |
+| `$.overlapping_text` | Required | list of string | Overlapping text findings aggregated across all panels. |
+| `$.lint` | Required | list of object | Schema errors, UI design lint warnings, rendered layout lint findings, and broken same-frame link findings. |
+| `$.lint[*].severity` | Required | one of `"error"`, `"warning"` | An error blocks reveal. A warning supplies guidance and allows reveal when all other checks pass. |
+| `$.lint[*].code` | Required | string | A stable diagnostic or lint code. |
+| `$.lint[*].message` | Required | string | Description of the finding. Warnings include a remedy. |
+| `$.lint[*].where` | Required | string | Where in the blueprint or panel the finding occurred. |
+| `$.lint[*].line` | Required | integer, minimum `0` | Line number, from 1; 0 when not located. |
+| `$.lint[*].column` | Required | integer, minimum `0` | Column number, from 1; 0 when not located. |
+| `$.checks` | Optional | list of object | Rendered results for each requested size and data fixture. Expected empty or NaN inputs remain visible in each report. |
+| `$.checks[*].panels` | Optional | list of object | Per-panel render images and runtime/layout telemetry. |
+| `$.checks[*].panels[*].id` | Required | string | The panel's id. |
+| `$.checks[*].panels[*].width` | Required | integer, minimum `1` | Rendered panel width in pixels. |
+| `$.checks[*].panels[*].height` | Required | integer, minimum `1` | Rendered panel height in pixels. |
+| `$.checks[*].panels[*].png_base64` | Required | string | The rendered panel PNG image encoded in base64. |
+| `$.checks[*].replay` | Optional | list of object | Per-step offscreen gesture replay frames and same-frame link telemetry; empty when gestures is omitted. |
+| `$.checks[*].replay[*].anim_settled` | Required | boolean | True when every UI panel reports that all active host animations have reached their targets after this step. |
+| `$.checks[*].replay[*].changed_panels` | Required | list of string | Panel ids whose rendered pixels changed on this step relative to the previous frame. |
+| `$.checks[*].replay[*].linked_changed` | Required | boolean | True when linked panels or areas updated their pixels in the same frame as a link write, or when no link write or link assertion occurred. |
+| `$.checks[*].replay[*].mutated_links` | Required | boolean | True when a panel, control, or shortcut wrote linked state, pick, or cursor values on this step. |
+| `$.checks[*].replay[*].op` | Required | string | Gesture operation executed on this step. |
+| `$.checks[*].replay[*].png_base64` | Required | string | Full-frame rendered PNG image after this step, encoded in base64. |
+| `$.checks[*].replay[*].step` | Required | integer, minimum `0` | Zero-based index of the replayed gesture step. |
+| `$.checks[*].runtime_errors` | Optional | list of string | Runtime errors aggregated across all panels. |
+| `$.checks[*].missing_sources` | Optional | list of string | Missing or unresolved sources aggregated across all panels. |
+| `$.checks[*].empty_sources` | Optional | list of string | Empty or unprimed sources aggregated across all panels. |
+| `$.checks[*].nan_values` | Optional | list of string | Non-finite value sources aggregated across all panels. |
+| `$.checks[*].clipped_text` | Optional | list of string | Clipped text findings aggregated across all panels. |
+| `$.checks[*].overlapping_text` | Optional | list of string | Overlapping text findings aggregated across all panels. |
+| `$.checks[*].lint` | Optional | list of object | Schema errors, UI design lint warnings, rendered layout lint findings, and broken same-frame link findings. |
+| `$.checks[*].lint[*].code` | Required | string | A stable diagnostic or lint code. |
+| `$.checks[*].lint[*].column` | Required | integer, minimum `0` | Column number, from 1; 0 when not located. |
+| `$.checks[*].lint[*].line` | Required | integer, minimum `0` | Line number, from 1; 0 when not located. |
+| `$.checks[*].lint[*].message` | Required | string | Description of the finding. Warnings include a remedy. |
+| `$.checks[*].lint[*].severity` | Required | one of `"error"`, `"warning"` | An error blocks reveal. A warning supplies guidance and allows reveal when all other checks pass. |
+| `$.checks[*].lint[*].where` | Required | string | Where in the blueprint or panel the finding occurred. |
+| `$.checks[*].heap_growth_bytes` | Optional | integer | Net post-GC Luau VM heap delta across settle frames across all UI panels, in bytes. |
+| `$.checks[*].peak_heap_bytes` | Optional | integer, minimum `0` | Total peak Luau VM heap bytes across all UI panels during the check. |
+| `$.checks[*].total_frame_ms` | Optional | number | Sum of settle-frame render times across all panels, in milliseconds. |
+| `$.checks[*].fixture` | Optional | one of `"live"`, `"empty"`, `"nan"`, `"constant"`, `"oversized"` | Source fixture for this check. |
+| `$.checks[*].width` | Optional | integer | Window width in pixels. |
+| `$.checks[*].height` | Optional | integer | Window height in pixels. |
 
 ## Source Commands
 
 Source commands add, patch, and remove data sources and transform chains in the active blueprint.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `source_add` | `source.add` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `catalog` (string, optional), `sql` (string, optional), `from` (string, optional), `transform` (list of object, optional), `history` (integer, optional), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Adds a catalog, SQL, or transform data source or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a source to the open blueprint. A blueprint source gives data a name that panels bind. It has exactly one of catalog (a catalog source id from catalog.list, such as live:attn.weights), sql (one read-only SELECT over the workspace's tables) or from (the id of another source of this blueprint), and an optional list of tensor transforms (slice, reduce, normalise) for tensor-shaped data. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `source_patch` | `source.patch` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `patch` (object, required), `dry_run` (boolean, optional, default `false`) | `source` (object, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Patches a source query, catalog, or transform or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a source of the open blueprint with a JSON merge patch (RFC 7386): the keys given replace the source's own, and a key set to null is removed. The id cannot change. The id comes from blueprint.get. Undo restores the source. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `source_remove` | `source.remove` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Removes an unused data source from the blueprint or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a source from the open blueprint. A source that a panel binds, or that another source derives from, cannot be removed until they change. The id comes from blueprint.get. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
+### `source.add`
+
+Adds a catalog, SQL, or transform data source or returns an approval ID at once. The MCP tool is `source_add`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a source to the open blueprint. A blueprint source gives data a name that panels bind. It has exactly one of catalog (a catalog source id from catalog.list, such as live:attn.weights), sql (one read-only SELECT over the workspace's tables) or from (the id of another source of this blueprint), and an optional list of tensor transforms (slice, reduce, normalise) for tensor-shaped data. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The source's id in this blueprint, which panels bind. |
+| `$.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
+| `$.sql` | Optional | string, minLength `1`, maxLength `65536` | One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query. |
+| `$.from` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of another source of this blueprint that this one derives from, usually through transforms. |
+| `$.transform` | Optional | list of object, maxItems `16` | Up to 16 tensor transforms applied in order; only for tensor-shaped data. |
+| `$.transform[*].op` | Required | one of `"slice"`, `"reduce"`, `"normalise"`, `"window"`, `"surface"`, `"path"` | slice selects along one axis; reduce reduces over axes; normalise rescales values; window keeps a range of the source's recent steps as a new leading axis; surface turns a tensor of rank 2 into a height field of geometry; path turns a tensor of rows into a polyline of geometry. |
+| `$.transform[*].axis` | Optional | integer, minimum `-8`, maximum `7` or list of integer, minItems `1`, maxItems `8` | The axis, from -8 to 7, counting from 0 (negative counts from the end). Required for slice and reduce; reduce also takes a list of 1 to 8 axes. normalise without an axis covers the whole tensor. |
+| `$.transform[*].axis[*]` | Each item | integer, minimum `-8`, maximum `7` |  |
+| `$.transform[*].index` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the one index to keep, negative counting from the end; it drops the axis. Not with start, stop or step. A number or a reference. |
+| `$.transform[*].index.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.transform[*].index.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.transform[*].index.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.transform[*].index.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.transform[*].index.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.transform[*].index.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.transform[*].start` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the first index, Python style, negative allowed; window: the first step number, included. A number or a reference. |
+| `$.transform[*].start.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.transform[*].start.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.transform[*].start.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.transform[*].start.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.transform[*].start.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.transform[*].start.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.transform[*].stop` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the index to stop before, Python style; window: the last step number, included. A number or a reference. |
+| `$.transform[*].stop.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.transform[*].stop.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.transform[*].stop.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.transform[*].stop.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.transform[*].stop.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.transform[*].stop.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.transform[*].steps` | Optional | integer, minimum `1`, maximum `65536` or object | window: the last N kept steps up to the cursor; not with start or stop. A number or a reference. |
+| `$.transform[*].steps.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.transform[*].steps.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.transform[*].steps.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.transform[*].steps.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.transform[*].steps.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.transform[*].steps.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.transform[*].step` | Optional | integer, minimum `1`, maximum `9007199254740991` | slice: the step, at least 1. |
+| `$.transform[*].fn` | Optional | one of `"mean"`, `"sum"`, `"min"`, `"max"`, `"std"`, `"var"`, `"norm"`, `"argmax"`, `"argmin"`, `"entropy"` | reduce: the function; entropy treats the axis as a probability distribution, in nats; argmax and argmin take one axis. |
+| `$.transform[*].keepdims` | Optional | boolean | reduce: keep the reduced axes with size 1; false by default. |
+| `$.transform[*].mode` | Optional | one of `"minmax"`, `"zscore"`, `"softmax"`, `"l2"` | normalise: the rescaling. |
+| `$.transform[*].max_cells` | Optional | integer, minimum `1`, maximum `262144` | surface: the most cells of the height field, from 1 to 262144; 32768 when absent. |
+| `$.transform[*].pool` | Optional | one of `"mean"`, `"max"`, `"min"` | surface: how the cells merge when the tensor has more than max_cells; mean when absent. |
+| `$.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
+| `$.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
+| `$.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.history` | Optional | integer, minimum `0`, maximum `65536` | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The source's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `source.patch`
+
+Patches a source query, catalog, or transform or returns an approval ID at once. The MCP tool is `source_patch`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a source of the open blueprint with a JSON merge patch (RFC 7386): the keys given replace the source's own, and a key set to null is removed. The id cannot change. The id comes from blueprint.get. Undo restores the source. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The source's id in the open blueprint. |
+| `$.patch` | Required | object | The keys to change: catalog, sql, from, transform or history; null removes one. |
+| `$.patch.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` or null | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
+| `$.patch.sql` | Optional | string, minLength `1`, maxLength `65536` or null | One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query. |
+| `$.patch.from` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` or null | The id of another source of this blueprint that this one derives from, usually through transforms. |
+| `$.patch.transform` | Optional | list of object, maxItems `16` or null | Up to 16 tensor transforms applied in order; only for tensor-shaped data. |
+| `$.patch.transform[*].op` | Required | one of `"slice"`, `"reduce"`, `"normalise"`, `"window"`, `"surface"`, `"path"` | slice selects along one axis; reduce reduces over axes; normalise rescales values; window keeps a range of the source's recent steps as a new leading axis; surface turns a tensor of rank 2 into a height field of geometry; path turns a tensor of rows into a polyline of geometry. |
+| `$.patch.transform[*].axis` | Optional | integer, minimum `-8`, maximum `7` or list of integer, minItems `1`, maxItems `8` | The axis, from -8 to 7, counting from 0 (negative counts from the end). Required for slice and reduce; reduce also takes a list of 1 to 8 axes. normalise without an axis covers the whole tensor. |
+| `$.patch.transform[*].axis[*]` | Each item | integer, minimum `-8`, maximum `7` |  |
+| `$.patch.transform[*].index` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the one index to keep, negative counting from the end; it drops the axis. Not with start, stop or step. A number or a reference. |
+| `$.patch.transform[*].index.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.patch.transform[*].index.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.patch.transform[*].index.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.patch.transform[*].index.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.transform[*].index.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.transform[*].index.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.transform[*].start` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the first index, Python style, negative allowed; window: the first step number, included. A number or a reference. |
+| `$.patch.transform[*].start.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.patch.transform[*].start.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.patch.transform[*].start.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.patch.transform[*].start.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.transform[*].start.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.transform[*].start.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.transform[*].stop` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the index to stop before, Python style; window: the last step number, included. A number or a reference. |
+| `$.patch.transform[*].stop.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.patch.transform[*].stop.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.patch.transform[*].stop.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.patch.transform[*].stop.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.transform[*].stop.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.transform[*].stop.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.transform[*].steps` | Optional | integer, minimum `1`, maximum `65536` or object | window: the last N kept steps up to the cursor; not with start or stop. A number or a reference. |
+| `$.patch.transform[*].steps.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.patch.transform[*].steps.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.patch.transform[*].steps.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.patch.transform[*].steps.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.transform[*].steps.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.transform[*].steps.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.transform[*].step` | Optional | integer, minimum `1`, maximum `9007199254740991` | slice: the step, at least 1. |
+| `$.patch.transform[*].fn` | Optional | one of `"mean"`, `"sum"`, `"min"`, `"max"`, `"std"`, `"var"`, `"norm"`, `"argmax"`, `"argmin"`, `"entropy"` | reduce: the function; entropy treats the axis as a probability distribution, in nats; argmax and argmin take one axis. |
+| `$.patch.transform[*].keepdims` | Optional | boolean | reduce: keep the reduced axes with size 1; false by default. |
+| `$.patch.transform[*].mode` | Optional | one of `"minmax"`, `"zscore"`, `"softmax"`, `"l2"` | normalise: the rescaling. |
+| `$.patch.transform[*].max_cells` | Optional | integer, minimum `1`, maximum `262144` | surface: the most cells of the height field, from 1 to 262144; 32768 when absent. |
+| `$.patch.transform[*].pool` | Optional | one of `"mean"`, `"max"`, `"min"` | surface: how the cells merge when the tensor has more than max_cells; mean when absent. |
+| `$.patch.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
+| `$.patch.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
+| `$.patch.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.patch.history` | Optional | integer, minimum `0`, maximum `65536` or null | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.source` | Required | object | The source as it is now, or would be after a dry run. |
+| `$.source.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The source's id in this blueprint, which panels bind. |
+| `$.source.catalog` | Optional | string, minLength `3`, maxLength `256`, pattern `"^(table\|tensor\|live\|feed\|metric\|run):.+$"` | A catalog source id, from catalog.list, such as live:attn.weights or table:run42_metrics. |
+| `$.source.sql` | Optional | string, minLength `1`, maxLength `65536` | One read-only SELECT (DuckDB SQL) over the workspace's tables, named as in data.query. |
+| `$.source.from` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of another source of this blueprint that this one derives from, usually through transforms. |
+| `$.source.transform` | Optional | list of object, maxItems `16` | Up to 16 tensor transforms applied in order; only for tensor-shaped data. |
+| `$.source.transform[*].op` | Required | one of `"slice"`, `"reduce"`, `"normalise"`, `"window"`, `"surface"`, `"path"` | slice selects along one axis; reduce reduces over axes; normalise rescales values; window keeps a range of the source's recent steps as a new leading axis; surface turns a tensor of rank 2 into a height field of geometry; path turns a tensor of rows into a polyline of geometry. |
+| `$.source.transform[*].axis` | Optional | integer, minimum `-8`, maximum `7` or list of integer, minItems `1`, maxItems `8` | The axis, from -8 to 7, counting from 0 (negative counts from the end). Required for slice and reduce; reduce also takes a list of 1 to 8 axes. normalise without an axis covers the whole tensor. |
+| `$.source.transform[*].axis[*]` | Each item | integer, minimum `-8`, maximum `7` |  |
+| `$.source.transform[*].index` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the one index to keep, negative counting from the end; it drops the axis. Not with start, stop or step. A number or a reference. |
+| `$.source.transform[*].index.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.source.transform[*].index.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.source.transform[*].index.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.source.transform[*].index.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.source.transform[*].index.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.source.transform[*].index.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.source.transform[*].start` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the first index, Python style, negative allowed; window: the first step number, included. A number or a reference. |
+| `$.source.transform[*].start.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.source.transform[*].start.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.source.transform[*].start.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.source.transform[*].start.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.source.transform[*].start.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.source.transform[*].start.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.source.transform[*].stop` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or object | slice: the index to stop before, Python style; window: the last step number, included. A number or a reference. |
+| `$.source.transform[*].stop.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.source.transform[*].stop.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.source.transform[*].stop.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.source.transform[*].stop.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.source.transform[*].stop.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.source.transform[*].stop.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.source.transform[*].steps` | Optional | integer, minimum `1`, maximum `65536` or object | window: the last N kept steps up to the cursor; not with start or stop. A number or a reference. |
+| `$.source.transform[*].steps.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.source.transform[*].steps.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.source.transform[*].steps.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.source.transform[*].steps.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.source.transform[*].steps.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.source.transform[*].steps.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.source.transform[*].step` | Optional | integer, minimum `1`, maximum `9007199254740991` | slice: the step, at least 1. |
+| `$.source.transform[*].fn` | Optional | one of `"mean"`, `"sum"`, `"min"`, `"max"`, `"std"`, `"var"`, `"norm"`, `"argmax"`, `"argmin"`, `"entropy"` | reduce: the function; entropy treats the axis as a probability distribution, in nats; argmax and argmin take one axis. |
+| `$.source.transform[*].keepdims` | Optional | boolean | reduce: keep the reduced axes with size 1; false by default. |
+| `$.source.transform[*].mode` | Optional | one of `"minmax"`, `"zscore"`, `"softmax"`, `"l2"` | normalise: the rescaling. |
+| `$.source.transform[*].max_cells` | Optional | integer, minimum `1`, maximum `262144` | surface: the most cells of the height field, from 1 to 262144; 32768 when absent. |
+| `$.source.transform[*].pool` | Optional | one of `"mean"`, `"max"`, `"min"` | surface: how the cells merge when the tensor has more than max_cells; mean when absent. |
+| `$.source.transform[*].columns` | Optional | list of integer, minItems `2`, maxItems `3` | path: the two or three column indices that give the coordinates; the first three columns when absent. |
+| `$.source.transform[*].columns[*]` | Each item | integer, minimum `0` |  |
+| `$.source.transform[*].max_points` | Optional | integer, minimum `2`, maximum `1048576` | path: the most points of the polyline, from 2 to 1048576; 65536 when absent. |
+| `$.source.history` | Optional | integer, minimum `0`, maximum `65536` | The steps the app keeps for a source whose root is a live tensor, from 0 to 65536; 64 when absent for such a source without from. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `source.remove`
+
+Removes an unused data source from the blueprint or returns an approval ID at once. The MCP tool is `source_remove`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a source from the open blueprint. A source that a panel binds, or that another source derives from, cannot be removed until they change. The id comes from blueprint.get. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The source's id in the open blueprint. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The removed source's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
 
 ## Panel Commands
 
 Panel commands create, patch, remove, render, and read data from blueprint panels.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `panel_create` | `panel.create` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `primitive` (one of `"series"`, `"heatmap"`, `"points"`, `"histogram"`, `"table"`, `"image"`, `"text"`, `"scene"`, `"ui"`, required), `title` (string, optional), `closable` (boolean, optional), `bind` (object, optional), `entity` (list, optional), `annotation` (list, optional), `options` (object, optional), `place` (object, optional), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Adds a plot, table, image, text, scene, or UI panel or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a panel to the open blueprint. A panel draws one primitive from the sources it binds: series (lines), heatmap (a colour-mapped grid), points (a 2-D or 3-D cloud), histogram, table, image, text, scene or ui. bind maps each slot of the primitive to a blueprint source id, or to &lt;source&gt;.&lt;column&gt; for one column of a tabular source. place puts it beside, above, below or in tabs with another panel; without place, the panel goes to the right of the whole layout. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `panel_patch` | `panel.patch` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `patch` (object, required), `dry_run` (boolean, optional, default `false`) | `panel` (object, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Patches a panel title, primitive, data, or legend or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a panel of the open blueprint with a JSON merge patch (RFC 7386) of its title, primitive, bindings and options: the keys given replace the panel's own, a key set to null is removed, and bind and options merge key by key. The id cannot change. The id comes from blueprint.get. Undo restores the panel. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `panel_remove` | `panel.remove` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | `panel.not_closable`, `layout.locked` | Removes a closable panel from the blueprint or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a panel from the open blueprint and from its layout. Refuses with panel.not_closable when the panel sets closable to false, and with layout.locked when the layout is locked. The id comes from blueprint.get. Undo restores it in its place. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `panel_render` | `panel.render` | `read` | `read-only`, `frame-thread`, `png-image` | `id` (string, required), `width` (integer, optional, default `800`), `height` (integer, optional, default `500`) | `png_base64` (string, required), `width` (integer, required), `height` (integer, required) | None stated | Renders one panel of the active blueprint offscreen and returns a PNG image. | Draws one panel of the open blueprint off screen and returns it as a PNG image, so that you can check what it looks like. width and height are in pixels, 800 by 500 by default. The id comes from blueprint.get. It changes nothing. |
-| `panel_data` | `panel.data` | `read` | `read-only`, `frame-thread` | `panel` (string, required), `instrument` (string, optional), `cursor_step` (integer or null, optional), `known` (string, optional) | `panel` (string, required), `primitive` (string, required), `version` (string, required), `unchanged` (boolean, required), `error` (object or null, required), `state` (object or null, required), `bounds` (list of string, required), `source_gate` (object, optional), `data` (object or null, required) | None stated | Reads the resolved plot, table, scene, or UI data of one blueprint panel. | Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint or the catalog change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing. |
+### `panel.create`
+
+Adds a plot, table, image, text, scene, or UI panel or returns an approval ID at once. The MCP tool is `panel_create`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a panel to the open blueprint. A panel draws one primitive from the sources it binds: series (lines), heatmap (a colour-mapped grid), points (a 2-D or 3-D cloud), histogram, table, image, text, scene or ui. bind maps each slot of the primitive to a blueprint source id, or to &lt;source&gt;.&lt;column&gt; for one column of a tabular source. place puts it beside, above, below or in tabs with another panel; without place, the panel goes to the right of the whole layout. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new panel's id. |
+| `$.primitive` | Required | one of `"series"`, `"heatmap"`, `"points"`, `"histogram"`, `"table"`, `"image"`, `"text"`, `"scene"`, `"ui"` | What the panel draws. Required slots: series y; heatmap values; points x and y, or positions; histogram values; table rows; image values; text none; scene scene; ui none (optional named series slots). |
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The panel's title; the id when absent. |
+| `$.closable` | Optional | boolean | Whether the panel can be closed or removed; true when absent. |
+| `$.bind` | Optional | object | The bindings by slot: a blueprint source id, or &lt;source&gt;.&lt;column&gt; for one column of a tabular source. |
+| `$.bind.x` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works. |
+| `$.bind.x.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.x.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.x.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.x.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.x.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.x.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.y` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or list of string, minItems `1`, maxItems `16` or object | series: one binding or a list of 1 to 16 bindings drawn as lines; points: the y coordinates. A reference to a text state whose choices are source ids also works. |
+| `$.bind.y[*]` | Each item | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` |  |
+| `$.bind.y.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.y.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.y.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.y.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.y.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.y.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.z` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: the z coordinates, for a 3-D cloud. A reference to a text state whose choices are source ids also works. |
+| `$.bind.z.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.z.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.z.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.z.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.z.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.z.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.color` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: a value per point that sets its colour through the colormap. A reference to a text state whose choices are source ids also works. |
+| `$.bind.color.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.color.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.color.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.color.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.color.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.color.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.size` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: a value per point that sets its size. A reference to a text state whose choices are source ids also works. |
+| `$.bind.size.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.size.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.size.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.size.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.size.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.size.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.positions` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: a tensor of shape &#91;n, 2&#93; or &#91;n, 3&#93;, instead of x, y and z. A reference to a text state whose choices are source ids also works. |
+| `$.bind.positions.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.positions.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.positions.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.positions.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.positions.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.positions.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.values` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | heatmap: a rank-2 tensor; histogram: the values to count; image: a tensor &#91;H, W&#93;, &#91;H, W, 3&#93; or &#91;H, W, 4&#93;. A reference to a text state whose choices are source ids also works. |
+| `$.bind.values.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.values.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.values.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.values.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.values.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.values.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.rows` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` or object | table: the id of a tabular source whose rows are shown. A reference to a text state whose choices are source ids also works. |
+| `$.bind.rows.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.rows.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.rows.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.rows.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.rows.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.rows.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.value` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | text: a column, shown as its last value, or a tensor of one element. A reference to a text state whose choices are source ids also works. |
+| `$.bind.value.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.value.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.value.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.value.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.value.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.value.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.scene` | Optional | string, minLength `6`, maxLength `256`, pattern `"^live:.+$"` or object | scene: the live scene of the attached script, as live:&lt;scene name&gt;, such as live:model; catalog.list names the scenes. A reference to a text state whose choices are source ids also works. |
+| `$.bind.scene.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.scene.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.scene.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.scene.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.scene.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.scene.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.bind.*` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | ui: a named slot binding (up to 16 slots whose names match id) read by ui.luau through sources.series, sources.tensor or sources.table. |
+| `$.bind.*.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.bind.*.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.bind.*.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.bind.*.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.bind.*.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.bind.*.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.entity` | Optional | list, maxItems `256` | scene: the entities of the panel's scene, as a list of entity tables. |
+| `$.entity[*]` | Each item | any value | An entity table, a JSON object. |
+| `$.annotation` | Optional | list, maxItems `256` | The annotations of the panel, as a list of annotation tables. |
+| `$.annotation[*]` | Each item | any value | An annotation table, a JSON object. |
+| `$.options` | Optional | object | The primitive's options. |
+| `$.options.x_label` | Optional | string, maxLength `256` | series, heatmap, points and histogram: the label of the x axis. |
+| `$.options.y_label` | Optional | string, maxLength `256` | series, heatmap, points and histogram: the label of the y axis. |
+| `$.options.z_label` | Optional | string, maxLength `256` | points: the label of the z axis. |
+| `$.options.x_range` | Optional | list of number, minItems `2`, maxItems `2` or object | series: a fixed x range, &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.options.x_range.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.options.x_range.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.options.x_range.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.options.x_range.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.options.x_range.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.options.x_range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.options.y_range` | Optional | list of number, minItems `2`, maxItems `2` or object | series: a fixed y range, &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.options.y_range.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.options.y_range.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.options.y_range.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.options.y_range.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.options.y_range.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.options.y_range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.options.range` | Optional | list of number, minItems `2`, maxItems `2` or object | heatmap and image: the values at the ends of the colormap; histogram: the binned range; &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.options.range.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.options.range.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.options.range.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.options.range.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.options.range.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.options.range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.options.x_log` | Optional | boolean | series: a log scale on the x axis. |
+| `$.options.y_log` | Optional | boolean | series: a log scale on the y axis; histogram: on the counts. |
+| `$.options.colormap` | Optional | one of `"viridis"`, `"magma"`, `"rdbu"`, `"greys"`, `"cividis"`, `"inferno"`, `"plasma"`, `"turbo"`, `"twilight"`, `"coolwarm"`, `"batlow"`, `"vik"`, `"roma"`, `"oslo"`, `"lajolla"`, `"berlin"` | heatmap and points: the colormap; viridis for a heatmap when absent. A blueprint file may also give a reference to a text state whose choices are colormap names, as an entity's colormap does. |
+| `$.options.bins` | Optional | integer, minimum `1`, maximum `65536` | histogram: the number of bins, from 1 to 65536; 64 by default. |
+| `$.options.columns` | Optional | list of string, minItems `1`, maxItems `256` | table: the columns to show, in order, each once. |
+| `$.options.columns[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.options.text` | Optional | string, maxLength `16384` | text: static text to show. |
+| `$.options.up` | Optional | one of `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"`, `"-z"` | scene: the axis kept upright; the scene's own when absent. |
+| `$.options.view_camera` | Optional | object or string, minLength `1`, maxLength `255` | scene: the camera the panel opens on, an orbit object or the entity path of a camera in the scene; the scene's own when absent. |
+| `$.options.view_camera.target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.options.view_camera.distance` | Optional | number, minimum `0` | The distance from the target, above 0. |
+| `$.options.view_camera.azimuth` | Optional | number | The orbit's azimuth in degrees, read against up. |
+| `$.options.view_camera.elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees, from -89 to 89. |
+| `$.options.include` | Optional | list of string, minItems `1`, maxItems `64` | scene: entity path patterns to draw, where * matches one path segment and ** any number; every entity when absent. |
+| `$.options.include[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.options.exclude` | Optional | list of string, minItems `1`, maxItems `64` | scene: entity path patterns not to draw, applied after include. |
+| `$.options.exclude[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.options.labels` | Optional | boolean | scene: whether the entities' labels are drawn; true by default. |
+| `$.options.axes` | Optional | boolean | scene: whether the axes and the ground grid are drawn; true by default. |
+| `$.options.scale_bar` | Optional | boolean | scene: whether a scale bar in the scene's units is drawn; false by default. |
+| `$.options.legend` | Optional | one of `"auto"` or one of `true`, `false` | auto, true or false; auto shows a legend for two series or more, or a colormap. |
+| `$.options.box` | Optional | string, minLength `4`, maxLength `4` or list of number, minItems `3`, maxItems `3` | scene with entities: the data box, auto or three positive proportions of its x, y and z sides. |
+| `$.options.box[*]` | Each item | number, minimum `0` |  |
+| `$.options.views` | Optional | list of object, maxItems `16` | scene: the saved views, each with a unique name. |
+| `$.options.views[*].name` | Required | string, minLength `1`, maxLength `64` | The view's name, unique in the panel. |
+| `$.options.views[*].target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.options.views[*].distance` | Optional | number, minimum `0` | The distance from the target. |
+| `$.options.views[*].azimuth` | Optional | number | The orbit's azimuth in degrees. |
+| `$.options.views[*].elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
+| `$.options.select` | Optional | object | A pick on the panel writes one of its fields into a state variable. |
+| `$.options.select.state` | Required | string, minLength `1`, maxLength `64` | The state variable that the pick writes. |
+| `$.options.select.field` | Required | string, minLength `1`, maxLength `32` | The pick field it writes, such as column, row, index or value. |
+| `$.options.select.entity` | Optional | string, minLength `1`, maxLength `255` | Only a pick on this entity writes. |
+| `$.options.format` | Optional | string, minLength `1`, maxLength `1024` | text: a bound text in the format language, in place of text. |
+| `$.options.fields` | Optional | any value | text: a JSON object that gives each name of the format a reference or a source id. |
+| `$.place` | Optional | object | Where to put the panel, next to another panel of the layout. |
+| `$.place.target` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of a panel already in the layout. |
+| `$.place.where` | Required | one of `"beside"`, `"above"`, `"below"`, `"tabbed"` | beside puts it to the right of the target; tabbed shows both in tabs. |
+| `$.place.ratio` | Optional | number, minimum `0.05`, maximum `0.95`, default `0.5` | The share of the space the new panel gets; 0.5 when absent. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The new panel's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `panel.patch`
+
+Patches a panel title, primitive, data, or legend or returns an approval ID at once. The MCP tool is `panel_patch`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a panel of the open blueprint with a JSON merge patch (RFC 7386) of its title, primitive, bindings and options: the keys given replace the panel's own, a key set to null is removed, and bind and options merge key by key. The id cannot change. The id comes from blueprint.get. Undo restores the panel. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.patch` | Required | object | The keys to change; null removes one. |
+| `$.patch.title` | Optional | string, minLength `1`, maxLength `256` or null | The panel's title. |
+| `$.patch.closable` | Optional | boolean or null | Whether the panel can be closed or removed; null restores the default (true). |
+| `$.patch.primitive` | Optional | one of `"series"`, `"heatmap"`, `"points"`, `"histogram"`, `"table"`, `"image"`, `"text"`, `"scene"`, `"ui"` | What the panel draws. |
+| `$.patch.bind` | Optional | object | Slots to bind, or null to unbind one. |
+| `$.patch.bind.x` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.x.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.x.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.x.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.x.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.x.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.x.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.y` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or list of string, minItems `1`, maxItems `16` or object or null | series: one binding or a list of 1 to 16 bindings drawn as lines; points: the y coordinates. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.y[*]` | Each item | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` |  |
+| `$.patch.bind.y.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.y.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.y.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.y.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.y.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.y.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.z` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | points: the z coordinates, for a 3-D cloud. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.z.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.z.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.z.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.z.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.z.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.z.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.color` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | points: a value per point that sets its colour through the colormap. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.color.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.color.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.color.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.color.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.color.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.color.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.size` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | points: a value per point that sets its size. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.size.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.size.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.size.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.size.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.size.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.size.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.positions` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | points: a tensor of shape &#91;n, 2&#93; or &#91;n, 3&#93;, instead of x, y and z. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.positions.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.positions.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.positions.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.positions.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.positions.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.positions.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.values` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | heatmap: a rank-2 tensor; histogram: the values to count; image: a tensor &#91;H, W&#93;, &#91;H, W, 3&#93; or &#91;H, W, 4&#93;. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.values.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.values.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.values.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.values.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.values.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.values.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.rows` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` or object or null | table: the id of a tabular source whose rows are shown. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.rows.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.rows.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.rows.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.rows.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.rows.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.rows.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.value` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | text: a column, shown as its last value, or a tensor of one element. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.value.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.value.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.value.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.value.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.value.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.value.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.scene` | Optional | string, minLength `6`, maxLength `256`, pattern `"^live:.+$"` or object or null | scene: the live scene of the attached script, as live:&lt;scene name&gt;, such as live:model; catalog.list names the scenes. A reference to a text state whose choices are source ids also works. |
+| `$.patch.bind.scene.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.scene.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.scene.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.scene.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.scene.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.scene.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.bind.*` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object or null | ui: a named slot binding (up to 16 slots whose names match id) read by ui.luau through sources.series, sources.tensor or sources.table. |
+| `$.patch.bind.*.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.bind.*.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.bind.*.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.bind.*.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.bind.*.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.bind.*.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.options` | Optional | object | Options to set, or null to clear one. |
+| `$.patch.options.x_label` | Optional | string, maxLength `256` or null | series, heatmap, points and histogram: the label of the x axis. |
+| `$.patch.options.y_label` | Optional | string, maxLength `256` or null | series, heatmap, points and histogram: the label of the y axis. |
+| `$.patch.options.z_label` | Optional | string, maxLength `256` or null | points: the label of the z axis. |
+| `$.patch.options.x_range` | Optional | list of number, minItems `2`, maxItems `2` or object or null | series: a fixed x range, &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.patch.options.x_range.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.options.x_range.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.options.x_range.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.options.x_range.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.options.x_range.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.options.x_range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.options.y_range` | Optional | list of number, minItems `2`, maxItems `2` or object or null | series: a fixed y range, &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.patch.options.y_range.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.options.y_range.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.options.y_range.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.options.y_range.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.options.y_range.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.options.y_range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.options.range` | Optional | list of number, minItems `2`, maxItems `2` or object or null | heatmap and image: the values at the ends of the colormap; histogram: the binned range; &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.patch.options.range.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.options.range.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.options.range.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.options.range.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.options.range.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.options.range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.options.x_log` | Optional | boolean or null | series: a log scale on the x axis. |
+| `$.patch.options.y_log` | Optional | boolean or null | series: a log scale on the y axis; histogram: on the counts. |
+| `$.patch.options.colormap` | Optional | one of `"viridis"`, `"magma"`, `"rdbu"`, `"greys"`, `"cividis"`, `"inferno"`, `"plasma"`, `"turbo"`, `"twilight"`, `"coolwarm"`, `"batlow"`, `"vik"`, `"roma"`, `"oslo"`, `"lajolla"`, `"berlin"` or null | heatmap and points: the colormap; viridis for a heatmap when absent. A blueprint file may also give a reference to a text state whose choices are colormap names, as an entity's colormap does. |
+| `$.patch.options.bins` | Optional | integer, minimum `1`, maximum `65536` or null | histogram: the number of bins, from 1 to 65536; 64 by default. |
+| `$.patch.options.columns` | Optional | list of string, minItems `1`, maxItems `256` or null | table: the columns to show, in order, each once. |
+| `$.patch.options.columns[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.patch.options.text` | Optional | string, maxLength `16384` or null | text: static text to show. |
+| `$.patch.options.up` | Optional | one of `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"`, `"-z"` or null | scene: the axis kept upright; the scene's own when absent. |
+| `$.patch.options.view_camera` | Optional | object or string, minLength `1`, maxLength `255` or null | scene: the camera the panel opens on, an orbit object or the entity path of a camera in the scene; the scene's own when absent. |
+| `$.patch.options.view_camera.target` | Optional | list of number, minItems `3`, maxItems `3` or null | The point the orbit looks at. |
+| `$.patch.options.view_camera.distance` | Optional | number, minimum `0` or null | The distance from the target, above 0. |
+| `$.patch.options.view_camera.azimuth` | Optional | number or null | The orbit's azimuth in degrees, read against up. |
+| `$.patch.options.view_camera.elevation` | Optional | number, minimum `-89`, maximum `89` or null | The orbit's elevation in degrees, from -89 to 89. |
+| `$.patch.options.include` | Optional | list of string, minItems `1`, maxItems `64` or null | scene: entity path patterns to draw, where * matches one path segment and ** any number; every entity when absent. |
+| `$.patch.options.include[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.patch.options.exclude` | Optional | list of string, minItems `1`, maxItems `64` or null | scene: entity path patterns not to draw, applied after include. |
+| `$.patch.options.exclude[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.patch.options.labels` | Optional | boolean or null | scene: whether the entities' labels are drawn; true by default. |
+| `$.patch.options.axes` | Optional | boolean or null | scene: whether the axes and the ground grid are drawn; true by default. |
+| `$.patch.options.scale_bar` | Optional | boolean or null | scene: whether a scale bar in the scene's units is drawn; false by default. |
+| `$.patch.options.legend` | Optional | one of `"auto"` or one of `true`, `false` or null | auto, true or false; auto shows a legend for two series or more, or a colormap. |
+| `$.patch.options.box` | Optional | string, minLength `4`, maxLength `4` or list of number, minItems `3`, maxItems `3` or null | scene with entities: the data box, auto or three positive proportions of its x, y and z sides. |
+| `$.patch.options.box[*]` | Each item | number, minimum `0` |  |
+| `$.patch.options.views` | Optional | list of object, maxItems `16` or null | scene: the saved views, each with a unique name. |
+| `$.patch.options.views[*].name` | Required | string, minLength `1`, maxLength `64` | The view's name, unique in the panel. |
+| `$.patch.options.views[*].target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.patch.options.views[*].distance` | Optional | number, minimum `0` | The distance from the target. |
+| `$.patch.options.views[*].azimuth` | Optional | number | The orbit's azimuth in degrees. |
+| `$.patch.options.views[*].elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
+| `$.patch.options.select` | Optional | object or null | A pick on the panel writes one of its fields into a state variable. |
+| `$.patch.options.select.state` | Optional | string, minLength `1`, maxLength `64` or null | The state variable that the pick writes. |
+| `$.patch.options.select.field` | Optional | string, minLength `1`, maxLength `32` or null | The pick field it writes, such as column, row, index or value. |
+| `$.patch.options.select.entity` | Optional | string, minLength `1`, maxLength `255` or null | Only a pick on this entity writes. |
+| `$.patch.options.format` | Optional | string, minLength `1`, maxLength `1024` or null | text: a bound text in the format language, in place of text. |
+| `$.patch.options.fields` | Optional | any value | text: a JSON object that gives each name of the format a reference or a source id. |
+| `$.patch.entity` | Optional | list, maxItems `256` or null | scene: the entities of the scene; the list replaces the panel's own, and null removes them. |
+| `$.patch.entity[*]` | Each item | any value | An entity table, a JSON object. |
+| `$.patch.annotation` | Optional | list, maxItems `256` or null | The annotations of the panel; the list replaces the panel's own, and null removes them. |
+| `$.patch.annotation[*]` | Each item | any value | An annotation table, a JSON object. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | object | The panel as it is now, or would be after a dry run. |
+| `$.panel.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id. |
+| `$.panel.primitive` | Required | one of `"series"`, `"heatmap"`, `"points"`, `"histogram"`, `"table"`, `"image"`, `"text"`, `"scene"`, `"ui"` | What the panel draws. |
+| `$.panel.title` | Required | string or null | The panel's title, or null when it has none. |
+| `$.panel.closable` | Optional | boolean | Whether the person or a command can close or remove the panel; true when absent. |
+| `$.panel.bind` | Required | object | The panel's bindings, by slot. |
+| `$.panel.bind.x` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.x.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.x.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.x.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.x.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.x.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.x.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.y` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or list of string, minItems `1`, maxItems `16` or object | series: one binding or a list of 1 to 16 bindings drawn as lines; points: the y coordinates. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.y[*]` | Each item | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` |  |
+| `$.panel.bind.y.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.y.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.y.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.y.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.y.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.y.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.z` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: the z coordinates, for a 3-D cloud. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.z.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.z.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.z.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.z.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.z.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.z.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.color` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: a value per point that sets its colour through the colormap. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.color.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.color.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.color.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.color.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.color.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.color.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.size` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: a value per point that sets its size. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.size.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.size.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.size.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.size.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.size.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.size.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.positions` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | points: a tensor of shape &#91;n, 2&#93; or &#91;n, 3&#93;, instead of x, y and z. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.positions.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.positions.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.positions.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.positions.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.positions.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.positions.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.values` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | heatmap: a rank-2 tensor; histogram: the values to count; image: a tensor &#91;H, W&#93;, &#91;H, W, 3&#93; or &#91;H, W, 4&#93;. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.values.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.values.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.values.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.values.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.values.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.values.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.rows` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` or object | table: the id of a tabular source whose rows are shown. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.rows.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.rows.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.rows.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.rows.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.rows.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.rows.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.value` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | text: a column, shown as its last value, or a tensor of one element. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.value.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.value.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.value.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.value.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.value.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.value.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.scene` | Optional | string, minLength `6`, maxLength `256`, pattern `"^live:.+$"` or object | scene: the live scene of the attached script, as live:&lt;scene name&gt;, such as live:model; catalog.list names the scenes. A reference to a text state whose choices are source ids also works. |
+| `$.panel.bind.scene.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.scene.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.scene.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.scene.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.scene.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.scene.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.bind.*` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | ui: a named slot binding (up to 16 slots whose names match id) read by ui.luau through sources.series, sources.tensor or sources.table. |
+| `$.panel.bind.*.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.bind.*.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.bind.*.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.bind.*.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.bind.*.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.bind.*.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.options` | Required | object | The panel's options. |
+| `$.panel.options.x_label` | Optional | string, maxLength `256` | series, heatmap, points and histogram: the label of the x axis. |
+| `$.panel.options.y_label` | Optional | string, maxLength `256` | series, heatmap, points and histogram: the label of the y axis. |
+| `$.panel.options.z_label` | Optional | string, maxLength `256` | points: the label of the z axis. |
+| `$.panel.options.x_range` | Optional | list of number, minItems `2`, maxItems `2` or object | series: a fixed x range, &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.panel.options.x_range.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.options.x_range.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.options.x_range.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.options.x_range.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.options.x_range.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.options.x_range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.options.y_range` | Optional | list of number, minItems `2`, maxItems `2` or object | series: a fixed y range, &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.panel.options.y_range.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.options.y_range.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.options.y_range.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.options.y_range.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.options.y_range.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.options.y_range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.options.range` | Optional | list of number, minItems `2`, maxItems `2` or object | heatmap and image: the values at the ends of the colormap; histogram: the binned range; &#91;min, max&#93; with min below max, or a reference to a range. |
+| `$.panel.options.range.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.panel.options.range.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.panel.options.range.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.panel.options.range.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.panel.options.range.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.panel.options.range.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.panel.options.x_log` | Optional | boolean | series: a log scale on the x axis. |
+| `$.panel.options.y_log` | Optional | boolean | series: a log scale on the y axis; histogram: on the counts. |
+| `$.panel.options.colormap` | Optional | one of `"viridis"`, `"magma"`, `"rdbu"`, `"greys"`, `"cividis"`, `"inferno"`, `"plasma"`, `"turbo"`, `"twilight"`, `"coolwarm"`, `"batlow"`, `"vik"`, `"roma"`, `"oslo"`, `"lajolla"`, `"berlin"` | heatmap and points: the colormap; viridis for a heatmap when absent. A blueprint file may also give a reference to a text state whose choices are colormap names, as an entity's colormap does. |
+| `$.panel.options.bins` | Optional | integer, minimum `1`, maximum `65536` | histogram: the number of bins, from 1 to 65536; 64 by default. |
+| `$.panel.options.columns` | Optional | list of string, minItems `1`, maxItems `256` | table: the columns to show, in order, each once. |
+| `$.panel.options.columns[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.panel.options.text` | Optional | string, maxLength `16384` | text: static text to show. |
+| `$.panel.options.up` | Optional | one of `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"`, `"-z"` | scene: the axis kept upright; the scene's own when absent. |
+| `$.panel.options.view_camera` | Optional | object or string, minLength `1`, maxLength `255` | scene: the camera the panel opens on, an orbit object or the entity path of a camera in the scene; the scene's own when absent. |
+| `$.panel.options.view_camera.target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.panel.options.view_camera.distance` | Optional | number, minimum `0` | The distance from the target, above 0. |
+| `$.panel.options.view_camera.azimuth` | Optional | number | The orbit's azimuth in degrees, read against up. |
+| `$.panel.options.view_camera.elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees, from -89 to 89. |
+| `$.panel.options.include` | Optional | list of string, minItems `1`, maxItems `64` | scene: entity path patterns to draw, where * matches one path segment and ** any number; every entity when absent. |
+| `$.panel.options.include[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.panel.options.exclude` | Optional | list of string, minItems `1`, maxItems `64` | scene: entity path patterns not to draw, applied after include. |
+| `$.panel.options.exclude[*]` | Each item | string, minLength `1`, maxLength `255` |  |
+| `$.panel.options.labels` | Optional | boolean | scene: whether the entities' labels are drawn; true by default. |
+| `$.panel.options.axes` | Optional | boolean | scene: whether the axes and the ground grid are drawn; true by default. |
+| `$.panel.options.scale_bar` | Optional | boolean | scene: whether a scale bar in the scene's units is drawn; false by default. |
+| `$.panel.options.legend` | Optional | one of `"auto"` or one of `true`, `false` | auto, true or false; auto shows a legend for two series or more, or a colormap. |
+| `$.panel.options.box` | Optional | string, minLength `4`, maxLength `4` or list of number, minItems `3`, maxItems `3` | scene with entities: the data box, auto or three positive proportions of its x, y and z sides. |
+| `$.panel.options.box[*]` | Each item | number, minimum `0` |  |
+| `$.panel.options.views` | Optional | list of object, maxItems `16` | scene: the saved views, each with a unique name. |
+| `$.panel.options.views[*].name` | Required | string, minLength `1`, maxLength `64` | The view's name, unique in the panel. |
+| `$.panel.options.views[*].target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.panel.options.views[*].distance` | Optional | number, minimum `0` | The distance from the target. |
+| `$.panel.options.views[*].azimuth` | Optional | number | The orbit's azimuth in degrees. |
+| `$.panel.options.views[*].elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
+| `$.panel.options.select` | Optional | object | A pick on the panel writes one of its fields into a state variable. |
+| `$.panel.options.select.state` | Required | string, minLength `1`, maxLength `64` | The state variable that the pick writes. |
+| `$.panel.options.select.field` | Required | string, minLength `1`, maxLength `32` | The pick field it writes, such as column, row, index or value. |
+| `$.panel.options.select.entity` | Optional | string, minLength `1`, maxLength `255` | Only a pick on this entity writes. |
+| `$.panel.options.format` | Optional | string, minLength `1`, maxLength `1024` | text: a bound text in the format language, in place of text. |
+| `$.panel.options.fields` | Optional | any value | text: a JSON object that gives each name of the format a reference or a source id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `panel.remove`
+
+Removes a closable panel from the blueprint or returns an approval ID at once. The MCP tool is `panel_remove`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a panel from the open blueprint and from its layout. Refuses with panel.not_closable when the panel sets closable to false, and with layout.locked when the layout is locked. The id comes from blueprint.get. Undo restores it in its place. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+#### Codes in the Command Summary
+
+`panel.not_closable`, `layout.locked`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The removed panel's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `panel.render`
+
+Renders one panel of the active blueprint offscreen and returns a PNG image. The MCP tool is `panel_render`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`, `png-image`
+
+**Summary**
+
+Draws one panel of the open blueprint off screen and returns it as a PNG image, so that you can check what it looks like. width and height are in pixels, 800 by 500 by default. The id comes from blueprint.get. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.width` | Optional | integer, minimum `64`, maximum `4096`, default `800` | The image's width in pixels; 800 when absent. |
+| `$.height` | Optional | integer, minimum `64`, maximum `4096`, default `500` | The image's height in pixels; 500 when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.png_base64` | Required | string | The PNG image, base64-encoded. |
+| `$.width` | Required | integer | The image's width in pixels. |
+| `$.height` | Required | integer | The image's height in pixels. |
+
+### `panel.data`
+
+Reads the resolved plot, table, scene, or UI data of one blueprint panel. The MCP tool is `panel_data`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint or the catalog change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the blueprint. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | A saved instrument's id, from instrument.list; the open blueprint when absent. |
+| `$.cursor_step` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or null | Read at this viewer's step without moving the app cursor. Null follows the latest publication. Omit to use the app cursor. |
+| `$.known` | Optional | string, maxLength `64` | The version of the data you have, from an earlier answer. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string | The panel's id. |
+| `$.primitive` | Required | string | The panel's primitive, such as series or table. |
+| `$.version` | Required | string | The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change. |
+| `$.unchanged` | Required | boolean | True when known was this version: the data is null and the caller keeps what it has. |
+| `$.error` | Required | object or null | Why the data could not be read, such as resolve.unavailable for a live source that is not attached; null otherwise. |
+| `$.error.code` | Required | string | A stable code, such as resolve.unavailable or resolve.unknown_column. |
+| `$.error.message` | Required | string | One plain sentence that says what is wrong. |
+| `$.error.where` | Required | string | The blueprint source or binding it concerns; empty when none. |
+| `$.state` | Required | object or null | A state of the data in place of the drawing; null when it draws. |
+| `$.state.kind` | Required | one of `"empty"`, `"mismatch"` | empty: no values to draw; mismatch: the data does not fit the slot. |
+| `$.state.detail` | Required | string | The binding or panel it concerns. |
+| `$.bounds` | Required | list of string | The bounds that applied, in plain words, such as a line decimated or a table cut. |
+| `$.source_gate` | Optional | object | Source readiness for one complete panel frame. |
+| `$.source_gate.ready` | Required | integer | The number of unique sources ready at the selected step. |
+| `$.source_gate.total` | Required | integer | The number of unique bound sources. |
+| `$.source_gate.complete` | Required | boolean | All bound sources are ready at one step. |
+| `$.source_gate.unavailable` | Required | boolean | At least one bound source has a confirmed absence. |
+| `$.source_gate.step` | Required | integer or null | The selected snapshot step, or null for static sources. |
+| `$.source_gate.title` | Required | string | The shared title for the loading or empty state. |
+| `$.source_gate.detail` | Required | string | The shared readiness count or absent source instruction. |
+| `$.data` | Required | object or null | The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece. |
 
 ## Layout Commands
 
 Layout commands place panels, set split trees and shares, and lock or unlock the layout.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `layout_place` | `layout.place` | `edit` | `mutates`, `frame-thread`, `approval` | `panel` (string, required), `target` (string, required), `where` (one of `"beside"`, `"above"`, `"below"`, `"tabbed"`, required), `ratio` (number, optional, default `0.5`), `dry_run` (boolean, optional, default `false`) | `layout` (object, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Places a panel or control beside or in tabs or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Places a panel of the open blueprint next to another one, the target: beside puts it to the right, above and below above or below, tabbed in tabs with the target. ratio is the share of the space the placed panel gets, from 0.05 to 0.95, half by default. A panel already in the layout is moved. Undo restores the previous layout. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `layout_set` | `layout.set` | `edit` | `mutates`, `frame-thread`, `approval` | `layout` (object, required), `dry_run` (boolean, optional, default `false`) | `layout` (object, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Replaces the blueprint split and tab layout tree or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Replaces the whole layout of the open blueprint. The layout is a flat list of nodes: each node splits its space horizontally or vertically between its children, with ratio the share of the first child or shares one share for each child, or shows them in tabs; mins gives a panel or control child its minimum in columns and lines. A child is a panel id or another node's id, and root names the top node, or the one panel when there is only one. Every panel of the blueprint should appear once; a panel left out is not drawn. Undo restores the previous layout. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `layout_lock` | `layout.lock` | `edit` | `mutates`, `frame-thread`, `approval` | `locked` (boolean, required), `dry_run` (boolean, optional, default `false`) | `locked` (boolean, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Locks or unlocks the blueprint layout for edits or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Locks or unlocks the open blueprint's whole layout. While locked, every panel and control is non-closable and layout edits (adding, removing, moving or replacing components) are refused with layout.locked until unlocked. Undo restores the previous lock state. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
+### `layout.place`
+
+Places a panel or control beside or in tabs or returns an approval ID at once. The MCP tool is `layout_place`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Places a panel of the open blueprint next to another one, the target: beside puts it to the right, above and below above or below, tabbed in tabs with the target. ratio is the share of the space the placed panel gets, from 0.05 to 0.95, half by default. A panel already in the layout is moved. Undo restores the previous layout. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of the panel, or of the control, to place. |
+| `$.target` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of the panel or control to place it next to. |
+| `$.where` | Required | one of `"beside"`, `"above"`, `"below"`, `"tabbed"` | Where to place it, relative to the target. |
+| `$.ratio` | Optional | number, minimum `0.05`, maximum `0.95`, default `0.5` | The share of the space the placed panel gets; 0.5 when absent. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.layout` | Required | object | The whole layout as it is now, or would be after a dry run. |
+| `$.layout.root` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of the top node, or of the one panel or control when the layout is a single leaf. |
+| `$.layout.nodes` | Required | list of object, maxItems `256` | The nodes of the layout, in any order. Each splits its space between its children or shows them as tabs. |
+| `$.layout.nodes[*].id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The node's id; it must not be a panel's or a control's id. |
+| `$.layout.nodes[*].split` | Required | one of `"horizontal"`, `"vertical"`, `"tabs"` | horizontal puts the children side by side, vertical one above another, tabs in tabs. |
+| `$.layout.nodes[*].ratio` | Optional | number, minimum `0.05`, maximum `0.95` or null | For a split of exactly two children, the share of the first, from 0.05 to 0.95; null for an even split and for tabs. |
+| `$.layout.nodes[*].shares` | Optional | list of number, minItems `2`, maxItems `64` | One positive share for each child of a split, in place of ratio; each child first gets its minimum and the rest goes by the shares. |
+| `$.layout.nodes[*].shares[*]` | Each item | number, minimum `0` |  |
+| `$.layout.nodes[*].mins` | Optional | any value | A JSON object that gives a panel or control child, by its id, its minimum size as &#91;columns, lines&#93; of the text scale, each an integer from 4 to 400. |
+| `$.layout.nodes[*].title` | Optional | string, minLength `1`, maxLength `256` or null | The node's tab label when it is a child of tabs, or null. |
+| `$.layout.nodes[*].children` | Required | list of string, minItems `1`, maxItems `64` | Panel ids, control ids and node ids, in order: 2 to 64 for a split, 1 to 64 for tabs; each node is used once. |
+| `$.layout.nodes[*].children[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `layout.set`
+
+Replaces the blueprint split and tab layout tree or returns an approval ID at once. The MCP tool is `layout_set`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Replaces the whole layout of the open blueprint. The layout is a flat list of nodes: each node splits its space horizontally or vertically between its children, with ratio the share of the first child or shares one share for each child, or shows them in tabs; mins gives a panel or control child its minimum in columns and lines. A child is a panel id or another node's id, and root names the top node, or the one panel when there is only one. Every panel of the blueprint should appear once; a panel left out is not drawn. Undo restores the previous layout. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.layout` | Required | object | The new layout. |
+| `$.layout.root` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of the top node, or of the one panel or control when the layout is a single leaf. |
+| `$.layout.nodes` | Required | list of object, maxItems `256` | The nodes of the layout, in any order. Each splits its space between its children or shows them as tabs. |
+| `$.layout.nodes[*].id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The node's id; it must not be a panel's or a control's id. |
+| `$.layout.nodes[*].split` | Required | one of `"horizontal"`, `"vertical"`, `"tabs"` | horizontal puts the children side by side, vertical one above another, tabs in tabs. |
+| `$.layout.nodes[*].ratio` | Optional | number, minimum `0.05`, maximum `0.95` or null | For a split of exactly two children, the share of the first, from 0.05 to 0.95; null for an even split and for tabs. |
+| `$.layout.nodes[*].shares` | Optional | list of number, minItems `2`, maxItems `64` | One positive share for each child of a split, in place of ratio; each child first gets its minimum and the rest goes by the shares. |
+| `$.layout.nodes[*].shares[*]` | Each item | number, minimum `0` |  |
+| `$.layout.nodes[*].mins` | Optional | any value | A JSON object that gives a panel or control child, by its id, its minimum size as &#91;columns, lines&#93; of the text scale, each an integer from 4 to 400. |
+| `$.layout.nodes[*].title` | Optional | string, minLength `1`, maxLength `256` or null | The node's tab label when it is a child of tabs, or null. |
+| `$.layout.nodes[*].children` | Required | list of string, minItems `1`, maxItems `64` | Panel ids, control ids and node ids, in order: 2 to 64 for a split, 1 to 64 for tabs; each node is used once. |
+| `$.layout.nodes[*].children[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.layout` | Required | object | The layout as it is now, or would be after a dry run. |
+| `$.layout.root` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of the top node, or of the one panel or control when the layout is a single leaf. |
+| `$.layout.nodes` | Required | list of object, maxItems `256` | The nodes of the layout, in any order. Each splits its space between its children or shows them as tabs. |
+| `$.layout.nodes[*].id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The node's id; it must not be a panel's or a control's id. |
+| `$.layout.nodes[*].split` | Required | one of `"horizontal"`, `"vertical"`, `"tabs"` | horizontal puts the children side by side, vertical one above another, tabs in tabs. |
+| `$.layout.nodes[*].ratio` | Optional | number, minimum `0.05`, maximum `0.95` or null | For a split of exactly two children, the share of the first, from 0.05 to 0.95; null for an even split and for tabs. |
+| `$.layout.nodes[*].shares` | Optional | list of number, minItems `2`, maxItems `64` | One positive share for each child of a split, in place of ratio; each child first gets its minimum and the rest goes by the shares. |
+| `$.layout.nodes[*].shares[*]` | Each item | number, minimum `0` |  |
+| `$.layout.nodes[*].mins` | Optional | any value | A JSON object that gives a panel or control child, by its id, its minimum size as &#91;columns, lines&#93; of the text scale, each an integer from 4 to 400. |
+| `$.layout.nodes[*].title` | Optional | string, minLength `1`, maxLength `256` or null | The node's tab label when it is a child of tabs, or null. |
+| `$.layout.nodes[*].children` | Required | list of string, minItems `1`, maxItems `64` | Panel ids, control ids and node ids, in order: 2 to 64 for a split, 1 to 64 for tabs; each node is used once. |
+| `$.layout.nodes[*].children[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `layout.lock`
+
+Locks or unlocks the blueprint layout for edits or returns an approval ID at once. The MCP tool is `layout_lock`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Locks or unlocks the open blueprint's whole layout. While locked, every panel and control is non-closable and layout edits (adding, removing, moving or replacing components) are refused with layout.locked until unlocked. Undo restores the previous lock state. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.locked` | Required | boolean | Whether to lock the layout (true) or unlock it (false). |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.locked` | Required | boolean | Whether the layout is locked now, or would be after a dry run. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
 
 ## Preview Commands
 
 Preview commands stage, diff, commit, or discard multi-step blueprint edits before workspace mutation.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `preview_begin` | `preview.begin` | `read` | `read-only`, `frame-thread` | `id` (string, optional), `panel` (string, optional), `source` (string, optional) | `id` (string, required), `panel` (string or null, required), `source` (string or null, required) | None stated | Starts an isolated preview copy of the active blueprint for stacked draft edits. | Starts a preview of the open blueprint: a scratch copy on which edits of the open blueprint stack, each checked like a real edit, while the open blueprint, the undo history and the journal stay as they are. An edit reaches the preview when its call names the preview's id, which Caliper API takes in the X-Caliper-Preview header; blueprint.get, blueprint.validate and panel.render read the preview the same way. With panel or source the preview is scoped to that target: its edits may change only the target, the sources a target panel binds and the items the preview adds. preview.diff shows the stacked change, and only the person commits it, with Accept in Caliper. A preview ends when it is committed or discarded, or after 30 minutes without use. |
-| `preview_diff` | `preview.diff` | `read` | `read-only`, `frame-thread` | `id` (string, required) | `id` (string, required), `edits` (integer, required), `diff` (string, required), `warnings` (list of object, required), `panel` (string or null, required), `source` (string or null, required) | `history.conflict` | Returns the unified TOML diff and validation warnings of a blueprint preview. | Shows what a preview would change: the diff of the open blueprint's canonical TOML against the preview with every edit stacked on it, how many edits it holds and what the validator warns about. When the open blueprint changed since the edits were made, they are applied to it again first, and when one no longer applies the call fails with history.conflict. It changes nothing. |
-| `preview_commit` | `preview.commit` | `edit` | `mutates`, `frame-thread` | `id` (string, required) | `id` (string, required), `edits` (integer, required), `diff` (string, required), `warnings` (list of object, required) | `preview.not_allowed`, `history.conflict` | Applies all stacked edits of a blueprint preview as one undoable step. | Applies every edit of a preview to the open blueprint, in order, as one step that one undo reverts, and ends the preview. Only the person commits a preview, with Accept in Caliper: a call from an agent, from caliper-mcp or from a program is refused with preview.not_allowed. When the open blueprint changed since the edits were made, they are applied to it again, and when one no longer applies the commit is refused with history.conflict and nothing changes. |
-| `preview_discard` | `preview.discard` | `read` | `read-only`, `frame-thread` | `id` (string, required) | `id` (string, required), `edits` (integer, required) | None stated | Discards a blueprint preview and drops its stacked edits without workspace changes. | Ends a preview and drops its edits. The open blueprint, the undo history and the journal stay as they were, as if the preview had never been made. |
+### `preview.begin`
+
+Starts an isolated preview copy of the active blueprint for stacked draft edits. The MCP tool is `preview_begin`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Starts a preview of the open blueprint: a scratch copy on which edits of the open blueprint stack, each checked like a real edit, while the open blueprint, the undo history and the journal stay as they are. An edit reaches the preview when its call names the preview's id, which Caliper API takes in the X-Caliper-Preview header; blueprint.get, blueprint.validate and panel.render read the preview the same way. With panel or source the preview is scoped to that target: its edits may change only the target, the sources a target panel binds and the items the preview adds. preview.diff shows the stacked change, and only the person commits it, with Accept in Caliper. A preview ends when it is committed or discarded, or after 30 minutes without use.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new preview's id; one is made when absent. |
+| `$.panel` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | A panel of the open blueprint that the preview is about, from blueprint.get. |
+| `$.source` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | A source of the open blueprint that the preview is about, from blueprint.get; give panel or source, not both. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The preview's id. |
+| `$.panel` | Required | string or null | The panel the preview is scoped to, or null. |
+| `$.source` | Required | string or null | The source the preview is scoped to, or null. |
+
+### `preview.diff`
+
+Returns the unified TOML diff and validation warnings of a blueprint preview. The MCP tool is `preview_diff`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Shows what a preview would change: the diff of the open blueprint's canonical TOML against the preview with every edit stacked on it, how many edits it holds and what the validator warns about. When the open blueprint changed since the edits were made, they are applied to it again first, and when one no longer applies the call fails with history.conflict. It changes nothing.
+
+#### Codes in the Command Summary
+
+`history.conflict`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The preview's id, from preview.begin. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The preview's id. |
+| `$.edits` | Required | integer | How many edits the preview holds. |
+| `$.diff` | Required | string | The stacked change as a unified diff of the blueprint's canonical TOML text, from the open blueprint to the preview; empty when they are the same. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.panel` | Required | string or null | The panel the preview is scoped to, or null. |
+| `$.source` | Required | string or null | The source the preview is scoped to, or null. |
+
+### `preview.commit`
+
+Applies all stacked edits of a blueprint preview as one undoable step. The MCP tool is `preview_commit`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`
+
+**Summary**
+
+Applies every edit of a preview to the open blueprint, in order, as one step that one undo reverts, and ends the preview. Only the person commits a preview, with Accept in Caliper: a call from an agent, from caliper-mcp or from a program is refused with preview.not_allowed. When the open blueprint changed since the edits were made, they are applied to it again, and when one no longer applies the commit is refused with history.conflict and nothing changes.
+
+#### Codes in the Command Summary
+
+`preview.not_allowed`, `history.conflict`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The preview's id, from preview.begin. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The preview's id. |
+| `$.edits` | Required | integer | How many edits were applied. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+
+### `preview.discard`
+
+Discards a blueprint preview and drops its stacked edits without workspace changes. The MCP tool is `preview_discard`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Ends a preview and drops its edits. The open blueprint, the undo history and the journal stay as they were, as if the preview had never been made.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The preview's id, from preview.begin. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The preview's id. |
+| `$.edits` | Required | integer | How many edits were dropped. |
 
 ## Workspace Instrument Commands
 
 Workspace instrument commands save, open, list, copy, rename, and remove blueprint instruments in the workspace.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `instrument_save` | `instrument.save` | `change` | `mutates`, `destructive`, `job`, `approval` | `id` (string, optional), `document_id` (integer, optional), `manifest_id` (string, optional), `overwrite` (boolean, optional, default `false`) | `id` (string, required), `manifest` (string, required), `blueprint` (string, required) | None stated | Writes or overwrites instrument files without undo or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Saves the open blueprint as an instrument of the workspace: the folder instruments/&lt;id&gt;/ with a manifest &lt;id&gt;.caliper.toml and the blueprint &lt;id&gt;.blueprint.toml. When id is absent, instrument.save uses the open instrument's id if already saved or opened, or derives one from the blueprint's title (the id dashboard when untitled). The manifest id, which app.launch takes, is manifest_id when given; otherwise an overwrite keeps the saved one and a new instrument gets local.&lt;id&gt;, with each _ replaced by -. Saving over an existing instrument needs overwrite set to true. Bundled originals are read-only. It writes files, so an agent's call needs the person's approval, and it cannot be undone. |
-| `instrument_copy` | `instrument.copy` | `change` | `mutates`, `destructive`, `job`, `approval` | `from` (string, required), `id` (string, required), `title` (string, optional) | `id` (string, required) | None stated | Copies a saved or bundled instrument to a new ID or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Copies a saved blueprint instrument to a new workspace id. An optional title names the copy in its blueprint and manifest. The copy shares the workspace pieces. The source can be a bundled original. An agent needs approval. Undo removes the copy. |
-| `instrument_rename` | `instrument.rename` | `change` | `mutates`, `destructive`, `job`, `approval` | `id` (string, required), `to` (string, required) | `id` (string, required) | None stated | Renames the workspace ID of a saved instrument or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Moves a saved blueprint instrument to an unused workspace id. Its manifest id stays the same. An agent needs approval. Undo restores the old folder and files. |
-| `instrument_remove` | `instrument.remove` | `change` | `mutates`, `destructive`, `job`, `approval` | `id` (string, required) | `id` (string, required) | None stated | Deletes a saved workspace blueprint instrument or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes a saved blueprint instrument from the workspace. An agent needs approval. Undo restores both files. |
-| `instrument_open` | `instrument.open` | `change` | `mutates`, `frame-thread`, `approval` | `id` (string, required) | `id` (string, required), `title` (string, required), `warnings` (list of object, required) | None stated | Opens a saved workspace instrument by ID or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Opens a saved instrument of the workspace by its id, from instrument.list, as the open blueprint, so that it can be edited. Undo returns to the blueprint that was open before. |
-| `instrument_list` | `instrument.list` | `read` | `read-only`, `job` | `include_occupied` (boolean, optional) | `occupied_ids` (list of string, optional), `instruments` (list of object, required) | None stated | Lists saved blueprint instruments in the workspace with dirty and read-only flags. | Returns a job ID. Follow job events with events.wait for the result or failure. Lists the instruments written as blueprints and saved in the workspace, with each one's id, title, folder and the time it was last saved. Each row gives the origin, read-only status and whether the open document has unsaved edits. |
+### `instrument.save`
+
+Writes or overwrites instrument files without undo or returns an approval ID at once. The MCP tool is `instrument_save`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Saves the open blueprint as an instrument of the workspace: the folder instruments/&lt;id&gt;/ with a manifest &lt;id&gt;.caliper.toml and the blueprint &lt;id&gt;.blueprint.toml. When id is absent, instrument.save uses the open instrument's id if already saved or opened, or derives one from the blueprint's title (the id dashboard when untitled). The manifest id, which app.launch takes, is manifest_id when given; otherwise an overwrite keeps the saved one and a new instrument gets local.&lt;id&gt;, with each _ replaced by -. Saving over an existing instrument needs overwrite set to true. Bundled originals are read-only. It writes files, so an agent's call needs the person's approval, and it cannot be undone.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The instrument's id; when absent, uses the open instrument's id if saved or opened, or derives one from the blueprint's title (the id dashboard when untitled). |
+| `$.document_id` | Optional | integer, minimum `1` | The open document identity to save; refuses the save if another document is open. |
+| `$.manifest_id` | Optional | string, minLength `1`, maxLength `128`, pattern `"^[a-z0-9-]+([.][a-z0-9-]+)*$"` | The manifest id to write, lowercase reverse-DNS such as ai.caliperapp.circuit-trace; when absent, the saved manifest's id for an overwrite and local.&lt;id&gt; otherwise. |
+| `$.overwrite` | Optional | boolean, default `false` | Whether to replace a saved instrument of the same id; false when absent. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The saved instrument's id. |
+| `$.manifest` | Required | string | The manifest's path, relative to the workspace. |
+| `$.blueprint` | Required | string | The blueprint's path, relative to the workspace. |
+
+### `instrument.copy`
+
+Copies a saved or bundled instrument to a new ID or returns an approval ID at once. The MCP tool is `instrument_copy`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Copies a saved blueprint instrument to a new workspace id. An optional title names the copy in its blueprint and manifest. The copy shares the workspace pieces. The source can be a bundled original. An agent needs approval. Undo removes the copy.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.from` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved source id. |
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new workspace id. |
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The display name of the copy. When absent, the copy keeps the source title. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The instrument workspace id. |
+
+### `instrument.rename`
+
+Renames the workspace ID of a saved instrument or returns an approval ID at once. The MCP tool is `instrument_rename`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Moves a saved blueprint instrument to an unused workspace id. Its manifest id stays the same. An agent needs approval. Undo restores the old folder and files.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved source id. |
+| `$.to` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new workspace id. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The instrument workspace id. |
+
+### `instrument.remove`
+
+Deletes a saved workspace blueprint instrument or returns an approval ID at once. The MCP tool is `instrument_remove`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes a saved blueprint instrument from the workspace. An agent needs approval. Undo restores both files.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The instrument workspace id. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The instrument workspace id. |
+
+### `instrument.open`
+
+Opens a saved workspace instrument by ID or returns an approval ID at once. The MCP tool is `instrument_open`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Opens a saved instrument of the workspace by its id, from instrument.list, as the open blueprint, so that it can be edited. Undo returns to the blueprint that was open before.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The instrument's id, from instrument.list. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The instrument's id. |
+| `$.title` | Required | string | The instrument's title. |
+| `$.warnings` | Required | list of object | What the validator warns about. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+
+### `instrument.list`
+
+Lists saved blueprint instruments in the workspace with dirty and read-only flags. The MCP tool is `instrument_list`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `job`
+
+**Summary**
+
+Returns a job ID. Follow job events with events.wait for the result or failure. Lists the instruments written as blueprints and saved in the workspace, with each one's id, title, folder and the time it was last saved. Each row gives the origin, read-only status and whether the open document has unsaved edits.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.include_occupied` | Optional | boolean | Include all occupied workspace IDs, even when an entry has no saved blueprint. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.occupied_ids` | Optional | list of string | Occupied IDs when requested, sorted by ID. |
+| `$.occupied_ids[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+| `$.instruments` | Required | list of object | The saved instruments, sorted by id. |
+| `$.instruments[*].id` | Required | string | The instrument's id. |
+| `$.instruments[*].title` | Required | string | The instrument's title. |
+| `$.instruments[*].path` | Required | string | Its folder, relative to the workspace. |
+| `$.instruments[*].origin` | Required | one of `"bundled"`, `"user"` | Who supplied the files. |
+| `$.instruments[*].read_only` | Required | boolean | Whether the workspace protects the original. |
+| `$.instruments[*].dirty` | Required | boolean | Whether this open instrument has unsaved changes. |
+| `$.instruments[*].updated_at` | Required | string or null | When it was last saved, in UTC ISO 8601. |
 
 ## Approval Commands
 
 Approval commands read, withdraw and decide the requests that wait for the person on a review card.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `approval_cancel` | `approval.cancel` | `change` | None | `approval` (string, required) | `approval` (string, required) | None stated | Withdraws a pending command before the person decides. | Cancel a request that came in on the same connection. The app window can cancel each request. The approval event reports cancelled. This operation grants no permission. |
-| `approval_result` | `approval.result` | `read` | `read-only` | `approval` (string, required) | `response` (object, required) | None stated | Reads the command result for an approval ID after the decision. | After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. Only the connection that sent the command and the app window can read the response. |
+### `approval.cancel`
+
+Withdraws a pending command before the person decides. The MCP tool is `approval_cancel`.
+
+**Effect** `change`
+
+**Flags** None
+
+**Summary**
+
+Cancel a request that came in on the same connection. The app window can cancel each request. The approval event reports cancelled. This operation grants no permission.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.approval` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The ID from command.needs_approval. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.approval` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The ID of the cancelled request. |
+
+### `approval.result`
+
+Reads the command result for an approval ID after the decision. The MCP tool is `approval_result`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+After an approval event, read the original command response by approval ID. The result can report an error even if the person allowed the command. A replacement ID refers to a new review. This read never waits. Only the connection that sent the command and the app window can read the response.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.approval` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The ID from command.needs_approval. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.response` | Required | object | The original command response. |
+| `$.response.id` | Required | string | The original command ID. |
+| `$.response.ok` | Required | boolean | True if the command succeeded. |
+| `$.response.result` | Optional | object | Output in the original command's result schema. |
+| `$.response.error` | Optional | object | The refusal or execution error. |
+| `$.response.error.code` | Required | string | Refusal code. |
+| `$.response.error.message` | Required | string | Reason for the failure. |
+| `$.response.error.where` | Required | string | Location of the fault. |
+| `$.response.error.approval` | Optional | string | Replacement ID if the content changed. |
+| `$.response.error.job` | Optional | integer, minimum `1` | ID of the job that holds the resource for a busy command. |
 
 ## Provenance Review Commands
 
 Provenance review commands report foreign blueprint review status for custom GPU programs.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `review_status` | `review.status` | `read` | `read-only` | None | `origin` (one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"`, required), `blueprint_edits` (boolean, required), `destructive` (boolean, required) | None stated | Reports whether blueprint edits and destructive commands wait for user approval. | Says which of your commands wait for the person's approval in Caliper before they run: destructive commands, and edits of the open blueprint when the person reviews blueprint changes from your origin (for agents, on by default). A command that needs review returns command.needs_approval and an ID at once. Read approval events with events.wait for the decision. A dry run, a preview edit and an edit without changes need no review. An agent that asks the person itself before a change can leave out what Caliper already asks. It changes nothing. |
+### `review.status`
+
+Reports whether blueprint edits and destructive commands wait for user approval. The MCP tool is `review_status`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Says which of your commands wait for the person's approval in Caliper before they run: destructive commands, and edits of the open blueprint when the person reviews blueprint changes from your origin (for agents, on by default). A command that needs review returns command.needs_approval and an ID at once. Read approval events with events.wait for the decision. A dry run, a preview edit and an edit without changes need no review. An agent that asks the person itself before a change can leave out what Caliper already asks. It changes nothing.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"` | Your origin, as Caliper sees it. |
+| `$.blueprint_edits` | Required | boolean | Whether your edits of the open blueprint wait for the person's review, with their diff. |
+| `$.destructive` | Required | boolean | Whether your destructive commands, which delete or overwrite saved data or run a Python loader, wait for the person's approval. |
 
 ## Frame Capture Commands
 
 Frame capture commands render the current application view to a PNG image.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `capture_frame` | `capture.frame` | `read` | `read-only`, `frame-thread`, `barrier`, `png-image` | None | `png_base64` (string, required), `width` (integer, required), `height` (integer, required) | None stated | Captures the current Caliper App window frame and returns it as a PNG image. | Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing. |
+### `capture.frame`
+
+Captures the current Caliper App window frame and returns it as a PNG image. The MCP tool is `capture_frame`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`, `barrier`, `png-image`
+
+**Summary**
+
+Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.png_base64` | Required | string | The PNG image, base64-encoded. |
+| `$.width` | Required | integer | The image's width in pixels. |
+| `$.height` | Required | integer | The image's height in pixels. |
 
 ## Blueprint Control Commands
 
 Blueprint control commands create, patch, remove, and set interactive controls on the active blueprint.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `control_create` | `control.create` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `kind` (one of `"slider"`, `"button"`, `"transport"`, required), `title` (string, optional), `closable` (boolean, optional), `bind` (string, required), `options` (object, optional), `place` (object, optional), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Adds a slider, button, or transport control or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a control to the open blueprint: a slider, a button or a transport that the person and you can use. bind names its one target: param:&lt;name&gt; for a parameter of the running script, action:&lt;name&gt; for an action of it, run:pause for pausing and resuming the run, value for a value the blueprint holds, state:&lt;id&gt; for a state variable, or cursor for the time cursor. run.state lists the parameters and actions. A control is a leaf of the layout, like a panel: place puts it next to a panel or control, and without place it goes under the whole layout. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `control_patch` | `control.patch` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `patch` (object, required), `dry_run` (boolean, optional, default `false`) | `control` (object, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Patches a control kind, title, target, or range or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a control of the open blueprint with a JSON merge patch (RFC 7386) of its kind, title, bind and options: the keys given replace the control's own, a key set to null is removed, and options merge key by key. The id cannot change. The id comes from blueprint.get. Undo restores the control. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `control_remove` | `control.remove` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | `control.not_closable`, `layout.locked` | Removes a closable control from the blueprint or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a control from the open blueprint and from its layout. Refuses with control.not_closable when the control sets closable to false, and with layout.locked when the layout is locked. The id comes from blueprint.get. Undo restores it in its place. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `control_set` | `control.set` | `change` | `frame-thread` | `id` (string, required), `value` (any value, required) | `value` (any value, required) | `control.not_settable` | Sets the current session value of a slider control bound to a value or state. | Sets the value of a control that binds value or a state, as a person's edit does, and returns the value. It adds a control event with the origin of the caller. A control that binds a parameter takes run.set_param, and this command refuses it with control.not_settable. It changes the session and not the workspace, so it has no undo step. |
+### `control.create`
+
+Adds a slider, button, or transport control or returns an approval ID at once. The MCP tool is `control_create`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a control to the open blueprint: a slider, a button or a transport that the person and you can use. bind names its one target: param:&lt;name&gt; for a parameter of the running script, action:&lt;name&gt; for an action of it, run:pause for pausing and resuming the run, value for a value the blueprint holds, state:&lt;id&gt; for a state variable, or cursor for the time cursor. run.state lists the parameters and actions. A control is a leaf of the layout, like a panel: place puts it next to a panel or control, and without place it goes under the whole layout. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new control's id; panels and controls share one set of ids. |
+| `$.kind` | Required | one of `"slider"`, `"button"`, `"transport"` | slider sets a number in a range; button acts once when pressed; transport binds cursor and draws the step controls. |
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The control's label; the id when absent. |
+| `$.closable` | Optional | boolean | Whether the control can be closed or removed; true when absent. |
+| `$.bind` | Required | string, minLength `5`, maxLength `320`, pattern `"^(param:.{1,63}\|action:.{1,63}\|run:pause\|value\|state:[a-z][a-z0-9_-]{0,63}\|cursor)$"` | The one target of the control: param:&lt;name&gt; for a parameter the script registered with caliper.param, action:&lt;name&gt; for an action it registered with caliper.action, run:pause for the run's pause and resume, value for a value the blueprint holds, state:&lt;id&gt; for a state variable of the blueprint, or cursor for the time cursor. A slider binds param:, value or state:; a button binds action: or run:pause; a transport binds cursor. run.state lists the names of parameters and actions. |
+| `$.options` | Optional | object | The control's options. |
+| `$.options.min` | Optional | number or object | slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent. |
+| `$.options.min.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.options.min.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.options.min.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.options.min.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.options.min.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.options.min.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.options.max` | Optional | number or object | slider: the high end of the range, above min, a number or a reference to a control, a selection or a state such as the cursor's latest; with param:, the parameter's own maximum when absent. |
+| `$.options.max.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.options.max.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.options.max.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.options.max.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.options.max.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.options.max.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.options.step` | Optional | number, minimum `0` | slider: the step between values, above 0; continuous when absent. |
+| `$.options.log` | Optional | boolean | slider: a log scale, which needs min above 0; with param:, the parameter's own scale when absent. |
+| `$.options.value` | Optional | number | slider bound to value: the number it starts with, min when absent. |
+| `$.options.speed` | Optional | number, minimum `0.1`, maximum `1000` | transport: the play speed at open, in steps per second; 10 when absent. |
+| `$.options.keys` | Optional | boolean | transport: whether Space, the arrow keys, Home and End control the cursor; true when absent. |
+| `$.place` | Optional | object | Where to put the control, next to a panel or control of the layout. |
+| `$.place.target` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The id of a panel or control already in the layout. |
+| `$.place.where` | Required | one of `"beside"`, `"above"`, `"below"`, `"tabbed"` | beside puts it to the right of the target; tabbed shows both in tabs. |
+| `$.place.ratio` | Optional | number, minimum `0.05`, maximum `0.95`, default `0.5` | The share of the space the new control gets; 0.5 when absent. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The new control's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `control.patch`
+
+Patches a control kind, title, target, or range or returns an approval ID at once. The MCP tool is `control_patch`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a control of the open blueprint with a JSON merge patch (RFC 7386) of its kind, title, bind and options: the keys given replace the control's own, a key set to null is removed, and options merge key by key. The id cannot change. The id comes from blueprint.get. Undo restores the control. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The control's id in the open blueprint. |
+| `$.patch` | Required | object | The keys to change; null removes one. |
+| `$.patch.kind` | Optional | one of `"slider"`, `"button"`, `"transport"` | What the control is. |
+| `$.patch.title` | Optional | string, minLength `1`, maxLength `256` or null | The control's label. |
+| `$.patch.closable` | Optional | boolean or null | Whether the control can be closed or removed; null restores the default (true). |
+| `$.patch.bind` | Optional | string, minLength `5`, maxLength `320`, pattern `"^(param:.{1,63}\|action:.{1,63}\|run:pause\|value\|state:[a-z][a-z0-9_-]{0,63}\|cursor)$"` | The one target of the control: param:&lt;name&gt; for a parameter the script registered with caliper.param, action:&lt;name&gt; for an action it registered with caliper.action, run:pause for the run's pause and resume, value for a value the blueprint holds, state:&lt;id&gt; for a state variable of the blueprint, or cursor for the time cursor. A slider binds param:, value or state:; a button binds action: or run:pause; a transport binds cursor. run.state lists the names of parameters and actions. |
+| `$.patch.options` | Optional | object | Options to set, or null to clear one. |
+| `$.patch.options.min` | Optional | number or object or null | slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent. |
+| `$.patch.options.min.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.options.min.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.options.min.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.options.min.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.options.min.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.options.min.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.options.max` | Optional | number or object or null | slider: the high end of the range, above min, a number or a reference to a control, a selection or a state such as the cursor's latest; with param:, the parameter's own maximum when absent. |
+| `$.patch.options.max.control` | Optional | string, minLength `1`, maxLength `64` or null | The id of a control whose current value the place takes. |
+| `$.patch.options.max.selection` | Optional | string, minLength `1`, maxLength `64` or null | The id of a panel whose last pick the place reads. |
+| `$.patch.options.max.state` | Optional | string, minLength `1`, maxLength `64` or null | The id of a state variable whose current value the place takes. |
+| `$.patch.options.max.field` | Optional | string or null | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.patch.options.max.entity` | Optional | string or null | selection: the entity path; only a pick on that entity counts. |
+| `$.patch.options.max.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.patch.options.step` | Optional | number, minimum `0` or null | slider: the step between values, above 0; continuous when absent. |
+| `$.patch.options.log` | Optional | boolean or null | slider: a log scale, which needs min above 0; with param:, the parameter's own scale when absent. |
+| `$.patch.options.value` | Optional | number or null | slider bound to value: the number it starts with, min when absent. |
+| `$.patch.options.speed` | Optional | number, minimum `0.1`, maximum `1000` or null | transport: the play speed at open, in steps per second; 10 when absent. |
+| `$.patch.options.keys` | Optional | boolean or null | transport: whether Space, the arrow keys, Home and End control the cursor; true when absent. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.control` | Required | object | The control as it is now, or would be after a dry run. |
+| `$.control.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The control's id. |
+| `$.control.kind` | Required | one of `"slider"`, `"button"`, `"transport"` | What the control is. |
+| `$.control.title` | Required | string or null | The control's title, or null when it has none. |
+| `$.control.closable` | Optional | boolean | Whether the person or a command can close or remove the control; true when absent. |
+| `$.control.bind` | Required | string | The control's target, such as param:lr. |
+| `$.control.options` | Required | object | The control's options. |
+| `$.control.options.min` | Optional | number or object | slider: the low end of the range, a number or a reference to a control, a selection or a state such as the cursor's first; with param:, the parameter's own minimum when absent. |
+| `$.control.options.min.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.control.options.min.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.control.options.min.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.control.options.min.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.control.options.min.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.control.options.min.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.control.options.max` | Optional | number or object | slider: the high end of the range, above min, a number or a reference to a control, a selection or a state such as the cursor's latest; with param:, the parameter's own maximum when absent. |
+| `$.control.options.max.control` | Optional | string, minLength `1`, maxLength `64` | The id of a control whose current value the place takes. |
+| `$.control.options.max.selection` | Optional | string, minLength `1`, maxLength `64` | The id of a panel whose last pick the place reads. |
+| `$.control.options.max.state` | Optional | string, minLength `1`, maxLength `64` | The id of a state variable whose current value the place takes. |
+| `$.control.options.max.field` | Optional | string | The field to read: lo or hi of a range, a pick field of a selection, or a field of a state such as the cursor's first and latest. |
+| `$.control.options.max.entity` | Optional | string | selection: the entity path; only a pick on that entity counts. |
+| `$.control.options.max.default` | Optional | any value | The literal the place takes while the input has no value. |
+| `$.control.options.step` | Optional | number, minimum `0` | slider: the step between values, above 0; continuous when absent. |
+| `$.control.options.log` | Optional | boolean | slider: a log scale, which needs min above 0; with param:, the parameter's own scale when absent. |
+| `$.control.options.value` | Optional | number | slider bound to value: the number it starts with, min when absent. |
+| `$.control.options.speed` | Optional | number, minimum `0.1`, maximum `1000` | transport: the play speed at open, in steps per second; 10 when absent. |
+| `$.control.options.keys` | Optional | boolean | transport: whether Space, the arrow keys, Home and End control the cursor; true when absent. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `control.remove`
+
+Removes a closable control from the blueprint or returns an approval ID at once. The MCP tool is `control_remove`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a control from the open blueprint and from its layout. Refuses with control.not_closable when the control sets closable to false, and with layout.locked when the layout is locked. The id comes from blueprint.get. Undo restores it in its place. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+#### Codes in the Command Summary
+
+`control.not_closable`, `layout.locked`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The control's id in the open blueprint. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The removed control's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `control.set`
+
+Sets the current session value of a slider control bound to a value or state. The MCP tool is `control_set`.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Sets the value of a control that binds value or a state, as a person's edit does, and returns the value. It adds a control event with the origin of the caller. A control that binds a parameter takes run.set_param, and this command refuses it with control.not_settable. It changes the session and not the workspace, so it has no undo step.
+
+#### Codes in the Command Summary
+
+`control.not_settable`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The control's id in the open blueprint. |
+| `$.value` | Required | any value | The new numeric value for a slider control. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.value` | Required | any value | The value that the control holds now. |
 
 ## State Variable Commands
 
 State variable commands define and update shared state values across panels, controls, and programs.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `state_create` | `state.create` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `type` (one of `"number"`, `"integer"`, `"boolean"`, `"text"`, `"range"`, `"list"`, required), `title` (string, optional), `default` (any value, optional), `min` (number, optional), `max` (number, optional), `choices` (list, optional), `x` (any value, optional), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Adds a typed shared blueprint state variable or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a state variable to the open blueprint: a named value that controls and picks write and that panels read through references. type is number, integer, boolean, text, range or list. default, min, max and choices limit the value, and x holds extension keys. The id cursor is reserved. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `state_patch` | `state.patch` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `set` (any value, required), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Patches a blueprint state variable or its bounds or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a state variable of the open blueprint with the keys of set: the keys given replace the variable's own. The id cannot change. state.get lists the ids. Undo restores the variable. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `state_remove` | `state.remove` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | `state.in_use` | Removes an unused blueprint state variable or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a state variable from the open blueprint. A reference, a control or a pick that reads or writes the variable keeps it in use, and the command then fails with state.in_use. state.get lists the ids. Undo restores the variable. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `state_set` | `state.set` | `change` | `frame-thread` | `id` (string, required), `value` (any value, required) | `value` (any value, required), `previous` (any value, required) | `state.bad_value` | Sets the current session value of a shared state variable in the active blueprint. | Sets the current value of a state variable, as a person's edit of a control does, and returns the value and the one before it. The value must fit the type, the bounds and the choices, or the command fails with state.bad_value. It adds a state event with the origin of the caller. It changes the session and not the workspace, so it has no undo step. |
-| `state_get` | `state.get` | `read` | `read-only`, `frame-thread` | `ids` (list of string, optional) | `states` (list of object, required) | None stated | Reads the current values, defaults, writers, and readers of blueprint state variables. | Returns the state variables of the open blueprint: each one's id, type, current value, default, the writers that set it and the readers that use it. ids limits the answer to some variables. It changes nothing. |
+### `state.create`
+
+Adds a typed shared blueprint state variable or returns an approval ID at once. The MCP tool is `state_create`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a state variable to the open blueprint: a named value that controls and picks write and that panels read through references. type is number, integer, boolean, text, range or list. default, min, max and choices limit the value, and x holds extension keys. The id cursor is reserved. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new state variable's id; cursor is reserved. |
+| `$.type` | Required | one of `"number"`, `"integer"`, `"boolean"`, `"text"`, `"range"`, `"list"` | The type of the value. A list holds texts. |
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The label that a control or a legend shows; the id when absent. |
+| `$.default` | Optional | any value | The starting value, a JSON value of the type; 0, false, the first choice, an empty text, &#91;min, max&#93; or an empty list when absent. |
+| `$.min` | Optional | number | The low bound of a number, an integer or a range. |
+| `$.max` | Optional | number | The high bound of a number, an integer or a range. |
+| `$.choices` | Optional | list, minItems `1`, maxItems `1024` | The allowed values of a text or an integer, or the allowed items of a list, from 1 to 1024. |
+| `$.choices[*]` | Each item | any value | One allowed value. |
+| `$.x` | Optional | any value | An extension table, a JSON object. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The new state variable's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `state.patch`
+
+Patches a blueprint state variable or its bounds or returns an approval ID at once. The MCP tool is `state_patch`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a state variable of the open blueprint with the keys of set: the keys given replace the variable's own. The id cannot change. state.get lists the ids. Undo restores the variable. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The state variable's id in the open blueprint. |
+| `$.set` | Required | any value | The keys to change, a JSON object with keys of a state variable such as title, default, min, max and choices. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The state variable's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `state.remove`
+
+Removes an unused blueprint state variable or returns an approval ID at once. The MCP tool is `state_remove`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a state variable from the open blueprint. A reference, a control or a pick that reads or writes the variable keeps it in use, and the command then fails with state.in_use. state.get lists the ids. Undo restores the variable. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+#### Codes in the Command Summary
+
+`state.in_use`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The state variable's id in the open blueprint. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The removed state variable's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `state.set`
+
+Sets the current session value of a shared state variable in the active blueprint. The MCP tool is `state_set`.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Sets the current value of a state variable, as a person's edit of a control does, and returns the value and the one before it. The value must fit the type, the bounds and the choices, or the command fails with state.bad_value. It adds a state event with the origin of the caller. It changes the session and not the workspace, so it has no undo step.
+
+#### Codes in the Command Summary
+
+`state.bad_value`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The state variable's id. |
+| `$.value` | Required | any value | The new value, a JSON value of the variable's type. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.value` | Required | any value | The value that the variable holds now. |
+| `$.previous` | Required | any value | The value that the variable held before. |
+
+### `state.get`
+
+Reads the current values, defaults, writers, and readers of blueprint state variables. The MCP tool is `state_get`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the state variables of the open blueprint: each one's id, type, current value, default, the writers that set it and the readers that use it. ids limits the answer to some variables. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.ids` | Optional | list of string, minItems `1`, maxItems `256` | Only these state variables; every variable when absent. |
+| `$.ids[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.states` | Required | list of object, maxItems `256` | The state variables. |
+| `$.states[*].id` | Required | string | The state variable's id. |
+| `$.states[*].type` | Required | string | The type of the value: number, integer, boolean, text, range or list. |
+| `$.states[*].value` | Required | any value | The current value. |
+| `$.states[*].default` | Required | any value | The default value. |
+| `$.states[*].writers` | Required | list of string | What writes the variable, such as a control or a pick. |
+| `$.states[*].readers` | Required | list of string | What reads the variable, such as a panel option or an annotation. |
 
 ## Selection Commands
 
 Selection commands read and set linked entity or program item selections.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `selection_set` | `selection.set` | `change` | `frame-thread` | `panel` (string, required), `entity` (string, optional), `index` (integer, optional), `program` (string, optional), `item` (integer, optional), `clear` (boolean, optional) | `fields` (any value, required) | None stated | Selects or clears an entity item or piece item in a blueprint panel. | Makes a pick in a panel: the entity and the item at index, a program that draws in the panel and the item of its item map, or clear to remove the selection. It makes the same pick event, field values and state writes as a person's pick, with the origin of the caller. It returns the pick fields. It changes the session and not the workspace, so it has no undo step. |
-| `selection_get` | `selection.get` | `read` | `read-only`, `frame-thread` | `panel` (string, required) | `fields` (any value, required) | None stated | Returns the picked item fields of the current selection in a blueprint panel. | Returns the pick fields of the last pick in a panel, or null when the panel has no selection. It changes nothing. |
+### `selection.set`
+
+Selects or clears an entity item or piece item in a blueprint panel. The MCP tool is `selection_set`.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Makes a pick in a panel: the entity and the item at index, a program that draws in the panel and the item of its item map, or clear to remove the selection. It makes the same pick event, field values and state writes as a person's pick, with the origin of the caller. It returns the pick fields. It changes the session and not the workspace, so it has no undo step.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.entity` | Optional | string, minLength `1`, maxLength `255`, pattern `"^[A-Za-z0-9_.-]{1,63}(/[A-Za-z0-9_.-]{1,63}){0,15}$"` | The entity of the item to pick. |
+| `$.index` | Optional | integer, minimum `0` | The item's index in the entity. |
+| `$.program` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | A program of the panel whose item to pick, in place of an entity. |
+| `$.item` | Optional | integer, minimum `0`, maximum `4294967295` | The element of the program's item map to pick, at the cursor. |
+| `$.clear` | Optional | boolean | Whether to clear the selection of the panel; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.fields` | Required | any value | The pick fields as an object, or null when the panel has no selection. |
+
+### `selection.get`
+
+Returns the picked item fields of the current selection in a blueprint panel. The MCP tool is `selection_get`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the pick fields of the last pick in a panel, or null when the panel has no selection. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.fields` | Required | any value | The pick fields as an object, or null when the panel has no selection. |
 
 ## Scene Entity Commands
 
 Scene entity commands add, update, and remove 3D scene entities on scene panels.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `entity_set` | `entity.set` | `edit` | `mutates`, `frame-thread`, `approval` | `panel` (string, required), `entity` (any value, required), `dry_run` (boolean, optional, default `false`) | `panel` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Adds or replaces a 3D scene panel entity or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds an entity to the scene of a scene panel, or replaces the entity with the same path. The entity is a JSON object with the keys of an entity table. The panel must be a scene panel. Undo restores the scene. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `entity_remove` | `entity.remove` | `edit` | `mutates`, `frame-thread`, `approval` | `panel` (string, required), `path` (string, required), `dry_run` (boolean, optional, default `false`) | `panel` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Removes a 3D scene entity by path from a panel or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes the entity with a path from the scene of a scene panel. The panel must be a scene panel, and it must have the entity. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
+### `entity.set`
+
+Adds or replaces a 3D scene panel entity or returns an approval ID at once. The MCP tool is `entity_set`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds an entity to the scene of a scene panel, or replaces the entity with the same path. The entity is a JSON object with the keys of an entity table. The panel must be a scene panel. Undo restores the scene. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The scene panel's id in the open blueprint. |
+| `$.entity` | Required | any value | The entity table, a JSON object with a path and the other keys of an entity. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string | The panel's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `entity.remove`
+
+Removes a 3D scene entity by path from a panel or returns an approval ID at once. The MCP tool is `entity_remove`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes the entity with a path from the scene of a scene panel. The panel must be a scene panel, and it must have the entity. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The scene panel's id in the open blueprint. |
+| `$.path` | Required | string, minLength `1`, maxLength `255`, pattern `"^[A-Za-z0-9_.-]{1,63}(/[A-Za-z0-9_.-]{1,63}){0,15}$"` | The entity's path. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string | The panel's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
 
 ## Annotation Commands
 
 Annotation commands add, update, and remove labels, thresholds, bands, and markers on panels.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `annotation_set` | `annotation.set` | `edit` | `mutates`, `frame-thread`, `approval` | `panel` (string, required), `annotation` (any value, required), `dry_run` (boolean, optional, default `false`) | `panel` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Adds or replaces a panel annotation or marker or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds an annotation to a panel, or replaces the annotation with the same id. The annotation is a JSON object with an id, a kind (label, threshold, band or marker) and the keys of its kind. Undo restores the panel. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `annotation_remove` | `annotation.remove` | `edit` | `mutates`, `frame-thread`, `approval` | `panel` (string, required), `id` (string, required), `dry_run` (boolean, optional, default `false`) | `panel` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | `annotation.not_found` | Removes an annotation by ID from a panel or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes the annotation with an id from a panel. The panel must have the annotation, or the command fails with annotation.not_found. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
+### `annotation.set`
+
+Adds or replaces a panel annotation or marker or returns an approval ID at once. The MCP tool is `annotation_set`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds an annotation to a panel, or replaces the annotation with the same id. The annotation is a JSON object with an id, a kind (label, threshold, band or marker) and the keys of its kind. Undo restores the panel. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.annotation` | Required | any value | The annotation table, a JSON object with an id, a kind and the keys of that kind. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string | The panel's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `annotation.remove`
+
+Removes an annotation by ID from a panel or returns an approval ID at once. The MCP tool is `annotation_remove`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes the annotation with an id from a panel. The panel must have the annotation, or the command fails with annotation.not_found. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+#### Codes in the Command Summary
+
+`annotation.not_found`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The annotation's id in the panel. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string | The panel's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
 
 ## Step Cursor Commands
 
 Step cursor commands read and move the step history cursor across recorded snapshots.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `cursor_get` | `cursor.get` | `read` | `read-only`, `frame-thread` | None | `cursor` (object, required), `sources` (list of object, required) | None stated | Returns the step history cursor position, playback state, and retained source ranges. | Returns the cursor, which chooses the step that the panels show, and each source's first and last kept step, the number of kept steps, the number of requested steps and the bytes. It changes nothing. |
-| `cursor_set` | `cursor.set` | `change` | `frame-thread` | `step` (integer, optional), `live` (boolean, optional), `playing` (boolean, optional), `speed` (number, optional) | `cursor` (object, required) | `cursor.no_history` | Moves the step history cursor or updates live follow, playback, and speed. | Moves the cursor, sets whether it follows the newest step (live), whether it plays and how fast. A step outside the kept steps goes to the nearest kept step, and the result gives the cursor as it is. When no source keeps steps, the command fails with cursor.no_history. It changes the session and not the workspace, so it has no undo step. |
-| `cursor_step` | `cursor.step` | `change` | `frame-thread` | `count` (integer, required) | `cursor` (object, required) | None stated | Advances or rewinds the step history cursor by a signed step count. | Moves the cursor by count kept steps, forward when count is above 0 and back when it is below 0. A count of 0 is refused. The cursor stops at the nearest kept step, and the result gives the cursor as it is. It changes the session and not the workspace, so it has no undo step. |
+### `cursor.get`
+
+Returns the step history cursor position, playback state, and retained source ranges. The MCP tool is `cursor_get`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the cursor, which chooses the step that the panels show, and each source's first and last kept step, the number of kept steps, the number of requested steps and the bytes. It changes nothing.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.cursor` | Required | object | The cursor. |
+| `$.cursor.step` | Required | integer | The step that the panels show. |
+| `$.cursor.first` | Required | integer | The first step that a source keeps. |
+| `$.cursor.latest` | Required | integer | The newest step that a source keeps. |
+| `$.cursor.live` | Required | boolean | Whether the cursor follows the newest step. |
+| `$.cursor.playing` | Required | boolean | Whether the cursor plays forward. |
+| `$.cursor.speed` | Required | number | The play speed in steps per second. |
+| `$.sources` | Required | list of object, maxItems `256` | The sources that keep steps. |
+| `$.sources[*].id` | Required | string | The source's id. |
+| `$.sources[*].first` | Required | integer | The first step that the source keeps. |
+| `$.sources[*].last` | Required | integer | The last step that the source keeps. |
+| `$.sources[*].steps` | Required | integer | How many steps the source keeps. |
+| `$.sources[*].requested` | Required | integer | How many steps the blueprint asks the source to keep. |
+| `$.sources[*].bytes` | Required | integer | The size of the kept steps in bytes. |
+| `$.sources[*].note` | Required | string or null | Why the source keeps fewer steps than it asks for, or null. |
+
+### `cursor.set`
+
+Moves the step history cursor or updates live follow, playback, and speed. The MCP tool is `cursor_set`.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Moves the cursor, sets whether it follows the newest step (live), whether it plays and how fast. A step outside the kept steps goes to the nearest kept step, and the result gives the cursor as it is. When no source keeps steps, the command fails with cursor.no_history. It changes the session and not the workspace, so it has no undo step.
+
+#### Codes in the Command Summary
+
+`cursor.no_history`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.step` | Optional | integer | The step to show. |
+| `$.live` | Optional | boolean | Whether the cursor follows the newest step. |
+| `$.playing` | Optional | boolean | Whether the cursor plays forward. |
+| `$.speed` | Optional | number, minimum `0.1`, maximum `1000` | The play speed in steps per second, from 0.1 to 1000. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.cursor` | Required | object | The cursor after the move. |
+| `$.cursor.step` | Required | integer | The step that the panels show. |
+| `$.cursor.first` | Required | integer | The first step that a source keeps. |
+| `$.cursor.latest` | Required | integer | The newest step that a source keeps. |
+| `$.cursor.live` | Required | boolean | Whether the cursor follows the newest step. |
+| `$.cursor.playing` | Required | boolean | Whether the cursor plays forward. |
+| `$.cursor.speed` | Required | number | The play speed in steps per second. |
+
+### `cursor.step`
+
+Advances or rewinds the step history cursor by a signed step count. The MCP tool is `cursor_step`.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Moves the cursor by count kept steps, forward when count is above 0 and back when it is below 0. A count of 0 is refused. The cursor stops at the nearest kept step, and the result gives the cursor as it is. It changes the session and not the workspace, so it has no undo step.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.count` | Required | integer, minimum `-1000`, maximum `1000` | How many kept steps to move, from -1000 to 1000 and not 0. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.cursor` | Required | object | The cursor after the move. |
+| `$.cursor.step` | Required | integer | The step that the panels show. |
+| `$.cursor.first` | Required | integer | The first step that a source keeps. |
+| `$.cursor.latest` | Required | integer | The newest step that a source keeps. |
+| `$.cursor.live` | Required | boolean | Whether the cursor follows the newest step. |
+| `$.cursor.playing` | Required | boolean | Whether the cursor plays forward. |
+| `$.cursor.speed` | Required | number | The play speed in steps per second. |
 
 ## Camera Commands
 
 Camera commands read, set, and save scene panel camera poses and presets.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `camera_get` | `camera.get` | `read` | `read-only`, `frame-thread` | `panel` (string, required) | `orbit` (object, required), `views` (list of object, required) | None stated | Returns the current 3D orbit camera pose and saved presets of a scene panel. | Returns the orbit camera of a scene panel and the views that the panel saved. The panel must be a scene panel. It changes nothing. |
-| `camera_set` | `camera.set` | `change` | `frame-thread` | `panel` (string, required), `view` (string, optional), `orbit` (object, optional) | `orbit` (object, required) | `camera.unknown_view` | Moves the 3D orbit camera of a scene panel to a pose or named preset. | Moves the orbit camera of a scene panel to a saved view by name, or to the orbit that you give, and returns the orbit. A name that the panel did not save fails with camera.unknown_view. It changes the session and not the workspace, so it has no undo step. |
-| `camera_save` | `camera.save` | `edit` | `mutates`, `frame-thread`, `approval` | `panel` (string, required), `name` (string, required), `dry_run` (boolean, optional, default `false`) | `panel` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Saves a 3D scene panel camera pose as a preset or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the current camera of a scene panel as a view with a name, in the option views of the panel, and replaces the view with the same name. A panel holds at most 16 views. Undo restores the views. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
+### `camera.get`
+
+Returns the current 3D orbit camera pose and saved presets of a scene panel. The MCP tool is `camera_get`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the orbit camera of a scene panel and the views that the panel saved. The panel must be a scene panel. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The scene panel's id in the open blueprint. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.orbit` | Required | object | The camera now. |
+| `$.orbit.target` | Required | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.orbit.distance` | Required | number, minimum `0` | The distance from the target, above 0. |
+| `$.orbit.azimuth` | Required | number | The orbit's azimuth in degrees, read against up. |
+| `$.orbit.elevation` | Required | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees, from -89 to 89. |
+| `$.views` | Required | list of object, maxItems `16` | The saved views, at most 16. |
+| `$.views[*].name` | Required | string, minLength `1`, maxLength `64` | The saved view's name, unique in the panel. |
+| `$.views[*].target` | Required | list of number, minItems `3`, maxItems `3` | The point the view looks at. |
+| `$.views[*].distance` | Required | number, minimum `0` | The distance from the target, above 0. |
+| `$.views[*].azimuth` | Required | number | The view's azimuth in degrees, read against up. |
+| `$.views[*].elevation` | Required | number, minimum `-89`, maximum `89` | The view's elevation in degrees, from -89 to 89. |
+
+### `camera.set`
+
+Moves the 3D orbit camera of a scene panel to a pose or named preset. The MCP tool is `camera_set`.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Moves the orbit camera of a scene panel to a saved view by name, or to the orbit that you give, and returns the orbit. A name that the panel did not save fails with camera.unknown_view. It changes the session and not the workspace, so it has no undo step.
+
+#### Codes in the Command Summary
+
+`camera.unknown_view`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The scene panel's id in the open blueprint. |
+| `$.view` | Optional | string, minLength `1`, maxLength `64` | The name of a saved view; not with orbit. |
+| `$.orbit` | Optional | object | The orbit to move to; not with view. |
+| `$.orbit.target` | Required | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.orbit.distance` | Required | number, minimum `0` | The distance from the target, above 0. |
+| `$.orbit.azimuth` | Required | number | The orbit's azimuth in degrees, read against up. |
+| `$.orbit.elevation` | Required | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees, from -89 to 89. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.orbit` | Required | object | The camera after the move. |
+| `$.orbit.target` | Required | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.orbit.distance` | Required | number, minimum `0` | The distance from the target, above 0. |
+| `$.orbit.azimuth` | Required | number | The orbit's azimuth in degrees, read against up. |
+| `$.orbit.elevation` | Required | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees, from -89 to 89. |
+
+### `camera.save`
+
+Saves a 3D scene panel camera pose as a preset or returns an approval ID at once. The MCP tool is `camera_save`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the current camera of a scene panel as a view with a name, in the option views of the panel, and replaces the view with the same name. A panel holds at most 16 views. Undo restores the views. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The scene panel's id in the open blueprint. |
+| `$.name` | Required | string, minLength `1`, maxLength `64` | The view's name. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string | The panel's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
 
 ## Run Control and Managed Run Commands
 
 Run commands inspect and steer attached scripts and start or stop managed workspace runs. The command run.fork refuses with run.fork_unavailable.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `run_state` | `run.state` | `read` | `read-only`, `frame-thread` | `run` (string, optional) | `attached` (boolean, required), `script` (string, optional), `control` (boolean, required), `why_not` (string, optional), `state` (one of `"none"`, `"running"`, `"pausing"`, `"paused"`, `"stepping"`, `"finished"`, required), `step` (integer or null, optional), `steps_left` (integer or null, optional), `params` (list of object, required), `actions` (list of object, required) | None stated | Returns the attachment status, step, parameters, and actions of a script run. | Returns the state of the script that the app is attached to: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing. |
-| `run_set_param` | `run.set_param` | `run` | `frame-thread`, `approval` | `name` (string, required), `value` (number or integer or boolean or string, required), `run` (string, optional) | `name` (string, required), `value` (number or integer or boolean or string, required), `pending` (boolean, required) | None stated | Queues a script parameter update for the next step or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one parameter of the running script, such as its learning rate. The value applies at the script's next step (caliper.step(), or each optimizer step under caliper.watch(model, optimizer)), and the script clamps it to the parameter's range. The result says the value is pending; a run event of change param reports the value the script applied, through events.wait. run.state lists the parameters. |
-| `run_action` | `run.action` | `run` | `frame-thread`, `approval` | `name` (string, required), `run` (string, optional) | `name` (string, required), `queued` (boolean, required) | None stated | Triggers a script action on the next run step or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Runs one action that the running script registered with caliper.action, such as saving a checkpoint. The script runs it at its next step; the result says it is queued, and a run event of change action brings the text it returned, or its error, through events.wait. run.state lists the actions. |
-| `run_pause` | `run.pause` | `run` | `frame-thread`, `approval` | `op` (one of `"pause"`, `"resume"`, `"step"`, required), `count` (integer, optional, default `1`), `run` (string, optional) | `op` (string, required), `state` (one of `"none"`, `"running"`, `"pausing"`, `"paused"`, `"stepping"`, `"finished"`, required) | None stated | Pauses, resumes, or steps an attached script run or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Pauses the running script at its next step, resumes it, or lets it run a number of steps and pause again. A script pauses only at a step, so a pause before its first step is refused. The result gives the state the request was sent in; run.state and the run events of change state follow it. |
-| `run_list` | `run.list` | `read` | `read-only`, `frame-thread` | None | `runs` (list of object, required) | None stated | Lists managed workspace runs and any attached user script with their states and steps. | Lists the runs: the managed runs that the model runner started, in the order of their start, and the person's own script when the app is attached to one, with the id user. Each run has its state, script, arguments, parameters, parent, step and exit code. It changes nothing. |
-| `run_start` | `run.start` | `run` | `frame-thread`, `approval` | `script` (string, optional), `args` (list of string, optional), `params` (list of object, optional), `id` (string, optional), `kind` (one of `"script"`, `"inference"`, optional), `model` (string, optional), `dictionary` (string, optional), `prompt` (string, optional) | `run` (object, required) | None stated | Starts a managed Python script or model run or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Starts a managed workspace script or local inference through the fixed Caliper module. Script runs take script, args, and params, with optional kind:script. Inference runs require kind:inference, model, dictionary, and prompt. The two forms cannot mix fields. Both forms require review unless permission applies. The result has state starting when the process starts. A runner event through events.wait, or run.list, reports later state changes. |
-| `run_fork` | `run.fork` | `run` | `frame-thread` | `run` (string, required), `params` (list of object, optional), `id` (string, optional), `step` (integer, optional), `interventions` (list of object, optional) | `run` (object, required) | `run.fork_unavailable` | Refuses with run.fork_unavailable. | Refuses with run.fork_unavailable before any approval card, and starts no run. |
-| `run_stop` | `run.stop` | `run` | `frame-thread`, `approval` | `run` (string, required), `kill_after_s` (number, optional, default `10`) | `run` (object, required) | None stated | Stops or terminates a managed workspace run or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Stops a managed run at its next checkpoint through its caliper.stop action, and ends its process by its id when it has not ended after kill_after_s seconds. The result comes at once, with stopping true; run.list or a run event of change runner says when the run exited. |
-| `run_logs` | `run.logs` | `read` | `read-only`, `frame-thread` | `run` (string, required), `lines` (integer, optional, default `50`) | `run` (string, required), `lines` (list of string, required) | None stated | Reads the most recent stdout and stderr log lines of a managed workspace run. | Returns the last lines that a managed run wrote to its standard output and standard error, which the runner keeps in the run's output.log. It changes nothing. |
-| `run_eval` | `run.eval` | `read` | `read-only`, `frame-thread` | `values` ((list of number) or object, optional), `source` (string, optional), `shape` (list of integer, optional), `request_id` (integer, optional), `reply` (one of `"full"`, `"scores"`, optional, default `"full"`), `tag` (integer, optional), `key` (string, optional), `expand` (object, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Evaluates a tensor in model input space or an occlusion or affine batch on the model. | Evaluates a bounded input tensor on the attached watched model under torch.no_grad() without changing run state, requires no review card, coalesces rapid calls, and publishes eval.input, eval.output, eval.probs, and eval.&lt;module&gt;.act live sources. Values are in model input space: what the training script gives the model after its own normalization. With reply scores it publishes only eval.reply, one row for each evaluated input row with the tag, the model step and the log-probabilities, and expand builds an occlusion or affine batch from one [1, C, H, W] input on the model device. A scores request with a key replies in eval.reply.&lt;key&gt;, and a newer request replaces only the waiting request of its own key. |
+### `run.state`
+
+Returns the attachment status, step, parameters, and actions of a script run. The MCP tool is `run_state`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the state of the script that the app is attached to: whether one is attached, whether the app may control it and why not, the run's state and step, its parameters with their values, ranges and pending values, and its actions. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.attached` | Required | boolean | Whether a script is attached to the app. |
+| `$.script` | Optional | string | The attached script's name; absent when none is attached. |
+| `$.control` | Required | boolean | Whether the app may pause the run, set its parameters and run its actions. |
+| `$.why_not` | Optional | string | When control is false, the reason in one sentence, such as a stream started without control. |
+| `$.state` | Required | one of `"none"`, `"running"`, `"pausing"`, `"paused"`, `"stepping"`, `"finished"` | The run's state: none before the script's first step, then running, pausing (a pause waits for the next step and for the programs of that step to run), paused, stepping or finished at its final step. |
+| `$.step` | Optional | integer or null | The script's step, the count of its caliper.step() calls, or null before the first. |
+| `$.steps_left` | Optional | integer or null | While stepping, the steps left before the run pauses again; null otherwise. |
+| `$.params` | Required | list of object, maxItems `64` | The parameters the script registered, in its order. |
+| `$.params[*].name` | Required | string | The parameter's name, as the script registered it with caliper.param. |
+| `$.params[*].type` | Required | one of `"number"`, `"integer"`, `"boolean"`, `"choice"`, `"text"` | The parameter's type. |
+| `$.params[*].value` | Required | number or integer or boolean or string | The value the script uses now. |
+| `$.params[*].pending` | Required | number or integer or boolean or string or null | A value that was sent and applies at the script's next step, or null. |
+| `$.params[*].min` | Optional | number | The lowest value the script accepts; absent when it set none. |
+| `$.params[*].max` | Optional | number | The highest value the script accepts; absent when it set none. |
+| `$.params[*].log` | Optional | boolean | Whether the parameter is shown on a log scale. |
+| `$.params[*].choices` | Optional | list of string | A choice parameter's values. |
+| `$.params[*].help` | Optional | string | The script's one-line help for the parameter. |
+| `$.actions` | Required | list of object, maxItems `64` | The actions the script registered, in its order. |
+| `$.actions[*].name` | Required | string | The action's name, as the script registered it with caliper.action. |
+| `$.actions[*].running` | Required | boolean | Whether the action runs now. |
+| `$.actions[*].queued` | Required | boolean | Whether a run of the action waits for the script's next step. |
+| `$.actions[*].help` | Optional | string | The script's one-line help for the action. |
+
+### `run.set_param`
+
+Queues a script parameter update for the next step or returns an approval ID at once. The MCP tool is `run_set_param`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one parameter of the running script, such as its learning rate. The value applies at the script's next step (caliper.step(), or each optimizer step under caliper.watch(model, optimizer)), and the script clamps it to the parameter's range. The result says the value is pending; a run event of change param reports the value the script applied, through events.wait. run.state lists the parameters.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string, minLength `1`, maxLength `63` | The parameter's name, from run.state. |
+| `$.value` | Required | number or integer or boolean or string | The value must match the parameter type. Text accepts at most 4096 UTF-8 bytes without NUL. A choice accepts one listed value. |
+| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string | The parameter's name. |
+| `$.value` | Required | number or integer or boolean or string | The value sent. |
+| `$.pending` | Required | boolean | True: the value waits for the script's next step. |
+
+### `run.action`
+
+Triggers a script action on the next run step or returns an approval ID at once. The MCP tool is `run_action`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Runs one action that the running script registered with caliper.action, such as saving a checkpoint. The script runs it at its next step; the result says it is queued, and a run event of change action brings the text it returned, or its error, through events.wait. run.state lists the actions.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string, minLength `1`, maxLength `63` | The action's name, from run.state. |
+| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string | The action's name. |
+| `$.queued` | Required | boolean | True: the action waits for the script's next step. |
+
+### `run.pause`
+
+Pauses, resumes, or steps an attached script run or returns an approval ID at once. The MCP tool is `run_pause`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Pauses the running script at its next step, resumes it, or lets it run a number of steps and pause again. A script pauses only at a step, so a pause before its first step is refused. The result gives the state the request was sent in; run.state and the run events of change state follow it.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.op` | Required | one of `"pause"`, `"resume"`, `"step"` | pause stops at the next step; resume runs on; step runs count steps, then pauses. |
+| `$.count` | Optional | integer, minimum `1`, maximum `1000000`, default `1` | step: the number of steps to run; 1 when absent. |
+| `$.run` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The run to act on: a managed run's id from run.list, or user for the person's own script; the attached script when absent. The app switches to a run it does not show. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.op` | Required | string | The request sent. |
+| `$.state` | Required | one of `"none"`, `"running"`, `"pausing"`, `"paused"`, `"stepping"`, `"finished"` | The run's state: none before the script's first step, then running, pausing (a pause waits for the next step and for the programs of that step to run), paused, stepping or finished at its final step. |
+
+### `run.list`
+
+Lists managed workspace runs and any attached user script with their states and steps. The MCP tool is `run_list`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Lists the runs: the managed runs that the model runner started, in the order of their start, and the person's own script when the app is attached to one, with the id user. Each run has its state, script, arguments, parameters, parent, step and exit code. It changes nothing.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.runs` | Required | list of object | The runs, managed runs first in the order of their start. |
+| `$.runs[*].id` | Required | string | The run's id; user for the person's own attached script. |
+| `$.runs[*].managed` | Required | boolean | Whether the model runner started the run. |
+| `$.runs[*].state` | Required | one of `"starting"`, `"running"`, `"paused"`, `"finished"`, `"exited"`, `"failed"` | starting until the script's stream answers, then running, paused or finished. The process enters exited or failed when it ends. |
+| `$.runs[*].script` | Required | string | The script: its path in the workspace for a managed run, its name for the person's script. |
+| `$.runs[*].args` | Required | list of string | The script's arguments. |
+| `$.runs[*].params` | Required | list of object, maxItems `64` | The parameter values the run started with, or for a fork the values it changed. |
+| `$.runs[*].params[*].name` | Required | string, minLength `1`, maxLength `63` | The parameter's name, as the script registers it. |
+| `$.runs[*].params[*].value` | Required | number or integer or boolean or string, maxLength `256` | Its value: a number, true or false, or a string of at most 256 bytes. |
+| `$.runs[*].parent` | Required | string or null | The run a fork started from, or null. |
+| `$.runs[*].step` | Required | integer or null | The step of the run's latest checkpoint, or null before its first. |
+| `$.runs[*].exit_code` | Required | integer or null | The process's exit code once it ended, a signal as its negative number; null while it runs. |
+| `$.runs[*].attached` | Required | boolean | Whether the app shows this run now. |
+| `$.runs[*].stopping` | Required | boolean | Whether run.stop asked the run to stop. |
+| `$.runs[*].error` | Required | string or null | Why the run failed, in one sentence; null otherwise. |
+
+### `run.start`
+
+Starts a managed Python script or model run or returns an approval ID at once. The MCP tool is `run_start`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Starts a managed workspace script or local inference through the fixed Caliper module. Script runs take script, args, and params, with optional kind:script. Inference runs require kind:inference, model, dictionary, and prompt. The two forms cannot mix fields. Both forms require review unless permission applies. The result has state starting when the process starts. A runner event through events.wait, or run.list, reports later state changes.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.script` | Optional | string, minLength `1`, maxLength `1024` | The script's path relative to the workspace, with / between folders and no ., .. or link in it, such as scripts/train.py, so that the review card names the file that runs; another path to a file of the workspace fails with run.script_refused, whose message gives the path to use. |
+| `$.args` | Optional | list of string, maxItems `64` | The script's command-line arguments, each at most 256 bytes and at most 1024 bytes in all, so that the review card shows them in full; none when absent. |
+| `$.args[*]` | Each item | string, maxLength `256` |  |
+| `$.params` | Optional | list of object, maxItems `64` | Parameter values by name, at most 64, whose names and string values have at most 1024 bytes in all, so that the review card shows them in full; the script applies each one when it registers that parameter with caliper.param. |
+| `$.params[*].name` | Required | string, minLength `1`, maxLength `63` | The parameter's name, as the script registers it. |
+| `$.params[*].value` | Required | number or integer or boolean or string, maxLength `256` | Its value: a number, true or false, or a string of at most 256 bytes. |
+| `$.id` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The new run's id, unique in the workspace; the script's file name and a number, such as train-1, when absent. |
+| `$.kind` | Optional | one of `"script"`, `"inference"` | The run kind. Script is the default. |
+| `$.model` | Optional | string, minLength `1`, maxLength `1024` | The local inference model resource, at most 1024 UTF-8 bytes. |
+| `$.dictionary` | Optional | string, minLength `1`, maxLength `1024` | The local inference dictionary resource, at most 1024 UTF-8 bytes. |
+| `$.prompt` | Optional | string, minLength `1`, maxLength `4096` | The initial inference prompt, at most 4096 UTF-8 bytes. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Required | object | The run as run.list gives it. |
+| `$.run.id` | Required | string | The run's id; user for the person's own attached script. |
+| `$.run.managed` | Required | boolean | Whether the model runner started the run. |
+| `$.run.state` | Required | one of `"starting"`, `"running"`, `"paused"`, `"finished"`, `"exited"`, `"failed"` | starting until the script's stream answers, then running, paused or finished. The process enters exited or failed when it ends. |
+| `$.run.script` | Required | string | The script: its path in the workspace for a managed run, its name for the person's script. |
+| `$.run.args` | Required | list of string | The script's arguments. |
+| `$.run.params` | Required | list of object, maxItems `64` | The parameter values the run started with, or for a fork the values it changed. |
+| `$.run.params[*].name` | Required | string, minLength `1`, maxLength `63` | The parameter's name, as the script registers it. |
+| `$.run.params[*].value` | Required | number or integer or boolean or string, maxLength `256` | Its value: a number, true or false, or a string of at most 256 bytes. |
+| `$.run.parent` | Required | string or null | The run a fork started from, or null. |
+| `$.run.step` | Required | integer or null | The step of the run's latest checkpoint, or null before its first. |
+| `$.run.exit_code` | Required | integer or null | The process's exit code once it ended, a signal as its negative number; null while it runs. |
+| `$.run.attached` | Required | boolean | Whether the app shows this run now. |
+| `$.run.stopping` | Required | boolean | Whether run.stop asked the run to stop. |
+| `$.run.error` | Required | string or null | Why the run failed, in one sentence; null otherwise. |
+
+### `run.fork`
+
+Refuses with run.fork_unavailable. The MCP tool is `run_fork`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Refuses with run.fork_unavailable before any approval card, and starts no run.
+
+#### Codes in the Command Summary
+
+`run.fork_unavailable`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Required | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The parent: a managed run in the running, paused, or finished state. |
+| `$.params` | Optional | list of object, maxItems `64` | The parameters that change in the fork; the checkpoint holds the others. |
+| `$.params[*].name` | Required | string, minLength `1`, maxLength `63` | The parameter's name, as the script registers it. |
+| `$.params[*].value` | Required | number or integer or boolean or string, maxLength `256` | Its value: a number, true or false, or a string of at most 256 bytes. |
+| `$.id` | Optional | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The fork's id, unique in the workspace; the parent's script name and a number when absent. |
+| `$.step` | Optional | integer, minimum `0` | Start from the parent's newest kept checkpoint at or before this step, in place of its next checkpoint. |
+| `$.interventions` | Optional | list of object, maxItems `16` | Interventions that the fork applies before its first step, each as intervene.set takes it. |
+| `$.interventions[*].point` | Required | string, minLength `1`, maxLength `255` | The point name from intervene.points. |
+| `$.interventions[*].op` | Optional | one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"` | The legacy discriminator. Supply op or kind. Steer stays reserved. |
+| `$.interventions[*].kind` | Optional | one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"` | The operation discriminator. It must equal op when both are present. |
+| `$.interventions[*].from_step` | Optional | integer, minimum `0`, maximum `9007199254740991` or null | The first step, or null for the next step. |
+| `$.interventions[*].until_step` | Optional | integer, minimum `0`, maximum `9007199254740991` or null | The exclusive end step, or null until cleared. |
+| `$.interventions[*].positions` | Optional | list of integer, maxItems `32` | Selected token positions. Omission selects all, and an empty list selects none. |
+| `$.interventions[*].positions[*]` | Each item | integer, minimum `0`, maximum `31` |  |
+| `$.interventions[*].vector` | Optional | list of number, minItems `1`, maxItems `16384` or object | The add vector (a finite number array, a source slot reference {"source": "&lt;slot&gt;"}, or an out-of-band float32 buffer). Its length must match the point width. |
+| `$.interventions[*].vector.source` | Required | string, minLength `1`, maxLength `255` | Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector. |
+| `$.interventions[*].coefficient` | Optional | number | The finite coefficient for add. |
+| `$.interventions[*].feature` | Optional | integer, minimum `0`, maximum `2147483647` | The feature for scale or clamp. |
+| `$.interventions[*].multiplier` | Optional | number | The finite multiplier for scale. |
+| `$.interventions[*].value` | Optional | number | The finite activation for clamp. |
+| `$.interventions[*].source_prompt` | Optional | string, minLength `1`, maxLength `4096` | The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens. |
+| `$.interventions[*].source_position` | Optional | integer, minimum `0`, maximum `31` | The one source position, or matching positions when absent. |
+| `$.interventions[*].dictionary` | Optional | string, minLength `1`, maxLength `255` | The configured dictionary identifier for scale or clamp. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Required | object | The run as run.list gives it. |
+| `$.run.id` | Required | string | The run's id; user for the person's own attached script. |
+| `$.run.managed` | Required | boolean | Whether the model runner started the run. |
+| `$.run.state` | Required | one of `"starting"`, `"running"`, `"paused"`, `"finished"`, `"exited"`, `"failed"` | starting until the script's stream answers, then running, paused or finished. The process enters exited or failed when it ends. |
+| `$.run.script` | Required | string | The script: its path in the workspace for a managed run, its name for the person's script. |
+| `$.run.args` | Required | list of string | The script's arguments. |
+| `$.run.params` | Required | list of object, maxItems `64` | The parameter values the run started with, or for a fork the values it changed. |
+| `$.run.params[*].name` | Required | string, minLength `1`, maxLength `63` | The parameter's name, as the script registers it. |
+| `$.run.params[*].value` | Required | number or integer or boolean or string, maxLength `256` | Its value: a number, true or false, or a string of at most 256 bytes. |
+| `$.run.parent` | Required | string or null | The run a fork started from, or null. |
+| `$.run.step` | Required | integer or null | The step of the run's latest checkpoint, or null before its first. |
+| `$.run.exit_code` | Required | integer or null | The process's exit code once it ended, a signal as its negative number; null while it runs. |
+| `$.run.attached` | Required | boolean | Whether the app shows this run now. |
+| `$.run.stopping` | Required | boolean | Whether run.stop asked the run to stop. |
+| `$.run.error` | Required | string or null | Why the run failed, in one sentence; null otherwise. |
+
+### `run.stop`
+
+Stops or terminates a managed workspace run or returns an approval ID at once. The MCP tool is `run_stop`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Stops a managed run at its next checkpoint through its caliper.stop action, and ends its process by its id when it has not ended after kill_after_s seconds. The result comes at once, with stopping true; run.list or a run event of change runner says when the run exited.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Required | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The managed run to stop. |
+| `$.kill_after_s` | Optional | number, minimum `0`, maximum `600`, default `10` | How long the run has to end by itself, in seconds; 10 when absent, 0 to end the process at once. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Required | object | The run as run.list gives it. |
+| `$.run.id` | Required | string | The run's id; user for the person's own attached script. |
+| `$.run.managed` | Required | boolean | Whether the model runner started the run. |
+| `$.run.state` | Required | one of `"starting"`, `"running"`, `"paused"`, `"finished"`, `"exited"`, `"failed"` | starting until the script's stream answers, then running, paused or finished. The process enters exited or failed when it ends. |
+| `$.run.script` | Required | string | The script: its path in the workspace for a managed run, its name for the person's script. |
+| `$.run.args` | Required | list of string | The script's arguments. |
+| `$.run.params` | Required | list of object, maxItems `64` | The parameter values the run started with, or for a fork the values it changed. |
+| `$.run.params[*].name` | Required | string, minLength `1`, maxLength `63` | The parameter's name, as the script registers it. |
+| `$.run.params[*].value` | Required | number or integer or boolean or string, maxLength `256` | Its value: a number, true or false, or a string of at most 256 bytes. |
+| `$.run.parent` | Required | string or null | The run a fork started from, or null. |
+| `$.run.step` | Required | integer or null | The step of the run's latest checkpoint, or null before its first. |
+| `$.run.exit_code` | Required | integer or null | The process's exit code once it ended, a signal as its negative number; null while it runs. |
+| `$.run.attached` | Required | boolean | Whether the app shows this run now. |
+| `$.run.stopping` | Required | boolean | Whether run.stop asked the run to stop. |
+| `$.run.error` | Required | string or null | Why the run failed, in one sentence; null otherwise. |
+
+### `run.logs`
+
+Reads the most recent stdout and stderr log lines of a managed workspace run. The MCP tool is `run_logs`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the last lines that a managed run wrote to its standard output and standard error, which the runner keeps in the run's output.log. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Required | string, minLength `1`, maxLength `40`, pattern `"^[a-z0-9-]{1,40}$"` | The managed run. |
+| `$.lines` | Optional | integer, minimum `1`, maximum `200`, default `50` | How many of the last lines; 50 when absent, at most 200. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.run` | Required | string | The run's id. |
+| `$.lines` | Required | list of string, maxItems `200` | The last lines, oldest first. |
+
+### `run.eval`
+
+Evaluates a tensor in model input space or an occlusion or affine batch on the model. The MCP tool is `run_eval`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Evaluates a bounded input tensor on the attached watched model under torch.no_grad() without changing run state, requires no review card, coalesces rapid calls, and publishes eval.input, eval.output, eval.probs, and eval.&lt;module&gt;.act live sources. Values are in model input space: what the training script gives the model after its own normalization. With reply scores it publishes only eval.reply, one row for each evaluated input row with the tag, the model step and the log-probabilities, and expand builds an occlusion or affine batch from one [1, C, H, W] input on the model device. A scores request with a key replies in eval.reply.&lt;key&gt;, and a newer request replaces only the waiting request of its own key.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.values` | Optional | list of number, minItems `1`, maxItems `4194304` or object | Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {"source": "&lt;slot&gt;"} reference, or a binary float32 buffer from cmd.run. |
+| `$.values.source` | Required | string, minLength `1`, maxLength `255` | Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID that supplies the evaluation tensor. |
+| `$.source` | Optional | string, minLength `1`, maxLength `255` | Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID whose float32 tensor supplies the evaluation input. |
+| `$.shape` | Optional | list of integer, minItems `1`, maxItems `8` | Optional tensor dimensions, from 1 to 8 positive integers whose product matches the input element count; defaults to the source tensor shape or &#91;len(values)&#93;. |
+| `$.shape[*]` | Each item | integer, minimum `1`, maximum `4194304` |  |
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request of this command without another model evaluation. |
+| `$.reply` | Optional | one of `"full"`, `"scores"`, default `"full"` | full publishes the input, the output, the scores and each module activation; scores publishes only the view eval.reply of shape &#91;rows, 2 + classes&#93;: the tag, the model step (-1 before the first step) and the log-probabilities of each row, with no module hooks. |
+| `$.tag` | Optional | integer, minimum `0`, maximum `16777215` | With reply scores, a number copied into column 0 of each row of eval.reply and into the result, which names the request that a reply answers; 0 when absent. |
+| `$.key` | Optional | string, maxLength `52` | With reply scores, the requester of the request, such as one panel, never one request: its reply is the view eval.reply.&lt;key&gt;, and a newer request replaces only the waiting request of the same key. A view name, &#91;A-Za-z0-9_&#93;&#91;A-Za-z0-9_.-&#93;*, of 1 to 52 bytes, so that eval.reply.&lt;key&gt; fits the 63-byte view name limit; an empty key is refused. Without a key the reply is eval.reply. |
+| `$.expand` | Optional | object | With reply scores and a &#91;1, C, H, W&#93; input, one of occlude or affine, which builds the evaluated batch on the model device; the batch holds at most 4,194,304 values, and a scores reply at most 4,096 rows. |
+| `$.expand.occlude` | Optional | object | Row 0 is the input, then one row for each square origin, oy outer and ox inner, from 0 to H - size and W - size in steps of stride, on every channel. |
+| `$.expand.occlude.size` | Required | integer, minimum `1` | The side of the square in pixels, at most the input height and width. |
+| `$.expand.occlude.stride` | Required | integer, minimum `1` | The step between square origins in pixels. |
+| `$.expand.occlude.fill` | Required | number | Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of the covered square. |
+| `$.expand.affine` | Optional | object | Row 0 is the natural input, then one row for each grid point, dx outer, dy middle and angles inner: the image padded by half its size, a bilinear rotation about the center, a separate bilinear translation and a crop to the center, as in the reference code of Engstrom and others. |
+| `$.expand.affine.dx` | Required | list of number, minItems `1`, maxItems `512` | Translations in pixels; positive moves right. |
+| `$.expand.affine.dy` | Required | list of number, minItems `1`, maxItems `512` | Translations in pixels; positive moves down. |
+| `$.expand.affine.angles` | Required | list of number, minItems `1`, maxItems `512` | Rotations about the center in degrees; positive turns counterclockwise as displayed. |
+| `$.expand.affine.fill` | Required | number | Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | The transport request ID. |
+| `$.pending` | Required | boolean | True until the deferred reply arrives. |
+| `$.result` | Required | object or null | The bounded evaluation summary, or null while pending. |
 
 ## Job Commands
 
 Command jobs report their results through [job events](wire-protocol.md#command-events).
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `job_cancel` | `job.cancel` | `change` | None | `job` (integer, required) | `requested` (boolean, required) | None stated | Requests cancellation of a command job. | Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. Only the connection that sent the command and the app window can cancel its job. |
+### `job.cancel`
+
+Requests cancellation of a command job. The MCP tool is `job_cancel`.
+
+**Effect** `change`
+
+**Flags** None
+
+**Summary**
+
+Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. Only the connection that sent the command and the app window can cancel its job.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.job` | Required | integer, minimum `1` | Positive ID from the command receipt. Only accepted jobs can be cancelled. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.requested` | Required | boolean | The job accepted the request. |
 
 ## Event Stream Commands
 
 Event commands wait for live run, pick, and program events from the Caliper App event ring.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `events_wait` | `events.wait` | `read` | `read-only` | `cursor` (integer, optional, default `0`), `job` (integer, optional), `snapshot` (boolean, optional), `follow` (boolean, optional), `kinds` (list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, optional), `panels` (list of string, optional), `timeout_s` (number, optional, default `10`), `limit` (integer, optional, default `64`) | `events` (list of object, required), `cursor` (integer, required), `lost` (integer, required), `more` (boolean, required) | None stated | Reads session events, pending approvals, job states and app changes. | Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the next call. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing. |
+### `events.wait`
+
+Reads session events, pending approvals, job states and app changes. The MCP tool is `events_wait`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the next call. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.cursor` | Optional | integer, minimum `0`, default `0` | The cursor of the previous result; 0, the default, returns the oldest events the app still keeps. |
+| `$.job` | Optional | integer, minimum `1` | Positive ID from the command receipt. Omit for all jobs. |
+| `$.snapshot` | Optional | boolean | Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor. |
+| `$.follow` | Optional | boolean | Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately. |
+| `$.kinds` | Optional | list of one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, minItems `1`, maxItems `12` | Only these kinds. Omit for all kinds. |
+| `$.kinds[*]` | Each item | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"` |  |
+| `$.panels` | Optional | list of string, minItems `1`, maxItems `64` | Only events of these panels or controls; events of every panel and of none when absent. |
+| `$.panels[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+| `$.timeout_s` | Optional | number, minimum `0`, maximum `60`, default `10` | How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once. |
+| `$.limit` | Optional | integer, minimum `1`, maximum `256`, default `64` | The most events returned; 64 when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.events` | Required | list of object | Matching events in sequence order. The limit applies to changes because a snapshot must be complete. |
+| `$.events[*].seq` | Required | integer, minimum `1` | Event number. Zero marks the cursor before the first event. |
+| `$.events[*].time` | Required | string | UTC time in ISO 8601 format with milliseconds. |
+| `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"` | What happened. |
+| `$.events[*].panel` | Required | string or null | Panel or control ID, or null outside a panel. |
+| `$.events[*].view` | Required | string or null | Stream name for a pick or selection, or null. |
+| `$.events[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"`, `"viewer"`, `"script"` | Source of the event. The app reports host state as ui. |
+| `$.events[*].index` | Optional | integer or list of integer | Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1. |
+| `$.events[*].item` | Optional | integer, minimum `0` | pick of a piece's item: the element index in the item map's resource. |
+| `$.events[*].row_id` | Optional | integer or null | pick: the item's row in the script's source tensor, or null when the scene does not say. |
+| `$.events[*].position` | Optional | list of number, minItems `3`, maxItems `3` or null | pick: the point hit, in scene coordinates, or null without depth. |
+| `$.events[*].pixel` | Optional | list of integer, minItems `2`, maxItems `2` | pick on an image: the pixel, x then y. |
+| `$.events[*].truncated` | Optional | boolean | True if the selection exceeded the item limit. |
+| `$.events[*].fields` | Optional | any value | Pick fields or item map values by name. |
+| `$.events[*].annotation` | Optional | string | pick: the id of the annotation that was picked. |
+| `$.events[*].key` | Optional | string | control: the shortcut key that made the change, when a key did. |
+| `$.events[*].control` | Optional | string | control: the control's id. |
+| `$.events[*].bind` | Optional | string | control: the control's target, such as param:lr. |
+| `$.events[*].change` | Optional | one of `"state"`, `"param"`, `"action"`, `"attach"`, `"runner"`, `"intervene"`, `"compiled"`, `"warned"`, `"failed"`, `"refused"`, `"stopped"`, `"live"`, `"held"`, `"playing"`, `"moved"`, `"clamped"` | Change to the time cursor, run or program. |
+| `$.events[*].state` | Optional | string | Job phase, approval status, state variable ID, run state or chat state, according to the event kind. |
+| `$.events[*].stamp` | Optional | integer, minimum `0` | chat: the stamp of the conversation's newest change; chat.get with an older since reads what changed. |
+| `$.events[*].step` | Optional | integer or null | Step of the script or cursor. Null before the first step. |
+| `$.events[*].first` | Optional | integer | cursor: the first kept step. |
+| `$.events[*].latest` | Optional | integer | cursor: the newest kept step. |
+| `$.events[*].playing` | Optional | boolean | cursor: whether the cursor plays. |
+| `$.events[*].speed` | Optional | number | cursor: the play speed in steps per second. |
+| `$.events[*].previous` | Optional | any value | state: the value before the change. |
+| `$.events[*].writer` | Optional | string | state: what wrote the value, such as a control id, a panel id or a command. |
+| `$.events[*].name` | Optional | string | run with change param or action: the parameter's or the action's name. |
+| `$.events[*].value` | Optional | any value | New control or state value, or the parameter value that the script applied. |
+| `$.events[*].status` | Optional | one of `"ok"`, `"error"` | run with change action: how the action ended. |
+| `$.events[*].text` | Optional | string | run with change action: the text the action returned, or its error message. |
+| `$.events[*].attached` | Optional | boolean | True while a live source is attached, even before it sends its session ID. |
+| `$.events[*].script` | Optional | string | run with change attach: the attached script's name. |
+| `$.events[*].command` | Optional | string | Blueprint, approval or job command, such as panel.create. |
+| `$.events[*].event` | Optional | one of `"do"`, `"undo"`, `"redo"` | blueprint: whether the command was done, undone or redone. |
+| `$.events[*].instrument` | Optional | string | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
+| `$.events[*].approval` | Optional | string | approval: the approval's id. |
+| `$.events[*].target` | Optional | string | approval of a run command: the parameter or the action it names. |
+| `$.events[*].run` | Optional | string | Managed run ID. Empty on an app page without a managed run. |
+| `$.events[*].parent` | Optional | string or null | run with change runner: the run a fork started from, or null. |
+| `$.events[*].exit_code` | Optional | integer or null | run with change runner: the exit code once the process ended, else null. |
+| `$.events[*].error` | Optional | string or null | run with change runner: why the run failed, else null. |
+| `$.events[*].point` | Optional | string | run with change intervene: the intervention point. |
+| `$.events[*].op` | Optional | string or null | run with change intervene: the op applied, or null when the point's interventions were cleared. |
+| `$.events[*].program` | Optional | string | ID of the program that sent the event or drew the item. |
+| `$.events[*].half` | Optional | one of `"derive"`, `"draw"` | program of an instance of a piece: the half that compiled, warned, was refused or stopped. |
+| `$.events[*].pass` | Optional | integer, minimum `0` or null | program of an instance of a piece: the index of the pass in its half, or null for the whole half. |
+| `$.events[*].host` | Optional | one of `"script"`, `"viewer"` | program: where it compiled, warned, was refused or stopped. |
+| `$.events[*].code` | Optional | string | Stable code for a program diagnostic or command error. |
+| `$.events[*].where` | Optional | string | Location of the command error, if known. Only the submitter of the command and the person receive it. |
+| `$.events[*].result` | Optional | object | Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result. |
+| `$.events[*].message` | Optional | string | Last job message or program diagnostic. |
+| `$.events[*].line` | Optional | integer, minimum `0` | program with change refused: the line in the source, or 0. |
+| `$.events[*].column` | Optional | integer, minimum `0` | program with change refused: the column in the source, or 0. |
+| `$.events[*].job` | Optional | integer | Job ID. Caliper App reserves zero for submissions without an ID. |
+| `$.events[*].label` | Optional | string | Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command. |
+| `$.events[*].progress` | Optional | number, minimum `0`, maximum `1` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
+| `$.events[*].reason` | Optional | string | Cause of failure, denial or cancellation. Empty for other states. |
+| `$.events[*].replacement` | Optional | string | New approval ID after a change to the reviewed content. Empty without a replacement. |
+| `$.events[*].page` | Optional | one of `"landing"`, `"instrument"`, `"live"`, `"blueprint"` | Page on display. |
+| `$.events[*].workspace` | Optional | string | Workspace name without the local path. |
+| `$.events[*].attachment` | Optional | string | Attachment ID, or an empty string when absent. |
+| `$.events[*].entity` | Optional | string | pick: the entity path of the item picked. |
+| `$.events[*].primitive` | Optional | string | pick: the scene part of the item, such as points or boxes. |
+| `$.events[*].entities` | Optional | list of object, maxItems `256` | select: the items selected by entity; empty when the selection was cleared. |
+| `$.events[*].entities[*].entity` | Required | string | The entity path. |
+| `$.events[*].entities[*].primitive` | Required | string | The scene part. |
+| `$.events[*].entities[*].indices` | Required | list of integer | The items' indices in the batch. |
+| `$.events[*].entities[*].row_ids` | Required | list of integer or null | The items' rows in the source tensor. |
+| `$.events[*].entities[*].row_ids[*]` | Each item | integer or null |  |
+| `$.cursor` | Required | integer, minimum `0` | The cursor to pass to the next call: past every event this call looked at, matching or not. |
+| `$.lost` | Required | integer, minimum `0` | Number of discarded sequence positions after the cursor through the last eviction of a requested kind. Zero means no history loss. |
+| `$.more` | Required | boolean | Whether more matching events wait after cursor, beyond limit. |
 
 ## GPU Program Commands
 
 Program commands attach, patch, remove, read, and inspect GPU programs and piece instances.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `program_create` | `program.create` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `title` (string, optional), `wgsl` (string, optional), `entry` (string, optional), `inputs` (list of object, optional), `output` (object, optional), `limits` (object, optional), `workgroups` (list of integer, optional), `params` (any value, optional), `dry_run` (boolean, optional, default `false`), `piece` (object, optional), `bind` (any value, optional), `panel` (string, optional), `inline` (object, optional) | `id` (string, required), `messages` (list of object, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | `piece.missing`, `piece.hash_mismatch` | Adds a WGSL compute program or piece instance or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a GPU program to the open blueprint: a WGSL compute pass that reads live tensors of the running script in place and read-only, and writes one output. A geometry output becomes an entity of a scene panel. A pixels output becomes the live view program.&lt;id&gt;, which an image panel shows through a source of catalog live:program.&lt;id&gt;. The program runs in the script's process every N steps, with N set so that training keeps 95 percent of its speed, and a program over its time or memory limit stops. The sandbox checks the declaration and the source first; a refused program is not added, and messages give the compiler's line and column. program.status reports its state. Undo removes it. With dry_run true the change is only checked and not applied. An instance of a piece takes piece, bind, panel and params in place of the WGSL keys, and inline adds a whole piece to the blueprint's inline pieces in the same step; a missing or changed piece is piece.missing or piece.hash_mismatch. |
-| `program_patch` | `program.patch` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `patch` (object, required), `dry_run` (boolean, optional, default `false`) | `program` (object, required), `messages` (list of object, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Patches a GPU program source, bindings, or params or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a GPU program of the open blueprint with a JSON merge patch (RFC 7386) of its title, wgsl, entry, inputs, output, limits and workgroups: the keys given replace the program's own, a key set to null is removed, and output and limits merge key by key. The id cannot change. The sandbox checks the program again, and the script runs the new version from its next pass. Undo restores the program. With dry_run true the change is only checked and not applied. |
-| `program_remove` | `program.remove` | `edit` | `mutates`, `frame-thread`, `approval` | `id` (string, required), `dry_run` (boolean, optional, default `false`) | `id` (string, required), `warnings` (list of object, required), `diff` (string, required), `applied` (boolean, required) | None stated | Stops and removes a GPU program or piece instance or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a GPU program from the open blueprint; the script stops it and frees its buffers, and its output leaves the scene or the live view. The id comes from blueprint.get or program.status. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied. |
-| `program_status` | `program.status` | `read` | `read-only`, `frame-thread` | `id` (string, optional) | `programs` (list of object, required) | None stated | Returns compile state, cadence, GPU pass time, memory use, and errors of GPU programs. | Returns the state of each GPU program of the open blueprint: where it runs, whether it compiled, runs, was refused or stopped, its cadence N, the GPU time of its last pass, the overhead of a pass and the base step time on the run's wall clock, the measured share of the training time, its passes a second, its memory, and its last error or active warning with line and column. It changes nothing. |
-| `program_read` | `program.read` | `read` | `read-only`, `frame-thread` | `id` (string, required), `resource` (string, required), `step` (integer, optional), `first` (integer, optional), `count` (integer, optional) | `id` (string, required), `resource` (string, required), `step` (integer or null, required), `count` (integer, required), `elements` (list of list of number, required), `kept` (object, required) | None stated | Reads elements of a published GPU program buffer or texture resource at a step. | Reads elements of a published resource of a program at a step, as the app's step history keeps it: the step of the version, its valid count, and each element's fields as numbers. It lets an agent check what its derive half wrote. It changes nothing. |
+### `program.create`
+
+Adds a WGSL compute program or piece instance or returns an approval ID at once. The MCP tool is `program_create`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a GPU program to the open blueprint: a WGSL compute pass that reads live tensors of the running script in place and read-only, and writes one output. A geometry output becomes an entity of a scene panel. A pixels output becomes the live view program.&lt;id&gt;, which an image panel shows through a source of catalog live:program.&lt;id&gt;. The program runs in the script's process every N steps, with N set so that training keeps 95 percent of its speed, and a program over its time or memory limit stops. The sandbox checks the declaration and the source first; a refused program is not added, and messages give the compiler's line and column. program.status reports its state. Undo removes it. With dry_run true the change is only checked and not applied. An instance of a piece takes piece, bind, panel and params in place of the WGSL keys, and inline adds a whole piece to the blueprint's inline pieces in the same step; a missing or changed piece is piece.missing or piece.hash_mismatch.
+
+#### Codes in the Command Summary
+
+`piece.missing`, `piece.hash_mismatch`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new program's id, unique among programs. |
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The program's label; the id when absent. |
+| `$.wgsl` | Optional | string, minLength `1`, maxLength `65536` | The WGSL source with a compute entry point, at most 64 KiB, with no enable, requires or diagnostic directive. It may declare var&lt;uniform&gt; caliper: CaliperFrame, a struct of 8 u32 and f32 fields (step, pass_index, max_count, width, height, time_s, every, pad). |
+| `$.entry` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The compute entry point; the one compute entry point when absent. |
+| `$.inputs` | Optional | list of object, maxItems `8` | The tensors the program reads, at most 8. |
+| `$.inputs[*].var` | Required | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The WGSL variable that the input binds, declared var&lt;storage, read&gt; in any group and binding. |
+| `$.inputs[*].source` | Required | string, minLength `6`, maxLength `68`, pattern `"^live:.{1,63}$"` | The script's tensor as live:&lt;name&gt;: a parameter of model.named_parameters() such as live:layers.0.weight, its gradient as live:&lt;parameter&gt;.grad, or a module's last output as live:&lt;module&gt;.act. The program reads it in place and cannot write it. |
+| `$.output` | Optional | object | The program's one output. |
+| `$.output.kind` | Required | one of `"geometry"`, `"pixels"`, `"tensor"` | geometry writes arrays that a scene panel draws as one entity; pixels writes an RGBA8 image that the live view program.&lt;id&gt; carries; tensor writes an array of f32 values with the given shape that a source can read. |
+| `$.output.panel` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | geometry: the scene panel whose scene gets the entity. |
+| `$.output.entity` | Optional | string, minLength `1`, maxLength `255`, pattern `"^[A-Za-z0-9_.-]{1,63}(/[A-Za-z0-9_.-]{1,63}){0,15}$"` | geometry: the entity path; programs/&lt;id&gt; when absent. |
+| `$.output.part` | Optional | one of `"points"`, `"lines"` | geometry: points draws one point for each item; lines draws one segment for each two items; points when absent. |
+| `$.output.max_count` | Optional | integer, minimum `1`, maximum `1000000` | geometry: the most items; the program adds the valid count to count, a var&lt;storage, read_write&gt; atomic&lt;u32&gt;. |
+| `$.output.arrays` | Optional | list of one of `"positions"`, `"colors"`, `"values"`, `"radii"`, minItems `1`, maxItems `4` | geometry: the arrays the program writes, each a var&lt;storage, read_write&gt; of that name: positions array&lt;f32&gt; with 3 for each item (necessary), colors array&lt;u32&gt; (RGBA8 from pack4x8unorm), values array&lt;f32&gt;, radii array&lt;f32&gt; (points only). |
+| `$.output.arrays[*]` | Each item | one of `"positions"`, `"colors"`, `"values"`, `"radii"` |  |
+| `$.output.style` | Optional | object | geometry: how values map to colors. |
+| `$.output.style.colormap` | Optional | one of `"viridis"`, `"magma"`, `"rdbu"`, `"greys"`, `"cividis"`, `"inferno"`, `"plasma"`, `"turbo"`, `"twilight"`, `"coolwarm"`, `"batlow"`, `"vik"`, `"roma"`, `"oslo"`, `"lajolla"`, `"berlin"` | The colormap of values; viridis when absent. |
+| `$.output.style.vmin` | Optional | number | The value at the low end; the batch's minimum when absent. |
+| `$.output.style.vmax` | Optional | number | The value at the high end; the batch's maximum when absent. |
+| `$.output.width` | Optional | integer, minimum `1`, maximum `2048` | pixels: the image's width. |
+| `$.output.height` | Optional | integer, minimum `1`, maximum `2048` | pixels: the image's height. |
+| `$.output.shape` | Optional | list of integer, minItems `1`, maxItems `4` | tensor: the output's shape, from 1 to 4 sizes, with at most 1,000,000 elements in all. |
+| `$.output.shape[*]` | Each item | integer, minimum `1`, maximum `1000000` |  |
+| `$.output.format` | Optional | one of `"rgba8unorm"` | pixels: the format; the program writes pixels, a var&lt;storage, read_write&gt; array&lt;u32&gt; of width times height items packed with pack4x8unorm, row by row. |
+| `$.limits` | Optional | object | The program's limits; the defaults when absent. |
+| `$.limits.time_ms` | Optional | number, minimum `0.01`, maximum `50` | The wish for the GPU time of one pass in milliseconds. Slower passes lower the rate of the program (program.slow_pass), never a stop. |
+| `$.limits.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the output buffers and the bound tensors in MiB; 64 when absent. |
+| `$.limits.every` | Optional | integer, minimum `1`, maximum `10000` | The fewest steps between two passes; the runtime may run the program less often to keep training at 95 percent of its speed, never more often. |
+| `$.workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | The workgroup counts x, y and z of the dispatch; from max_count or the image size and the entry's workgroup size when absent. |
+| `$.workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.params` | Optional | any value | A JSON object that gives each of the program's named parameters, at most 16 names, a number or a binding reference to a control, a selection or a state; the WGSL reads them by name. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+| `$.piece` | Optional | object | An instance of a piece: the pinned piece, in place of wgsl, inputs and output. |
+| `$.piece.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.piece.version` | Optional | integer, minimum `1`, maximum `1000000` | The piece's version; 1 when absent. |
+| `$.piece.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` | The piece's hash. The editor writes it when absent; a piece whose hash differs refuses the program with piece.hash_mismatch. |
+| `$.piece.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | The piece's source: the built-in library (the default), the workspace's pieces folder, or the blueprint's inline pieces. |
+| `$.bind` | Optional | any value | A JSON object that binds each input of the piece by name, at most 8: live:&lt;tensor&gt; for a tensor input, program:&lt;id&gt;/&lt;resource&gt; for a buffer input that reads another program's published buffer. An input unbound, or bound to another dtype, rank or layout, is piece.bad_binding. |
+| `$.panel` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | An instance: the scene or ui panel that the piece draws into; necessary when the piece draws or runs a UI script. |
+| `$.inline` | Optional | object | A whole piece that joins the blueprint's inline pieces in the same step; without piece, the program pins it from inline. |
+| `$.inline.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name, at most 32 characters; its workspace folder is pieces/&lt;name&gt;/&lt;version&gt;/. |
+| `$.inline.version` | Optional | integer, minimum `1`, maximum `1000000` | The piece's version; 1 when absent. A saved version never changes. |
+| `$.inline.description` | Optional | string, maxLength `256` | One line that says what the piece draws or publishes. |
+| `$.inline.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
+| `$.inline.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
+| `$.inline.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
+| `$.inline.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.inline.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
+| `$.inline.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
+| `$.inline.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.inline.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.inline.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.inline.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.inline.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
+| `$.inline.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
+| `$.inline.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
+| `$.inline.params[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The parameter's name, a field of the generated struct Params that both halves read as params.&lt;name&gt;. |
+| `$.inline.params[*].type` | Optional | one of `"f32"`, `"i32"`, `"u32"` | The field's type; f32 when absent. |
+| `$.inline.params[*].default` | Optional | number | The value when an instance gives none; 0 when absent. |
+| `$.inline.params[*].min` | Optional | number | The least value; with max, an instance without a value gets a range control. |
+| `$.inline.params[*].max` | Optional | number | The greatest value. |
+| `$.inline.params[*].title` | Optional | string, minLength `1`, maxLength `256` | The label of the control. |
+| `$.inline.resources` | Optional | list of object, maxItems `8` | The resources that the derive half writes; the published ones are outputs. |
+| `$.inline.resources[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The resource's id, a WGSL name, unique among the piece's inputs, resources and draw buffers. |
+| `$.inline.resources[*].kind` | Required | one of `"buffer"`, `"texture"` | buffer: count elements of a layout; texture: an image of a format and a size per version, which the derive half writes as a packed array&lt;u32&gt; with the size in &lt;id&gt;_size and the draw half samples as texture_2d&lt;f32&gt;, or texture_2d&lt;u32&gt; for r32uint. |
+| `$.inline.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.inline.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.inline.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.inline.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.inline.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
+| `$.inline.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
+| `$.inline.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
+| `$.inline.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
+| `$.inline.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
+| `$.inline.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.inline.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
+| `$.inline.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
+| `$.inline.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
+| `$.inline.imports` | Optional | list of string, maxItems `8` | Lib modules by name and version, such as colormap@1, whose items the WGSL calls as colormap::magma. |
+| `$.inline.imports[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}@[1-9][0-9]{0,5}$"` |  |
+| `$.inline.depends` | Optional | list of object, maxItems `8` | Pieces whose outputs feed this piece's buffer inputs, or that are drawn with it. |
+| `$.inline.depends[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.inline.depends[*].version` | Required | integer, minimum `1`, maximum `1000000` | Its version. |
+| `$.inline.derive` | Optional | object | The derive half, which runs in the training script; absent for a piece that only draws or runs a UI script. |
+| `$.inline.derive.passes` | Required | list of object, minItems `1`, maxItems `8` | The compute passes, run in this order in one submit at a pass of the shared cadence. |
+| `$.inline.derive.passes[*].entry` | Required | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The compute entry point of derive.wgsl; never main. |
+| `$.inline.derive.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | The workgroup counts x, y and z; &#91;1, 1, 1&#93; when absent. |
+| `$.inline.derive.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.inline.derive.passes[*].writes` | Optional | list of string, maxItems `8` | The resources that the pass changes; a published resource that no pass names is sent after the first run only. |
+| `$.inline.derive.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.inline.derive.time_ms` | Optional | number, minimum `0.01`, maximum `50` | The wish for the GPU time of one run of all passes in milliseconds. Slower runs lower the rate (program.slow_pass), never a stop. |
+| `$.inline.derive.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources and the bound tensors in MiB; 64 when absent. |
+| `$.inline.derive.every` | Optional | integer, minimum `1`, maximum `10000` | The fewest steps between two runs; the shared cadence may run it less often, never more often. |
+| `$.inline.draw` | Optional | object | The draw half, which runs in the viewer every frame; absent for a piece that only publishes or runs a UI script. |
+| `$.inline.draw.camera` | Optional | one of `"orbit"`, `"pan_zoom"`, `"none"` | The built-in camera of the panel: orbit in 3-D, pan_zoom in 2-D, or none for clip space; orbit when absent. |
+| `$.inline.draw.buffers` | Optional | list of object, maxItems `4` | Buffers that the draw half keeps between frames. |
+| `$.inline.draw.buffers[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The buffer's id, unique among the piece's inputs, resources and draw buffers. |
+| `$.inline.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
+| `$.inline.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
+| `$.inline.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
+| `$.inline.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.inline.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
+| `$.inline.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
+| `$.inline.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
+| `$.inline.draw.targets[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The target's id, which the draw half samples as texture_2d&lt;f32&gt;. |
+| `$.inline.draw.targets[*].scale` | Optional | number, minimum `0.25`, maximum `1` | The size against target "host": 1, 0.5 or 0.25; 1 when absent. |
+| `$.inline.draw.targets[*].clear` | Optional | list of number, minItems `4`, maxItems `4` | The color at the start of each frame; transparent black when absent. |
+| `$.inline.draw.targets[*].clear[*]` | Each item | number, minimum `0`, maximum `1` |  |
+| `$.inline.draw.passes` | Required | list of object, minItems `1`, maxItems `16` | The passes of one frame, in this order. |
+| `$.inline.draw.passes[*].kind` | Required | one of `"compute"`, `"render"` | compute: a dispatch that may write draw buffers; render: a draw into target "host" or an offscreen target. |
+| `$.inline.draw.passes[*].entry` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | compute: the compute entry point of draw.wgsl. |
+| `$.inline.draw.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | compute: the workgroup counts; &#91;1, 1, 1&#93; when absent. |
+| `$.inline.draw.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.inline.draw.passes[*].writes` | Optional | list of string, maxItems `4` | compute: the draw buffers that the pass changes. |
+| `$.inline.draw.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.inline.draw.passes[*].vertex` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the vertex entry point; absent for a full-screen triangle drawn by the prelude's caliper_fullscreen. |
+| `$.inline.draw.passes[*].fragment` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the fragment entry point. |
+| `$.inline.draw.passes[*].target` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render: host, the scene panel's color, ID and depth, or an offscreen target; host when absent. |
+| `$.inline.draw.passes[*].reads` | Optional | list of string, maxItems `4` | Offscreen targets that the pass samples; an earlier pass of the frame wrote them, and the pass never reads its own target. |
+| `$.inline.draw.passes[*].reads[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.inline.draw.passes[*].instances` | Optional | integer or string | render: the instance count from 1 to 4194304, or the id of a buffer resource or buffer input whose valid count at the cursor is the count; 1 when absent. |
+| `$.inline.draw.passes[*].vertices` | Optional | integer, minimum `1`, maximum `65536` | render: the vertices of one instance; 3 for a full-screen triangle, necessary with vertex. |
+| `$.inline.draw.passes[*].indices` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render with a vertex entry and a list topology: a published buffer resource or buffer input of u32 elements, whose valid elements the pass draws as an index buffer; each index is the vertex_index of the vertex entry, whose reads are bounds-checked. vertices then counts nothing. |
+| `$.inline.draw.passes[*].topology` | Optional | one of `"triangle_list"`, `"triangle_strip"`, `"line_list"`, `"line_strip"`, `"point_list"` | render: the topology; triangle_list when absent. |
+| `$.inline.draw.passes[*].blend` | Optional | one of `"opaque"`, `"alpha"`, `"additive"` | render: the color blend; opaque into host and additive into an offscreen target when absent. The ID never blends. |
+| `$.inline.draw.passes[*].depth` | Optional | one of `"none"`, `"test"`, `"write"` | render into host: none, a less-or-equal test, or the test with a write; write with a vertex entry and none for a full-screen triangle when absent. Offscreen targets have no depth. |
+| `$.inline.draw.passes[*].pick` | Optional | boolean | render into host: the fragment returns CaliperPicked and writes pick::id(item) at location 1, which the pick readback reads; false when absent. |
+| `$.inline.draw.pick` | Optional | object | The item map: a picked item is an element index of the resource. |
+| `$.inline.draw.pick.position` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | Optional function with signature fn(item: u32) -&gt; vec4&lt;f32&gt; for GPU brush and lasso, with world xyz and a positive validity flag in w. |
+| `$.inline.draw.pick.resource` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct. |
+| `$.inline.draw.pick.fields` | Required | list of string, minItems `1`, maxItems `8` | The struct's fields that the pick event carries, in this order; its first four integer fields are the tensor indices of the linked selection. |
+| `$.inline.draw.pick.fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` |  |
+| `$.inline.draw.text` | Optional | object | Labels that the viewer draws and places. |
+| `$.inline.draw.text.anchors` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct; one label at each valid element. |
+| `$.inline.draw.text.position` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The vec4&lt;f32&gt; field whose xyz is the label's world position; position when absent. |
+| `$.inline.draw.text.string` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The u32 field that indexes strings; string when absent. |
+| `$.inline.draw.text.priority` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | An f32 field; a label of a higher priority wins an overlap. |
+| `$.inline.draw.text.strings` | Optional | list of string, maxItems `4096` | The texts of the labels. |
+| `$.inline.draw.text.strings[*]` | Each item | string, maxLength `64` |  |
+| `$.inline.draw.text.strings_from` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A published buffer with at most 8224 strings, each with at most 64 bytes of u32 fields. Its stride or first zero byte ends each UTF-8 string. Invalid UTF-8 hides the label. |
+| `$.inline.draw.text.align` | Optional | one of `"placed"`, `"left"`, `"right"`, `"center"` | placed: the placer chooses one of eight places around the anchor; left, right and center pin each label at its anchor with the start, the end or the middle of its text there. placed when absent. |
+| `$.inline.draw.text.hover` | Optional | object | A local item hit selects this label's text. |
+| `$.inline.draw.text.hover.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the local hover label. |
+| `$.inline.draw.text.hover.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a local item hit. Zero when absent. |
+| `$.inline.draw.text.selected` | Optional | object | The current draw parameter selects this label from the shown item map. |
+| `$.inline.draw.text.selected.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the selected label. |
+| `$.inline.draw.text.selected.param` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | An i32 or u32 draw parameter with the selected item index. |
+| `$.inline.draw.text.selected.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a selected item. Zero when absent. |
+| `$.inline.draw.frame_ms` | Optional | number, minimum `0.1`, maximum `16` | The most GPU time of the draw half in one frame in milliseconds. Over it on 30 frames in a row, the program records a warning and keeps drawing. |
+| `$.inline.draw.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources, buffer inputs, draw buffers and targets in the viewer, in MiB; 64 when absent. |
+| `$.inline.ui` | Optional | object | The UI script half, which runs in a ui panel every frame; absent for a GPU-only piece. |
+| `$.inline.ui.frame_ms` | Optional | number, minimum `0.01`, maximum `16` | The most CPU time of the UI script in one frame in milliseconds; 4 when absent. |
+| `$.inline.sample` | Optional | list of object, maxItems `8` | A small input for the preview. |
+| `$.inline.sample[*].input` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A tensor or buffer input of the piece. |
+| `$.inline.sample[*].shape` | Required | list of integer, minItems `1`, maxItems `8` | The sample's shape; its file is sample/&lt;input&gt;.bin, raw little-endian elements. |
+| `$.inline.sample[*].shape[*]` | Each item | integer, minimum `1` |  |
+| `$.inline.sample[*].data` | Optional | string, maxLength `1398104` | The file's bytes in base64, when a command writes it; at most 1 MiB for all samples. |
+| `$.inline.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` | The piece's hash over its canonical manifest and its resolved source files; Caliper App computes it, and a given value must match. |
+| `$.inline.files` | Optional | object | The WGSL and Luau files of the piece; WGSL files carry no binding and no directive, because the prelude, the composer and the imports declare the rest. |
+| `$.inline.files.common` | Optional | string, maxLength `65536` | common.wgsl: structs, constants and functions that both halves include. |
+| `$.inline.files.derive` | Optional | string, maxLength `65536` | derive.wgsl: the derive half's compute entry points. |
+| `$.inline.files.draw` | Optional | string, maxLength `65536` | draw.wgsl: the draw half's entry points. |
+| `$.inline.files.ui` | Optional | string, maxLength `262144` | ui.luau: the sandboxed Luau script for a ui panel. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The new program's id. |
+| `$.messages` | Required | list of object | The compiler's and the sandbox's warnings; an error refuses the edit instead. |
+| `$.messages[*].severity` | Required | one of `"error"`, `"warning"` | Whether the message stops the source or only warns. |
+| `$.messages[*].code` | Required | string | A stable code, such as program.compile_failed or program.writes_input. |
+| `$.messages[*].message` | Required | string | The message of the compiler or the sandbox, in one line. |
+| `$.messages[*].line` | Required | integer, minimum `0` | The line in the given source, from 1; 0 when the message has no place. |
+| `$.messages[*].column` | Required | integer, minimum `0` | The column in bytes, from 1; 0 when the message has no place. |
+| `$.messages[*].file` | Optional | string | A piece: the file of the line, such as draw.wgsl, common.wgsl, lib/colormap@1 or piece.toml. |
+| `$.messages[*].where` | Optional | string | A piece: the manifest key or the pass of the message, such as draw.passes&#91;1&#93;.target. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `program.patch`
+
+Patches a GPU program source, bindings, or params or returns an approval ID at once. The MCP tool is `program_patch`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a GPU program of the open blueprint with a JSON merge patch (RFC 7386) of its title, wgsl, entry, inputs, output, limits and workgroups: the keys given replace the program's own, a key set to null is removed, and output and limits merge key by key. The id cannot change. The sandbox checks the program again, and the script runs the new version from its next pass. Undo restores the program. With dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The program's id in the open blueprint. |
+| `$.patch` | Required | object | The keys to change; null removes one. |
+| `$.patch.title` | Optional | string, minLength `1`, maxLength `256` or null | The program's label. |
+| `$.patch.wgsl` | Optional | string, minLength `1`, maxLength `65536` or null | The WGSL source with a compute entry point, at most 64 KiB, with no enable, requires or diagnostic directive. |
+| `$.patch.entry` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` or null | The compute entry point; the one compute entry point when absent. |
+| `$.patch.inputs` | Optional | list of object, maxItems `8` or null | The tensors the program reads, at most 8. |
+| `$.patch.inputs[*].var` | Required | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The WGSL variable that the input binds, declared var&lt;storage, read&gt; in any group and binding. |
+| `$.patch.inputs[*].source` | Required | string, minLength `6`, maxLength `68`, pattern `"^live:.{1,63}$"` | The script's tensor as live:&lt;name&gt;: a parameter of model.named_parameters() such as live:layers.0.weight, its gradient as live:&lt;parameter&gt;.grad, or a module's last output as live:&lt;module&gt;.act. The program reads it in place and cannot write it. |
+| `$.patch.output` | Optional | object or null | The program's one output. |
+| `$.patch.output.kind` | Optional | one of `"geometry"`, `"pixels"`, `"tensor"` or null | geometry writes arrays that a scene panel draws as one entity; pixels writes an RGBA8 image that the live view program.&lt;id&gt; carries; tensor writes an array of f32 values with the given shape that a source can read. |
+| `$.patch.output.panel` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` or null | geometry: the scene panel whose scene gets the entity. |
+| `$.patch.output.entity` | Optional | string, minLength `1`, maxLength `255`, pattern `"^[A-Za-z0-9_.-]{1,63}(/[A-Za-z0-9_.-]{1,63}){0,15}$"` or null | geometry: the entity path; programs/&lt;id&gt; when absent. |
+| `$.patch.output.part` | Optional | one of `"points"`, `"lines"` or null | geometry: points draws one point for each item; lines draws one segment for each two items; points when absent. |
+| `$.patch.output.max_count` | Optional | integer, minimum `1`, maximum `1000000` or null | geometry: the most items; the program adds the valid count to count, a var&lt;storage, read_write&gt; atomic&lt;u32&gt;. |
+| `$.patch.output.arrays` | Optional | list of one of `"positions"`, `"colors"`, `"values"`, `"radii"`, minItems `1`, maxItems `4` or null | geometry: the arrays the program writes, each a var&lt;storage, read_write&gt; of that name: positions array&lt;f32&gt; with 3 for each item (necessary), colors array&lt;u32&gt; (RGBA8 from pack4x8unorm), values array&lt;f32&gt;, radii array&lt;f32&gt; (points only). |
+| `$.patch.output.arrays[*]` | Each item | one of `"positions"`, `"colors"`, `"values"`, `"radii"` |  |
+| `$.patch.output.style` | Optional | object or null | geometry: how values map to colors. |
+| `$.patch.output.style.colormap` | Optional | one of `"viridis"`, `"magma"`, `"rdbu"`, `"greys"`, `"cividis"`, `"inferno"`, `"plasma"`, `"turbo"`, `"twilight"`, `"coolwarm"`, `"batlow"`, `"vik"`, `"roma"`, `"oslo"`, `"lajolla"`, `"berlin"` or null | The colormap of values; viridis when absent. |
+| `$.patch.output.style.vmin` | Optional | number or null | The value at the low end; the batch's minimum when absent. |
+| `$.patch.output.style.vmax` | Optional | number or null | The value at the high end; the batch's maximum when absent. |
+| `$.patch.output.width` | Optional | integer, minimum `1`, maximum `2048` or null | pixels: the image's width. |
+| `$.patch.output.height` | Optional | integer, minimum `1`, maximum `2048` or null | pixels: the image's height. |
+| `$.patch.output.shape` | Optional | list of integer, minItems `1`, maxItems `4` or null | tensor: the output's shape, from 1 to 4 sizes, with at most 1,000,000 elements in all. |
+| `$.patch.output.shape[*]` | Each item | integer, minimum `1`, maximum `1000000` |  |
+| `$.patch.output.format` | Optional | one of `"rgba8unorm"` or null | pixels: the format; the program writes pixels, a var&lt;storage, read_write&gt; array&lt;u32&gt; of width times height items packed with pack4x8unorm, row by row. |
+| `$.patch.limits` | Optional | object or null | The program's limits. |
+| `$.patch.limits.time_ms` | Optional | number, minimum `0.01`, maximum `50` or null | The wish for the GPU time of one pass in milliseconds. Slower passes lower the rate of the program (program.slow_pass), never a stop. |
+| `$.patch.limits.memory_mb` | Optional | integer, minimum `1`, maximum `512` or null | The budget of the output buffers and the bound tensors in MiB; 64 when absent. |
+| `$.patch.limits.every` | Optional | integer, minimum `1`, maximum `10000` or null | The fewest steps between two passes; the runtime may run the program less often to keep training at 95 percent of its speed, never more often. |
+| `$.patch.workgroups` | Optional | list of integer, minItems `3`, maxItems `3` or null | The workgroup counts x, y and z of the dispatch; from max_count or the image size and the entry's workgroup size when absent. |
+| `$.patch.workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.patch.params` | Optional | any value | A JSON object that gives each of the program's named parameters, at most 16 names, a number or a binding reference to a control, a selection or a state; the WGSL reads them by name. |
+| `$.patch.piece` | Optional | object or null | An instance of a piece: the pinned piece. Such a program has none of wgsl, entry, inputs, output, limits and workgroups; a mix is program.form_mixed. |
+| `$.patch.piece.name` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` or null | The piece's name. |
+| `$.patch.piece.version` | Optional | integer, minimum `1`, maximum `1000000` or null | The piece's version; 1 when absent. |
+| `$.patch.piece.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` or null | The piece's hash. The editor writes it when absent; a piece whose hash differs refuses the program with piece.hash_mismatch. |
+| `$.patch.piece.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` or null | The piece's source: the built-in library (the default), the workspace's pieces folder, or the blueprint's inline pieces. |
+| `$.patch.bind` | Optional | any value | A JSON object that binds each input of the piece by name, at most 8: live:&lt;tensor&gt; for a tensor input, program:&lt;id&gt;/&lt;resource&gt; for a buffer input that reads another program's published buffer. An input unbound, or bound to another dtype, rank or layout, is piece.bad_binding. |
+| `$.patch.panel` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` or null | An instance: the scene or ui panel that the piece draws into; necessary when the piece draws or runs a UI script. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.program` | Required | object | The program as it is now, or would be after a dry run. |
+| `$.program.id` | Required | string, minLength `1`, maxLength `55`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The program's id, unique among programs, at most 55 characters, because its pixels output is the live view program.&lt;id&gt;. |
+| `$.program.title` | Optional | string, minLength `1`, maxLength `256` | The program's label. |
+| `$.program.wgsl` | Optional | string, minLength `1`, maxLength `65536` | The WGSL source with a compute entry point, at most 64 KiB, with no enable, requires or diagnostic directive. |
+| `$.program.entry` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The compute entry point; the one compute entry point when absent. |
+| `$.program.inputs` | Optional | list of object, maxItems `8` | The tensors the program reads, at most 8. |
+| `$.program.inputs[*].var` | Required | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The WGSL variable that the input binds, declared var&lt;storage, read&gt; in any group and binding. |
+| `$.program.inputs[*].source` | Required | string, minLength `6`, maxLength `68`, pattern `"^live:.{1,63}$"` | The script's tensor as live:&lt;name&gt;: a parameter of model.named_parameters() such as live:layers.0.weight, its gradient as live:&lt;parameter&gt;.grad, or a module's last output as live:&lt;module&gt;.act. The program reads it in place and cannot write it. |
+| `$.program.output` | Optional | object | The program's one output. |
+| `$.program.output.kind` | Required | one of `"geometry"`, `"pixels"`, `"tensor"` | geometry writes arrays that a scene panel draws as one entity; pixels writes an RGBA8 image that the live view program.&lt;id&gt; carries; tensor writes an array of f32 values with the given shape that a source can read. |
+| `$.program.output.panel` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | geometry: the scene panel whose scene gets the entity. |
+| `$.program.output.entity` | Optional | string, minLength `1`, maxLength `255`, pattern `"^[A-Za-z0-9_.-]{1,63}(/[A-Za-z0-9_.-]{1,63}){0,15}$"` | geometry: the entity path; programs/&lt;id&gt; when absent. |
+| `$.program.output.part` | Optional | one of `"points"`, `"lines"` | geometry: points draws one point for each item; lines draws one segment for each two items; points when absent. |
+| `$.program.output.max_count` | Optional | integer, minimum `1`, maximum `1000000` | geometry: the most items; the program adds the valid count to count, a var&lt;storage, read_write&gt; atomic&lt;u32&gt;. |
+| `$.program.output.arrays` | Optional | list of one of `"positions"`, `"colors"`, `"values"`, `"radii"`, minItems `1`, maxItems `4` | geometry: the arrays the program writes, each a var&lt;storage, read_write&gt; of that name: positions array&lt;f32&gt; with 3 for each item (necessary), colors array&lt;u32&gt; (RGBA8 from pack4x8unorm), values array&lt;f32&gt;, radii array&lt;f32&gt; (points only). |
+| `$.program.output.arrays[*]` | Each item | one of `"positions"`, `"colors"`, `"values"`, `"radii"` |  |
+| `$.program.output.style` | Optional | object | geometry: how values map to colors. |
+| `$.program.output.style.colormap` | Optional | one of `"viridis"`, `"magma"`, `"rdbu"`, `"greys"`, `"cividis"`, `"inferno"`, `"plasma"`, `"turbo"`, `"twilight"`, `"coolwarm"`, `"batlow"`, `"vik"`, `"roma"`, `"oslo"`, `"lajolla"`, `"berlin"` | The colormap of values; viridis when absent. |
+| `$.program.output.style.vmin` | Optional | number | The value at the low end; the batch's minimum when absent. |
+| `$.program.output.style.vmax` | Optional | number | The value at the high end; the batch's maximum when absent. |
+| `$.program.output.width` | Optional | integer, minimum `1`, maximum `2048` | pixels: the image's width. |
+| `$.program.output.height` | Optional | integer, minimum `1`, maximum `2048` | pixels: the image's height. |
+| `$.program.output.shape` | Optional | list of integer, minItems `1`, maxItems `4` | tensor: the output's shape, from 1 to 4 sizes, with at most 1,000,000 elements in all. |
+| `$.program.output.shape[*]` | Each item | integer, minimum `1`, maximum `1000000` |  |
+| `$.program.output.format` | Optional | one of `"rgba8unorm"` | pixels: the format; the program writes pixels, a var&lt;storage, read_write&gt; array&lt;u32&gt; of width times height items packed with pack4x8unorm, row by row. |
+| `$.program.limits` | Optional | object | The program's limits. |
+| `$.program.limits.time_ms` | Optional | number, minimum `0.01`, maximum `50` | The wish for the GPU time of one pass in milliseconds. Slower passes lower the rate of the program (program.slow_pass), never a stop. |
+| `$.program.limits.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the output buffers and the bound tensors in MiB; 64 when absent. |
+| `$.program.limits.every` | Optional | integer, minimum `1`, maximum `10000` | The fewest steps between two passes; the runtime may run the program less often to keep training at 95 percent of its speed, never more often. |
+| `$.program.workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | The workgroup counts x, y and z of the dispatch; from max_count or the image size and the entry's workgroup size when absent. |
+| `$.program.workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.program.params` | Optional | any value | A JSON object that gives each of the program's named parameters, at most 16 names, a number or a binding reference to a control, a selection or a state; the WGSL reads them by name. |
+| `$.program.piece` | Optional | object | An instance of a piece: the pinned piece. Such a program has none of wgsl, entry, inputs, output, limits and workgroups; a mix is program.form_mixed. |
+| `$.program.piece.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.program.piece.version` | Optional | integer, minimum `1`, maximum `1000000` | The piece's version; 1 when absent. |
+| `$.program.piece.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` | The piece's hash. The editor writes it when absent; a piece whose hash differs refuses the program with piece.hash_mismatch. |
+| `$.program.piece.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | The piece's source: the built-in library (the default), the workspace's pieces folder, or the blueprint's inline pieces. |
+| `$.program.bind` | Optional | any value | A JSON object that binds each input of the piece by name, at most 8: live:&lt;tensor&gt; for a tensor input, program:&lt;id&gt;/&lt;resource&gt; for a buffer input that reads another program's published buffer. An input unbound, or bound to another dtype, rank or layout, is piece.bad_binding. |
+| `$.program.panel` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | An instance: the scene or ui panel that the piece draws into; necessary when the piece draws or runs a UI script. |
+| `$.messages` | Required | list of object | The compiler's and the sandbox's warnings; an error refuses the edit instead. |
+| `$.messages[*].severity` | Required | one of `"error"`, `"warning"` | Whether the message stops the source or only warns. |
+| `$.messages[*].code` | Required | string | A stable code, such as program.compile_failed or program.writes_input. |
+| `$.messages[*].message` | Required | string | The message of the compiler or the sandbox, in one line. |
+| `$.messages[*].line` | Required | integer, minimum `0` | The line in the given source, from 1; 0 when the message has no place. |
+| `$.messages[*].column` | Required | integer, minimum `0` | The column in bytes, from 1; 0 when the message has no place. |
+| `$.messages[*].file` | Optional | string | A piece: the file of the line, such as draw.wgsl, common.wgsl, lib/colormap@1 or piece.toml. |
+| `$.messages[*].where` | Optional | string | A piece: the manifest key or the pass of the message, such as draw.passes&#91;1&#93;.target. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `program.remove`
+
+Stops and removes a GPU program or piece instance or returns an approval ID at once. The MCP tool is `program_remove`.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a GPU program from the open blueprint; the script stops it and frees its buffers, and its output leaves the scene or the live view. The id comes from blueprint.get or program.status. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The program's id in the open blueprint. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The removed program's id. |
+| `$.warnings` | Required | list of object | What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web. |
+| `$.warnings[*].code` | Required | string | A stable code, such as blueprint.unknown_primitive or blueprint.not_portable. |
+| `$.warnings[*].message` | Required | string | One plain sentence that says what is wrong. |
+| `$.warnings[*].where` | Required | string | Where in the blueprint: a path such as panel&#91;2&#93;.bind.y, or a line and column such as 12:7; empty when it is not located. |
+| `$.diff` | Required | string | The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `program.status`
+
+Returns compile state, cadence, GPU pass time, memory use, and errors of GPU programs. The MCP tool is `program_status`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the state of each GPU program of the open blueprint: where it runs, whether it compiled, runs, was refused or stopped, its cadence N, the GPU time of its last pass, the overhead of a pass and the base step time on the run's wall clock, the measured share of the training time, its passes a second, its memory, and its last error or active warning with line and column. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Optional | string, minLength `1`, maxLength `320` | Only this program; every program when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.programs` | Required | list of object, maxItems `16` | The programs, in the blueprint's order. |
+| `$.programs[*].id` | Required | string | The program's id. |
+| `$.programs[*].kind` | Required | one of `"geometry"`, `"pixels"`, `"tensor"`, `"operator"`, `"piece"` | The program's output kind, piece for an instance of a piece, or operator for the first surface or path step of a source over a live tensor, which runs in the script and has the id operator.&lt;source&gt;.&lt;step index&gt;. |
+| `$.programs[*].host` | Required | one of `"script"`, `"viewer"`, `"none"` | Where it runs: script for a program in the attached script, viewer for the draw half of a piece, none when nothing runs it. |
+| `$.programs[*].state` | Required | one of `"waiting"`, `"review"`, `"compiled"`, `"running"`, `"refused"`, `"stopped"` | waiting for a host, review in a foreign blueprint without a review, compiled before its first pass, running, refused by a check, or stopped by a limit. |
+| `$.programs[*].every` | Required | integer or null | The steps between two passes of the program: the cadence N that all programs share, or a multiple of N for a larger limits.every; null before the first pass. |
+| `$.programs[*].every_min` | Required | integer or null | The declared limits.every; null when absent. |
+| `$.programs[*].last_pass_ms` | Required | number or null | The GPU time of the last pass or frame in milliseconds, or null. |
+| `$.programs[*].median_pass_ms` | Required | number, minimum `0` or null | The median GPU time of the last 3 passes in milliseconds, or null. |
+| `$.programs[*].last_cost_ms` | Required | number or null | The pass cost D in milliseconds: in a training run, the time that a pass adds to the wall clock; in an interpretability run, the program work time of the pass; null before it is measured. |
+| `$.programs[*].step_ms` | Required | number or null | The base training step time b in milliseconds far from a pass; null in interpretability runs or before it is measured. |
+| `$.programs[*].overhead_share` | Required | number, minimum `0` or null | The measured share of the training time that the passes take, D / (N b), which training runs aim to keep at or below 0.04; null in interpretability runs or before it is measured. |
+| `$.programs[*].passes_per_s` | Required | number, minimum `0` or null | The passes of the program a second on the run's wall clock, over its last passes; null before its second pass and while it does not run. |
+| `$.programs[*].last_step` | Required | integer or null | The script's step of the last pass, or null. |
+| `$.programs[*].runs` | Required | integer, minimum `0` | The number of successful passes. |
+| `$.programs[*].failed_passes` | Optional | integer, minimum `0` | The number of passes that the GPU driver ended with an error. |
+| `$.programs[*].last_failure` | Optional | object | The latest GPU failure, when present. |
+| `$.programs[*].last_failure.code` | Required | string | A stable code, such as program.pass_failed. |
+| `$.programs[*].last_failure.message` | Required | string | The diagnostic text for the failed pass. |
+| `$.programs[*].last_failure.line` | Required | integer, minimum `0` | The line in the source, or 0. |
+| `$.programs[*].last_failure.column` | Required | integer, minimum `0` | The column in the source, or 0. |
+| `$.programs[*].last_failure.occurrence` | Optional | integer, minimum `0` | The number of GPU failures that affected this program. |
+| `$.programs[*].memory_bytes` | Required | integer, minimum `0` | The bytes of its output buffers and bound tensors. |
+| `$.programs[*].memory_limit_bytes` | Required | integer, minimum `0` | The budget from limits.memory_mb. |
+| `$.programs[*].error` | Required | object or null | The last error, or null. |
+| `$.programs[*].error.code` | Required | string | A stable code, such as program.device_lost. |
+| `$.programs[*].error.message` | Required | string | One plain sentence that says what happened. |
+| `$.programs[*].error.line` | Required | integer, minimum `0` | The line in the source, or 0. |
+| `$.programs[*].error.column` | Required | integer, minimum `0` | The column in the source, or 0. |
+| `$.programs[*].warning` | Required | object or null | The active warning while running, such as program.over_budget, or null. |
+| `$.programs[*].warning.code` | Required | string | A stable code, such as program.over_budget. |
+| `$.programs[*].warning.message` | Required | string | One plain sentence that says what happened. |
+| `$.programs[*].warning.line` | Required | integer, minimum `0` | The line in the source, or 0. |
+| `$.programs[*].warning.column` | Required | integer, minimum `0` | The column in the source, or 0. |
+| `$.programs[*].sha256` | Required | string | The SHA-256 of the source that runs, in hex; empty when none runs. |
+| `$.programs[*].piece` | Optional | object | An instance: its pin; absent for another program. |
+| `$.programs[*].piece.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.programs[*].piece.version` | Optional | integer, minimum `1`, maximum `1000000` | The piece's version; 1 when absent. |
+| `$.programs[*].piece.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` | The piece's hash. The editor writes it when absent; a piece whose hash differs refuses the program with piece.hash_mismatch. |
+| `$.programs[*].piece.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | The piece's source: the built-in library (the default), the workspace's pieces folder, or the blueprint's inline pieces. |
+| `$.programs[*].draw` | Optional | object or null | An instance whose piece draws: its draw half in the viewer; absent for another program. |
+| `$.programs[*].draw.state` | Required | one of `"waiting"`, `"review"`, `"compiled"`, `"running"`, `"refused"`, `"stopped"` | The draw half's state in the viewer: review in a foreign blueprint without a review of the piece's hash. |
+| `$.programs[*].draw.frame_ms` | Required | number or null | The GPU time of its last frame in milliseconds, or null. |
+| `$.programs[*].draw.frame_limit_ms` | Required | number | Its draw.frame_ms. |
+| `$.programs[*].draw.memory_bytes` | Required | integer, minimum `0` | The bytes of its resources, buffer inputs, draw buffers and targets in the viewer. |
+| `$.programs[*].draw.memory_limit_bytes` | Required | integer, minimum `0` | Its draw.memory_mb in bytes. |
+| `$.programs[*].draw.resource_step` | Required | integer or null | The step of the newest resource version that a frame drew, or null. |
+| `$.programs[*].draw.draws` | Required | integer, minimum `0` | The draw records of its last frame in the viewer: one for each render pass that drew instances, a pass into an offscreen target too. 0 when the viewer's last try of a frame drew nothing. |
+| `$.programs[*].draw.instances` | Required | integer, minimum `0` | The sum of the instance counts of those draw records. |
+| `$.programs[*].draw.error` | Required | object or null | The draw half's last error, or null. |
+| `$.programs[*].draw.error.code` | Required | string | A stable code, such as program.draw_timeout. |
+| `$.programs[*].draw.error.message` | Required | string | One plain sentence that names the pass, its time or memory, and its limit. |
+| `$.programs[*].draw.error.where` | Required | string | The pass, such as draw.passes&#91;1&#93;, or empty. |
+| `$.programs[*].draw.warning` | Required | object or null | The draw half's frame-budget warning while running, or null. |
+| `$.programs[*].draw.warning.code` | Required | string | A stable code, such as program.draw_over_time. |
+| `$.programs[*].draw.warning.message` | Required | string | One plain sentence that names the pass, its time, and its limit. |
+| `$.programs[*].draw.warning.where` | Required | string | The pass, such as draw.passes&#91;1&#93;, or draw. |
+
+### `program.read`
+
+Reads elements of a published GPU program buffer or texture resource at a step. The MCP tool is `program_read`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Reads elements of a published resource of a program at a step, as the app's step history keeps it: the step of the version, its valid count, and each element's fields as numbers. It lets an agent check what its derive half wrote. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `55`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The program's id. |
+| `$.resource` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The resource's id. |
+| `$.step` | Optional | integer, minimum `0` | The newest version at or before this step; the cursor's step when absent. |
+| `$.first` | Optional | integer, minimum `0` | The first element; 0 when absent. |
+| `$.count` | Optional | integer, minimum `1`, maximum `1024` | The elements to read; 16 when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The program's id. |
+| `$.resource` | Required | string | The resource's id. |
+| `$.step` | Required | integer or null | The step of the version, or null when no version is kept. |
+| `$.count` | Required | integer, minimum `0` | The valid elements of the version. |
+| `$.elements` | Required | list of list of number, maxItems `1024` | Each element read, as the numbers of its fields in their order; a vector field gives one number for each component. |
+| `$.elements[*]` | Each item | list of number |  |
+| `$.kept` | Required | object | The versions that the step history keeps. |
+| `$.kept.versions` | Required | integer, minimum `0` | The count of kept versions. |
+| `$.kept.first` | Required | integer or null | The step of the oldest kept version. |
+| `$.kept.last` | Required | integer or null | The step of the newest kept version. |
 
 ## Piece Library Commands
 
 Piece commands validate, list, inspect, save, copy, update, and delete WGSL pieces.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `piece_check` | `piece.check` | `read` | `read-only` | `piece` (object, required), `headers` (boolean, optional) | `ok` (boolean, required), `hash` (string or null, required), `messages` (list of object, required), `passes` (list of object, required), `headers` (object, required) | None stated | Validates a WGSL or UI piece manifest, shaders, Luau script, and static design lints. | Checks a piece without a save: manifest, imports, derive and draw passes, and Luau syntax and design lint. Static UI lint includes raw colors, raw spacing, and manual handle or region drag state. Freehand painting stays legal. Follow docs/agents/instrument-design.md and docs/reference/ui-call-card.md. Check every piece before blueprint.check with gestures, sizes, and bad-data probes. Returns messages with file, line, column, hash, and generated headers. It changes nothing. |
-| `piece_list` | `piece.list` | `read` | `read-only`, `job` | `from` (one of `"library"`, `"workspace"`, `"inline"`, optional), `match` (string, optional) | `usage_warning` (string, optional), `modules` (list of string, required), `pieces` (list of object, required) | None stated | Lists built-in library, workspace, and inline pieces with their inputs and hashes. | Returns a job ID. Follow job events with events.wait for the result or failure. Lists the pieces that an instrument can use: the built-in library, the workspace's pieces/ folder and the inline pieces of the open blueprint, each version with its inputs, parameters, outputs, hash and the programs of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns usage_warning. |
-| `piece_show` | `piece.show` | `read` | `read-only`, `frame-thread` | `name` (string, required), `version` (integer, optional), `from` (one of `"library"`, `"workspace"`, `"inline"`, optional) | `piece` (object, required), `from` (one of `"library"`, `"workspace"`, `"inline"`, required), `path` (string or null, required), `pinned_by` (list of string, required) | None stated | Returns the manifest, shader and script files, hash, and pins of one piece. | Returns one piece with its manifest and its WGSL files, its source, its folder and the programs of the open blueprint that pin it. The newest version of the first source that has the name when version and from are absent. It changes nothing. |
-| `piece_save` | `piece.save` | `change` | `mutates`, `frame-thread` | `name` (string, required), `version` (integer, optional), `dry_run` (boolean, optional, default `false`) | `name` (string, required), `version` (integer, required), `hash` (string, required), `path` (string or null, required), `programs` (list of string, required), `messages` (list of object, required), `applied` (boolean, required) | `piece.exists` | Extracts an inline piece from the active blueprint into a versioned workspace piece. | Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;name&gt;/&lt;version&gt;/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first. |
-| `piece_copy` | `piece.copy` | `change` | `mutates` | `name` (string, required), `version` (integer, optional), `from` (one of `"library"`, `"workspace"`, `"inline"`, optional), `as` (string, optional) | `name` (string, required), `version` (integer, required), `hash` (string, required), `path` (string or null, required) | None stated | Copies a library, workspace, or inline piece to version 1 under a workspace name. | Copies a library, workspace or inline piece to version 1 under an unused workspace name. |
-| `piece_update` | `piece.update` | `change` | `mutates` | `base_version` (integer, optional), `piece` (object, required) | `name` (string, required), `version` (integer, required), `hash` (string, required), `path` (string or null, required), `messages` (list of object, required) | None stated | Writes a new checked version of a workspace piece and optionally updates blueprint pins. | Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step. |
-| `piece_remove` | `piece.remove` | `change` | `mutates`, `destructive`, `job`, `approval` | `from` (one of `"library"`, `"workspace"`, `"inline"`, optional), `name` (string, required), `version` (integer, required) | `name` (string, required), `version` (integer, required), `removed` (boolean, required) | `piece.in_use`, `piece.read_only` | Deletes an unused workspace piece version or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes one version of a workspace piece and its folder. A version needed by the open blueprint, a saved instrument, or undo history is piece.in_use, and a library piece is piece.read_only. |
+### `piece.check`
+
+Validates a WGSL or UI piece manifest, shaders, Luau script, and static design lints. The MCP tool is `piece_check`.
+
+**Effect** `read`
+
+**Flags** `read-only`
+
+**Summary**
+
+Checks a piece without a save: manifest, imports, derive and draw passes, and Luau syntax and design lint. Static UI lint includes raw colors, raw spacing, and manual handle or region drag state. Freehand painting stays legal. Follow docs/agents/instrument-design.md and docs/reference/ui-call-card.md. Check every piece before blueprint.check with gestures, sizes, and bad-data probes. Returns messages with file, line, column, hash, and generated headers. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.piece` | Required | object | The piece, as piece.update takes it. |
+| `$.piece.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name, at most 32 characters; its workspace folder is pieces/&lt;name&gt;/&lt;version&gt;/. |
+| `$.piece.version` | Optional | integer, minimum `1`, maximum `1000000` | The piece's version; 1 when absent. A saved version never changes. |
+| `$.piece.description` | Optional | string, maxLength `256` | One line that says what the piece draws or publishes. |
+| `$.piece.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
+| `$.piece.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
+| `$.piece.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
+| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.piece.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
+| `$.piece.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
+| `$.piece.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.piece.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.piece.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
+| `$.piece.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
+| `$.piece.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
+| `$.piece.params[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The parameter's name, a field of the generated struct Params that both halves read as params.&lt;name&gt;. |
+| `$.piece.params[*].type` | Optional | one of `"f32"`, `"i32"`, `"u32"` | The field's type; f32 when absent. |
+| `$.piece.params[*].default` | Optional | number | The value when an instance gives none; 0 when absent. |
+| `$.piece.params[*].min` | Optional | number | The least value; with max, an instance without a value gets a range control. |
+| `$.piece.params[*].max` | Optional | number | The greatest value. |
+| `$.piece.params[*].title` | Optional | string, minLength `1`, maxLength `256` | The label of the control. |
+| `$.piece.resources` | Optional | list of object, maxItems `8` | The resources that the derive half writes; the published ones are outputs. |
+| `$.piece.resources[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The resource's id, a WGSL name, unique among the piece's inputs, resources and draw buffers. |
+| `$.piece.resources[*].kind` | Required | one of `"buffer"`, `"texture"` | buffer: count elements of a layout; texture: an image of a format and a size per version, which the derive half writes as a packed array&lt;u32&gt; with the size in &lt;id&gt;_size and the draw half samples as texture_2d&lt;f32&gt;, or texture_2d&lt;u32&gt; for r32uint. |
+| `$.piece.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.piece.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.piece.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
+| `$.piece.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
+| `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
+| `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
+| `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
+| `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
+| `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
+| `$.piece.imports` | Optional | list of string, maxItems `8` | Lib modules by name and version, such as colormap@1, whose items the WGSL calls as colormap::magma. |
+| `$.piece.imports[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}@[1-9][0-9]{0,5}$"` |  |
+| `$.piece.depends` | Optional | list of object, maxItems `8` | Pieces whose outputs feed this piece's buffer inputs, or that are drawn with it. |
+| `$.piece.depends[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.piece.depends[*].version` | Required | integer, minimum `1`, maximum `1000000` | Its version. |
+| `$.piece.derive` | Optional | object | The derive half, which runs in the training script; absent for a piece that only draws or runs a UI script. |
+| `$.piece.derive.passes` | Required | list of object, minItems `1`, maxItems `8` | The compute passes, run in this order in one submit at a pass of the shared cadence. |
+| `$.piece.derive.passes[*].entry` | Required | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The compute entry point of derive.wgsl; never main. |
+| `$.piece.derive.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | The workgroup counts x, y and z; &#91;1, 1, 1&#93; when absent. |
+| `$.piece.derive.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.piece.derive.passes[*].writes` | Optional | list of string, maxItems `8` | The resources that the pass changes; a published resource that no pass names is sent after the first run only. |
+| `$.piece.derive.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.derive.time_ms` | Optional | number, minimum `0.01`, maximum `50` | The wish for the GPU time of one run of all passes in milliseconds. Slower runs lower the rate (program.slow_pass), never a stop. |
+| `$.piece.derive.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources and the bound tensors in MiB; 64 when absent. |
+| `$.piece.derive.every` | Optional | integer, minimum `1`, maximum `10000` | The fewest steps between two runs; the shared cadence may run it less often, never more often. |
+| `$.piece.draw` | Optional | object | The draw half, which runs in the viewer every frame; absent for a piece that only publishes or runs a UI script. |
+| `$.piece.draw.camera` | Optional | one of `"orbit"`, `"pan_zoom"`, `"none"` | The built-in camera of the panel: orbit in 3-D, pan_zoom in 2-D, or none for clip space; orbit when absent. |
+| `$.piece.draw.buffers` | Optional | list of object, maxItems `4` | Buffers that the draw half keeps between frames. |
+| `$.piece.draw.buffers[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The buffer's id, unique among the piece's inputs, resources and draw buffers. |
+| `$.piece.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
+| `$.piece.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
+| `$.piece.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
+| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
+| `$.piece.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
+| `$.piece.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
+| `$.piece.draw.targets[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The target's id, which the draw half samples as texture_2d&lt;f32&gt;. |
+| `$.piece.draw.targets[*].scale` | Optional | number, minimum `0.25`, maximum `1` | The size against target "host": 1, 0.5 or 0.25; 1 when absent. |
+| `$.piece.draw.targets[*].clear` | Optional | list of number, minItems `4`, maxItems `4` | The color at the start of each frame; transparent black when absent. |
+| `$.piece.draw.targets[*].clear[*]` | Each item | number, minimum `0`, maximum `1` |  |
+| `$.piece.draw.passes` | Required | list of object, minItems `1`, maxItems `16` | The passes of one frame, in this order. |
+| `$.piece.draw.passes[*].kind` | Required | one of `"compute"`, `"render"` | compute: a dispatch that may write draw buffers; render: a draw into target "host" or an offscreen target. |
+| `$.piece.draw.passes[*].entry` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | compute: the compute entry point of draw.wgsl. |
+| `$.piece.draw.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | compute: the workgroup counts; &#91;1, 1, 1&#93; when absent. |
+| `$.piece.draw.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.piece.draw.passes[*].writes` | Optional | list of string, maxItems `4` | compute: the draw buffers that the pass changes. |
+| `$.piece.draw.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.passes[*].vertex` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the vertex entry point; absent for a full-screen triangle drawn by the prelude's caliper_fullscreen. |
+| `$.piece.draw.passes[*].fragment` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the fragment entry point. |
+| `$.piece.draw.passes[*].target` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render: host, the scene panel's color, ID and depth, or an offscreen target; host when absent. |
+| `$.piece.draw.passes[*].reads` | Optional | list of string, maxItems `4` | Offscreen targets that the pass samples; an earlier pass of the frame wrote them, and the pass never reads its own target. |
+| `$.piece.draw.passes[*].reads[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.passes[*].instances` | Optional | integer or string | render: the instance count from 1 to 4194304, or the id of a buffer resource or buffer input whose valid count at the cursor is the count; 1 when absent. |
+| `$.piece.draw.passes[*].vertices` | Optional | integer, minimum `1`, maximum `65536` | render: the vertices of one instance; 3 for a full-screen triangle, necessary with vertex. |
+| `$.piece.draw.passes[*].indices` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render with a vertex entry and a list topology: a published buffer resource or buffer input of u32 elements, whose valid elements the pass draws as an index buffer; each index is the vertex_index of the vertex entry, whose reads are bounds-checked. vertices then counts nothing. |
+| `$.piece.draw.passes[*].topology` | Optional | one of `"triangle_list"`, `"triangle_strip"`, `"line_list"`, `"line_strip"`, `"point_list"` | render: the topology; triangle_list when absent. |
+| `$.piece.draw.passes[*].blend` | Optional | one of `"opaque"`, `"alpha"`, `"additive"` | render: the color blend; opaque into host and additive into an offscreen target when absent. The ID never blends. |
+| `$.piece.draw.passes[*].depth` | Optional | one of `"none"`, `"test"`, `"write"` | render into host: none, a less-or-equal test, or the test with a write; write with a vertex entry and none for a full-screen triangle when absent. Offscreen targets have no depth. |
+| `$.piece.draw.passes[*].pick` | Optional | boolean | render into host: the fragment returns CaliperPicked and writes pick::id(item) at location 1, which the pick readback reads; false when absent. |
+| `$.piece.draw.pick` | Optional | object | The item map: a picked item is an element index of the resource. |
+| `$.piece.draw.pick.position` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | Optional function with signature fn(item: u32) -&gt; vec4&lt;f32&gt; for GPU brush and lasso, with world xyz and a positive validity flag in w. |
+| `$.piece.draw.pick.resource` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct. |
+| `$.piece.draw.pick.fields` | Required | list of string, minItems `1`, maxItems `8` | The struct's fields that the pick event carries, in this order; its first four integer fields are the tensor indices of the linked selection. |
+| `$.piece.draw.pick.fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.text` | Optional | object | Labels that the viewer draws and places. |
+| `$.piece.draw.text.anchors` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct; one label at each valid element. |
+| `$.piece.draw.text.position` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The vec4&lt;f32&gt; field whose xyz is the label's world position; position when absent. |
+| `$.piece.draw.text.string` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The u32 field that indexes strings; string when absent. |
+| `$.piece.draw.text.priority` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | An f32 field; a label of a higher priority wins an overlap. |
+| `$.piece.draw.text.strings` | Optional | list of string, maxItems `4096` | The texts of the labels. |
+| `$.piece.draw.text.strings[*]` | Each item | string, maxLength `64` |  |
+| `$.piece.draw.text.strings_from` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A published buffer with at most 8224 strings, each with at most 64 bytes of u32 fields. Its stride or first zero byte ends each UTF-8 string. Invalid UTF-8 hides the label. |
+| `$.piece.draw.text.align` | Optional | one of `"placed"`, `"left"`, `"right"`, `"center"` | placed: the placer chooses one of eight places around the anchor; left, right and center pin each label at its anchor with the start, the end or the middle of its text there. placed when absent. |
+| `$.piece.draw.text.hover` | Optional | object | A local item hit selects this label's text. |
+| `$.piece.draw.text.hover.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the local hover label. |
+| `$.piece.draw.text.hover.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a local item hit. Zero when absent. |
+| `$.piece.draw.text.selected` | Optional | object | The current draw parameter selects this label from the shown item map. |
+| `$.piece.draw.text.selected.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the selected label. |
+| `$.piece.draw.text.selected.param` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | An i32 or u32 draw parameter with the selected item index. |
+| `$.piece.draw.text.selected.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a selected item. Zero when absent. |
+| `$.piece.draw.frame_ms` | Optional | number, minimum `0.1`, maximum `16` | The most GPU time of the draw half in one frame in milliseconds. Over it on 30 frames in a row, the program records a warning and keeps drawing. |
+| `$.piece.draw.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources, buffer inputs, draw buffers and targets in the viewer, in MiB; 64 when absent. |
+| `$.piece.ui` | Optional | object | The UI script half, which runs in a ui panel every frame; absent for a GPU-only piece. |
+| `$.piece.ui.frame_ms` | Optional | number, minimum `0.01`, maximum `16` | The most CPU time of the UI script in one frame in milliseconds; 4 when absent. |
+| `$.piece.sample` | Optional | list of object, maxItems `8` | A small input for the preview. |
+| `$.piece.sample[*].input` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A tensor or buffer input of the piece. |
+| `$.piece.sample[*].shape` | Required | list of integer, minItems `1`, maxItems `8` | The sample's shape; its file is sample/&lt;input&gt;.bin, raw little-endian elements. |
+| `$.piece.sample[*].shape[*]` | Each item | integer, minimum `1` |  |
+| `$.piece.sample[*].data` | Optional | string, maxLength `1398104` | The file's bytes in base64, when a command writes it; at most 1 MiB for all samples. |
+| `$.piece.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` | The piece's hash over its canonical manifest and its resolved source files; Caliper App computes it, and a given value must match. |
+| `$.piece.files` | Optional | object | The WGSL and Luau files of the piece; WGSL files carry no binding and no directive, because the prelude, the composer and the imports declare the rest. |
+| `$.piece.files.common` | Optional | string, maxLength `65536` | common.wgsl: structs, constants and functions that both halves include. |
+| `$.piece.files.derive` | Optional | string, maxLength `65536` | derive.wgsl: the derive half's compute entry points. |
+| `$.piece.files.draw` | Optional | string, maxLength `65536` | draw.wgsl: the draw half's entry points. |
+| `$.piece.files.ui` | Optional | string, maxLength `262144` | ui.luau: the sandboxed Luau script for a ui panel. |
+| `$.headers` | Optional | boolean | Whether the result carries the generated headers; true when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.ok` | Required | boolean | Whether the manifest and every pass pass the checks. |
+| `$.hash` | Required | string or null | The piece's hash, or null when the manifest or an import is refused. |
+| `$.messages` | Required | list of object | The messages, errors first; each names the file in its message, and line and column are in that file. |
+| `$.messages[*].severity` | Required | one of `"error"`, `"warning"` | Whether the message stops the source or only warns. |
+| `$.messages[*].code` | Required | string | A stable code, such as program.compile_failed or program.writes_input. |
+| `$.messages[*].message` | Required | string | The message of the compiler or the sandbox, in one line. |
+| `$.messages[*].line` | Required | integer, minimum `0` | The line in the given source, from 1; 0 when the message has no place. |
+| `$.messages[*].column` | Required | integer, minimum `0` | The column in bytes, from 1; 0 when the message has no place. |
+| `$.messages[*].file` | Optional | string | A piece: the file of the line, such as draw.wgsl, common.wgsl, lib/colormap@1 or piece.toml. |
+| `$.messages[*].where` | Optional | string | A piece: the manifest key or the pass of the message, such as draw.passes&#91;1&#93;.target. |
+| `$.passes` | Required | list of object | One item for each pass, the derive passes first. |
+| `$.passes[*].half` | Required | one of `"derive"`, `"draw"` | The half of the pass. |
+| `$.passes[*].index` | Required | integer, minimum `0` | The pass's index in its half. |
+| `$.passes[*].ok` | Required | boolean | Whether the pass compiled and passed its checks. |
+| `$.headers` | Required | object | The generated headers, or empty texts when headers is false. |
+| `$.headers.derive` | Required | string | The derive half's generated header. |
+| `$.headers.draw` | Required | string | The draw half's generated header for its first pass. |
+
+### `piece.list`
+
+Lists built-in library, workspace, and inline pieces with their inputs and hashes. The MCP tool is `piece_list`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `job`
+
+**Summary**
+
+Returns a job ID. Follow job events with events.wait for the result or failure. Lists the pieces that an instrument can use: the built-in library, the workspace's pieces/ folder and the inline pieces of the open blueprint, each version with its inputs, parameters, outputs, hash and the programs of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns usage_warning.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | Only the pieces of this source; every source when absent. |
+| `$.match` | Optional | string, minLength `1`, maxLength `64` | Only the pieces whose names match this glob, such as glow_*; every piece when absent. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.usage_warning` | Optional | string | Why saved instrument usage is incomplete. Absent after a complete scan. |
+| `$.modules` | Required | list of string | The lib modules that a piece imports, as &lt;name&gt;@&lt;version&gt;, such as colormap@1. |
+| `$.pieces` | Required | list of object | The pieces, library first, then workspace and inline, by name and version. |
+| `$.pieces[*].name` | Required | string | The piece's name. |
+| `$.pieces[*].version` | Required | integer | Its version. |
+| `$.pieces[*].from` | Required | one of `"library"`, `"workspace"`, `"inline"` | library, workspace or inline in the open blueprint. |
+| `$.pieces[*].description` | Required | string | Its one line. |
+| `$.pieces[*].hash` | Required | string | Its hash. |
+| `$.pieces[*].draws` | Required | boolean | Whether it has a draw half. |
+| `$.pieces[*].derives` | Required | boolean | Whether it has a derive half. |
+| `$.pieces[*].inputs` | Required | list of string | Its inputs' names. |
+| `$.pieces[*].params` | Required | list of string | Its parameters' names. |
+| `$.pieces[*].outputs` | Required | list of string | Its published resources' ids. |
+| `$.pieces[*].instruments` | Optional | list of string | Saved instrument IDs that pin this workspace version, in alphabetical order. Present for workspace pieces. |
+| `$.pieces[*].pinned_by` | Required | list of string | The programs of the open blueprint that pin this version. |
+
+### `piece.show`
+
+Returns the manifest, shader and script files, hash, and pins of one piece. The MCP tool is `piece_show`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns one piece with its manifest and its WGSL files, its source, its folder and the programs of the open blueprint that pin it. The newest version of the first source that has the name when version and from are absent. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.version` | Optional | integer, minimum `1`, maximum `1000000` | The version; the newest when absent. |
+| `$.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | The source; library, then workspace, then inline when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.piece` | Required | object | The piece, with its files and its hash. |
+| `$.piece.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name, at most 32 characters; its workspace folder is pieces/&lt;name&gt;/&lt;version&gt;/. |
+| `$.piece.version` | Optional | integer, minimum `1`, maximum `1000000` | The piece's version; 1 when absent. A saved version never changes. |
+| `$.piece.description` | Optional | string, maxLength `256` | One line that says what the piece draws or publishes. |
+| `$.piece.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
+| `$.piece.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
+| `$.piece.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
+| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.piece.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
+| `$.piece.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
+| `$.piece.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.piece.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.piece.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
+| `$.piece.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
+| `$.piece.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
+| `$.piece.params[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The parameter's name, a field of the generated struct Params that both halves read as params.&lt;name&gt;. |
+| `$.piece.params[*].type` | Optional | one of `"f32"`, `"i32"`, `"u32"` | The field's type; f32 when absent. |
+| `$.piece.params[*].default` | Optional | number | The value when an instance gives none; 0 when absent. |
+| `$.piece.params[*].min` | Optional | number | The least value; with max, an instance without a value gets a range control. |
+| `$.piece.params[*].max` | Optional | number | The greatest value. |
+| `$.piece.params[*].title` | Optional | string, minLength `1`, maxLength `256` | The label of the control. |
+| `$.piece.resources` | Optional | list of object, maxItems `8` | The resources that the derive half writes; the published ones are outputs. |
+| `$.piece.resources[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The resource's id, a WGSL name, unique among the piece's inputs, resources and draw buffers. |
+| `$.piece.resources[*].kind` | Required | one of `"buffer"`, `"texture"` | buffer: count elements of a layout; texture: an image of a format and a size per version, which the derive half writes as a packed array&lt;u32&gt; with the size in &lt;id&gt;_size and the draw half samples as texture_2d&lt;f32&gt;, or texture_2d&lt;u32&gt; for r32uint. |
+| `$.piece.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.piece.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.piece.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
+| `$.piece.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
+| `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
+| `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
+| `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
+| `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
+| `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
+| `$.piece.imports` | Optional | list of string, maxItems `8` | Lib modules by name and version, such as colormap@1, whose items the WGSL calls as colormap::magma. |
+| `$.piece.imports[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}@[1-9][0-9]{0,5}$"` |  |
+| `$.piece.depends` | Optional | list of object, maxItems `8` | Pieces whose outputs feed this piece's buffer inputs, or that are drawn with it. |
+| `$.piece.depends[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.piece.depends[*].version` | Required | integer, minimum `1`, maximum `1000000` | Its version. |
+| `$.piece.derive` | Optional | object | The derive half, which runs in the training script; absent for a piece that only draws or runs a UI script. |
+| `$.piece.derive.passes` | Required | list of object, minItems `1`, maxItems `8` | The compute passes, run in this order in one submit at a pass of the shared cadence. |
+| `$.piece.derive.passes[*].entry` | Required | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The compute entry point of derive.wgsl; never main. |
+| `$.piece.derive.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | The workgroup counts x, y and z; &#91;1, 1, 1&#93; when absent. |
+| `$.piece.derive.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.piece.derive.passes[*].writes` | Optional | list of string, maxItems `8` | The resources that the pass changes; a published resource that no pass names is sent after the first run only. |
+| `$.piece.derive.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.derive.time_ms` | Optional | number, minimum `0.01`, maximum `50` | The wish for the GPU time of one run of all passes in milliseconds. Slower runs lower the rate (program.slow_pass), never a stop. |
+| `$.piece.derive.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources and the bound tensors in MiB; 64 when absent. |
+| `$.piece.derive.every` | Optional | integer, minimum `1`, maximum `10000` | The fewest steps between two runs; the shared cadence may run it less often, never more often. |
+| `$.piece.draw` | Optional | object | The draw half, which runs in the viewer every frame; absent for a piece that only publishes or runs a UI script. |
+| `$.piece.draw.camera` | Optional | one of `"orbit"`, `"pan_zoom"`, `"none"` | The built-in camera of the panel: orbit in 3-D, pan_zoom in 2-D, or none for clip space; orbit when absent. |
+| `$.piece.draw.buffers` | Optional | list of object, maxItems `4` | Buffers that the draw half keeps between frames. |
+| `$.piece.draw.buffers[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The buffer's id, unique among the piece's inputs, resources and draw buffers. |
+| `$.piece.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
+| `$.piece.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
+| `$.piece.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
+| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
+| `$.piece.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
+| `$.piece.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
+| `$.piece.draw.targets[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The target's id, which the draw half samples as texture_2d&lt;f32&gt;. |
+| `$.piece.draw.targets[*].scale` | Optional | number, minimum `0.25`, maximum `1` | The size against target "host": 1, 0.5 or 0.25; 1 when absent. |
+| `$.piece.draw.targets[*].clear` | Optional | list of number, minItems `4`, maxItems `4` | The color at the start of each frame; transparent black when absent. |
+| `$.piece.draw.targets[*].clear[*]` | Each item | number, minimum `0`, maximum `1` |  |
+| `$.piece.draw.passes` | Required | list of object, minItems `1`, maxItems `16` | The passes of one frame, in this order. |
+| `$.piece.draw.passes[*].kind` | Required | one of `"compute"`, `"render"` | compute: a dispatch that may write draw buffers; render: a draw into target "host" or an offscreen target. |
+| `$.piece.draw.passes[*].entry` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | compute: the compute entry point of draw.wgsl. |
+| `$.piece.draw.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | compute: the workgroup counts; &#91;1, 1, 1&#93; when absent. |
+| `$.piece.draw.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.piece.draw.passes[*].writes` | Optional | list of string, maxItems `4` | compute: the draw buffers that the pass changes. |
+| `$.piece.draw.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.passes[*].vertex` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the vertex entry point; absent for a full-screen triangle drawn by the prelude's caliper_fullscreen. |
+| `$.piece.draw.passes[*].fragment` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the fragment entry point. |
+| `$.piece.draw.passes[*].target` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render: host, the scene panel's color, ID and depth, or an offscreen target; host when absent. |
+| `$.piece.draw.passes[*].reads` | Optional | list of string, maxItems `4` | Offscreen targets that the pass samples; an earlier pass of the frame wrote them, and the pass never reads its own target. |
+| `$.piece.draw.passes[*].reads[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.passes[*].instances` | Optional | integer or string | render: the instance count from 1 to 4194304, or the id of a buffer resource or buffer input whose valid count at the cursor is the count; 1 when absent. |
+| `$.piece.draw.passes[*].vertices` | Optional | integer, minimum `1`, maximum `65536` | render: the vertices of one instance; 3 for a full-screen triangle, necessary with vertex. |
+| `$.piece.draw.passes[*].indices` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render with a vertex entry and a list topology: a published buffer resource or buffer input of u32 elements, whose valid elements the pass draws as an index buffer; each index is the vertex_index of the vertex entry, whose reads are bounds-checked. vertices then counts nothing. |
+| `$.piece.draw.passes[*].topology` | Optional | one of `"triangle_list"`, `"triangle_strip"`, `"line_list"`, `"line_strip"`, `"point_list"` | render: the topology; triangle_list when absent. |
+| `$.piece.draw.passes[*].blend` | Optional | one of `"opaque"`, `"alpha"`, `"additive"` | render: the color blend; opaque into host and additive into an offscreen target when absent. The ID never blends. |
+| `$.piece.draw.passes[*].depth` | Optional | one of `"none"`, `"test"`, `"write"` | render into host: none, a less-or-equal test, or the test with a write; write with a vertex entry and none for a full-screen triangle when absent. Offscreen targets have no depth. |
+| `$.piece.draw.passes[*].pick` | Optional | boolean | render into host: the fragment returns CaliperPicked and writes pick::id(item) at location 1, which the pick readback reads; false when absent. |
+| `$.piece.draw.pick` | Optional | object | The item map: a picked item is an element index of the resource. |
+| `$.piece.draw.pick.position` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | Optional function with signature fn(item: u32) -&gt; vec4&lt;f32&gt; for GPU brush and lasso, with world xyz and a positive validity flag in w. |
+| `$.piece.draw.pick.resource` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct. |
+| `$.piece.draw.pick.fields` | Required | list of string, minItems `1`, maxItems `8` | The struct's fields that the pick event carries, in this order; its first four integer fields are the tensor indices of the linked selection. |
+| `$.piece.draw.pick.fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.text` | Optional | object | Labels that the viewer draws and places. |
+| `$.piece.draw.text.anchors` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct; one label at each valid element. |
+| `$.piece.draw.text.position` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The vec4&lt;f32&gt; field whose xyz is the label's world position; position when absent. |
+| `$.piece.draw.text.string` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The u32 field that indexes strings; string when absent. |
+| `$.piece.draw.text.priority` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | An f32 field; a label of a higher priority wins an overlap. |
+| `$.piece.draw.text.strings` | Optional | list of string, maxItems `4096` | The texts of the labels. |
+| `$.piece.draw.text.strings[*]` | Each item | string, maxLength `64` |  |
+| `$.piece.draw.text.strings_from` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A published buffer with at most 8224 strings, each with at most 64 bytes of u32 fields. Its stride or first zero byte ends each UTF-8 string. Invalid UTF-8 hides the label. |
+| `$.piece.draw.text.align` | Optional | one of `"placed"`, `"left"`, `"right"`, `"center"` | placed: the placer chooses one of eight places around the anchor; left, right and center pin each label at its anchor with the start, the end or the middle of its text there. placed when absent. |
+| `$.piece.draw.text.hover` | Optional | object | A local item hit selects this label's text. |
+| `$.piece.draw.text.hover.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the local hover label. |
+| `$.piece.draw.text.hover.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a local item hit. Zero when absent. |
+| `$.piece.draw.text.selected` | Optional | object | The current draw parameter selects this label from the shown item map. |
+| `$.piece.draw.text.selected.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the selected label. |
+| `$.piece.draw.text.selected.param` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | An i32 or u32 draw parameter with the selected item index. |
+| `$.piece.draw.text.selected.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a selected item. Zero when absent. |
+| `$.piece.draw.frame_ms` | Optional | number, minimum `0.1`, maximum `16` | The most GPU time of the draw half in one frame in milliseconds. Over it on 30 frames in a row, the program records a warning and keeps drawing. |
+| `$.piece.draw.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources, buffer inputs, draw buffers and targets in the viewer, in MiB; 64 when absent. |
+| `$.piece.ui` | Optional | object | The UI script half, which runs in a ui panel every frame; absent for a GPU-only piece. |
+| `$.piece.ui.frame_ms` | Optional | number, minimum `0.01`, maximum `16` | The most CPU time of the UI script in one frame in milliseconds; 4 when absent. |
+| `$.piece.sample` | Optional | list of object, maxItems `8` | A small input for the preview. |
+| `$.piece.sample[*].input` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A tensor or buffer input of the piece. |
+| `$.piece.sample[*].shape` | Required | list of integer, minItems `1`, maxItems `8` | The sample's shape; its file is sample/&lt;input&gt;.bin, raw little-endian elements. |
+| `$.piece.sample[*].shape[*]` | Each item | integer, minimum `1` |  |
+| `$.piece.sample[*].data` | Optional | string, maxLength `1398104` | The file's bytes in base64, when a command writes it; at most 1 MiB for all samples. |
+| `$.piece.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` | The piece's hash over its canonical manifest and its resolved source files; Caliper App computes it, and a given value must match. |
+| `$.piece.files` | Optional | object | The WGSL and Luau files of the piece; WGSL files carry no binding and no directive, because the prelude, the composer and the imports declare the rest. |
+| `$.piece.files.common` | Optional | string, maxLength `65536` | common.wgsl: structs, constants and functions that both halves include. |
+| `$.piece.files.derive` | Optional | string, maxLength `65536` | derive.wgsl: the derive half's compute entry points. |
+| `$.piece.files.draw` | Optional | string, maxLength `65536` | draw.wgsl: the draw half's entry points. |
+| `$.piece.files.ui` | Optional | string, maxLength `262144` | ui.luau: the sandboxed Luau script for a ui panel. |
+| `$.from` | Required | one of `"library"`, `"workspace"`, `"inline"` | Its source. |
+| `$.path` | Required | string or null | The piece's folder relative to the workspace, pieces/&lt;name&gt;/&lt;version&gt;; null for a library or inline piece. |
+| `$.pinned_by` | Required | list of string | The programs of the open blueprint that pin this version. |
+
+### `piece.save`
+
+Extracts an inline piece from the active blueprint into a versioned workspace piece. The MCP tool is `piece_save`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `frame-thread`
+
+**Summary**
+
+Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;name&gt;/&lt;version&gt;/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first.
+
+#### Codes in the Command Summary
+
+`piece.exists`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The inline piece's name. |
+| `$.version` | Optional | integer, minimum `1`, maximum `1000000` | The version to write; the inline piece's own when absent. |
+| `$.dry_run` | Optional | boolean, default `false` | Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string | The piece's name. |
+| `$.version` | Required | integer | The version written. |
+| `$.hash` | Required | string | Its hash. |
+| `$.path` | Required | string or null | The piece's folder relative to the workspace, pieces/&lt;name&gt;/&lt;version&gt;; null for a library or inline piece. |
+| `$.programs` | Required | list of string | The programs that now pin the workspace piece. |
+| `$.messages` | Required | list of object | The messages, errors first; each names the file in its message, and line and column are in that file. |
+| `$.messages[*].severity` | Required | one of `"error"`, `"warning"` | Whether the message stops the source or only warns. |
+| `$.messages[*].code` | Required | string | A stable code, such as program.compile_failed or program.writes_input. |
+| `$.messages[*].message` | Required | string | The message of the compiler or the sandbox, in one line. |
+| `$.messages[*].line` | Required | integer, minimum `0` | The line in the given source, from 1; 0 when the message has no place. |
+| `$.messages[*].column` | Required | integer, minimum `0` | The column in bytes, from 1; 0 when the message has no place. |
+| `$.messages[*].file` | Optional | string | A piece: the file of the line, such as draw.wgsl, common.wgsl, lib/colormap@1 or piece.toml. |
+| `$.messages[*].where` | Optional | string | A piece: the manifest key or the pass of the message, such as draw.passes&#91;1&#93;.target. |
+| `$.applied` | Required | boolean | Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run. |
+
+### `piece.copy`
+
+Copies a library, workspace, or inline piece to version 1 under a workspace name. The MCP tool is `piece_copy`.
+
+**Effect** `change`
+
+**Flags** `mutates`
+
+**Summary**
+
+Copies a library, workspace or inline piece to version 1 under an unused workspace name.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The source piece's name. |
+| `$.version` | Optional | integer, minimum `1`, maximum `1000000` | The source version, or the newest when absent. |
+| `$.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | The source of the copy. The default is library. |
+| `$.as` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The workspace name; the source name when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string | The workspace piece's name. |
+| `$.version` | Required | integer | Its version, 1. |
+| `$.hash` | Required | string | Its hash. |
+| `$.path` | Required | string or null | The piece's folder relative to the workspace, pieces/&lt;name&gt;/&lt;version&gt;; null for a library or inline piece. |
+
+### `piece.update`
+
+Writes a new checked version of a workspace piece and optionally updates blueprint pins. The MCP tool is `piece_update`.
+
+**Effect** `change`
+
+**Flags** `mutates`
+
+**Summary**
+
+Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.base_version` | Optional | integer, minimum `1`, maximum `1000000` | Move open blueprint pins from this workspace version and inherit its matching samples. Omit to write the piece alone. |
+| `$.piece` | Required | object | The piece, with its manifest and files. |
+| `$.piece.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name, at most 32 characters; its workspace folder is pieces/&lt;name&gt;/&lt;version&gt;/. |
+| `$.piece.version` | Optional | integer, minimum `1`, maximum `1000000` | The piece's version; 1 when absent. A saved version never changes. |
+| `$.piece.description` | Optional | string, maxLength `256` | One line that says what the piece draws or publishes. |
+| `$.piece.inputs` | Optional | list of object, maxItems `8` | The typed inputs that an instance binds. |
+| `$.piece.inputs[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The input's name, which the WGSL reads as a generated read-only array. |
+| `$.piece.inputs[*].kind` | Required | one of `"tensor"`, `"buffer"` | tensor: a tensor of the script, read by the derive half; buffer: another program's published buffer resource, read by the draw half. |
+| `$.piece.inputs[*].dtype` | Optional | string, pattern `"^(f32\|i32\|u32\|u8\|u16)(\\\|(f32\|i32\|u32\|u8\|u16)){0,4}$"` | tensor: the element type, f32, i32, u32, u8 or u16, or two to five of them joined by \|, each once; f32 when absent. The bound tensor holds one of them. A narrow type or several types bind the tensor's bytes as array&lt;u32&gt;, read through the checked accessor &lt;name&gt;_at(). |
+| `$.piece.inputs[*].rank_min` | Optional | integer, minimum `0`, maximum `8` | tensor: the fewest axes; 1 when absent. |
+| `$.piece.inputs[*].rank_max` | Optional | integer, minimum `0`, maximum `8` | tensor: the most axes; 8 when absent. |
+| `$.piece.inputs[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.piece.inputs[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.piece.inputs[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.piece.inputs[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.inputs[*].title` | Optional | string, minLength `1`, maxLength `256` | The input's label in the builder. |
+| `$.piece.inputs[*].optional` | Optional | boolean | true: a program may leave the input unbound; a tensor input then has the shape (0, 0, 0, 0) and reads zero, and a buffer input has the count 0. false when absent. |
+| `$.piece.params` | Optional | list of object, maxItems `16` | The parameters, which become controls when an instance gives no value. |
+| `$.piece.params[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The parameter's name, a field of the generated struct Params that both halves read as params.&lt;name&gt;. |
+| `$.piece.params[*].type` | Optional | one of `"f32"`, `"i32"`, `"u32"` | The field's type; f32 when absent. |
+| `$.piece.params[*].default` | Optional | number | The value when an instance gives none; 0 when absent. |
+| `$.piece.params[*].min` | Optional | number | The least value; with max, an instance without a value gets a range control. |
+| `$.piece.params[*].max` | Optional | number | The greatest value. |
+| `$.piece.params[*].title` | Optional | string, minLength `1`, maxLength `256` | The label of the control. |
+| `$.piece.resources` | Optional | list of object, maxItems `8` | The resources that the derive half writes; the published ones are outputs. |
+| `$.piece.resources[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The resource's id, a WGSL name, unique among the piece's inputs, resources and draw buffers. |
+| `$.piece.resources[*].kind` | Required | one of `"buffer"`, `"texture"` | buffer: count elements of a layout; texture: an image of a format and a size per version, which the derive half writes as a packed array&lt;u32&gt; with the size in &lt;id&gt;_size and the draw half samples as texture_2d&lt;f32&gt;, or texture_2d&lt;u32&gt; for r32uint. |
+| `$.piece.resources[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"`, `"u8"`, `"u16"` | buffer: a plain element type, or the narrow u8 or u16 packed four or two to a 32-bit word; give either element, or struct with fields. |
+| `$.piece.resources[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | buffer: the name of the struct that the composer generates from fields. |
+| `$.piece.resources[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | buffer: the struct's fields in order, each written name: type. |
+| `$.piece.resources[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.resources[*].count` | Optional | integer, minimum `1`, maximum `134217728` | buffer: the elements, at most 33,554,432 words: 134,217,728 u8 or 67,108,864 u16 elements. |
+| `$.piece.resources[*].counted` | Optional | boolean | buffer: the derive half also gets the counter &lt;id&gt;_count, an atomic&lt;u32&gt; set to zero before each run, and the valid elements are the first min(counter, count); false when absent. |
+| `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
+| `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
+| `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
+| `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
+| `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
+| `$.piece.imports` | Optional | list of string, maxItems `8` | Lib modules by name and version, such as colormap@1, whose items the WGSL calls as colormap::magma. |
+| `$.piece.imports[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}@[1-9][0-9]{0,5}$"` |  |
+| `$.piece.depends` | Optional | list of object, maxItems `8` | Pieces whose outputs feed this piece's buffer inputs, or that are drawn with it. |
+| `$.piece.depends[*].name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.piece.depends[*].version` | Required | integer, minimum `1`, maximum `1000000` | Its version. |
+| `$.piece.derive` | Optional | object | The derive half, which runs in the training script; absent for a piece that only draws or runs a UI script. |
+| `$.piece.derive.passes` | Required | list of object, minItems `1`, maxItems `8` | The compute passes, run in this order in one submit at a pass of the shared cadence. |
+| `$.piece.derive.passes[*].entry` | Required | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | The compute entry point of derive.wgsl; never main. |
+| `$.piece.derive.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | The workgroup counts x, y and z; &#91;1, 1, 1&#93; when absent. |
+| `$.piece.derive.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.piece.derive.passes[*].writes` | Optional | list of string, maxItems `8` | The resources that the pass changes; a published resource that no pass names is sent after the first run only. |
+| `$.piece.derive.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.derive.time_ms` | Optional | number, minimum `0.01`, maximum `50` | The wish for the GPU time of one run of all passes in milliseconds. Slower runs lower the rate (program.slow_pass), never a stop. |
+| `$.piece.derive.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources and the bound tensors in MiB; 64 when absent. |
+| `$.piece.derive.every` | Optional | integer, minimum `1`, maximum `10000` | The fewest steps between two runs; the shared cadence may run it less often, never more often. |
+| `$.piece.draw` | Optional | object | The draw half, which runs in the viewer every frame; absent for a piece that only publishes or runs a UI script. |
+| `$.piece.draw.camera` | Optional | one of `"orbit"`, `"pan_zoom"`, `"none"` | The built-in camera of the panel: orbit in 3-D, pan_zoom in 2-D, or none for clip space; orbit when absent. |
+| `$.piece.draw.buffers` | Optional | list of object, maxItems `4` | Buffers that the draw half keeps between frames. |
+| `$.piece.draw.buffers[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The buffer's id, unique among the piece's inputs, resources and draw buffers. |
+| `$.piece.draw.buffers[*].element` | Optional | one of `"f32"`, `"i32"`, `"u32"`, `"vec2&lt;f32&gt;"`, `"vec4&lt;f32&gt;"`, `"vec2&lt;u32&gt;"`, `"vec4&lt;u32&gt;"` | a plain element type; give either element, or struct with fields. |
+| `$.piece.draw.buffers[*].struct` | Optional | string, pattern `"^[A-Z][A-Za-z0-9_]{0,31}$"` | the name of the struct that the composer generates from fields. |
+| `$.piece.draw.buffers[*].fields` | Optional | list of string, minItems `1`, maxItems `16` | the struct's fields in order, each written name: type. |
+| `$.piece.draw.buffers[*].fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}: (f32\|i32\|u32\|vec2&lt;f32&gt;\|vec4&lt;f32&gt;\|vec2&lt;u32&gt;\|vec4&lt;u32&gt;)$"` |  |
+| `$.piece.draw.buffers[*].count` | Required | integer, minimum `1`, maximum `33554432` | The elements. |
+| `$.piece.draw.buffers[*].reset` | Optional | one of `"install"`, `"cursor"`, `"resource"` | When the buffer returns to zero besides an install and a new run: install only, also when the cursor moves by a command, a key or the transport, or also when a resource changes version; install when absent. |
+| `$.piece.draw.targets` | Optional | list of object, maxItems `4` | Offscreen rgba8unorm targets, such as a glow for a bloom. |
+| `$.piece.draw.targets[*].id` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The target's id, which the draw half samples as texture_2d&lt;f32&gt;. |
+| `$.piece.draw.targets[*].scale` | Optional | number, minimum `0.25`, maximum `1` | The size against target "host": 1, 0.5 or 0.25; 1 when absent. |
+| `$.piece.draw.targets[*].clear` | Optional | list of number, minItems `4`, maxItems `4` | The color at the start of each frame; transparent black when absent. |
+| `$.piece.draw.targets[*].clear[*]` | Each item | number, minimum `0`, maximum `1` |  |
+| `$.piece.draw.passes` | Required | list of object, minItems `1`, maxItems `16` | The passes of one frame, in this order. |
+| `$.piece.draw.passes[*].kind` | Required | one of `"compute"`, `"render"` | compute: a dispatch that may write draw buffers; render: a draw into target "host" or an offscreen target. |
+| `$.piece.draw.passes[*].entry` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | compute: the compute entry point of draw.wgsl. |
+| `$.piece.draw.passes[*].workgroups` | Optional | list of integer, minItems `3`, maxItems `3` | compute: the workgroup counts; &#91;1, 1, 1&#93; when absent. |
+| `$.piece.draw.passes[*].workgroups[*]` | Each item | integer, minimum `1`, maximum `65535` |  |
+| `$.piece.draw.passes[*].writes` | Optional | list of string, maxItems `4` | compute: the draw buffers that the pass changes. |
+| `$.piece.draw.passes[*].writes[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.passes[*].vertex` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the vertex entry point; absent for a full-screen triangle drawn by the prelude's caliper_fullscreen. |
+| `$.piece.draw.passes[*].fragment` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | render: the fragment entry point. |
+| `$.piece.draw.passes[*].target` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render: host, the scene panel's color, ID and depth, or an offscreen target; host when absent. |
+| `$.piece.draw.passes[*].reads` | Optional | list of string, maxItems `4` | Offscreen targets that the pass samples; an earlier pass of the frame wrote them, and the pass never reads its own target. |
+| `$.piece.draw.passes[*].reads[*]` | Each item | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.passes[*].instances` | Optional | integer or string | render: the instance count from 1 to 4194304, or the id of a buffer resource or buffer input whose valid count at the cursor is the count; 1 when absent. |
+| `$.piece.draw.passes[*].vertices` | Optional | integer, minimum `1`, maximum `65536` | render: the vertices of one instance; 3 for a full-screen triangle, necessary with vertex. |
+| `$.piece.draw.passes[*].indices` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | render with a vertex entry and a list topology: a published buffer resource or buffer input of u32 elements, whose valid elements the pass draws as an index buffer; each index is the vertex_index of the vertex entry, whose reads are bounds-checked. vertices then counts nothing. |
+| `$.piece.draw.passes[*].topology` | Optional | one of `"triangle_list"`, `"triangle_strip"`, `"line_list"`, `"line_strip"`, `"point_list"` | render: the topology; triangle_list when absent. |
+| `$.piece.draw.passes[*].blend` | Optional | one of `"opaque"`, `"alpha"`, `"additive"` | render: the color blend; opaque into host and additive into an offscreen target when absent. The ID never blends. |
+| `$.piece.draw.passes[*].depth` | Optional | one of `"none"`, `"test"`, `"write"` | render into host: none, a less-or-equal test, or the test with a write; write with a vertex entry and none for a full-screen triangle when absent. Offscreen targets have no depth. |
+| `$.piece.draw.passes[*].pick` | Optional | boolean | render into host: the fragment returns CaliperPicked and writes pick::id(item) at location 1, which the pick readback reads; false when absent. |
+| `$.piece.draw.pick` | Optional | object | The item map: a picked item is an element index of the resource. |
+| `$.piece.draw.pick.position` | Optional | string, pattern `"^[A-Za-z_][A-Za-z0-9_]{0,62}$"` | Optional function with signature fn(item: u32) -&gt; vec4&lt;f32&gt; for GPU brush and lasso, with world xyz and a positive validity flag in w. |
+| `$.piece.draw.pick.resource` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct. |
+| `$.piece.draw.pick.fields` | Required | list of string, minItems `1`, maxItems `8` | The struct's fields that the pick event carries, in this order; its first four integer fields are the tensor indices of the linked selection. |
+| `$.piece.draw.pick.fields[*]` | Each item | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` |  |
+| `$.piece.draw.text` | Optional | object | Labels that the viewer draws and places. |
+| `$.piece.draw.text.anchors` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A buffer resource with a struct; one label at each valid element. |
+| `$.piece.draw.text.position` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The vec4&lt;f32&gt; field whose xyz is the label's world position; position when absent. |
+| `$.piece.draw.text.string` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | The u32 field that indexes strings; string when absent. |
+| `$.piece.draw.text.priority` | Optional | string, pattern `"^[a-z_][a-z0-9_]{0,31}$"` | An f32 field; a label of a higher priority wins an overlap. |
+| `$.piece.draw.text.strings` | Optional | list of string, maxItems `4096` | The texts of the labels. |
+| `$.piece.draw.text.strings[*]` | Each item | string, maxLength `64` |  |
+| `$.piece.draw.text.strings_from` | Optional | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A published buffer with at most 8224 strings, each with at most 64 bytes of u32 fields. Its stride or first zero byte ends each UTF-8 string. Invalid UTF-8 hides the label. |
+| `$.piece.draw.text.align` | Optional | one of `"placed"`, `"left"`, `"right"`, `"center"` | placed: the placer chooses one of eight places around the anchor; left, right and center pin each label at its anchor with the start, the end or the middle of its text there. placed when absent. |
+| `$.piece.draw.text.hover` | Optional | object | A local item hit selects this label's text. |
+| `$.piece.draw.text.hover.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the local hover label. |
+| `$.piece.draw.text.hover.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a local item hit. Zero when absent. |
+| `$.piece.draw.text.selected` | Optional | object | The current draw parameter selects this label from the shown item map. |
+| `$.piece.draw.text.selected.anchor` | Required | integer, minimum `0`, maximum `511` | The anchor index for the selected label. |
+| `$.piece.draw.text.selected.param` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | An i32 or u32 draw parameter with the selected item index. |
+| `$.piece.draw.text.selected.string_offset` | Optional | integer, minimum `0`, maximum `4095` | The string index offset for a selected item. Zero when absent. |
+| `$.piece.draw.frame_ms` | Optional | number, minimum `0.1`, maximum `16` | The most GPU time of the draw half in one frame in milliseconds. Over it on 30 frames in a row, the program records a warning and keeps drawing. |
+| `$.piece.draw.memory_mb` | Optional | integer, minimum `1`, maximum `512` | The budget of the resources, buffer inputs, draw buffers and targets in the viewer, in MiB; 64 when absent. |
+| `$.piece.ui` | Optional | object | The UI script half, which runs in a ui panel every frame; absent for a GPU-only piece. |
+| `$.piece.ui.frame_ms` | Optional | number, minimum `0.01`, maximum `16` | The most CPU time of the UI script in one frame in milliseconds; 4 when absent. |
+| `$.piece.sample` | Optional | list of object, maxItems `8` | A small input for the preview. |
+| `$.piece.sample[*].input` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | A tensor or buffer input of the piece. |
+| `$.piece.sample[*].shape` | Required | list of integer, minItems `1`, maxItems `8` | The sample's shape; its file is sample/&lt;input&gt;.bin, raw little-endian elements. |
+| `$.piece.sample[*].shape[*]` | Each item | integer, minimum `1` |  |
+| `$.piece.sample[*].data` | Optional | string, maxLength `1398104` | The file's bytes in base64, when a command writes it; at most 1 MiB for all samples. |
+| `$.piece.hash` | Optional | string, pattern `"^sha256:[0-9a-f]{64}$"` | The piece's hash over its canonical manifest and its resolved source files; Caliper App computes it, and a given value must match. |
+| `$.piece.files` | Optional | object | The WGSL and Luau files of the piece; WGSL files carry no binding and no directive, because the prelude, the composer and the imports declare the rest. |
+| `$.piece.files.common` | Optional | string, maxLength `65536` | common.wgsl: structs, constants and functions that both halves include. |
+| `$.piece.files.derive` | Optional | string, maxLength `65536` | derive.wgsl: the derive half's compute entry points. |
+| `$.piece.files.draw` | Optional | string, maxLength `65536` | draw.wgsl: the draw half's entry points. |
+| `$.piece.files.ui` | Optional | string, maxLength `262144` | ui.luau: the sandboxed Luau script for a ui panel. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string | The piece's name. |
+| `$.version` | Required | integer | The version written. |
+| `$.hash` | Required | string | Its hash. |
+| `$.path` | Required | string or null | The piece's folder relative to the workspace, pieces/&lt;name&gt;/&lt;version&gt;; null for a library or inline piece. |
+| `$.messages` | Required | list of object | The messages, errors first; each names the file in its message, and line and column are in that file. |
+| `$.messages[*].severity` | Required | one of `"error"`, `"warning"` | Whether the message stops the source or only warns. |
+| `$.messages[*].code` | Required | string | A stable code, such as program.compile_failed or program.writes_input. |
+| `$.messages[*].message` | Required | string | The message of the compiler or the sandbox, in one line. |
+| `$.messages[*].line` | Required | integer, minimum `0` | The line in the given source, from 1; 0 when the message has no place. |
+| `$.messages[*].column` | Required | integer, minimum `0` | The column in bytes, from 1; 0 when the message has no place. |
+| `$.messages[*].file` | Optional | string | A piece: the file of the line, such as draw.wgsl, common.wgsl, lib/colormap@1 or piece.toml. |
+| `$.messages[*].where` | Optional | string | A piece: the manifest key or the pass of the message, such as draw.passes&#91;1&#93;.target. |
+
+### `piece.remove`
+
+Deletes an unused workspace piece version or returns an approval ID at once. The MCP tool is `piece_remove`.
+
+**Effect** `change`
+
+**Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes one version of a workspace piece and its folder. A version needed by the open blueprint, a saved instrument, or undo history is piece.in_use, and a library piece is piece.read_only.
+
+#### Codes in the Command Summary
+
+`piece.in_use`, `piece.read_only`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | Only workspace versions permit removal. The default is workspace. |
+| `$.name` | Required | string, pattern `"^[a-z][a-z0-9_]{0,31}$"` | The piece's name. |
+| `$.version` | Required | integer, minimum `1`, maximum `1000000` | The version to remove. |
+
+**Result**
+
+The reply gives a job ID. The job event supplies these fields.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.name` | Required | string | The piece's name. |
+| `$.version` | Required | integer | The version. |
+| `$.removed` | Required | boolean | Whether the folder is gone. |
 
 ## Feature Dictionary Commands
 
 Feature commands inspect attached sparse dictionaries, feature summaries, and ranked corpus examples.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `feature_dictionary` | `feature.dictionary` | `read` | `read-only`, `frame-thread` | `request_id` (integer, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Reads sparse feature dictionary metadata from the attached model at a run boundary. | Reads the registered dictionary metadata at a run boundary. |
-| `feature_show` | `feature.show` | `read` | `read-only`, `frame-thread` | `layer` (integer, optional), `feature` (integer, optional), `node` (integer, optional), `request_id` (integer, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Reads the label, activation count, maximum, and top tokens of one dictionary feature. | Reads the real feature label, count, maximum, and promoted tokens. |
-| `feature_examples` | `feature.examples` | `read` | `read-only`, `frame-thread` | `layer` (integer, optional), `feature` (integer, optional), `node` (integer, optional), `limit` (integer, optional), `request_id` (integer, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Reads top corpus token windows for a dictionary feature and publishes strip data. | Reads up to sixteen 33-token windows and publishes real rows and UTF-8 labels for token_strip. |
+### `feature.dictionary`
+
+Reads sparse feature dictionary metadata from the attached model at a run boundary. The MCP tool is `feature_dictionary`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Reads the registered dictionary metadata at a run boundary.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request of this command without another model operation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | The transport request ID. |
+| `$.pending` | Required | boolean | True until the deferred reply arrives. |
+| `$.result` | Required | object or null | The bounded structured result, or null while pending. |
+
+### `feature.show`
+
+Reads the label, activation count, maximum, and top tokens of one dictionary feature. The MCP tool is `feature_show`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Reads the real feature label, count, maximum, and promoted tokens.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.layer` | Optional | integer, minimum `0`, maximum `4095` | The dictionary layer. |
+| `$.feature` | Optional | integer, minimum `0`, maximum `2147483647` | The feature index. |
+| `$.node` | Optional | integer, minimum `0`, maximum `8191` | The selected graph row. Supply node or layer and feature. |
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request of this command without another model operation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | The transport request ID. |
+| `$.pending` | Required | boolean | True until the deferred reply arrives. |
+| `$.result` | Required | object or null | The bounded structured result, or null while pending. |
+
+### `feature.examples`
+
+Reads top corpus token windows for a dictionary feature and publishes strip data. The MCP tool is `feature_examples`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Reads up to sixteen 33-token windows and publishes real rows and UTF-8 labels for token_strip.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.layer` | Optional | integer, minimum `0`, maximum `4095` | The dictionary layer. |
+| `$.feature` | Optional | integer, minimum `0`, maximum `2147483647` | The feature index. |
+| `$.node` | Optional | integer, minimum `0`, maximum `8191` | The selected graph row. Supply node or layer and feature. |
+| `$.limit` | Optional | integer, minimum `0`, maximum `16` | The maximum example count. The default is 16. |
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request of this command without another model operation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | The transport request ID. |
+| `$.pending` | Required | boolean | True until the deferred reply arrives. |
+| `$.result` | Required | object or null | The bounded structured result, or null while pending. |
 
 ## Attribution Trace Commands
 
 Trace commands run circuit attribution, poll status, page graph records, and validate faithfulness.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `trace_run` | `trace.run` | `run` | `frame-thread`, `approval` | `prompt` (string, optional), `max_targets` (integer, optional), `max_nodes` (integer, optional), `max_edges` (integer, optional), `request_id` (integer, optional), `max_n_logits` (integer, optional, default `10`), `desired_logit_prob` (number, optional, default `0.95`), `node_threshold` (number, optional, default `0.8`), `edge_threshold` (number, optional, default `0.98`), `batch_size` (integer or null, optional), `update_interval` (integer, optional, default `4`) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Queues a circuit attribution trace on the model or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Queues a trace for the next run boundary. Poll its request_id or use trace.status to read progress. |
-| `trace_status` | `trace.status` | `read` | `read-only`, `frame-thread` | `request_id` (integer, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Reads progress and state of the latest circuit attribution trace without a model wait. | Reads the last trace state without a model forward or a wait on the model. |
-| `trace_read` | `trace.read` | `read` | `read-only`, `frame-thread` | `node_offset` (integer, optional), `node_limit` (integer, optional), `edge_offset` (integer, optional), `edge_limit` (integer, optional), `request_id` (integer, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Reads a page of nodes and edges from the completed circuit attribution graph. | Reads a bounded page from the completed graph. |
-| `trace_validate` | `trace.validate` | `run` | `frame-thread`, `approval` | `request_id` (integer, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Queues faithfulness validation of the latest trace or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Queues validation of the latest trace and intervention snapshot. |
+### `trace.run`
+
+Queues a circuit attribution trace on the model or returns an approval ID at once. The MCP tool is `trace_run`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Queues a trace for the next run boundary. Poll its request_id or use trace.status to read progress.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.prompt` | Optional | string, minLength `1`, maxLength `4096` | The prompt, at most 4096 UTF-8 bytes and 32 model tokens. |
+| `$.max_targets` | Optional | integer, minimum `0`, maximum `5000` | The feature target cap. |
+| `$.max_nodes` | Optional | integer, minimum `1`, maximum `8192` | The node cap. |
+| `$.max_edges` | Optional | integer, minimum `0`, maximum `262144` | The edge cap. |
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request of this command without another model operation. |
+| `$.max_n_logits` | Optional | integer, minimum `1`, maximum `10`, default `10` | The maximum selected logit count. |
+| `$.desired_logit_prob` | Optional | number, minimum `0`, maximum `1`, default `0.95` | The cumulative probability target for selected logits. |
+| `$.node_threshold` | Optional | number, minimum `0`, maximum `1`, default `0.8` | The cumulative node influence threshold. |
+| `$.edge_threshold` | Optional | number, minimum `0`, maximum `1`, default `0.98` | The cumulative edge influence threshold. |
+| `$.batch_size` | Optional | integer, minimum `1`, maximum `512` or null | The attribution batch size, or null for the backend default. |
+| `$.update_interval` | Optional | integer, minimum `1`, maximum `128`, default `4` | The node-selection update interval. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | The transport request ID. |
+| `$.pending` | Required | boolean | True until the deferred reply arrives. |
+| `$.result` | Required | object or null | The bounded structured result, or null while pending. |
+
+### `trace.status`
+
+Reads progress and state of the latest circuit attribution trace without a model wait. The MCP tool is `trace_status`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Reads the last trace state without a model forward or a wait on the model.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request of this command without another model operation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | The transport request ID. |
+| `$.pending` | Required | boolean | True until the deferred reply arrives. |
+| `$.result` | Required | object or null | The bounded structured result, or null while pending. |
+
+### `trace.read`
+
+Reads a page of nodes and edges from the completed circuit attribution graph. The MCP tool is `trace_read`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Reads a bounded page from the completed graph.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.node_offset` | Optional | integer, minimum `0`, maximum `8192` | The first node. |
+| `$.node_limit` | Optional | integer, minimum `0`, maximum `256` | The node page size. The default is 128. |
+| `$.edge_offset` | Optional | integer, minimum `0`, maximum `262144` | The first edge. |
+| `$.edge_limit` | Optional | integer, minimum `0`, maximum `256` | The edge page size. The default is 256. |
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request of this command without another model operation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | The transport request ID. |
+| `$.pending` | Required | boolean | True until the deferred reply arrives. |
+| `$.result` | Required | object or null | The bounded structured result, or null while pending. |
+
+### `trace.validate`
+
+Queues faithfulness validation of the latest trace or returns an approval ID at once. The MCP tool is `trace_validate`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Queues validation of the latest trace and intervention snapshot.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request without another model operation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | Poll a prior request without another model operation. |
+| `$.pending` | Required | boolean | True until the final reply arrives. |
+| `$.result` | Required | object or null | The bounded result, or null while pending. |
 
 ## Activation Patch Commands
 
 Activation patch commands run batched residual-stream patching sweeps across layers and token positions.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `patch_sweep` | `patch.sweep` | `run` | `frame-thread`, `approval` | `clean_prompt` (string, optional), `corrupted_prompt` (string, optional), `metric` (object, optional), `request_id` (integer, optional) | `request_id` (integer, required), `pending` (boolean, required), `result` (object or null, required) | None stated | Queues an activation patch sweep on the model or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Queues a patch sweep at the next run boundary. |
+### `patch.sweep`
+
+Queues an activation patch sweep on the model or returns an approval ID at once. The MCP tool is `patch_sweep`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Queues a patch sweep at the next run boundary.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.clean_prompt` | Optional | string, minLength `1`, maxLength `4096` | The clean prompt, at most 4096 UTF-8 bytes and 32 model tokens. |
+| `$.corrupted_prompt` | Optional | string, minLength `1`, maxLength `4096` | The corrupted prompt with the same token count. |
+| `$.metric` | Optional | object | Distinct output token IDs for the logit difference. |
+| `$.metric.positive_token` | Required | integer, minimum `0`, maximum `2147483647` | The output token ID. |
+| `$.metric.negative_token` | Required | integer, minimum `0`, maximum `2147483647` | The output token ID. |
+| `$.request_id` | Optional | integer, minimum `1`, maximum `4294967295` | Poll a prior request without another model operation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.request_id` | Required | integer, minimum `1`, maximum `4294967295` | Poll a prior request without another model operation. |
+| `$.pending` | Required | boolean | True until the final reply arrives. |
+| `$.result` | Required | object or null | The bounded result, or null while pending. |
 
 ## Model Intervention Commands
 
 Intervention commands list model probe points and set, list, or clear live feature and activation edits.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `intervene_points` | `intervene.points` | `read` | `read-only`, `frame-thread` | `match` (string, optional) | `points` (list of object, required), `step` (integer or null, required) | None stated | Lists model modules, attention heads, and semantic probes available for interventions. | Lists the intervention points of the model that the attached script watches: each module's output by its dotted name, and each head of an attention module as &lt;module&gt;#&lt;h&gt;, with the module's class and the shape of its last output. Semantic probes retain kind module and add probe, layer and pattern metadata. It changes nothing. |
-| `intervene_set` | `intervene.set` | `run` | `frame-thread`, `approval` | `point` (string, required), `op` (one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"`, optional), `kind` (one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"`, optional), `from_step` (integer or null, optional), `until_step` (integer or null, optional), `positions` (list of integer, optional), `vector` ((list of number) or object, optional), `coefficient` (number, optional), `feature` (integer, optional), `multiplier` (number, optional), `value` (number, optional), `source_prompt` (string, optional), `source_position` (integer, optional), `dictionary` (string, optional) | `point` (string, required), `op` (string, required), `pending` (boolean, required) | None stated | Schedules an intervention on a model probe point or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points. |
-| `intervene_clear` | `intervene.clear` | `run` | `frame-thread`, `approval` | `point` (string, optional), `all` (boolean, optional) | `cleared` (list of string, required), `pending` (boolean, required) | None stated | Clears active interventions on one or all points or returns an approval ID at once. | If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Clears the interventions on one point of the attached model, or every intervention with all true, at the script's next step. The result names the points cleared and says the change is pending; a run event of change intervene reports the step the script applied it at. |
-| `intervene_list` | `intervene.list` | `read` | `read-only`, `frame-thread` | None | `interventions` (list of object, required) | None stated | Lists queued, active, and finished interventions on the attached model. | Lists the interventions on the attached model with their points, ops, step ranges and states: pending until the script's next step, active, or ended after their last step. It changes nothing. |
+### `intervene.points`
+
+Lists model modules, attention heads, and semantic probes available for interventions. The MCP tool is `intervene_points`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Lists the intervention points of the model that the attached script watches: each module's output by its dotted name, and each head of an attention module as &lt;module&gt;#&lt;h&gt;, with the module's class and the shape of its last output. Semantic probes retain kind module and add probe, layer and pattern metadata. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.match` | Optional | string, minLength `1`, maxLength `255` | Only the points whose names match this glob, such as blocks.*.attn*; every point when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.points` | Required | list of object | The points, in the model's order. |
+| `$.points[*].point` | Required | string | The point's name: a module's dotted name, &lt;module&gt;#&lt;h&gt; for a head, or &lt;block&gt;.&lt;probe&gt; for a semantic probe. |
+| `$.points[*].kind` | Required | one of `"module"`, `"head"` | module for a module or semantic probe, head for one attention head. |
+| `$.points[*].module` | Required | string | The module's dotted name. |
+| `$.points[*].head` | Required | integer or null | The head's index, or null for a module. |
+| `$.points[*].type` | Required | string | The module's class name, such as Linear or MultiheadAttention. |
+| `$.points[*].shape` | Required | list of integer or null | The shape of the module's last output, or null before the first step. |
+| `$.points[*].probe` | Optional | one of `"resid_pre"`, `"mlp_in"`, `"mlp_out"`, `"attn_pattern"` | The optional semantic form. attn_pattern is read-only. |
+| `$.points[*].layer` | Optional | integer, minimum `0` | The optional decoder layer index, from zero. |
+| `$.points[*].pattern` | Optional | one of `"softmax"` or null | The optional attention pattern form, or null for another semantic probe. |
+| `$.step` | Required | integer or null | The script's step, or null before the first. |
+
+### `intervene.set`
+
+Schedules an intervention on a model probe point or returns an approval ID at once. The MCP tool is `intervene_set`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.point` | Required | string, minLength `1`, maxLength `255` | The point name from intervene.points. |
+| `$.op` | Optional | one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"` | The legacy discriminator. Supply op or kind. Steer stays reserved. |
+| `$.kind` | Optional | one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"` | The operation discriminator. It must equal op when both are present. |
+| `$.from_step` | Optional | integer, minimum `0`, maximum `9007199254740991` or null | The first step, or null for the next step. |
+| `$.until_step` | Optional | integer, minimum `0`, maximum `9007199254740991` or null | The exclusive end step, or null until cleared. |
+| `$.positions` | Optional | list of integer, maxItems `32` | Selected token positions. Omission selects all, and an empty list selects none. |
+| `$.positions[*]` | Each item | integer, minimum `0`, maximum `31` |  |
+| `$.vector` | Optional | list of number, minItems `1`, maxItems `16384` or object | The add vector (a finite number array, a source slot reference {"source": "&lt;slot&gt;"}, or an out-of-band float32 buffer). Its length must match the point width. |
+| `$.vector.source` | Required | string, minLength `1`, maxLength `255` | Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector. |
+| `$.coefficient` | Optional | number | The finite coefficient for add. |
+| `$.feature` | Optional | integer, minimum `0`, maximum `2147483647` | The feature for scale or clamp. |
+| `$.multiplier` | Optional | number | The finite multiplier for scale. |
+| `$.value` | Optional | number | The finite activation for clamp. |
+| `$.source_prompt` | Optional | string, minLength `1`, maxLength `4096` | The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens. |
+| `$.source_position` | Optional | integer, minimum `0`, maximum `31` | The one source position, or matching positions when absent. |
+| `$.dictionary` | Optional | string, minLength `1`, maxLength `255` | The configured dictionary identifier for scale or clamp. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.point` | Required | string | The point. |
+| `$.op` | Required | string | The op sent. |
+| `$.pending` | Required | boolean | True: the intervention waits for the script's next step. |
+
+### `intervene.clear`
+
+Clears active interventions on one or all points or returns an approval ID at once. The MCP tool is `intervene_clear`.
+
+**Effect** `run`
+
+**Flags** `frame-thread`, `approval`
+
+**Summary**
+
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Clears the interventions on one point of the attached model, or every intervention with all true, at the script's next step. The result names the points cleared and says the change is pending; a run event of change intervene reports the step the script applied it at.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.point` | Optional | string, minLength `1`, maxLength `255` | The point whose interventions to clear, from intervene.list. |
+| `$.all` | Optional | boolean | true clears every intervention; point is then not given. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.cleared` | Required | list of string | The points whose interventions are cleared. |
+| `$.pending` | Required | boolean | True: the change waits for the script's next step. |
+
+### `intervene.list`
+
+Lists queued, active, and finished interventions on the attached model. The MCP tool is `intervene_list`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Lists the interventions on the attached model with their points, ops, step ranges and states: pending until the script's next step, active, or ended after their last step. It changes nothing.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.interventions` | Required | list of object | The interventions, oldest first. |
+| `$.interventions[*].point` | Required | string, minLength `1`, maxLength `255` | The point name from intervene.points. |
+| `$.interventions[*].op` | Required | one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"` | The legacy discriminator. Supply op or kind. Steer stays reserved. |
+| `$.interventions[*].kind` | Optional | one of `"ablate"`, `"add"`, `"scale"`, `"clamp"`, `"patch"`, `"steer"` | The operation discriminator. It must equal op when both are present. |
+| `$.interventions[*].from_step` | Required | integer, minimum `0`, maximum `9007199254740991` or null | The first step, or null for the next step. |
+| `$.interventions[*].until_step` | Required | integer, minimum `0`, maximum `9007199254740991` or null | The exclusive end step, or null until cleared. |
+| `$.interventions[*].positions` | Optional | list of integer, maxItems `32` | Selected token positions. Omission selects all, and an empty list selects none. |
+| `$.interventions[*].positions[*]` | Each item | integer, minimum `0`, maximum `31` |  |
+| `$.interventions[*].vector` | Optional | list of number, minItems `1`, maxItems `16384` or object | The add vector (a finite number array, a source slot reference {"source": "&lt;slot&gt;"}, or an out-of-band float32 buffer). Its length must match the point width. |
+| `$.interventions[*].vector.source` | Required | string, minLength `1`, maxLength `255` | Blueprint source ID, bound UI slot name, or catalog tensor ID supplying the vector. |
+| `$.interventions[*].coefficient` | Optional | number | The finite coefficient for add. |
+| `$.interventions[*].feature` | Optional | integer, minimum `0`, maximum `2147483647` | The feature for scale or clamp. |
+| `$.interventions[*].multiplier` | Optional | number | The finite multiplier for scale. |
+| `$.interventions[*].value` | Optional | number | The finite activation for clamp. |
+| `$.interventions[*].source_prompt` | Optional | string, minLength `1`, maxLength `4096` | The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens. |
+| `$.interventions[*].source_position` | Optional | integer, minimum `0`, maximum `31` | The one source position, or matching positions when absent. |
+| `$.interventions[*].dictionary` | Optional | string, minLength `1`, maxLength `255` | The configured dictionary identifier for scale or clamp. |
+| `$.interventions[*].since_step` | Required | integer or null | The step the script applied it at, or null while it is pending. |
+| `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | pending until the script's next step, active, or ended after until_step. |
+| `$.interventions[*].error` | Optional | string, maxLength `1024` | The execution refusal, when present. |
+| `$.interventions[*].error_code` | Optional | string, maxLength `63` | The structured refusal code, when present. |
+
+## Provenance Commands
+
+The review card records the approval of a program in a foreign blueprint.
+
+## Side Chat Commands
+
+Side chat commands read and drive the conversation of the person with their own agent.
 
 ## History Commands
 
 History commands inspect undo and redo steps in the session journal.
 
-| MCP Tool | Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|---|
-| `history_list` | `history.list` | `read` | `read-only`, `frame-thread` | `limit` (integer, optional, default `50`) | `undo` (list of object, required), `redo` (list of object, required), `can_undo` (boolean, required), `can_redo` (boolean, required) | None stated | Lists recent undo and redo steps with their commands, groups, origins, and timestamps. | Lists the steps that can be undone and redone, newest first, with the command that began each step, how many commands it holds, its group, who sent it and when. It changes nothing. |
+### `history.list`
+
+Lists recent undo and redo steps with their commands, groups, origins, and timestamps. The MCP tool is `history_list`.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Lists the steps that can be undone and redone, newest first, with the command that began each step, how many commands it holds, its group, who sent it and when. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.limit` | Optional | integer, minimum `1`, maximum `200`, default `50` | The most steps to list on each stack, from 1 to 200; 50 when absent. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.undo` | Required | list of object | The steps that history.undo would undo, newest first. |
+| `$.undo[*].id` | Required | integer | The step's number; each new step gets a higher one. |
+| `$.undo[*].label` | Required | string | The name of the step's first command, such as panel.patch. |
+| `$.undo[*].count` | Required | integer | How many commands the step holds, merged ones included. |
+| `$.undo[*].group` | Required | string or null | The group the step's commands were sent with, or null. |
+| `$.undo[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"` | Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API. |
+| `$.undo[*].at` | Required | string | The UTC time of the step's newest command, in ISO 8601. |
+| `$.redo` | Required | list of object | The steps that history.redo would redo, the next one first. |
+| `$.redo[*].id` | Required | integer | The step's number; each new step gets a higher one. |
+| `$.redo[*].label` | Required | string | The name of the step's first command, such as panel.patch. |
+| `$.redo[*].count` | Required | integer | How many commands the step holds, merged ones included. |
+| `$.redo[*].group` | Required | string or null | The group the step's commands were sent with, or null. |
+| `$.redo[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"` | Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API. |
+| `$.redo[*].at` | Required | string | The UTC time of the step's newest command, in ISO 8601. |
+| `$.can_undo` | Required | boolean | Whether a step is left to undo. |
+| `$.can_redo` | Required | boolean | Whether a step is left to redo. |
+
+## Page Snapshot Commands
+
+Page commands read the snapshot that the instrument page of Caliper Web draws.
 
 ## Session-Only Commands
 
 Commands with `agents: false` belong to the person.
 The `caliper-mcp` server omits them from `tools/list` and refuses them for `mcp` and `agent` origins.
 
-| Command | Effect | Flags | Parameters | Result | Errors | Brief | Summary |
-|---|---|---|---|---|---|---|---|
-| `chat.get` | `read` | `read-only`, `frame-thread` | `since` (integer, optional, default `0`) | `header` (object, required), `stamp` (integer, required), `trim_stamp` (integer, required), `items` (list of object, required), `more` (boolean, required), `reset` (boolean, required) | None stated | Returns the side chat's header and the conversation items changed after a stamp. | Returns the side chat's header and one page of its conversation: the items that changed after the stamp since, oldest change first. Every change of an item takes the conversation's next stamp. Pass stamp of the result as since of the next call, or the stamp of the last item while more is true. A since older than the last drop of the oldest items returns the whole conversation with reset true: replace what you hold. A page holds as much JSON as a page of data.query, and at least one item. It changes nothing. |
-| `chat.send` | `change` | `frame-thread` | `text` (string, required) | `state` (one of `"none"`, `"no_agent"`, `"idle"`, `"starting"`, `"ready"`, `"running"`, `"cancelling"`, `"needs_login"`, `"exited"`, `"failed"`, required) | `acp.turn_active`, `chat.no_agent` | Sends a message to the side chat's agent, as the chat's input does. | Sends the person's message to the agent of the side chat, as Enter in the chat's input does, and makes the chat when the app has not made it yet. The agent starts first when it does not run, and the message waits for its session. One turn runs at a time: during a turn, or while a message waits for the agent's start, it is refused with acp.turn_active, and with no agent with chat.no_agent. A fault of the agent's start shows in the conversation as a FAILED row, and state is failed. The input's own text and draft stay as they are. |
-| `chat.cancel` | `change` | `frame-thread` | None | `state` (one of `"none"`, `"no_agent"`, `"idle"`, `"starting"`, `"ready"`, `"running"`, `"cancelling"`, `"needs_login"`, `"exited"`, `"failed"`, required) | None stated | Cancels the side chat's running turn, as the chat's Cancel button does. | Asks the side chat's agent to end its running turn, as the chat's Cancel button does: state is cancelling until the agent ends the turn, which then ends with STOPPED. Without a running turn it changes nothing and returns the state. |
-| `chat.answer` | `change` | `frame-thread` | `item` (integer, required), `option` (string, required) | `item` (integer, required), `answer` (string, required) | `acp.unknown_permission`, `acp.unknown_option` | Answers the side chat agent's own permission request with one of its options. | Answers one of the agent's own permission requests, the conversation's item whose serial is item, with the option whose id is option, as a click on that button of the request does. A request that is not open, because it was answered or withdrawn, is refused with acp.unknown_permission and its outcome in the message; an option it does not offer with acp.unknown_option. |
-| `provenance.approve` | `edit` | `mutates`, `approval` | `sha256` (string, required), `target` (string, required) | `approved` (boolean, required), `sha256` (string, required), `target` (string, required) | None stated | Approves a reviewed piece or program hash in a foreign blueprint. | Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. Only the person's own UI sends it. |
-| `approval.decide` | `change` | None | `approval` (string, required), `decision` (one of `"approve"`, `"deny"`, required) | `approval` (string, required), `decision` (one of `"approve"`, `"deny"`, required) | None stated | Approves or denies a command held on a user review card in Caliper App. | Approves or denies one command that waits for the person's approval on a review card, as the card's Approve and Deny buttons do. It answers at once; the command the card holds runs or is refused at the app's next frame, and approval.result reads its outcome. Only the person's own UI sends it. |
-| `history.undo` | `change` | `mutates`, `frame-thread`, `job-by-step` | `steps` (integer, optional, default `1`) | `steps` (list of object, required), `can_undo` (boolean, required), `can_redo` (boolean, required) | None stated | Reverts one or more recent workspace steps from the session undo stack. | Undoes the most recent change to the workspace, or the given number of steps. A step is one command, several commands sent with the same group, or a run of commands merged by a merge key, such as a slider drag. Undo restores the open blueprint and the saved loader recipes; it does not undo saving an instrument or running a loader. Undo is the person's tool: the app's UI, the builder and programs over Caliper API may undo, and an agent may not; an agent takes back a change with an edit. history.list shows the steps first. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy. |
-| `history.redo` | `change` | `mutates`, `frame-thread`, `job-by-step` | `steps` (integer, optional, default `1`) | `steps` (list of object, required), `can_undo` (boolean, required), `can_redo` (boolean, required) | None stated | Reapplies one or more recently undone workspace steps from the redo stack. | Redoes the step that was undone most recently, or the given number of steps. Any new change to the workspace clears what can be redone. Redo is the person's tool, as undo is: an agent may not redo. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy. |
-| `page.snapshot` | `read` | `read-only`, `frame-thread` | `instrument` (string, optional), `known_blueprint` (string, optional), `known_frame` (string, optional), `cursor_step` (integer or null, optional) | `instrument` (string, required), `open_in_app` (boolean, required), `blueprint_version` (string, required), `frame_version` (string, required), `blueprint` (object, optional), `frame` (object, optional) | None stated | Reads the instrument snapshot used by Caliper Web. | Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. Each part has a version; pass the versions you have as known_blueprint and known_frame, and a part that did not change is left out. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing. |
+### `chat.get`
+
+Returns the side chat's header and the conversation items changed after a stamp. The MCP server omits this command.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns the side chat's header and one page of its conversation: the items that changed after the stamp since, oldest change first. Every change of an item takes the conversation's next stamp. Pass stamp of the result as since of the next call, or the stamp of the last item while more is true. A since older than the last drop of the oldest items returns the whole conversation with reset true: replace what you hold. A page holds as much JSON as a page of data.query, and at least one item. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.since` | Optional | integer, minimum `0`, default `0` | The stamp of the last read; 0, the default, reads the whole conversation. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.header` | Required | object | What the chat's header shows. |
+| `$.header.state` | Required | one of `"none"`, `"no_agent"`, `"idle"`, `"starting"`, `"ready"`, `"running"`, `"cancelling"`, `"needs_login"`, `"exited"`, `"failed"` | The side chat's state: none before the app made the chat, no_agent with no agent to start, idle before the agent starts, starting while it starts and opens its session, ready between turns, running while a turn runs, cancelling while a cancel waits for the agent, needs_login when the agent needs its own login, exited when its process ended, failed when it could not start. |
+| `$.header.agent` | Required | string | The chosen agent's name, or empty. |
+| `$.header.version` | Required | string | The agent's version, or empty. |
+| `$.header.agent_mode` | Required | string | The agent's own mode id, such as default or plan, or empty. |
+| `$.header.tag` | Required | string | The state's tag on the pane, such as RUNNING, STALLED or LOGIN, or empty. |
+| `$.header.stalled` | Required | boolean | Whether a turn runs and the agent has sent nothing past its silence limit. |
+| `$.header.note` | Required | string | The GPU note, Shared GPU, or empty. |
+| `$.header.caliper_mode` | Required | string | Caliper's mode for the chat's agent as the header shows it: Ask, Accept edits, Read only or Allow all; empty before the chat is made. |
+| `$.stamp` | Required | integer, minimum `0` | The stamp of the conversation's newest change: since of the next call when more is false. |
+| `$.trim_stamp` | Required | integer, minimum `0` | The stamp of the last drop of the oldest items, 0 for none. When it changes, forget what you keep of items that the conversation no longer holds. |
+| `$.items` | Required | list of object | The items changed after since, oldest change first. Show them in the order of their serials. |
+| `$.items[*].serial` | Required | integer, minimum `1` | The item's number; it grows, and orders the items as the pane shows them. |
+| `$.items[*].stamp` | Required | integer, minimum `1` | The stamp of the item's last change. |
+| `$.items[*].turn` | Required | integer, minimum `0` | The turn of the item: the count of the person's messages up to it. |
+| `$.items[*].kind` | Required | one of `"person"`, `"agent"`, `"thought"`, `"tool"`, `"plan"`, `"permission"`, `"approval"`, `"stop"`, `"notice"`, `"applied"` | person: a message of the person; agent and thought: the agent's text and its thoughts; tool: a tool call; plan: the agent's plan; permission: the agent's own permission request; approval: a command that waits on an approval card; stop: the end of a turn; notice: a state of the agent or a line of the app; applied: a command that ran without a card. |
+| `$.items[*].text` | Optional | string | person, agent and thought: the text; stop: the stop word, such as DONE; notice: its tag, such as EXITED; applied: what let it run, such as Accept edits. |
+| `$.items[*].status` | Optional | string | tool: the call's status, pending, in_progress, completed, failed or cancelled; permission: the name of the option chosen, or withdrawn; approval: approved, denied, cancelled, failed, reissued or decided; applied: undone. Absent while a request is open or an approval waits. |
+| `$.items[*].chips` | Optional | list of string | person: the context sent with it, one noun for each block. |
+| `$.items[*].detail` | Optional | string | stop: the error code of the turn; notice: the error code or the exit status. |
+| `$.items[*].lines` | Optional | list of string | notice: the lines under its tag, such as the agent's last line of standard error or its login methods. |
+| `$.items[*].command` | Optional | string | tool, permission, approval and applied: the Caliper command, such as panel.create. |
+| `$.items[*].title` | Optional | string | tool and permission: the call's title as the agent gave it. |
+| `$.items[*].call` | Optional | string | tool and permission: the agent's id of the tool call. |
+| `$.items[*].diff` | Optional | string | tool and permission: the unified diff of the call's first file change. |
+| `$.items[*].diff_path` | Optional | string | The name of the file that diff changes. |
+| `$.items[*].compact` | Optional | list of object | permission: the compact diff of an edit of a blueprint file, one line for each changed key, as the approval cards show it. |
+| `$.items[*].compact[*].kind` | Required | one of `"changed"`, `"added"`, `"removed"` | How the key changed. |
+| `$.items[*].compact[*].key` | Required | string | The changed key. |
+| `$.items[*].compact[*].before` | Required | string | The old value, compact; empty when added. |
+| `$.items[*].compact[*].after` | Required | string | The new value, compact; empty when removed. |
+| `$.items[*].plan` | Optional | list of object | plan: the entries of the agent's plan. |
+| `$.items[*].plan[*].content` | Required | string | The entry's text. |
+| `$.items[*].plan[*].priority` | Required | string | high, medium or low. |
+| `$.items[*].plan[*].status` | Required | string | pending, in_progress or completed. |
+| `$.items[*].options` | Optional | list of object | permission: the options that the pane offers as buttons; chat.answer takes an id. |
+| `$.items[*].options[*].id` | Required | string | The option's id. |
+| `$.items[*].options[*].name` | Required | string | The option's name on its button. |
+| `$.items[*].options[*].kind` | Required | string | allow_once, allow_always, reject_once or reject_always. |
+| `$.items[*].approval` | Optional | string | approval: the id of the approval card that it points at. |
+| `$.more` | Required | boolean | Whether more changed items wait after this page. |
+| `$.reset` | Required | boolean | Whether since was older than the last drop of the oldest items, so that this page starts the whole conversation again. |
+
+### `chat.send`
+
+Sends a message to the side chat's agent, as the chat's input does. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Sends the person's message to the agent of the side chat, as Enter in the chat's input does, and makes the chat when the app has not made it yet. The agent starts first when it does not run, and the message waits for its session. One turn runs at a time: during a turn, or while a message waits for the agent's start, it is refused with acp.turn_active, and with no agent with chat.no_agent. A fault of the agent's start shows in the conversation as a FAILED row, and state is failed. The input's own text and draft stay as they are.
+
+#### Codes in the Command Summary
+
+`acp.turn_active`, `chat.no_agent`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.text` | Required | string, minLength `1` | The message; leading and trailing white space is trimmed, and a message that is then empty is refused. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.state` | Required | one of `"none"`, `"no_agent"`, `"idle"`, `"starting"`, `"ready"`, `"running"`, `"cancelling"`, `"needs_login"`, `"exited"`, `"failed"` | The side chat's state: none before the app made the chat, no_agent with no agent to start, idle before the agent starts, starting while it starts and opens its session, ready between turns, running while a turn runs, cancelling while a cancel waits for the agent, needs_login when the agent needs its own login, exited when its process ended, failed when it could not start. |
+
+### `chat.cancel`
+
+Cancels the side chat's running turn, as the chat's Cancel button does. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Asks the side chat's agent to end its running turn, as the chat's Cancel button does: state is cancelling until the agent ends the turn, which then ends with STOPPED. Without a running turn it changes nothing and returns the state.
+
+**Parameters**
+
+No fields.
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.state` | Required | one of `"none"`, `"no_agent"`, `"idle"`, `"starting"`, `"ready"`, `"running"`, `"cancelling"`, `"needs_login"`, `"exited"`, `"failed"` | The side chat's state: none before the app made the chat, no_agent with no agent to start, idle before the agent starts, starting while it starts and opens its session, ready between turns, running while a turn runs, cancelling while a cancel waits for the agent, needs_login when the agent needs its own login, exited when its process ended, failed when it could not start. |
+
+### `chat.answer`
+
+Answers the side chat agent's own permission request with one of its options. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Summary**
+
+Answers one of the agent's own permission requests, the conversation's item whose serial is item, with the option whose id is option, as a click on that button of the request does. A request that is not open, because it was answered or withdrawn, is refused with acp.unknown_permission and its outcome in the message; an option it does not offer with acp.unknown_option.
+
+#### Codes in the Command Summary
+
+`acp.unknown_permission`, `acp.unknown_option`
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.item` | Required | integer, minimum `1` | The serial of the permission item, from chat.get. |
+| `$.option` | Required | string, minLength `1` | The id of one of the item's options. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.item` | Required | integer, minimum `1` | The serial of the item answered. |
+| `$.answer` | Required | string | The name of the option chosen, as the item's status now says. |
+
+### `provenance.approve`
+
+Approves a reviewed piece or program hash in a foreign blueprint. The MCP server omits this command.
+
+**Effect** `edit`
+
+**Flags** `mutates`, `approval`
+
+**Summary**
+
+Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. Only the person's own UI sends it.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.sha256` | Required | string, pattern `"^[0-9a-f]{64}$"` | The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program. |
+| `$.target` | Required | string, pattern `"^program:[a-z][a-z0-9_-]{0,63}$"` | The reviewed program target as program:&lt;id&gt;. |
+
+**Result**
+
+The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.approved` | Required | boolean | Whether the target hash is approved. |
+| `$.sha256` | Required | string | The approved SHA-256 hash. |
+| `$.target` | Required | string | The approved program target. |
+
+### `approval.decide`
+
+Approves or denies a command held on a user review card in Caliper App. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** None
+
+**Summary**
+
+Approves or denies one command that waits for the person's approval on a review card, as the card's Approve and Deny buttons do. It answers at once; the command the card holds runs or is refused at the app's next frame, and approval.result reads its outcome. Only the person's own UI sends it.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.approval` | Required | string, pattern `"^[A-Za-z0-9._:-]{1,128}$"` | The card's approval id, as command.needs_approval gives it. |
+| `$.decision` | Required | one of `"approve"`, `"deny"` | approve runs the command; deny refuses it with command.denied. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.approval` | Required | string | The approval id decided. |
+| `$.decision` | Required | one of `"approve"`, `"deny"` | The decision handed to the command layer. |
+
+### `history.undo`
+
+Reverts one or more recent workspace steps from the session undo stack. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `mutates`, `frame-thread`, `job-by-step`
+
+**Summary**
+
+Undoes the most recent change to the workspace, or the given number of steps. A step is one command, several commands sent with the same group, or a run of commands merged by a merge key, such as a slider drag. Undo restores the open blueprint and the saved loader recipes; it does not undo saving an instrument or running a loader. Undo is the person's tool: the app's UI, the builder and programs over Caliper API may undo, and an agent may not; an agent takes back a change with an edit. history.list shows the steps first. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.steps` | Optional | integer, minimum `1`, maximum `100`, default `1` | How many steps to move, from 1 to 100; 1 when absent. |
+
+**Result**
+
+The reply gives these fields or a job ID. For a job, the event supplies the fields.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.steps` | Required | list of object | One summary for each step undone, in the order undone. |
+| `$.steps[*].id` | Required | integer | The step's number; each new step gets a higher one. |
+| `$.steps[*].label` | Required | string | The name of the step's first command, such as panel.patch. |
+| `$.steps[*].count` | Required | integer | How many commands the step holds, merged ones included. |
+| `$.steps[*].group` | Required | string or null | The group the step's commands were sent with, or null. |
+| `$.steps[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"` | Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API. |
+| `$.steps[*].at` | Required | string | The UTC time of the step's newest command, in ISO 8601. |
+| `$.can_undo` | Required | boolean | Whether a step is left to undo. |
+| `$.can_redo` | Required | boolean | Whether a step is left to redo. |
+
+### `history.redo`
+
+Reapplies one or more recently undone workspace steps from the redo stack. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `mutates`, `frame-thread`, `job-by-step`
+
+**Summary**
+
+Redoes the step that was undone most recently, or the given number of steps. Any new change to the workspace clears what can be redone. Redo is the person's tool, as undo is: an agent may not redo. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.steps` | Optional | integer, minimum `1`, maximum `100`, default `1` | How many steps to move, from 1 to 100; 1 when absent. |
+
+**Result**
+
+The reply gives these fields or a job ID. For a job, the event supplies the fields.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.steps` | Required | list of object | One summary for each step redone, in the order redone. |
+| `$.steps[*].id` | Required | integer | The step's number; each new step gets a higher one. |
+| `$.steps[*].label` | Required | string | The name of the step's first command, such as panel.patch. |
+| `$.steps[*].count` | Required | integer | How many commands the step holds, merged ones included. |
+| `$.steps[*].group` | Required | string or null | The group the step's commands were sent with, or null. |
+| `$.steps[*].origin` | Required | one of `"ui"`, `"builder"`, `"agent"`, `"mcp"`, `"api"` | Who sent the step's first command: the app's UI, the builder, the agent pane, an outside agent over MCP, or a program over Caliper API. |
+| `$.steps[*].at` | Required | string | The UTC time of the step's newest command, in ISO 8601. |
+| `$.can_undo` | Required | boolean | Whether a step is left to undo. |
+| `$.can_redo` | Required | boolean | Whether a step is left to redo. |
+
+### `page.snapshot`
+
+Reads the instrument snapshot used by Caliper Web. The MCP server omits this command.
+
+**Effect** `read`
+
+**Flags** `read-only`, `frame-thread`
+
+**Summary**
+
+Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. Each part has a version; pass the versions you have as known_blueprint and known_frame, and a part that did not change is left out. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.instrument` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it. |
+| `$.known_blueprint` | Optional | string, maxLength `64` | The version of the blueprint part you have, from an earlier answer. |
+| `$.known_frame` | Optional | string, maxLength `64` | The version of the frame part you have, from an earlier answer. |
+| `$.cursor_step` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or null | Read at this page's held step. Null follows the latest publication. Omit to use the app cursor. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.instrument` | Required | string | The open instrument's id; empty for an unsaved blueprint. |
+| `$.open_in_app` | Required | boolean | Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument. |
+| `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
+| `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
+| `$.blueprint` | Optional | object | The blueprint part, present when known_blueprint differs. |
+| `$.blueprint.text` | Required | string | The open blueprint as canonical JSON text. |
+| `$.blueprint.pieces` | Required | list of object | The workspace pieces that its programs pin, as their folders hold them. |
+| `$.blueprint.pieces[*].name` | Required | string | The workspace piece name. |
+| `$.blueprint.pieces[*].version` | Required | integer | The pinned version of the piece. |
+| `$.blueprint.pieces[*].manifest` | Required | string | The text of piece.toml. |
+| `$.blueprint.pieces[*].files` | Required | object | The piece's files by name. |
+| `$.blueprint.pieces[*].files.*` | Optional | string |  |
+| `$.blueprint.pieces[*].error` | Optional | object | Why the folder's version cannot be read, as the app finds it; the piece is then left out. |
+| `$.frame` | Optional | object | The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of &#91;first, stride, count&#93;. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list) and, while the attached script compiles the blueprint's programs, shaders as &#91;compiled, total&#93;. notices: the refusal of the last command that a piece of each panel sent. |
+| `$.frame.catalog_revision` | Required | any value |  |
+| `$.frame.panels` | Required | any value |  |
+| `$.frame.states` | Required | any value |  |
+| `$.frame.controls` | Required | any value |  |
+| `$.frame.picks` | Required | any value |  |
+| `$.frame.run` | Required | any value |  |
+| `$.frame.cursor` | Required | any value |  |
+| `$.frame.kept_steps` | Required | any value |  |
+| `$.frame.resources` | Required | any value |  |
+| `$.frame.kept_values` | Required | any value |  |
+| `$.frame.run_state` | Required | any value |  |
+| `$.frame.progress` | Required | any value |  |
+| `$.frame.load` | Required | any value |  |
+| `$.frame.notices` | Required | any value |  |

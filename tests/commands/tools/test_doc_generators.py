@@ -53,6 +53,27 @@ class McpGeneratorTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "anyOf"):
             registry_events.validate(data)
 
+    def test_each_command_has_a_section_with_its_arguments_and_codes(self):
+        data = registry.load_registry(self.root, "commands")
+        page = self.out.read_text(encoding="utf-8")
+        for command in registry_commands.build(data):
+            title = f"### `{command.name}`"
+            self.assertEqual(page.count(title), 1)
+            section = page.split(title)[1].split("\n### ")[0]
+            for key in command.args["properties"]:
+                self.assertIn(f"| `$.{key}` |", section)
+            for code in command.errors:
+                self.assertIn(f"`{code}`", section)
+        self.assertIn("`$.transform[*].start`", page)
+        self.assertIn("maxLength `", page)
+        for group in ("approval", "chat", "page"):
+            self.assertIn("## " + data["groups"][group]["title"], page)
+            title = data["groups"][group]["title"]
+            data["groups"][group]["title"] = ""
+            with self.assertRaisesRegex(ValueError, "title"):
+                registry_commands.validate(data)
+            data["groups"][group]["title"] = title
+
     def test_group_count_covers_session_only_commands(self):
         data = registry.load_registry(self.root, "commands")
         data["commands"] = [row for row in data["commands"] if row["name"] in ("app.info", "history.undo")]
