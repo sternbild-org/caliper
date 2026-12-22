@@ -1,6 +1,7 @@
 // The frame thread owns the instrument catalog and page resources.
 // Launch failures return to the caller or appear on the start screen.
 #include "app/application/application.h"
+#include "app/application/instrument_start.h"
 #include "app/api/app_api.h"
 #include "app/api/command_gateway.h"
 #include "app/api/process_start.h"
@@ -17,7 +18,6 @@
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/instrument_host/surface_session.h"
-#include "runtime/ui/ui_recovery.h"
 #include <GLFW/glfw3.h>
 #include <cstdint>
 #include <cstdlib>
@@ -286,16 +286,11 @@ void CaliperApp::launch_instrument(int idx) {
     // Home returns to this row, however the launch came (a row, Enter,
     // CALIPER_AUTOLAUNCH), so a quarantine lands on its reason.
     landing_.select(idx);
-    // initialize() runs inside the landing's frame, after its windows
-    // have ended: checkpointed like frame(), in case it throws mid-UI.
-    const auto ui_checkpoint = caliper_host::UiCheckpoint::store();
-    if (loader_->launch(idx, caliper_host::instrument_host_proto())) {
+    if (caliper_host::start_instrument(
+            *loader_, idx, [&] { return loader_->launch(idx, caliper_host::instrument_host_proto()); },
+            [this] { join_workers(); })) {
         enter_instrument(idx);
     } else {
-        ui_checkpoint.recover();
-        // A throw from initialize() leaves the instance for Restart or for the
-        // close of the loader, and a job that it started can still use it.
-        if (loader_->at(idx).stale_instance) join_workers();
         // The loader marked the entry Failed with the reason; say it in
         // Activity too, so the attempt is not silent.
         landing_.log("launch failed", name, loader_->at(idx).status_text);
@@ -309,12 +304,11 @@ void CaliperApp::restart_instrument(int idx) {
     const std::string name = loader_->at(idx).manifest.name;
     landing_.log("restart", name);
     landing_.select(idx);
-    const auto ui_checkpoint = caliper_host::UiCheckpoint::store();
-    if (loader_->restart(idx, caliper_host::instrument_host_proto())) {
+    if (caliper_host::start_instrument(
+            *loader_, idx, [&] { return loader_->restart(idx, caliper_host::instrument_host_proto()); },
+            [this] { join_workers(); })) {
         enter_instrument(idx);
     } else {
-        ui_checkpoint.recover();
-        if (loader_->at(idx).stale_instance) join_workers();   // as after a failed launch
         landing_.log("restart failed", name, loader_->at(idx).status_text);
     }
 }

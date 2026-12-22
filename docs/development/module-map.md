@@ -17,6 +17,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `ui_drivers.cpp` | Hidden input scripts, pointer events and scene probes |
 | `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
 | `instruments.cpp` | Instrument catalog and launch, blueprint navigation, file drops and teardown of instrument and blueprint pages |
+| `instrument_start.h` | Start of an instrument, with recovery of the interface and the end of its jobs after a throw |
 | `demos.cpp` | Python interpreter selection, shared feature probes, demo catalog and launch |
 | `live.cpp` | Startup attachment, events, controls, live page entry and exit, and model runner |
 | `api.cpp` | Caliper API server, request dispatch and browser handoff |

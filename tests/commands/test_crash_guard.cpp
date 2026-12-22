@@ -4,6 +4,7 @@
 #include "core/platform/crash_guard.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/api/process_start.h"
+#include "app/application/instrument_start.h"
 #include "core/jobs/job_system.h"
 #include "protocol/net/json.h"
 #include "../support/test_temp.h"
@@ -326,6 +327,64 @@ TEST_CASE("guard: a fault in an instrument's background job quarantines the inst
     }, &ran);
     CHECK(wait_for([&] { return !js.is_running(id); }, 2000));
     CHECK(ran.load());
+    g_test_jobs = nullptr;
+}
+
+TEST_CASE("app: a job of an instrument that throws in initialize() ends before the release") {
+    JobSystem js;
+    g_test_jobs = &js;
+    caliper::testing::FixtureHost fx;
+    fx.provide(CALIPER_JOBS_V1, &kTestJobs);
+    auto job_runs = [&] {
+        for (const auto& view : js.views())
+            if (view.running) return true;
+        return false;
+    };
+    auto releases = [&] {
+        int n = 0;
+        for (const auto& line : fx.log_lines()) n += line == "throwing.destroy";
+        return n;
+    };
+    int joins = 0;
+    auto join = [&] {
+        ++joins;
+        CHECK(job_runs());   // it ends only by the cancellation
+        js.cancel_all_and_join();
+    };
+    InstrumentLoader L({4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1", "caliper.jobs.v1"}},
+                       CALIPER_TEST_DATA_ROOT);
+    L.scan(CALIPER_TEST_FIXTURES_DIR);
+    const int i = L.find("ai.caliperapp.test.throwing");
+    REQUIRE(i >= 0);
+    const auto launch = [&] { return L.launch(i, *fx.host()); };
+    const auto restart = [&] { return L.restart(i, *fx.host()); };
+
+    SUBCASE("after a launch and after each restart") {
+        setenv("CALIPER_THROWING_WHERE", "initialize-job", 1);
+        CHECK_FALSE(start_instrument(L, i, launch, join));
+        CHECK(L.at(i).stale_instance != nullptr);
+        CHECK_FALSE(job_runs());
+        CHECK(joins == 1);
+        CHECK(releases() == 0);
+        CHECK_FALSE(start_instrument(L, i, restart, join));
+        CHECK_FALSE(job_runs());
+        CHECK(joins == 2);
+        CHECK(releases() == 1);
+        L.close_all();
+        CHECK(releases() == 2);
+    }
+    SUBCASE("a start that keeps no instance joins nothing") {
+        setenv("CALIPER_THROWING_WHERE", "refused-destroy", 1);
+        CHECK_FALSE(start_instrument(L, i, launch, join));
+        CHECK(joins == 0);
+    }
+    SUBCASE("a start that succeeds joins nothing") {
+        setenv("CALIPER_THROWING_WHERE", "none", 1);
+        CHECK(start_instrument(L, i, launch, join));
+        CHECK(joins == 0);
+    }
+    unsetenv("CALIPER_THROWING_WHERE");
+    L.close_all();
     g_test_jobs = nullptr;
 }
 
