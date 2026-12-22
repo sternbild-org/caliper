@@ -8,7 +8,7 @@ This page describes the ⌘K prompt on the blueprint page in Caliper App and the
 
 ## Inline Surface
 
-The inline surface is the app side of a widget session on a panel. On the blueprint page, a click on a panel focuses it, and its frame turns bronze. Click **Command** in the page bar or press ⌘K (Ctrl+K outside macOS). The prompt opens under the title of the focused panel. The panel draws its content below the prompt, thus the prompt covers nothing.
+The inline surface is the app side of a widget session on a panel. On the blueprint page, a click on a panel focuses it, and its frame turns bronze. Click **Command** in the page bar or press ⌘K (Ctrl+K outside macOS). The prompt opens under the title of the focused panel. Normally, the panel draws its content below the prompt. In a small panel, the prompt can use all the available space.
 
 With no panel focused, ⌘K opens the page command input in the page bar instead. When you type a panel title, it focuses that panel, and Enter opens its prompt. Escape leaves the prompt's innermost state first. It also closes the command input or clears panel focus. Click **Home** to return to the landing screen.
 
@@ -29,11 +29,11 @@ The prompt row shows the model and effort that the session reports. A click on t
 4. The app sends the request as `session/prompt`. On the first prompt only, the bundle blocks precede the request.
 5. When the turn ends, the app reads `preview.diff` and draws the panel from the preview.
 6. Accept sends `preview.commit` from the `ui` origin, which records one undo step.
-7. Reject, Escape, a cancel, a handoff, or a failure sends `preview.discard`.
+7. Reject, cancel, handoff and failure can discard the preview. Escape in the Refine prompt returns to the preview card.
 8. A follow-up (Refine) sends another `session/prompt` on the same preview.
 9. When you close the prompt, the app ends the session with `session/close`.
 
-One `caliper-agent` process serves every ⌘K prompt. It starts at the first ⌘K with the provider key placed only in its environment, and it stays active until settings change. A settings change stops the process at once, revokes its token for Caliper API, and removes its connection file. The next ⌘K starts a new process from the new settings.
+One `caliper-agent` process serves every ⌘K prompt. The process starts when you submit the first prompt. It receives the provider key in its environment and can serve later prompts until settings change. A settings change stops the process at once, revokes its token for Caliper API, and removes its connection file. The next prompt you submit starts a process with the new settings.
 
 **States and actions.** Each state shows a tag and its actions:
 
@@ -45,7 +45,7 @@ One `caliper-agent` process serves every ⌘K prompt. It starts at the first ⌘
 | DECLINED | The model that declined | Rephrase, Retry, Model, Ask in chat |
 | Handoff | The handoff kind as a tag (LOADER, PROJECT CODE, EXPLANATION, NEW INSTRUMENT, ANOTHER TARGET, OUTSIDE SCOPE) and the agent reason | Ask in chat, Rephrase, Close (Esc) |
 | CONFLICT | The open blueprint changed and the edit no longer applies | Refine (a new preview from the current blueprint), Reject (Esc), Diff |
-| STOPPED, FAILED | The error code | Retry, Close (Esc) |
+| STOPPED, FAILED | The error code | Retry, Close (Esc), Ask in chat |
 | NO PROVIDER | The input. No agent starts | Use Ollama (when local Ollama answers), Setup, Ask in chat (Enter) |
 
 Ask in chat hands the request, target, conversation so far, and preview diff to the side chat, and it closes the prompt. The diff carries a not-applied mark.
@@ -68,7 +68,7 @@ Click **Agent** on the landing screen to open the Caliper AI settings. On any pa
 
 The settings never display a key or read one back. They save and remove keys through the key store, and they clear the field text when you save or cancel. A hidden app uses an in-memory key store, thus it never touches the Keychain.
 
-A key leaves the store at one point only: the start of a probe. **Probe**, **List**, and overrides run `caliper-agent probe` as a child process. The app copies the chosen provider key into that child environment, as it does for the sidecar, in `ANTHROPIC_API_KEY` or `CALIPER_MODEL_API_KEY`. It also removes every other key variable and every variable that could redirect the child, such as `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL`. As a result, no key or endpoint from the app environment reaches the provider. The app forwards `CALIPER_AGENT_OFFLINE` when set. A provider that needs no key runs its probe with no key variable at all.
+The app reads the key for a probe and for the sidecar process. **Probe**, **List**, and overrides run `caliper-agent probe` as a child process. The app copies the chosen provider key into that child environment, as it does for the sidecar, in `ANTHROPIC_API_KEY` or `CALIPER_MODEL_API_KEY`. The app removes known key and endpoint variables, such as `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL`. As a result, no key or endpoint from the app environment reaches the provider. The app forwards `CALIPER_AGENT_OFFLINE` when set. A provider that needs no key runs its probe with no key variable at all.
 
 If the store cannot supply the key, or the provider requires a key without a store, the probe does not run. Its tag says why: No key, Malformed key, or Unreadable key. When the app quits or settings close during a probe, the app ends the probe child at once, and the frame never waits for it. Settings discard any answer that arrives after the model or address changed.
 
@@ -82,7 +82,7 @@ If the store cannot supply the key, or the provider requires a key without a sto
 
 A file that fails to parse counts as no choice, and the app drops an unknown preset. Probe answers and user overrides live in `model-capabilities.json` in the same folder, which the agent reads through `--cache-dir`.
 
-**Agent start.** The app starts Caliper AI for the inline surface from these settings at the first ⌘K after a change. A change takes effect at once on any page. These changes count: a preset, address, model, effort, key save or removal, or a probe answer for the current model. An open prompt closes as Close closes it, thus an active turn cancels and its preview discards. The sidecar process stops, and the app revokes its Caliper API token and removes its connection file. A removed key thus leaves the sidecar environment at once.
+**Agent start.** The app uses the new settings when you submit the first inline prompt after a change. A change takes effect at once on any page. These changes count: a preset, address, model, effort, key save or removal, or a probe answer for the current model. An open prompt closes as Close closes it, thus an active turn cancels and its preview discards. The sidecar process stops, and the app revokes its Caliper API token and removes its connection file. A removed key thus leaves the sidecar environment at once.
 
 The app starts `caliper-agent` with `--preset`, `--base-url` (Ollama, LM Studio, and Custom), `--model`, `--effort` (Claude), and `--cache-dir`. It places the provider key in the agent environment: in `ANTHROPIC_API_KEY` for Claude, in `CALIPER_MODEL_API_KEY` for the others, and none for a local server.
 

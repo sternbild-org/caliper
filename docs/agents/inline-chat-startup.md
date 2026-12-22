@@ -11,7 +11,7 @@ This page lists the options, presets, checks, and context limits that Caliper Ap
 The app starts `caliper-agent` as a child process and speaks ACP version 1 on its standard input and output. The app locates the Python runtime through `CALIPER_AGENT_PYTHON` ([Folders and Environment](../reference/folders-and-environment.md)).
 
 ```sh
-<python> -I -m caliper.agent [--api-file <path>] [--command-table <path>] [--widget-scopes <path>] [options]
+<python> -P -m caliper.agent [--api-file <path>] [--command-table <path>] [--widget-scopes <path>] [options]
 ```
 
 | Option | Meaning |
@@ -41,7 +41,7 @@ Caliper AI and the key store share one preset table:
 | `lmstudio` | LM Studio | `http://localhost:1234/v1`, or another host with `--base-url` | None |
 | `custom` | Custom | `--base-url`, required | Optional, in `CALIPER_MODEL_API_KEY` |
 
-Every base URL came from the documentation of its service or project on 15 November 2026. The second group lists services and servers reached through the Custom preset. None of them ran live tests for this page.
+Every base URL came from the documentation of its service or project on 15 November 2026. The table includes built-in presets and services that use the Custom preset. None of them ran live tests for this page.
 
 | Service or Server | Base URL | Preset | Source |
 |---|---|---|---|
@@ -57,7 +57,7 @@ Every base URL came from the documentation of its service or project on 15 Novem
 | vLLM | `http://localhost:8000/v1` | Custom | [Quickstart](https://docs.vllm.ai/en/latest/getting_started/quickstart/) |
 | `mlx_lm.server` | `http://localhost:8080/v1` | Custom | [HTTP model server](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md) |
 
-You always choose the model. The Claude, OpenAI, Gemini, and OpenRouter presets accept no other base URL, thus each preset key goes only to its own host. A base URL must be an `http` or `https` address without a user name, password, query, or fragment. Any other address causes the agent to exit with 2. The answer to `initialize` reports the choice and any warnings for the pane:
+The widget can use a default model for the native Anthropic API. The Claude, OpenAI, Gemini, and OpenRouter presets accept no other base URL, thus each preset key goes only to its own host. A base URL must be an `http` or `https` address without a user name, password, query, or fragment. Any other address causes the agent to exit with 2. The answer to `initialize` reports the choice and any warnings for the pane:
 
 ```json
 {"_meta": {"caliper": {"provider": {"preset": "lmstudio", "api": "openai-compatible",
@@ -73,15 +73,15 @@ When `CALIPER_AGENT_OFFLINE=1` is set, the agent connects to no model server off
 
 ## Model Checks
 
-`caliper-agent probe` checks model capabilities and prints one JSON object on standard output. App settings run it when you pick a model:
+`caliper-agent probe` checks model capabilities and prints one JSON object on standard output. In app settings, choose **Probe** to run it for the selected model.
 
 ```sh
-<python> -I -m caliper.agent probe --preset ollama --model <id> --cache-dir <settings folder>
+<python> -P -m caliper.agent probe --preset ollama --model <id> --cache-dir <settings folder>
 ```
 
 For an OpenAI-compatible server, the probe lists server models and sends two streaming requests. One asks the model to call a tool with fixed arguments, and one asks it to name the color of a small PNG. Each request allows at most 1,024 output tokens and uses a 30-second silence watchdog instead of a fixed total cap. The watchdog resets when tokens arrive, and `CALIPER_PROBE_SILENCE_S` or `CALIPER_PROBE_SILENCE_MS` overrides the silence limit. The probe records the context length when the server reports one.
 
-For a server on this machine, the probe also queries Ollama `POST /api/show` for model metadata, which loads nothing. It stores the bytes of context cache per token as the quirk `kv_bytes_per_token`. A non-Ollama server answers 404, and the probe stores nothing. Metadata context length is the model maximum rather than the active server setting, thus the probe ignores it. After the test requests load the model, the probe reads Ollama `GET /api/ps` for the active context length. If that call fails, the context length stays unknown.
+For a server on this machine, the probe also queries Ollama `POST /api/show` for model metadata, which loads nothing. It stores the bytes of context cache per token as the quirk `kv_bytes_per_token`. If the endpoint returns an error, the probe skips this metadata. Metadata context length is the model maximum rather than the active server setting, thus the probe ignores it. After the test requests load the model, the probe reads Ollama `GET /api/ps` for the active context length. If that call fails, the context length stays unknown.
 
 For the Ollama preset, both test requests go to the Ollama chat endpoint with the preset context length, as agent requests do (see [Ollama Chat Endpoint](#ollama-chat-endpoint)). That context length becomes the answer with source `preset`. For Claude, the probe reads the Anthropic models endpoint and spends no tokens. The key comes from the environment, as for the agent.
 
@@ -109,26 +109,26 @@ The command exits with 0 when it prints its answer and with 2 for bad usage. The
 
 For each capability, the agent uses the first available source at startup: a command-line option, a user override in the cache, a fresh probe answer, or the default. The default assumes tool support and vision until the server refuses them. For an OpenAI-compatible model, the default assumes a context length of 8,192 tokens. For Claude, the default context length stays unknown.
 
-A model without tool support cannot drive Caliper App. For such a model, `session/new` fails with error -32602 and `data.code` `agent.no_tools`. The error names the model and answer source, with a message that the pane can display. Every other `session/new` answer reports model capabilities, and the app passes them to `build_context_bundle()` for context sizing and render inclusion:
+A model without tool support cannot drive Caliper App. For such a model, `session/new` fails with error -32602 and `data.code` `agent.no_tools`. The error names the model and answer source, with a message that the pane can display. A successful `session/new` reports model capabilities. For the first prompt, the app builds the context bundle from its settings before it starts the session.
 
 ```json
 {"_meta": {"caliper": {"model": {"id": "qwen3.8:27b", "tools": true, "vision": false, "context_length": 32768,
                                   "sources": {"tools": "probe", "vision": "probe", "context_length": "override"}}}}}
 ```
 
-A model without vision receives no image and no `panel.render`. When context length is known, a request asks for at most half of it as output.
+A model without vision receives no image and no `panel.render`. For a known context length, the compatible provider limits output to half the context or its output cap, with a minimum of 256 tokens. The native Anthropic API uses a separate output cap.
 
 ## Ollama Chat Endpoint
 
-The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `options.num_ctx`, thus Ollama loads the model at its own default length. For a model with a large context window, the context cache alone can consume significant memory. The Ollama preset thus sends chat requests to the native Ollama `/api/chat` endpoint. Each request sets `options.num_ctx` and a `keep_alive` of 60 seconds. As a result, the model loads with that context length and unloads a minute after its last request. Model discovery still uses `/v1/models`. Every other preset, LM Studio and Custom included, stays on the OpenAI-compatible endpoint.
+The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `options.num_ctx`, thus Ollama loads the model at its own default length. For a model with a large context window, the context cache alone can consume significant memory. The Ollama preset thus sends chat requests to the native Ollama `/api/chat` endpoint. Each request sets `options.num_ctx` and a `keep_alive` of 60 seconds. As a result, the model loads with that context length and unloads a minute after its last request. Model discovery still uses `/v1/models`. LM Studio, Custom and the other compatible presets use the OpenAI-compatible endpoint. The Anthropic preset uses its native API.
 
 | Role | Context Length (`num_ctx`) | Setting |
 |---|---|---|
 | Caliper AI in its widget role (⌘K) | 32,768 tokens | Context length in Caliper AI settings (a cache override), or `--context-length` |
 | Caliper AI in its general role (side chat) | 81,920 tokens | `--context-length` on its command line |
 
-These defaults fit the first request of each role. The general role needs more room because it exposes every command of the table as a tool, and context grows with each tool result.
+These defaults fit the first request of each role. The general role exposes the commands that pass the tool filter. Each tool result adds context.
 
-When the agent chooses context length, it prevents silent server truncation. Each request instructs Ollama to refuse an oversized prompt (`truncate: false`) and to keep the front of the context during a reply (`shift: false`). Before each model request, the agent estimates prompt tokens from the previous server count plus subsequent deltas, thus the estimate stays at or above the actual count. If the request would leave less than an eighth of the context (at most 4,096 tokens) for output, the agent sends nothing. Otherwise, it caps output tokens to the space left.
+When the agent chooses context length, it prevents silent server truncation. Each request instructs Ollama to refuse an oversized prompt (`truncate: false`) and to keep the front of the context during a reply (`shift: false`). When a previous server count is available, the agent estimates prompt tokens from that count and subsequent changes. The estimate can differ from the actual count. If the request would leave less than an eighth of the context (at most 4,096 tokens) for output, the agent sends nothing. Otherwise, it caps output tokens to the space left.
 
 A request that exceeds context, by estimate or by server refusal, ends the turn with stop reason `max_tokens`, which the app displays as LIMIT. The turn also sends a message with status `context_full`. The message explains that the conversation no longer fits the model context and suggests a fresh start or a larger context length. A reply that hits the context limit also ends with `max_tokens`, and none of its tool calls run. For servers whose context length the agent did not choose, the agent skips this pre-check.

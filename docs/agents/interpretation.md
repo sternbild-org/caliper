@@ -57,7 +57,7 @@ finally:
 
 `InterpretationService` queues at most 32 pending requests and executes them at `caliper.step()`.
 `trace.status` returns cached state immediately without a model forward pass.
-`feature.show` and `feature.examples` suspend active interventions, thus feature activations reflect the clean baseline.
+`feature.show` and `feature.examples` suspend interventions through the intervention service. Without that service, active ablation hooks cause a refusal.
 Missing resources return structured error codes such as `interpret.missing_dictionary`, `interpret.missing_trace`, and `interpret.unsupported`.
 
 ## Example Panel Bindings
@@ -78,7 +78,7 @@ Packed labels use 16 little-endian `uint32` words per token (at most 63 UTF-8 by
 Set `activation_max` from `feature.show` (`max(1e-6, maximum)`).
 
 `attribution_graph@1` binds `graph_counts`, `node_i`, `node_f`, `edge_i`, `edge_f`, and `label_text` to `live:trace.*`.
-For graphs up to 512 nodes, `trace.label_text` has shape `(544, 16)`.
+For graphs with at most 512 nodes and 8,192 edges, `trace.label_text` has shape `(544, 16)`. Larger graphs use `(8224, 16)`.
 For graphs above 512 nodes (up to 8,192 nodes), `trace.label_text` has shape `(8224, 16)`.
 
 ### Graph Density
