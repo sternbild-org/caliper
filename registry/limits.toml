@@ -983,14 +983,12 @@ copies = [
 ]
 
 [limit.live_net_stop_flush_ms]
-summary = "Flush wait in milliseconds when the native network viewer source stops."
-source = "Short teardown flush wait in src/runtime/live/live_net_source.mm."
-status = "active"
+summary = "Former wait for output at viewer detach."
+source = "The viewer requests an abort at detach. The socket sends BYE if it can accept it at once."
+status = "retired"
+replaced_by = "viewer_abort"
 class = "wait"
-value = 300
-copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'constexpr int kStopFlushMs = (?P<value>\d+);' },
-]
+copies = []
 
 [limit.live_net_backoff_first_ms]
 summary = "Initial reconnect delay in milliseconds for the native network viewer source."
@@ -5502,15 +5500,13 @@ copies = [
 
 [limit.py_close_flush_timeout_s]
 summary = "Maximum flush wait in seconds during route shutdown in Caliper Py."
-source = "Bounds pending snapshot drain on close across live, window, and network routes."
+source = "Bounds the snapshot drain at close for local and window routes."
 status = "active"
 class = "wait"
 value = 1.0
 copies = [
     { file = "sdk/python/caliper/__init__.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
     { file = "sdk/python/caliper/_inproc.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
-    { file = "sdk/python/caliper/_net.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
-    { file = "sdk/python/caliper/_net_native.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
 ]
 
 [limit.py_pause_copy_wait_s]
@@ -5522,26 +5518,20 @@ class = "wait"
 copies = []
 
 [limit.py_net_close_final_s]
-summary = "Maximum drain wait in seconds for final control frames during server shutdown."
-source = "Chosen teardown grace in `sdk/python/caliper/_net.py` so final replies leave before close."
-status = "active"
+summary = "Former deadline for final controls at server close."
+source = "The network pump submits all final controls before it transfers the connection to the socket drain."
+status = "retired"
+replaced_by = "stream_close"
 class = "wait"
-value = 0.5
-copies = [
-    { file = "sdk/python/caliper/_net.py", pattern = '^FINAL_S = (?P<value>[0-9.]+)\b' },
-]
+copies = []
 
 [limit.py_net_shutdown_wait_s]
-summary = "Maximum shutdown join wait in seconds for network sender threads in Caliper Py."
-source = "Hang guard in `sdk/python/caliper/_net_native.py` and `sdk/python/caliper/_net.py` so a stuck peer cannot block process exit."
-status = "active"
+summary = "Former deadline for the network thread at server close."
+source = "A close waits for output and the socket result. An explicit abort interrupts the wait."
+status = "retired"
+replaced_by = "stream_abort"
 class = "wait"
-value = 2.0
-copies = [
-    { file = "sdk/python/caliper/_net_native.py", pattern = '^PUMP_END_S = (?P<value>[0-9.]+)\b' },
-    { file = "sdk/python/caliper/_net.py", pattern = 'asyncio\.wait\(left, timeout=(?P<value>[0-9.]+)\)' },
-    { file = "sdk/python/caliper/_net.py", pattern = 'close_timeout=2,' },
-]
+copies = []
 
 [limit.py_netio_close_flush_ms]
 summary = "Former total close flush limit for the native producer hub link."
@@ -5565,14 +5555,12 @@ copies = [
 ]
 
 [limit.py_managed_flush_s]
-summary = "Maximum flush wait in seconds when a managed run stops."
-source = "Teardown hang guard in `sdk/python/caliper/_managed.py` before a stopped run exits."
-status = "active"
+summary = "Former limit on the wait for output at a managed stop."
+source = "The first stop drains the stream and the second stop requests an abort."
+status = "retired"
+replaced_by = "stream_close"
 class = "wait"
-value = 2.0
-copies = [
-    { file = "sdk/python/caliper/_managed.py", pattern = '^FLUSH_S = (?P<value>[0-9.]+)$' },
-]
+copies = []
 
 [limit.py_programs_linger_s]
 summary = "Seconds that installed GPU programs stay active after the last viewer disconnects."

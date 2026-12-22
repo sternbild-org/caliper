@@ -1531,7 +1531,7 @@ void Server::stop() {
     }
     m.enc_cv.notify_all();
     if (m.enc_thread.joinable()) m.enc_thread.join();
-    m.hub->stop();
+    m.hub->abort();
     if (m.hub_thread.joinable()) m.hub_thread.join();
     for (const auto& connection : m.connections) revoke_token(connection.second);
     impl_.reset();
@@ -1644,6 +1644,7 @@ void Server::set_command_gateway(std::shared_ptr<CommandGateway> gateway) {
     {
         std::lock_guard<std::mutex> g(impl_->mu);
         const bool changed = impl_->gateway != gateway;
+        if (changed && impl_->gateway) impl_->hub->replace_viewers();
         if (changed) ++impl_->gateway_generation;
         impl_->gateway = std::move(gateway);
         if (changed && !impl_->layer_queue.empty()) {

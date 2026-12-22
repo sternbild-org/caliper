@@ -34,7 +34,7 @@ export const RECONNECT_CAP_MS = 30_000;
 
 /** Close codes after which reconnecting cannot help. */
 const FINAL_CODES = new Set<number>([
-  CLOSE.normal, CLOSE.goingAway, CLOSE.unsupportedMajor, CLOSE.roleRefused, CLOSE.protocolError,
+  CLOSE.unsupportedMajor, CLOSE.roleRefused, CLOSE.protocolError,
 ]);
 
 interface SocketClientOptions {
@@ -72,6 +72,7 @@ export class SocketClient implements StreamClient {
   private attachSent: string | null = null;
   private closedByUs = false;
   private ended = false;
+  private goodbye: string | null = null;
   private retries = 0;
   private _nextRetryDelayMs: number | null = null;
   private localFailure: string | null = null;
@@ -347,7 +348,10 @@ export class SocketClient implements StreamClient {
       this.stopTimers();
       if (this.closedByUs) return;
       if (this.localFailure) console.warn('caliper-view:', this.localFailure, `WebSocket close code ${ev.code}`);
-      if (this.ended || FINAL_CODES.has(ev.code)) {
+      const complete = (this.goodbye === 'normal' && ev.code === CLOSE.normal) ||
+        ((this.goodbye === 'cancelled' || this.goodbye === 'error') && ev.code === CLOSE.goingAway);
+      this.goodbye = null;
+      if (complete || FINAL_CODES.has(ev.code)) {
         this.ended = true;
         this.setState('ended');
         this.failControlReplies();
@@ -579,7 +583,7 @@ export class SocketClient implements StreamClient {
         emit(this.listeners, 'onError', msg);
         break;
       case 'bye':
-        this.ended = true;
+        this.goodbye ??= msg.reason;
         this.failControlReplies();
         break;
       default:

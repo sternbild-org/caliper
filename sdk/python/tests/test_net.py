@@ -1256,13 +1256,17 @@ def test_event_queue_is_bounded(server, viewer_closed):
 # shutdown
 # ---------------------------------------------------------------------------
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
-def test_sigterm_closes_the_stream_with_shutdown(mode, tmp_path):
+@pytest.mark.parametrize("end, reason", [
+    ("sigterm", w.BYE_CANCELLED), ("exception", w.BYE_ERROR), ("exit", w.BYE_NORMAL),
+])
+def test_interpreter_ends_the_stream(mode, tmp_path, end, reason):
     code = """
 import caliper, contextlib, sys
 with contextlib.redirect_stdout(sys.stderr):
     server = caliper.serve()
 print(server.port, server.token, flush=True)
-sys.stdin.read()
+if sys.stdin.readline().strip() == "exception":
+    raise RuntimeError("producer failed")
 """
     env = {**os.environ, "CALIPER_DATA_DIR": str(tmp_path), "PYTHONPATH": str(PKG.parent)}
     with subprocess.Popen([sys.executable, "-c", code], env=env, stdin=subprocess.PIPE,
@@ -1271,12 +1275,17 @@ sys.stdin.read()
         with RawViewer(types.SimpleNamespace(port=int(port), token=token)) as viewer:
             viewer.send(w.Hello("viewer"))
             viewer.expect(lambda m: isinstance(m, w.Views), "attachment")
-            child.terminate()
-            bye = viewer.expect(lambda m: isinstance(m, w.Bye), "SIGTERM acknowledgment")
-            assert bye.reason == w.BYE_SHUTDOWN
+            if end == "sigterm":
+                child.terminate()
+            else:
+                print(end, file=child.stdin, flush=True)
+            bye = viewer.expect(lambda m: isinstance(m, w.Bye), "interpreter end")
+            assert bye.reason == reason
+            if end == "exception":
+                assert bye.message == "producer failed"
             assert viewer.next() is None
-            assert viewer.close_code == w.CLOSE_GOING_AWAY
-        assert child.wait() == 128 + signal.SIGTERM
+            assert viewer.close_code == (w.CLOSE_NORMAL if end == "exit" else w.CLOSE_GOING_AWAY)
+        assert child.wait() == {"sigterm": 128 + signal.SIGTERM, "exception": 1, "exit": 0}[end]
     assert not list((tmp_path / "streams").glob("*.json"))
 
 
@@ -1300,14 +1309,15 @@ def test_close_with_a_viewer_connected(mode):
     async def go():
         async with Client(server) as c:
             await c.subscribe(1, "w", pump=show)
-            await asyncio.get_running_loop().run_in_executor(None, caliper.close)
+            closing = asyncio.create_task(asyncio.to_thread(caliper.close))
             bye = await c.expect(w.Bye)
-            assert bye.reason == w.BYE_SHUTDOWN
+            assert bye.reason == w.BYE_NORMAL
             with pytest.raises(ConnectionClosed):
                 while True:
                     await c.ws.recv()
+            await closing
             return c.ws.close_code
-    assert run(go()) == w.CLOSE_GOING_AWAY
+    assert run(go()) == w.CLOSE_NORMAL
     assert server.closed and caliper._server is None
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=None).close()
@@ -1434,7 +1444,9 @@ def test_viewer_resets_in_the_middle_of_a_frame(server, monkeypatch):
         assert sn.data.array().shape == (64, 64)
 
 
-def test_shutdown_with_frames_queued(server):
+@pytest.mark.parametrize("end_request", ["drain", "abort", "second-stop"])
+def test_shutdown_with_frames_queued(server, end_request):
+    abort = end_request != "drain"
     port = server.port
     W = torch.randn(2048, 2048, device=DEV)
     show = lambda: caliper.show(W, name="big", rate=0)  # noqa: E731
@@ -1446,11 +1458,31 @@ def test_shutdown_with_frames_queued(server):
             c.ws.transport.pause_reading()
             try:
                 await _wait_for_stall(server, show, replacements=1)
-                # Close must return before the viewer resumes reads.
-                await asyncio.to_thread(server.close)
+                final = server.stats()["views"]["big"]["seq"]
+                if end_request == "second-stop":
+                    with pytest.raises(SystemExit):
+                        caliper._terminate(signal.SIGTERM, None)
+                closing = asyncio.create_task(asyncio.to_thread(caliper.close))
+                await asyncio.to_thread(server._ending.wait)
+                if abort:
+                    if end_request == "second-stop":
+                        caliper._terminate(signal.SIGTERM, None)
+                    else:
+                        await asyncio.to_thread(server.abort)
+                    c.ws.transport.abort()
+                else:
+                    c.ws.transport.resume_reading()
+                    snapshot = await c.expect(w.Snapshot, lambda m: m.seq == final)
+                    assert snapshot.seq == final
+                    assert (await c.expect(w.Bye)).reason == w.BYE_NORMAL
             finally:
                 c.ws.transport.resume_reading()
+            await closing
     run(go())
+    end = server.stats()["last_close"]
+    assert end["requested_reason"] == (w.BYE_CANCELLED if end_request == "second-stop" else w.BYE_NORMAL)
+    assert end["delivery"] == ("lost" if abort else "delivered")
+    assert (end["unsent_bytes"] > 0) == abort
     assert server.closed and caliper._server is None
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=None).close()
@@ -2003,6 +2035,19 @@ def test_connect_finds_the_hub(hub, monkeypatch, tmp_path):
 
 
 @needs_native
+def test_hub_abort_keeps_the_local_listener(hub):
+    server = caliper.serve()
+    conn = caliper.connect(hub.url)
+    hub.wait_for(lambda msg: isinstance(msg, w.Views))
+    conn.abort()
+    hub.wait_closed()
+    assert not conn.connected
+    with RawViewer(server) as viewer:
+        viewer.send(w.Hello("viewer"))
+        viewer.expect(lambda msg: isinstance(msg, w.Views), "the listener still accepts viewers")
+
+
+@needs_native
 def test_serve_and_connect_share_one_producer(hub, monkeypatch):
     conn = caliper.connect(hub.url)
     if sys.platform == "linux":
@@ -2030,8 +2075,8 @@ def test_serve_and_connect_share_one_producer(hub, monkeypatch):
     assert server.stats()["views"]["w"]["groups"] == 1               # computed once for both
     caliper.close()
     hub.wait_closed()
-    assert w.CLOSE_GOING_AWAY in hub.closes
-    assert any(isinstance(m, w.Bye) and m.reason == w.BYE_SHUTDOWN for m in hub.msgs)
+    assert w.CLOSE_NORMAL in hub.closes
+    assert any(isinstance(m, w.Bye) and m.reason == w.BYE_NORMAL for m in hub.msgs)
 
 
 # ---------------------------------------------------------------------------
@@ -2901,7 +2946,7 @@ def test_native_listen_after_close_fails_at_once():
     assert out == ["listen: the server is closed"]
 
 
-def test_the_python_sender_counts_its_time_for_the_cadence():
+def test_the_python_sender_counts_its_time_for_the_cadence(monkeypatch):
     # The shared cadence counts the sender thread's time between two passes as part of a pass
     # (ring.publish_s); the Python sender adds its pump's thread time as the native one does.
     from caliper._net_ring import NetRing
@@ -2912,13 +2957,12 @@ def test_the_python_sender_counts_its_time_for_the_cadence():
         calls.append(1)
         if len(calls) > 1:
             raise asyncio.CancelledError
-        end = time.thread_time() + 0.005
-        while time.thread_time() < end:
-            pass
         return True
 
+    # Supply the thread clock at the start and end of the first pass and the start of the next.
+    monkeypatch.setattr(time, "thread_time", iter([0, 1, 1]).__next__)
     srv = types.SimpleNamespace(producer=types.SimpleNamespace(pump_once=pump_once), ring=ring,
-                                counters={"pump_errors": 0})
+                                counters={"pump_errors": 0}, _ending=threading.Event())
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(_net.NetServer._pump(srv))
-    assert ring.publish_s >= 0.005 and srv.counters["pump_errors"] == 0
+    assert ring.publish_s == 1 and srv.counters["pump_errors"] == 0

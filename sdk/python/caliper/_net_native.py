@@ -29,7 +29,6 @@ import collections
 import json
 import math
 import os
-import sys
 import threading
 import time
 import weakref
@@ -58,7 +57,6 @@ def refresh_interpretation() -> None:
             server._refresh_interpretation()
 
 
-PUMP_END_S = 2.0        # the longest close() waits for the pump thread to hand over and end
 _DTYPE = {"torch.float32": _wire.DType.F32, "torch.uint8": _wire.DType.U8,
           "float32": _wire.DType.F32, "uint8": _wire.DType.U8,
           "<f4": _wire.DType.F32}
@@ -355,8 +353,7 @@ class NativeServer(NetServer):
                 raise ValueError(f"port must be in 0..65535, got {port}")
         self.token = secrets.token_urlsafe(24)
         self.counters = collections.Counter()
-        self._last_close = None
-        self.closed = False
+        self._init_end()
         pid = os.getpid()
         self.identity = {"id": f"clp-{pid}-{secrets.token_hex(3)}", "script": _script_name(),
                          "pid": pid, "start_unix_ms": int(time.time() * 1000)}
@@ -443,7 +440,8 @@ class NativeServer(NetServer):
         p = self.producer
         nio = self.nio
         p.pump_once()                                 # the view list before any viewer
-        while not self.closed:
+        while True:
+            ending = False
             try:
                 wait = p.wait_ms()
                 self._idle = wait > POLL_MS               # a training thread's wake ends the wait
@@ -454,19 +452,35 @@ class NativeServer(NetServer):
                     self._idle = False
                     wait = POLL_MS
                 msgs = nio.control(wait)
+                ending = self._ending.is_set()
                 self._idle = False
                 t0 = time.thread_time()
                 for kind, conn, frame in msgs:
                     self._on_control(kind, conn, frame)
                 try:
-                    p.pump_once()
+                    busy = p.pump_once()
                 finally:
                     p.controls.flush()
                 self.ring.publish_s += time.thread_time() - t0   # the pump's share of the cadence
             except Exception:                         # a bug: count it, keep serving
                 self.counters["pump_errors"] += 1
-                if self.closed:
-                    return
+                busy = False
+            if ending and self._handed_over(busy):
+                break
+        try:
+            if self._aborting.is_set():
+                nio.abort(self._end_reason)
+            else:
+                nio.close(self._end_reason, self._end_message)
+            # The native threads have joined. Consume their terminal events
+            # here, on the same pump that owns the live connection records.
+            for kind, conn, frame in nio.control(0):
+                if kind == "closed":
+                    self._on_control(kind, conn, frame)
+        finally:
+            _SERVERS.discard(self)
+            self.transport.count = _no_viewer
+            self._complete_end()
 
     def _on_control(self, kind: str, conn: int, frame: bytes) -> None:
         p = self.producer
@@ -529,55 +543,10 @@ class NativeServer(NetServer):
                 "series": n["series"]}
 
     # -- lifetime ------------------------------------------------------------------------
-    def close(self) -> None:
-        """Deliver what is pending (at most about a second), end every
-        connection with BYE and stop the server. Idempotent.
-
-        The replies and the run state that the controls stored go out before
-        BYE: the pump thread ends after it hands over what it took, and this
-        thread hands over the rest. ``nio.close()`` sends the queued data, BYE
-        and the matching WebSocket close. Only a complete direct stream can
-        end with BYE normal."""
-        if self.closed:
-            return
-        if self._stream_file is not None:
-            self._stream_file.remove()          # the app stops listing it before it goes
-        from ._net import _unroute
-        pump = threading.current_thread() is self._thread
-        # Cleanup on the pump cannot join it. An exception also means shutdown.
-        finished = self._finished and not pump and sys.exception() is None
-        if not pump:
-            try:
-                self.ring.flush(timeout=1.0)
-                end = time.monotonic() + 1.0
-                while self.producer.busy() and time.monotonic() < end:
-                    time.sleep(0.002)
-            except Exception:
-                finished = False
-        self.closed = True
-        _SERVERS.discard(self)
-        self.ring.close()
-        self.transport.count = _no_viewer             # no viewer from now on
-        _unroute(self)
-        if not pump:
-            self.nio.wake()
-            self._thread.join(PUMP_END_S)
-        ctl = self.producer.controls
-        # While the pump thread still runs (its join timed out), it flushes the controls itself:
-        # a flush here as well would let two threads hand over the same stored messages.
-        if ctl is not None and (pump or not self._thread.is_alive()):
-            try:
-                ctl.flush(final=True)
-            except Exception:
-                finished = False
-        # A live pump or pending data makes the handoff incomplete.
-        self.nio.close(finished and not self._thread.is_alive()
-                       and not self.counters["pump_errors"] and not self.producer.busy())
-        if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(5)
-        q = self.producer._event_q
-        if q is not None:
-            q.put(None)
+    def _wake_end(self):
+        if self._aborting.is_set():
+            self.nio.request_abort()
+        self.nio.wake()
 
     def __repr__(self) -> str:
         state = "closed" if self.closed else "running"
@@ -661,11 +630,24 @@ class HubConnection:
 
         A running `serve()` keeps serving. `caliper.close()` ends the connection as well.
         """
-        self._p.nio.disconnect_upstream()
+        self._disconnect(False)
+
+    def abort(self) -> None:
+        """End this connection without waiting for the hub to read."""
+        self._disconnect(True)
+
+    def _disconnect(self, abort: bool) -> None:
+        if self._p.hub is not self:
+            return
+        if not self._p.listening:
+            # This is the only route. Its owner submits the last batch.
+            self._p.abort() if abort else self._p.close()
+        elif abort:
+            self._p.nio.abort_upstream()
+        else:
+            self._p.nio.disconnect_upstream()
         if self._p.hub is self:
             self._p.hub = None
-        if not self._p.listening:                    # nothing else to serve
-            self._p.close()
 
     def __repr__(self) -> str:
         return f"<caliper.HubConnection {self.url} {self.state} session={self.session}>"

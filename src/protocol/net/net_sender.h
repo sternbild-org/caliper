@@ -124,11 +124,15 @@ public:
 
     void connect_upstream(std::string url, std::string identity_json);
     void disconnect_upstream();
+    void abort_upstream();
     UpState upstream();
     int attached() const { return attached_.load(std::memory_order_relaxed); }
 
-    // Ordinary cleanup cannot certify that the run reached its final update.
-    void close(bool finished = false);
+    // An abort can interrupt a close on another thread. The first reason stands.
+    void close(const std::string& reason = CALIPER_NET_BYE_NORMAL, const std::string& message = {});
+    void abort(const std::string& reason = CALIPER_NET_BYE_SHUTDOWN);
+    void request_abort();
+    std::optional<Event> last_close() const;
     void wake();
     std::vector<Ctl> wait_control(int timeout_ms);
 
@@ -305,6 +309,8 @@ private:
     bool interventions_enabled() const;
     std::vector<std::string> capabilities(bool allow_full_occlusion) const;
 
+    void end(const wire::Bye& bye, bool abort);
+    bool finish_link(Link& link);
     void loop();
     void up_loop();
     int next_timeout_ms();
@@ -329,13 +335,14 @@ private:
     void attach(Link& l, const std::string& session);
     void timers();
     void timer(Link& l, uint64_t now);
-    void pump(Link& l, bool final = false);
+    bool pump(Link& l, bool final = false);
     SharedBytes next_data(Link& l, uint64_t now, bool final, bool& required, std::string& eval_id);
 
     Options opt_;
     std::unique_ptr<Client> client_;
     std::thread up_thread_;
     std::atomic<bool> up_stop_{false};
+    bool up_abort_ = false;
     std::atomic<bool> up_replaced_{false};
     std::mutex up_mu_;
     std::condition_variable up_cv_;
@@ -350,7 +357,8 @@ private:
 
     std::unique_ptr<Server> server_;
     std::thread thread_;
-    bool finished_ = false;  // close() publishes this to the server thread through stop_.
+    wire::Bye end_{CALIPER_NET_BYE_SHUTDOWN, {}};
+    std::atomic<bool> abort_{false};
     std::atomic<bool> stop_{false};
     std::atomic<int> attached_{0};
     std::string token_;
@@ -364,6 +372,7 @@ private:
 
     mutable std::mutex mu_;
     std::map<ConnId, Link> links_;
+    std::optional<Event> last_close_;
     std::map<int64_t, Group> groups_;
     std::map<std::string, History> histories_;
     Json views_ = Json::array();

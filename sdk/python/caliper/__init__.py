@@ -168,9 +168,14 @@ _auto_tried = False
 def _terminate(signum, frame) -> None:
     # Unwind the interrupted operation before the exit handler takes its locks.
     # The shell convention for an exit due to a signal is 128 + its number.
-    server = _server
+    server = getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
     if server is not None:
-        server._finished = False
+        if server._end_reason is not None:
+            # A signal can interrupt the thread that submits the last batch.
+            # Wake the drain without waiting for this same thread to finish.
+            server._request_abort()
+            return
+        server._interrupted = True
     raise SystemExit(128 + signum)
 
 
@@ -184,13 +189,20 @@ def _set_routes() -> None:
     rs.extend(r for r in _extra_routes if not r.closed)
     _publisher.rings = [r.ring for r in rs if not r.sync]
     _routes = tuple(rs)
+    _update_sigterm()
+
+
+def _update_sigterm() -> None:
     # Only the main thread can install a Python signal handler. A script
     # with its own handler (including SIG_IGN) owns the shutdown decision.
     if os.name == "posix" and threading.current_thread() is threading.main_thread():
         handler = signal.getsignal(signal.SIGTERM)
-        if rs and handler == signal.SIG_DFL:
+        # The network route stays alive through the drain after close()
+        # clears the route list. A second stop must still reach it.
+        active = _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+        if active and handler == signal.SIG_DFL:
             signal.signal(signal.SIGTERM, _terminate)
-        elif not rs and handler is _terminate:
+        elif not active and handler is _terminate:
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
@@ -1626,7 +1638,15 @@ def _native_core():
     return w.core if w is not None and not w.closed else None
 
 
-atexit.register(close)
+def _exit() -> None:
+    # An uncaught exception unwinds the stack before atexit runs.
+    server = getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+    if server is not None:
+        server._exiting = True
+    close()
+
+
+atexit.register(_exit)
 
 
 # ---------------------------------------------------------------------------
@@ -1817,7 +1837,7 @@ def finish() -> None:
     """Hold a managed model at its final step until the app stops it.
 
     Call this after the last update and before explicit watch or stream cleanup.
-    In a standalone script, mark the current direct stream complete and return immediately.
+    In a standalone script, return immediately.
     The next close sends the final data before a normal goodbye.
 
     A viewer gets the data of the final step before the finished state. A view of a value that the
@@ -1829,11 +1849,6 @@ def finish() -> None:
     managed = _managed.current()
     if managed is not None:
         managed.finish()
-    else:
-        # Cleanup also runs after errors. Only the script knows it reached its last update.
-        with LOCK:
-            if _server is not None:
-                _server._finished = True
 
 
 def pause() -> bool:

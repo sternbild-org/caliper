@@ -269,6 +269,7 @@ typedef enum CaliperNetEncoding {
 
 #define CALIPER_NET_BYE_NORMAL    "normal"     /* done; closes with 1000                */
 #define CALIPER_NET_BYE_SHUTDOWN  "shutdown"   /* the process is exiting; 1001          */
+#define CALIPER_NET_BYE_CANCELLED "cancelled"  /* a stop request                        */
 #define CALIPER_NET_BYE_REPLACED  "replaced"   /* the producer reconnected to the hub   */
 #define CALIPER_NET_BYE_ERROR     "error"      /* after a fatal ERROR                   */
 

@@ -52,7 +52,6 @@ using caliper_net::monotonic_ms;
 constexpr uint32_t kNone = CALIPER_LIVE_SLOT_NONE;
 constexpr size_t kStatsFloats = CALIPER_LIVE_STATS_BYTES / sizeof(float);   // 64
 constexpr int kPollMs = 50;
-constexpr int kStopFlushMs = 300;
 constexpr int kBackoffFirstMs = 250;
 constexpr int kBackoffMaxMs = 2000;
 
@@ -1121,16 +1120,11 @@ private:
                 });
             }
         }
-        // Stopping: say goodbye, close, and give the close a moment to go out.
+        // The viewer owns this side. Detach cannot wait for the producer.
         if (open && client_->state() == Client::State::Open) {
-            send(wire::Bye{CALIPER_NET_BYE_NORMAL, "the viewer detached"});
-            client_->close(CALIPER_NET_CLOSE_NORMAL, "detached");
-            const uint64_t end = monotonic_ms() + kStopFlushMs;
-            while (monotonic_ms() < end) {
-                bool closed = false;
-                for (auto& e : client_->poll(20)) closed |= e.type == caliper_net::Event::Type::Closed;
-                if (closed) break;
-            }
+            auto bye = std::make_shared<Bytes>();
+            wire::encode(wire::Bye{CALIPER_NET_BYE_NORMAL, "the viewer detached"}, bye.get());
+            client_->abort(CALIPER_NET_CLOSE_NORMAL, "detached", bye);
         }
         return true;
     }
@@ -1207,7 +1201,17 @@ private:
         // a replacement also uses 1000. Reconnect after a hub restart or
         // socket loss because the native sender can resume the session
         // (docs/python/stream-links.md).
-        if (bye_reason_ == CALIPER_NET_BYE_NORMAL && e.code == CALIPER_NET_CLOSE_NORMAL) return true;
+        if ((bye_reason_ == CALIPER_NET_BYE_NORMAL && e.code == CALIPER_NET_CLOSE_NORMAL) ||
+            ((bye_reason_ == CALIPER_NET_BYE_CANCELLED || bye_reason_ == CALIPER_NET_BYE_ERROR) &&
+             e.code == CALIPER_NET_CLOSE_GOING_AWAY)) {
+            {
+                std::lock_guard<std::mutex> g(mu_);
+                ended_ = true;
+            }
+            end_controls();
+            publish_connection();
+            return true;
+        }
         set_problem(bye_reason_.empty() ? "disconnected (code " + std::to_string(e.code) + "); reconnecting"
                                         : "the producer said goodbye (" + bye_reason_ + "); reconnecting");
         bye_reason_.clear();
@@ -1731,15 +1735,8 @@ private:
     }
 
     void on_bye(const wire::Bye& b) {
-        bye_reason_ = b.reason;
-        if (b.reason == CALIPER_NET_BYE_SHUTDOWN || b.reason == CALIPER_NET_BYE_NORMAL) {
-            {
-                std::lock_guard<std::mutex> g(mu_);
-                ended_ = true;
-            }
-            end_controls();
-            publish_connection();
-        }
+        // Keep the statement until the matching close frame arrives.
+        if (bye_reason_.empty()) bye_reason_ = b.reason;
     }
 
     void on_error(const wire::Error& e) {

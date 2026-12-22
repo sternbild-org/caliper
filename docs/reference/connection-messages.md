@@ -31,7 +31,7 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `reason` | string | `normal` (done), `shutdown` (the process is exiting), `replaced` (a producer resumed its session on a new connection) or `error` (after a fatal error) |
+| `reason` | string | `normal` (done), `shutdown` (the process is exiting), `cancelled` (a stop request), `replaced` (a producer resumed its session on a new connection) or `error` (after a fatal error) |
 | `message` | string, optional | Human-readable text |
 
 The sender closes the WebSocket right after BYE.

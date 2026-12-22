@@ -1402,6 +1402,25 @@ TEST_CASE("net/hub: shutting down says BYE shutdown to every connection and clos
     CHECK(get(port, "/").empty());
 }
 
+TEST_CASE("net/hub: a workspace change replaces viewers and keeps the producer and listener") {
+    HubRunner h;
+    World w;
+    auto p = producer(w, h, "workspace", 7);
+    auto old = viewer(w, h);
+    REQUIRE(w.until([&] { return old->views() && old->views()->session; }));
+    const auto port = h.port();
+    h.hub->replace_viewers();
+    REQUIRE(w.until([&] { return old->closed; }));
+    REQUIRE(old->last<wire::Bye>());
+    CHECK(old->last<wire::Bye>()->reason == CALIPER_NET_BYE_REPLACED);
+    CHECK(old->close_code == CALIPER_NET_CLOSE_NORMAL);
+    auto next = viewer(w, h);
+    REQUIRE(w.until([&] { return next->views() && next->views()->session; }));
+    CHECK(*next->views()->session == "workspace");
+    CHECK_FALSE(p->closed);
+    CHECK(h.port() == port);
+}
+
 TEST_CASE("net/hub: the token and the hub file") {
     namespace fs = std::filesystem;
     const std::string t = caliper_net::random_token();

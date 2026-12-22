@@ -487,6 +487,8 @@ struct Hub::Impl {
     bool running = false;            // under replies_mu: run() takes replies
 
     std::atomic<bool> pressure_shrink{false};
+    std::atomic<bool> replace_viewers{false};
+    void end_peers(bool replace);
     caliper_host::MemoryPressureLevel last_pressure{caliper_host::MemoryPressureLevel::kNormal};
     std::unique_ptr<caliper_host::MemoryPressureMonitor> pressure_monitor;
     uint64_t pressure_sub_id = 0;

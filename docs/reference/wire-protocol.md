@@ -403,7 +403,7 @@ The folder has one frame per message type, a few more for sections and options, 
 
 ## Close Codes
 
-The producer decides when a direct run ends. A standalone script calls `caliper.finish()` after its last update because cleanup can also follow an error. In a managed run, `caliper.finish()` keeps the model available at its last step. The checkpoint must execute the approved `caliper.stop` action because a queued reply confirms only receipt. The flush must report zero pending snapshots because any other result leaves delivery unconfirmed.
+The producer decides when a direct run ends. An orderly close or normal interpreter exit sends `normal`. A stop request or interrupt sends `cancelled`. An exception sends `error` with the fault. A second stop requests an abort. The first reason stands.
 
 At close, `caliper.serve()` checks delivery for each attached viewer. For a complete transfer, the final samples, run state and action replies precede BYE. Only BYE `normal` with WebSocket code 1000 confirms completion to the native viewer. The viewer needs both because a replacement also uses 1000 and the connection can fail after BYE.
 
@@ -417,20 +417,19 @@ The hub keeps the viewer connection open when the producer disconnects. A viewer
 
 Older viewers receive `ended` in both cases because their codecs accept only `live` and `ended`. The viewer keeps the last frames in both cases. This state alone cannot confirm a complete transfer.
 
-Caliper JS ends its connection after any BYE or a close with code 1000, 1001, 4000, 4001 or 4002. After other unexpected closes it tries to reconnect.
+Caliper JS checks the same BYE and close pairs as the native viewer. A protocol refusal with code 4000, 4001 or 4002 also ends the connection. After other unexpected closes it tries to reconnect.
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
-| Standalone `caliper.finish()` and complete delivery | Direct producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the `ended` state and last frames. Does not reconnect. |
-| Approved `caliper.stop` at a checkpoint and complete delivery | Direct producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the `ended` state and last frames. Does not reconnect. |
-| Pending data, failed flush, incomplete delivery or active exception | Direct producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects. |
-| Server shutdown or cleanup without a completion signal | Direct producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects. |
-| Server closes before the first attachment | Direct producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reports the failure and stops. |
+| Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |
+| First stop or interrupt | Producer | `cancelled` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Keeps the last frames. |
+| Exception | Producer | `error` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Keeps the last frames. |
+| Owner destruction without close | Producer | `shutdown` if possible | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` if possible | Reconnects. |
 | Hub shutdown | Hub | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects to the hub. |
 | Producer sends a normal goodbye to the hub | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
-| Native sender closes its connection to the hub | Native producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
+| Native sender disconnects from the hub without a run close | Native producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
 | Loss of the producer connection to the hub | Neither peer | None | None (1006 reported) | Stays connected to the hub. The session can resume. |
 | New producer connection for the same live session | Hub, on the old connection | `replaced` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Stays attached to the session. |
 | Viewer detaches and closes its socket | Viewer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Does not reconnect. The run can continue. |

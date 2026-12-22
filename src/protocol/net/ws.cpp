@@ -575,6 +575,7 @@ public:
         for (const auto& kv : extra) r += kv.first + ": " + kv.second + "\r\n";
         r += "\r\n";
         queue_raw(r);
+        out_.back().upgrade = true;
         phase_ = Phase::Open;
         deadline_ms_ = 0;
         reported_ = true;
@@ -724,13 +725,18 @@ public:
         // RFC 6455 section 7.1.7 permits a disconnect. A BYE cannot replace
         // the tail of a frame or follow an unfinished fragmented message.
         if (phase_ == Phase::Closing && !fragment_open_ && (out_.empty() || !out_.front().sent)) {
-            while (!out_.empty() && !out_.front().goodbye && !out_.front().close_frame) {
-                const auto& item = out_.front();
-                const size_t bytes = item.head.size() + item.end - item.begin;
+            // A pending HTTP upgrade must precede all WebSocket frames.
+            auto it = out_.begin();
+            while (it != out_.end() && !it->goodbye && !it->close_frame) {
+                if (it->upgrade) {
+                    ++it;
+                    continue;
+                }
+                const size_t bytes = it->head.size() + it->end - it->begin;
                 discarded_ += bytes;
                 out_bytes_ -= bytes;
-                if (item.ends_message) --out_msgs_;
-                out_.pop_front();
+                if (it->ends_message) --out_msgs_;
+                it = out_.erase(it);
             }
             flush(ev);
         }
@@ -842,6 +848,7 @@ private:
         bool ends_message = false;
         bool close_frame = false;
         bool goodbye = false;
+        bool upgrade = false;
         std::shared_ptr<SendReceipt> receipt;
     };
 

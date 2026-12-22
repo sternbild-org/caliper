@@ -7,6 +7,7 @@
 #include "caliper/live.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_activity.h"
+#include "runtime/live/live_net_source.h"
 #include "compute/live/live_shm.h"
 
 #include <algorithm>
@@ -154,7 +155,11 @@ int Attachment::poll() {
     const bool reset = t - window_ns_ >= kStatsNs;
     if (reset) window_ns_ = t;
     refresh_status(reset);
-    if (!status_.alive && !ended_) {   // the script exited or died: once
+    // A lost connection can resume. Only the source can distinguish
+    // reconnection from a producer end.
+    const auto* net = dynamic_cast<const NetSource*>(caliper_live_stream(core_));
+    const bool ended = net ? net->attachment_state() == NetSource::AttachmentState::ended : !status_.alive;
+    if (ended && !ended_) {
         ended_ = true;
         events_.push_back(Event::Ended);
     }

@@ -12,7 +12,7 @@ A side can learn of an end in three ways. A statement of the owner is a message,
 
 The first two ways are evidence. Silence is not, because a lost connection and a finished run need different reactions. A statement of the kernel proves only that the owner is gone, thus it gives the reason `lost`. A process that the kernel killed states nothing. Thus the release of each object that two processes share must depend on a statement of the kernel, and not on a message of the process.
 
-The wire protocol already names four reasons in BYE: `normal`, `shutdown`, `replaced` and `error` ([Close Codes](../reference/wire-protocol.md#close-codes)). A cancellation and a loss are the other two cases that a reader must tell apart.
+The wire protocol names five reasons in BYE. They are `normal`, `cancelled`, `shutdown`, `replaced` and `error` ([Close Codes](../reference/wire-protocol.md#close-codes)). A loss means that the peer received no end statement.
 
 ## Session and Jobs
 
@@ -68,7 +68,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Stop of a managed run | `ModelRunner` | The stop action to the script at its checkpoint | After `kill_after_s` (10 s for `run.stop`) the runner sends SIGTERM, and after 2 s SIGKILL. The event gives the exit status and the end reason. |
 | Managed runs at the close of the app | The runner thread | The stop action, then the `run` event with `end` set to `shutdown` after exit | The same escalation as `run.stop`. The app draws frames until the runner publishes the last event. |
 | Parent watch in a managed run | The script process (`sdk/python/caliper/_managed.py`) | None | The script polls the parent process each 0.5 s and then exits with no BYE. Each viewer sees a loss. |
-| Attached run on a direct stream | The script, through `caliper.finish()` and the native sender | BYE `normal` with close code 1000 after a complete delivery, or else BYE `shutdown` with 1001 | A killed script sends nothing, and the viewer sees a close with no frame. The default SIGTERM handler of Caliper Py requests shutdown. |
+| Attached run on a direct stream | The script | BYE states the reason. Close drains output, and abort permits loss. | A killed script sends nothing. The viewer keeps its last frame. |
 | Attached run through a hub | The producer | The hub records the BYE reason. A viewer with `session_ends` receives that reason or `lost` for a disconnect without BYE. | A viewer without this capability can read only `live` and `ended`. |
 | Attached run through shared memory | The script, through `caliper_live_client_close` (`src/compute/live/live_client.cpp`) | The closed state in the control segment, without a reason | On macOS the viewer polls the process ID of the script (`src/compute/live/live_run.cpp`). On Linux the kernel releases the producer lock, which is a statement of the kernel. |
 | Loader process | The loader call (`src/core/loaders/python_loader.cpp`) | The exit status, or a result that names the time limit | The call sends SIGTERM at the time limit of the reader and SIGKILL after 2,000 ms. |
@@ -93,7 +93,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Caliper Net connection | Each peer owns its side (`src/protocol/net/ws.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. |
 | Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal` or `shutdown` from the producer sets the ended state | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
 | Run connection of a managed run | `ModelRunner`, on its thread (`src/core/runner/run_connection.cpp`) | A close event with the code and the text | None. The exit of the process decides the run, and the close of the connection does not. |
-| Hub at its stop | `Hub` | BYE `shutdown` and close code 1001 to each peer | None |
+| Hub at its stop | `Hub` | Close drains each peer. App quit requests abort with `shutdown`. A workspace change requests abort with `replaced` for viewers only. | An abort can lose output. The listener and producers remain active across a workspace change. |
 | Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. After the frame takes a command, the server waits for the result. A dropped connection releases its event wait. |
 | Stand-in command server request | `CommandServer` | The HTTP answer | The queue answers each command. A follow ends when the socket becomes readable. |
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |

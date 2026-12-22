@@ -598,6 +598,18 @@ void Hub::Impl::forward_controls(Session& s) {
     }
 }
 
+void Hub::Impl::end_peers(bool replace) {
+    const auto reason = replace ? CALIPER_NET_BYE_REPLACED : CALIPER_NET_BYE_SHUTDOWN;
+    auto bytes = std::make_shared<Bytes>();
+    wire::encode(wire::Bye{reason, {}}, bytes.get());
+    for (auto& [id, peer] : peers) {
+        if (replace && peer.role != Peer::Role::Viewer) continue;
+        if (replace) server.abort(id, CALIPER_NET_CLOSE_NORMAL, reason, bytes);
+        else server.close(id, CALIPER_NET_CLOSE_GOING_AWAY, reason, bytes);
+        peer.closing = true;
+    }
+}
+
 void Hub::Impl::run(const std::atomic<bool>& stop) {
     {
         std::lock_guard<std::mutex> g(replies_mu);
@@ -609,6 +621,7 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
         if (opt.tick_ms > 0) wait = std::min(wait, opt.tick_ms);
         publish(wait > 0);   // current whenever the loop is about to wait
         std::vector<Event> evs = server.poll(wait);
+        if (replace_viewers.exchange(false)) end_peers(true);
         for (Event& e : evs) handle(e);
         write_replies();
         if (pressure_shrink.exchange(false, std::memory_order_acq_rel)) {
@@ -643,15 +656,7 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
         forward_controls(kv.second);
         for (auto& route : kv.second.routes) route.second.held.reset();
     }
-    for (auto& kv : peers)
-        if (!kv.second.closing && server.is_open(kv.first)) {
-            wire::Bye b;
-            b.reason = CALIPER_NET_BYE_SHUTDOWN;
-            b.message = "the hub is shutting down";
-            std::vector<uint8_t> bytes;
-            if (wire::encode(b, &bytes) && can_queue(kv.first, bytes.size()))
-                server.send(kv.first, std::make_shared<const Bytes>(std::move(bytes)));
-        }
+    end_peers(false);
     // A peer can answer a close after the last poll. Record the result while
     // the peer roles are still available, without dispatching new work.
     for (const Event& e : server.shutdown(CALIPER_NET_CLOSE_GOING_AWAY, opt.shutdown_timeout_ms))
@@ -720,6 +725,16 @@ void Hub::run() {
 
 void Hub::stop() {
     stop_.store(true);
+    impl_->server.wake();
+}
+
+void Hub::abort() {
+    impl_->server.abort_shutdown();
+    stop();
+}
+
+void Hub::replace_viewers() {
+    impl_->replace_viewers = true;
     impl_->server.wake();
 }
 

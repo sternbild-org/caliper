@@ -786,9 +786,9 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
     producer.call([](FakeProducer& peer) { peer.send(wire::Bye{CALIPER_NET_BYE_SHUTDOWN, "hub shutdown"}); });
     REQUIRE(producer.fence(1));
     sample();
-    CHECK(in.net_attachment == NetAttachment::ended);
-    CHECK(host.heartbeat().run_state == "finished");
-    CHECK(host.connection().state == Route::ended);
+    // The hub can restart. Its goodbye says nothing about the producer.
+    CHECK(in.net_attachment == NetAttachment::attached);
+    CHECK(host.connection().state == Route::live);
 
     auto announced = std::make_shared<std::promise<void>>();
     auto welcome = announced->get_future();
@@ -2745,7 +2745,7 @@ TEST_CASE("live/net: round-trip time uses matching replies on the current connec
     CHECK_FALSE(caliper_live_rtt_ms(core).has_value());
 }
 
-TEST_CASE("live/net: only a normal goodbye with a normal close ends the stream without a reconnect") {
+TEST_CASE("live/net: a complete run end needs a goodbye and its matching close") {
     FakeProducer peer;
     std::promise<void> views, exited;
     std::string no_gpu;
@@ -2754,8 +2754,7 @@ TEST_CASE("live/net: only a normal goodbye with a normal close ends the stream w
     CoreGuard guard{net_core(width, height, &no_gpu)};
     auto* core = guard.core;
     if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
-    // The receiver announces VIEWS on its own thread. Wait for that thread to
-    // exit because BYE alone can already make the attachment look ended.
+    // Wait for the receiver thread to finish its reconnect decision.
     core->live_retention = std::make_shared<caliper_live::Retention>();
     core->live_retention->session = [&](const auto&, auto, const auto&) {
         exited.set_value_at_thread_exit();
@@ -2783,6 +2782,20 @@ TEST_CASE("live/net: only a normal goodbye with a normal close ends the stream w
         peer.call([](FakeProducer& f) {
             f.send(wire::Bye{CALIPER_NET_BYE_NORMAL, "finished"});
             f.close(CALIPER_NET_CLOSE_NORMAL);
+        });
+    }
+    SUBCASE("a stop ends the run") {
+        completed = true;
+        peer.call([](FakeProducer& f) {
+            f.send(wire::Bye{CALIPER_NET_BYE_CANCELLED, "stopped"});
+            f.close(CALIPER_NET_CLOSE_GOING_AWAY);
+        });
+    }
+    SUBCASE("a fault ends the run") {
+        completed = true;
+        peer.call([](FakeProducer& f) {
+            f.send(wire::Bye{CALIPER_NET_BYE_ERROR, "failed"});
+            f.close(CALIPER_NET_CLOSE_GOING_AWAY);
         });
     }
     SUBCASE("code 1000 without a goodbye") {
