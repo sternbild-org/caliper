@@ -2054,7 +2054,8 @@ TEST_CASE("api: the headless app serves every endpoint from its canvas and stops
     const auto active = [&] {
         Response r = http(port, "GET", "/v0/instruments", bearer(person));
         REQUIRE(r.status == 200);
-        for (const Json& e : parse_json(r.body).find("instruments")->items())
+        const Json listed = parse_json(r.body);
+        for (const Json& e : listed.find("instruments")->items())
             if (e.find("id")->as_string() == "ai.caliperapp.hello-world") {
                 const std::string now = e.find("status")->as_string();
                 REQUIRE_MESSAGE((now == "ACTIVE" || now == "PENDING" || now == "READY"), now);
