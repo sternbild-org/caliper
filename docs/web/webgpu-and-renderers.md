@@ -9,11 +9,11 @@ Caliper JS provides two renderers inside `<caliper-view>`: native Caliper views 
 ```mermaid
 flowchart TD
     el["caliper-view"] --> check{"renderer attribute and kind"}
-    check -->|"ts, multi-series, or custom non-replay source"| scene{"kind is scene"}
+    check -->|"ts, multiple views, custom non-replay source or no asset base"| scene{"kind is scene"}
     c2d["TypeScript Canvas 2D"]
-    check -->|"auto or wasm"| loader{"supported kind and adapter check passes or is skipped"}
-    loader -->|"yes and mount succeeds"| wasm["WebAssembly Views on WebGPU"]
-    loader -->|"no or mount fails"| scene{"kind is scene"}
+    check -->|"eligible single view in auto or wasm"| loader{"loader supports kind and adapter check passes or is skipped"}
+    loader -->|"yes and mount returns a handle"| wasm["WebAssembly Views on WebGPU"]
+    loader -->|"no or no handle"| scene
     scene -->|"yes"| notice["WebGPU Notice"]
     scene -->|"no"| c2d
 ```
@@ -22,7 +22,7 @@ flowchart TD
 
 The WebAssembly module (`web/wasm/`) compiles Caliper's C++ live-view code, Dear ImGui, ImPlot, the scene core, and the graphics layer with Emscripten (`emdawnwebgpu`). Behind `HostRenderer`, `src/runtime/renderer/webgpu_renderer.cpp` and `src/compute/gfx/webgpu_backend.cpp` draw through standard `webgpu.h`. These compiled views are the only WebGPU code in Caliper JS.
 
-The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds, series, and histograms on HTML Canvas 2D. They contain no WebGPU code. The browser uses its own colors for 3-D boxes. The WebAssembly views share code, plot layout and fonts with Caliper App. Those faces are IBM Plex Sans Condensed and Source Code Pro.
+The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds, series, and histograms on HTML Canvas 2D. They contain no WebGPU code. The browser uses its own colors for 3-D boxes. The WebAssembly views share code and fonts with Caliper App. The fonts are IBM Plex Sans Condensed and Source Code Pro. The element supplies its own header, which can change the space for the plot.
 
 ## Renderer Selection
 
@@ -30,13 +30,13 @@ The element reads the kind from the `kind` attribute, the stream entry or the cu
 
 | Mode | Behavior |
 |---|---|
-| `auto` (default) | Tries WebAssembly for one supported view when the loader and a WebGPU adapter are available. The mount must succeed. |
-| `wasm` | Attempts the WebAssembly views for any kind in `CALIPER_VIEWS_KINDS` and skips the adapter availability check. |
+| `auto` (default) | Tries WebAssembly for one supported view from a URL or replay. It needs an asset base, a loader and a WebGPU adapter. |
+| `wasm` | Uses the same source, asset and view requirements as `auto` but skips the adapter check. |
 | `ts` | Uses Canvas 2D for supported views and displays a notice for scenes. |
 
-With `renderer="ts"` or several series on one plate, the element selects the TypeScript renderer. It also selects this renderer for a custom source other than a replay or if the WebAssembly mount fails.
+With `renderer="ts"` or several series on one plate, the element selects the TypeScript renderer. It also selects this renderer for a custom source other than a replay or when it gets no WebAssembly handle. After the mount returns a handle, the element waits for readiness. A later failure does not trigger the same fallback.
 
-Only the WebAssembly views draw `scene` views (Caliper Net wire protocol 3.2). When a browser lacks WebGPU or the server lacks the WebAssembly files, a `scene` plate displays a notice instead of a blank canvas.
+Only the WebAssembly views draw `scene` views (Caliper Net wire protocol 3.2). When the element selects TypeScript, a `scene` plate displays a notice.
 
 ## WebGPU Rendering Paths
 
