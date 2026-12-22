@@ -183,6 +183,8 @@ For a full run on either platform, replace the `-R` option with `-L '^acceptance
 
 The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_piece_acceptance` and `caliper_class_separation_acceptance` check real data in their panels and retained sources. Each fixture sets a history capacity of eight steps and fills it before the run pauses. The expected kept count comes from that capacity, and test comments identify the source. This check permits the live path to coalesce updates through its adaptive cadence.
 
+The MNIST agent driver holds the model weights fixed for the three probe reads. The optimizer skips parameters without gradients while the run advances to the next GPU update. The filter ablation must change per-digit accuracy. After the driver clears the intervention, all ten values must match the baseline exactly.
+
 ## Environment Variables
 
 | Variable | Effect |
