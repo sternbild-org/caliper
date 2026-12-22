@@ -327,6 +327,19 @@ TEST_CASE("the runtime prepares the image from the published tensor") {
     CHECK(image.grid.values[1] == 0.0f);
 }
 
+TEST_CASE("the runtime prepares the selected table columns from the published rows") {
+    const std::string root = fresh_dir("frame-table");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& table = prepared_from_frame(runtime, *session, "rows").table;
+    CHECK(table.columns == std::vector<std::string>{"step", "loss"});
+    CHECK(table.total_rows == 200);
+    REQUIRE_FALSE(table.cells.empty());
+    REQUIRE(table.cells.front().size() == 2);
+    CHECK(table.cells.front().front() == "0");
+}
+
 TEST_CASE("panel.render: base64 and the command's result form") {
     CHECK(blueprint_base64("") == "");
     CHECK(blueprint_base64("f") == "Zg==");
