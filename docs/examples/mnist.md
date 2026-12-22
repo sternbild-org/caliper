@@ -83,7 +83,7 @@ During live updates or playback, the plot can blend between probe frames for up 
 
 The instrument binds to three views that `sdk/python/caliper/examples/mnist.py` offers:
 
-- `probe_logits` binds to `live:probe.class_separation.logits` (`[512, 10]` `f32` log probabilities). The producer history and the StepHistory source budget limit the retained depth. The wire sample limit applies to one message.
+- `probe_logits` binds to `live:probe.class_separation.logits` (`[512, 10]` `f32` log probabilities). The producer sends probe history by column. StepHistory limits the retained depth by the requested depth and the memory budgets for the source and session. The wire sample limit applies to one message.
 - `probe_labels` binds to `live:probe.class_separation.labels` (`[1, 512]` class indices `0..9`). It takes the first row and uses `history = 0`.
 - `probe_images` binds to `live:probe.class_separation.images` (`[512, 784]` `f32` pixels in `[0, 1]`). It uses `history = 0`.
 
@@ -234,7 +234,7 @@ Run `python -m caliper.examples.mnist` in `--mode app` to wait for Caliper App t
 python -m caliper.examples.mnist --mode app
 ```
 
-Start the `caliper` desktop executable, click **Attach Session**, and open the script row. Use `--mode attach` when you want the script to launch Caliper Viewer (`caliper-viewer`) automatically through `caliper.session(auto_launch=True)`. Use `--mode window` for an in-process window or `--mode none` for a headless throughput check. The default is `window` for a standalone script and `none` when `CALIPER_RUN_DIR` is set.
+Start the `caliper` desktop executable, click **Attach Session**, and open the script row. Use `--mode attach` when you want the script to launch Caliper Viewer (`caliper-viewer`) automatically through `caliper.session(auto_launch=True)`. Use `--mode window` for an in-process window or `--mode none` for a headless throughput check. The default is `none` when `CALIPER_RUN_DIR` has a nonempty value and `window` otherwise.
 
 ```sh
 python -m caliper.examples.mnist --mode attach --steps 200
