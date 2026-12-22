@@ -690,6 +690,10 @@ TEST_CASE("builder app: Open in browser's link reaches the browser with no proce
 TEST_CASE("builder app: only a link of the browser viewer on loopback goes to the browser") {
     using caliper_host::viewer_link_openable;
     CHECK(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc_DEF-123&instrument=training-run"));
+    // The link of an app that plays sound (AppApi::browser_link()).
+    CHECK(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=training-run&audio=1"));
+    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&audio=1&audio=1"));
+    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&audio=0"));
     CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/info?token=abc"));
     CHECK_FALSE(viewer_link_openable("http://localhost:7341/v0/blueprint?token=abc"));
     CHECK_FALSE(viewer_link_openable("https://127.0.0.1:7341/v0/blueprint?token=abc"));
