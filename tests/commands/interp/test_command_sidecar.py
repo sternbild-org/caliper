@@ -111,12 +111,37 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
 
         def complete(name, params):
             reply = tool(name, params)
-            deadline = time.monotonic() + 30  # hang guard
-            while not reply.get("isError") and reply["structuredContent"]["pending"]:
-                assert time.monotonic() < deadline
-                reply = tool(name, {"request_id": reply["structuredContent"]["request_id"]})
-            assert not reply.get("isError"), reply
-            return reply["structuredContent"]["result"]
+            if name == "trace.run":
+                # Only the trace changes the run. The fixture host grants its card.
+                assert reply.get("isError"), reply
+                error = json.loads(reply["content"][0]["text"])["error"]
+                assert error["code"] == "command.needs_approval"
+                approval = error["approval"]
+                # Read from the start because the host can answer before the first read.
+                cursor = 0
+                while True:
+                    page = tool("events.wait", {"cursor": cursor, "kinds": ["approval"], "follow": True})
+                    assert not page.get("isError"), page
+                    events = page["structuredContent"]
+                    cursor = events["cursor"]
+                    decision = next((e for e in events["events"] if e["approval"] == approval
+                                     and e["state"] != "requested"), None)
+                    if decision is not None:
+                        assert decision["state"] == "allowed", decision
+                        break
+                reply = tool("approval.result", {"approval": approval})
+                assert not reply.get("isError"), reply
+                response = reply["structuredContent"]["response"]
+                assert response["ok"], response
+                result = response["result"]
+            else:
+                assert not reply.get("isError"), reply
+                result = reply["structuredContent"]
+            while result["pending"]:
+                reply = tool(name, {"request_id": result["request_id"]})
+                assert not reply.get("isError"), reply
+                result = reply["structuredContent"]
+            return result["result"]
 
         assert complete("feature.dictionary", {})["metadata"]["layers"] == 2
         feature = int(actual.index.counts[0].argmax())
