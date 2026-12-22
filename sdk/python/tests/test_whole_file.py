@@ -79,3 +79,27 @@ def test_new_file_is_never_written_through_a_link(tmp_path, monkeypatch):
     write_whole_file(tmp_path / "link", b"http://127.0.0.1:1/", Durability.PROCESS, owner_only=True)
     assert (tmp_path / "link").read_bytes() == b"http://127.0.0.1:1/"
     assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == [trap.name]
+
+
+def test_reader_sees_old_record_during_a_partial_write(tmp_path):
+    target = tmp_path / "stream.json"
+    write_whole_file(target, b"old", Durability.PROCESS)
+    with _whole_file.WholeFile(target, Durability.PROCESS) as staged:
+        staged.stream.write(b"first")
+        staged.stream.flush()
+        assert target.read_bytes() == b"old"
+        staged.stream.write(b" last")
+        staged.publish()
+    assert target.read_bytes() == b"first last"
+
+
+def test_exclusive_publication_preserves_another_record(tmp_path):
+    target = tmp_path / "stream.json"
+    with _whole_file.WholeFile(target, Durability.PROCESS) as staged:
+        staged.stream.write(b"first")
+        staged.publish_new()
+    with pytest.raises(FileExistsError), _whole_file.WholeFile(target, Durability.PROCESS) as staged:
+        staged.stream.write(b"second")
+        staged.publish_new()
+    assert target.read_bytes() == b"first"
+    assert list(tmp_path.iterdir()) == [target]

@@ -29,6 +29,8 @@ A crash between the creation and the rename leaves the hidden new file in the fo
 
 In C++, a writer can use `WholeFile` to separate the write from the rename. The writer fills the stream, then calls `finish` to close the file before a store commit. The call to `publish` replaces the target. The call to `publish_new` refuses an existing target. The destructor removes an unpublished file. The function `publish_new_entry` also accepts a staged folder.
 
+In Caliper Py, the context of `WholeFile` removes an unpublished file. The writer can keep a lock on its file descriptor across publication. On POSIX, `publish_new` links the new file to an unused name. Windows uses a rename that refuses an existing name.
+
 The C++ function `read_whole_file` reads through one handle and refuses data above the limit of the caller. On Windows, the handle permits a rename while the reader has the old file open.
 
 ### File Kinds
