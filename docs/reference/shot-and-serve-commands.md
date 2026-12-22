@@ -85,7 +85,7 @@ stop with Ctrl-C
 session clp-41222-9f03ab started (train.py, pid 41222)
 ```
 
-The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup with mode 0600. If that fails, it prints a warning and continues. On shutdown, it removes its own file if the contents still match. It holds one JSON object:
+The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
 
 | Key | Value |
 |---|---|
