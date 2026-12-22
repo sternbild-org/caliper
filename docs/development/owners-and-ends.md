@@ -92,7 +92,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
-| Caliper Net connection | Each peer owns its side (`src/protocol/net/ws.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. |
+| Caliper Net connection | Each peer owns its side (`src/protocol/net/ws.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. Blocked output with no progress for 60 s and a close frame with no answer for 10 s end the socket. |
 | Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal` or `shutdown` from the producer sets the ended state | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
 | Run connection of a managed run | `ModelRunner`, on its thread (`src/core/runner/run_connection.cpp`) | A close event with the code and the text | None. The exit of the process decides the run, and the close of the connection does not. |
 | Hub at its stop | `Hub` | Close drains each peer. App quit requests abort with `shutdown`. A workspace change requests abort with `replaced` for viewers only. | An abort can lose output. The listener and producers remain active across a workspace change. |
@@ -104,6 +104,12 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE sets the ended state for each reason | Each other close starts a new connection. |
 
 The native sender reports the last connection close in `stats()["last_close"]`. The fields `code` and `reason` give the socket result. When the sender requested the close, `requested_code` and `requested_reason` preserve its first request. The field `delivery` reports `delivered` when the socket accepts all output through the close frame. Otherwise it reports `lost`. The field `unsent_bytes` counts the bytes that did not leave the queue. The peer sends no receipt. A socket loss does not end a run.
+
+Three liveness rules end the link of a peer that is gone, and both senders apply them. The first is a PING with no PONG (`wire_pong_timeout_ms`). The second is blocked output with no progress (`ws_write_timeout_ms`). The third is a close frame with no answer (`ws_close_timeout_ms`). It is necessary because RFC 6455 section 5.5.1 permits no data message after a close frame, and PING is a data message.
+
+The close interval starts when the last byte left the sender, thus it never limits the delivery. At its end the sender closes the socket and does not cancel the data that left. A peer that reads later still finds BYE and the close frame. The record then has the first request and `delivered`, because the socket took all output. It does not state that the peer read the output.
+
+The Python sender examines blocked output one time for each write interval. It thus ends the peer between one and two intervals after the last progress. During a close it reads and drops the messages of the peer, because the close frame of the peer comes after them.
 
 ## Teardown Paths
 

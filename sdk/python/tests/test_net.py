@@ -2621,6 +2621,106 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
     assert caliper.show(W, name="w") is False         # still returns at once, nothing attached
 
 
+@pytest.mark.parametrize("attached", [False, True])
+def test_fatal_close_reads_the_answer_behind_queued_messages(server, attached):
+    """The peer answers the close behind more messages than the input queue of
+    a connection holds. The server drops them, thus it sees the answer."""
+    async def go():
+        async with connect(server.stream_url, max_size=None, compression=None, ping_interval=None,
+                           open_timeout=None, close_timeout=None) as ws:
+            if attached:
+                await ws.send(w.encode(w.Hello("viewer")))
+                while not isinstance(w.decode(await ws.recv()), w.Views):
+                    pass
+            # One write, so that all messages are there when the server closes.
+            ws.protocol.send_text(b"not a Caliper Net message")
+            for nonce in range(64):
+                ws.protocol.send_binary(w.encode(w.Ping(nonce)))
+            ws.send_data()
+            with pytest.raises(ConnectionClosed) as end:
+                while True:
+                    await ws.recv()
+            assert end.value.rcvd.code == w.CLOSE_UNSUPPORTED_DATA
+
+    run(go())
+
+
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
+def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, monkeypatch):
+    """test_net_ws.cpp has the case of the native sender."""
+    monkeypatch.setattr(_net, "WS_WRITE_TIMEOUT_MS", 50)
+    blocked = []
+    drop = _net._Listener._drop
+
+    def record_drop(listener, ws):
+        blocked.append(ws.transport.get_write_buffer_size())
+        drop(listener, ws)
+
+    monkeypatch.setattr(_net._Listener, "_drop", record_drop)
+    big = torch.randn(2048, 2048, device=DEV)
+    with RawViewer(server) as viewer:
+        viewer.send(w.Hello("viewer"))
+        viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
+        caliper.show(big, name="big", rate=0)  # The first call registers the offer.
+        viewer.expect(lambda m: isinstance(m, w.Views) and any(
+            v["name"] == "big" and v["sources"] for v in m.views), "the offer")
+        viewer.send(w.Subscribe(1, "big", 1, max_rate=240.0, data_view={"budget": {"max_extent": 2048}}))
+        # The viewer reads nothing more. One frame is larger than the socket buffers.
+        while not viewer_closed.wait(0.01):
+            caliper.show(big, name="big", rate=0)
+    assert len(blocked) == 1 and blocked[0] > 0
+    assert not server.stats()["connections"]
+
+
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
+def test_write_interval_ends_a_close_that_the_peer_blocks(server, monkeypatch):
+    """The close keeps its reason and reports the loss, without an abort."""
+    big = torch.randn(2048, 2048, device=DEV)
+    show = lambda: caliper.show(big, name="big", rate=0)  # noqa: E731
+
+    async def go():
+        async with Client(server, max_queue=1) as c:
+            await c.subscribe(1, "big", {"budget": {"max_extent": 2048}}, max_rate=240, pump=show)
+            await c.expect(w.Snapshot, pump=show)
+            c.ws.transport.pause_reading()
+            try:
+                await _wait_for_stall(server, show, replacements=1)
+                ended = asyncio.create_task(asyncio.to_thread(server.close))
+                await asyncio.to_thread(server._ending.wait)
+                # The watch of the connection waits for its first interval. A
+                # second watch with a short interval starts after the request.
+                monkeypatch.setattr(_net, "WS_WRITE_TIMEOUT_MS", 50)
+                listener = server._listener
+                ws, = listener.conns
+                watch = asyncio.run_coroutine_threadsafe(listener._watch_writes(ws), server._loop)
+                await asyncio.wrap_future(watch)
+                await ended
+            finally:
+                c.ws.transport.abort()
+
+    run(go())
+    end = server.stats()["last_close"]
+    assert end["requested_reason"] == w.BYE_NORMAL
+    assert end["delivery"] == "lost" and end["unsent_bytes"] > 0
+
+
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
+def test_close_interval_ends_a_peer_that_never_answers(server, monkeypatch):
+    """The peer reads nothing until the server ended the socket. It still finds
+    BYE and the close frame. test_net_ws.cpp has the case of the native sender."""
+    monkeypatch.setattr(_net, "WS_CLOSE_TIMEOUT_MS", 1)
+    with RawViewer(server) as viewer:
+        viewer.send(w.Hello("viewer"))
+        viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
+        server.close()
+        end = server.stats()["last_close"]
+        assert end["requested_reason"] == w.BYE_NORMAL
+        assert end["delivery"] == "delivered" and end["unsent_bytes"] == 0
+        assert viewer.expect(lambda m: isinstance(m, w.Bye), "BYE").reason == w.BYE_NORMAL
+        assert viewer.next() is None and viewer.close_code == w.CLOSE_NORMAL
+        assert viewer.s.recv(1) == b""       # the end of the stream and no reset
+
+
 @pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")
 @pytest.mark.parametrize("mode", ["native"], indirect=True)
 def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatch):

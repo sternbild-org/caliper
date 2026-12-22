@@ -76,6 +76,9 @@ __all__ = ["serve", "current_server", "NetServer", "NetTransport", "Link"]
 SERIES_RETAIN = 1 << 20            # values of each series the producer keeps (>= SERIES_RETAIN_MIN)
 MAX_CONNECTIONS = 64
 WRITE_LIMIT = 1 << 16              # the socket buffer a send waits to drain below
+# The liveness rules of the socket, as in src/protocol/net/ws.h.
+WS_WRITE_TIMEOUT_MS = 60_000       # a blocked write with no progress
+WS_CLOSE_TIMEOUT_MS = 10_000       # no close frame of the peer after the local one left
 POLL_S = 0.004                     # the pump's event poll while snapshots are in flight
                                    # (they spend ~15 ms in torch's queue; every wake of
                                    # this thread costs the training loop GIL time)
@@ -581,6 +584,7 @@ class Link:
         self.overflow = False                    # past the limits below: closed with 1008
         self.pong: int | None = None             # the PONG to send, to the latest PING only
         self.ending = False
+        self.recorded = False                    # stats()["last_close"] has the end of this link
         self._pending_ping: _PendingPing | None = None
         self.subs: dict[int, Sub] = {}
         self.attached = False
@@ -1561,34 +1565,35 @@ class _Listener:
         s = self.s
         self.conns[ws] = None
         link = None
+        watch = asyncio.create_task(self._watch_writes(ws))
         try:
             if s._aborting.is_set():
                 ws.transport.abort()
                 return
             if s._ending.is_set():
-                await ws.close(_wire.CLOSE_GOING_AWAY, s._end_reason)
+                await self._close(ws, _wire.CLOSE_GOING_AWAY, s._end_reason)
                 return
             if len(self.conns) > MAX_CONNECTIONS:
-                await ws.close(_wire.CLOSE_SERVER_FULL, "server full")
+                await self._close(ws, _wire.CLOSE_SERVER_FULL, "server full")
                 return
             try:
                 first = await asyncio.wait_for(ws.recv(), _wire.HANDSHAKE_TIMEOUT_MS / 1000)
             except asyncio.TimeoutError:
-                await ws.close(_wire.CLOSE_HANDSHAKE_TIMEOUT, "The peer did not complete the handshake.")
+                await self._close(ws, _wire.CLOSE_HANDSHAKE_TIMEOUT, "The peer did not complete the handshake.")
                 return
             if isinstance(first, str):
-                await ws.close(_wire.CLOSE_UNSUPPORTED_DATA, "binary frames only")
+                await self._close(ws, _wire.CLOSE_UNSUPPORTED_DATA, "binary frames only")
                 return
             try:
                 hello = _wire.decode(first)
             except _wire.WireError as e:
-                await ws.close(e.close_code, e.reason)
+                await self._close(ws, e.close_code, e.reason)
                 return
             except _wire.MessageError as e:
                 await self._fatal(ws, e.code, e.message, _wire.CLOSE_PROTOCOL_ERROR)
                 return
             if isinstance(hello, _wire.Bye):
-                await ws.close(_wire.CLOSE_NORMAL)
+                await self._close(ws, _wire.CLOSE_NORMAL)
                 return
             if not isinstance(hello, _wire.Hello):
                 await self._fatal(ws, _wire.ERR_BAD_REQUEST, "the first message is hello",
@@ -1638,7 +1643,9 @@ class _Listener:
             if not isinstance(e, (ConnectionClosed, asyncio.CancelledError)):
                 s.counters["handler_errors"] += 1
                 _log.debug("connection failed", exc_info=True)
+            await self._close(ws)
         finally:
+            watch.cancel()
             self.conns.pop(ws, None)
             if link is not None:
                 s.producer.links.discard(link)
@@ -1648,7 +1655,7 @@ class _Listener:
         try:
             await ws.send(_wire.encode(_wire.Error(code, text, True)))
         finally:
-            await ws.close(close_code, text[:120])
+            await self._close(ws, close_code, text[:120])
 
     async def run(self, ws, link: Link) -> None:
         tasks = {
@@ -1671,10 +1678,70 @@ class _Listener:
                         await ws.send(_wire.encode(_wire.Error(_wire.ERR_BAD_REQUEST, exc.error, True)))
                     except Exception:
                         pass
-                await ws.close(exc.code, exc.reason[:120])
+                await self._close(ws, exc.code, exc.reason[:120])
             elif exc is not None:
                 raise exc
-        await ws.close()
+        await self._close(ws)
+
+    async def _close(self, ws, code=_wire.CLOSE_NORMAL, reason="", *, read=True) -> None:
+        """Send the close frame after the output, and wait for the end of the connection.
+
+        The connection ends when the peer closes, at a transport error or by a
+        liveness rule of the socket. A PING cannot follow the close frame
+        (RFC 6455 section 5.5.1). Thus the close interval ends a peer that is
+        gone, and it starts when the last byte left. ``read`` takes and drops
+        what the peer still sends. Without it a full message queue stops the
+        reads, and the close frame of the peer stays unread."""
+        # With no buffer limit, drain() returns after the last byte.
+        ws.transport.set_write_buffer_limits(high=0, low=0)
+        closing = asyncio.create_task(ws.close(code, reason))
+        reading = asyncio.create_task(self._drop_input(ws)) if read else None
+        try:
+            await asyncio.sleep(0)           # close() writes its frame before its first wait
+            try:
+                await ws.drain()
+            except OSError:
+                pass                         # the transport reported an error: closing ends
+            await asyncio.wait({closing}, timeout=WS_CLOSE_TIMEOUT_MS / 1000)
+        finally:
+            if not closing.done():
+                self._drop(ws)
+            if reading is not None:
+                reading.cancel()
+            await asyncio.gather(closing, *([reading] if reading else []), return_exceptions=True)
+
+    async def _drop_input(self, ws) -> None:
+        from websockets.exceptions import ConcurrencyError, ConnectionClosed
+        try:
+            while True:
+                await ws.recv()
+        except (ConcurrencyError, ConnectionClosed):
+            pass                             # the handler still reads, or the connection ended
+
+    async def _watch_writes(self, ws) -> None:
+        """End a peer that takes no byte of blocked output for one write interval."""
+        def progress():
+            link = self.conns.get(ws)
+            frames = link.stats["frames_out"] if link else 0
+            return ws.transport.get_write_buffer_size(), (frames, ws.protocol.close_sent)
+
+        size, written = progress()
+        while True:
+            await asyncio.sleep(WS_WRITE_TIMEOUT_MS / 1000)
+            before, last = size, written
+            size, written = progress()
+            if before and size >= before and written == last:
+                _log.debug("the peer stopped reading the socket output")
+                self._drop(ws)
+                return
+
+    def _drop(self, ws) -> None:
+        """End the socket of a peer that is gone. Record what did not leave."""
+        link = self.conns.get(ws)
+        if link is not None and self.s._ending.is_set():
+            unsent, sent = self.unsent(ws, link), ws.protocol.close_sent is not None
+            self.record(link, unsent, sent)
+        ws.transport.abort()
 
     async def _reader(self, ws, link: Link) -> None:
         from websockets.exceptions import ConnectionClosed
@@ -1685,6 +1752,8 @@ class _Listener:
                 return
             if isinstance(msg, str):
                 raise _Fatal(_wire.CLOSE_UNSUPPORTED_DATA, "binary frames only")
+            if ws.protocol.close_sent is not None:
+                continue                     # no answer can follow the close frame
             link.handle(msg)
             if link.overflow:
                 raise _Fatal(CLOSE_OVERFLOW, "control queue full")
@@ -1753,7 +1822,15 @@ class _Listener:
             link.stats["frames_out"] += 1
             link.stats["bytes_out"] += n
 
+    def unsent(self, ws, link):
+        # A PING that came due after the close frame is no lost output.
+        queued = link.control_bytes if ws.protocol.close_sent is None else 0
+        return ws.transport.get_write_buffer_size() + queued
+
     def record(self, link, unsent, sent):
+        if link.recorded:                    # the first result of a link stands
+            return
+        link.recorded = True
         self.s._last_close = {
             "id": link.id, "requested_reason": self.s._end_reason,
             "delivery": "delivered" if sent and not unsent else "lost", "unsent_bytes": unsent,
@@ -1764,9 +1841,13 @@ class _Listener:
         if reason == _wire.BYE_NORMAL and link.delivery_failed:
             reason = _wire.BYE_ERROR
         code = _wire.CLOSE_NORMAL if reason == _wire.BYE_NORMAL else _wire.CLOSE_GOING_AWAY
+        # The PING rule stops here, because the reader drops a PONG after the close frame.
+        ping = link._pending_ping
+        if ping is not None and not ping.reply.done():
+            ping.reply.set_result(None)
         try:
             await ws.send(_wire.encode(_wire.Bye(reason, self.s._end_message)))
-            await ws.close(code, reason)
+            await self._close(ws, code, reason, read=False)    # the reader still runs
         finally:
             if not self.s._aborting.is_set():
                 self.record(link, ws.transport.get_write_buffer_size(), ws.protocol.close_sent is not None)
@@ -1798,12 +1879,12 @@ class _Listener:
             self.abort()
         else:
             # Only the writer knows when its last send completes.
-            for ws, link in list(self.conns.items()):
-                if link is None:
-                    await ws.close(_wire.CLOSE_GOING_AWAY, self.s._end_reason)
-                else:
+            for link in self.conns.values():
+                if link is not None:
                     link.ending = True
                     link.wake.set()
+            await asyncio.gather(*(self._close(ws, _wire.CLOSE_GOING_AWAY, self.s._end_reason)
+                                   for ws, link in list(self.conns.items()) if link is None))
         await self.ws_server.wait_closed()
 
 

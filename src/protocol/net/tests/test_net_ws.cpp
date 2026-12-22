@@ -1162,6 +1162,44 @@ static ConnId upgrade_raw(Server& s, Pump& p, Raw& r) {
     return Pump::find(p.sev, Type::Open)->conn;
 }
 
+TEST_CASE("net/ws: a peer that reads after the close timer finds the goodbye and the close frame") {
+    Options opt;
+    opt.close_timeout_ms = 1;
+    Server server(opt);
+    std::string err;
+    REQUIRE(server.listen(0, &err));
+    Pump sender{&server};
+    Raw peer(server.port());
+    const ConnId conn = upgrade_raw(server, sender, peer);
+    const std::string reason = "normal";
+    server.close(conn, kCloseNormal, reason, std::make_shared<const Bytes>(Bytes{1, 2}));
+    sender.until([&] { return Pump::find(sender.sev, Type::Closed, conn) != nullptr; });
+    const Event* end = Pump::find(sender.sev, Type::Closed, conn);
+    REQUIRE(end);
+    CHECK(end->code == kCloseAbnormal);
+    CHECK(end->reason == "the peer did not complete the close");
+    REQUIRE(end->requested);
+    CHECK(end->requested->code == kCloseNormal);
+    CHECK(end->requested->reason == reason);
+    CHECK(end->delivery == Delivery::Delivered);   // The local write result. The peer sent no answer.
+    CHECK(end->unsent_bytes == 0);
+
+    // The peer reads only now, up to the end of the stream.
+    std::string received;
+    char chunk[Raw::kReadSize];
+    int n;
+    while ((n = (int)::recv(peer.fd, chunk, sizeof chunk, 0)) > 0) received.append(chunk, (size_t)n);
+    CHECK(n == 0);   // An orderly end and no reset.
+    std::string frames("\x82\x02\x01\x02\x88", 5);
+    frames += char(2 + reason.size());
+    frames += char(kCloseNormal >> 8);
+    frames += char(kCloseNormal & 0xff);
+    frames += reason;
+    const size_t head = received.find("\r\n\r\n");
+    REQUIRE(head != std::string::npos);
+    CHECK(received.substr(head + 4) == frames);
+}
+
 TEST_CASE("net/ws: a peer that sends pings and never reads keeps at most one pong queued") {
     Server s;
     std::string err;
