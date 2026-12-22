@@ -1130,6 +1130,10 @@ struct BlueprintPage::Impl {
                 }
                 notices_session = ses;
             }
+            // The frame snapshot that the session published after the drain of this frame. A blueprint
+            // from a file is not the instrument that the session shows.
+            const std::shared_ptr<const cb::FrameSnapshot> snapshot = ses && !from_file ? ses->frame_snapshot() : nullptr;
+            runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
             if (ses) {
                 runtime->set_instruments(&ses->events(), ses->run_control());
                 runtime->set_instrument_state(&ses->values(), &ses->history());

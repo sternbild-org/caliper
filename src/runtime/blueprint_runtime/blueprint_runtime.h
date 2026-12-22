@@ -40,6 +40,7 @@
 #include "runtime/interface_engine/ui_imgui.h"
 
 #include <core/commands/command.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/resolve.h>
 #include <core/blueprint/blueprint.h>
 #include <core/session/program_host.h>
@@ -355,6 +356,13 @@ public:
 
     // Where the data comes from; null shows every panel as "No data source".
     void set_source(BlueprintPanelSource* source);
+    // The frame snapshot of this frame (core/session/frame_snapshot.h), given before draw(), or null
+    // for none. A panel of a kind that shown_by_snapshot() names takes its data and its form (loading,
+    // settled or held) from the shown panels of the frame, with no read of the panel source and no
+    // phase rule of its own. This holds only while the runtime shows the blueprint of the snapshot.
+    // Each other panel reads the panel source as before.
+    void set_frame_snapshot(std::shared_ptr<const caliper_builder::PageBlueprint> blueprint,
+                            std::shared_ptr<const caliper_builder::PageFrame> frame);
     // Resolve every panel again on the next draw.
     void invalidate();
     // The same instrument now displays data from another scope. Keep its local layout and values.
@@ -609,7 +617,13 @@ private:
         // The last data that no reference stopped with a value out of range;
         // the panel and each entity keep it while a reference gives such a value.
         std::optional<caliper_builder::PanelData> last_good;
+        // The shown panel of the frame snapshot that the view was prepared from, for a moved kind.
+        std::shared_ptr<const caliper_builder::ShownPanel> shown;
     };
+    // The shown panel of the frame snapshot for `panel`, or null when the panel reads the panel source.
+    std::shared_ptr<const caliper_builder::ShownPanel> snapshot_panel(const caliper_builder::blueprint::Panel& panel) const;
+    // Prepares the view of `e` from its shown panel. A shown panel that the view already has changes nothing.
+    void show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown);
     void prepare(Entry& e, const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
     // Drops a panel's prepared view and kept data; the panel resolves again when it draws.
     void drop_frame(Entry& e);
@@ -648,6 +662,11 @@ private:
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_;
     BlueprintPanelSource* source_ = nullptr;
     uint64_t revision_ = 0;
+    std::shared_ptr<const caliper_builder::PageBlueprint> page_blueprint_;
+    std::shared_ptr<const caliper_builder::PageFrame> page_frame_;
+    // Whether blueprint_ is the blueprint of page_blueprint_, compared when one of the two changes.
+    bool page_matches_ = false;
+    void match_page();
     PrepareLimits limits_;
     std::map<std::string, Entry> entries_;
     std::map<std::string, Entry> previews_;

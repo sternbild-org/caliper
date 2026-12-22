@@ -3567,7 +3567,10 @@ void BlueprintRuntime::set_blueprint(const blueprint::Blueprint& s) {
         if (it != entries_.end()) {
             Entry e = std::move(it->second);
             entries_.erase(it);
-            if (sources_changed || e.panel != p) e.stale = true;
+            if (sources_changed || e.panel != p) {
+                e.stale = true;
+                e.shown.reset();
+            }
             e.panel = p;
             kept.emplace(p.id, std::move(e));
         } else {
@@ -3578,6 +3581,7 @@ void BlueprintRuntime::set_blueprint(const blueprint::Blueprint& s) {
     }
     for (auto& gone : entries_) textures_.release(gone.second.view.texture);
     entries_ = std::move(kept);
+    match_page();
     ++ui_states_->blueprint_gen;
     ui_states_->scene_review_cache.clear();
     for (auto it = ui_states_->hosts.begin(); it != ui_states_->hosts.end();) {
@@ -3616,6 +3620,7 @@ void BlueprintRuntime::clear_blueprint() {
     ui_states_->drawn_notices.clear();
     ++ui_states_->blueprint_gen;
     blueprint_.reset();
+    match_page();
     layout_ = {};
     // Another instrument is a new scope: its panels start from Loading and the page covers again.
     ++instrument_;
@@ -3710,6 +3715,71 @@ void BlueprintRuntime::prepare(Entry& e, const PanelData& resolved, const bluepr
     bind_scene(e);
 }
 
+void BlueprintRuntime::set_frame_snapshot(std::shared_ptr<const caliper_builder::PageBlueprint> blueprint,
+                                          std::shared_ptr<const caliper_builder::PageFrame> frame) {
+    const bool blueprint_changed = blueprint != page_blueprint_;
+    page_blueprint_ = std::move(blueprint);
+    page_frame_ = std::move(frame);
+    if (blueprint_changed) match_page();
+}
+
+void BlueprintRuntime::match_page() {
+    page_matches_ = blueprint_ && page_blueprint_ && *blueprint_ == page_blueprint_->resolved &&
+                    blueprint_->evaluation_owner == page_blueprint_->resolved.evaluation_owner;
+}
+
+std::shared_ptr<const caliper_builder::ShownPanel> BlueprintRuntime::snapshot_panel(const blueprint::Panel& panel) const {
+    if (!page_matches_ || !page_frame_ || !caliper_builder::shown_by_snapshot(panel.primitive)) return nullptr;
+    for (const auto& shown : page_frame_->shown)
+        if (shown && shown->panel() == panel.id) return shown;
+    return nullptr;
+}
+
+void BlueprintRuntime::show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown) {
+    using caliper_builder::ShownPanel;
+    e.stale = false;
+    if (e.shown == shown) return;
+    const std::shared_ptr<const ShownPanel> before = std::move(e.shown);
+    e.shown = std::move(shown);
+    const ShownPanel& s = *e.shown;
+    const caliper_builder::PanelWait* wait = s.wait();
+    // The snapshot decided the form. The view only carries it to the draw: a held panel draws its
+    // data and reports the wait, and a loading panel has sources that are not complete, or a busy loader.
+    e.view.held_sources = s.phase() == ShownPanel::Phase::held;
+    caliper_builder::PanelData waiting;
+    const caliper_builder::PanelData* data = s.data().get();
+    if (!data) {
+        waiting.panel = e.panel.id;
+        waiting.primitive = e.panel.primitive;
+        if (wait->loader_busy) waiting.error = caliper_builder::Error(caliper_codes::kResolveBusy, "The loader is at work.");
+        else waiting.sources = wait->sources;
+        data = &waiting;
+    }
+    e.view.source_gate = caliper::source_gate(e.view.held_sources && !wait->loader_busy ? wait->sources : data->sources);
+    // The same data with the same options and notice is the same prepared view and the same GPU objects.
+    const auto same_notice = [](const caliper_builder::Error& a, const caliper_builder::Error& b) {
+        return a.code == b.code && a.message == b.message && a.where == b.where;
+    };
+    if (before && s.data() && before->data() == s.data() && before->options() == s.options() &&
+        same_notice(before->notice(), s.notice()))
+        return;
+    // The GPU objects of the view belong to the data that the snapshot held. They go at this frame
+    // boundary, and the draw makes new ones from the new data.
+    textures_.release(e.view.texture);
+    e.view.texture = nullptr;
+    e.view.packed_points.reset();
+    e.view.packed_points_version = 0;
+    e.view.table_rows_json.reset();
+    e.view.table_rows_version = 0;
+    const blueprint::Panel drawn = caliper_builder::panel_with_options(e.panel, s.options());
+    e.view.data = prepare_panel(*blueprint_, drawn, *data, limits_);
+    if (s.notice() && e.view.data.state.ready())
+        e.view.data.notice = panel_state_for_error(s.notice().code, s.notice().where.empty() ? s.notice().code : s.notice().where);
+    e.view.fit_frames = 2;
+    ++e.view.version;
+    e.generation = data->generation;
+}
+
 void BlueprintRuntime::drop_frame(Entry& e) {
     textures_.release(e.view.texture);
     e.view.texture = nullptr;
@@ -3722,6 +3792,7 @@ void BlueprintRuntime::drop_frame(Entry& e) {
     e.view.held_sources = false;
     e.view.progress.reset();
     e.last_good.reset();
+    e.shown.reset();
     e.generation = 0;
     e.stale = true;
 }
@@ -3843,6 +3914,13 @@ void BlueprintRuntime::update_only(const BlueprintLayout* shown) {
         // Also resolve unplaced scene panels when a UI piece may embed them via scene.begin(..., { panel = "..." }).
         const bool keep_unplaced_scene = has_ui_panel && e.panel.primitive == blueprint::Primitive::scene;
         if (shown && !shown->find(kv.first) && !keep_unplaced_scene) continue;   // a hidden tab waits until it shows
+        // A panel of a moved kind takes the frame snapshot: no generation probe, no resolve and no
+        // phase rule here (design: Frame Snapshot).
+        if (auto from_snapshot = snapshot_panel(e.panel)) {
+            show_from_snapshot(e, std::move(from_snapshot));
+            continue;
+        }
+        e.shown.reset();
         // A shown panel whose served data has a new generation is resolved
         // again; the probe reads no data.
         if ((e.panel.primitive == blueprint::Primitive::scene && e.panel.entities.empty()) ||
@@ -4850,7 +4928,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                                   ImGuiWindowFlags_NoBackground)) {
             ImGui::PopStyleVar(2);
             e.view.blueprint_panel = shown.find_panel(lp.id);
-            e.view.instruments = &instruments;
+            // The draw of a moved panel kind gets no pointer into the session.
+            e.view.instruments = e.shown ? nullptr : &instruments;
             e.view.live_header = history_ && history_->frame_cursor().live && !blueprint_preview_;
 #ifndef __EMSCRIPTEN__
             e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
