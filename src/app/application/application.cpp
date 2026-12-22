@@ -13,6 +13,7 @@
 #include "runtime/embed/core_lifecycle.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/instrument_host/host_services.h"
+#include "runtime/renderer/renderer_factory.h"
 #include "runtime/ui/dock_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -133,7 +134,7 @@ bool CaliperApp::initialize() {
     if (hidden_) caliper_host::use_background_activation_policy();
 
     // Renderer seam (docs/instruments/rendering.md): the choice of the
-    // platform's renderer lives in libcaliper's core_lifecycle so every
+    // platform's renderer lives in libcaliper's renderer_factory so every
     // embedder gets the same policy. The host owns the window and starts
     // the renderer below. There is no fallback renderer: where none is
     // chosen or it cannot start, the app refuses with one message.

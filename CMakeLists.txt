@@ -570,8 +570,8 @@ endif()
 # headless layer (caliper_host_lib) with the renderer/bridge/service-vending
 # layer that used to be pinned in the caliper exe — host_services (service
 # registry + vending), tensor_bridge (bridge v1–v1.2) — plus
-# the ordered core lifecycle (core_lifecycle: renderer selection +
-# instrument-canvas ImGui context). The caliper exe is now its first embedder.
+# the renderer selection (renderer_factory) and the ordered core lifecycle
+# (core_lifecycle: instrument-canvas ImGui context). The caliper exe is now its first embedder.
 #
 # caliper_host_lib stays a renderer-free INNER target so caliper_tests remains
 # headless (l1-survey do-not-touch): the renderer/bridge join the graph only at

@@ -25,7 +25,8 @@
 #include "compute/live/live_shm.h"     // session-file helpers (fake a dead session's file)
 #include "compute/live/live_source.h"  // the viewer-side Source (claim words, deterministic)
 #include "runtime/live/live_attach.h"  // the Caliper app's session list and hosted attachment
-#include "runtime/embed/core_lifecycle.h"    // the app-like host: UI contexts, renderer factory
+#include "runtime/embed/core_lifecycle.h"    // the app-like host: UI contexts
+#include "runtime/renderer/host_renderer.h"
 #include "runtime/instrument_host/host_services.h"     // ... and the renderer bound to the tensor bridge
 #include "runtime/embed/render_stats.h"  // copy counters (white-box)
 

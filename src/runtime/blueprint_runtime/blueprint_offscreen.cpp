@@ -13,7 +13,7 @@
 #include "core/stores/export_service.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/ui_scene_host.h"
-#include "runtime/renderer/host_renderer.h"
+#include "runtime/renderer/renderer_factory.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "core/blueprint/frame_diagnostics.h"

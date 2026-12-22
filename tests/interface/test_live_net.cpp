@@ -30,6 +30,7 @@
 #include "core/runner/probe_history_series.h"
 #include "runtime/live/scene_piece_form.h"     // the piece form of scene batches (protocol 3.2 draft)
 #include "runtime/live/scene_queue.h"          // what a source keeps of a scene while the display is paused
+#include "runtime/renderer/host_renderer.h"
 #include "protocol/net/net_sender.h"
 #include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"

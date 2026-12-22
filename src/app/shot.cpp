@@ -21,7 +21,7 @@
 #include "core/names_gen.h"
 #include "runtime/instrument_host/negotiation.h"
 #include "app/pages/instrument_page.h"
-#include "runtime/renderer/host_renderer.h"
+#include "runtime/renderer/renderer_factory.h"
 #include "runtime/ui/dock_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"

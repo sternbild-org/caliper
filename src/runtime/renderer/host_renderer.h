@@ -51,7 +51,7 @@ public:
     // Why the last init() or canvas_init() returned false, in a few words; empty
     // while neither has failed. There is no fallback renderer, so the app,
     // caliper shot and the embedding core refuse with this reason
-    // (renderer_start_refusal in core_lifecycle.h).
+    // (renderer_start_refusal in renderer_factory.h).
     const std::string& start_error() const { return start_error_; }
 
     // Texture ops the bridge builds on. data is tightly-packed RGBA8.

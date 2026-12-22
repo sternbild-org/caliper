@@ -1,8 +1,8 @@
 // ===========================================================================
 // embed_core.cpp — implementation of the embed C ABI (caliper/embed.h) inside
 // libcaliper (Compass R4, L2a). This is the seam that makes "embeddable" true:
-// it COMPOSES the existing pieces the L1 extraction proved out — core_lifecycle
-// (renderer selection + instrument-canvas ImGui context), the service registry
+// it COMPOSES the existing pieces the L1 extraction proved out — renderer_factory
+// (renderer selection), core_lifecycle (instrument-canvas ImGui context), the service registry
 // (services_init/set_renderer/shutdown), the instrument loader, and a frame arc
 // carved from main.cpp::run() — behind a toolkit-free C surface. No new
 // rendering, no new service; just the ordered wiring, GLFW-free.
@@ -37,7 +37,7 @@
 #include "core/jobs/job_system.h"   // complete JobSystem (host_job_system().cancel_all_and_join)
 #include "runtime/instrument_host/host_version.h"
 #include "runtime/instrument_host/frame_watchdog.h"
-#include "runtime/renderer/host_renderer.h"
+#include "runtime/renderer/renderer_factory.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"   // TensorBridge (views), colormap_lut, bridge_last_reject
 
 #include <caliper/abi.h>

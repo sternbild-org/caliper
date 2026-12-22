@@ -18,7 +18,7 @@
 #include "../../../../tests/support/gpu_skip.h"
 #include "../../../../tests/support/test_proc.h"
 
-#include "runtime/embed/core_lifecycle.h"
+#include "runtime/renderer/renderer_factory.h"
 #include "core/stores/metrics_store.h"
 #include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
