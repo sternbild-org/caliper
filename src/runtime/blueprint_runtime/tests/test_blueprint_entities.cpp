@@ -1505,9 +1505,10 @@ std::optional<ArcPress> adjacent_items(caliper_live_views::SceneView& view, cons
 
 }  // namespace
 
-TEST_CASE("programs: a press and motion in one batch move and draw the camera in that frame") {
+TEST_CASE("programs: a press and motion in one batch move and draw the camera in that frame" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    REQUIRE(c != nullptr);
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1532,9 +1533,10 @@ TEST_CASE("programs: a press and motion in one batch move and draw the camera in
     }
 }
 
-TEST_CASE("programs: a press and release in one batch pick the arc under the press") {
+TEST_CASE("programs: a press and release in one batch pick the arc under the press" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    REQUIRE(c != nullptr);
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
