@@ -5,6 +5,18 @@
 schema_version = 1
 
 # ---------------------------------------------------------------------------
+# Contracts
+# ---------------------------------------------------------------------------
+
+[contract.wire_protocol_3_1]
+title = "Wire Protocol 3.1"
+summary = "Peers of this version hold the same values. A different value breaks the connection to an existing peer."
+
+[contract.shared_memory_v2]
+title = "Shared Memory Protocol 2"
+summary = "The values set the binary layout of the shared memory. A different field width changes the layout."
+
+# ---------------------------------------------------------------------------
 # Memory Budgets (C++ Host, Builder, and Shared Machine Sizing)
 # ---------------------------------------------------------------------------
 
@@ -508,7 +520,7 @@ bindings = [
 
 [limit.wire_action_wait_ms]
 summary = "Maximum wait in milliseconds for a queued run control action to start."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "wait"
 value = 600000
@@ -521,7 +533,7 @@ bindings = [
 
 [limit.wire_details_timeout_ms]
 summary = "Maximum wait in milliseconds for a script selection-details callback."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "wait"
 value = 2000
@@ -534,7 +546,7 @@ bindings = [
 
 [limit.wire_reply_wait_ms]
 summary = "Maximum wait in milliseconds before a hub answers an unanswered CONTROL request with timeout."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "wait"
 value = 60000
@@ -1206,7 +1218,7 @@ bindings = [
 
 [limit.wire_max_frame_bytes]
 summary = "Maximum byte size of any single Caliper Net frame."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 67108864
@@ -1219,7 +1231,7 @@ bindings = [
 
 [limit.wire_max_meta_bytes]
 summary = "Maximum byte size of JSON metadata in a Caliper Net wire-protocol frame."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -1232,7 +1244,7 @@ bindings = [
 
 [limit.wire_max_sections]
 summary = "Maximum binary payload sections carried in one Caliper Net wire-protocol frame."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 8
@@ -1244,7 +1256,7 @@ bindings = [
 
 [limit.wire_max_json_depth]
 summary = "Maximum JSON object and array nesting depth in Caliper Net wire-protocol metadata."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 16
@@ -1257,7 +1269,7 @@ bindings = [
 
 [limit.wire_name_max]
 summary = "Maximum byte length of view, source, dimension, parameter, and action names."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 63
@@ -1275,7 +1287,7 @@ bindings = [
 
 [limit.wire_session_id_max]
 summary = "Maximum byte length of a Caliper Net wire-protocol session identifier."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 63
@@ -1297,7 +1309,7 @@ bindings = [
 
 [limit.wire_token_max]
 summary = "Maximum character length of a Caliper Net wire-protocol authentication token."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 128
@@ -1308,7 +1320,7 @@ bindings = [
 
 [limit.wire_max_views]
 summary = "Maximum number of views that one Caliper Net wire-protocol session advertises."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 256
@@ -1319,7 +1331,7 @@ bindings = [
 
 [limit.wire_max_sources]
 summary = "Maximum number of tensor sources declared under one wire view."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 64
@@ -1332,7 +1344,7 @@ bindings = [
 
 [limit.wire_max_dims]
 summary = "Maximum tensor rank across the Caliper Net wire protocol, loaders, and blueprints."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 8
@@ -1348,7 +1360,7 @@ bindings = [
 
 [limit.wire_max_subscriptions]
 summary = "Maximum concurrent view subscriptions allowed on one wire connection."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 256
@@ -1359,7 +1371,7 @@ bindings = [
 
 [limit.wire_max_stats]
 summary = "Maximum numeric entries in a snapshot stats array."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 64
@@ -1371,7 +1383,7 @@ bindings = [
 
 [limit.wire_default_max_extent]
 summary = "Default row and column budget for heatmap and image data views."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 512
@@ -1383,7 +1395,7 @@ bindings = [
 
 [limit.wire_limit_max_extent]
 summary = "Upper bound on requested row and column extent for heatmap and image views."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1395,7 +1407,7 @@ bindings = [
 
 [limit.wire_default_max_points]
 summary = "Default point-count budget for point-cloud data views."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 100000
@@ -1407,7 +1419,7 @@ bindings = [
 
 [limit.wire_limit_max_points]
 summary = "Upper bound on requested point count for a point-cloud data view."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 1000000
@@ -1419,7 +1431,7 @@ bindings = [
 
 [limit.wire_max_bins]
 summary = "Maximum bin count in a histogram snapshot or blueprint histogram panel."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 65536
@@ -1431,7 +1443,7 @@ bindings = [
 
 [limit.wire_series_retain_min]
 summary = "Minimum retained value count that a producer keeps per live series view."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 4096
@@ -1447,7 +1459,7 @@ bindings = [
 
 [limit.wire_series_max_values]
 summary = "Maximum scalar values carried in one SERIES message."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 262144
@@ -1458,7 +1470,7 @@ bindings = [
 
 [limit.wire_max_event_indices]
 summary = "Maximum item indices carried in one viewer EVENT selection list."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 32768
@@ -1472,7 +1484,7 @@ bindings = [
 
 [limit.wire_default_rate_hz]
 summary = "Default subscription frame rate limit in hertz."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 60
@@ -1489,7 +1501,7 @@ bindings = [
 
 [limit.wire_limit_rate_hz]
 summary = "Maximum subscription frame rate in hertz allowed by the Caliper Net wire protocol."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 240
@@ -1500,7 +1512,7 @@ bindings = [
 
 [limit.wire_max_queued_events]
 summary = "Maximum unread viewer events a producer buffers per connection before oldest-event drop."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 256
@@ -1512,7 +1524,7 @@ bindings = [
 
 [limit.wire_max_params]
 summary = "Maximum mutable parameters advertised in one session CONTROLS message."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 64
@@ -1525,7 +1537,7 @@ bindings = [
 
 [limit.wire_max_actions]
 summary = "Maximum runnable actions advertised in one session CONTROLS message."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 64
@@ -1538,7 +1550,7 @@ bindings = [
 
 [limit.wire_max_choices]
 summary = "Maximum options in one choice-type run control parameter."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 64
@@ -1551,7 +1563,7 @@ bindings = [
 
 [limit.wire_text_max]
 summary = "Maximum UTF-8 byte length of control help strings, replies, and blueprint state text."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 1024
@@ -1580,7 +1592,7 @@ bindings = [
 
 [limit.wire_control_rate_hz]
 summary = "Maximum parameter set requests per second sent per parameter."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 30
@@ -1595,7 +1607,7 @@ bindings = [
 
 [limit.wire_max_item_spaces]
 summary = "Maximum linked-selection item spaces declared by one session."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 16
@@ -1608,7 +1620,7 @@ bindings = [
 
 [limit.wire_max_detail_items]
 summary = "Maximum selected items returned in one SELECTION details payload."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 32
@@ -1621,7 +1633,7 @@ bindings = [
 
 [limit.wire_max_detail_fields]
 summary = "Maximum fields per item returned in one SELECTION details payload."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 16
@@ -1634,7 +1646,7 @@ bindings = [
 
 [limit.wire_detail_text_max]
 summary = "Maximum byte length of one string field in a SELECTION details payload."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "input_safety"
 value = 256
@@ -2713,7 +2725,7 @@ bindings = [
 
 [limit.live_shm_max_views]
 summary = "Maximum live views held in the fixed shared-memory control table."
-source = "Fixed by the shared memory protocol v2. A different field width changes the binary layout."
+contract = "shared_memory_v2"
 status = "active"
 class = "input_safety"
 value = 64
@@ -2723,7 +2735,7 @@ bindings = [
 
 [limit.live_shm_slots]
 summary = "Number of snapshot ring slots per non-series view in shared memory."
-source = "Fixed by the shared memory protocol v2. A different field width changes the binary layout."
+contract = "shared_memory_v2"
 status = "active"
 class = "input_safety"
 value = 3
@@ -2733,7 +2745,7 @@ bindings = [
 
 [limit.live_shm_name_max]
 summary = "Fixed byte buffer size of a NUL-terminated view name in shared memory."
-source = "Fixed by the shared memory protocol v2. A different field width changes the binary layout."
+contract = "shared_memory_v2"
 status = "active"
 class = "input_safety"
 value = 64
@@ -2753,7 +2765,7 @@ bindings = [
 
 [limit.live_shm_session_max]
 summary = "Maximum length of the shared memory access token in characters."
-source = "Fixed by the shared memory protocol v2. A different field width changes the binary layout."
+contract = "shared_memory_v2"
 status = "active"
 class = "input_safety"
 value = 20
@@ -2763,7 +2775,7 @@ bindings = [
 
 [limit.live_shm_script_max]
 summary = "Fixed byte buffer size of a NUL-terminated script name in shared memory."
-source = "Fixed by the shared memory protocol v2. A different field width changes the binary layout."
+contract = "shared_memory_v2"
 status = "active"
 class = "input_safety"
 value = 128
@@ -2773,7 +2785,7 @@ bindings = [
 
 [limit.live_shm_stats_bytes]
 summary = "Fixed byte size of the per-slot float statistics region in shared memory."
-source = "Fixed by the shared memory protocol v2. A different field width changes the binary layout."
+contract = "shared_memory_v2"
 status = "active"
 class = "input_safety"
 value = 256
@@ -9827,7 +9839,7 @@ bindings = [
 
 [limit.legacy_release_grace_ms]
 summary = "Compatibility constant for pause release. No wait uses this value."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "tuning"
 value = 10000
@@ -9839,7 +9851,7 @@ bindings = [
 
 [limit.legacy_order_wait_ms]
 summary = "Compatibility constant for pause order. No wait uses this value."
-source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
+contract = "wire_protocol_3_1"
 status = "active"
 class = "tuning"
 value = 2000

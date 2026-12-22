@@ -387,11 +387,13 @@ _CUSTOM_ELEMENTS_DEFINE_RE = re.compile(
 _MD_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 LIMITS_DOC_REL = "docs/reference/limits.md"
-LIMITS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "limit"})
+LIMITS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "contract", "limit"})
+LIMITS_CONTRACT_KEYS: frozenset[str] = frozenset({"title", "summary"})
 LIMITS_ENTRY_KEYS: frozenset[str] = frozenset(
     {
         "bindings",
         "unit",
+        "contract",
         "reason",
         "removed_by",
         "summary",
@@ -618,7 +620,16 @@ def validate_common_entry(
         raise ValueError(f"{ctx}.summary must be a non-empty string")
 
     source = entry.get("source")
-    if reg_name == "limits" and ("reason" in entry or "removed_by" in entry):
+    if reg_name == "limits" and "contract" in entry:
+        # A contract fixes the value and gives no reason for the choice. A
+        # later version of the contract can remove the value.
+        if "source" in entry or "reason" in entry or entry.get("status") != "active":
+            raise ValueError(f"{ctx}: only an active limit without a source can name a contract")
+        if "removed_by" in entry and (
+            not isinstance(entry["removed_by"], str) or not entry["removed_by"].strip()
+        ):
+            raise ValueError(f"{ctx}.removed_by must name a plan item")
+    elif reg_name == "limits" and ("reason" in entry or "removed_by" in entry):
         if entry.get("reason") != "none" or "source" in entry or entry.get("status") != "active":
             raise ValueError(f"{ctx}: only an active limit without a source can have reason = 'none'")
         item = entry.get("removed_by")
@@ -628,6 +639,8 @@ def validate_common_entry(
         raise ValueError(f"{ctx}.source must be a non-empty string")
     elif reg_name == "limits" and source.lower().startswith("no reason"):
         raise ValueError(f"{ctx}: use reason = 'none' and removed_by")
+    elif reg_name == "limits" and source.lower().startswith("fixed by"):
+        raise ValueError(f"{ctx}: name the contract in the contract field")
 
     status = entry.get("status")
     if not isinstance(status, str) or status not in VALID_STATUSES:
@@ -2789,6 +2802,18 @@ def validate_limits(data: dict[str, Any]) -> None:
     if not isinstance(limits, dict) or not limits:
         raise ValueError(f"{reg_rel}: [limit] must be a non-empty table")
 
+    contracts = data.get("contract", {})
+    if not isinstance(contracts, dict):
+        raise ValueError(f"{reg_rel}: [contract] must be a table")  # noqa: TRY004
+    for contract_id, contract in contracts.items():
+        if not isinstance(contract, dict) or contract.keys() != LIMITS_CONTRACT_KEYS or not all(
+            isinstance(text, str) and text.strip() for text in contract.values()
+        ):
+            raise ValueError(f"{reg_rel}: [contract.{contract_id}] needs a title and a summary")
+    unused = sorted(set(contracts) - {row.get("contract") for row in limits.values() if isinstance(row, dict)})
+    if unused:
+        raise ValueError(f"{reg_rel}: no limit names the contract(s): {', '.join(unused)}")
+
     for limit_id, entry in limits.items():
         if not isinstance(limit_id, str) or not LIMITS_ENTRY_ID_RE.fullmatch(limit_id):
             raise ValueError(
@@ -2801,6 +2826,8 @@ def validate_limits(data: dict[str, Any]) -> None:
         unknown = sorted(set(entry.keys()) - LIMITS_ENTRY_KEYS)
         if unknown:
             raise ValueError(f"{ctx} has unknown key(s): {', '.join(unknown)}")
+        if "contract" in entry and entry["contract"] not in contracts:
+            raise ValueError(f"{ctx}: unknown contract {entry['contract']!r}")
 
         limit_class = entry.get("class")
         if not isinstance(limit_class, str) or limit_class not in VALID_LIMIT_CLASSES:
@@ -2988,15 +3015,32 @@ def validate_limit_removals(root: pathlib.Path, data: dict[str, Any]) -> None:
         raise ValueError(f"limits: unknown plan item(s): {', '.join(sorted(unknown))}")
 
 
+def _heading_link(title: str) -> str:
+    # The docs site drops punctuation from a heading anchor.
+    return f"[{title}](#{re.sub(r'[^a-z0-9 -]', '', title.lower()).replace(' ', '-')})"
+
+
+def _format_limit_source(entry: dict[str, Any], contracts: dict[str, Any]) -> str:
+    if "contract" in entry:
+        text = f"{_heading_link(contracts[entry['contract']]['title'])} fixes this value."
+        if "removed_by" in entry:
+            text += f" {_heading_link(entry['removed_by'])} removes it."
+        return text
+    if "removed_by" in entry:
+        return f"No reason. {_heading_link(entry['removed_by'])} removes this value."
+    return md_cell(entry["source"])
+
+
 def render_limits_page(data: dict[str, Any]) -> str:
     """Render docs/reference/limits.md from registry/limits.toml."""
     limits: dict[str, Any] = data["limit"]
+    contracts: dict[str, Any] = data.get("contract", {})
     lines = [
         f"<!-- {gen_banner('limits')} -->",
         "# Product Limits",
         "",
         (
-            "Each row in `registry/limits.toml` gives a source or names the plan item that removes the value. "
+            "Each row in `registry/limits.toml` gives a source, names the contract that fixes the value, or names the plan item that removes it. "
             "The `bindings` list names the files that use the generated value. "
             "A file with a local table also specifies the constant name. "
             "The script `tools/registry.py` checks these references and the remaining code copies. "
@@ -3028,21 +3072,25 @@ def render_limits_page(data: dict[str, Any]) -> str:
             rule_col = _format_limit_rule_or_value(entry)
             override_col = _format_limit_override(entry)
             summary_col = md_cell(entry["summary"])
-            if "removed_by" in entry:
-                item = entry["removed_by"]
-                source_col = f"No reason. [{item}](#{item.lower().replace(' ', '-')}) removes this value."
-            else:
-                source_col = md_cell(entry["source"])
+            source_col = _format_limit_source(entry, contracts)
             lines.append(
                 f"| {limit_col} | {rule_col} | {override_col} | {summary_col} | {source_col} |"
             )
+
+    if contracts:
+        lines.extend(["", "## Limits Fixed by a Contract", "",
+                      "A contract fixes each of these values for one version. It gives no reason for the original choice."])
+        for contract_id, contract in contracts.items():
+            keys = sorted(key for key, entry in limits.items() if entry.get("contract") == contract_id)
+            lines.extend(["", f"### {contract['title']}", "", contract["summary"], ""])
+            lines.extend(f"- {md_code(key)}" for key in keys)
 
     removals: dict[str, list[str]] = {}
     for key, entry in limits.items():
         if "removed_by" in entry:
             removals.setdefault(entry["removed_by"], []).append(key)
     if removals:
-        lines.extend(["", "## Limits Without a Reason", "",
+        lines.extend(["", "## Limits to Remove", "",
                       "Each list names the limits for one item of the [Plan](../roadmap/plan.md)."])
         for item, keys in sorted(removals.items()):
             lines.extend(["", f"### {item}", ""])

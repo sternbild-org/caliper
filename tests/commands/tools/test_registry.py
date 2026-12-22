@@ -3819,11 +3819,36 @@ bindings = ["sdk/clock.py"]
         self.assertIn("No reason. [Registered Limits]", doc)
         self.assertIn("### Registered Limits\n\n- `shader_cache_buckets`", doc)
 
+    def test_a_contract_fixes_a_value_and_appears_in_its_list(self):
+        contract = """
+[contract.wire_3_1]
+title = "Wire Protocol 3.1"
+summary = "Peers hold the same values."
+"""
+        source = 'source = "Measured against standard shader suites."'
+        self._write(self.root, "docs/roadmap/plan.md", "    1. **Stated Ends.** An event ends a wait.\n")
+        self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML.replace(
+            source, 'contract = "wire_3_1"\nremoved_by = "Stated Ends"') + contract)
+        doc = registry.render_limits_page(registry.load_registry(self.root, "limits"))
+        self.assertIn("[Wire Protocol 3.1](#wire-protocol-31) fixes this value. "
+                      "[Stated Ends](#stated-ends) removes it.", doc)
+        self.assertIn("### Wire Protocol 3.1\n\nPeers hold the same values.\n\n- `shader_cache_buckets`", doc)
+        for toml, error in (
+            (SAMPLE_LIMITS_TOML.replace(source, 'contract = "wire_3_1"'), "unknown contract"),
+            (SAMPLE_LIMITS_TOML + contract, "no limit names the contract"),
+            (SAMPLE_LIMITS_TOML.replace(source, source + '\ncontract = "wire_3_1"') + contract, "without a source"),
+            (SAMPLE_LIMITS_TOML.replace(source, 'source = "Fixed by wire protocol 3.1."'), "contract field"),
+        ):
+            with self.subTest(error=error):
+                self._stage_limits_repo(self.root, toml)
+                with self.assertRaisesRegex(ValueError, error):
+                    registry.load_registry(self.root, "limits")
+
     def test_saved_piece_is_checked_without_a_rewrite(self):
         self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML + """
 [limit.slider_max]
 summary = "Slider bound."
-source = "Fixed by the saved piece version."
+source = "The saved piece version holds this value."
 status = "active"
 class = "input_safety"
 value = 1000

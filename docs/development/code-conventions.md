@@ -123,7 +123,9 @@ Add a fixed duration or size limit to `registry/limits.toml`. Give its reason in
 For an existing value without a reason, omit `source` and set `reason = "none"`.
 Set `removed_by` to the name of the pull request item in the [Plan](../roadmap/plan.md).
 The [Product Limits](../reference/limits.md) page lists these values by item.
-A fixed contract explains why a value must stay compatible. It gives no evidence for the original choice.
+When a wire or format version fixes a value, omit `source` and set `contract` to a `[contract]` entry of the same file.
+A contract explains why a value must stay compatible. It gives no evidence for the original choice.
+Such a value also takes `removed_by` when a plan item replaces it in a later version.
 
 Set `unit` to `s`, `ms`, `us` or `ns` for a duration. The generated C++ type uses `std::chrono::duration`.
 Python uses `NewType` and TypeScript uses a named number type for each unit.
