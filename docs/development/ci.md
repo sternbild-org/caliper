@@ -1,15 +1,17 @@
 # CI
 
-Caliper builds and checks code on GitHub Actions. The workflows validate native binaries, sanitizer builds, Linux builds, Caliper JS, shaders, the WGSL library, interpretability fixtures, packaged releases, the landing site, and documentation.
+Caliper builds and checks code on GitHub Actions. The table gives the scope of each workflow.
 
 ## Workflows
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
 | Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) on the merge tree. |
+| Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Build | `.github/workflows/build.yml` | Every pull request, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, runs no native job on draft or docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
-| Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data. |
+| Layout | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
+| Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data, and checks that no retired word gains uses. |
 | Linux | `.github/workflows/linux.yml` | Every pull request with drafts, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds the app and the builder without Torch and CUDA on a hosted Linux aarch64 runner and runs the tests that need no GPU ([Linux Workflow](#linux-workflow)). |
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources or package scripts, plus manual runs | Builds WebAssembly views for Caliper JS with Emscripten, runs Playwright in Chromium and uploads `caliper-views`. Builds the wheel on `main` or manual runs. |
 | Nightly Tests | `.github/workflows/nightly.yml` | Daily at 09:23 UTC and manual runs | Runs native tests with the `nightly` label on macOS and Windows, browser bounds, pixel parity, and packaged install on macOS, plus the TSan stress job. |
@@ -29,9 +31,11 @@ GitHub selects most workflows of a pull request from the changed files. Those wo
 
 Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
-Build, Linux, Sanitizers and the web workflow read the scope checker from the event base. They look for `sanitizer_expectations.py` in `tools/` first. They use the copy in `tools/` only if the first path is absent. A checker failure ends the scope job.
+Build, Linux, Sanitizers and the Caliper JS workflow read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
+
+The `identity` job also runs `tools/registry.py --check-retired` with the event base: the base commit of the pull request, or the base commit of the merge group. The check counts the uses of each retired word in rename at that commit and in the checked-out tree, and it fails when a count rises. It fails too when the checkout does not hold the base commit. [Naming](code-conventions.md#naming) in Code Conventions gives the rule.
 
 The job rejects absolute contributor home paths in commit messages, tracked text, the built site and the built docs. It checks each path on the line. The job fails if it cannot read the range, build the pages or check the output.
 
@@ -42,6 +46,18 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
 Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `windows`, `linux` and `identity`. Each of these jobs reports on every pull request that is not a draft. When a scope job finds no native work, the job still reports a result, thus a docs-only pull request is not blocked. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+
+## Layout Checks
+
+The Layout workflow checks all tracked paths because a test can occur in any folder. A documentation change can also change the [Layers](system-architecture.md#layers) table. The workflow uses the merge checkout for pull requests and merge groups. Run the same commands from the repository root.
+
+```sh
+python3 -m unittest tests/commands/tools/test_check_layout.py -v
+python3 tools/check_layout.py layers
+python3 tools/check_layout.py tests
+```
+
+The first layout check reports each missing or extra layer folder under `src/`. It needs the tracked table in System Architecture. The second check applies [Test Structure](testing.md#test-structure) to the test files. An empty test inventory fails the comparison.
 
 ## Lane Workflows
 
@@ -166,6 +182,30 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 python -m pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
 
+## Unused Code
+
+The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-code) applies to source files and tests.
+The workflow reads the CMake File API after configuration on macOS, Windows and Linux.
+It also reads the separate WebAssembly project on macOS.
+The `unused` job combines the four lists because each build selects different platform files.
+
+Each native translation unit under `src/` must belong to a target.
+Headers can belong to a target directly, through a compile definition or through includes from a target source.
+An isolated group of headers fails the check even if the headers include each other.
+The device target names the CUDA source because the Windows build embeds its precompiled PTX.
+
+Vulture checks tracked Python files for unused imports, unused arguments and unreachable code.
+Vulture assigns those categories a confidence of 90 or 100.
+Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
+Use the full report with coverage data before you remove a function.
+
+Knip starts at the Caliper JS bundle entry points in `sdk/js/` and the page and test entry points in `web/`.
+The registry generates a complete set of constants for each language.
+Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
+The device table in `sdk/js/devices.gen.ts` has no web reader.
+[Device Adapter Follow-Ups](https://github.com/sternbild-org/caliper/pull/100) changes its generator and reference tables.
+Remove the file exception when the device work removes the TypeScript output or adds a web reader.
+
 ## Site Checks
 
 `.github/workflows/site.yml` checks the landing site in `site/` on pull requests and manual runs:
@@ -189,8 +229,10 @@ Run the commands from the repository root in a Python environment.
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
-The check compares the generated rules with the Layers tables and the public headers in `src/DEPS`.
+The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the public headers of the CMake targets.
+Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
 Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
+A target of a layer names its public headers in the CMake property `PUBLIC_HEADER`. The other headers of the target are private to the layer.
 
 Import Linter checks [Caliper Py imports](code-conventions.md#file-placement-and-includes).
 Each violation fails the check because the base package must work without the optional dependencies.
@@ -203,15 +245,13 @@ The [platform check](system-architecture.md#architecture-properties) examines pr
 It counts each directive once, even when a condition spans lines or names more than one platform.
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
 
-A check without a `baseline.txt` file rejects every violation.
-The include and platform checks each have this file.
-The file lists each path with a violation once, in sort order.
-Remove a path when its last violation goes.
-A move or split can change the paths because the number of files does not measure violations.
-Use `--write` to update the list in the same change.
-Each check rejects missing or stale paths and any increase in its total number of violations.
-These two checks compare the proposed tree with the event base in CI and with `HEAD` locally.
-Add `--base origin/main` to either command to check the full change after a rebase.
+Every include and import must pass, and those checks have no exceptions.
+The platform check rejects a condition that the base does not have, because [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) still removes the present ones.
+It counts the uses of the text of each condition at the base commit and in the tree, and it fails when a count rises.
+The path is not part of the count, thus a move, a split or a removal passes with no other edit.
+The message names each new condition and the files that gained a use.
+The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another one.
+`--list` shows the files that still hold conditions.
 Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolated cases.
 
 ## Documentation Checks

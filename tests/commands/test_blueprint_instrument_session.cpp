@@ -214,7 +214,8 @@ TEST_CASE("a demo update preserves the local piece version and the hash pin of a
     REQUIRE(scores);
     REQUIRE(scores->piece);
     const auto base_version = scores->piece->version;
-    json pin{{"name", "mnist_probe_scores"}, {"version", base_version}, {"from", "workspace"}};
+    const auto piece_name = scores->piece->name;
+    json pin{{"name", piece_name}, {"version", base_version}, {"from", "workspace"}};
     auto piece = run(s, "piece.show", pin).at("piece");
     piece.erase("hash");
     piece.erase("version");
@@ -229,7 +230,7 @@ TEST_CASE("a demo update preserves the local piece version and the hash pin of a
     piece["description"] = "Bundled version";
     const auto incoming_update = run(*incoming.session, "piece.update", {{"piece", piece}});
     REQUIRE(incoming_update.at("hash").get<std::string>() != local_hash);
-    const std::string piece_dir = "pieces/mnist_probe_scores/" + std::to_string(new_version);
+    const std::string piece_dir = "pieces/" + piece_name + "/" + std::to_string(new_version);
     std::ofstream(bundle / piece_dir / "NOTICE.txt") << "Bundled addition\n";
     std::vector<std::string> skipped;
     REQUIRE_MESSAGE(materialize_demo_workspace(demo, demos, &ws, &error,

@@ -919,11 +919,12 @@ copies = [
 
 [limit.piece_ui_frame_ms_max]
 summary = "Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check."
-source = "Matches one 60 Hz display frame interval (16 ms) and piece_limits::kFrameMsMax in src/runtime/interface_engine/ui_limits.h."
+source = "One 60 Hz display interval permits 16 whole milliseconds. The manifest and blueprint.check use the same ceiling."
 status = "active"
 class = "wait"
 value = 16
 copies = [
+    { file = "src/compute/programs/piece.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kQualityFrameMs = (?P<value>\d+)\.0;' },
 ]
@@ -2388,9 +2389,7 @@ class = "input_safety"
 value = 4096
 copies = [
     { file = "src/protocol/net/wire_controls.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
-    { file = "examples/mnist/pieces/mnist_probe_scores/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "examples/mnist/pieces/mnist_probe_scores/4/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
-    { file = "examples/mnist/pieces/spatial_robustness/1/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "examples/mnist/pieces/spatial_robustness/2/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
     { file = "sdk/python/caliper/_interpret_protocol.py", pattern = '^EVAL_REPLY_ROWS_MAX = (?P<value>\d+)$' },
@@ -4744,12 +4743,12 @@ copies = [
 
 [limit.camera_click_tolerance_pt]
 summary = "Maximum pointer travel in points during a press classified as a camera click."
-source = "2.0-point click threshold in src/runtime/live/camera_click.h."
+source = "The scene camera and Caliper JS share the click tolerance in points and CSS pixels."
 status = "active"
 class = "tuning"
 value = 2.0
 copies = [
-    { file = "src/runtime/live/camera_click.h", pattern = 'kCameraClickTolerance = (?P<value>\d+\.\d+)f;' },
+    { file = "src/runtime/scene/camera_defaults.h", pattern = 'kCameraClickTolerance = (?P<value>\d+\.\d+)f;' },
 ]
 
 [limit.camera_orbit_max_elevation_deg]
@@ -5858,12 +5857,12 @@ copies = [
 
 [limit.py_dataview_request_bytes]
 summary = "Maximum JSON text size accepted by `parse_request` for one data view."
-source = "Input parser bound in `sdk/python/caliper/_dataview.py`."
+source = "Input parser bound in `sdk/python/caliper/_dataview_request.py`."
 status = "active"
 class = "input_safety"
 value = "64 KiB"
 copies = [
-    { file = "sdk/python/caliper/_dataview.py", pattern = '^REQUEST_BYTES_LIMIT = 64 \* 1024\b' },
+    { file = "sdk/python/caliper/_dataview_request.py", pattern = '^REQUEST_BYTES_LIMIT = 64 \* 1024\b' },
 ]
 
 [limit.py_dataview_pending_limit]
@@ -6080,12 +6079,12 @@ copies = [
 
 [limit.py_interp_index_max_tokens]
 summary = "Maximum corpus tokens accepted when building an interpretability feature index."
-source = "Index build bound in `sdk/python/caliper/interp/_index.py`."
+source = "Index build bound in `sdk/python/caliper/interp/_index_build.py`."
 status = "active"
 class = "input_safety"
 value = 2000000
 copies = [
-    { file = "sdk/python/caliper/interp/_index.py", pattern = '^MAX_TOKENS = 2_000_000$' },
+    { file = "sdk/python/caliper/interp/_index_build.py", pattern = '^MAX_TOKENS = 2_000_000$' },
 ]
 
 [limit.py_loader_host_max_outputs]
@@ -6982,7 +6981,7 @@ status = "active"
 class = "tuning"
 value = 16
 copies = [
-    { file = "sdk/python/caliper/interp/_index.py", pattern = '^TOP_EXAMPLES = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/interp/_index_build.py", pattern = '^TOP_EXAMPLES = (?P<value>\d+)$' },
 ]
 
 [limit.py_interp_window_tokens]

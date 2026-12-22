@@ -14,4 +14,12 @@ inline constexpr double kDefaultAzimuth = 0.95;
 inline constexpr double kDefaultElevation = 0.42;
 inline constexpr double kDefaultFitMargin = 1.15;
 
+// Match the two-point tolerance of Caliper JS in CSS pixels. Use the maximum
+// travel because a return to the press point must not undo an earlier drag.
+// The pointer reports squared distance, so compare it to the squared limit.
+inline constexpr float kCameraClickTolerance = 2.0f;
+inline bool camera_press_is_click(float max_distance_sqr) {
+    return max_distance_sqr <= kCameraClickTolerance * kCameraClickTolerance;
+}
+
 }  // namespace caliper_scene

@@ -243,7 +243,7 @@ The C++ example can use the MNIST data cache from the Python example. From the c
 
 ```sh
 ./cmake-build-mnist/mnist_train --mode app --device cuda \
-  --steps 80 --probe-every 5 --pace 0.05 --assets "$PWD/python/caliper/_web"
+  --steps 80 --probe-every 5 --pace 0.05 --assets "$PWD/sdk/python/caliper/_web"
 ```
 
 Open the private stream link in the local browser. Apply the same `embedding` payload check and confirm that the trainer prints `done`. Both senders complete the copies of the CUDA embedding points and labels to host memory before they send the snapshot.
@@ -296,6 +296,33 @@ python3 tools/shaders/generate.py --check
 ```
 
 Pass `--check` to verify byte-exact agreement with committed files, or `--driver <exe>` to reuse a prebuilt `caliper-naga-driver`. Because generated shader headers stay committed, standard C++ builds need no Rust for built-in shaders.
+
+## Unused Code Checks
+
+Use the Python environment of the checkout. Install the pinned tools and run the [CI checks](ci.md#unused-code) from the repository root.
+
+```sh
+uv pip install --group unused
+git ls-files -z '*.py' | xargs -0 python -m vulture
+npm --prefix web ci
+npm --prefix web run unused
+```
+
+For the full Vulture report, add `--min-confidence 60` to the Vulture command.
+The `coverage` dependency group supplies coverage.py for Python runs.
+
+To export a target list, request the CMake codemodel before you configure the build.
+For example, these commands export the native list for one platform.
+
+```sh
+mkdir -p cmake-build-notorch/.cmake/api/v1/query
+touch cmake-build-notorch/.cmake/api/v1/query/codemodel-v2
+cmake --preset release-notorch
+python tools/check_cmake_membership.py --build cmake-build-notorch > native.txt
+```
+
+Use `--check` with the path lists from all platforms and WebAssembly.
+A single list omits files that only another platform uses.
 
 ## Reference Generation and Documentation Preview
 

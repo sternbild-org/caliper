@@ -592,6 +592,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
     try {
         std::unique_ptr<Session> s(new Session());
         Impl& im = *s->impl_;
+        im.events = options.events ? options.events : std::make_shared<EventRing>();
         im.options = std::move(options);
         // The person's settings that set what an agent may do: no command
         // writes, replaces or removes them (loaders/paths.h).
@@ -742,7 +743,6 @@ CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
 LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
-LoaderCatalogProvider& Session::loader_catalog() { return *impl_->provider; }
 
 CommandResult Session::invoke(CommandInvocation invocation) {
     {
@@ -758,7 +758,6 @@ void Session::set_run_control(RunControl* control) { impl_->run_control.store(co
 void Session::set_model_runner(ModelRunner* runner) { impl_->model_runner.store(runner); }
 ModelRunner* Session::model_runner() const { return impl_->model_runner.load(); }
 void Session::set_chat_control(ChatControl* control) { impl_->chat_control.store(control); }
-ChatControl* Session::chat_control() const { return impl_->chat_control.load(); }
 void Session::set_program_host(ProgramHost* host) {
     impl_->program_host.store(host);
     impl_->hosts_dirty.store(true, std::memory_order_release);
@@ -939,7 +938,10 @@ void Session::close() {
     if (impl_->queue) impl_->queue->shutdown();
     if (impl_->registry) impl_->registry->stop_commands();
     if (impl_->state_writer) impl_->state_writer->close();
-    impl_->events->close();  // wakes a caller held in wait_for_events()
+    // Only the creator closes the ring. A failed open may share it with
+    // the host job that must still publish the failure.
+    if (impl_->events && !impl_->options.events) impl_->events->close();
+    else if (impl_->queue) impl_->events->end_session();
     if (impl_->registry) impl_->registry->set_journal(nullptr);
     if (impl_->journal) impl_->journal->close();
     impl_->checkpoint_owner.reset();

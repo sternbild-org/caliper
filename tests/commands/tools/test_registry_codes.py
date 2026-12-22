@@ -1419,7 +1419,7 @@ copies = [{ file = "src/core/blueprint/validate.cpp", pattern = "blueprint" }]
 
         scanned_codes_rels = {rel for _, rel in registry_codes._iter_codes_scan_files(self.root)}
         scanned_env_rels = {rel for _, rel in registry._iter_env_scan_files(self.root)}
-        scanned_retired_rels = {rel for _, rel in registry._iter_retired_code_files(self.root)}
+        scanned_retired_rels = {rel for rel, _ in registry._retired_tree_texts(self.root)}
         for rel in targets:
             self.assertNotIn(rel, scanned_codes_rels)
             self.assertNotIn(rel, scanned_env_rels)
