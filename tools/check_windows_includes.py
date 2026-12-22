@@ -59,6 +59,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
+    "src/runtime/ui/platform/symbol_face_mac.cpp",
     "tests/commands/platform/test_command_server_posix.cpp",
     "tests/commands/platform/test_piece_links_posix.cpp",
     "src/protocol/platform/environment_mac.cpp",
@@ -162,6 +163,7 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/runtime/ui/platform/symbol_face_none.cpp": "src/runtime/ui/platform/symbol_face_mac.cpp",
     "src/core/platform/crash_guard_win.cpp": "src/core/platform/crash_guard_posix.cpp",
     "src/core/platform/mouse_latency_unsupported.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
     "src/core/platform/tests/test_device_cuda.cpp": "src/core/platform/tests/test_device_mac.cpp",

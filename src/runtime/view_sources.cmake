@@ -39,6 +39,11 @@ endif()
 set(CALIPER_STYLE_SOURCES
     ${_runtime_dir}/ui/sternbild_theme.cpp
     ${_runtime_dir}/ui/sternbild_fonts.cpp)
+if(APPLE)
+    list(APPEND CALIPER_STYLE_SOURCES ${_runtime_dir}/ui/platform/symbol_face_mac.cpp)
+else()
+    list(APPEND CALIPER_STYLE_SOURCES ${_runtime_dir}/ui/platform/symbol_face_none.cpp)
+endif()
 
 set(_engine "${_runtime_dir}/interface_engine")
 set(CALIPER_VM_SOURCES
