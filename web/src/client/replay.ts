@@ -53,7 +53,7 @@ interface FramePeer {
   nextSeq: number;
 }
 
-export interface FramePeerHandle {
+interface FramePeerHandle {
   receive(bytes: Uint8Array): void;
   detach(): void;
 }

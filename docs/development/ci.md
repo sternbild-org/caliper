@@ -8,6 +8,7 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 |---|---|---|---|
 | Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. Nightly Tests also calls Build. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, skips native jobs for docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
+| Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
 | Linux | `.github/workflows/linux.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds the app and the builder without Torch and CUDA on a hosted Linux aarch64 runner and runs the tests that need no GPU ([Linux Workflow](#linux-workflow)). |
 | `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `web/`, WebAssembly sources, or packaging scripts, plus merge groups, manual runs and Nightly Tests | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
@@ -24,13 +25,13 @@ A new revision cancels earlier checks of the same pull request. Independent manu
 
 ## Workflow Selection and Merging
 
-GitHub checks identity and native scope on every pull request. The path filters select the other workflows. For example, a change to a site page selects Site. A change to a documentation page selects Docs. Both changes skip native builds.
+GitHub checks identity, unused code and native scope on every pull request. The path filters select the other workflows. For example, a change to a site page selects Site. A change to a documentation page selects Docs. Both changes skip native builds.
 
 Build, Linux and Sanitizers check each draft revision. A change of review state does not require a second build. A merge group checks the combined revision.
 
 Build, Linux, Sanitizers and the Caliper JS workflow use the `native-scope` action. It reads `tools/sanitizer_expectations.py` from the event base for pull requests and merge groups. A failed Git comparison selects the native jobs. A failed action or an invalid result fails the scope check. Only an explicit `native=false` result exempts a change. Push events use the separate path filters in the workflow files.
 
-The read-only `identity` job cancels only superseded revisions of one pull request. It uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
+The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
 The `identity` job runs `tools/registry.py --check-retired` before the site and documentation builds. The base is the pull request base, the merge group base or the commit before the push. The check compares the count for each word under rename at that base and in the checkout. A higher count or a missing base commit fails the check. [Naming](code-conventions.md#naming) in Code Conventions gives the rule.
 
@@ -166,6 +167,30 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 ```sh
 python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
+
+## Unused Code
+
+The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-code) applies to source files and tests.
+Each `sources` job uses `native-sources` and reads the CMake File API after configuration with `release-notorch`. The macOS job also configures the separate WebAssembly project with the shared Emscripten action. The `unused` job combines the four lists because each build selects different platform files.
+
+The Linux configuration includes the CUDA tests. Windows enables the builder to include its child process code. These jobs need no GPU because they inspect target membership without a build.
+
+Each native translation unit under `src/` must belong to a target.
+Headers can belong to a target directly, through a compile definition or through includes from a target source.
+An isolated group of headers fails the check even if the headers include each other.
+The device target names the CUDA source because the Windows build embeds its precompiled PTX.
+
+Vulture checks tracked Python files for unused imports, unused arguments and unreachable code.
+Vulture assigns those categories a confidence of 90 or 100.
+Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
+Use the full report with coverage data before you remove a function.
+
+Knip starts at the bundle and test entry points of Caliper JS.
+The registry generates a complete set of constants for each language.
+Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
+The device table in `web/src/devices.gen.ts` has no web reader.
+[Device Adapter Follow-Ups](https://github.com/sternbild-org/caliper/pull/100) changes its generator and reference tables.
+Remove the file exception when the device work removes the TypeScript output or adds a web reader.
 
 ## Site Checks
 

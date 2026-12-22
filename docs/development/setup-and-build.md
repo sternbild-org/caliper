@@ -290,6 +290,33 @@ python3 tools/shaders/generate.py --check
 
 Pass `--check` to verify byte-exact agreement with committed files, or `--driver <exe>` to reuse a prebuilt `caliper-naga-driver`. Because generated shader headers stay committed, standard C++ builds need no Rust for built-in shaders.
 
+## Unused Code Checks
+
+Use the Python environment of the checkout. Install the pinned tools and run the [CI checks](ci.md#unused-code) from the repository root.
+
+```sh
+uv pip install --group unused
+git ls-files -z '*.py' | xargs -0 python -m vulture
+npm --prefix web ci
+npm --prefix web run unused
+```
+
+For the full Vulture report, add `--min-confidence 60` to the Vulture command.
+The `coverage` dependency group supplies coverage.py for Python runs.
+
+To export a target list, request the CMake codemodel before you configure the build.
+For example, these commands export the native list for one platform.
+
+```sh
+mkdir -p cmake-build-notorch/.cmake/api/v1/query
+touch cmake-build-notorch/.cmake/api/v1/query/codemodel-v2
+cmake --preset release-notorch
+python tools/check_cmake_membership.py --build cmake-build-notorch > native.txt
+```
+
+Use `--check` with the path lists from all platforms and WebAssembly.
+A single list omits files that only another platform uses.
+
 ## Reference Generation and Documentation Preview
 
 Two scripts generate committed reference pages from repository sources. [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) gives the rule for these pages.
