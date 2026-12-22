@@ -99,7 +99,9 @@ The drain gives handlers and reply functions a token that identifies its turn.
 The memory pressure monitor posts a request to the queue.
 After each change, the drain gives the state writer one snapshot of the document, previews and history.
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
-The writer returns completed snapshots under its mutex before the drain can reuse a history stack.
+The writer can release a snapshot after it writes the data.
+The drain creates new history stacks for each edit and copies the records of each step that changes.
+An earlier reader can release the last shared reference before the edit. The reference count alone cannot order the read and the edit.
 Each document or preview edit creates a new version. The drain applies the preview edits to the new document before it releases the document lock.
 If an edit no longer applies, the preview reports a conflict. An undo can restore its base.
 The preview reader and the panel resolver take both versions under the same lock. They can then read the data on another thread.

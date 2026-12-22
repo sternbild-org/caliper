@@ -4,6 +4,7 @@
 // instrument files and the approval policy, the SessionHost binding, and the
 // failure paths of each.
 #include <core/session/session.h>
+#include <core/session/session_internal.h>
 #include <core/session/history.h>
 #include <core/workspace/workspace_files.h>
 
@@ -540,6 +541,46 @@ ui = "return { draw = function(ctx) end }"
     ok(*f.s, "history.redo");
     CHECK(f.s->open_blueprint()->blueprint.instrument.title == std::optional<std::string>("Two"));
     ok(*f.s, "history.undo");
+}
+
+TEST_CASE("document edits replace the last published version and preserve a reader's version") {
+    Session::Impl state;
+    state.doc = std::make_shared<Document>();
+    std::weak_ptr<const Document> previous = state.doc;
+    state.change_blueprint({}, false, 0, true);
+    CHECK(previous.expired());
+
+    const auto reader = state.doc;
+    state.change_blueprint({}, false, 0, false);
+    CHECK(reader->staged);
+    CHECK_FALSE(state.doc->staged);
+}
+
+TEST_CASE("preview edits replace the last published version and preserve a reader's version") {
+    Session::Impl state;
+    state.doc = std::make_shared<Document>();
+    CommandInvocation begin;
+    begin.args = {{"id", "draft"}};
+    REQUIRE(state.preview_begin({begin, {}}).error.ok());
+    std::shared_ptr<const Preview> view;
+    std::shared_ptr<const Document> document;
+    REQUIRE(state.read_preview("draft", view, document).ok());
+    std::weak_ptr<const Preview> previous = view;
+    view.reset();  // The session must be the only owner at the first edit.
+
+    CommandInvocation add;
+    add.name = "source.add";
+    add.preview = "draft";
+    add.args = {{"id", "first"}, {"sql", "SELECT 1 AS value"}};
+    REQUIRE(state.blueprint_edit({add, {}}).error.ok());
+    CHECK(previous.expired());
+    REQUIRE(state.read_preview("draft", view, document).ok());
+    REQUIRE(view);
+    add.args["id"] = "second";
+    REQUIRE(state.blueprint_edit({add, {}}).error.ok());
+    CHECK(view->stack.size() == 1);
+    CHECK(view->shadow.find_source("first"));
+    CHECK_FALSE(view->shadow.find_source("second"));
 }
 
 TEST_CASE("a document replacement reserves redo space before undo and restores a later save") {
@@ -1553,7 +1594,7 @@ TEST_CASE("a checkpoint keeps one document, preview and history across edits") {
     second.get_future().wait();
     const auto path = f.ws + "/session/state.json";
     const auto saved = read_text(path);
-    // The writer returned the first version. The next submission releases its last reference.
+    // The writer finished the first version. A new edit must leave the next snapshot intact.
     ok(*f.s, "source.add", {{"id", "next"}, {"sql", "SELECT 3"}});
     release_second.set_value();
     third.get_future().wait();
