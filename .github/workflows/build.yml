@@ -782,7 +782,7 @@ jobs:
   # once and save its archive, and the test jobs do not run. The release kind includes the Python modules
   # and the targets that the preset leaves out. A manual run makes the same builds and saves nothing.
   cache-release:
-    if: &cache-check ${{ !inputs.nightly && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    if: &cache-check ${{ !cancelled() && !inputs.nightly && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-15
     steps:
       - *checkout
@@ -1030,6 +1030,21 @@ jobs:
       - *build-linux
       - *save-objects
       - *save-archives
+
+  # Each save leaves the archive of an earlier commit behind. On a push to main this job deletes it, and
+  # on a manual run it only lists what it would delete.
+  old-caches:
+    needs: [cache-release, cache-debug, cache-windows, cache-linux]
+    if: *cache-check
+    permissions:
+      contents: read
+      actions: write  # Only this job can delete an archive, and it builds nothing.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/old-caches
 
   reach:
     # A shared run ties all three CTest inventories to the same revision.

@@ -68,6 +68,8 @@ The cache jobs run after each merge. Each one builds one kind and saves its arch
 
 A failed cache job shows that `main` does not build, although its merge group did. A manual run of Build or Sanitizers also runs the cache jobs and saves nothing. Use it to check a change to them on a branch.
 
+The job `old-caches` runs after the cache jobs of each workflow. It keeps the newest archive of each kind on `main` and deletes the older ones, because a restore takes the newest one. The kind is the part of the key before the commit or the hash of the inputs. A manual run only lists what the job would delete. The archives of CodeQL stay, because CodeQL manages them.
+
 After a merge, `Browser views` builds the module for the artifact `caliper-views` and builds the wheel, but it leaves out its tests. The scheduled run of Nightly Tests keeps its full set of tests.
 
 ## Layout Checks
@@ -376,7 +378,7 @@ The release build and the debug build of macOS each have an archive, because the
 
 **Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure. The `cache-release` job calls it again after its builds to save both archives. The jobs `cache-windows` and `cache-linux` save the dependency archives of their systems. Other branches can read caches from the default branch. Thus only trusted pushes and scheduled runs on `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
 
-**Size and eviction.** The cache inventory on December 21, 2026 used 10064 MiB of the 10 GiB allowance. At that time, the archives held the objects of many commits. The limit of `sccache` is 1 GiB for each kind, which is more than the objects of one build of each kind. GitHub evicts old entries when the repository needs space.
+**Size and eviction.** The cache inventory on December 21, 2026 used 10064 MiB of the 10 GiB allowance. At that time, the archives held the objects of many commits. The limit of `sccache` is 1 GiB for each kind, which is more than the objects of one build of each kind. The `old-caches` job keeps one archive of each kind. GitHub also removes an archive that no job read for seven days, and it evicts old entries when the repository needs space.
 
 **Cache invalidation causes:**
 

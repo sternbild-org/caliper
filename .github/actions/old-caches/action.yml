@@ -1,0 +1,30 @@
+name: Old Caches
+description: Delete each archive of main that a newer archive of the same kind replaces.
+# The job of the caller needs the permission actions: write. Give it to a job without a build,
+# because a build runs code of the dependencies.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DELETE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+      run: |
+        # A key holds the kind of the archive, then a commit or a hash of the inputs, and for some kinds
+        # the run. A restore takes the newest archive of its kind. GitHub removes an old one only when no
+        # job read it for seven days or when the store is full, and then it can remove a needed one.
+        # Archives with different versions have different paths, thus they serve different jobs.
+        # CodeQL manages its own archives.
+        old=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" --jq '
+          .actions_caches[] | select(.key | startswith("codeql-") | not)
+          | [(.key | sub("-([0-9a-f]{64}|[0-9a-f]{40})(-.*)?$"; "")) + " " + .version, .id, .size_in_bytes, .key] | @tsv' |
+          awk -F'\t' 'seen[$1]++ { print $2 "\t" $4; next } { kept += $3 }
+            END { printf "The newest archives use %d MiB.\n", kept / 1048576 > "/dev/stderr" }')
+        while IFS=$'\t' read -r id key; do
+          [ -n "$id" ] || continue
+          echo "Replaced: $key"
+          if [ "$DELETE" = true ]; then
+            # The other workflow with this step can delete the same archive first.
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || echo "::warning::Could not delete $key"
+          fi
+        done <<< "$old"

@@ -47,7 +47,9 @@ jobs:
     if: &run-tests ${{ !cancelled() && needs.guard.outputs.unchanged != 'true' }}
     permissions:
       contents: read
-      actions: read  # A caller must grant each permission that a job of the called workflow requests.
+      # A caller must grant each permission that a job of the called workflow requests, also for a job
+      # that does not run at night. Only old-caches requests this one.
+      actions: write
     uses: ./.github/workflows/build.yml
     with:
       nightly: true
@@ -67,7 +69,7 @@ jobs:
     if: *run-tests
     permissions:
       contents: read
-      actions: read
+      actions: write  # As for Build.
     uses: ./.github/workflows/sanitizers.yml
     with:
       stress: true

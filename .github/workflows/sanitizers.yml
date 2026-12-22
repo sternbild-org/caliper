@@ -242,6 +242,22 @@ jobs:
         with:
           key: ${{ steps.sccache.outputs.save-key }}
 
+  # Each save leaves the archive of an earlier commit behind. On a push to main this job deletes it, and
+  # on a manual run it only lists what it would delete.
+  old-caches:
+    name: old-sanitizer-caches
+    needs: cache
+    if: ${{ !cancelled() && !inputs.stress && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    permissions:
+      contents: read
+      actions: write  # Only this job can delete an archive, and it builds nothing.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/old-caches
+
   # The jobs of one sanitizer supply one required check. A matrix has the result success only if each of
   # its jobs has it. Report failed or missing jobs, but never turn a superseded run into a failure.
   asan:
