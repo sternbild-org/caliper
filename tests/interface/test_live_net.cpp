@@ -35,6 +35,11 @@
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"             // map_f32_to_rgba8 / colormap_lut (CPU reference)
+#ifdef CALIPER_WITH_BUILDER
+#include "runtime/catalog_providers/live_catalog.h"
+#include <core/blueprint/format.h>
+#include <core/session/history.h>
+#endif
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -345,14 +350,15 @@ public:
         send(s);
     }
 
-    void append(const std::vector<float>& v) {
+    // `steps` gives the step stamp of each value; without it the values have none.
+    void append(const std::vector<float>& v, const std::vector<int64_t>& steps = {}) {
         const uint64_t start = series.size();
         series.insert(series.end(), v.begin(), v.end());
-        send_series(start, v);
+        send_series(start, v, steps);
     }
 
     // Retained values reach a later subscriber as its backfill (on SUBSCRIBE).
-    void send_series(uint64_t start, const std::vector<float>& v) {
+    void send_series(uint64_t start, const std::vector<float>& v, const std::vector<int64_t>& steps = {}) {
         if (!sub_of.count("loss")) return;
         wire::Series s;
         s.sub = sub_of.at("loss");
@@ -361,6 +367,11 @@ public:
         s.total = std::max<uint64_t>(series.size(), start + v.size());
         s.stamp_ns = stamp_now();
         s.values = wire::Section::make("values", CALIPER_NET_DTYPE_F32, {(int64_t)v.size()}, v.data(), v.size() * 4);
+        std::vector<int64_t> stamps;   // each step with its time
+        for (const int64_t step : steps) stamps.insert(stamps.end(), {step, (int64_t)s.stamp_ns});
+        if (!steps.empty())
+            s.stamps = wire::Section::make("stamps", CALIPER_NET_DTYPE_I64, {(int64_t)steps.size(), 2}, stamps.data(),
+                                           stamps.size() * sizeof(int64_t));
         send(s);
     }
 
@@ -2172,6 +2183,88 @@ TEST_CASE("live/net: stamped arrivals reach retention before a frame consumes th
     retention->close();
     guard.close();
 }
+
+#ifdef CALIPER_WITH_BUILDER
+// The step history takes a step below the newest step of a view for a restart of the run, and it then forgets the
+// later steps of every source. A frame that still holds the histogram of step 100 after the network thread received
+// the one of step 140 must thus not add the older one again.
+TEST_CASE("live/net: a histogram that arrives while a frame holds an older one keeps the steps of a series") {
+    std::string no_gpu;
+    CaliperCore* core = net_core(96, 64, &no_gpu);
+    if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
+    CoreGuard guard{core};
+
+    caliper_builder::StepHistory history;
+    const auto parsed = caliper_builder::blueprint::parse_toml(
+        "caliper_blueprint = 4\n[[source]]\nid = 'loss'\ncatalog = 'live:loss'\nhistory = 1024\n");
+    REQUIRE(parsed.ok());
+    history.configure(parsed.blueprint);
+    history.select_run("run");
+    caliper_host::LiveCatalog::Options options;
+    options.history = &history;
+    caliper_host::LiveCatalog catalog(options);
+    const auto kept = [&](const std::string& source) {
+        std::string steps;
+        for (const auto& [step, value] : history.window(source, 0, 1000)) steps += std::to_string(step) + " ";
+        return steps;
+    };
+    // The connection of the app (AppProviders::connect).
+    auto retention = std::make_shared<caliper_live::Retention>();
+    retention->snapshot = [&](const std::string& name, const caliper_live::Snapshot& snapshot) {
+        catalog.retain_snapshot(name, snapshot);
+    };
+    std::promise<void> views;
+    retention->session = [&](const auto&, auto, const auto&) { views.set_value(); };
+    core->live_retention = retention;
+
+    FakeProducer p;
+    p.list_timelines();
+    p.start();
+    REQUIRE_MESSAGE(caliper_core_live_attach_url(core, p.url().c_str()) == 1, caliper_core_last_error(core));
+    views.get_future().get();
+    REQUIRE(p.fence(1));  // The subscriptions precede the PONG.
+
+    const auto send_loss = [&](const std::vector<int64_t>& steps) {
+        p.call([&](FakeProducer& f) { f.append(std::vector<float>(steps.begin(), steps.end()), steps); });
+    };
+    const auto send_histogram = [&](int64_t at) {
+        p.call([&](FakeProducer& f) {
+            const std::vector<float> bins(8, float(at));
+            const int64_t stamp[] = {at, 123456};
+            wire::Snapshot h = f.snap("hist", CALIPER_NET_KIND_HISTOGRAM);
+            h.data = wire::Section::make("data", CALIPER_NET_DTYPE_F32, {8}, bins.data(), bins.size() * 4);
+            h.stats = {0.0, 1.0};
+            h.stamp = wire::Section::make("stamp", CALIPER_NET_DTYPE_I64, {2}, stamp, sizeof stamp);
+            f.send(h);
+        });
+    };
+
+    // The PONG follows each message that the network thread handled. The frame takes the histogram of step 100 and the
+    // series through step 130.
+    send_loss({90, 100, 110, 120, 130});
+    send_histogram(100);
+    REQUIRE(p.fence(1));
+    caliper_core_live_poll(core);
+    // The network thread receives the histogram of step 140 before that frame reaches the catalog.
+    send_histogram(140);
+    REQUIRE(p.fence(1));
+    REQUIRE(kept("live:hist") == "100 140 ");
+    const uint64_t epoch = history.epoch();
+    catalog.update(core, "clp-test-4242");
+    REQUIRE(catalog.step("live:hist") == 100);   // the frame held the older one
+    send_loss({140, 150});
+    REQUIRE(p.fence(1));
+    caliper_core_live_poll(core);
+    catalog.update(core, "clp-test-4242");
+
+    CHECK(history.epoch() == epoch);   // no restart of the run
+    CHECK(kept("loss") == "90 100 110 120 130 140 150 ");
+    CHECK(kept("live:hist") == "100 140 ");
+    caliper_core_live_detach(core);
+    retention->close();
+    guard.close();
+}
+#endif  // CALIPER_WITH_BUILDER
 
 TEST_CASE("live/net: a slot allocation loss preserves the last snapshot and the subscription") {
     FailSecondMetalAllocation device;
