@@ -137,12 +137,6 @@ def case_kind(path, text, registered):
     elif suffix in {".sh", ".cmake"} and path.stem.startswith("test_"):
         return "test script"
     elif registered:
-        # CTest --show-only reads the test inventory without running the tests.
-        if suffix == ".cmake" and re.search(
-            r'\bexecute_process\s*\(\s*COMMAND\s+"?(?:\$\{\w*CTEST\w*\}|ctest)"?\s+--show-only\b',
-            re.sub(r"(?m)#.*", "", text), re.IGNORECASE,
-        ):
-            return None
         return "CTest driver"
     if suffix == ".rs" and standalone_rust_case(text):
         return "Rust test case"

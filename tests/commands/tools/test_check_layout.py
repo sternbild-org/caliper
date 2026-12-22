@@ -119,11 +119,12 @@ class TestLocations(unittest.TestCase):
         name = "tests/support/run.cpp"
         self.assertIn(name, self.check({name: 'TEST_CASE("pixels") {}\nCALIPER_GPU_TEST_MAIN()'}).pop())
 
-    def test_ctest_inventory_check_is_a_build_tool(self):
-        files = {"src/core/cmake/inventory.cmake": 'execute_process(COMMAND "${CTEST}" --show-only=json-v1)',
-                 "CMakeLists.txt": "add_test(NAME inventory COMMAND cmake -P src/core/cmake/inventory.cmake)",
-                 "tests/commands/test_a.py": "def test_a(): pass"}
-        self.assertEqual(self.check(files), [])
+    def test_ctest_inventory_check_is_a_test(self):
+        def files(name):
+            return {name: 'execute_process(COMMAND "${CTEST}" --show-only=json-v1)',
+                    "CMakeLists.txt": f"add_test(NAME inventory COMMAND cmake -P {name})"}
+        self.assertEqual(self.check(files("src/core/cmake/tests/inventory.cmake")), [])
+        self.assertIn("src/core/cmake/inventory.cmake", self.check(files("src/core/cmake/inventory.cmake")).pop())
 
     def test_case_beside_production_code_fails(self):
         for name, code in [("src/core/jobs/job.cpp", 'TEST_CASE("a") {}'),
