@@ -195,7 +195,7 @@ A commit holds one logical change, and its code, tests and documentation go in t
 - **Agent identity.** An AI agent commits under an agent identity with an `@agents.invalid` address, never under the identity of a person.
   GitHub uses the local part `49699333+dependabot[bot]` and the domain `users.noreply.github.com` for dependency updates from Dependabot. The `identity` job accepts this exact pair for the author or committer.
 - **Diff scan.** Before a push, scan the diff for personal names, email addresses, local paths, clinical data and content of other products.
-- **Pull request scope.** A pull request holds one coherent change with its tests and docs. It stays a draft until it is a candidate for merge.
+- **Pull request scope.** A pull request holds the commits, tests and docs that contributors prove and merge together. It stays a draft until it is a candidate for merge. For fixes in one area, give each issue its own commit and closing line under [Change Scope](development-practices.md#change-scope).
 - **Clean merge.** Before a pull request enters the queue, it merges cleanly with the current `main`, as `git merge-tree --write-tree origin/main HEAD` shows.
 - **Other work.** Do not revert the work of another contributor. Before you edit a file, check the open pull requests that change it.
 - **Blockers.** When the same blocker resists repeated attempts, stop and record it in the pull request or an issue. Do not build a workaround around it.

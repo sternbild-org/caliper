@@ -77,7 +77,7 @@ A time limit in a workflow has one purpose: it ends a job that never ends. It is
 
 The CI service ends a hosted job after 360 minutes, and the merge queue waits 360 minutes for the required checks. These two values are constraints of the service, and they are the only time limits. A workflow sets no `timeout-minutes` on a job or on a step, and the CTest entries set `TIMEOUT 0`. A job that costs money for each minute can set a limit, with the cost and the measured longest run in a comment beside it. No such job exists today.
 
-A person or an agent can cancel a run whose log shows no progress. A cancellation is a decision with that evidence, and the test that did not end is a defect with its own pull request, as [Limits, Behaviors and Permissions](code-conventions.md#limits-behaviors-and-permissions) states.
+A person or an agent can cancel a run whose log shows no progress. That evidence supports the decision to cancel. A test that does not end is a defect under [Change Scope](development-practices.md#change-scope).
 
 ## Platforms
 

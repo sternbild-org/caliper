@@ -67,7 +67,9 @@ Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in wh
 
 ### Old Tests
 
-An old test can fail by its own check with no relation to a change. Such a failure does not stop that change, because a pull request has one result. The contributor records the test and its failure line and runs the job again one time. The fault then gets its own pull request directly after the change. That pull request fixes the cause in the product, or it rewrites the test under this design. No person or agent runs a job again and again until it passes. A sanitizer report is different, and the rule in [Test Rules](#test-rules) holds for it.
+An old test can fail by its own check with no relation to a change. An unrelated failure does not stop the change because it gives no evidence about that change. The contributor records the test and its failure line and runs the job again one time. The contributor records the fault in an issue under [Change Scope](development-practices.md#change-scope). The fix corrects the cause in the product or rewrites the test under this design. It can share a pull request with other fixes in the same area.
+
+No person or agent runs a job again and again until it passes. A sanitizer report is different, and the rule in [Test Rules](#test-rules) holds for it.
 
 Older tests carry time limits. The acceptance drivers take a limit (`--limit-s`), and the Playwright configuration stops a test after 60 seconds. Some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
 
