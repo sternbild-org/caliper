@@ -190,6 +190,17 @@ add_library(caliper_app_paths STATIC src/protocol/base/app_paths.cpp)
 target_include_directories(caliper_app_paths PUBLIC ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(caliper_app_paths PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# The one way to publish a file that a second process reads (src/protocol/platform/whole_file.h).
+# protocol is the first layer, thus each layer, the tools and the SDK sources can link it.
+if(WIN32)
+    add_library(caliper_whole_file STATIC src/protocol/platform/whole_file_win.cpp)
+else()
+    add_library(caliper_whole_file STATIC src/protocol/platform/whole_file_posix.cpp)
+endif()
+target_include_directories(caliper_whole_file PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_compile_features(caliper_whole_file PUBLIC cxx_std_17)
+set_target_properties(caliper_whole_file PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # doctest backs the tests here and ships in the package for an instrument's own
 # tests (declared and fetched in cmake/Dependencies.cmake).
 caliper_fetch_doctest()

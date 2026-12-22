@@ -83,6 +83,7 @@ add_executable(caliper_tests
     ../sdk/instrument/tests/test_alloc_registry.cpp
     ../sdk/instrument/tests/test_obj.cpp
     ../src/protocol/base/tests/test_machine_budget.cpp
+    ../src/protocol/platform/tests/test_whole_file.cpp
 )
 # On Windows the host build provides ZLIB::ZLIB in-tree (Dependencies.cmake).
 if(NOT TARGET ZLIB::ZLIB)
@@ -101,7 +102,10 @@ if(NOT WIN32)
     target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_ws.cpp commands/test_net_hub.cpp)
     target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_hub_32.cpp)   # the scenes of the 3.2 draft
 endif()
-target_link_libraries(caliper_tests PRIVATE caliper_net)
+target_link_libraries(caliper_tests PRIVATE caliper_net caliper_whole_file)
+if(NOT WIN32)
+    target_sources(caliper_tests PRIVATE ../src/protocol/platform/tests/test_whole_file_posix.cpp)
+endif()
 if(TARGET caliper_live_posix)
     target_link_libraries(caliper_tests PRIVATE caliper_live_posix)
     target_compile_definitions(caliper_tests PRIVATE CALIPER_TESTS_HAVE_LIVE_POSIX=1)
