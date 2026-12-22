@@ -284,9 +284,11 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             trace.current.image = "pen-" + std::to_string(trace.number + 1) + ".bgra";
             renderer_->trace_window_frame(trace.number + 1, (pen_dir_ / trace.current.image).string());
         }
-        captures_.before_frame(*renderer_, [this](uint64_t t, int status, const std::string& why) {
+        const auto capture_failed = [this](uint64_t t, int status, const std::string& why) {
             capture_error(t, status, why);
-        });
+        };
+        if (window_) captures_.before_frame(*renderer_, capture_failed);
+        else captures_.before_canvas_frame();
 
         const auto poll_input = [&] {
             // The drawable wait must finish before callbacks queue this frame's input.
@@ -683,15 +685,15 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         if (!hidden_ && window_) pointer_.after_frame(*ImGui::GetCurrentContext());
 
         // The captures: a read-back that has finished on the GPU answers
-        // its calls; one still copying is picked up by a later frame.
-        captures_.after_frame(
-            *renderer_,
-            [this](uint64_t t, uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
-                if (t == caliper_host::AppSession::kCaptureTicket) session_->capture_ready(w, h, std::move(rgba));
-                else if (t == caliper_host::BlueprintUiDriver::kShotTicket) { if (blueprint_ui_) blueprint_ui_->write_shot(w, h, rgba); }
-                else api_.reply_capture(t, w, h, std::move(rgba));
-            },
-            [this](uint64_t t, int status, const std::string& why) { capture_error(t, status, why); });
+        // its calls; one still copying is picked up by a later frame. The
+        // canvas's read-back is complete when canvas_render() returns.
+        const auto captured = [this](uint64_t t, uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
+            if (t == caliper_host::AppSession::kCaptureTicket) session_->capture_ready(w, h, std::move(rgba));
+            else if (t == caliper_host::BlueprintUiDriver::kShotTicket) { if (blueprint_ui_) blueprint_ui_->write_shot(w, h, rgba); }
+            else api_.reply_capture(t, w, h, std::move(rgba));
+        };
+        if (window_) captures_.after_frame(*renderer_, captured, capture_failed);
+        else captures_.after_canvas_frame(*renderer_, canvas_width_, canvas_height_, captured, capture_failed);
 
         // Deferred Home and Detach of the live page, for the same
         // reason as the instrument teardown below: the views' textures and

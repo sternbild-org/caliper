@@ -14,7 +14,17 @@
 // The frame loop never waits. The copy completes on the GPU and a later frame
 // picks it up; the API's own deadline (504 after frame_timeout_ms) bounds how
 // long a call can wait, for example while the window draws no frames. A
-// renderer that cannot read its window back answers 501. Header-only.
+// renderer that cannot read its window back answers 501.
+//
+// A session with no window draws into the renderer's offscreen canvas, whose
+// frame is in its read-back buffer when canvas_render() returns:
+//
+//   before_canvas_frame()  the calls taken so far wait for the frame about to
+//                          be drawn;
+//   after_canvas_frame()   after canvas_render(): that frame's pixels answer
+//                          them, opaque, as caliper shot answers (shell/shot.cpp).
+//
+// Header-only.
 // ============================================================================
 #include "runtime/renderer/host_renderer.h"
 
@@ -73,6 +83,26 @@ public:
                                  " renderer" + (why.empty() ? std::string() : ": " + why));
             return;
         }
+        for (size_t i = 0; i < served.size(); ++i)
+            done(served[i], (uint32_t)w, (uint32_t)h, i + 1 == served.size() ? std::move(px) : px);
+    }
+
+    void before_canvas_frame() {
+        serving_.insert(serving_.end(), waiting_.begin(), waiting_.end());
+        waiting_.clear();
+    }
+
+    void after_canvas_frame(HostRenderer& r, int w, int h, const Done& done, const Fail& fail) {
+        if (serving_.empty()) return;
+        std::vector<uint64_t> served;
+        served.swap(serving_);
+        std::vector<uint8_t> px(w > 0 && h > 0 ? (size_t)w * (size_t)h * 4 : 0);
+        if (px.empty() || !r.canvas_read_pixels(px.data(), w * 4)) {
+            for (uint64_t t : served)
+                fail(t, 500, std::string("could not read the canvas frame back from the ") + r.name() + " renderer");
+            return;
+        }
+        for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;
         for (size_t i = 0; i < served.size(); ++i)
             done(served[i], (uint32_t)w, (uint32_t)h, i + 1 == served.size() ? std::move(px) : px);
     }
