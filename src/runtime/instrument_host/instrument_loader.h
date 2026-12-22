@@ -62,10 +62,13 @@ struct InstrumentEntry {
     // After an Exception quarantine the instance is still a sound object (the
     // stack unwound and its destructors ran), so it is kept here, never
     // called, for restart() to clean up and destroy before making a new one.
-    // Null after a Signal (abandoned: no cleanup/destroy, §15) or when the
-    // fault left nothing to release.
+    // close_all() releases it when no restart() came. Null after a Signal or
+    // when the fault left nothing to release.
     void* stale_instance = nullptr;
     bool stale_initialized = false;   // initialize() had succeeded: cleanup first
+    // The instance that a Signal abandoned (no cleanup/destroy, §15). Its entry
+    // stays until the process ends, also after the loader closes.
+    void* abandoned_instance = nullptr;
 };
 
 // The data-schema stamp (docs/development/compatibility-and-epochs.md): a small TOML
@@ -274,7 +277,11 @@ public:
     bool probe(int idx);
     bool frame(int idx, const CaliperFrameInfo& info);  // false => just quarantined
     void teardown(int idx);
+    // The end of each instance of this loader: teardown() for a running one,
+    // the same guarded release for one that an exception left for restart().
     void close_all();
+    // Instances of closed loaders that a signal abandoned in this process.
+    static std::size_t abandoned_count();
 
     // A Quarantined entry whose fault was a C++ exception (fault_kind). Never
     // one that faulted by a signal: a fresh instance in a process whose
@@ -310,6 +317,11 @@ private:
     // it. `initialized`: initialize() had returned true for it.
     static void quarantine(InstrumentEntry& a, const std::string& why, FaultKind kind,
                            void* instance, bool initialized);
+    // Guarded cleanup() when `initialized`, then guarded destroy(). False when one
+    // of them faulted: Quarantined, with `when` before the guard's reason.
+    static bool release(InstrumentEntry& a, void* instance, bool initialized, const char* when);
+    // The same for the instance that an exception left for restart().
+    static bool release_stale(InstrumentEntry& a, const char* when);
 
     caliper_surface::Factory process_factory_;
     std::function<bool(const char*)> service_check_;

@@ -461,6 +461,47 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         CHECK(count("throwing.cleanup") == 1);
         CHECK(count("throwing.destroy") == 1);
     }
+    // The close of the loader is the end of an instance that no restart() took.
+    auto close_after_throw_in = [&](const char* where) {
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, where);
+        if (L.launch(i, *fx.host())) CHECK_FALSE(L.frame(i, fi));
+        REQUIRE(L.at(i).stale_instance != nullptr);
+        CHECK(count("throwing.destroy") == 0);
+        const auto abandoned = InstrumentLoader::abandoned_count();
+        L.close_all();
+        CHECK(L.count() == 0);
+        CHECK(count("throwing.destroy") == 1);
+        CHECK(InstrumentLoader::abandoned_count() == abandoned);
+    };
+    SUBCASE("close after an exception in frame(): cleanup and destroy") {
+        close_after_throw_in("frame");
+        CHECK(count("throwing.cleanup") == 1);
+    }
+    SUBCASE("close after an exception in initialize(): destroy only") {
+        close_after_throw_in("initialize");
+        CHECK(count("throwing.cleanup") == 0);
+    }
+    SUBCASE("cleanup() throwing while the loader closes: destroy all the same") {
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, "cleanup");
+        REQUIRE(L.launch(i, *fx.host()));
+        L.close_all();
+        CHECK(count("throwing.cleanup") == 1);
+        CHECK(count("throwing.destroy") == 1);
+    }
+    SUBCASE("close after a memory fault: the instance stays and is not called") {
+        const auto abandoned = InstrumentLoader::abandoned_count();
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, "frame-fault");
+        REQUIRE(L.launch(i, *fx.host()));
+        CHECK_FALSE(L.frame(i, fi));
+        CHECK(L.at(i).abandoned_instance != nullptr);
+        L.close_all();
+        CHECK(count("throwing.cleanup") == 0);
+        CHECK(count("throwing.destroy") == 0);
+        CHECK(InstrumentLoader::abandoned_count() == abandoned + 1);
+    }
     SUBCASE("a loader entry that is not quarantined is not restartable") {
         InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
         const int i = launch_in(L, "none");
