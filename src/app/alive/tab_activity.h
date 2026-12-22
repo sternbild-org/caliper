@@ -50,16 +50,13 @@ public:
     void bind_tab_sources(std::string_view tab_id, std::vector<std::string> source_keys);
 
     void observe_source_revision(std::string_view source_key, std::uint64_t revision);
-    void observe_tab_revision(std::string_view tab_id, std::uint64_t revision);
 
     void observe_source_loss(const SourceLossReport& report);
-    void observe_tab_loss(std::string_view tab_id, const SourceLossReport& report);
 
     void reset_run_epoch();
     TabMark mark_for(std::string_view tab_id) const;
 
     const std::string& active_tab() const { return active_tab_; }
-    void remove_tab(std::string_view tab_id);
     void clear();
 
 private:
@@ -75,9 +72,6 @@ private:
     struct TabState {
         std::set<std::string> bound_sources;
         std::map<std::string, std::uint64_t, std::less<>> seen_source_revisions;
-        bool has_direct_revision = false;
-        std::uint64_t seen_direct_revision = 0;
-        std::uint64_t current_direct_revision = 0;
         bool has_unread_data = false;
         std::map<std::string, LossState, std::less<>> losses;
         std::uint64_t lost_events = 0;
