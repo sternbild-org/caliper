@@ -860,8 +860,6 @@ add_executable(caliper
     # blueprint page's Open in browser, which hands the viewer's link to the
     # default browser.
     src/app/api/app_api.cpp
-    src/app/platform/open_url.cpp
-    src/app/platform/login_shell_env.cpp
     # The builder session in the app (src/app/builder/app_session.h) and the
     # blueprint page that draws its open blueprint (blueprint_page.h): the session and the
     # page when the builder is built (below), stubs that open nothing when it
@@ -908,6 +906,39 @@ if(WIN32)
 else()
     target_sources(caliper PRIVATE src/app/api/platform/startup_posix.cpp)
 endif()
+set(_desktop "${CMAKE_CURRENT_SOURCE_DIR}/src/app/platform")
+if(APPLE)
+    set(_desktop_os mac)
+else()
+    set(_desktop_os other)
+endif()
+set(_login_shell "${_desktop}/login_shell_env_${_desktop_os}.cpp")
+add_library(caliper_browser STATIC "${_desktop}/open_url.cpp" "${_desktop}/browser_${_desktop_os}.cpp")
+target_include_directories(caliper_browser PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_compile_features(caliper_browser PUBLIC cxx_std_17)
+if(UNIX)
+    target_sources(caliper_browser PRIVATE "${_desktop}/detached_posix.cpp")
+    target_link_libraries(caliper_browser PRIVATE caliper_spawn)
+    if(APPLE)
+        target_sources(caliper_browser PRIVATE "${_desktop}/detached_mac.cpp")
+        target_link_libraries(caliper_browser PRIVATE "-framework CoreServices")
+    else()
+        target_sources(caliper_browser PRIVATE "${_desktop}/detached_linux.cpp")
+    endif()
+endif()
+target_link_libraries(caliper PRIVATE caliper_browser)
+target_sources(caliper PRIVATE "${_desktop}/desktop_${_desktop_os}.cpp" "${_login_shell}")
+if(NOT APPLE)
+    # Test hosts call the same activation policy as the app.
+    add_library(caliper_background STATIC "${_desktop}/background_process_other.cpp")
+    target_include_directories(caliper_background PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(caliper PRIVATE caliper_background)
+    if(WIN32)
+        target_sources(caliper PRIVATE "${_desktop}/stream_win.cpp")
+    else()
+        target_sources(caliper PRIVATE "${_desktop}/stream_linux.cpp")
+    endif()
+endif()
 if(APPLE)
     # Hidden GLFW processes must opt out of Dock activation before creating a window.
     add_library(caliper_background STATIC src/app/platform/background_process_mac.mm)
@@ -920,8 +951,7 @@ if(APPLE)
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_source_files_properties(src/app/platform/desktop_menu_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(caliper PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-    # Launch Services opens Open in browser's link in the process (src/app/platform/open_url.cpp).
-    target_link_libraries(caliper PRIVATE "-framework CoreServices" "-framework Cocoa")
+    target_link_libraries(caliper PRIVATE "-framework Cocoa")
 endif()
 
 if(USE_CUDA)

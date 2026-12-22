@@ -1,25 +1,6 @@
-// login_shell_env.cpp: imports the user's login-shell environment on macOS
-// when Caliper App starts with a minimal GUI environment (Finder, Dock, or
-// launchd). On non-Apple platforms every entry point is a no-op.
-
 #include "app/platform/login_shell_env.h"
 #include "protocol/env_gen.h"
 
-#ifndef __APPLE__
-
-namespace caliper_host {
-
-bool should_load_login_shell_env() {
-    return false;
-}
-
-LoginShellResult load_login_shell_environment(const LoginShellOptions&) {
-    return LoginShellResult{};
-}
-
-}  // namespace caliper_host
-
-#else
 
 #include <crt_externs.h>
 #include <fcntl.h>
@@ -581,5 +562,3 @@ LoginShellResult load_login_shell_environment(const LoginShellOptions& opts) {
 }
 
 }  // namespace caliper_host
-
-#endif  // __APPLE__

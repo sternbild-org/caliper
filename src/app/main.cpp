@@ -12,9 +12,9 @@
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/folder_picker.h"
-#ifdef __APPLE__
+#include "app/platform/desktop.h"
+#include "protocol/platform/process.h"
 #include "app/platform/desktop_menu.h"
-#endif
 #include "app/pages/workspace_restore.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -42,10 +42,6 @@
 #include "core/platform/mouse_latency.h"
 #include "runtime/embed/embed_core.h"   // caliper_live_set_event_tap
 #include "runtime/live/live_attach.h"
-#ifdef __APPLE__
-#include <sys/resource.h>
-#include "runtime/live/live_net_source.h"   // parse_stream_url
-#endif
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/live/live_views_scene.h"   // scene_view, for CALIPER_TEST_UI's blueprint page steps
@@ -64,9 +60,7 @@
 #if CALIPER_WITH_BUILDER
 #include "cli/cli_setup.h"
 #include "app/builder/agent_settings.h"
-#ifdef __APPLE__
 #include "app/builder/builder_pane.h"
-#endif
 #include "app/builder/demo_open.h"
 #include "app/builder/inline_chat_app.h"
 #include "runtime/loading/loading_run.h"
@@ -678,8 +672,8 @@ public:
         // (shell/frame_log.h, log_frame()), for a person who records a stall.
         if (const char* fl = std::getenv(caliper_env::kFrameLog); fl && *fl) {
             std::string header = kFrameLogHeader;
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
-            const char* shots = std::getenv(caliper_env::kTestBlueprintUiShots);
+#if CALIPER_WITH_BUILDER
+            const char* shots = caliper_host::pen_trace_directory();
             if (blueprint_ui_ && blueprint_ui_->records_pen() && shots && *shots) {
                 pen_dir_ = shots;
                 header += "\tpen";
@@ -695,13 +689,11 @@ public:
     }
 
     void run() {
-#ifdef __APPLE__
         std::unique_ptr<caliper_host::DesktopMenu> menu;
         if (!hidden_) {
             menu = std::make_unique<caliper_host::DesktopMenu>(window_,
                 [this](auto action) { return desktop_menu_enabled(action); });
         }
-#endif
         // Dev hook: CALIPER_EXIT_AFTER=<seconds> requests a NORMAL window
         // close after N seconds — exercising the full teardown path
         // (on_cleanup, dlclose policy, renderer/context destruction) that
@@ -781,15 +773,13 @@ public:
             providers_.refresh_retention(program_host_);
             program_host_.pump(program_link_, session_->session());
 #endif
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER
             if (!pending_mnist_session_.empty()) {
                 // A save prompt can outlive the selection on the Live page.
                 if (page_ == AppPage::Live && pending_mnist_session_ == live_.status().session &&
                     can_open_live_mnist()) {
-                    caliper_live::StreamUrl url;
-                    std::string why;
-                    if (caliper_live::parse_stream_url(live_url_, &url, &why))
-                        launch_builtin_demo_now("mnist", "class_separation", url.ws_url + "&session=" + pending_mnist_session_);
+                    const auto url = caliper_host::session_link(live_url_, pending_mnist_session_);
+                    if (!url.empty()) launch_builtin_demo_now("mnist", "class_separation", url);
                 }
                 pending_mnist_session_.clear();
             }
@@ -867,19 +857,12 @@ public:
                 if (!hidden_) pointer_.before_poll(ImGui::GetIO());
                 glfwPollEvents();
                 if (frame_log_.on()) frame_times_.poll_ms = frame_log_.now_ms() - poll0;
-#ifdef __APPLE__
                 if (menu) menu->dispatch();
-#endif
                 // Hidden tests supply input at the same point as native callbacks.
-#ifdef __APPLE__
                 if (frame_log_.on() && !frame_times_.phase.empty()) {
-                    struct rusage cpu{};
-                    if (getrusage(RUSAGE_SELF, &cpu) == 0)
-                        frame_times_.cpu_us = (cpu.ru_utime.tv_sec + cpu.ru_stime.tv_sec) * 1000000LL +
-                                              cpu.ru_utime.tv_usec + cpu.ru_stime.tv_usec;
+                    frame_times_.cpu_us = caliper_host::process_cpu_us();
                     frame_times_.input_ns = caliper_load::now();
                 }
-#endif
                 if (ui_driver_ && (page_ == AppPage::Live || (page_ == AppPage::Blueprint && ui_driver_->blueprint_step())))
                     feed_ui_driver();
                 if (blueprint_ui_ && (page_ == AppPage::Blueprint || page_ == AppPage::Live || page_ == AppPage::Landing ||
@@ -1075,14 +1058,9 @@ public:
                 // for the driver), else the in-app dialog.
                 if (!folder_chooser_) folder_chooser_ = caliper_host::native_folder_chooser(window_, hidden_);
                 ctx.choose_folder = folder_chooser_;
-#ifdef __APPLE__
-                // Show in Finder in a row's menu; a hidden app opens no Finder
-                // window and only says it in the Event Log.
-                ctx.show_in_finder = [this](const std::string& folder) {
+                ctx.show_in_finder = caliper_host::folder_reveal(hidden_, [this](const std::string& folder) {
                     landing_.log("show in finder", home_relative(folder));
-                    if (!hidden_) caliper_host::reveal_in_finder(folder);
-                };
-#endif
+                });
 #if CALIPER_WITH_BUILDER
                 save_prompt_.instruments.bind(ctx, *session_, save_prompt_);
                 ctx.agent_settings = [this] { agent_settings_.set_open(true); };
@@ -1244,7 +1222,7 @@ public:
                 nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
             renderer_->render(dw, dh);
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+#if CALIPER_WITH_BUILDER
             if (frame_log_.on() && !frame_times_.phase.empty())
                 frame_times_.pen = pen_frame(dw, dh, caliper_load::now());
 #endif
@@ -1293,7 +1271,7 @@ public:
         }
     }
 
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
+#if CALIPER_WITH_BUILDER
     // Only the input of an installed replay identifies what this draw used.
     // The worker and the catalog can already contain a different evaluation.
     std::string pen_frame(int width, int height, std::int64_t submit_ns) {
@@ -1958,7 +1936,6 @@ public:
     }
 
 private:
-#ifdef __APPLE__
     bool desktop_menu_enabled(caliper_host::DesktopMenu::Action action) {
         using Action = caliper_host::DesktopMenu::Action;
         if (glfwWindowShouldClose(window_)) return false;
@@ -2016,7 +1993,6 @@ private:
         return home && (action == Action::open_project || action == Action::attach_session ||
                         action == Action::find || action == Action::command || (action == Action::live_page && live_.attached()));
     }
-#endif
 
     void scan_instruments() {
 #if CALIPER_WITH_BUILDER
@@ -2524,7 +2500,6 @@ private:
         });
     }
 
-#ifdef __APPLE__
     bool can_open_live_mnist() {
         const auto& st = live_.status();
         if (live_url_.empty() || !st.alive || st.pending || st.session.empty() ||
@@ -2532,14 +2507,12 @@ private:
         const auto* demo = find_builtin_demo("mnist");
         if (!demo || !demo->demo_dir.empty()) return false;
         auto* core = live_.core();
-        auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(core));
-        return net && net->programs_ready(nullptr) && net->supports_interpretation() &&
+        return caliper_host::supports_live_interpretation(core) &&
                caliper_live_views::find(core, "probe.class_separation.images") &&
                caliper_live_views::find(core, "probe.class_separation.labels") &&
                caliper_live_views::find(core, "probe.class_separation.logits") &&
                runner_->run_for_stream(live_url_).empty();
     }
-#endif
 
     void launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument = {},
                                  const std::string& stream = {}, bool mnist_script = false) {
@@ -3334,11 +3307,7 @@ private:
 
     // The App keeps the display name for the Event Log and stderr through Detach.
     std::string live_display_text(const std::string& text, const std::string& fallback) const {
-#ifdef __APPLE__
-        if (auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(live_.core())))
-            return net->display_text(text, fallback);
-#endif
-        return text.empty() ? fallback : text;
+        return caliper_host::stream_display_text(live_.core(), text, fallback);
     }
 
     // After a failed attach: the session that was attached before, attached
@@ -3871,7 +3840,7 @@ private:
             if (blueprint_ui_) blueprint_ui_->remember_page_item("page:detach");
 
             const bool show_chat = caliper_host::ChatPane::built();
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER
             const bool show_demo = can_open_live_mnist();
 #else
             const bool show_demo = false;
@@ -3887,7 +3856,7 @@ private:
             const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + status_width > end;
 
             const auto draw_actions = [&](bool in_popup) {
-#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+#if CALIPER_WITH_BUILDER
                 if (show_demo) {
                     if (!compact) ImGui::Separator();
                     if (sternbild::word_button("Open MNIST Demo")) {
@@ -4067,11 +4036,7 @@ private:
     // `path` with the user's home folder written as "~"; unchanged when it is
     // not under home or home is unknown.
     static std::string home_relative(const std::string& path) {
-#ifdef _WIN32
-        const char* home = std::getenv("USERPROFILE");
-#else
-        const char* home = std::getenv("HOME");
-#endif
+        const char* home = std::getenv(caliper::platform::home_variable());
         if (!home || !*home) return path;
         std::string h = home;
         while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) h.pop_back();
@@ -4112,15 +4077,7 @@ private:
         glfwSetWindowCloseCallback(window_, [](GLFWwindow* w) {
             if (auto* app = static_cast<CaliperApp*>(glfwGetWindowUserPointer(w))) app->on_close_request();
         });
-        // A press at the pointer's place, on macOS only: GLFW's macOS backend gives a mouse press without the
-        // place of its event (cocoa_window.m, mouseDown:), and the window gets no cursor moves
-        // while it is not the key window or while moves do not reach it, so ImGui would put the
-        // press at the last place it was given, often hundreds of points away, and the drag's
-        // first move would then carry that whole distance in one frame. The pointer's place goes
-        // to ImGui first: ImGui's GLFW backend (installed by the renderer below) calls the
-        // callback it finds here before it adds the button.
-#ifdef __APPLE__
-        glfwSetMouseButtonCallback(window_, [](GLFWwindow* w, int, int action, int) {
+        caliper_host::install_press_callback(window_, [](GLFWwindow* w, int, int action, int) {
             auto* app = static_cast<CaliperApp*>(glfwGetWindowUserPointer(w));
             if (action != GLFW_PRESS || !app || !ImGui::GetCurrentContext()) return;
             double x = 0.0, y = 0.0;
@@ -4132,7 +4089,6 @@ private:
             }
             ImGui::GetIO().AddMousePosEvent(float(x), float(y));
         });
-#endif
         if (!renderer_->init(window_)) return false;
         caliper_host::mouse_latency_start(window_);
         return true;
@@ -4344,38 +4300,9 @@ int main(int argc, char** argv) {
         }
     }
 
-#ifndef _WIN32
     if (cl.url == "-") {
-#ifdef __APPLE__
-        if (caliper_host::input_is_terminal()) {
-            std::fputs("caliper: --url - needs a pipe or redirected stdin\n", stderr);
-            return 2;
-        }
-        const auto invalid_link = [] {
-            std::fputs("caliper: --url - needs a valid stream link on stdin\n", stderr);
-            return 2;
-        };
-        std::string line;
-        if (!std::getline(std::cin, line)) return invalid_link();
-        const auto first = line.find_first_not_of(" \t");
-        const auto last = line.find_last_not_of(" \t\r");
-        if (last == std::string::npos || first > last ||
-            std::any_of(line.begin() + first, line.begin() + last + 1,
-                        [](unsigned char c) { return c < ' ' || c > '~'; }))
-            return invalid_link();
-        caliper_live::StreamUrl link;
-        std::string error;
-        // The validator can quote parts of invalid input. Keep its error private.
-        if (!caliper_live::parse_stream_url(line, &link, &error)) return invalid_link();
-        // Use the canonical URL so attach logs only a validated endpoint.
-        cl.url = std::move(link.ws_url);
-        if (!link.session.empty()) cl.url += "&session=" + link.session;
-#else
-        std::fputs("caliper: attaching to a stream from stdin requires macOS\n", stderr);
-        return 1;
-#endif
+        if (const int status = caliper_host::read_stream_link(cl.url)) return status;
     }
-#endif
 
     std::cout << "=== " << caliper_names::kProductAppTitle << " ===" << std::endl;
 

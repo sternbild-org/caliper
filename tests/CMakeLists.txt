@@ -231,7 +231,8 @@ set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TI
 
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
-add_executable(caliper_login_shell_tests support/test_main.cpp ../src/app/platform/tests/test_login_shell_env.cpp ${CMAKE_SOURCE_DIR}/src/app/platform/login_shell_env.cpp)
+add_executable(caliper_login_shell_tests support/test_main.cpp
+    "${_desktop}/tests/test_login_shell_env_${_desktop_os}.cpp" "${_login_shell}")
 target_include_directories(caliper_login_shell_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_login_shell_tests PRIVATE doctest::doctest caliper_test_run_marker)
 set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -602,8 +603,9 @@ set_target_properties(caliper_gfx_tests PROPERTIES
 # Metal HostRenderer backend and compile the harness itself as Objective-C++
 # with ARC so it can allocate the raw MTLBuffers the device paths consume and
 # blit textures back for verification.
+target_link_libraries(caliper_gfx_tests PRIVATE caliper_background)
 if(APPLE)
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_background caliper_metal_backend)
+    target_link_libraries(caliper_gfx_tests PRIVATE caliper_metal_backend)
     set_source_files_properties(support/gfx/gfx_main.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
     # The graphics layer's rows on Metal (src/host/gfx), on the same renderer's device.
@@ -674,8 +676,8 @@ target_link_libraries(caliper_export_tests PRIVATE
     caliper::ui_stack ${CALIPER_WINDOW_LIBS} caliper_test_run_marker)
 set_target_properties(caliper_export_tests PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_link_libraries(caliper_export_tests PRIVATE caliper_background)
 if(APPLE)
-    target_link_libraries(caliper_export_tests PRIVATE caliper_background)
     # ObjC++ + ARC for the Metal device query of the live cases.
     set_source_files_properties(interface/test_export.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
