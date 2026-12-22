@@ -588,15 +588,12 @@ copies = [
 ]
 
 [limit.api_command_timeout_ms]
-summary = "Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504."
-source = "Matches the 600 s CALIPER_NET_ACTION_WAIT_MS upper wait across Caliper API and CommandServer."
-status = "active"
+summary = "Former deadline for a command that the frame thread took."
+source = "The command layer owns the result. Only its reply can tell the client whether the command took effect."
+status = "retired"
+replaced_by = "command_result"
 class = "wait"
-value = 600000
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.h", pattern = 'max_command_wait\{(?P<value>\d+)\};' },
-]
+copies = []
 
 [limit.api_frame_timeout_ms]
 summary = "Maximum wait in milliseconds for the frame thread to answer a Caliper API call."

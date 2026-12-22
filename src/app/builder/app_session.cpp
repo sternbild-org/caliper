@@ -1326,10 +1326,7 @@ std::string shutdown_envelope(const std::string& id) {
 class AppCommand final : public caliper_api::PendingCommand {
 public:
     AppCommand(std::shared_ptr<GatewayCore> core, cb::CommandInvocation inv)
-        : core_(std::move(core)), inv_(std::move(inv)),
-          follow_(inv_.name == "events.wait" && cb::is_event_follow(inv_.args)) {}
-
-    bool follows_events() const override { return follow_; }
+        : core_(std::move(core)), inv_(std::move(inv)) {}
 
     bool ready() override {
         std::lock_guard<std::mutex> lock(m_);
@@ -1359,7 +1356,6 @@ private:
     std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
-    const bool follow_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;
 };
 

@@ -41,7 +41,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Hub thread and capture encoder | `Server` (`src/app/api/api_server.cpp`) | A stop flag, the answer 503 for each call that waits, then two joins | None |
 | Event wait thread of Caliper API | None. The thread is detached (`src/app/api/session_gateway.cpp`). | A cancel flag, or the close of the event ring | The close of the session waits for a count of the callers and not for the thread. The thread runs its last lines after that count. |
 | Stand-in server acceptor | `CommandServer` (`src/core/session/command_server.cpp`) | A wake pipe, then a join | A poll each 250 ms covers a failed write to the wake pipe. |
-| Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | A command wait ends after 600 s. A read that returns no bytes ends a follow. |
+| Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | The queue answers each command. A read that returns no bytes ends a follow. |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | A stop flag, then a join | The loop wakes each 20 ms. |
 | Metrics summary thread | `MetricsCatalog` | A stop flag, then a join in the destructor | None |
 | Network source thread | `NetSourceImpl` (`src/runtime/live/live_net_source.mm`) | A stop flag and a wake of the socket, then a join in the destructor | The loop polls in slices of 50 ms. |
@@ -94,8 +94,8 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal` or `shutdown` from the producer sets the ended state | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
 | Run connection of a managed run | `ModelRunner`, on its thread (`src/core/runner/run_connection.cpp`) | A close event with the code and the text | None. The exit of the process decides the run, and the close of the connection does not. |
 | Hub at its stop | `Hub` | BYE `shutdown` and close code 1001 to each peer | None |
-| Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. A command that did not end in 600,000 ms gets 504 with the text that it may still complete. A dropped connection releases its event wait. |
-| Stand-in command server request | `CommandServer` | The HTTP answer | A command wait ends after 600 s. A follow ends when the socket becomes readable. |
+| Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. After the frame takes a command, the server waits for the result. A dropped connection releases its event wait. |
+| Stand-in command server request | `CommandServer` | The HTTP answer | The queue answers each command. A follow ends when the socket becomes readable. |
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |

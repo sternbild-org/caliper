@@ -1442,7 +1442,6 @@ TEST_CASE("api: the command endpoints hand requests to the gateway on the frame 
 TEST_CASE("api: a held command blocks neither the stream nor API v0, and held commands are bounded") {
     caliper_api::Options o;
     o.max_commands = 2;
-    o.command_timeout_ms = 600;
     FakeApp app(o);
     const uint16_t port = app.port();
     auto gw = std::make_shared<FakeGateway>();
@@ -1474,20 +1473,6 @@ TEST_CASE("api: a held command blocks neither the stream nor API v0, and held co
     CHECK(ra.status == 200);
     CHECK(rb.status == 200);
     CHECK(parse_json(ra.body).find("result")->find("args")->as_string() == "{\"id\":\"x\"}");
-    CHECK(app.server->stats().commands_held == 0);
-
-    // A held command with no answer within command_timeout_ms gets 504.
-    gw->release = std::make_shared<std::atomic<bool>>(false);
-    const auto t0 = std::chrono::steady_clock::now();
-    Response late = post_command(port, "blueprint.get", "{}", "X-Caliper-Origin: mcp\r\n");
-    const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    CHECK(late.status == 504);
-    CHECK(parse_json(late.body).find("error")->as_string().find("may still complete") != std::string::npos);
-    // A held command's deadline is command_timeout_ms after the frame thread
-    // takes it, in whole milliseconds of monotonic_ms(), thus at most 1 ms
-    // early. The 504 status and its message prove that this deadline fired,
-    // thus no upper time bound.
-    CHECK(waited >= (o.command_timeout_ms - 1) / 1000.0);
     CHECK(app.server->stats().commands_held == 0);
 }
 

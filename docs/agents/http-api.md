@@ -414,7 +414,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Idle interval between command body reads that transfer bytes | 60 s | 408 |
 | Idle interval between response writes that transfer bytes | 60 s | Connection closes |
 | Held commands (active or queued) | 32 | 503 with `Retry-After: 1` |
-| Result wait for a held command except `events.wait` with `follow` | 600 s | 504. The command may still complete |
+| Result wait for a held command | Until the command layer replies | The reply includes the result or the reason for refusal |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 
 Only `events.wait` with `follow: true` omits both deadlines because the duration of a job is unknown.
@@ -446,7 +446,7 @@ The HTTP interface answers errors with a JSON object `{"error": "<what went wron
 | 426 | `GET` on `/v3/stream` or `/v0/stream` was not a WebSocket upgrade. |
 | 501 | The renderer lacks window capture support, or the command uses `Transfer-Encoding`. |
 | 503 | Frame thread queue full, 32 commands held, or app shutdown in progress. |
-| 504 | Frame thread did not accept the request within 5 s, or held command returned no result within 600 s. |
+| 504 | The frame thread did not accept the request within 5 s. |
 
 ## Worked Examples
 

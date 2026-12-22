@@ -69,7 +69,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `subprocess_kill_grace_ms` | `2000` | None | Grace wait in milliseconds between SIGTERM and SIGKILL for builder child processes. | Bounded shutdown grace period shared by acp::Process, Python loader, and Caliper MCP. |
 | `subprocess_run_timeout_ms` | `60000` | None | Default hang guard in milliseconds for helper commands launched through run_process. | Bounded run limit in RunLimits for one-shot helper subprocesses. |
 | `mcp_connect_timeout_ms` | `2000` | None | TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP. | Bounded loopback socket connect limit in HttpLimits. |
-| `api_command_timeout_ms` | `600000` | None | Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504. | Matches the 600 s CALIPER_NET_ACTION_WAIT_MS upper wait across Caliper API and CommandServer. |
 | `api_frame_timeout_ms` | `5000` | None | Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | Returns HTTP 504 if the frame thread stalls past 5 s in caliper_api::Options. |
 | `api_launch_code_life_ms` | `60000` | None | Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session. | Engineering choice of 60 s for a cold browser start, inside the 10-minute maximum that RFC 6749 section 4.1.2 recommends for a single-use authorization code. |
 | `command_server_head_timeout_ms` | `60000` | None | Maximum wait in milliseconds for CommandServer to read an HTTP request head. | Rejects stalled local HTTP request headers with HTTP 408 in CommandServerOptions. |
@@ -713,6 +712,7 @@ Retired limits record former fixed caps and name the active rule that replaces e
 |---|---|---|---|---|
 | `wire_release_grace_ms` | `wait` | `pause_route_lifetime` | Former pause release deadline after controller absence. | A transport route now holds a pause until explicit resume or route removal. |
 | `wire_order_wait_ms` | `wait` | `pause_data_order` | Former deadline before a producer sent a pause without its earlier data. | Earlier snapshots and series data now precede pause, with cancellation through resume. |
+| `api_command_timeout_ms` | `wait` | `command_result` | Former deadline for a command that the frame thread took. | The command layer owns the result. Only its reply can tell the client whether the command took effect. |
 | `job_shutdown_deadline_ms` | `wait` | `job_worker_return` | Former deadline for a host worker to return after cancellation. | A job can still use instrument state until its callback returns. The host joins the worker before it releases that state. |
 | `py_pause_copy_wait_s` | `wait` | `pause_device_copy_completion` | Former device copy deadline at a run pause. | Earlier device copies now complete before pause. Resume cancels the wait and the ring retains the copies. |
 | `py_netio_close_flush_ms` | `wait` | `ws_close_timeout_ms` | Former total close flush limit for the native producer hub link. | The sender drains local output without a queue-age limit. Only blocked socket writes and the peer close exchange have limits. |
