@@ -306,10 +306,17 @@ def wait_spatial_measurements(s: Session, step: int) -> dict:
             return None
         return states if 0.0 <= states["sr_grid_value"] <= 1.0 else None
 
-    try:
-        return s.until(f"Spatial Robustness measurements at step {step}", completed, 180)
-    except Fail as error:
-        raise Fail(f"{error}; observed={json.dumps(states)}") from error
+    # The grid submits the next digit only after the previous reply. The
+    # number of frames per reply depends on the producer and display.
+    while True:
+        if result := completed():
+            return result
+        run = s.call("run_state")
+        if not run.get("attached") or run.get("state") not in ("paused", "finished") or run.get("step") != step:
+            raise Fail(f"Spatial Robustness lost the held model at step {step}: {run.get('state')}, "
+                       f"step {run.get('step')}; observed={json.dumps(states)}")
+        reply = s.call("events_wait", {"cursor": s.cursor, "kinds": ["state", "run"]})
+        s.cursor = reply["cursor"]
 
 
 def spatial_reply(data: dict, slot: str, expected_rows: int, step: int) -> np.ndarray:
