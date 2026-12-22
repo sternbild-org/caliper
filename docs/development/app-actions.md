@@ -44,8 +44,32 @@ The journal records the import once. A second client can follow the job through
 [command events](../reference/wire-protocol.md#command-events). Only the owner can read the result of the job.
 The `app` event gives the page and attachment after the frame applies the changes.
 
+## Local Window Requests
+
+Only the local window can submit a private queue item. No API token, browser session or agent can submit one.
+An action before a session exists stays in the window because there is no session journal or client.
+The following table lists the intended replacements for direct calls. A name in this table is a journal name.
+
+| Window Input | Handler | Private Item |
+|---|---|---|
+| Start the built-in demo or Run Again | `frame_loop.cpp`, `start_demo_run` | `window.run_again` |
+| Attach a run or stream | `live.cpp`, row and stream handlers | `window.attach` |
+| Home or Detach | `live.cpp` and `frame_loop.cpp`, after the draw | `window.home` or `window.detach` |
+| Select a page without a file read | `instruments.cpp` and `live.cpp` | `window.show` |
+| Open a workspace or demo | `workspace.cpp` and `demos.cpp` | `window.open_workspace` or `window.open_demo` |
+| Restart a library | `instruments.cpp`, `restart_instrument` | `window.restart` |
+| Clear finished jobs | `workspace.cpp`, Jobs tray | `window.clear_jobs` |
+| Set a mode | `workspace.cpp`, `chat_pane.cpp` and `app_session.cpp` | `window.set_mode` |
+| Add a rule | `approval_cards.cpp`, `SessionApprovals` | `window.add_rule` |
+| Remove a rule | `workspace.cpp` and `app_session.cpp` | `window.remove_rule` |
+
 ## Permissions
 
 Only a person can set a [lasting permission](code-conventions.md#limits-behaviors-and-permissions).
 The settings in `workspace.cpp`, the chat pane and the approval cards call the session directly for mode and rule changes.
 A command to approve one request gives no lasting permission.
+
+`chat.get` reports the side chat mode in `header.caliper_mode`.
+The command table gives no read access to the saved rules or the mode for MCP clients.
+The public notice of a permission change needs only the event envelope and the name `window.permissions`.
+It omits the mode, agent, rule, command arguments and file path.
