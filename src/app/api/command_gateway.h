@@ -23,7 +23,11 @@
 // ============================================================================
 #include <atomic>
 #include <memory>
+#include <optional>
+#include <cstdint>
 #include <string>
+
+namespace caliper_net { class Json; }
 
 namespace caliper_api {
 
@@ -43,7 +47,12 @@ struct CommandRequest : CommandSource {
     std::string name;          // the command's name, from the path
     std::string args;          // the body: JSON text whose value is an object, at most 1 MiB
     std::string preview;       // from X-Caliper-Preview: a stacked preview's id; "" for none
+    // Only the stream hub can reserve a route to a viewer's producer.
+    std::optional<std::string> stream_run_state;
 };
+
+CommandRequest run_control_request(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                                   std::uint32_t count);
 
 // A command handed to the command layer, whose result may not be there yet.
 class PendingCommand {

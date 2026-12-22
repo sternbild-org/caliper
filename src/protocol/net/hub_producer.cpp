@@ -271,6 +271,7 @@ void Hub::Impl::remove_session(const std::string& id, bool reattach) {
     forget_meta(s);
     for (auto& kv : s.routes) answer_route(kv.second, CALIPER_NET_ERR_UNSUPPORTED, "the session is gone");
     s.routes.clear();
+    s.run_state = CALIPER_NET_RUN_NONE; // A replacement producer supplies its own state.
     for (auto& kv : s.program_routes) answer_program_route(kv.second, CALIPER_NET_ERR_UNSUPPORTED, "the session is gone");
     s.program_routes.clear();
     if (s.producer) {
@@ -506,6 +507,7 @@ void Hub::Impl::producer_control_reply(Session& s, const wire::ControlReply& m) 
 // the hub received before it (deliver_controls).
 // 3.2 draft: a viewer without `interventions` gets the CONTROLS without that key.
 void Hub::Impl::producer_controls(Session& s, const wire::Controls& m, SharedBytes buf) {
+    s.run_state = m.run.find("state")->as_string();
     s.text_params.clear();
     for (const auto& param : m.params.items())
         if (param.find("type")->as_string() == CALIPER_NET_PARAM_TEXT)

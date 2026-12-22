@@ -412,6 +412,74 @@ TEST_CASE("api commands: the table, a read, blueprint edits and undo over a real
     CHECK(app.session->open_blueprint()->blueprint.instrument.title == std::optional<std::string>("Dash"));
 }
 
+TEST_CASE("a viewer control reaches its producer through the session journal") {
+    caliper_api::Options options;
+    options.allow_control = true;
+    SessionApp app(options);
+    const auto url = "ws://127.0.0.1:" + std::to_string(app.port()) + "/v3/stream?token=" + kToken;
+    using Client = caliper_net::Client;
+    using Type = caliper_net::Event::Type;
+    auto send = [](Client& peer, const wire::Message& message) {
+        std::vector<std::uint8_t> bytes;
+        REQUIRE(wire::encode(message, &bytes));
+        REQUIRE(peer.send(bytes.data(), bytes.size()));
+    };
+    auto connect = [&](Client& peer, wire::Hello hello) {
+        std::string error;
+        REQUIRE_MESSAGE(peer.connect(url, &error), error);
+        hello.capabilities = {CALIPER_NET_CAP_CONTROLS};
+        for (;;) {
+            for (const auto& e : peer.poll(-1)) {
+                REQUIRE_MESSAGE(e.type != Type::Closed, e.reason);
+                if (e.type == Type::Open) send(peer, hello);
+                if (e.type != Type::Message) continue;
+                wire::Message m;
+                REQUIRE(wire::decode(e.data.data(), e.data.size(), &m).ok());
+                REQUIRE(std::holds_alternative<wire::Welcome>(m));
+                return;
+            }
+        }
+    };
+    wire::Identity id;
+    id.id = "clp-control";
+    id.script = "train.py";
+    id.pid = 1;
+    id.start_unix_ms = 1; // One producer identity for the lifetime of the test.
+    Client producer, viewer;
+    wire::Hello script;
+    script.role = CALIPER_NET_ROLE_PRODUCER;
+    script.session = id.to_json();
+    connect(producer, script);
+    wire::Hello person;
+    person.role = CALIPER_NET_ROLE_VIEWER;
+    connect(viewer, person);
+    send(viewer, wire::Attach{id.id});
+    wire::Control pause;
+    pause.request_id = 1; // The first request on this connection.
+    pause.op = CALIPER_NET_OP_PAUSE;
+    send(viewer, pause);
+    // Poll once without a wait to flush before the producer starts its read.
+    viewer.poll(0);
+    while (viewer.queued_bytes()) viewer.poll(-1);
+    for (;;) {
+        for (const auto& e : producer.poll(-1)) {
+            REQUIRE_MESSAGE(e.type != Type::Closed, e.reason);
+            if (e.type != Type::Message) continue;
+            wire::Message message;
+            REQUIRE(wire::decode(e.data.data(), e.data.size(), &message).ok());
+            if (const auto* control = std::get_if<wire::Control>(&message)) {
+                CHECK(control->op == pause.op);
+                const auto journal = caliper_builder::read_journal(app.session->workspace() + "/journal/commands.jsonl");
+                REQUIRE(journal.events.size() == 1);
+                CHECK(journal.events.front().origin == caliper_builder::CommandOrigin::viewer);
+                CHECK(journal.events.front().name == "run.pause");
+                CHECK(journal.events.front().args == json{{"op", "pause"}});
+                return;
+            }
+        }
+    }
+}
+
 TEST_CASE("api commands: the viewer token opens the blueprint page and runs its reads from the viewer origin only") {
     caliper_api::Options o;
     o.viewer_token = "api_viewer_token-0123456789abcdef";

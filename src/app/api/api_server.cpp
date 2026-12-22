@@ -663,6 +663,23 @@ BodyShape body_shape(const std::string& body) {
     return object ? BodyShape::Object : BodyShape::NotObject;
 }
 
+CommandRequest run_control_request(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                                   std::uint32_t count) {
+    CommandRequest request;
+    auto args = caliper_net::Json::object();
+    if (op == CALIPER_NET_OP_SET || op == CALIPER_NET_OP_RUN) {
+        request.name = op == CALIPER_NET_OP_SET ? "run.set_param" : "run.action";
+        args.set("name", name);
+        if (op == CALIPER_NET_OP_SET) args.set("value", value);
+    } else {
+        request.name = "run.pause";
+        args.set("op", op);
+        if (op == CALIPER_NET_OP_STEP && count) args.set("count", static_cast<int64_t>(count));
+    }
+    request.args = args.dump();
+    return request;
+}
+
 std::string command_error_json(const std::string& id, const std::string& code, const std::string& message,
                                const std::string& where) {
     caliper_net::Json e = caliper_net::Json::object();
@@ -695,6 +712,11 @@ struct Server::Impl {
         bool held = false;               // a command the frame thread handed to the command layer
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
+    // The frame hands off one result. Only the hub reads it after submission.
+    struct StreamCall {
+        std::unique_ptr<PendingCommand> result;
+        std::atomic<bool> submitted{false};
+    };
     // A request for the command layer that waits for the frame thread.
     struct LayerCall {
         uint64_t ticket = 0;
@@ -702,6 +724,7 @@ struct Server::Impl {
         CommandRequest request;          // the command, or the browser session of a lookup
         std::string approval;            // the lookup's approval id
         uint64_t session_generation = 0; // origin ui: the browser session it came in
+        std::shared_ptr<StreamCall> stream;
     };
     struct Encode {
         uint64_t ticket = 0;
@@ -766,6 +789,37 @@ struct Server::Impl {
         queued.store(queue.size());
         layer_waiting.store(layer_queue.size());
         held_count.store(held);
+    }
+
+    caliper_net::HubOptions::ControlDecision control(const caliper_net::wire::Control& op,
+                                                     const std::string& state) {
+        std::lock_guard<std::mutex> lock(mu);
+        // A stand-alone server can relay directly. A workspace switch cannot
+        // silently turn a session server into a relay.
+        if (!gateway && !gateway_generation) return {};
+        if (!gateway) return [] { return false; };
+        // The hub limits outstanding routes. Also respect the shared frame admission limit.
+        if (layer_queue.size() >= opt.max_commands) return [] { return false; };
+        auto stream = std::make_shared<StreamCall>();
+        LayerCall call;
+        call.stream = stream;
+        call.request = run_control_request(op.op, op.name.value_or(""), op.value, op.count.value_or(0));
+        call.request.origin = "viewer";
+        call.request.stream_run_state = state;
+        call.request.id = "viewer-" + std::to_string(next_ticket++) + "-" + std::to_string(op.request_id);
+        layer_queue.push_back(std::move(call));
+        publish_counts();
+        return [stream]() -> std::optional<bool> {
+            if (!stream->submitted.load()) return std::nullopt;
+            if (!stream->result) return false;
+            if (!stream->result->ready()) return std::nullopt;
+            const auto reply = stream->result->envelope();
+            caliper_net::Json envelope;
+            std::string why;
+            if (!caliper_net::Json::parse(reply.data(), reply.size(), &envelope, &why)) return false;
+            const auto* ok = envelope.find("ok");
+            return ok && ok->is_bool() && ok->as_bool();
+        };
     }
 
     // Every answer of a plain request goes through here. The WebSocket layer
@@ -1434,6 +1488,7 @@ bool Server::start(std::string* err) {
         p->connections.erase(it);
     };
     h.on_tick = [p] { p->on_tick(); };
+    h.on_control = [p](const auto& op, const auto& state) { return p->control(op, state); };
     h.tick_ms = 50;
     h.body_limit = [p](HttpRequest& r) { return p->body_limit(r); };
     // The stream: the person's token may control a run (with allow_control);
@@ -1519,6 +1574,11 @@ std::vector<Call> Server::take() {
         m.publish_counts();
     }
     for (Impl::LayerCall& l : layer) {
+        if (l.stream) {
+            if (gw && l.stream.use_count() > 1) l.stream->result = gw->submit(std::move(l.request));
+            l.stream->submitted.store(true); // A dropped viewer has no route to release.
+            continue;
+        }
         // Only a live browser session can run its command or read its interpreter review.
         if (l.request.origin == "ui" && l.session_generation != session_generation()) {
             if (l.lookup) {
@@ -1587,6 +1647,10 @@ void Server::set_command_gateway(std::shared_ptr<CommandGateway> gateway) {
             // for the previous gateway; refuse them now so they are never routed
             // to a replacement workspace's command layer.
             for (const Impl::LayerCall& l : impl_->layer_queue) {
+                if (l.stream) {
+                    l.stream->submitted.store(true); // The new workspace cannot answer for the old one.
+                    continue;
+                }
                 auto it = impl_->pending.find(l.ticket);
                 if (it != impl_->pending.end()) {
                     dropped.push_back(it->second.conn);

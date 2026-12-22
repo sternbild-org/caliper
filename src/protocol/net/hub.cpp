@@ -467,6 +467,26 @@ void Hub::Impl::tick() {
     // CONTROL requests whose answer never came (3.1).
     for (auto& kv : sessions)
         for (auto it = kv.second.routes.begin(); it != kv.second.routes.end();) {
+            auto& route = it->second;
+            if (route.decision && route.deadline_ms > ms) {
+                const auto allowed = route.decision();
+                // Do not let a later request overtake an earlier command between ticks.
+                if (!allowed) break;
+                {
+                    route.decision = {};
+                    auto& session = kv.second;
+                    if (!*allowed || !can_queue(session.producer, route.packet->size()) ||
+                        !server.send(session.producer, std::move(route.packet))) {
+                        if (*allowed) ++c.backpressured;
+                        ++c.controls_refused;
+                        answer_route(route, *allowed ? CALIPER_NET_ERR_LIMIT : CALIPER_NET_ERR_FORBIDDEN,
+                                     *allowed ? "the producer send queue is busy" : "the session refused the control");
+                        it = session.routes.erase(it);
+                        continue;
+                    }
+                    ++c.controls_forwarded;
+                }
+            }
             if (it->second.deadline_ms > ms) {
                 ++it;
                 continue;

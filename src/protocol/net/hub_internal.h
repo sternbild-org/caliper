@@ -201,6 +201,8 @@ struct ControlRoute {
     uint64_t deadline_ms = 0;        // dropped with `timeout` after this
     std::string evaluation_view;    // the offer promised by a paired terminal success
     std::string evaluation_id;      // cleared if data reaches the viewer before the reply
+    HubOptions::ControlDecision decision;
+    SharedBytes packet; // Retain only while the app owns the decision.
 };
 
 struct EvaluationReply {
@@ -265,6 +267,7 @@ struct Session {
     std::set<std::string> text_params;
     std::map<std::string, SelectionState> selections;
     std::map<uint32_t, ControlRoute> routes;
+    std::string run_state = CALIPER_NET_RUN_NONE; // Until the first CONTROLS there is no checkpoint.
     size_t evaluation_replies_waiting = 0;
     uint32_t next_control = 1;
     // 3.2 draft. `controls_plain` is `controls` without the key "interventions",
