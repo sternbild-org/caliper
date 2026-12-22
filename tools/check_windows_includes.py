@@ -200,7 +200,7 @@ INSTRUMENT_DONORS = ["examples/hello_world/hello_world.cpp"]
 # Standalone example instruments checked in addition to any already in compile_commands.json.
 EXAMPLE_INSTRUMENTS = ("examples/hello_world", "examples/mnist")
 EXTRA_DEFINES = ["WIN32", "_WINDOWS", "_MBCS", "VK_USE_PLATFORM_WIN32_KHR", "IMGUI_IMPL_VULKAN_USE_VOLK"]
-MACOS_DEFINES = {"CALIPER_HAVE_METAL"}
+MACOS_DEFINES = {"CALIPER_HAVE_METAL", "MA_NO_RUNTIME_LINKING"}
 
 # ---- the stand-in headers -----------------------------------------------------------------
 CXX_STD = """algorithm any array atomic barrier bit bitset charconv chrono codecvt compare complex

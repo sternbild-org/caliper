@@ -154,6 +154,7 @@ include(${CALIPER_ROOT}/src/protocol/platform/services.cmake)
 # draw defines of the app's caliper_draw_host, as the app compiles it.
 set(_builder "${CALIPER_ROOT}/src/core")
 add_library(caliper_page_runtime STATIC
+    ${CALIPER_ROOT}/src/runtime/audio/platform/audio_engine_web.cpp
     ${CALIPER_PAGE_SOURCES}
     ${CALIPER_PAGE_CATALOG}
     ${CALIPER_PAGE_COMMANDS}

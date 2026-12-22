@@ -6,6 +6,7 @@
 #include "compute/live/audio_gate.h"
 #include "protocol/env_gen.h"
 
+#include "support/scoped_env.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -21,35 +22,6 @@
 namespace {
 
 using namespace caliper_audio;
-
-struct EnvGuard {
-    std::string key;
-    bool had = false;
-    std::string old_val;
-
-    explicit EnvGuard(const char* k) : key(k) {
-        if (const char* v = std::getenv(k)) {
-            had = true;
-            old_val = v;
-        }
-    }
-
-    void set(const char* v) {
-#if defined(_WIN32)
-        _putenv_s(key.c_str(), v ? v : "");
-#else
-        if (v) ::setenv(key.c_str(), v, 1);
-        else ::unsetenv(key.c_str());
-#endif
-    }
-
-    void unset() { set(nullptr); }
-
-    ~EnvGuard() {
-        if (had) set(old_val.c_str());
-        else unset();
-    }
-};
 
 std::shared_ptr<const AudioClipData> make_tone_clip(std::uint32_t sample_rate,
                                                     std::uint32_t channels,
@@ -95,13 +67,11 @@ void wait_callbacks(const AudioEngine& engine, std::uint64_t n) {
 TEST_SUITE("audio_engine") {
 
 TEST_CASE("off-by-default zero-init check when CALIPER_AUDIO is unset or 0") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
-    backend_env.set("null");
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, nullptr);
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
 
     for (const char* mode : {static_cast<const char*>(nullptr), "0"}) {
-        if (mode) audio_env.set(mode);
-        else audio_env.unset();
+        audio_env.set(mode);
 
         CHECK_FALSE(caliper_audio::enabled());
         AudioEngine engine;
@@ -200,10 +170,9 @@ TEST_CASE("deterministic PCM sanitization, clamping, upmix, and EOF zero-fill") 
 }
 
 TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic clock, seek, EOF, and shutdown") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, nullptr);
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
     audio_env.set("1");
-    backend_env.set("null");
 
     AudioEngine engine;
     auto clip16 = make_tone_clip(16000, 1, 32000);  // 2.0 s mono 16 kHz
@@ -319,10 +288,9 @@ TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic cl
 }
 
 TEST_CASE("rapid clip replacement and zero-copy backing remain data-race-free under concurrent polling") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, nullptr);
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
     audio_env.set("1");
-    backend_env.set("null");
 
     AudioEngine engine;
     auto initial = make_tone_clip(16000, 1, 16000);
