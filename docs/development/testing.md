@@ -392,6 +392,8 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 ## Package and Boundary Tests
 
+`caliper_device_names` runs `python3 tools/check_device_names.py` on the sources of Caliper Py and Caliper C++. It checks device kinds, framework names and vendor names. Only `caliper/_device.py` reads the DLPack device type in Python. A second dispatch site would need an edit for each new device. The registry check verifies the generated tables and public constructors. The device check excludes those tables, the upstream DLPack header and tests. The `caliper_device_names_script` suite checks the rule.
+
 `caliper_sdk_install` (label `sdk`) proves that an instrument builds against Caliper SDK alone and cannot include `<caliper/embed.h>`. It installs the `sdk` component into a work folder and builds `tests/install/sdk_install_probe` and `examples/hello_world` with only `-DCMAKE_PREFIX_PATH` set. It runs the probe, checks the library and stamped manifest of `hello_world`, and fails if either build reads the source tree. It also builds an instrument that includes `caliper/embed.h` against every Caliper SDK target, and each build must fail. `tests/install/sdk_install_probe/run.cmake` holds the steps, and `CALIPER_SDK_PROBE_DIR` sets the work folder. See [Caliper SDK Package](../instruments/sdk-package.md).
 
 `caliper_embed_install` (label `embed`) does the same for the Caliper C++ view part. It installs the embed component alone and checks the installed tree. On macOS it checks that the library exports exactly the C functions that `libcaliper` defines. It builds `examples/embed_host` against the install and runs it offscreen on a copy of the `hello_world` fixture. Without a GPU the run is skipped, unless `CALIPER_REQUIRE_GPU=1` makes the skip a failure. `tests/install/embed_install/run.cmake` holds the steps, and `CALIPER_EMBED_PROBE_DIR` sets the work folder. See [Caliper C++ View Part Reference](../cpp/embedding-api.md).
@@ -694,7 +696,7 @@ A CTest label selects a specific group:
 - `cli`: Command-line tests.
 - `shot`: `caliper shot` runs.
 - `sdk` and `embed`: Package install probes.
-- `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, and `caliper_theme_colors_script`.
+- `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, `caliper_theme_colors_script`, `caliper_device_names` and `caliper_device_names_script`.
 - `builder`: Builder module suites and app-session tests.
 - `interp`: Interpretability piece contract, layout, hover, and GPU tests.
 - `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`).

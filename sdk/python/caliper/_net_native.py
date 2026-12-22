@@ -12,8 +12,8 @@ encoding and the sends, all without the GIL. Python keeps three jobs:
 * the pump thread ("caliper.net") waits in ``Server.control()`` with the GIL
   released; it wakes for a control message, a wake from the training thread,
   every ``POLL_MS`` while snapshots are in flight, or when a scene frame that
-  waits for its rate is due (``wait_ms``), polls their MPS events
-  (``torch.mps.Event.query`` needs the GIL), then copies each completed snapshot
+  waits for its rate is due (``wait_ms``), polls their device events
+  (the event query needs the GIL), then copies each completed snapshot
   to native memory with the GIL released. Python keeps an opaque reference to
   the host snapshot for new subscribers, and the pinned stage is free for reuse;
 * SUBSCRIBE, UNSUBSCRIBE, VIEW_REQUEST, EVENT and (wire protocol 3.1)

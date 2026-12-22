@@ -48,7 +48,7 @@ def native_device(request):
 def _native_tensor(value, device):
     value = torch.as_tensor(value)
     if device.type == "cuda":
-        return P._cuda_empty(tuple(value.shape), dtype=value.dtype, device=device).copy_(value)
+        return P._stream_empty(tuple(value.shape), dtype=value.dtype, device=device).copy_(value)
     return value.to(device)
 
 
@@ -72,7 +72,7 @@ def native_run(native_device, monkeypatch):
     if native_device.type == "cuda":
         from caliper import _producer
         gc.collect()
-        _producer.collect_cuda()
+        _producer.collect_stream()
 
 
 COPY_TENSOR = """@group(0) @binding(0) var<storage, read> payload: array<f32>;
@@ -1728,25 +1728,25 @@ def test_cuda_scoped_pool_reads_actual_weights_through_updates_and_checkpoint_re
     allocator_backend = torch.cuda.memory.get_allocator_backend()
     ordinary_before = torch.empty(16, device=native_device)
     with pytest.raises(RuntimeError, match="program.import_refused"):
-        _producer.cuda_generation(ordinary_before)
+        _producer.stream_generation(ordinary_before)
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(0)
         net = Net()
     initialized = {name: value.detach().clone() for name, value in net.state_dict().items()}
-    with P._cuda_pool(native_device):
+    with P._stream_pool(native_device):
         net.to(native_device)
     for name, value in net.state_dict().items():
         assert torch.equal(value.cpu(), initialized[name])
-    assert all(_producer.cuda_generation(value) > 0 for value in net.parameters())
+    assert all(_producer.stream_generation(value) > 0 for value in net.parameters())
     ordinary_after = torch.empty(16, device=native_device)
     with pytest.raises(RuntimeError, match="program.import_refused"):
-        _producer.cuda_generation(ordinary_after)
+        _producer.stream_generation(ordinary_after)
     assert torch.cuda.memory.get_allocator_backend() == allocator_backend
 
     optimizer = torch.optim.SGD(net.parameters(), lr=0.1, momentum=0.9)
     parameter = net.fc.weight
     identity = (id(parameter), parameter.data_ptr(), parameter.untyped_storage().data_ptr(),
-                parameter.storage_offset(), _producer.cuda_generation(parameter))
+                parameter.storage_offset(), _producer.stream_generation(parameter))
     inputs = torch.linspace(-1, 1, 16 * 8, device=native_device).reshape(16, 8)
     targets = torch.linspace(-0.5, 0.5, 16, device=native_device).reshape(16, 1)
     P.attach(net, optimizer)
@@ -1763,7 +1763,7 @@ def test_cuda_scoped_pool_reads_actual_weights_through_updates_and_checkpoint_re
         def read_weight(step):
             assert net.fc.weight is parameter and P._resolve("fc.weight") is parameter
             assert (id(parameter), parameter.data_ptr(), parameter.untyped_storage().data_ptr(),
-                    parameter.storage_offset(), _producer.cuda_generation(parameter)) == identity
+                    parameter.storage_offset(), _producer.stream_generation(parameter)) == identity
             P.at_step(step, capture=True)
             assert program.state == "running", program.error
             assert program.runs == step + 1 and program.bound["w"].handle == imported
@@ -1808,4 +1808,4 @@ def test_cuda_scoped_pool_reads_actual_weights_through_updates_and_checkpoint_re
         P._CAD.reset()
         del optimizer, parameter, net
         gc.collect()
-        _producer.collect_cuda()
+        _producer.collect_stream()

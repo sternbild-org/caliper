@@ -11,6 +11,12 @@ flowchart LR
 
 An Instrument hands a tensor descriptor to the bridge, and a GPU pass turns that buffer into a texture that the frame thread draws.
 
+## Tensor Device Selection
+
+Caliper Py calls `__dlpack_device__()` to read the device type and index without a transfer. The generated table maps the type to a Caliper device kind. The native registry reports which operations the adapter supports at that index. This query does not consume the tensor capsule.
+
+A local session can use a shared buffer or write a slot on the caller's stream. A stream needs access to the shared pages. The publisher waits for the completion event before it publishes the slot. A network sender can use a host copy when a local slot cannot accept the tensor.
+
 ## Terms
 
 Caliper App reports zero-copy only when a zero-copy path drew that frame ([Design Decisions](../introduction/architecture.md#design-decisions)). Two phrases carry strict, distinct meanings:

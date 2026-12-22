@@ -31,7 +31,7 @@ def native_device(request):
 
 def device_tensor(value, device):
     if device.type == "cuda":
-        return P._cuda_empty(tuple(value.shape), dtype=value.dtype, device=device).copy_(value)
+        return P._stream_empty(tuple(value.shape), dtype=value.dtype, device=device).copy_(value)
     return value.to(device)
 
 

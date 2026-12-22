@@ -135,7 +135,9 @@ A new command adds one row to the command table and one handler in the `core` mo
 
 ## Migration State
 
-Caliper C++ and Caliper SDK use the same device values from `registry/devices.toml`. DLPack assigns its own values for framework tensors. The registry also states whether a tensor stores a buffer object or a pointer. The C++ sender reads this property before it loads the producer library.
+Caliper C++ and Caliper SDK use the same device values from `registry/devices.toml`. DLPack assigns its own values for framework tensors, and the registry maps these values and the PyTorch names to device kinds. The registry also states whether a tensor stores a buffer object or a pointer. The C++ sender reads this property before it loads the producer library.
+
+Caliper Py resolves a tensor in `caliper/_device.py`. The module reads the DLPack type and index, then asks the native adapter for the capabilities at that index. It also resolves the PyTorch names of requests that precede an allocation. The [device name check](testing.md#package-and-boundary-tests) keeps device names out of the other sources of Caliper Py and Caliper C++.
 
 [Module Map](module-map.md) lists the eight source folders and their targets. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/js/`, `sdk/cpp/` and `sdk/c/`. Caliper Web and the WebAssembly project use `web/`.
 
