@@ -13,7 +13,6 @@
 #include "runtime/embed/core_lifecycle.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/instrument_host/host_services.h"
-#include "runtime/live/live_ui_driver.h"
 #include "runtime/ui/dock_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -280,48 +279,10 @@ bool CaliperApp::initialize() {
     if (const char* aa = std::getenv(caliper_env::kAutoattach))
         autoattach_pid_ = std::atoi(aa);
 
-    // Testing aid: CALIPER_TEST_UI=<script> plays scripted mouse and key
-    // input into the live page (live/live_ui_driver.h), only while the
-    // window is hidden, so a test clicks the real widgets and nothing
-    // appears on the screen.
-    if (const char* ui = std::getenv(caliper_env::kTestUi)) {
-        if (hidden_ && *ui) {
-            ui_driver_ = std::make_unique<caliper_live::UiDriver>(ui);
-            give_ui_driver_blueprint_hooks();
-        }
-        else if (*ui) caliper_host::StderrLine() << "[ui] " << caliper_env::kTestUi << " needs --hidden; ignored";
-    }
-    // The same for the blueprint page (builder/blueprint_ui_driver.h), whose shots
-    // go to CALIPER_TEST_BLUEPRINT_UI_SHOTS.
-    if (const char* su = std::getenv(caliper_env::kTestBlueprintUi)) {
-        const char* dir = std::getenv(caliper_env::kTestBlueprintUiShots);
-        if (hidden_ && *su) blueprint_ui_ = std::make_unique<caliper_host::BlueprintUiDriver>(su, dir ? dir : ".");
-        else if (*su) caliper_host::StderrLine() << "[ui] " << caliper_env::kTestBlueprintUi << " needs --hidden; ignored";
-    }
-    // CALIPER_FRAME_LOG=<file>: one line per frame of the visible or hidden app
-    // (shell/frame_log.h, log_frame()), for a person who records a stall.
-    if (const char* fl = std::getenv(caliper_env::kFrameLog); fl && *fl) {
-        std::string header = kFrameLogHeader;
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
-        const char* shots = std::getenv(caliper_env::kTestBlueprintUiShots);
-        if (blueprint_ui_ && blueprint_ui_->records_pen() && shots && *shots) {
-            pen_dir_ = shots;
-            header += "\tpen";
-            // Avoid a framebuffer-only drawable at the first recorded frame.
-            renderer_->trace_window_frame(0, {});
-        }
-#endif
-        if (frame_log_.open(fl, header.c_str())) caliper_host::StderrLine() << "[frame log] " << fl;
-        else caliper_host::StderrLine() << "[frame log] cannot open " << fl;
-    }
+    start_ui_drivers();
+    start_frame_log();
 
     return true;
-}
-
-// --url: the stream to attach to once the app has started.
-void CaliperApp::attach_at_start(const std::string& link) {
-    caliper_host::StderrLine() << "[live] attaching to " << link.substr(0, link.find('?'));
-    attach_stream(link);
 }
 
 // Creates the GLFW window with the renderer's hints and starts the
@@ -469,7 +430,7 @@ void CaliperApp::cleanup() {
     // here, before the host's own stores.
     chat_->shutdown();
 #if CALIPER_WITH_BUILDER
-    for (auto& [_, probe] : demo_feature_probes_) probe.shutdown();
+    for (auto& [_, probe] : demo_python_.probes) probe.shutdown();
     agent_settings_.shutdown();
 #endif
     api_.stop();

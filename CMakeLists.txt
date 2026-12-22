@@ -756,6 +756,7 @@ add_executable(caliper
     src/app/application/frame_loop.cpp
     src/app/application/instruments.cpp
     src/app/application/live.cpp
+    src/app/application/ui_drivers.cpp
     src/app/application/window_input.h
     src/app/application/workspace.cpp
     src/app/api/process_start.cpp
