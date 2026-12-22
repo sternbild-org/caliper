@@ -41,6 +41,7 @@ _spec = importlib.util.spec_from_file_location("gpu_programs_driver", ROOT / "te
 gp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gp)
 Fail = gp.Fail
+from approval import job_end
 from platforms.desktop import AppLog, NoGpu, check_gpu
 
 SCRIPT = "train.py"
@@ -147,8 +148,17 @@ class Run:
         if tool in CARDS:
             with open(self.approvals, "a") as f:
                 f.write(f"approve {tool.replace('_', '.', 1)} mcp\n")
-        r = self.m.call(tool, args)
-        self.transcript.write(json.dumps({"tool": tool, "args": args, "error": bool(r.get("isError"))}) + "\n")
+        while True:
+            r = self.m.call(tool, args)
+            self.transcript.write(json.dumps({"tool": tool, "args": args, "error": bool(r.get("isError"))}) + "\n")
+            if not r.get("isError"):
+                break
+            error = json.loads(r["content"][0]["text"])["error"]
+            if error["code"] != "command.busy" or "job" not in error:
+                break
+            # The drain refused admission. The holder can belong to another
+            # connection, which exposes its end state but keeps its result private.
+            job_end(lambda query: self.m.body("events_wait", query), error["job"])
         if r.get("isError") and not kw.get("allow_error"):
             raise Fail(f"{tool} answered an error: {json.dumps(r)[:700]}")
         return r.get("structuredContent", {}) if not r.get("isError") else r
