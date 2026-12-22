@@ -43,11 +43,13 @@ bool launch_digest(cudaStream_t, const void*, size_t, uint64_t*);
 #include <crt_externs.h>
 #include <dlfcn.h>
 constexpr bool kNameBeforeContent = true;   // shm_open gives an empty object its name
+constexpr bool kViewerClaimExpires = true;  // a heartbeat admits the viewer
 constexpr bool kForkKeepsDevice = false;    // a Metal buffer has no valid memory in a fork child
 #else
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 constexpr bool kNameBeforeContent = false;   // link gives a complete object its name
+constexpr bool kViewerClaimExpires = false;  // a lock admits the viewer
 constexpr bool kForkKeepsDevice = true;      // the buffers are plain mappings
 #endif
 
@@ -215,8 +217,32 @@ int producer(const char* root, const char* token) {
     return 1;
 }
 
+std::shared_ptr<void> reader_device();
+
+// A viewer that reads one frame and then makes no heartbeat. Each command asks
+// whether the frame still has the bytes that the viewer took.
+int stalled_viewer(const char* token) {
+    const auto device = reader_device();
+    std::string error;
+    auto source = open_shm_source(token, device.get(), &error, nullptr);
+    std::vector<SourceView> views;
+    Snapshot held;
+    if (!source || !source->sync(&views) || views.empty() || !source->take(views[0].key, 0, &held)) return 1;
+    const float* frame = region(held.host_base, held.byte_offset);
+    const float value = *frame;
+    char reply = '!';
+    char command;
+    if (!transfer(STDOUT_FILENO, &reply, true)) return 1;
+    while (transfer(STDIN_FILENO, &command, false)) {
+        reply = *frame == value ? '!' : '?';
+        if (!transfer(STDOUT_FILENO, &reply, true)) return 1;
+    }
+    return 0;
+}
+
+// The other process of a test: a producer, or the role that the test names.
 struct Producer {
-    explicit Producer(const Session& session) {
+    explicit Producer(const Session& session, const char* role = "--produce") {
         int channels[2];
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, channels) == 0);
         fd = channels[0];
@@ -226,7 +252,7 @@ struct Producer {
         posix_spawn_file_actions_adddup2(&actions, channels[1], STDIN_FILENO);
         posix_spawn_file_actions_adddup2(&actions, channels[1], STDOUT_FILENO);
         posix_spawn_file_actions_addclose(&actions, channels[1]);
-        const char* args[] = {test_program, "--produce", session.root.c_str(), session.token.c_str(), nullptr};
+        const char* args[] = {test_program, role, session.root.c_str(), session.token.c_str(), nullptr};
 #ifdef __APPLE__
         char** environment = *_NSGetEnviron();
 #else
@@ -846,6 +872,52 @@ TEST_CASE("live/posix: malformed ranges are rejected before a claim") {
     CHECK(region(snapshot.host_base, snapshot.aux_offset)[1] == 8);
     CHECK(snapshot.stats == region(snapshot.host_base, h->stats_offset[0]));
     CHECK(snapshot.stats[1] == 7);
+}
+
+// The age of a heartbeat says nothing about the first viewer. Where it admits the
+// viewer, this test fails and must fail until the kernel states the viewer. The run
+// then reports it, and this mark goes away.
+TEST_CASE("live/posix: a second viewer is refused while the first one holds a frame without a heartbeat" *
+          doctest::should_fail(kViewerClaimExpires)) {
+    auto device = reader_device();
+    if (kViewerClaimExpires && !device) {
+        CALIPER_NOTE_NO_GPU("no Metal device for the live session reader");
+        FAIL("no viewer ran");   // the mark expects a failure on this path too
+    }
+    Session test;
+    auto client = open_client(test.root.c_str(), test.token.c_str());
+    REQUIRE(client);
+    auto d = points(2);
+    auto* view = caliper_live_client_add_view(client.get(), &d);
+    REQUIRE(view);
+    REQUIRE(publish(view, 5));
+    Producer first(test, "--view");
+    first.expect_reply();
+    CHECK(caliper_live_client_attached(client.get()) == 0);
+    CHECK(info(view).viewer_reading_slot != CALIPER_LIVE_SLOT_NONE);
+
+    std::string error;
+    auto second = open_shm_source(test.token, device.get(), &error, nullptr);
+    CHECK_FALSE(second);
+    CHECK(error.find("one viewer per session") != std::string::npos);
+    if (second) {
+        std::vector<SourceView> views;
+        CHECK(second->sync(&views));
+    }
+    // The producer writes each free slot, and the frame of the first viewer stays.
+    CHECK(info(view).viewer_reading_slot != CALIPER_LIVE_SLOT_NONE);
+    for (int i = 0; i < CALIPER_LIVE_SLOTS; ++i) CHECK(publish(view, 20.0f + i));
+    first.send('?');
+    char intact = 0;
+    REQUIRE(transfer(first.fd, &intact, false));
+    CHECK(intact == '!');
+
+    // The end of the first process gives the session to the next viewer.
+    REQUIRE(kill(first.pid, SIGTERM) == 0);
+    REQUIRE(first.finish() >= 0);
+    second.reset();
+    second = open_shm_source(test.token, device.get(), &error, nullptr);
+    CHECK_MESSAGE(second, error);
 }
 
 #ifdef __APPLE__
@@ -1875,6 +1947,7 @@ REGISTER_LISTENER("caliper_case_counter", 0, caliper_test::CaseCounter);
 int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
     if (argc == 4 && std::strcmp(argv[1], "--produce") == 0) return producer(argv[2], argv[3]);
+    if (argc == 4 && std::strcmp(argv[1], "--view") == 0) return stalled_viewer(argv[3]);
     if (argc == 4 && std::strcmp(argv[1], "--reclaim") == 0) {
         // For a run in another PID namespace: list, then try to take the token.
         const int listed = caliper_live_list_sessions_in(argv[2], nullptr, 0);
