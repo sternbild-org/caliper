@@ -100,7 +100,7 @@ A caller can name another manifest id with the `manifest_id` argument of `instru
 
 Use `instrument.copy {"from":"class_separation","id":"my_tour"}` to copy the saved blueprint and manifest in the same workspace. A title in the call sets the display name in both the blueprint and the manifest. Without a title, the copy keeps the source name. One Undo removes the copy.
 
-The copy gets the manifest ID `local.my-tour` and uses the same pieces and run. The open document keeps its ID and its unsaved edits. Use `instrument.open {"id":"my_tour"}` to open the copy.
+The copy gets the manifest ID `local.my-tour` and uses the same pieces and run. The open document keeps its ID and its unsaved edits. Wait for the copy job to finish before you open the copy with `instrument.open {"id":"my_tour"}`.
 
 Use `instrument.rename {"id":"my_tour","to":"digit_view"}` to change the workspace ID. The manifest ID stays the same. An open document follows the new path and keeps its edits. Copy and rename require an unused destination ID.
 

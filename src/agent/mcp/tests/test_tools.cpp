@@ -493,4 +493,7 @@ TEST_CASE("an error becomes a tool error that carries its code") {
     const json e = error_of(r);
     CHECK(e == json{{"code", "command.denied"}, {"message", "The person denied it."}, {"where", "args"}, {"approval", "a-7"}});
     CHECK_FALSE(error_of(tool_error_result({"x.y", "m", ""})).contains("approval"));
+    Error busy{"command.busy", "A job holds the resource."};
+    busy.job = 7;
+    CHECK(error_of(tool_error_result(busy)).at("job") == *busy.job);
 }

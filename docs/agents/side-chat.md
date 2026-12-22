@@ -86,7 +86,7 @@ The app decides which agent commands wait for your approval card, regardless of 
 |---|---|
 | Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. Commands that change a run also need approval. This is the default. |
 | Accept edits | Edits of the open blueprint apply at once. Every other command that required a card still asks. |
-| Read only | The agent can read and propose (dry runs and preview edits). The app refuses every other change and tells the agent why. |
+| Read only | The agent can read, propose changes through dry runs and preview edits, and withdraw its own approval request. The app refuses every other change and tells the agent why. |
 | Allow all | Commands run without a card, except an overwrite of a saved instrument or the replacement of a blueprint with unsaved changes. Run commands, managed runs, and Python loaders run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
 
 A command that runs without a card because of a mode or rule appears as an APPLIED row that names what allowed it. An approval card for the chat agent offers Allow once, Allow always for this session, Always allow `<command>`, and Deny. The app saves Always allow rules for this agent.

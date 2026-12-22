@@ -57,7 +57,7 @@ An intervention changes a point of the model at a step boundary during a trainin
 
 Each module of `model.named_modules()` is a point, with its dotted name, such as `blocks.0.attn`. A module gives heads when it has an integer attribute `num_heads`, `n_heads` or `n_head`, and one child `nn.Linear` named `out_proj`, `o_proj`, `c_proj` or `proj` whose `in_features` divides by the head count. Each head is then a point `<module>#<h>`, such as `blocks.0.attn#3`. A module of the class `nn.MultiheadAttention` gives no heads, because it never calls its `out_proj`. Multiple `scale` and `clamp` interventions can share a layer on distinct features.
 
-`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and clearing all interventions always asks.
+`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and no rule covers a request to clear all points.
 
 [Model Interventions](../reference/refusal-codes.md#model-interventions) lists the codes of these commands. The codes of the run commands also apply.
 
@@ -98,7 +98,7 @@ A pick in a scene panel has the panel id in `panel` and the name of the scene in
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. A move of the cursor by play or by a new live step adds no event.
 
-A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. A run command of an agent, an MCP client or the HTTP API also gives one `control` event when the session accepts it.
+A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. The session also reports each accepted parameter, action or pause command from an agent, an outside client or a viewer.
 
 A `run` event says what changed: the state of the run, a parameter, an action, the attachment of a script, a managed run or an intervention. The outcome of a run command thus arrives as a `run` event. The step is null before the first step of the script.
 
@@ -118,7 +118,7 @@ For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
 The request waits for the next event. If `lost` is positive, request a new snapshot.
 
 Read `result` from the `done` event.
-A `failed` or `cancelled` event gives the error code, reason and location.
+For a failure or cancellation, use the error details when available. The state alone tells you when to stop the wait.
 Each job has one end. Two clients can follow the same ID independently.
 Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.

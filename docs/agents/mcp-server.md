@@ -60,7 +60,8 @@ args = ["--docs", "/absolute/path/to/caliper/docs"]
 # CALIPER_DATA_DIR = "/path/to/the/app-data/folder"
 ```
 
-When a command needs review, the tool returns `command.needs_approval` and `error.approval` at once.
+The launch tool reports a pending review through [launch status](http-api.md#post-v0instrumentsidlaunch).
+When a command sent through the command endpoint needs review, the tool returns `command.needs_approval` and `error.approval` at once.
 Read [approval events](run-control-and-events.md#approval-events) with `events_wait` and the output with `approval_result`.
 The card has no time limit. A new connection can see the pending request, but only the [original connection](run-control-and-events.md#answer-owner) can read the answer.
 
@@ -100,7 +101,7 @@ An edit you approve after the connection closes gets a separate undo step. An au
 
 `caliper-mcp` validates call arguments against the full command schema before sending anything. It treats a null or empty string on an optional argument as omitted when the schema excludes it, matching the command layer. A `command.invalid_args` error lists allowed property names or the property description sentence and gives the exact `tool_schema` call. Successful calls return the command result as structured content and text, while PNG results (`capture_frame`, `panel_render`, and each panel of `blueprint_check`) return as image content blocks.
 
-Every failure returns as a tool error (`isError: true`) with one text block holding `{"error": {"code", "message", "where"}}`. Codes fall into two groups:
+A tool error sets `isError` to true. The text block gives the code, message and location. An approval request includes the approval ID. If a job holds a resource, `command.busy` includes its [job ID](run-control-and-events.md#command-jobs) in `error.job`. Codes fall into two groups:
 
 - A denial returns `command.denied`. Command cancellation returns `command.cancelled`. Session closure returns `command.shutdown`.
 - `caliper-mcp` codes, such as `mcp.no_api_file` when the app does not serve Caliper API, `mcp.app_unreachable` when nothing answers on the port in `api.json`, and `mcp.unknown_tool` or `mcp.bad_schema_path` when `tool_schema` receives an unknown tool name or schema path.
@@ -109,7 +110,7 @@ Approval behavior depends on the mode set for Caliper MCP clients in app setting
 
 - Ask (default) holds blueprint edits, run commands, and destructive commands for your approval card.
 - Accept edits applies open blueprint edits at once while keeping them journaled and undoable. Run commands still ask for a card.
-- Read only allows reads, dry runs, and preview edits, and refuses every other change with `command.denied`.
+- Read only permits reads, dry runs, preview edits and withdrawal of your own approval request. Other changes return `command.denied`.
 - Allow all runs every command without a card, run commands and Python runs included. An overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. The status bar shows `allow all for MCP clients` while this mode stays active.
 
 The app saves the mode across restarts until you choose another. An approval card can also allow its command for the rest of the run or always until revoked in settings. The mode belongs to the app, and the command layer applies it to the token in `api.json`. No client request can choose or change it. Tool annotations always reflect the descriptor table: `readOnlyHint` is true only for a command with the effect `read`, and `destructiveHint` follows the `destructive` flag.

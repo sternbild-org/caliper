@@ -8,7 +8,7 @@ Each command maps to one Caliper MCP tool with the first dot of its name replace
 
 [GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) lists the arguments, and [Tools](mcp-server.md#tools) says where to read the nested keys and the result. `program.create` adds a program, `program.patch` changes it and checks it again, and `program.remove` removes it. `program.status` reads the state of each program.
 
-The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The person's own agent needs no review card for a program, because the sandbox is always on and the panel shows the source. The review settings of the other blueprint edits apply to these edits.
+The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
 
 ## Linux CUDA Inputs
 

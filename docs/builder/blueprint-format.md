@@ -102,7 +102,7 @@ Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `tr
 | `button` | `action:<name>`, `run:pause` | None |
 | `transport` | `cursor` | `speed`, `keys` |
 
-A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. A control sends its value to the attached script directly, so it shows no approval card. Each finished edit gives one `control` event with the origin `ui`.
+A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session records the final edit in the journal and publishes one `control` event.
 
 ## Programs
 

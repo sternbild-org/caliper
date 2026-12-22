@@ -622,6 +622,7 @@ ToolTableBuild parse_app_command_table(const json& body) {
 
 json tool_error_result(const Error& error, const std::string& approval) {
     json e = {{"code", error.code}, {"message", error.message}, {"where", error.where}};
+    if (error.job) e["job"] = *error.job;
     if (!approval.empty()) e["approval"] = approval;
     return {{"content", json::array({{{"type", "text"}, {"text", dump(json{{"error", std::move(e)}})}}})},
             {"isError", true}};

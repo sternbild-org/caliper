@@ -17,7 +17,8 @@ The feature commands read the registered dictionary, the summary of one feature 
 `trace.validate` measures the zero-ablation effects of top features against the graph.
 `patch.sweep` computes the recovery grid of two prompts and publishes it as `live:patch.grid`.
 
-A command can answer before its operation ends, and the answer then says that the request is pending.
+When a command needs review, it first returns an [approval ID](run-control-and-events.md#approval-events). Read the command response with `approval.result`.
+After the operation starts, the response can say that the request is pending.
 Call the same tool with only the `request_id` of that answer to poll the retained reply without a second operation.
 A feature query names either a node row in the current graph or a layer and a feature.
 

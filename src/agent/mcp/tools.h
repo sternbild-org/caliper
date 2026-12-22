@@ -112,7 +112,7 @@ ToolTableBuild parse_app_command_table(const nlohmann::json& body);
 nlohmann::json tool_result_from_command(const CommandDescriptor& descriptor, const nlohmann::json& result);
 
 // The CallToolResult of a failed call: isError true, and one text block that
-// holds {"error": {"code", "message", "where"}} (with "approval" when given).
+// holds {"error": {"code", "message", "where"}} (with "approval" or "job" when given).
 nlohmann::json tool_error_result(const Error& error, const std::string& approval = {});
 
 // Enriches a command.invalid_args error for an MCP caller with allowed property

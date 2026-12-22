@@ -17,7 +17,7 @@ Follow these steps to add a minimal read or session command:
 
 ## Transport and Agent Exposure
 
-After table registration and session binding, every surface exposes the command automatically with zero transport edits. Caliper MCP (`caliper-mcp`, `src/agent/mcp/`) exposes descriptors as Model Context Protocol tools, and `ApiServer` (`src/app/api/api_server.cpp`) serves them over Caliper API. Caliper AI (`caliper-agent`, `sdk/python/caliper/agent/tools.py`) derives tool definitions from `src/core/commands/command_table.json`, and ACP side chat (`src/app/builder/side_chat.cpp`) calls the same session queue.
+The table controls which commands agents can use. Check the [browser session](../agents/http-api.md#browser-session), viewer and widget permissions separately. Caliper MCP (`caliper-mcp`, `src/agent/mcp/`) exposes descriptors as Model Context Protocol tools, and `ApiServer` (`src/app/api/api_server.cpp`) serves them over Caliper API. Caliper AI (`caliper-agent`, `sdk/python/caliper/agent/tools.py`) derives tool definitions from `src/core/commands/command_table.json`, and ACP side chat (`src/app/builder/side_chat.cpp`) calls the same session queue.
 
 ## Specialized Command Categories
 
