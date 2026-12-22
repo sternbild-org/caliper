@@ -62,6 +62,7 @@ REPO_PREFIXES = (
 ROOT_FILES = frozenset(
     {
         ".clangd",
+        "sgconfig.yml",
         "CMakeLists.txt",
         "CMakePresets.json",
         "pyproject.toml",

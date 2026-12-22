@@ -1,0 +1,4 @@
+# Caliper uses C++ in headers and include fragments. By default ast-grep treats .h as C.
+ruleDirs: []
+languageGlobs:
+  cpp: ["*.h", "*.inc"]
