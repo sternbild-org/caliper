@@ -1,3 +1,8 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include "../../../../../../tests/support/test_temp.h"
 #include <doctest/doctest.h>
 
 #include "compute/device/cuda/cuda_storage.h"
@@ -8,9 +13,6 @@
 #include <limits>
 #include <string>
 #include <utility>
-
-extern "C" __declspec(dllimport) void* __stdcall CreateEventW(
-    void* security_attributes, int manual_reset, int initial_state, const wchar_t* name);
 
 TEST_CASE("Win32Handle ownership and CUDA runtime loader behave safely on Windows") {
     using caliper_gfx::Win32Handle;
@@ -40,10 +42,13 @@ TEST_CASE("Win32Handle ownership and CUDA runtime loader behave safely on Window
     CHECK_FALSE(error.empty());
     CHECK(caliper_gfx::current_module_handle() != nullptr);
 
-    // Duplicate a real kernel event handle to verify move semantics, reset,
-    // and zero net handle leak without adding test-only hooks to vulkan_win32.
-    Win32Handle event(CreateEventW(nullptr, 1, 0, nullptr));
+    // A named event exists until its last handle closes. The process handle
+    // count also includes unrelated threads, such as the test observer.
+    const auto name = caliper_test::unique_temp_path("caliper-event").filename().wstring();
+    Win32Handle event(CreateEventW(nullptr, TRUE, FALSE, name.c_str()));
+    const DWORD created = GetLastError();
     REQUIRE(event.valid());
+    REQUIRE(created != ERROR_ALREADY_EXISTS);
     {
         error.clear();
         Win32Handle h1 = caliper_gfx::duplicate_win32_handle(event.get(), &error);
@@ -72,19 +77,21 @@ TEST_CASE("Win32Handle ownership and CUDA runtime loader behave safely on Window
         CHECK_FALSE(h3);
     }
 
-    uint32_t before = 0;
-    REQUIRE(caliper_gfx::process_handle_count(&before));
-    CHECK(before > 0);
-    for (int i = 0; i < 128; ++i) {
-        error.clear();
-        Win32Handle dup = caliper_gfx::duplicate_win32_handle(event.get(), &error);
-        REQUIRE_MESSAGE(dup, error);
-        CHECK(dup.get() != nullptr);
-        CHECK(dup.get() != event.get());
+    uint32_t count = 0;
+    REQUIRE(caliper_gfx::process_handle_count(&count));
+    CHECK(count > 0);
+    {
+        Win32Handle duplicate = caliper_gfx::duplicate_win32_handle(event.get(), &error);
+        REQUIRE_MESSAGE(duplicate, error);
+        event.reset();
+        // The duplicate must keep the event alive until its destructor runs.
+        Win32Handle observer(OpenEventW(SYNCHRONIZE, FALSE, name.c_str()));
+        REQUIRE(observer.valid());
     }
-    uint32_t after = 0;
-    REQUIRE(caliper_gfx::process_handle_count(&after));
-    CHECK(after == before);
+    Win32Handle remaining(OpenEventW(SYNCHRONIZE, FALSE, name.c_str()));
+    const DWORD closed = GetLastError();
+    CHECK_FALSE(remaining.valid());
+    CHECK(closed == ERROR_FILE_NOT_FOUND);
 
     // Probing nvcuda.dll from System32 must never crash when absent on GPU-less hosts.
     const caliper_host::cudadrv::Api* core = caliper_host::cudadrv::api();
