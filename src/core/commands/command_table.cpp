@@ -633,8 +633,11 @@ const Row kRows[] = {
             "version": {"type": "string", "description": "The instrument's version."}}}}}})json",
      "{}"},
     {"app.launch", false, false, true,
-     "Opens an instrument page or reports PENDING_APPROVAL for a blueprint review.",
-     "Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports "
+     "Opens an instrument page.",
+     "Opens an instrument by its manifest id. A launch that starts the native code of an instrument library follows the "
+     "rule of run.start: the modes Ask and Accept edits need the person's card, which no rule removes. Read only refuses "
+     "the launch, and Allow all runs it at once. An instrument that is already open starts no code and needs no card. "
+     "An attached live session stays attached. A separate process reports "
      "PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. "
      "A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace "
      "unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. "
@@ -2722,7 +2725,7 @@ constexpr ResourceClaims kFilesWrite = ResourceClaims{}.with(Resource::workspace
 const Effect kEffects[] = {
     {"app.info", E::read},
     {"app.instruments", E::read},
-    {"app.launch", E::change},  // changes the page the app shows, and may replace the open blueprint
+    {"app.launch", E::change, true},  // It changes the page, and an instrument library starts native code.
     {"app.detach", E::change, false},  // Only the person can release the attachment.
     {"app.stop_instrument", E::run},
     {"catalog.list", E::read},

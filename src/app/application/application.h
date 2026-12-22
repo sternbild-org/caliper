@@ -166,6 +166,7 @@ private:
     int workspace_blueprint_entry(const std::string& id) const;
     void log_scan(const std::string& dir, int added);
     void launch_from_landing(int idx);
+    std::optional<std::string> started_library(const std::string& id);
     caliper_host::LaunchOutcome launch_by_id(const std::string& id, const caliper_api::CommandSource& source);
     void launch_instrument(int idx);
     void restart_instrument(int idx);
@@ -235,11 +236,6 @@ private:
 
     void serve_api();
     void api_audio(const caliper_api::Call& c);
-    void api_launch(const caliper_api::Call& c);
-#if CALIPER_WITH_BUILDER
-    // Each HTTP ticket follows the launch through the frame drain, including a capture barrier.
-    std::deque<std::pair<uint64_t, std::future<caliper_builder::CommandResult>>> launch_replies_;
-#endif
     void capture_error(uint64_t t, int status, const std::string& why);
     std::string api_address() const;
 

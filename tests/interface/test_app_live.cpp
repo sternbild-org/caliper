@@ -1558,6 +1558,8 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     const std::string ws = t.str("ws");
     const std::string data = t.str("data");
     fs::create_directories(t.str("user-instruments"));
+    const std::string decisions = t.str("decisions");
+    std::ofstream(decisions).flush();
 
     // The training script's stand-in: 6 layers of 8 heads over 64 tokens.
     Proc producer;
@@ -1572,6 +1574,7 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
                       {"--hidden", "--instruments", instruments, "--url", link, "--api", "--api-port", "0", "--workspace", ws},
                       {std::string(caliper_env::kDataDir) + "=" + data,
                        std::string(caliper_env::kUserInstrumentsDir) + "=" + t.str("user-instruments"),
+                       std::string(caliper_env::kTestApprovals) + "=" + decisions,
                        std::string(caliper_env::kWindowSize) + "=" + (window && *window ? window : "800x500")}));
     REQUIRE_MESSAGE(app.read_until("[api] Caliper API on "), app.text);
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);   // after the start line
@@ -1706,8 +1709,11 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     // Launching another instrument keeps the stream attached: only Detach on the
     // live page ends it. The catalog keeps the live sources, which keep
     // arriving, and the blueprint opened again draws live data.
-    const auto launched = ok(port, token, "app.launch", {{"id", "ai.caliperapp.hello-world"}});
-    CHECK((launched["status"] == "ACTIVE" || launched["status"] == "PENDING"));
+    // The library starts native code, so the launch waits for a card, also from the person's own scripts.
+    const Http held = http(port, "POST", "/v0/commands/app.launch", token, json{{"id", "ai.caliperapp.hello-world"}}.dump());
+    REQUIRE(held.status == 200);
+    CHECK_MESSAGE(json::parse(held.body)["error"]["code"] == "command.needs_approval", held.body);
+    std::ofstream(decisions, std::ios::app) << "approve app.launch api\n";
     CHECK(eventually(app, [&] {
         const auto instruments = ok(port, token, "app.instruments")["instruments"];
         return std::any_of(instruments.begin(), instruments.end(), [](const auto& entry) {

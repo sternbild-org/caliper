@@ -718,6 +718,27 @@ std::string envelope_refusal(const std::string& reply) {
                                                                             : std::string("The command failed.");
 }
 
+// POST /v0/instruments/{id}/launch answers its app.launch as a plain endpoint
+// does: the result alone, or the refusal with its code. A launch that waits for
+// the person gives the approval ID of the command, for GET /v0/approvals/{id}.
+std::pair<int, std::string> launch_answer(const std::string& envelope) {
+    caliper_net::Json reply;
+    std::string why;
+    if (!caliper_net::Json::parse(envelope.data(), envelope.size(), &reply, &why))
+        return {500, error_json("The command gave no result.")};
+    if (const auto* result = reply.find("result")) return {200, result->dump()};
+    caliper_net::Json out = caliper_net::Json::object();
+    out.set("error", envelope_refusal(envelope));
+    std::string code;
+    if (const auto* error = reply.find("error"); error && error->is_object())
+        for (const char* key : {"code", "approval"})
+            if (const auto* value = error->find(key); value && value->is_string()) {
+                out.set(key, value->as_string());
+                if (std::string(key) == "code") code = value->as_string();
+            }
+    return {code == caliper_codes::kAppInstrumentNotFound ? 404 : 409, out.dump()};
+}
+
 struct Server::Impl {
     struct Pending {
         ConnId conn = 0;
@@ -726,12 +747,14 @@ struct Server::Impl {
         bool layer = false;              // a command request or an approval lookup
         bool event_wait = false;  // A disconnect must release even a bounded poll.
         bool held = false;               // a command the frame thread handed to the command layer
+        bool launch = false;             // the launch route, which answers as launch_answer() says
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
     // A request for the command layer that waits for the frame thread.
     struct LayerCall {
         uint64_t ticket = 0;
         bool lookup = false;             // GET /v0/approvals/{id}
+        bool launch = false;             // POST /v0/instruments/{id}/launch, the command app.launch
         CommandRequest request;          // the command, or the browser session of a lookup
         std::string approval;            // the lookup's approval id
     };
@@ -937,6 +960,14 @@ struct Server::Impl {
         LayerCall layer;
         const auto head = std::static_pointer_cast<const RequestContext>(r.context);
         bool to_layer = false;
+        // The caller of a command is the token's, whatever the request says.
+        const auto from_caller = [&](CommandRequest& request) {
+            request.id = "api-" + std::to_string(next_command.fetch_add(1));
+            request.origin = v.origin;
+            request.client = v.client;
+            request.connection = v.connection;
+            request.group = r.header("x-caliper-group");
+        };
         switch (v.routed.route) {
             case Route::McpConnection: {
                 const std::string token = server->issue_token("mcp");
@@ -1019,7 +1050,8 @@ struct Server::Impl {
                     answer_error(c, 503, "the body was not read; send the request again", {{"Retry-After", "1"}});
                     return;
                 }
-                const std::string id = "api-" + std::to_string(next_command.fetch_add(1));
+                from_caller(layer.request);
+                const std::string& id = layer.request.id;
                 switch (body_shape(r.body)) {
                     case BodyShape::NotJson:
                         answer_error(c, 400, "the body is not JSON");
@@ -1037,18 +1069,13 @@ struct Server::Impl {
                     case BodyShape::Object:
                         break;
                 }
-                layer.request.id = id;
                 layer.request.name = v.routed.name;
                 layer.request.args = r.body;
-                layer.request.origin = v.origin;
-                layer.request.client = v.client;
-                layer.request.connection = v.connection;
                 // The head fixes the turn. The check above still rejects a revoked token.
                 if (head) {
                     layer.request.agent_turn = head->turn;
                     layer.request.turn_open = head->open;
                 }
-                layer.request.group = r.header("x-caliper-group");
                 layer.request.preview = r.header("x-caliper-preview");
                 to_layer = true;
                 break;
@@ -1072,16 +1099,18 @@ struct Server::Impl {
             case Route::Instruments:
                 call.kind = Call::Kind::Instruments;
                 break;
-            case Route::Launch:
-                call.kind = Call::Kind::Launch;
-                call.instrument_id = v.routed.instrument_id;
-                call.origin = v.origin;
-                call.client = v.client;
-                call.connection = v.connection;
-                call.agent_turn = v.agent_turn;
-                call.turn_open = v.turn_open;
-                call.group = r.header("x-caliper-group");
+            case Route::Launch: {
+                caliper_net::Json args = caliper_net::Json::object();
+                args.set("id", v.routed.instrument_id);
+                from_caller(layer.request);
+                layer.request.name = "app.launch";
+                layer.request.args = args.dump();
+                layer.request.agent_turn = v.agent_turn;
+                layer.request.turn_open = v.turn_open;
+                layer.launch = true;
+                to_layer = true;
                 break;
+            }
             case Route::Audio: {
                 if (AudioLookup lookup = current_audio_lookup()) {
                     answer_audio_result(c, lookup(v.audio_source, v.audio_step));
@@ -1111,7 +1140,8 @@ struct Server::Impl {
                 busy = "the app is closing";
             } else if (to_layer && !gateway) {
                 no_layer = true;
-            } else if (to_layer && !layer.lookup && (!head || head->generation != gateway_generation)) {
+            } else if (to_layer && !layer.lookup && !layer.launch && (!head || head->generation != gateway_generation)) {
+                // Only the body of a command arrives after its head.
                 workspace_changed = true;
             } else if (waiting >= opt.max_pending) {
                 busy = "the app is busy: " + std::to_string(waiting) + " requests are waiting for it";
@@ -1125,6 +1155,7 @@ struct Server::Impl {
                 p.kind = call.kind;
                 p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
+                p.launch = layer.launch;
                 p.event_wait = to_layer && layer.request.name == "events.wait";
                 if (to_layer) {
                     layer.ticket = ticket;
@@ -1146,12 +1177,17 @@ struct Server::Impl {
     // waits for the command layer.
     void poll_commands() {
         if (held_count.load() == 0) return;
-        std::vector<std::pair<ConnId, std::unique_ptr<PendingCommand>>> done;
+        struct Done {
+            ConnId conn;
+            bool launch;
+            std::unique_ptr<PendingCommand> result;
+        };
+        std::vector<Done> done;
         {
             std::lock_guard<std::mutex> g(mu);
             for (auto it = pending.begin(); it != pending.end();) {
                 if (it->second.result && it->second.result->ready()) {
-                    done.emplace_back(it->second.conn, std::move(it->second.result));
+                    done.push_back({it->second.conn, it->second.launch, std::move(it->second.result)});
                     --held;
                     it = pending.erase(it);
                 } else {
@@ -1160,7 +1196,11 @@ struct Server::Impl {
             }
             publish_counts();
         }
-        for (auto& d : done) answer(d.first, 200, "application/json", d.second->envelope());
+        for (auto& d : done) {
+            auto reply = std::make_pair(200, d.result->envelope());
+            if (d.launch) reply = launch_answer(reply.second);
+            answer(d.conn, reply.first, "application/json", std::move(reply.second));
+        }
     }
 
     // Only a call that still needs the frame thread can expire here.

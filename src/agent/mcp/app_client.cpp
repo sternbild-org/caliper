@@ -76,22 +76,6 @@ Error status_error(const HttpResponse& r, const std::string& what) {
     }
 }
 
-bool instrument_id_ok(const std::string& id) {
-    if (id.empty() || id.size() > 128) return false;
-    int seg = 0;
-    for (char c : id) {
-        if (c == '.') {
-            if (seg == 0) return false;
-            seg = 0;
-            continue;
-        }
-        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
-        if (!ok) return false;
-        seg++;
-    }
-    return seg > 0;
-}
-
 }  // namespace
 
 AppClient::AppClient(AppClientOptions options, Log log) : options_(std::move(options)), log_(std::move(log)) {
@@ -295,24 +279,13 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
     limits.max_body_bytes = options_.max_response_bytes;
     limits.read_timeout_ms = options_.app_timeout_ms;
     limits.total_timeout_ms = 0;
-    enum class Route { info, instruments, launch, capture, command } route = Route::command;
+    enum class Route { info, instruments, capture, command } route = Route::command;
     if (d.name == "app.info") {
         route = Route::info;
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/info";
     } else if (d.name == "app.instruments") {
         route = Route::instruments;
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/instruments";
-    } else if (d.name == "app.launch") {
-        route = Route::launch;
-        const auto id = args.find("id");
-        if (id == args.end() || !id->is_string() || !instrument_id_ok(id->get<std::string>()))
-            return tool_error_result(enrich_invalid_args(
-                tool_name, d.args,
-                {caliper_codes::kCommandInvalidArgs,
-                 "An instrument id is 1 to 128 characters of lowercase a-z, 0-9, and '-', in non-empty dot-separated segments.",
-                 "args.id"}));
-        req.method = "POST";
-        req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/instruments/" + id->get<std::string>() + "/launch";
     } else if (d.name == "capture.frame") {
         route = Route::capture;
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png";
@@ -336,7 +309,7 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
         }
     }
 
-    if (!turn_id.empty() && options_.origin == "mcp" && (route == Route::command || route == Route::launch))
+    if (!turn_id.empty() && options_.origin == "mcp" && route == Route::command)
         req.headers.push_back({"X-Caliper-Turn", command_sha256_hex(turn_id)});
     Sent s = send(req, limits, cancel);
     if (s.file_error) return tool_error_result(s.file_error);
@@ -363,17 +336,9 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
     if (route == Route::command && r.status == 404)
         return tool_error_result({caliper_codes::kMcpNoCommandLayer,
                                   "This version of the app has no command layer yet, so " + d.name +
-                                      " cannot run. Only app_info, app_instruments, app_launch and capture_frame work "
+                                      " cannot run. Only app_info, app_instruments and capture_frame work "
                                       "against it.",
                                   "POST /" CALIPER_VERSION_HTTP_API_PREFIX "/commands/" + d.name});
-    if (route == Route::launch && r.status != 200) {
-        const std::string msg = server_message(r);
-        if (r.status == 404) return tool_error_result({caliper_codes::kAppInstrumentNotFound, msg, "args.id"});
-        if (r.status == 409) return tool_error_result({caliper_codes::kAppLaunchRefused, msg, "args.id"});
-        if (r.status == 400)
-            return tool_error_result(
-                enrich_invalid_args(tool_name, d.args, {caliper_codes::kCommandInvalidArgs, msg, "args.id"}));
-    }
     if (r.status != 200) return tool_error_result(status_error(r, req.method + " " + req.target));
 
     if (!detail::json_depth_ok(r.body, 128))

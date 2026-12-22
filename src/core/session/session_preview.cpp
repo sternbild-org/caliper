@@ -91,6 +91,16 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
         content.digest = identity;
         return content;
     }
+    if (inv.name == "app.launch") {
+        // The card names the library, and it holds only for that file as it is
+        // now. Another copy of the instrument or a new build needs a new card.
+        const auto library = started_library(inv);
+        const std::string identity = library ? run_interpreter_identity(*library) : std::string();
+        return ApprovalContent({{"library", run_review_path_text(library.value_or(""))}}, [this, inv, library, identity] {
+            return library && (library->empty() || !identity.empty()) && started_library(inv) == library &&
+                   run_interpreter_identity(*library) == identity;
+        });
+    }
 
     if (last_review.first != invocation_key(inv)) {
         const bool needs_binding = inv.name == "instrument.copy" || inv.name == "instrument.rename" ||

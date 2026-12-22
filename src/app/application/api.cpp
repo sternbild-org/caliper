@@ -85,24 +85,10 @@ bool CaliperApp::start_api_here(ApiUser user, std::string* started) {
 // Caliper API's calls of this frame (api/api_server.h). A capture waits
 // for the read-back of a presented frame (captures_).
 void CaliperApp::serve_api() {
-#if CALIPER_WITH_BUILDER
-    while (!launch_replies_.empty()) {
-        auto& [ticket, reply] = launch_replies_.front();
-        if (reply.wait_for(std::chrono::seconds::zero()) != std::future_status::ready) break;
-        const auto result = reply.get();
-        if (result.ok) api_.reply(ticket, 200, result.result.dump());
-        else api_.reply_error(ticket, result.error.code == caliper_codes::kAppInstrumentNotFound ? 404 : 409,
-                              result.error.message);
-        launch_replies_.pop_front();
-    }
-#endif
     for (const caliper_api::Call& c : api_.take()) {
         switch (c.kind) {
             case caliper_api::Call::Kind::Instruments:
                 api_.reply(c.ticket, 200, listed_instruments_json());
-                break;
-            case caliper_api::Call::Kind::Launch:
-                api_launch(c);
                 break;
             case caliper_api::Call::Kind::Capture:
                 captures_.add(c.ticket);
@@ -166,24 +152,6 @@ void CaliperApp::api_audio(const caliper_api::Call& c) {
 #else
     api_.reply_error(c.ticket, 404, "builder is not in this build");
 #endif
-}
-
-// POST /v0/instruments/{id}/launch and the session's app.launch: opens
-// that instrument's page as a click on its row does. The page shown goes
-// first, as Home takes it: an instrument is torn down; an attached live
-// session stays attached.
-void CaliperApp::api_launch(const caliper_api::Call& c) {
-#if CALIPER_WITH_BUILDER
-    if (auto* s = session_->session()) {
-        auto launch = caliper_host::instrument_command("app.launch", c.instrument_id, c);
-        launch_replies_.emplace_back(c.ticket, s->queue().submit(std::move(launch)));
-        return;
-    }
-#endif
-    // The instrument route is also available before a session or in a library-only build.
-    const caliper_host::LaunchOutcome o = launch_by_id(c.instrument_id, c);
-    if (o.status == 200) api_.reply(c.ticket, 200, o.body);
-    else api_.reply_error(c.ticket, o.status, o.body);
 }
 
 // A capture that cannot be served: the API's call gets the status, the

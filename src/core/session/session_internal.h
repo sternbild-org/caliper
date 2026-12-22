@@ -437,6 +437,7 @@ struct Session::Impl {
     static std::string invocation_key(const CommandInvocation& inv);
     static bool is_python(const Loader& l);
     static bool starts_run(const std::string& name);
+    std::optional<std::string> started_library(const CommandInvocation& inv) const;
     bool runs_python(const CommandInvocation& inv);
     bool python_approved(const CommandInvocation& inv);
     bool is_bound(const std::string& key);

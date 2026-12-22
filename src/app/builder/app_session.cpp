@@ -596,6 +596,10 @@ struct AppSession::Impl {
             return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open,
                                        inv.connection});
         }
+        std::optional<std::string> started_library(const std::string& id) override {
+            if (!im->hooks.launch) return std::nullopt;   // app_launch() refuses it
+            return im->hooks.started_library ? im->hooks.started_library(id) : std::string();
+        }
         cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                        int height) override {
             return im->render_panel(blueprint, data, width, height);
@@ -1781,7 +1785,9 @@ std::vector<std::pair<std::string, std::string>> notice_lines(const caliper_buil
         const bool held = i < c.added_held.size() && c.added_held[i];
         out.emplace_back(cb::rule_runs_code(r.command)
                              ? "Rule error: Always allow " + rule_words(r) + " never applies, because it " +
-                                   (r.command.rfind("run.", 0) == 0 ? "starts a run" : "can run Python")
+                                   (r.command.rfind("run.", 0) == 0  ? "starts a run"
+                                    : r.command == "app.launch"      ? "can start native code"
+                                                                     : "can run Python")
                              : "Always allow " + rule_words(r),
                          held ? "Revoke" : "");
     }
@@ -1816,7 +1822,7 @@ std::string permission_save_note(const caliper_builder::Session& s) {
                  ", so it grants nothing until you fix them. First error: " + e.first;
         if (errors.back() != '.') errors += '.';
     }
-    // Rules that the file holds for a command that can run Python code: no
+    // Rules that the file holds for a command that can start code: no
     // error of the file, but none of them applies (permissions.h).
     if (const cb::PermissionCodeRules code = s.permission_code_rules(); code.count > 0)
         errors += std::string(errors.empty() ? "" : " ") +
@@ -1824,8 +1830,8 @@ std::string permission_save_note(const caliper_builder::Session& s) {
                                    : std::to_string(code.count) +
                                          " rules of the agent permissions file have an error. First: ") +
                   "Always allow " + rule_words(code.first) +
-                  " never applies, because no rule lets a Python loader or a run start run without a card. The "
-                  "other rules apply.";
+                  " never applies, because no rule lets a Python loader, a run start or an instrument library run "
+                  "without a card. The other rules apply.";
     std::string save = s.permission_save_error();
     if (!save.empty() && save.back() != '.') save += '.';
     // A mode in use that the file does not hold: after a failed save, and

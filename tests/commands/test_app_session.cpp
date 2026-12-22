@@ -909,6 +909,9 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
         if (id == "dev.example.bad") return {409, "dev.example.bad cannot be launched (REFUSED): too new", "app.launch_refused"};
         return {404, "no instrument with the id " + id, "app.instrument_not_found"};
     };
+    h.started_library = [](const std::string& id) {
+        return id == "dev.example.one" ? std::optional<std::string>("/x/libone.so") : std::nullopt;
+    };
     loop.run(options(t.str("ws")), h);
     cb::Session& s = loop.open();
 
@@ -927,6 +930,10 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
     CHECK(refused.error.message.find("too new") != std::string::npos);
     CHECK(refused.error.where == "args.id");
     CHECK(call(s, inv("app.launch", {{"id", "dev.example.none"}})).error.code == "app.instrument_not_found");
+    // From an agent, only the instrument whose library the launch starts needs a card.
+    CHECK(call(s, inv("app.launch", {{"id", "dev.example.one"}}, cb::CommandOrigin::mcp)).error.code ==
+          "command.needs_approval");
+    CHECK(call(s, inv("app.launch", {{"id", "dev.example.bad"}}, cb::CommandOrigin::mcp)).error.code == "app.launch_refused");
 
     // capture.frame waits for the read-back of the next frame.
     const cb::CommandResult frame = call(s, inv("capture.frame"));
@@ -3312,7 +3319,7 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     REQUIRE(s.set_agent_mode(cb::AgentPrincipal::mcp, cb::AgentMode::ask).ok());
     CHECK(caliper_host::permission_notice(s) == Notice{{"Always allow panel.patch for claude", "Revoke"}});
     s.dismiss_permission_change();
-    // A rule for a command that can run Python code is no error of the file,
+    // A rule for a command that can start code is no error of the file,
     // so the other rules apply, but it never applies: the notice and the
     // Settings note say so, and Revoke removes it.
     write_by_hand(R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"},
@@ -3324,10 +3331,18 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     CHECK(caliper_host::permission_notice(s) == Notice{{code_line, "Revoke"}});
     CHECK(caliper_host::permission_save_note(s) ==
           "A rule of the agent permissions file has an error: Always allow loader.run for claude never applies, "
-          "because no rule lets a Python loader or a run start run without a card. The other rules apply.");
+          "because no rule lets a Python loader, a run start or an instrument library run without a card. The other "
+          "rules apply.");
     CHECK(caliper_host::permission_notice_act(s, 0, code_line));
     CHECK(file_rules() == std::vector<cb::AgentRule>{{"claude", "panel.patch"}});
     CHECK(caliper_host::permission_save_note(s).empty());
+    write_by_hand(R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"},
+                                             {"agent": "mcp", "command": "app.launch"}]})");
+    CHECK(s.refresh_permissions());
+    const std::string launch_line =
+        "Rule error: Always allow app.launch for MCP clients never applies, because it can start native code";
+    CHECK(caliper_host::permission_notice(s) == Notice{{launch_line, "Revoke"}});
+    CHECK(caliper_host::permission_notice_act(s, 0, launch_line));
     write_by_hand(R"({"version": 1, "modes": {"mcp": "allow_all"},
                       "rules": [{"agent": "opencode", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
