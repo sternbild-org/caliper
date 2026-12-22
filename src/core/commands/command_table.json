@@ -211,6 +211,52 @@
       "summary": "Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page."
     },
     {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "attachment": {
+            "description": "The attachment ID from the app event.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "brief": "Ends the app's attachment to a script.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {}
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "app.detach",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "detached": {
+            "description": "True after the app releases the attachment.",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "The end reason of the attachment.",
+            "enum": [
+              "normal"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "detached",
+          "end"
+        ],
+        "type": "object"
+      },
+      "summary": "Detaches the live views. The script continues and its run stays in the history. Only the app window and the browser session can detach. The optional attachment ID protects a new attachment from a late request."
+    },
+    {
       "agents": true,
       "args": {
         "additionalProperties": false,

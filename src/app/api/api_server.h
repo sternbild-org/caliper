@@ -207,7 +207,7 @@ inline constexpr const char* kSessionCommands[] = {
     "cursor.get", "cursor.set", "cursor.step",
     // Run controls on the page: pause and resume, a parameter's slider and a
     // run action's button (blueprint_controls.cpp), and the run state they show.
-    "run.state", "run.pause", "run.set_param", "run.action",
+    "app.detach", "run.state", "run.pause", "run.set_param", "run.action",
     // Instrument state, controls and picks: a piece's state write, a
     // control's value and a pick (blueprint_runtime.cpp, blueprint_controls.cpp).
     "state.get", "state.set", "control.set", "selection.get", "selection.set",

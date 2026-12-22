@@ -176,7 +176,7 @@ public:
     // script attaches again, each one that it no longer applies, such as one
     // it ended because no viewer that may control stayed connected, is a
     // stop (op null) at the script's step.
-    void feed(caliper_builder::EventSink& sink);
+    void feed(caliper_builder::EventSink& sink, bool detached_by_user = false);
     // The `intervene` events of the CONTROLS key "interventions" against the
     // last one seen; `baseline` records the new ones without events, and
     // still reports a stop of one known before it. Called by feed().
@@ -241,6 +241,7 @@ public:
         // `origin` is the command origin of whoever asked ("ui", "api",
         // "mcp", "agent"), which an instrument's instrument.open is sent from.
         std::function<LaunchOutcome(const std::string& id, const caliper_api::CommandSource& source)> launch;
+        std::function<bool(const std::string& attachment)> detach;
         std::function<bool(const std::string& id)> stop_instrument;
         // "" when the app can read its frame back; otherwise why it cannot,
         // which capture.frame answers as capture.unavailable.
@@ -296,6 +297,7 @@ public:
     // top row first. Frame thread.
     void capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba);
     void capture_failed(const std::string& why);
+    void request_detach(const std::string& attachment);
     void request_instrument_stop(const std::string& id);
     // The frame thread requests the close once, then draws and drains until
     // the session states its end. A lazy workspace can have no session.

@@ -2432,6 +2432,70 @@ TEST_CASE("app session: the run control turns CONTROLS and action results into r
     CHECK(rec.fields()[8] == json{{"change", "attach"}, {"attached", false}, {"script", "train.py"}});
 }
 
+TEST_CASE("app session: Detach from either window ends the current attachment once") {
+    TempDir t("detach");
+    FakeLink link;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.detach = [&](const std::string& attachment) {
+        if (!link.is_attached || attachment != link.session) return false;
+        link.is_attached = false;
+        return true;
+    };
+    app.set_run_link(&link);
+    app.start(options(t.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& s = *app.session();
+    const auto submit = [&](cb::CommandInvocation request) {
+        auto reply = s.queue().submit(std::move(request));
+        app.frame();
+        return reply.get();
+    };
+    const auto request = [&](cb::CommandOrigin origin) {
+        return inv("app.detach", {{"attachment", link.session}}, origin);
+    };
+    for (const auto origin : {cb::CommandOrigin::agent, cb::CommandOrigin::mcp, cb::CommandOrigin::viewer,
+                              cb::CommandOrigin::api})
+        CHECK(submit(request(origin)).error.code == "command.not_allowed");
+    auto browser = request(cb::CommandOrigin::ui);
+    browser.client = "browser";
+    CHECK(submit(browser).error.code == "command.not_allowed");
+    browser.connection = "browser-session";
+    link.session = "replacement";
+    CHECK(submit(browser).error.code == cb::kRunNotAttached);
+    REQUIRE(link.is_attached);
+    const auto cursor = s.events().latest();
+    browser.args["attachment"] = link.session;
+    REQUIRE(submit(browser).result == json{{"detached", true}, {"end", "normal"}});
+    CHECK_FALSE(link.is_attached);
+    link.is_attached = true;
+    app.frame();
+    app.request_detach(link.session);
+    app.frame();
+    CHECK_FALSE(link.is_attached);
+    app.frame();
+    CHECK(link.sent.empty());
+    unsigned ends = 0;
+    for (const auto& e : s.events().read(cursor, {{cb::EventKind::run}}, 16).events) {
+        if (e.fields.value("attached", true)) continue;
+        CHECK(e.origin == "ui");
+        CHECK(e.fields.at("end") == "normal");
+        ++ends;
+    }
+    CHECK(ends == 2);
+    app.close();
+    const auto journal = cb::read_journal(t.str("ws") + "/journal/commands.jsonl");
+    REQUIRE(journal.error.ok());
+    REQUIRE(journal.events.size() >= 2);
+    CHECK(journal.events.back().name == "app.detach");
+    CHECK(journal.events.back().ok);
+    CHECK(journal.events[journal.events.size() - 2].ok);
+    CHECK(journal.events[journal.events.size() - 2].name == "app.detach");
+}
+
 TEST_CASE("app session: the session holds the app's run control, and the run commands act through it") {
     TempDir t("run");
     FakeLink link;   // outlives the frame loop, which reads it until it stops

@@ -651,6 +651,17 @@ const Row kRows[] = {
         "note": {"type": "string", "description": "Describes what a pending launch needs. For a blueprint, blueprint.get names the open blueprint."}}})json",
      R"json({"id": "com.example.my-viewer"})json"},
 
+    {"app.detach", false, false, true,
+     "Ends the app's attachment to a script.",
+     "Detaches the live views. The script continues and its run stays in the history. Only the app window and "
+     "the browser session can detach. The optional attachment ID protects a new attachment from a late request.",
+     R"json({"type":"object","additionalProperties":false,"required":[],
+      "properties":{"attachment":{"type":"string","minLength":1,"description":"The attachment ID from the app event."}}})json",
+     R"json({"type":"object","additionalProperties":false,"required":["detached","end"],"properties":{
+       "detached":{"type":"boolean","description":"True after the app releases the attachment."},
+       "end":{"type":"string","enum":["normal"],"description":"The end reason of the attachment."}}})json",
+     R"json({})json", false},
+
     {"app.stop_instrument", false, false, true,
      "Stops a named instrument process without undo.",
      "Stops the named instrument process. If its page is open, the app shows its fault card. "
@@ -2693,6 +2704,7 @@ const Effect kEffects[] = {
     {"app.info", E::read},
     {"app.instruments", E::read},
     {"app.launch", E::change},  // changes the page the app shows, and may replace the open blueprint
+    {"app.detach", E::change, false},  // Only the person can release the attachment.
     {"app.stop_instrument", E::run},
     {"catalog.list", E::read},
     {"catalog.describe", E::read},

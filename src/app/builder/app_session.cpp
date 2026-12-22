@@ -463,11 +463,21 @@ void AppRunControl::feed_interventions(const json& interventions, const json& st
     applied_ = std::move(now);
 }
 
-void AppRunControl::feed(cb::EventSink& sink) {
+void AppRunControl::feed(cb::EventSink& sink, bool detached_by_user) {
     const bool attached = link_ && link_->attached();
     const std::string script = attached ? link_->script() : std::string();
     if (attached != attached_ || (attached && script != script_)) {
-        push_run(sink, json{{"change", "attach"}, {"attached", attached}, {"script", attached ? script : script_}});
+        json fields{{"change", "attach"}, {"attached", attached}, {"script", attached ? script : script_}};
+        if (detached_by_user) {
+            cb::Event event;
+            event.kind = cb::EventKind::run;
+            event.origin = "ui";
+            fields["end"] = "normal";
+            event.fields = std::move(fields);
+            sink.push(std::move(event));
+        } else {
+            push_run(sink, std::move(fields));
+        }
         if (attached_ && !attached) {   // what the script applied stays known for its return
             dropped_script_ = script_;
             dropped_ = std::move(applied_);
@@ -550,6 +560,12 @@ struct AppSession::Impl {
         Impl* im;
         explicit HostBinding(Impl* i) : im(i) {}
         cb::CommandOutput app_info() override { return im->app_info(); }
+        cb::CommandOutput app_detach(const std::string& attachment) override {
+            if (!im->hooks.detach || !im->hooks.detach(attachment))
+                return failed(cb::kRunNotAttached, "The requested script is no longer attached.");
+            im->run_ctl.feed(im->session->events(), true);
+            return cb::CommandOutput::ok({{"detached", true}, {"end", "normal"}});
+        }
         cb::CommandOutput app_stop_instrument(const std::string& id) override {
             if (!im->hooks.stop_instrument || !im->hooks.stop_instrument(id))
                 return failed(caliper_codes::kCommandNotAvailable, "This instrument has no active process.", "args.id");
@@ -974,6 +990,7 @@ struct AppSession::Impl {
         }
     }
 
+    std::optional<std::string> requested_detach;
     std::set<std::string> requested_stops;
     // A command of the run bar, from the click to its result.
     struct RunBarControl {
@@ -1051,6 +1068,15 @@ struct AppSession::Impl {
         for (auto& control : opening_controls) send_run_control(*s, std::move(control));
         opening_controls.clear();
         s->reconcile_hosts();
+        if (requested_detach) {
+            cb::CommandInvocation invocation;
+            invocation.name = "app.detach";
+            invocation.origin = cb::CommandOrigin::ui;
+            invocation.args = json::object();
+            if (!requested_detach->empty()) invocation.args["attachment"] = *requested_detach;
+            s->queue().submit(std::move(invocation));
+            requested_detach.reset();
+        }
         for (const auto& id : requested_stops) {
             cb::CommandInvocation invocation;
             invocation.name = "app.stop_instrument";
@@ -1453,6 +1479,11 @@ void AppSession::start(Options options, Hooks hooks) {
 
 void AppSession::frame() { impl_->frame(); }
 
+void AppSession::request_detach(const std::string& attachment) {
+    impl_->requested_detach = attachment;
+    ensure_open();
+}
+
 void AppSession::request_instrument_stop(const std::string& id) {
     impl_->requested_stops.insert(id);
     ensure_open();
@@ -1779,6 +1810,7 @@ bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const 
 // Without the builder there is no session: a chosen workspace and a command
 // script are reported once, and the rest does nothing.
 struct AppSession::Impl {
+    std::function<bool(const std::string&)> detach;
     std::function<bool(const std::string&)> stop_instrument;
     Options opt;
     std::unique_ptr<MemoryPressureMonitor> pressure_monitor;
@@ -1812,6 +1844,7 @@ AppSession::~AppSession() = default;
 
 void AppSession::start(Options options, Hooks hooks) {
     impl_->opt = std::move(options);
+    impl_->detach = std::move(hooks.detach);
     impl_->stop_instrument = std::move(hooks.stop_instrument);
     if (!impl_->opt.chosen && impl_->opt.script.empty()) return;
     const std::string why = "the builder is not in this build";
@@ -1821,6 +1854,9 @@ void AppSession::start(Options options, Hooks hooks) {
 }
 
 void AppSession::frame() {}
+void AppSession::request_detach(const std::string& attachment) {
+    if (impl_->detach) impl_->detach(attachment);
+}
 void AppSession::request_instrument_stop(const std::string& id) {
     // This build has no command registry.
     if (impl_->stop_instrument) impl_->stop_instrument(id);

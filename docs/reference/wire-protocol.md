@@ -68,6 +68,9 @@ A child process can also combine progress reports between updates.
 
 The app reports the page, workspace name, instrument and attachment together.
 An attachment can remain active on another page.
+The app window and the browser session use `app.detach` to end that attachment.
+The `run` event reports `attached` as false and `end` as `normal`.
+The producer can continue to send data to other viewers.
 The workspace name excludes the local path because every command client can read the stream.
 
 <!-- BEGIN generated state events -->

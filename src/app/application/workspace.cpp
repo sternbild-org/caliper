@@ -254,6 +254,11 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
 #endif
         return caliper_host::host_job_system().workers_pending();
     };
+    h.detach = [this](const std::string& attachment) {
+        if (!live_.attached() || (!attachment.empty() && attachment != live_.status().session)) return false;
+        detach_live();
+        return true;
+    };
     h.stop_instrument = [this](const std::string& id) { return loader_->stop_process(id); };
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };

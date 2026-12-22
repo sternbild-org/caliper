@@ -138,6 +138,7 @@ The browser session token runs these commands, which match what the app's own UI
 |---|---|
 | Transport and cursor | `cursor.get`, `cursor.set`, `cursor.step` |
 | Session events | [`events.wait`](run-control-and-events.md#events), `job.cancel` |
+| Attachment | `app.detach` |
 | Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
 | State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
 | Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
@@ -145,7 +146,14 @@ The browser session token runs these commands, which match what the app's own UI
 | Project tabs | `instrument.list`, `instrument.open` |
 | Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
 
-A run start from a browser session waits for a card in the app approval tray. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
+The app window and the browser session submit `app.detach` to release the live attachment.
+The optional `attachment` argument is the ID from the `app` event.
+If the attachment changed or no script is attached, the command returns `run.not_attached`.
+On success the result is `{"detached":true,"end":"normal"}`.
+The script continues and its history stays available.
+The viewer token and agent clients cannot detach.
+
+A run start from a browser session waits for a card in the app approval tray. The instrument page has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
 
 ### Command Origin
 

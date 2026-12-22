@@ -662,6 +662,7 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
              {"state.get", json::object()},
              {"selection.get", json::object()},
              {"run.state", json::object()},
+             {"app.detach", json::object()},
              {"run.list", json::object()},
              {"approval.decide", {{"approval", "ap-404"}, {"decision", "deny"}}}}) {
         CAPTURE(name);

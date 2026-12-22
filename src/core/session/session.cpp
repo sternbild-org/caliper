@@ -36,12 +36,16 @@ CommandOutput SessionHost::check_blueprint(const blueprint::Blueprint& blueprint
     return check_blueprint(blueprint, panels, width, height);
 }
 
+CommandOutput SessionHost::app_detach(const std::string&) {
+    return fail(caliper_codes::kCommandNotAvailable, "This host has no live attachment.");
+}
+
 CommandOutput SessionHost::app_stop_instrument(const std::string&) {
     return fail(caliper_codes::kCommandNotAvailable, "This host has no instrument process.");
 }
 
 const std::vector<std::string>& session_host_commands() {
-    static const std::vector<std::string> names = {"app.info",      "app.instruments", "app.launch", "app.stop_instrument", "panel.render",
+    static const std::vector<std::string> names = {"app.info",      "app.instruments", "app.launch", "app.detach", "app.stop_instrument", "panel.render",
                                                    "blueprint.check", "capture.frame", "camera.get",   "camera.set"};
     return names;
 }
@@ -643,8 +647,8 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                                            const JournalEvent& e) {
             // The journal appends after the command's handler returned, so
             // the open blueprint is not locked here.
-            // A producer request has no document changes to reconcile.
-            if (is_run_control(e.name)) {
+            // Run controls and Detach have no document changes to reconcile.
+            if (is_run_control(e.name) || e.name == "app.detach") {
                 if (app) app(e);
                 return;
             }
@@ -903,6 +907,15 @@ void Session::set_host(std::shared_ptr<SessionHost> host) {
         auto h = raw->current_host();
         return h ? h->app_launch(str_arg(ctx.invocation.args, "id"), ctx.invocation)
                  : fail(caliper_codes::kCommandNotBound, "app.launch needs the app.");
+    });
+    im.registry->bind("app.detach", [raw](const CommandContext& ctx) {
+        const auto& inv = ctx.invocation;
+        const bool browser = inv.origin == CommandOrigin::ui && inv.client == "browser" && !inv.connection.empty();
+        if (!inv.local_window() && !browser)
+            return fail(caliper_codes::kCommandNotAllowed, "Only the app window or its browser session can detach.", "origin");
+        auto h = raw->current_host();
+        return h ? h->app_detach(str_arg(inv.args, "attachment"))
+                 : fail(caliper_codes::kCommandNotBound, "The command needs the app.");
     });
     im.registry->bind("app.stop_instrument", [raw](const CommandContext& ctx) {
         auto h = raw->current_host();

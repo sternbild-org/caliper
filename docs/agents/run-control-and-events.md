@@ -101,6 +101,10 @@ A control of the kind `toggle` bound to `intervene:<point>` sets the ablation of
 
 ## Events
 
+When the person selects Detach, the session records `app.detach` in the journal.
+The `run` event reports `change: "attach"`, `attached: false` and `end: "normal"`.
+The next `app` event shows the page without the attachment.
+
 The app keeps a separate history for each kind in one ring. The command `events.wait` returns the events after a cursor.
 
 | Argument | Meaning |

@@ -442,10 +442,10 @@ ApprovalNote CommandRegistry::ask_notes(const CommandDescriptor& d, const Comman
 }
 
 bool CommandRegistry::record_request(const CommandInvocation& inv, bool changed) const {
-    // A producer change belongs in the journal but cannot undo a document edit or clear redo.
+    // Run controls and Detach belong in the journal and leave document history intact.
     // Slider motion previews the edit. Only the final value is a completed request.
     if (inv.parameter_drag) return false;
-    if (is_run_control(inv.name)) return true;
+    if (is_run_control(inv.name) || inv.name == "app.detach") return true;
     return changed || (journal_ && journal_->options().include_read_only);
 }
 

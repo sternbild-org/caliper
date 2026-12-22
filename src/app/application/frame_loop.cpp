@@ -700,7 +700,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         }
         if (pending_detach_) {
             pending_detach_ = false;
-            detach_live();
+            session_->request_detach(live_.status().session);
         }
         // The blueprint page's textures go after the frame that drew them too.
         if (pending_blueprint_home_) {
