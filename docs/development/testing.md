@@ -587,7 +587,9 @@ The driver waits on events and published state, never for a fixed time. A terrai
 
 ## Interpretability Suites
 
-The interpretability suites in `tests/commands/interp/` verify model probes, transcoder dictionaries, memory admission, publication leases, text parameters, and the interpretation service on deterministic CPU fixtures with no downloads. Run the offline CPU suite with:
+The interpretability suites in `tests/commands/interp/` use deterministic fixtures with no downloads. They cover model probes, transcoder dictionaries, publication leases, text parameters, and the interpretation service. If the process exceeds its memory budget, the hosted loader must stop before the backend can allocate weights.
+
+Use this command for the offline suite. When MPS is available, `test_backend.py` also runs its small model fixture on MPS.
 
 ```bash
 PYTHONPATH=sdk/python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=1 \

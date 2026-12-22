@@ -1,6 +1,6 @@
 # Model Family Addition
 
-The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolates model weights, tokenizers, sparse dictionaries, and attribution passes inside Python processes. Caliper App and Caliper Web render only published tensors and bounded JSON replies. New model families and sparse dictionary adapters plug into this layer through `Backend`, `DictionaryView`, memory admission, probe discovery, feature indexes, attribution graphs, and wire RPC.
+The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolates model weights, tokenizers, sparse dictionaries, and attribution passes inside Python processes. Caliper App and Caliper Web render only published tensors and bounded JSON replies. New model families and sparse dictionary adapters use `Backend`, `DictionaryView`, memory checks, probe discovery, feature indexes, attribution graphs, and wire RPC.
 
 ## Model and Dictionary Adapters
 
@@ -25,14 +25,15 @@ Follow these steps to add a model family or dictionary adapter:
 4. Add an offline CPU fixture beside `make_tiny_backend()` and `make_tiny_sae_backend()` in `sdk/python/caliper/interp/_backend.py`.
 5. Add CPU tests under `tests/commands/interp/` that follow the [Test Rules](testing.md#test-rules).
 
-## Memory Admission and Guards
+## Memory Checks
 
-The tests in `tests/commands/interp/test_admission.py` call `_admit_model_load()` in `sdk/python/caliper/interp/_admission.py`.
-This helper checks local checkpoint headers and byte offsets before it estimates memory use.
-The estimate includes float32 weights, source pages, conversion work and a device copy for a non-CPU device.
-The helper checks the estimate against `MemoryGuard`. The hosted loader does not call this helper.
+For hosted inference, `load_resources()` in `_hosted_resources.py` checks memory before it calls `load_backend()`. Only the `tiny-lm` fixture skips this check.
+If memory use already exceeds the budget, `MemoryGuard` raises `CleanStop` before the backend can allocate weights.
+The check does not inspect local checkpoint headers or estimate how much memory the weights need.
+The backend uses the same guard after it loads the model and after it loads the dictionary.
 
-`sdk/python/caliper/interp/_memory.py` enforces process and host memory limits through `MemoryGuard`, `BudgetMemory`, and `StopControl`. `MemoryGuard` caps total process memory at `MAX_PROCESS_GB = 40` via macOS `proc_pid_rusage` physical footprint or `rss + driver`. It also enforces `HOST_RESERVE_BYTES = 8_000_000_000` (8 GB host reserve, capped at 20 percent of RAM under default checks). On MPS, initialization calls `torch.mps.set_per_process_memory_fraction(min(1.0, 0.85 * limit / recommended))`. Checks read macOS `memory_pressure` and raise `CleanStop` when free percentage falls below 15 or stays below 20 twice in a row.
+`MemoryGuard` in `_memory.py` uses the explicit `memory_limit_gb` value or the budget from `caliper._machine_budget`.
+[Interpretability Memory Budgets](platform-and-memory.md#interpretability-memory-budgets) gives the limits for each device and the response to system memory pressure.
 
 Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease_scope()`, which pushes and pops an Objective-C autorelease pool via `libobjc.A.dylib`. Multi-batch attribution passes also enter `mps_batch_pool_scope()`, which drains Metal pools around `circuit_tracer` batch frames and synchronizes MPS after each batch. `mps_cleanup()` in `sdk/python/caliper/interp/_backend.py` pairs `gc.collect()` with `torch.mps.synchronize()` and `torch.mps.empty_cache()`.
 
