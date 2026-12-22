@@ -32,6 +32,10 @@ endif()
 
 # 2. Core sending tests (otool isolation, local shm, serve, Hub connect, data views, scenes, controls)
 add_executable(caliper_cpp_sending_tests test_cpp_sending.cpp test_cpp_audio.cpp)
+if(TARGET caliper_live_posix)
+    # The tests read a local session with the socket of the viewer.
+    target_sources(caliper_cpp_sending_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/compute/live/live_socket.cpp)
+endif()
 target_link_libraries(caliper_cpp_sending_tests PRIVATE Caliper::Caliper caliper_net doctest::doctest)
 target_include_directories(caliper_cpp_sending_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/sdk/cpp/include

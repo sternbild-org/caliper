@@ -238,10 +238,10 @@ A script that calls `caliper.show()` in Caliper Py opens a live session on macOS
 | **Script** | Script name |
 | **Pid** | Process identifier |
 | **Started** | Session start time |
-| **State** | `running`, `starting`, `closing`, `viewed by <pid>`, `protocol v<N>`, `stream`, or `attached` |
+| **State** | `running`, `viewed by <pid>`, `protocol v<N>`, `stream`, or `attached` |
 | **Views** | Names of views the script published |
 
-Only `running`, `starting`, and `stream` rows attach. Caliper App removes stale session files from killed scripts on the next listing. Attachment opens the live page while the script runs. Click **Detach** to detach while training continues. When the script exits, views retain their last frames and the bar shows `SESSION ENDED`. `CALIPER_AUTOATTACH=<pid>` and `CALIPER_HOME_AFTER=<seconds>` automate attachment and Home return for screenshots and headless tests.
+Only `running` and `stream` rows attach. Caliper App removes stale session files from killed scripts on the next listing. Attachment opens the live page while the script runs. Click **Detach** to detach while training continues. When the script exits, views retain their last frames and the bar shows `SESSION ENDED`. `CALIPER_AUTOATTACH=<pid>` and `CALIPER_HOME_AFTER=<seconds>` automate attachment and Home return for screenshots and headless tests.
 
 ### Jobs and Window Layout
 

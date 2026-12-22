@@ -28,17 +28,17 @@ Create explicit `caliper::Session` objects when one process runs multiple isolat
 
 ## Local Shared Memory
 
-A call to `session.open_local()` creates POSIX shared-memory segments on macOS and Linux. The sender needs no graphics framework. The session writes a discovery file in the `live/` folder of the Caliper data directory unless `LocalOptions::write_session_file` is `false` ([Folders and Environment](../reference/folders-and-environment.md)).
+A call to `session.open_local()` creates POSIX shared-memory segments on macOS and Linux. The sender needs no graphics framework. The segments have no name, and a socket in the `live/` folder of the Caliper data directory gives them to the viewer. The session writes a discovery file in the same folder unless `LocalOptions::write_session_file` is `false` ([Folders and Environment](../reference/folders-and-environment.md)). The session list shows only a session with a discovery file, but a viewer can attach to each token.
 
-On macOS, Caliper App, Caliper Viewer (`caliper-viewer`), and `caliper::embed::Core::attach_session()` read that control segment and map each view segment by name. Both sides follow the shared-memory layout in [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout). On Linux, a headless reader can use the same protocol. For example, `mnist_train --mode attach --device cpu` waits for a local reader. It does not start a viewer. The trainer also starts a network server for run controls.
+On macOS, Caliper App, Caliper Viewer (`caliper-viewer`), and `caliper::embed::Core::attach_session()` connect to that socket and map the control segment and each view segment. The viewer needs the data folder of the session. `attach_session()` takes it as its second argument, and `Session::local_data_dir()` returns it. Both sides follow the shared-memory layout in [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout). On Linux, a headless reader can use the same protocol. For example, `mnist_train --mode attach --device cpu` waits for a local reader. It does not start a viewer. The trainer also starts a network server for run controls.
 
 ### Viewer Attachment and Heartbeats
 
 An attached viewer writes a timestamp heartbeat into the shared control block on every poll. `Session::attached()` counts an open local session as one attached viewer when that heartbeat stays within 1 second. It then adds any attached WebSocket viewers.
 
-Use `Session::local_attached()` to check only the local heartbeat. On Linux, one reader holds a lock on the session until it releases its last claim and disconnects. The kernel releases the lock when the reader exits, and another reader can then attach. A heartbeat timeout cannot release a slot that a GPU can still read. On macOS a normal detach clears the heartbeat immediately. If a viewer exits without a detach, the stale heartbeat expires after 1 second.
+Use `Session::local_attached()` to check only the local heartbeat. One viewer holds the session with its open connection until it releases its last claim. A second viewer gets a refusal, also when the first one is slow. The connection ends when the viewer detaches, exits or crashes, and the next viewer can then attach. The sender clears the heartbeat and the slot claims at that time. A heartbeat timeout cannot release a slot that a GPU can still read.
 
-The calls `close_local()` and `close()` mark the session closed, unlink its segments and remove the discovery file. Existing reader mappings stay valid. Neither call waits for the GPU. A view call that is in progress during `close_local()`, `open_local()`, `remove()` or a new `offer()` of its view publishes nothing after that call. Its data does not go to the new session or to the new view.
+The calls `close_local()` and `close()` mark the session closed, end the connection of the viewer and remove the files of the session. Existing reader mappings stay valid. If the program dies without these calls, the viewer reports the loss, and the kernel frees the segments when the viewer lets them go. Neither call waits for the GPU. A view call that is in progress during `close_local()`, `open_local()`, `remove()` or a new `offer()` of its view publishes nothing after that call. Its data does not go to the new session or to the new view.
 
 ## Latest-Wins Rings
 
@@ -71,10 +71,10 @@ Local shared-memory sessions target single-machine inspection on macOS and Linux
 
 | Limit | Value |
 |---|---|
-| Platform | macOS and Linux (`shm_open` POSIX shared memory) |
+| Platform | macOS and Linux (POSIX shared memory without a name) |
 | Viewers per Local Session | 1 at a time |
 | Views per Local Session | 64 (`1` to `63` byte names) |
 | Slots per View | 3, or 1 for a series (`4096` local float capacity) |
 | Default Rate Limit | `60.0` Hz (`kDefaultRateHz`) for heatmaps, images, point clouds and histograms. Audio and local series publication default to `0.0`. |
 
-Every shared-memory segment and session file uses POSIX mode `0600`, which restricts access to the same local user. A local session opens no network socket. Use [Network Streaming](network-streaming.md) when multiple viewers attach at once or when your program runs on Windows.
+Every shared-memory segment and session file uses POSIX mode `0600`, which restricts access to the same local user. The local socket refuses each other user. A local session opens no network socket. Use [Network Streaming](network-streaming.md) when multiple viewers attach at once or when your program runs on Windows.

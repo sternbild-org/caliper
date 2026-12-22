@@ -1,12 +1,12 @@
 /* ===========================================================================
  * caliper/live.h: live tensor streaming between a training process (the client)
- * and a viewer process, protocol v2. The POSIX core runs on macOS and Linux.
+ * and a viewer process, protocol v3. The POSIX core runs on macOS and Linux.
  * The viewer renders the mapped slots through Metal on macOS.
  *
- * The client opens a local live session with a session file and POSIX shared
- * memory. The viewer lists the session files, attaches to one, maps the same
- * memory and draws the newest completed snapshot of every view in place. The
- * client never waits for the viewer.
+ * The client opens a local live session with a session file, a local socket and
+ * shared memory without a name. The viewer lists the session files, connects to
+ * one session, receives the memory over the socket and draws the newest completed
+ * snapshot of every view in place. The client never waits for the viewer.
  *
  * The session file, the shared memory layout, the slot protocol and the
  * versioning are described in docs/development/platform-and-memory.md. The
@@ -25,7 +25,7 @@ extern "C" {
 #endif
 
 /** The version of the shared memory protocol. A reader refuses any other version. */
-#define CALIPER_LIVE_PROTOCOL_VERSION 2u
+#define CALIPER_LIVE_PROTOCOL_VERSION 3u
 /** The magic number of the control segment, the ASCII text "CLIVECTL" in little-endian order. */
 #define CALIPER_LIVE_CTL_MAGIC  0x4c54434556494c43ull
 /** The magic number of a view segment, the ASCII text "CLIVESEG" in little-endian order. */
@@ -37,10 +37,6 @@ extern "C" {
 #define CALIPER_LIVE_SLOTS        3
 /** The size in bytes of a view name, with the terminating NUL. */
 #define CALIPER_LIVE_NAME_MAX     64
-/**
- * The size in bytes of a shared memory name, with the terminating NUL. It fits the 31 characters that macOS allows.
- */
-#define CALIPER_LIVE_SEGNAME_MAX  32
 /** The largest number of characters of a session token. The characters are `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. */
 #define CALIPER_LIVE_SESSION_MAX  20
 /** The size in bytes of a script name, with the terminating NUL. Added in protocol v2. */
@@ -91,7 +87,10 @@ typedef enum CaliperLiveEntryState {
 typedef enum CaliperLiveSessionState {
     /** The session is open. */
     CALIPER_LIVE_SESSION_OPEN   = 1,
-    /** The client closed the session cleanly and unlinked the shared memory names. */
+    /**
+     * The client closed the session. It stores this value before it ends the connection, thus a connection that ends
+     * without it means that the client was lost.
+     */
     CALIPER_LIVE_SESSION_CLOSED = 2
 } CaliperLiveSessionState;
 
@@ -118,7 +117,7 @@ enum {
     CALIPER_LIVE_SNAP_RAW       = 1u << 2
 };
 
-/* --- shared structs (protocol v2) ---------------------------------------- */
+/* --- shared structs (protocol v3) ---------------------------------------- */
 
 /**
  * One row of the control table.
@@ -141,7 +140,7 @@ typedef struct CaliperLiveViewEntry {
     uint32_t slot_count;
     /** The extent of each dimension of the payload. */
     int64_t  shape[4];
-    /** The id of the view. It is unique in the session, the client never reuses it, and it names the view segment. */
+    /** The id of the view. It is unique in the session, the client never reuses it, and the viewer asks for the view segment by it. */
     uint64_t view_id;
     /** The size in bytes of the payload of one snapshot, as an exact extent. */
     uint64_t slot_bytes;
@@ -151,8 +150,6 @@ typedef struct CaliperLiveViewEntry {
     uint64_t segment_bytes;
     /** The name of the view, NUL-terminated. */
     char     name[CALIPER_LIVE_NAME_MAX];
-    /** The shared memory name of the view segment, NUL-terminated. */
-    char     segment[CALIPER_LIVE_SEGNAME_MAX];
     /**
      * The size in bytes of the aux region of one slot, which holds `float` values, or 0 for no aux region. Added in
      * protocol v2.
@@ -163,14 +160,14 @@ typedef struct CaliperLiveViewEntry {
 } CaliperLiveViewEntry;
 
 /**
- * The header of the control segment `/<session>-ctl`, which holds the session header and a table of up to
- * `CALIPER_LIVE_MAX_VIEWS` views.
+ * The header of the control segment, which holds the session header and a table of up to `CALIPER_LIVE_MAX_VIEWS`
+ * views.
  *
- * The client stores `magic` last, with release order, when it opens the session. Thus a `magic` of 0 means that the
- * session is still starting. The segment has one viewer at most, because the viewer fields have one writer.
+ * The client writes the header before a viewer can receive the segment. The segment has one viewer at most, because
+ * the viewer fields have one writer.
  */
 typedef struct CaliperLiveControl {
-    /** `CALIPER_LIVE_CTL_MAGIC`. The client stores it last, with release order. */
+    /** `CALIPER_LIVE_CTL_MAGIC`. */
     uint64_t magic;
     /** `CALIPER_LIVE_PROTOCOL_VERSION`. */
     uint32_t version;
@@ -187,26 +184,28 @@ typedef struct CaliperLiveControl {
     /** A seqlock over `views`. The client makes it odd while it edits the table. Access it with atomic operations. */
     uint64_t generation;
     /**
-     * The process id of the attached viewer, or 0 for no viewer.
-     * The viewer writes it with atomic operations, and a detaching viewer sets it and `viewer_heartbeat_ns` to 0.
+     * The process id of the connected viewer, or 0 for no viewer or for a viewer in another process namespace.
+     * The client writes it with atomic operations, because its connection is the claim of the viewer.
      */
     int32_t  viewer_pid;
     /** Reserved. */
     uint32_t reserved0;
-    /** The time of the last viewer poll from `caliper_live_now_ns`, or 0 for no viewer. */
+    /**
+     * The time of the last viewer poll from `caliper_live_now_ns`, or 0 for no viewer. It states only that the viewer
+     * wants snapshots.
+     */
     uint64_t viewer_heartbeat_ns;
     /** Reserved for later versions. */
     uint64_t reserved[6];
     /** The table of views. The viewer reads it again when `generation` changes. */
     CaliperLiveViewEntry views[CALIPER_LIVE_MAX_VIEWS];
     /**
-     * The wall clock time of the opening of the session, in milliseconds since the Unix epoch. The client writes it
-     * before `magic`.
+     * The wall clock time of the opening of the session, in milliseconds since the Unix epoch.
      */
     uint64_t start_unix_ms;
-    /** The session token, NUL-terminated. The client writes it before `magic`. */
+    /** The session token, NUL-terminated. */
     char     session[CALIPER_LIVE_SESSION_MAX + 4];
-    /** The name of the script, for example `train.py`, NUL-terminated. The client writes it before `magic`. */
+    /** The name of the script, for example `train.py`, NUL-terminated. */
     char     script[CALIPER_LIVE_SCRIPT_MAX];
 } CaliperLiveControl;
 
@@ -242,7 +241,7 @@ typedef struct CaliperLiveSlotMeta {
 } CaliperLiveSlotMeta;
 
 /**
- * The header page of a view segment `/<session>-v<id>`.
+ * The header page of a view segment.
  *
  * The header page is followed by the slots. The sync words are accessed with atomic operations on the shared mapping.
  */
@@ -314,7 +313,7 @@ typedef struct CaliperLiveSegmentHeader {
  * Implemented in src/compute/live/live_client.cpp. Each function returns 0/NULL on
  * refusal with a reason in caliper_live_last_error() (thread-local). */
 
-/** The opaque client of a live session. It owns the control segment and the session file. */
+/** The opaque client of a live session. It owns the control segment, the socket and the files of the session. */
 typedef struct CaliperLiveClient  CaliperLiveClient;
 /**
  * The opaque segment of one view, with its shared mapping. The client and every holder of a reference keep it
@@ -324,7 +323,10 @@ typedef struct CaliperLiveSegment CaliperLiveSegment;
 
 /** The flags of `CaliperLiveClientDesc.flags`. */
 enum {
-    /** Bit flag to use shared memory only and write no session file. Added in protocol v2. */
+    /**
+     * Bit flag to write no session file, thus the session list does not show the session. A viewer can still attach
+     * to its token. Added in protocol v2.
+     */
     CALIPER_LIVE_CLIENT_NO_SESSION_FILE = 1u << 0
 };
 
@@ -348,7 +350,7 @@ typedef struct CaliperLiveClientDesc {
      */
     const char* script;
     /**
-     * The root folder of the session file. With `NULL`, the client uses the default data root, as
+     * The root folder of the session files and the socket. With `NULL`, the client uses the default data root, as
      * `caliper_live_data_root` returns it. Added in protocol v2.
      */
     const char* data_dir;
@@ -412,8 +414,6 @@ typedef struct CaliperLiveSegmentInfo {
     uint32_t slot_count;
     /** The row of the view in the control table, or -1 after the client removed the view. */
     int32_t  table_index;
-    /** The shared memory name of the segment. It is valid while the segment lives. */
-    const char* segment_name;
     /** The `seq` of the shared header, which counts the publishes. */
     uint64_t seq;
     /** The `published_slot` of the shared header. */
@@ -475,8 +475,10 @@ const char*         caliper_live_last_error(void);
 uint64_t            caliper_live_now_ns(void);
 
 /**
- * Create the session, with the control segment first and then, unless `CALIPER_LIVE_CLIENT_NO_SESSION_FILE` is set, the
- * session file.
+ * Create the session. The client locks the token, makes the control segment and the socket, and then, unless
+ * `CALIPER_LIVE_CLIENT_NO_SESSION_FILE` is set, writes the session file. A thread of the client answers the socket. The
+ * client needs 7 file descriptors and one more for each view. At the limit of the process, this call and
+ * `caliper_live_client_add_view` fail with a reason.
  * Return the client, or `NULL` with a reason in `caliper_live_last_error`. Call the client functions from one thread at a time per client.
  */
 CaliperLiveClient*  caliper_live_client_open(const CaliperLiveClientDesc* desc);
@@ -504,14 +506,14 @@ int                 caliper_live_client_viewer(const CaliperLiveClient* c,
 CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
                                                  const CaliperLiveViewDesc* desc);
 /**
- * Drop the view from the table and unlink its shared memory name. The mapping lives on while references remain, for
- * example the DLPack capsules that retain the segment.
+ * Drop the view from the table and close its descriptor. The mapping lives on while references remain, for example the
+ * DLPack capsules that retain the segment.
  */
 int                 caliper_live_client_remove_view(CaliperLiveClient* c,
                                                     CaliperLiveSegment* s);
 /**
- * Mark the session closed, unlink every name, remove the session file and drop the references of the client. The
- * call never waits for a viewer and is safe on `NULL`. The mappings live on while references remain.
+ * Mark the session closed, end the connection of the viewer, remove the files of the session and drop the references of
+ * the client. The call never waits for a viewer and is safe on `NULL`. The mappings live on while references remain.
  */
 void                caliper_live_client_close(CaliperLiveClient* c);
 
@@ -567,18 +569,16 @@ typedef struct CaliperLiveSessionInfo {
     size_t   struct_size;
     /** The process id of the client. */
     int32_t  pid;
-    /** 1 when the client runs and its session is open. */
+    /** 1, because the listing omits a session whose client ended. */
     int32_t  alive;
-    /** The number of views in the control table now. */
+    /** The number of views in the session file now. */
     int32_t  view_count;
     /** The protocol version of the session file. */
     int32_t  protocol;
     /** The wall clock time of the opening of the session, in milliseconds since the Unix epoch. */
     uint64_t start_unix_ms;
     /**
-     * The viewer's process ID in its own PID namespace, or 0.
-     * On Linux the reader lock determines admission. The viewer supplies its ID on its first heartbeat.
-     * On macOS the viewer must have a fresh heartbeat.
+     * The process id of the connected viewer in the PID namespace of the client, or 0.
      */
     int32_t  viewer_pid;
     /** 1 when `protocol` equals `CALIPER_LIVE_PROTOCOL_VERSION`. */
@@ -599,9 +599,8 @@ typedef struct CaliperLiveSessionInfo {
 const char* caliper_live_data_root(void);
 /**
  * List the live sessions under `<data_root>/live` in the default root, newest first.
- * The call reclaims stale sessions when it can verify ownership. Linux checks the producer lock.
- * A different shared memory mount or an unknown layout can prevent cleanup. macOS checks the lock on the
- * session file, and the process identity for a file without a lock.
+ * A client holds a lock on the token file of its session. The call removes the files of each session whose lock is
+ * free. It lists a running session of protocol v2 and does not change the files of that version.
  * The call fills `min(n, cap)` entries and returns the number `n` of sessions, or -1 with a reason in
  * `caliper_live_last_error`. The argument `out` may be `NULL` when `cap` is 0. Any thread may call it.
  */
@@ -626,13 +625,18 @@ int caliper_live_list_sessions_in(const char* data_root, CaliperLiveSessionInfo*
 #define CALIPER_EMBED_HAVE_LIVE_SESSIONS 1
 
 /**
- * Attach to the session with the token `session`.
- * The call accepts a session that is still starting, when the control segment is absent or not yet initialized and a
- * session file names the token, or when `magic` is 0. It returns 1, and the poll keeps trying with `status.pending`
- * set to 1. It refuses an unknown token, a protocol mismatch and a session that another live viewer holds, because a
- * session has one viewer. Return 1 on success and 0 on refusal.
+ * Attach to the session with the token `session` under the data root of the picker, else under the default root.
+ * The call connects to the client and does not wait for its answer. It returns 1 with `status.pending` set to 1, and
+ * `caliper_core_live_poll` completes the attach. It returns 0 with a reason for an unknown token, for a client that has
+ * ended and for another protocol version. A session has one viewer. The poll reports the refusal of a session that
+ * another viewer holds.
  */
 int  caliper_core_live_attach(CaliperCore* core, const char* session);
+/**
+ * Attach as `caliper_core_live_attach` does, to a session under `data_root`, with `NULL` for the default root. The
+ * socket of a session is in the data folder of its client. Added in protocol v3.
+ */
+int  caliper_core_live_attach_in(CaliperCore* core, const char* session, const char* data_root);
 /**
  * Attach to the session of the process `pid`, found by its session file under `data_root`, with `NULL` for the
  * default root. On Linux, use the session token when the PID matches multiple sessions. Added in protocol v2.
@@ -662,7 +666,8 @@ void caliper_core_live_detach(CaliperCore* core);
 /**
  * Map and unmap the segments when the table changes, apply the newest completed snapshot of every view and write
  * the heartbeat. Return the number of views updated by this call, or -1 when the core is not attached, picker mode
- * included. A Detach that the user clicked in the status window happens in this call, and then it returns -1.
+ * included. A Detach that the user clicked in the status window happens in this call, and then it returns -1. When the
+ * client refuses a pending attach, the call detaches, returns -1 and leaves the reason in `caliper_core_last_error`.
  */
 int  caliper_core_live_poll(CaliperCore* core);
 /**
@@ -724,14 +729,17 @@ typedef struct CaliperLiveStatus {
      * v2.
      */
     uint64_t start_unix_ms;
-    /** 1 when the core is attached and waits for a session that is still starting. Added in protocol v2. */
+    /** 1 when the core waits for the answer of the client, for example of a client in a debugger. Added in protocol v2. */
     int32_t  pending;
     /** 1 when the session picker is enabled. Added in protocol v2. */
     int32_t  picker;
     /** The number of sessions in the last listing of the picker. Added in protocol v2. */
     int32_t  sessions_listed;
-    /** Reserved. */
-    int32_t  reserved0;
+    /**
+     * 1 when the client was lost, for example by a kill. It is 0 while the client runs and after an orderly close. It is
+     * 0 for a network stream. Added in protocol v3.
+     */
+    int32_t  client_lost;
 } CaliperLiveStatus;
 
 /** The state of one live view, which `caliper_core_live_view_status` fills. */

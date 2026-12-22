@@ -1,19 +1,19 @@
 // live_run.cpp: the viewer-side shared-memory transport (a caliper_live::
 // Source) and session discovery (caliper_live_list_sessions).
 //
-// The viewer maps each view once. The adapter retains the published pages
-// through the final draw. Only the reader thread changes a claim. A stale
-// name or invalid layout cannot supply a snapshot.
+// The viewer connects to the socket of a session (live_socket.h) and maps each segment
+// that the producer sends. The open connection is its claim, and its end says that the
+// producer has gone. The adapter retains the published pages through the final draw.
+// Only the reader thread changes a claim. An invalid layout cannot supply a snapshot.
 //
-// Discovery reads <root>/live/*.json. Linux checks locks on a matching control or
-// the record itself. macOS checks the lock on the record. A record of an earlier
-// macOS producer names no lock, and its PID and process start time decide.
-// Cleanup checks the identity of each object before it removes a name.
+// Discovery reads the session files in <root>/live. The lock of a token file is the proof
+// that its producer lives. The files of a dead producer go when the list finds them.
 #include "compute/live/audio_gate.h"
 #include "caliper/live.h"
 #include "caliper/live_net.h"
 #include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
+#include "compute/live/live_socket.h"
 #include "compute/live/live_source.h"
 #include "protocol/net/json.h"
 #ifdef __linux__
@@ -32,67 +32,28 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace caliper_live {
 namespace {
 
-// Discovery and cleanup open names that another program can replace. On Linux
-// a FIFO under such a name must not stop the open.
-#ifdef __linux__
-constexpr int kPeekFlags = O_RDONLY | O_NONBLOCK;
-#else
-constexpr int kPeekFlags = O_RDONLY;
-#endif
-
-// An open descriptor remains tied to the original object even if the name
-// is removed or replaced. Writers do not resize an initialized segment.
-bool shm_size_ok(const struct stat& st, uint64_t len) {
-    if (!mapping_length_ok(len) || st.st_size < (off_t)len) return false;
-#ifdef __linux__
-    // A sized but unreserved tmpfs object is not a live writable segment.
-    if (st.st_size != (off_t)len || st.st_blocks < 0 ||
-        (uint64_t)st.st_blocks < len / 512) return false;
-#endif
-    return true;
-}
-
-// Consume this open file description. A reader lock uses a separate one
-// because a fork child can keep the mapping alive.
-std::shared_ptr<void> map_session_file(int fd, uint64_t len, std::string& reason) {
-    caliper::device::SegmentFile file{fd};
-    auto* host = caliper::device::find(CALIPER_DEV_CPU);
-    auto segment = host->open_segment({{}, len, 0, &file}, reason);
-    close(fd);
-    return segment ? std::move(segment->memory.owner) : std::shared_ptr<void>{};
-}
-
 std::string cstr(const char* p, size_t cap) { return std::string(p, strnlen(p, cap)); }
 
-#ifdef __linux__
-// The admission of one Linux reader: the reader lock and the control mapping.
-// The source shares it with the claim of each pending stream read. The lock thus
-// closes only after the source and the last such claim have gone, and each
-// claim clears its word before it drops its reference. A second reader clears
-// all claims when it first maps a view, so it must not be admitted while a
-// kernel still reads a claimed slot. A fork child has the object but not the
-// lock (LockFd), and then neither the child nor its claims write a reader word.
+// The admission of this viewer: its connection and the control mapping. The source
+// shares it with the claim of each pending stream read. The connection thus ends only
+// after the source and the last such claim have gone, and each claim clears its word
+// before it drops its reference. The producer frees all claims at the end of the
+// connection, so it must not end while a kernel still reads a claimed slot. A fork child
+// has the object but not the connection (ProcessFd), and then neither the child nor its
+// claims write a viewer word.
 struct Admission {
-    explicit Admission(std::shared_ptr<void> mapping) : control(std::move(mapping)) {}
-    ~Admission() {
-        // The PID reports the holder of the lock, so it goes just before the lock.
-        auto* ctl = static_cast<CaliperLiveControl*>(control.get());
-        if (held() && load_acquire(&ctl->viewer_pid) == (int32_t)getpid())
-            store_release(&ctl->viewer_pid, (int32_t)0);
-    }
-    bool held() const { return lock.get() >= 0; }
-
+    std::unique_ptr<SessionConnection> connection;
     std::shared_ptr<void> control;
-    LockFd lock;
+    bool held() const { return connection->held(); }
 };
 
+#ifdef __linux__
 // The claim of one pending stream read, on the view mapping that it reads. The
 // reader moves a claim only forward, from the reading word to the previous
 // word, so the claim clears the word that still holds its slot.
@@ -110,56 +71,33 @@ struct Claim {
             store_seqcst(&h->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
     }
 };
-
 #endif
 
 class ShmSource final : public Source {
 public:
-    ShmSource(std::string session, std::shared_ptr<void> control,
-              caliper::device::DeviceAdapter& adapter, std::shared_ptr<void> device)
-        : session_(std::move(session)), control_(std::move(control)),
-          ctl_(static_cast<CaliperLiveControl*>(control_.get())), adapter_(adapter), device_(std::move(device)) {
-        pid_ = ctl_->client_pid;
+    // `stream`: the source supplies each snapshot through read_slot().
+    ShmSource(std::unique_ptr<SessionConnection> connection, std::shared_ptr<void> control,
+              caliper::device::DeviceAdapter& adapter, std::shared_ptr<void> device, bool stream)
+        : ctl_(static_cast<CaliperLiveControl*>(control.get())), adapter_(adapter), device_(std::move(device)),
+          stream_reads_(stream) {
+        admission_ = std::make_shared<Admission>(Admission{std::move(connection), std::move(control)});
+        session_ = cstr(ctl_->session, sizeof ctl_->session);
         script_ = cstr(ctl_->script, sizeof ctl_->script);
+        pid_ = ctl_->client_pid;
         start_ms_ = ctl_->start_unix_ms;
     }
 
-#ifdef __linux__
-    // Take the reader lock on the control from the open call.
-    void adopt(LockFd& reader) {
-        admission_ = std::make_shared<Admission>(control_);
-        admission_->lock.take(reader);
-        // A reader that died can leave a heartbeat and PID in the control.
-        store_release(&ctl_->viewer_heartbeat_ns, (uint64_t)0);
-        store_release(&ctl_->viewer_pid, (int32_t)0);
-    }
-#endif
-
     ~ShmSource() override {
-#ifdef __linux__
-        // A fork child has no reader lock. The claims belong to its parent.
-        // The lock goes with the last reference to admission_, after the claims.
         if (!admitted()) return;
-        // The claims of a stream source belong to its pending reads (claim_slot).
-        const bool own_claims = !stream_reads_;
-#else
-        const bool own_claims = true;
-#endif
-        // Give the producer every slot back and stop the heartbeat at once: its
-        // attached() turns false now, not a window later.
-        if (own_claims) {
+        // Give the producer every slot back and stop the heartbeat at once. The claims
+        // of a stream source belong to its pending reads (claim_slot).
+        if (!stream_reads_) {
             for (auto& m : maps_) {
                 store_seqcst(&m.hdr->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
                 store_seqcst(&m.hdr->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
             }
         }
-        if (load_acquire(&ctl_->viewer_pid) == (int32_t)getpid()) {
-            store_release(&ctl_->viewer_heartbeat_ns, (uint64_t)0);
-#ifndef __linux__
-            // On Linux the admission clears the PID when the reader lock goes.
-            store_release(&ctl_->viewer_pid, (int32_t)0);
-#endif
-        }
+        store_release(&ctl_->viewer_heartbeat_ns, (uint64_t)0);
     }
 
     std::string label() const override { return session_; }
@@ -168,40 +106,17 @@ public:
     int32_t producer_pid() const override { return pid_; }
 
     bool producer_alive() override {
-        if (load_acquire(&ctl_->state) == CALIPER_LIVE_SESSION_CLOSED) return false;
-#ifdef __linux__
-        // The producer lock is valid in every PID namespace. A PID is not.
-        return admitted() && producer_lock_held(admission_->lock.get());
-#else
-        return pid_alive(pid_);
-#endif
+        receive();
+        return admitted() && !admission_->connection->ended() && !closed();
     }
+    // The producer stores the mark before it ends the connection.
+    bool producer_lost() override { return admission_->connection->ended() && !closed(); }
 
     void heartbeat() override {
-        if (!admitted()) return;
-        store_release(&ctl_->viewer_pid, (int32_t)getpid());
-        store_release(&ctl_->viewer_heartbeat_ns, now_ns());
+        if (admitted()) store_release(&ctl_->viewer_heartbeat_ns, now_ns());
     }
 
 #ifdef __linux__
-    // The session file must name the producer of this control. The test
-    // compares stored values, as the session list does, and makes no process
-    // lookup. Call it before the first sync, while the source has no claim.
-    bool enable_stream(const SessionFile& file) {
-        stream_reads_ = file.session == session_ && file.pid == pid_ &&
-                file.protocol == (int32_t)CALIPER_LIVE_PROTOCOL_VERSION && file.start_unix_ms &&
-                file.start_unix_ms == start_ms_ && !file.boot.empty() && file.boot == boot_id() &&
-                producer_alive();
-        if (stream_reads_ && file.control_ino) {
-            struct stat dir{}, ctl{};
-            stream_reads_ = stat("/dev/shm", &dir) == 0 && file.shm_dev == (uint64_t)dir.st_dev &&
-                    file.shm_dir_ino == (uint64_t)dir.st_ino &&
-                    fstat(admission_->lock.get(), &ctl) == 0 && file.control_ino == (uint64_t)ctl.st_ino &&
-                    ctl.st_dev == dir.st_dev;
-        }
-        return stream_reads_;
-    }
-
     std::unique_ptr<Read> read_slot(uint64_t key, uint64_t after, void* stream,
                                     const StreamSubmit& submit, std::string* error) override {
         std::string reason;
@@ -215,7 +130,7 @@ public:
         auto claim = claim_slot(key, after, &slot, &message);
         if (!claim) return {};
         // Publication already proves the write. The completion event protects
-        // both the slot and the reader lock, even after the source closes.
+        // both the slot and the connection, even after the source closes.
         caliper::device::Segment segment{};
         segment.memory = slot.snapshot.memory;
         segment.memory.owner = std::move(claim);
@@ -234,7 +149,7 @@ public:
         };
         Mapped* m = find(key);
         if (!stream_reads_ || !m || m->layout.slot_count == 1) return fail("This view cannot supply a stream slot.");
-        if (!admitted()) return fail("The stream source lost its reader lock.");
+        if (!admitted()) return fail("The stream source lost its connection.");
         auto* h = m->hdr;
         const uint32_t s = load_seqcst(&h->published_slot);
         const uint32_t old = load_seqcst(&h->viewer_reading_slot);
@@ -278,47 +193,28 @@ public:
 #endif
 
     bool sync(std::vector<SourceView>* views) override {
-        // Seqlock read of the table: equal, even generations around the copy.
         if (!admitted()) return false;
-        const uint64_t g1 = load_acquire(&ctl_->generation);
-        if (g1 == gen_seen_ || (g1 & 1)) return false;
-        std::vector<CaliperLiveViewEntry> table(CALIPER_LIVE_MAX_VIEWS);
-        std::memcpy(table.data(), ctl_->views, sizeof(CaliperLiveViewEntry) * CALIPER_LIVE_MAX_VIEWS);
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        const uint64_t g2 = __atomic_load_n(&ctl_->generation, __ATOMIC_RELAXED);
-        if (g1 != g2) return false;   // torn; retry next frame
-        gen_seen_ = g1;
-        // A closing client clears its table AFTER storing state = CLOSED: a
-        // viewer keeps what it received, so a closed session's table is ignored.
-        if (load_acquire(&ctl_->state) == CALIPER_LIVE_SESSION_CLOSED) return false;
-
-        std::vector<Mapped> next;
-        for (auto& e : table) {
-            if (e.state != CALIPER_LIVE_ENTRY_ACTIVE) continue;
-            e.name[CALIPER_LIVE_NAME_MAX - 1] = '\0';
-            e.segment[CALIPER_LIVE_SEGNAME_MAX - 1] = '\0';
-            Mapped* have = find(e.view_id);
-            if (have) {
-                if (have->mapping) next.push_back(std::move(*have));
-                continue;
-            }
-            Mapped m;
-            if (map_view(e, &m)) next.push_back(std::move(m));
+        receive();
+        read_table();
+        for (auto& row : rows_) {
+            if (row.asked || admission_->connection->open_requests() == CALIPER_LIVE_MAX_VIEWS) continue;
+            row.asked = true;
+            admission_->connection->request(row.entry.view_id);
         }
-        maps_ = std::move(next);   // dropped entries release their mapping and buffer
-
+        if (!std::exchange(changed_, false)) return false;
         views->clear();
-        for (const auto& m : maps_) views->push_back({m.key, m.name, m.kind});
+        for (const auto& row : rows_)
+            if (const Mapped* m = find(row.entry.view_id)) views->push_back({m->key, m->name, m->kind});
         return true;
     }
+
+    std::string view_failure() override { return std::exchange(view_failure_, {}); }
 
     bool take(uint64_t key, uint64_t after_seq, Snapshot* out) override {
         Mapped* m = find(key);
         if (!m || !admitted()) return false;
-#ifdef __linux__
         // A stream source claims a snapshot slot only for a read (read_slot).
         if (stream_reads_ && m->layout.slot_count != 1) return false;
-#endif
         CaliperLiveSegmentHeader* h = m->hdr;
         uint64_t seq = load_acquire(&h->seq);
         if (seq == 0 || seq == after_seq) return false;
@@ -381,9 +277,7 @@ public:
     }
 
     void unclaim(uint64_t key) override {
-#ifdef __linux__
         if (stream_reads_) return;   // each pending read releases its own claim
-#endif
         Mapped* m = find(key);
         if (!m || m->layout.slot_count == 1 || !admitted()) return;
         restore(*m);
@@ -402,27 +296,54 @@ public:
     }
 
 private:
-    // The reader words of the session belong to the source that holds the
-    // reader lock. A fork child has the object but not the lock.
-    bool admitted() const {
-#ifdef __linux__
-        return admission_ && admission_->held();
-#else
-        return true;
-#endif
+    // The viewer words of the session belong to the source that has the connection.
+    // A fork child has the object but not the connection.
+    bool admitted() const { return admission_->held(); }
+    bool closed() const { return load_acquire(&ctl_->state) == CALIPER_LIVE_SESSION_CLOSED; }
+
+    // One view of the table. Its segment arrives after the request for it.
+    struct Row {
+        CaliperLiveViewEntry entry;
+        bool asked = false;
+    };
+
+    // Seqlock read of the table: equal, even generations around the copy. The next call
+    // reads a torn table again.
+    void read_table() {
+        const uint64_t g1 = load_acquire(&ctl_->generation);
+        if (g1 == gen_seen_ || (g1 & 1)) return;
+        std::vector<CaliperLiveViewEntry> table(ctl_->views, ctl_->views + CALIPER_LIVE_MAX_VIEWS);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&ctl_->generation, __ATOMIC_RELAXED) != g1) return;
+        gen_seen_ = g1;
+        changed_ = true;
+        std::vector<Row> rows;
+        std::vector<Mapped> maps;
+        for (auto& e : table) {
+            if (e.state != CALIPER_LIVE_ENTRY_ACTIVE) continue;
+            e.name[CALIPER_LIVE_NAME_MAX - 1] = '\0';
+            const auto old = std::find_if(rows_.begin(), rows_.end(),
+                                          [&](const Row& r) { return r.entry.view_id == e.view_id; });
+            rows.push_back({e, old != rows_.end() && old->asked});
+            if (Mapped* have = find(e.view_id)) maps.push_back(std::move(*have));
+        }
+        rows_ = std::move(rows);
+        maps_ = std::move(maps);   // dropped entries release their mapping and buffer
     }
 
-#ifdef __linux__
-    // True while the control name is still the control of this source. A
-    // producer links views only while its control has the name, and an
-    // unlinked control does not get the name back. A view that the source
-    // opened before a true result thus belongs to this control's producer.
-    bool control_has_name() const {
-        struct stat mine{}, named{};
-        return admitted() && fstat(admission_->lock.get(), &mine) == 0 &&
-               lstat(("/dev/shm" + ctl_name(session_)).c_str(), &named) == 0 && same_file(mine, named);
+    // Map each segment that has arrived. A view that left the table needs none.
+    void receive() {
+        admission_->connection->receive([&](uint64_t view_id, int file, const std::string& reason) {
+            const auto row = std::find_if(rows_.begin(), rows_.end(),
+                                          [&](const Row& r) { return r.entry.view_id == view_id; });
+            if (row == rows_.end() || find(view_id)) return;
+            if (!reason.empty()) view_failure_ = std::string("view '") + row->entry.name + "': " + reason;
+            Mapped m;
+            if (file < 0 || !map_view(row->entry, file, &m)) return;
+            maps_.push_back(std::move(m));
+            changed_ = true;
+        });
     }
-#endif
 
     struct Mapped {
         uint64_t    key = 0;
@@ -487,11 +408,9 @@ private:
         return nullptr;
     }
 
-    bool map_view(const CaliperLiveViewEntry& e, Mapped* m) {
+    bool map_view(const CaliperLiveViewEntry& e, int fd, Mapped* m) {
         // Check the table before mapping and the immutable layout before use.
-        if (e.struct_size < sizeof(CaliperLiveViewEntry) || !e.view_id || e.view_id > kMaxViewId ||
-            e.segment != seg_name(session_, e.view_id))
-            return false;
+        if (e.struct_size < sizeof(CaliperLiveViewEntry) || !e.view_id) return false;
         const bool valid_kind =
             (e.kind >= CALIPER_LIVE_KIND_HEATMAP && e.kind <= CALIPER_LIVE_KIND_HISTOGRAM) ||
             (e.kind == CALIPER_LIVE_KIND_AUDIO && caliper_audio::enabled());
@@ -531,21 +450,14 @@ private:
             e.segment_bytes < sizeof(CaliperLiveSegmentHeader) || e.segment_bytes % page_size())
             return false;
 
-        const int fd = shm_open(e.segment, O_RDWR, 0);
-        if (fd < 0) return false;
         std::string reason;
         caliper::device::SegmentFile file{fd};
         auto buffer = adapter_.open_segment({{}, e.segment_bytes, 0, &file, device_.get()}, reason);
-        close(fd);
         if (!buffer) return false;
         m->memory = std::move(buffer->memory);
         m->memory.read_only = true;
         m->mapping = {m->memory.owner, buffer->host_pointer};
         m->device = m->memory.kind == caliper::device::ExternalKind::HostMemory ? CALIPER_DEV_CPU : adapter_.kind();
-#ifdef __linux__
-        // A new producer of the same token can link the same view name.
-        if (!control_has_name()) return false;
-#endif
         auto* h = static_cast<CaliperLiveSegmentHeader*>(m->mapping.get());
         CaliperLiveSegmentHeader layout{};
         layout.magic = h->magic;
@@ -566,10 +478,6 @@ private:
             layout.segment_bytes != e.segment_bytes || layout.stats_bytes != e.stats_bytes ||
             layout.aux_bytes != e.aux_bytes || !header_ok(&layout, e.segment_bytes, nullptr))
             return false;
-        // A fresh mapping: claims a previous (dead or detached) viewer left are
-        // ours to clear; nothing of ours reads this segment yet.
-        store_seqcst(&h->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
-        store_seqcst(&h->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
         m->key = e.view_id;
         m->name = e.name;
         m->kind = e.kind;
@@ -588,492 +496,95 @@ private:
         return true;
     }
 
-    std::string         session_;
-    std::string         script_;
-    uint64_t            start_ms_ = 0;
-    std::shared_ptr<void> control_;
-    CaliperLiveControl* ctl_ = nullptr;
+    std::shared_ptr<Admission> admission_;   // shared with pending stream reads
+    CaliperLiveControl* ctl_;
     caliper::device::DeviceAdapter& adapter_;
     std::shared_ptr<void> device_;
+    const bool          stream_reads_;
+    std::string         session_;
+    std::string         script_;
     int32_t             pid_ = 0;
-#ifdef __linux__
-    std::shared_ptr<Admission> admission_;   // the reader lock, shared with pending stream reads
-    bool                stream_reads_ = false;
-#endif
+    uint64_t            start_ms_ = 0;
     uint64_t            gen_seen_ = UINT64_MAX;
-    std::vector<Mapped> maps_;
+    std::vector<Row>    rows_;      // the last table
+    std::vector<Mapped> maps_;      // the views of it that have arrived
+    bool                changed_ = false;    // rows_ or maps_ changed since the last sync()
+    std::string         view_failure_;
 };
 
 // --- discovery -------------------------------------------------------------------
 
-// Read-only look at a session's control segment.
-struct CtlPeek {
-    bool     ok = false;
-    int32_t  client_pid = 0;
-    int32_t  any_version_pid = 0;   // identity for any version with the same table shape
-    uint32_t version = 0;
-    uint64_t start_ms = 0;
-    uint32_t state = 0;
-    int32_t  views = 0;
-    int32_t  viewer_pid = 0;
-    uint64_t heartbeat_age_ns = UINT64_MAX;
-#ifdef __linux__
-    bool     missing = false;
-    bool     reader = false;
-    uint64_t inode = 0;
-    LockState producer = LockState::Unknown;
-#endif
-    std::vector<std::string> segments;
-};
-
-CtlPeek peek_ctl(int fd, const struct stat& st, const std::string& session) {
-    CtlPeek r;
-    const uint64_t len = ctl_bytes();
-    if (!shm_size_ok(st, len)) return r;
-    void* p = mmap(nullptr, (size_t)len, PROT_READ, MAP_SHARED, fd, 0);
-    if (p == MAP_FAILED) return r;
-    const auto* c = static_cast<const CaliperLiveControl*>(p);
-    // Shared structs are append-only, so a control of another protocol version
-    // with the same table shape has its PID and its rows in the same positions.
-    if (load_acquire(&c->magic) == CALIPER_LIVE_CTL_MAGIC &&
-        c->struct_size >= sizeof(CaliperLiveControl) && c->struct_size <= len &&
-        c->entry_size == sizeof(CaliperLiveViewEntry) &&
-        c->max_views == CALIPER_LIVE_MAX_VIEWS && c->client_pid > 0 &&
-        cstr(c->session, sizeof c->session) == session) {
-        r.any_version_pid = c->client_pid;
-        r.version = c->version;
-        r.ok = c->version == CALIPER_LIVE_PROTOCOL_VERSION;
-        r.client_pid = r.ok ? c->client_pid : 0;
-        r.start_ms = c->start_unix_ms;
-        r.state = load_acquire(&c->state);
-        r.viewer_pid = load_acquire(&c->viewer_pid);
-        const uint64_t hb = load_acquire(&c->viewer_heartbeat_ns);
-        const uint64_t now = now_ns();
-        r.heartbeat_age_ns = hb == 0 ? UINT64_MAX : (now > hb ? now - hb : 0);
-        // An interrupted add can leave the name in a free row under an odd
-        // generation. Include it for cleanup, never in the live view count.
-        const bool editing = load_acquire(&c->generation) & 1;
-        for (const auto& e : c->views) {
-            if (e.state != CALIPER_LIVE_ENTRY_ACTIVE && !editing) continue;
-            const std::string name = cstr(e.segment, sizeof e.segment);
-            if (e.view_id > 0 && e.view_id <= kMaxViewId && name == seg_name(session, e.view_id)) {
-                r.segments.push_back(name);
-                if (e.state == CALIPER_LIVE_ENTRY_ACTIVE) ++r.views;
-            }
-        }
-    }
-    munmap(p, (size_t)len);
-    return r;
-}
-
-CtlPeek peek_ctl(const std::string& session) {
-    const int fd = shm_open(ctl_name(session).c_str(), kPeekFlags, 0);
-    CtlPeek result;
-    if (fd < 0) {
-#ifdef __linux__
-        result.missing = errno == ENOENT;
-#endif
-        return result;
-    }
-    struct stat st{};
-    if (fstat(fd, &st) == 0 && st.st_uid == getuid()) {
-        result = peek_ctl(fd, st, session);
-#ifdef __linux__
-        result.inode = (uint64_t)st.st_ino;
-        if (result.any_version_pid > 0) result.producer = probe_owner_lock(fd);
-        result.reader = result.ok && reader_lock_held(fd);
-#endif
-    }
-    close(fd);
-    return result;
-}
-
+// A session of protocol version 2 has no token file. Its record names the segments that a
+// viewer of that version removes, so this version never changes such a record.
 #ifdef __APPLE__
-bool same_process(const SessionFile& f) {
+bool version_2_runs(const std::string&, const SessionFile& f) {
     if (!pid_alive(f.pid)) return false;
-    if (!f.proc_start_us) return true;
     const uint64_t now = proc_start_us(f.pid);
-    return now == 0 || now == f.proc_start_us;
+    return !f.proc_start_us || !now || now == f.proc_start_us;
 }
-#endif
-
-void reclaim(const std::string& path, const SessionFile& f, const struct stat& identity) {
-    const SessionDirectoryLock lock(path, /*wait=*/false);
-    if (!lock || !session_file_matches(path, identity)) return;
-    if (reclaim_shm_session(f.session, &f) && session_file_matches(path, identity))
-        unlink(path.c_str());
-}
-
-void remove_stale_temp(const std::string& path, const std::string& name, size_t suffix) {
-    const char* first = name.data() + suffix;
-    const char* last = name.data() + name.size();
-    int32_t writer = 0;
-    const auto parsed = std::from_chars(first, last, writer);
-    if (parsed.ec != std::errc{} || writer <= 0) return;
-    if (parsed.ptr != last) {
-        if (*parsed.ptr != '-') return;
-        uint64_t attempt = 0;
-        const auto extra = std::from_chars(parsed.ptr + 1, last, attempt);
-        if (extra.ec != std::errc{} || extra.ptr != last || attempt == 0) return;
-    }
-    const SessionDirectoryLock lock(path, /*wait=*/false);
-    struct stat st{};
-#ifdef __linux__
-    // Each Linux writer holds the directory lock from open to rename. A
-    // temporary file that exists while this lock is held has no writer.
-    const bool abandoned = true;
 #else
-    // An earlier macOS writer holds no lock, so its process must be gone.
-    const bool abandoned = !pid_alive(writer);
+// Its producer holds a lock on the record.
+bool version_2_runs(const std::string& path, const SessionFile&) { return lock_state(path) == LockState::Held; }
 #endif
-    if (lock && lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == getuid() &&
-        abandoned && session_file_matches(path, st))
-        unlink(path.c_str());
+
+bool ends_with(const std::string& s, const std::string& tail) {
+    return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
 }
 
-// An old record can outlive its control or name a view that another writer owns.
-// Check the view itself before unlink, including when a previous cleanup stopped.
-//
-// With a control (ctl), the caller has proof that the control's producer is
-// dead. On Linux a producer links only complete objects, and the control
-// outlives its views. An object that is not a complete view of that producer is
-// thus not its property: it stays, and it does not hold the cleanup back.
-// On Apple a name exists before its content, so an unproven object stops the
-// cleanup and the control stays for a later attempt.
-bool reclaim_view(const std::string& session, const std::string& name, int32_t pid,
-                  const CtlPeek* ctl) {
-#ifdef __linux__
-    const bool foreign = ctl != nullptr;   // the result for an object that is not the producer's
-#else
-    const bool foreign = false;
-#endif
-    const std::string prefix = seg_prefix(session) + "v";
-    if (name.compare(0, prefix.size(), prefix) != 0) return true;
-    uint64_t id = 0;
-    const char* end = name.data() + name.size();
-    const auto parsed = std::from_chars(name.data() + prefix.size(), end, id);
-    if (parsed.ec != std::errc{} || parsed.ptr != end || !id || id > kMaxViewId ||
-        name != seg_name(session, id)) return true;
-
-    const int fd = shm_open(name.c_str(), kPeekFlags, 0);
-    // A link, a FIFO without a writer or an object of another mode is not a view.
-    if (fd < 0)
-        return errno == ENOENT || (foreign && (errno == EACCES || errno == ELOOP || errno == ENXIO));
-    struct stat st{};
-    if (fstat(fd, &st) != 0) { close(fd); return false; }
-    if (st.st_uid != getuid() || st.st_size < (off_t)sizeof(CaliperLiveSegmentHeader) ||
-        !shm_size_ok(st, st.st_size)) {
-        close(fd);
-        return foreign;
-    }
-    void* p = mmap(nullptr, sizeof(CaliperLiveSegmentHeader), PROT_READ, MAP_SHARED, fd, 0);
-    close(fd);
-    if (p == MAP_FAILED) return false;
-    const auto* h = static_cast<const CaliperLiveSegmentHeader*>(p);
-    // The comparison of two stored PIDs needs no process lookup. Only Apple
-    // passes pid 0, and Apple has one PID namespace.
-#ifdef __APPLE__
-    // A dead Apple session of another protocol version stays reclaimable. Its
-    // views carry that version, and the caller gives the PID of their writer.
-    const bool version_ok = ctl && ctl->any_version_pid > 0 ? h->version == ctl->version :
-                            h->version == CALIPER_LIVE_PROTOCOL_VERSION || pid != 0;
-    const bool writer_ok = pid ? h->writer_pid == pid : !pid_alive(h->writer_pid);
-#else
-    const bool version_ok = h->version == CALIPER_LIVE_PROTOCOL_VERSION;
-    const bool writer_ok = h->writer_pid == pid;
-#endif
-    const bool owned = h->magic == CALIPER_LIVE_SEG_MAGIC && version_ok && writer_ok &&
-                       h->struct_size >= sizeof(*h) && h->segment_bytes == (uint64_t)st.st_size &&
-                       h->view_id == id && h->writer_pid > 0
-#ifdef __linux__
-                       // A complete view passes the same layout checks as for a reader.
-                       && header_ok(h, (uint64_t)st.st_size, nullptr)
-#endif
-                       ;
-    auto mapping = own_mapping(p, sizeof(*h));
-    if (!owned) return foreign;
-
-    if (!ctl) {
-        const int current = shm_open(ctl_name(session).c_str(), kPeekFlags, 0);
-        if (current >= 0) { close(current); return false; }
-        if (errno != ENOENT) return false;
-    }
-#ifdef __linux__
-    return unlink_owned_shm(name, st);
-#else
-    return shm_unlink(name.c_str()) == 0 || errno == ENOENT;
-#endif
+// Remove the files of a producer that died. The list runs on the frame thread, so it
+// leaves them to the next call when another process has the folder lock.
+void clean_session(const SessionPaths& paths) {
+    const SessionDirectoryLock lock(paths.token, /*wait=*/false);
+    // The owner can have changed since the first look. No new owner comes under this lock.
+    if (!lock || lock_state(paths.token) != LockState::Free) return;
+    remove_session_files(paths);
+    unlink(paths.token.c_str());
 }
 
-bool control_is_current(const std::string& session, const struct stat& identity,
-                        const CtlPeek& before) {
-    const int fd = shm_open(ctl_name(session).c_str(), kPeekFlags, 0);
-    if (fd < 0) return false;
-    struct stat current{};
-    bool matches = fstat(fd, &current) == 0 && same_file(identity, current);
-#ifdef __APPLE__
-    // Darwin returns inode zero for POSIX shm. Check the control owner again.
-    if (matches) {
-        const CtlPeek now = peek_ctl(fd, current, session);
-        matches = current.st_size == identity.st_size && now.version == before.version &&
-                  now.any_version_pid == before.any_version_pid && now.start_ms == before.start_ms;
+// Map the control segment of an admitted connection.
+std::unique_ptr<Source> open_source(std::unique_ptr<SessionConnection> connection, void* native_device,
+                                    caliper::device::DeviceAdapter* adapter, bool stream, std::string* err) {
+    // A graphics import requires the viewer's own device, even on a multi-device host.
+    if (caliper::device::description(adapter->kind())->supports(caliper::device::Export::NativeBuffer) &&
+        !native_device) {
+        *err = "no renderer device";
+        return {};
     }
-#else
-    (void)before;
-#endif
-    close(fd);
-    return matches;
+    const uint64_t len = ctl_bytes();
+    std::string reason;
+    caliper::device::SegmentFile file{connection->control()};
+    auto segment = caliper::device::find(CALIPER_DEV_CPU)->open_segment({{}, len, 0, &file}, reason);
+    connection->close_control();
+    if (!segment) {
+        *err = "control backing: " + reason;
+        return {};
+    }
+    auto control = std::move(segment->memory.owner);
+    const auto* ctl = static_cast<const CaliperLiveControl*>(control.get());
+    // The connection already gave the version.
+    if (ctl->magic != CALIPER_LIVE_CTL_MAGIC || ctl->version != CALIPER_LIVE_PROTOCOL_VERSION ||
+        ctl->struct_size < sizeof(CaliperLiveControl) || ctl->entry_size != sizeof(CaliperLiveViewEntry) ||
+        ctl->max_views != CALIPER_LIVE_MAX_VIEWS || ctl->client_pid <= 0 ||
+        cstr(ctl->session, sizeof ctl->session) != connection->session()) {
+        *err = "session '" + connection->session() + "': control layout mismatch";
+        return {};
+    }
+    auto device = adapter->native_device(native_device, nullptr).handle;
+    return std::make_unique<ShmSource>(std::move(connection), std::move(control), *adapter, std::move(device), stream);
 }
 
 }  // namespace
 
-#ifdef __APPLE__
-bool reclaim_orphan_view(const std::string& session, const std::string& name) {
-    // A new client owns the control, but a collision alone does not prove
-    // that the previous view writer died. Check the writer in the header.
-    const CtlPeek ctl = peek_ctl(session);
-    return ctl.ok && ctl.client_pid == getpid() && reclaim_view(session, name, 0, &ctl);
-}
-#endif
-
-#ifdef __linux__
-// The Linux rule has two parts. The object must be a complete control of this
-// session, and its producer lock must be free. No PID takes part: a PID from
-// another namespace can be absent here while its process runs.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale, bool ended) {
-    const std::string name = ctl_name(session);
-    const LockFd control([&] { return shm_open(name.c_str(), O_RDWR, 0); });
-    const int open_error = errno;
-    const int fd = control.get();
-    if (fd < 0) {
-        if (open_error != ENOENT) return false;
-        // The control went without its views only if another program removed
-        // it. Finish the views that still identify the writer of this record.
-        if (stale) {
-            for (const auto& segment : stale->segments)
-                if (!reclaim_view(session, segment, stale->pid, nullptr)) return false;
-        }
-        return true;
-    }
-    struct stat st{};
-    if (fstat(fd, &st) != 0 || st.st_uid != getuid()) return false;
-    // One process reclaims at a time, including two threads of one process.
-    if (!ofd_try_lock(fd, kReclaimLockByte)) return false;
-    // The locks are on fd, so no mapping can come from it: a fork child keeps
-    // mappings. Read the control through a second description of the inode.
-    auto peek = [&] {
-        CtlPeek result;
-        const int view = shm_open(name.c_str(), kPeekFlags, 0);
-        if (view < 0) return result;
-        struct stat same{};
-        if (fstat(view, &same) == 0 && same_file(st, same)) result = peek_ctl(view, same, session);
-        close(view);
-        return result;
-    };
-    // The producer writes these identity fields once, before the name exists.
-    const CtlPeek identity = peek();
-    if (stale && identity.ok &&
-        (identity.client_pid != stale->pid || identity.start_ms != stale->start_unix_ms ||
-         (stale->control_ino && stale->control_ino != (uint64_t)st.st_ino)))
-        return true;   // Only the obsolete record belongs to this cleanup.
-    // A name without a complete control has no proof of ownership.
-    if (!identity.ok) return false;
-    // The lock is the proof of life. It stays with this descriptor until the
-    // name has gone, so the table below cannot change.
-    while (flock(fd, ended ? LOCK_EX : LOCK_EX | LOCK_NB) != 0)
-        if (errno != EINTR) return false;
-    const CtlPeek ctl = peek();
-    if (!ctl.ok || !control_is_current(session, st, ctl)) return false;
-
-    bool complete = true;
-    std::vector<std::string> names = ctl.segments;
-    if (stale) names.insert(names.end(), stale->segments.begin(), stale->segments.end());
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    for (const auto& segment : names)
-        if (!reclaim_view(session, segment, ctl.client_pid, &ctl)) complete = false;
-    // Keep the control and record for a later attempt on any incomplete step.
-    return complete && unlink_owned_shm(name, st);
-}
-#else
-// Darwin has no file locks on POSIX shared memory. A free lock on the session
-// record is the proof of death, and the caller then gives that record as stale.
-// Without a record, the control must name a PID that has no process. Darwin has
-// one PID namespace, so no other process can see that PID alive.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale, bool) {
-    const std::string name = ctl_name(session);
-    const int fd = shm_open(name.c_str(), kPeekFlags, 0);
-    if (fd < 0) {
-        if (errno != ENOENT) return false;
-        // Older Darwin listers removed the control first. Finish only the
-        // views that still identify the dead writer from this record.
-        if (stale) {
-            for (const auto& segment : stale->segments)
-                if (!reclaim_view(session, segment, stale->pid, nullptr)) return false;
-        }
-        return true;
-    }
-    struct stat st{};
-    if (fstat(fd, &st) != 0 || st.st_uid != getuid()) { close(fd); return false; }
-    const CtlPeek ctl = peek_ctl(fd, st, session);
-    if (stale && ctl.any_version_pid > 0 &&
-        (ctl.any_version_pid != stale->pid || ctl.start_ms != stale->start_unix_ms ||
-         ctl.version != (uint32_t)stale->protocol)) {
-        close(fd);
-        return true;   // Only the obsolete record belongs to this cleanup.
-    }
-    // A control of another version needs the same table shape to identify its
-    // producer and views. A control that does not identify its producer stays. The
-    // name exists before the content, so its producer can be about to write it.
-    const bool dead = ctl.any_version_pid > 0 && (stale || !pid_alive(ctl.any_version_pid));
-    if (!dead || !control_is_current(session, st, ctl)) { close(fd); return false; }
-
-    bool complete = true;
-    std::vector<std::string> names = ctl.segments;
-    if (stale) names.insert(names.end(), stale->segments.begin(), stale->segments.end());
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    for (const auto& segment : names)
-        if (!reclaim_view(session, segment, stale ? stale->pid : ctl.any_version_pid, &ctl)) complete = false;
-    // Keep the control and record for a later listing on any incomplete step.
-    complete = complete && control_is_current(session, st, ctl) &&
-               (shm_unlink(name.c_str()) == 0 || errno == ENOENT);
-    close(fd);
-    return complete;
-}
-#endif
-
-bool reclaim_ended_session(const std::string& session, int32_t pid) {
-    const CtlPeek ctl = peek_ctl(session);
-    if (ctl.any_version_pid != pid) return true;
-    // The control names its producer and its views, thus no session file is necessary.
-    SessionFile ended;
-    ended.session = session;
-    ended.pid = pid;
-    ended.protocol = (int32_t)ctl.version;
-    ended.start_unix_ms = ctl.start_ms;
-    return reclaim_shm_session(session, &ended, true);
-}
-
-static std::unique_ptr<ShmSource> open_mapping(const std::string& session, void* native_device,
-                                        std::string* err, OpenFail* fail,
-                                        caliper::device::DeviceAdapter* adapter = nullptr) {
-    OpenFail dummy;
-    OpenFail& f = fail ? *fail : dummy;
-    f = OpenFail::Refused;
-    if (!valid_session(session.c_str())) {
-        *err = "session must be 1..20 chars of [A-Za-z0-9._-]";
-        return nullptr;
-    }
-    if (!adapter) adapter = caliper::device::local_storage(*err);
-    if (!adapter) return {};
-    // A graphics import requires the viewer's own device, even on a multi-device host.
-    if (caliper::device::description(adapter->kind())->supports(caliper::device::Export::NativeBuffer) && !native_device) {
-        *err = "no renderer device";
-        return nullptr;
-    }
-    auto device = adapter->native_device(native_device, nullptr).handle;
-    const std::string name = ctl_name(session);
-    int fd = shm_open(name.c_str(), O_RDWR, 0);
-    if (fd < 0) {
-        if (errno == ENOENT) f = OpenFail::Missing;
-        *err = "no live session '" + session + "' (shm_open('" + name + "'): " +
-               std::strerror(errno) + ")";
-        return nullptr;
-    }
-    struct stat st{};
-    const uint64_t len = ctl_bytes();
-    const bool stat_ok = fstat(fd, &st) == 0;
-    if (!stat_ok || !shm_size_ok(st, len)) {
-        close(fd);
-        if (stat_ok && st.st_size == 0) f = OpenFail::Starting;
-        *err = "session '" + session + "': control segment size or backing is invalid";
-        return nullptr;
-    }
-    std::string reason;
-    auto control = map_session_file(fd, len, reason);
-    if (!control) {
-        *err = "control backing: " + reason;
-        return nullptr;
-    }
-#ifdef __linux__
-    // The reader lock has an open file description of its own, which no
-    // mapping comes from. A fork child inherits mappings and their references.
-    LockFd reader([&] { return shm_open(name.c_str(), O_RDWR, 0); });
-    struct stat locked{};
-    if (reader.get() < 0 || fstat(reader.get(), &locked) != 0 || !same_file(st, locked)) {
-        *err = "session '" + session + "': control changed during open";
-        return nullptr;
-    }
-#endif
-    auto* ctl = static_cast<CaliperLiveControl*>(control.get());
-    std::string why;
-    const uint64_t magic = load_acquire(&ctl->magic);
-    if (magic == 0) {
-        f = OpenFail::Starting;
-        why = "session is still starting";
-    } else if (magic != CALIPER_LIVE_CTL_MAGIC) {
-        why = "bad control magic";
-    } else if (ctl->version != CALIPER_LIVE_PROTOCOL_VERSION) {
-        why = "protocol version mismatch (session v" + std::to_string(ctl->version) + ", viewer v" +
-              std::to_string(CALIPER_LIVE_PROTOCOL_VERSION) + ")";
-    } else if (ctl->struct_size < sizeof(CaliperLiveControl) ||
-               ctl->entry_size != sizeof(CaliperLiveViewEntry) ||
-               ctl->max_views != CALIPER_LIVE_MAX_VIEWS || ctl->client_pid <= 0 ||
-               cstr(ctl->session, sizeof ctl->session) != session) {
-        why = "control layout mismatch";
-    } else {
-        // One viewer per session: the claims are single-reader words.
-#ifdef __linux__
-        // The reader lock admits one reader, and the kernel releases it when
-        // that reader dies. The heartbeat reports demand only.
-        if (!ofd_try_lock(reader.get(), kReaderLockByte))
-            why = "session has a reader (one viewer per session)";
-#else
-        const int32_t vp = load_acquire(&ctl->viewer_pid);
-        const uint64_t hb = load_acquire(&ctl->viewer_heartbeat_ns);
-        const uint64_t now = now_ns();
-        if (vp > 0 && vp != (int32_t)getpid() && pid_alive(vp) && hb &&
-            (now < hb || now - hb < CALIPER_LIVE_ATTACH_WINDOW_NS))
-            why = "session is being viewed by pid " + std::to_string(vp) + " (one viewer per session)";
-#endif
-    }
-    if (!why.empty()) {
-        *err = "session '" + session + "': " + why;
-        return nullptr;
-    }
-    f = OpenFail::None;
-    auto source = std::make_unique<ShmSource>(session, std::move(control), *adapter, std::move(device));
-#ifdef __linux__
-    source->adopt(reader);
-#endif
-    return source;
-}
-
-std::unique_ptr<Source> open_shm_source(const std::string& session, void* device,
-                                        std::string* error, OpenFail* why) {
-    return open_mapping(session, device, error, why);
+std::unique_ptr<Source> open_shm_source(std::unique_ptr<SessionConnection> connection, void* device,
+                                        std::string* error) {
+    auto* adapter = caliper::device::local_storage(*error);
+    return adapter ? open_source(std::move(connection), device, adapter, false, error) : nullptr;
 }
 
 #ifdef __linux__
-std::unique_ptr<Source> open_stream_source(const std::string& session, const std::string& file,
-                                         std::string* error, OpenFail* why) {
-    if (why) *why = OpenFail::Refused;
-    SessionFile owner;
-    if (!read_session_file(file, &owner)) {
-        *error = "Stream reads require the live session file";
-        return {};
-    }
+std::unique_ptr<Source> open_stream_source(std::unique_ptr<SessionConnection> connection, std::string* error) {
     auto* adapter = caliper::device::select(caliper::device::Export::Stream, *error);
-    if (!adapter) return {};
-    auto source = open_mapping(session, nullptr, error, why, adapter);
-    if (!source) return {};
-    if (!source->enable_stream(owner)) {
-        if (why) *why = OpenFail::Refused;
-        *error = "session file does not identify the live producer";
-        return {};
-    }
-    return source;
+    return adapter ? open_source(std::move(connection), nullptr, adapter, true, error) : nullptr;
 }
 #endif
 
@@ -1089,41 +600,29 @@ bool list_sessions(const std::string& root, std::vector<SessionEntry>* out, std:
     std::vector<std::string> names;
     while (dirent* de = readdir(d)) names.emplace_back(de->d_name);
     closedir(d);
-#ifdef __linux__
-    struct stat shm{};
-    const bool have_shm = stat("/dev/shm", &shm) == 0;
-#endif
+    const std::string new_token = std::string(kTokenSuffix) + kNewSuffix;
     for (const auto& n : names) {
-        const std::string path = dir + "/" + n;
-        if (n.size() < 6 || n.compare(n.size() - 5, 5, ".json") != 0) {
-            const size_t tmp = n.rfind(".json.tmp.");
-            if (tmp != std::string::npos) remove_stale_temp(path, n, tmp + 10);
+        std::string path = dir + "/" + n;
+        SessionFile f;
+        if (n.compare(0, std::strlen(kSessionPrefix), kSessionPrefix) != 0) continue;
+        if (ends_with(n, new_token)) {
+            // A producer makes this file under the folder lock, so an owner that is gone left it.
+            const SessionDirectoryLock lock(path, /*wait=*/false);
+            if (lock) unlink(path.c_str());
             continue;
         }
-        SessionFile f;
-        struct stat identity{};
-        if (!read_session_file(path, &f, &identity)) continue;
-#ifdef __linux__
-        // A lister with another /dev/shm cannot reclaim this record's views.
-        // Legacy records can prove ownership only through a matching control.
-        if (f.control_ino &&
-            (!have_shm || f.shm_dev != (uint64_t)shm.st_dev || f.shm_dir_ino != (uint64_t)shm.st_ino ||
-             (!f.boot.empty() && f.boot != boot_id()))) continue;
-        const CtlPeek c = peek_ctl(f.session);
-        const bool owned = c.any_version_pid == f.pid && c.start_ms == f.start_unix_ms &&
-                           c.version == (uint32_t)f.protocol && (!f.control_ino || c.inode == f.control_ino);
-        const LockState owner = owned ? c.producer :
-                                f.control_ino ? session_record_lock(path, identity) : LockState::Unknown;
-        if (owner == LockState::Free) reclaim(path, f, identity);
-        if (owner != LockState::Held || (!owned && !c.missing) ||
-            !session_file_matches(path, identity)) continue;
-#else
-        const LockState owner = f.record_lock   ? session_record_lock(path, identity)
-                                : same_process(f) ? LockState::Held
-                                                  : LockState::Free;
-        if (owner == LockState::Free) reclaim(path, f, identity);
-        if (owner != LockState::Held) continue;
-#endif
+        if (ends_with(n, kTokenSuffix)) {
+            const std::string stem = path.substr(0, path.size() - std::strlen(kTokenSuffix));
+            const SessionPaths paths{path, stem + ".sock", stem + kRecordSuffix};
+            const LockState owner = lock_state(path);
+            if (owner == LockState::Free) clean_session(paths);
+            // A session can have no record, and the list then does not show it.
+            if (owner != LockState::Held || !read_session_file(paths.record, &f)) continue;
+            path = paths.record;
+        } else if (!ends_with(n, kRecordSuffix) || !read_session_file(path, &f) || f.protocol >= 3 ||
+                   !version_2_runs(path, f)) {
+            continue;
+        }
         SessionEntry e;
         e.path = path;
         e.session = f.session;
@@ -1133,29 +632,8 @@ bool list_sessions(const std::string& root, std::vector<SessionEntry>* out, std:
         e.start_unix_ms = f.start_unix_ms;
         e.view_count = (int32_t)f.views.size();
         e.views = f.views;
-#ifdef __linux__
-        e.alive = owned && c.state == CALIPER_LIVE_SESSION_OPEN;
-        e.starting = c.missing;
-        if (owned && c.ok) {
-            e.view_count = c.views;
-            e.viewed = c.reader;
-            if (e.viewed && c.viewer_pid > 0) e.viewer_pid = c.viewer_pid;
-        }
-#else
-        if (f.protocol == (int32_t)CALIPER_LIVE_PROTOCOL_VERSION) {
-            const CtlPeek c = peek_ctl(f.session);
-            const bool owned = c.ok && c.client_pid == f.pid &&
-                               (!f.start_unix_ms || c.start_ms == f.start_unix_ms);
-            e.alive = owned && c.state == CALIPER_LIVE_SESSION_OPEN;
-            e.starting = !c.ok;   // absent or not initialised yet
-            if (owned) e.view_count = c.views;
-            if (owned && c.viewer_pid > 0 && c.heartbeat_age_ns < CALIPER_LIVE_ATTACH_WINDOW_NS &&
-                pid_alive(c.viewer_pid))
-                e.viewer_pid = c.viewer_pid;
-        } else {
-            e.alive = true;   // its process runs; this viewer cannot attach (compatible = 0)
-        }
-#endif
+        e.viewed = f.viewed;
+        e.viewer_pid = f.viewer_pid;
         out->push_back(std::move(e));
     }
     std::sort(out->begin(), out->end(), [](const SessionEntry& a, const SessionEntry& b) {
@@ -1187,7 +665,7 @@ bool read_stream_file(int directory, const std::string& name, const std::string&
         return false;
     const int flags = O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
 #ifdef __linux__
-    const LockFd record([&] {
+    const ProcessFd record([&] {
         // Exclusive flock needs write access on some file systems.
         const int fd = openat(directory, name.c_str(), O_RDWR | flags);
         if (fd < 0 && (errno == EACCES || errno == EROFS))
@@ -1281,7 +759,6 @@ bool read_stream_file(int directory, const std::string& name, const std::string&
     e->pid = (int32_t)pid;
     e->protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
     e->start_unix_ms = start_ms;
-    e->alive = true;
     e->stream_url = url;
     const caliper_net::Json* c = j.find("control");
     e->control = c && c->is_bool() && c->as_bool();
@@ -1376,7 +853,7 @@ extern "C" int caliper_live_list_sessions_in(const char* root, CaliperLiveSessio
         o = CaliperLiveSessionInfo{};
         o.struct_size = sz;
         o.pid = e.pid;
-        o.alive = e.alive ? 1 : 0;
+        o.alive = 1;
         o.view_count = e.view_count;
         o.protocol = e.protocol;
         o.start_unix_ms = e.start_unix_ms;

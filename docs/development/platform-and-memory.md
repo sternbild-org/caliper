@@ -147,12 +147,13 @@ Record the commit SHA, preset, tree cleanliness, GPU model, driver version, Wind
 [](){#live-session-layout}
 ## Live Shared-Memory Session Layout
 
-A local macOS live session connects a Caliper Py producer and a viewer through one JSON session file and POSIX shared-memory segments. Metal can wrap the mapped data pages in a shared `MTLBuffer` with `newBufferWithBytesNoCopy` for zero-copy reads. The control mapping holds metadata.
+A local live session connects a producer and a viewer on one computer through POSIX shared memory and a local socket. The producer runs Caliper Py or Caliper C++ on macOS or Linux. The control segment holds metadata, and each view has a segment for its tensors. On macOS, Metal wraps the mapped data pages in a shared `MTLBuffer` with `newBufferWithBytesNoCopy` for zero-copy reads.
 
 ```mermaid
 flowchart TB
-    file[("Session File")] -->|names| ctl[("Control Table")]
-    file -->|names| view[("View Segment")]
+    file[("Session File")] -->|lists| socket(Session Socket)
+    socket -->|descriptor| ctl[("Control Table")]
+    socket -->|descriptor on request| view[("View Segment")]
     ctl -->|up to 64 rows| row[View Row]
     view -->|first page| head[Header Page]
     head -->|then 3 slots, 1 for a series| slot[Slot]
@@ -161,53 +162,53 @@ flowchart TB
     slot -->|256 bytes| stats[Stats Region]
 ```
 
-### Session File
+### Session Files
 
-The client writes one JSON file per session in `<data_root>/live/`. Linux uses `session-<pid>-<token>.json` and adds a number before the extension if the name is in use. macOS uses `session-<token>.json`, with a `+` and the lowercase letter for each capital letter of the token. The root resolves from client `data_dir` first, then `CALIPER_DATA_DIR`, and finally the Caliper App data directory (`~/Library/Application Support/Caliper` on macOS, or the Caliper C++ view part `data_dir`).
+The client keeps the files of its session in `<data_root>/live/`. The root resolves from client `data_dir` first, then `CALIPER_DATA_DIR`, and finally the Caliper App data directory (`~/Library/Application Support/Caliper` on macOS, or the Caliper C++ view part `data_dir`). Each name contains the token, with a `+` and the lowercase letter for each capital letter. Thus two tokens have different files on a disk that ignores case.
 
-The client writes the file atomically on open and on each view change, and removes it on close. The file records the PID, start time, session token, script name, views, and segment names. The list uses the Unix timestamp to sort records. Locks check the ownership.
+| File | Content |
+|---|---|
+| `session-<token>.lock` | Nothing. The lock on this file is the ownership of the token |
+| `session-<token>.sock` | The socket that a viewer connects to, or a link to it |
+| `session-<token>.json` | The PID, the start time, the token, the script name, the views and the viewer |
 
-### Shared Memory, Permissions, and Cleanup
+The session list reads the JSON file, and the client writes this file atomically after each change. A client can also write no JSON file. The list then omits the session, but a viewer can attach to its token. On close, the client removes the files.
 
-The client creates page-aligned POSIX shared-memory segments with mode `0600` (same-user access only, as [Live Streaming](../python/live-streaming.md#security) states). The control segment `/<session>-ctl` stores a session header and up to 64 view rows guarded by a `generation` seqlock. The client writes `magic` last so a value of `0` signals startup in progress.
+### Session Ownership
 
-Each view owns one segment `/<session>-v<id>` that starts with a header page of atomic sync words. Three slots follow that header, or 1 ring slot for a series. Each slot holds a payload, an optional auxiliary region, and a 256-byte stats region. The client removes its segment names on close. Caliper Py also starts one helper process for each session (`sdk/python/caliper/_live_names.py`). The helper waits for the kernel to report the end of the script and then unlinks the names that are left. It has a process group of its own, because the owner of a run ends the whole group of the script. The Caliper C++ sender has no helper. If its client dies, the next session list checks the owner of each view before it removes the name (see [Session Ownership on Linux](#session-ownership-on-linux) and [Session Ownership on macOS](#session-ownership-on-macos)). If cleanup fails, the session file stays available for the next attempt. The viewer only maps segments, and every shared struct carries `magic`, `version`, and `struct_size` so incompatible readers refuse it safely.
+A lock proves that a producer is alive. A PID does not, because the system can give the PID to another process, and two PID namespaces can share one data folder. The producer takes an exclusive `flock` on the token file before the file gets its name. It holds the lock until it exits, and the kernel releases the lock when the producer dies. A second producer with the same token in the same data folder gets an error while the lock has a holder.
 
-Each payload starts on a page boundary. The client aligns the auxiliary and stats regions to 256 bytes. A v2 reader accepts any `float` alignment for these regions if they fit in the segment and do not overlap.
+A free lock proves the death of the producer. The next producer with the token, or the next session list, then removes the files of the dead session. Neither of them compares a PID, a time or a heartbeat. The file `<data_root>/live/.lock` orders claims and cleanups. A producer waits for this lock, but the session list does not wait.
 
-### Session Ownership on Linux
+A lock belongs to an open file description, and a fork child shares the descriptions of its parent. Thus a fork handler closes the descriptors of the session in each fork child, and `O_CLOEXEC` closes them on `exec`. A child that some other mechanism creates can keep the lock. Then the session counts as alive until that child exits.
 
-On Linux, a lock proves that a producer is alive. A PID does not, because two PID namespaces can share one user and one `/dev/shm`, and a process in one namespace cannot see a PID from the other. The producer takes an exclusive `flock` on the control segment before it links the name, and it holds the lock until it unlinks the name. The kernel releases the lock when the producer dies. Cleanup removes a session only when the control is complete and its producer lock is free. No PID result overrides a lock that has a holder.
+### Shared Memory and Permissions
 
-A lock belongs to an open file description, and a fork child shares the descriptions of its parent. A shared mapping also holds a reference to its description. Thus each lock uses a description of its own that no mapping comes from. A fork handler closes the lock descriptor in each fork child, and `O_CLOEXEC` closes it on `exec`. A child that some other mechanism creates can keep the lock. Then the session counts as alive until that child exits.
+The segments are page-aligned POSIX shared memory with mode `0600` (same-user access only, as [Live Streaming](../python/live-streaming.md#security) states). They have no name while they hold memory. On Linux, the client opens an unnamed file in `/dev/shm`, and no later call can give it a name. It reserves the space before the first write. On macOS, the client creates a segment with a random name and removes the name before it sets the size. If the client dies between these two calls, an empty name stays, which holds no memory. The kernel frees a segment when the last process that has it exits. As a result, a crash or a kill of the script leaves no shared memory.
 
-A view has no lock. The control outlives its views, and the client links only complete objects, so the control vouches for each view that its table names. Cleanup leaves an object that is not a complete view of the dead producer. When a view name is already in use, the client leaves that object in place and gives the new view the next id.
+The control segment stores a session header and up to 64 view rows guarded by a `generation` seqlock. Each view segment starts with a header page of atomic sync words. Three slots follow that header, or 1 ring slot for a series. Each slot holds a payload, an optional auxiliary region, and a 256-byte stats region. Every shared struct carries `magic`, `version`, and `struct_size`, and an incompatible reader refuses it safely.
 
-The reader takes an `F_OFD_SETLK` lock on byte 1 of the control segment for as long as it is attached. This lock admits one reader, and the heartbeat reports only demand. The session list tests the lock with `F_OFD_GETLK`, which takes no lock, and it reports a viewer while the lock has a holder. A pending CUDA read keeps the lock until it releases its slot claim, also after its source detaches. Thus a second reader cannot clear that claim while a kernel still reads the slot.
+Each payload starts on a page boundary. The client aligns the auxiliary and stats regions to 256 bytes. A v3 reader accepts any `float` alignment for these regions if they fit in the segment and do not overlap.
 
-One cleanup at a time holds an `F_OFD_SETLK` lock on byte 0. The client and the viewer use `<data_root>/live/.lock` to coordinate file names, updates, and cleanup. The client waits for this lock, but the session list does not wait.
+### Session Socket
 
-Linux records include `"record_lock": true`. Older viewers skip these records, and older producers use a different file name. To attach an older viewer, use the session token.
+The producer gives its segments to the viewer as file descriptors over the socket. A thread of the client answers the socket, and thus the training thread never waits for a viewer. The kernel tells both sides the user of the other side, and each side refuses another user.
 
-The producer locks each new record before publication. It keeps the old record locked until the replacement takes its name. The record identifies the shared memory directory and the control segment by device and inode. A viewer that cannot see the same directory leaves the record in place. The control lock establishes ownership when the control matches. If the control is absent, the record lock protects the file. A legacy record without a matching control supplies no proof of death.
+The viewer connects, and the producer answers with the descriptor of the control segment. The viewer then finds the views in the control table and asks for each view by its id. The client can add a view later. Then the generation changes, and the viewer asks for the new segment. The viewer connects and asks without a wait, and `caliper_core_live_poll` takes the answers. A script in a debugger answers when it runs again.
 
-### Session Ownership on macOS
+The open connection is the claim of the viewer, and a session has one viewer. A second viewer gets a refusal with the PID of the first one, also when the first one is slow. The heartbeat in the control table reports only that the viewer wants snapshots. When the connection ends, the client frees the slots of that viewer. A viewer that has a pending GPU read keeps the connection until the read finishes. Thus the producer cannot write into a slot that a kernel still reads.
 
-macOS has no file locks on POSIX shared memory, and the name of a segment exists before its content. Thus the session file has the lock. A token has one file in a data folder. The producer takes an exclusive `flock` on this file before it creates a segment name, and it holds the lock until it removes the names. The kernel releases the lock when the producer dies.
+The end of the connection also tells the viewer about the producer. A client that closes stores `CALIPER_LIVE_SESSION_CLOSED` in the control table before it ends the connection. If the connection ends without this value, the script was lost, for example by a kill. The viewer keeps the segments that it has. The last frames thus stay valid after a close and after a loss.
 
-A second producer with the same token in the same data folder gets an error while the lock has a holder. A free lock proves the death of the producer. The next producer or the session list then removes the names. Lock descriptors, fork children, new records and `<data_root>/live/.lock` follow the rules for Linux.
+A socket address holds 103 bytes on macOS and 107 bytes on Linux. For a longer path, the client puts the socket into a private folder in `TMPDIR`, and `session-<token>.sock` is a link to it. Chromium uses this method for its profile folder.
 
-Segment names are the same for the whole computer, but a session file belongs to one data folder. A producer can also ask for no session file. In these cases a second producer reads the PID in the control. It removes the names only when no process has that PID. A control that does not name its producer stays, because the producer can be about to write it. If a producer dies between the creation of this name and the first write, the name stays until a restart of the computer.
-
-macOS records include `"record_lock": 1`. An older viewer ignores this value and checks the PID and the process start time. The session list uses the same check for the record of an older producer, which has no lock.
-
-A viewer has no lock on macOS. The heartbeat admits a second viewer when the first viewer did not poll in the last second.
+Each segment uses one file descriptor of the producer and one of the viewer. When a process has reached its limit of open files, the call fails with a text that names the limit.
 
 ### Protocol Constants and Shared Structs
 
 All constants, enums, flags, and append-only shared structs live in `sdk/c/include/caliper/live.h`.
 
-<!-- c-api ids sdk/c/include/caliper/live.h CALIPER_LIVE_PROTOCOL_VERSION CALIPER_LIVE_*_MAGIC CALIPER_LIVE_MAX_VIEWS CALIPER_LIVE_SLOTS CALIPER_LIVE_NAME_MAX CALIPER_LIVE_SEGNAME_MAX CALIPER_LIVE_SESSION_MAX CALIPER_LIVE_SCRIPT_MAX CALIPER_LIVE_STATS_BYTES CALIPER_LIVE_SLOT_NONE CALIPER_LIVE_ATTACH_WINDOW_NS -->
+<!-- c-api ids sdk/c/include/caliper/live.h CALIPER_LIVE_PROTOCOL_VERSION CALIPER_LIVE_*_MAGIC CALIPER_LIVE_MAX_VIEWS CALIPER_LIVE_SLOTS CALIPER_LIVE_NAME_MAX CALIPER_LIVE_SESSION_MAX CALIPER_LIVE_SCRIPT_MAX CALIPER_LIVE_STATS_BYTES CALIPER_LIVE_SLOT_NONE CALIPER_LIVE_ATTACH_WINDOW_NS -->
 
 <!-- c-api types sdk/c/include/caliper/live.h CaliperLiveKind CaliperLiveEntryState CaliperLiveSessionState level=4 -->
 
@@ -241,27 +242,23 @@ Slot retention duration depends on how each view kind consumes payload memory.
 [](){#versions}
 ### Protocol Versions and Threading
 
-The live shared-memory protocol is version 2 in `sdk/c/include/caliper/live.h`, and embed typed views are version 1.3 in `sdk/c/include/caliper/live_views.h`. Shared structs are append-only, and readers reject mismatched magic, mismatched protocol version, or smaller `struct_size`. Dtype codes match `CaliperDType` in `sdk/instrument/include/caliper/tensor.h`.
+The live shared-memory protocol is version 3 in `sdk/c/include/caliper/live.h`, and embed typed views are version 1.3 in `sdk/c/include/caliper/live_views.h`. Within a version, shared structs are append-only, and readers reject mismatched magic, mismatched protocol version, or smaller `struct_size`. Dtype codes match `CaliperDType` in `sdk/instrument/include/caliper/tensor.h`.
 
 The session client and reader share one POSIX implementation on macOS and Linux.
-On Linux, the client reserves space in an unnamed file in `/dev/shm` before the first write.
-It initializes the header before it links the file to the POSIX name.
-The client records each view name in the control table before the link. Readers see the row only after the client completes the table update.
+The client adds the row of a view to the control table after it has made the segment.
 The Linux client gives callers the CPU address through `host_ptr`.
 On macOS, each Metal buffer keeps its mapping until the last reference to the buffer ends.
 
-The private Linux CUDA reader requires a session file with the same token, producer PID, start time and boot identity as the control segment.
-It compares stored values and makes no process lookup.
-It checks both pageable memory attributes on the device of the active stream.
+The private Linux CUDA reader checks both pageable memory attributes on the device of the active stream.
 The kernel reads the payload, optional point labels and published statistics at their addresses in the reader mapping.
 The file size, view shape and segment header bound each region.
 A series uses one unclaimed slot and stays on the CPU.
 
 The reader records an event after the last read on that stream.
-Each pending read shares the reader lock with its source.
-The claim, the view mapping and the reader lock stay valid through completion, even after detach, view replacement or producer exit.
+Each pending read shares the connection with its source.
+The claim, the view mapping and the connection stay valid through completion, even after detach, view replacement or producer exit.
 If an event fails, the reader tries to drain the stream.
-If the drain also fails, it keeps the claim, the mappings and the reader lock until process exit.
+If the drain also fails, it keeps the claim, the mappings and the connection until process exit.
 
 Client calls run from one thread at a time per client and serialize under the Python GIL. `caliper_live_client_attached` and session list functions are thread-safe. Viewer calls (`caliper_core_live_*`) run on the frame thread only.
 

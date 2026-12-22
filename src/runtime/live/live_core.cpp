@@ -34,6 +34,7 @@
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_net_source.h"
 #include "compute/live/live_shm.h"
+#include "compute/live/live_socket.h"
 #include "compute/live/live_source.h"
 #include "runtime/live/slot_view.h"
 #include "runtime/live/live_views_scene.h"   // scene views (kind 6) and their messages
@@ -64,7 +65,6 @@ namespace {
 // SERIES / HISTOGRAM always use caliper_core_live_apply.
 constexpr bool kTextureKindsThroughLiveViews = true;
 
-constexpr uint64_t kPendingRetryNs = 50ull * 1000 * 1000;     // a starting session: retry every 50 ms
 constexpr uint64_t kPickerRefreshNs = 1000ull * 1000 * 1000;  // the picker relists once a second
 constexpr int kNetAttachWaitMs = 2000;                         // attach_url: wait this long for the server
 
@@ -81,17 +81,16 @@ struct CaliperLiveState {
 
     // ---- attached --------------------------------------------------------
     bool                    attached = false;
-    std::shared_ptr<Source> source;          // null while pending
+    std::unique_ptr<caliper_live::SessionConnection> connection;   // until the script admits this viewer
+    std::shared_ptr<Source> source;          // null until then
     std::shared_ptr<caliper_live::SlotSource> slots;
     std::string             session;
     std::string             script;
     uint64_t                start_ms = 0;
     int32_t                 pid = 0;         // from the session file while pending
     bool                    pending = false;
-    uint64_t                retry_ns = 0;
     bool                    detach_requested = false;
-    std::string             pending_why;
-    std::string             pending_root;
+    std::string             view_failure;    // the source's last view_failure() (logged when it changes)
     caliper_live::NetSource* net = nullptr;  // the source, when it is a network stream (attach_url)
     std::string             net_problem;     // its last problem() (logged when it changes)
     caliper_live::RunControls controls;      // a stream's controls and selections (wire protocol 3.1)
@@ -122,6 +121,7 @@ struct CaliperLiveState {
 
     uint64_t frames = 0, polls = 0, updates = 0, skipped = 0, errors = 0;
     bool     client_alive = true;
+    bool     client_lost = false;            // the script went without an orderly close
 
     // Current stats window (reset by caliper_core_live_status(reset=1)).
     std::vector<double> window_lat;          // ms
@@ -485,54 +485,7 @@ bool find_session(const std::string& root, const std::string& token, SessionEntr
     return false;
 }
 
-#ifdef __linux__
-bool pending_producer_alive(const CaliperLiveState* L) {
-    SessionEntry e;
-    return find_session(L->pending_root, L->session, &e) && (e.alive || e.starting);
-}
-#endif
-
-// Try to open the source of L->session. true: open (or still pending).
-bool try_open(CaliperCore* core, CaliperLiveState* L, std::string* err,
-              caliper_live::OpenFail* out_fail = nullptr) {
-    caliper_live::OpenFail fail = caliper_live::OpenFail::None;
-    std::unique_ptr<Source> src;
-    L->slots = core->renderer->slot_source();
-    if (L->slots) {
-        // The stream reader needs the session file to verify the writer's identity.
-        SessionEntry entry;
-        if (find_session(L->pending_root, L->session, &entry)) {
-            src = L->slots->open(L->session, entry.path, *err, fail);
-        } else {
-            fail = caliper_live::OpenFail::Missing;
-            *err = "No session file identifies this local producer.";
-        }
-    } else {
-        src = caliper_live::open_shm_source(L->session, core->renderer->native_device(), err, &fail);
-    }
-    if (src) {
-        L->source = std::move(src);
-        L->pending = false;
-        L->pending_why.clear();
-        L->pid = L->source->producer_pid();
-        L->script = L->source->script();
-        L->start_ms = L->source->start_unix_ms();
-        L->client_alive = L->source->producer_alive();
-        L->window_t0 = L->fps_t0 = caliper_live::now_ns();
-        core->log(1, "live: attached to session '" + L->session + "' (" + L->script + ", client pid " +
-                         std::to_string(L->pid) + ")");
-        return true;
-    }
-    if (fail == caliper_live::OpenFail::Starting || (L->pending && fail == caliper_live::OpenFail::Missing)) {
-        L->pending = true;   // (a pending attach keeps waiting while the name is absent)
-        L->pending_why = *err;
-        return true;
-    }
-    if (out_fail) *out_fail = fail;
-    return false;
-}
-
-int attach_impl(CaliperCore* core, const std::string& token, const char* root = nullptr) {
+int attach_impl(CaliperCore* core, const std::string& token, const std::string& root) {
     if (!caliper_live::valid_session(token.c_str())) {
         core->fail("live_attach: session must be 1..20 chars of [A-Za-z0-9._-]");
         return 0;
@@ -551,41 +504,61 @@ int attach_impl(CaliperCore* core, const std::string& token, const char* root = 
     }
     if (!core->live) core->live = new CaliperLiveState();
     CaliperLiveState* L = core->live;
-    L->session = token;
-    L->pending_root = root && root[0] ? caliper_live::data_root(root) : root_of(L);
-    L->attached = true;
     std::string err;
-    caliper_live::OpenFail fail = caliper_live::OpenFail::None;
-    if (try_open(core, L, &err, &fail)) {
-        if (L->pending) {
-            L->retry_ns = caliper_live::now_ns() + kPendingRetryNs;
-#ifdef __linux__
-            L->client_alive = pending_producer_alive(L);
-#endif
+    L->connection = caliper_live::SessionConnection::open(root, token, &err);
+    if (L->connection) {
+        // The answer comes from the script, which a debugger can hold. The poll takes it.
+        L->session = token;
+        L->attached = L->pending = true;
+        caliper_live::SessionFile record;
+        if (caliper_live::read_session_file(
+                caliper_live::session_paths(caliper_live::sessions_dir(root), token).record, &record)) {
+            L->pid = record.pid;
+            L->script = record.script;
+            L->start_ms = record.start_unix_ms;
         }
         core->last_error.clear();
         return 1;
     }
-    // No control segment yet: a session file naming the token with a running
-    // writer means the session is starting; wait for it.
-    SessionEntry e;
-    if (fail == caliper_live::OpenFail::Missing &&
-        find_session(root && root[0] ? caliper_live::data_root(root) : root_of(L), token, &e) &&
-        (e.alive || e.starting)) {
-        L->pending = true;
-        L->client_alive = true;
-        L->pending_why = err;
-        L->pid = e.pid;
-        L->script = e.script;
-        L->start_ms = e.start_unix_ms;
-        L->retry_ns = caliper_live::now_ns() + kPendingRetryNs;
-        core->last_error.clear();
-        return 1;
-    }
+    // A script of protocol version 2 has a record and no socket.
+    SessionEntry other;
+    if (find_session(root, token, &other) &&
+        caliper_live::session_state(other) == caliper_live::SessionState::Incompatible)
+        err = "session '" + token + "': protocol version mismatch (session v" + std::to_string(other.protocol) +
+              ", viewer v" + std::to_string(CALIPER_LIVE_PROTOCOL_VERSION) + ")";
     teardown_attached(core, L);
     if (!L->picker_enabled) destroy_state(core);   // a picker stays up
     core->fail("live_attach: " + err);
     return 0;
+}
+
+// Take the answer of the script to a pending attach. False when the attach ended with a
+// refusal, whose reason is the core's last error.
+bool complete_attach(CaliperCore* core, CaliperLiveState* L) {
+    using Answer = caliper_live::SessionConnection::Answer;
+    std::string err;
+    const Answer answer = L->connection->answer(&err);
+    if (answer == Answer::Waiting) return true;
+    if (answer == Answer::Admitted) {
+        L->slots = core->renderer->slot_source();
+        if (L->slots) L->source = L->slots->open(std::move(L->connection), err);
+        else L->source = caliper_live::open_shm_source(std::move(L->connection), core->renderer->native_device(), &err);
+    }
+    if (L->source) {
+        L->pending = false;
+        L->pid = L->source->producer_pid();
+        L->script = L->source->script();
+        L->start_ms = L->source->start_unix_ms();
+        L->window_t0 = L->fps_t0 = caliper_live::now_ns();
+        core->log(1, "live: attached to session '" + L->session + "' (" + L->script + ", client pid " +
+                         std::to_string(L->pid) + ")");
+        return true;
+    }
+    teardown_attached(core, L);
+    L->picker_error = err;
+    if (!L->picker_enabled) destroy_state(core);   // a picker stays up
+    core->fail("live_attach: " + err);
+    return false;
 }
 
 // A wire protocol v3 stream (live_net_source.h). Waits a little for the
@@ -688,22 +661,12 @@ void refresh_picker(CaliperLiveState* L, bool force) {
 int poll_attached(CaliperCore* core, CaliperLiveState* L) {
     ++L->polls;
     if (!L->source) {
-        // Pending: retry the open; a writer that died while starting ends it.
-        const uint64_t t = caliper_live::now_ns();
-        if (t >= L->retry_ns) {
-            L->retry_ns = t + kPendingRetryNs;
-            std::string err;
-            if (!try_open(core, L, &err)) L->pending_why = err;
-#ifdef __linux__
-            if (!L->source) L->client_alive = pending_producer_alive(L);
-#else
-            if (!L->source && L->pid && !caliper_live::pid_alive(L->pid)) L->client_alive = false;
-#endif
-        }
+        if (!complete_attach(core, L)) return -1;
         if (!L->source) return 0;
     }
     L->source->heartbeat();
     L->client_alive = L->source->producer_alive();
+    L->client_lost = L->source->producer_lost();
     if (L->net) {
         // A stream learns its session (id, script, pid) after the attach, and
         // may lose and regain it: refresh what the status shows.
@@ -729,6 +692,11 @@ int poll_attached(CaliperCore* core, CaliperLiveState* L) {
 
     std::vector<SourceView> now;
     if (L->source->sync(&now)) reconcile(core, L, now);
+    if (std::string failure = L->source->view_failure(); failure != L->view_failure) {
+        core->log(2, "live: " + failure);
+        ++L->errors;
+        L->view_failure = std::move(failure);
+    }
 
     int applied = 0;
     for (auto& v : L->views) {
@@ -873,8 +841,7 @@ void draw_picker(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
                 // The state and the attach rule are the app's too (../../compute/live/live_source.h).
                 const caliper_live::SessionState state = caliper_live::session_state(e);
                 const std::string word = caliper_live::state_text(e);
-                if (state == caliper_live::SessionState::Incompatible ||
-                    state == caliper_live::SessionState::Closing)
+                if (state == caliper_live::SessionState::Incompatible)
                     ImGui::TextDisabled("%s", word.c_str());
                 else
                     ImGui::TextUnformatted(word.c_str());
@@ -905,7 +872,11 @@ void draw_status(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
         ImGui::Text("%s  pid %d  session %s", L->script.empty() ? "?" : L->script.c_str(), L->pid,
                     L->session.c_str());
         if (L->pending && L->client_alive) {
-            ImGui::TextColored(sternbild::to_vec4(sternbild::col::status_wait), "waiting for the session to start");
+            ImGui::TextColored(sternbild::to_vec4(sternbild::col::status_wait),
+                               L->net ? "waiting for the session to start" : "waiting for the script to answer");
+        } else if (L->client_lost) {
+            ImGui::TextColored(sternbild::to_vec4(sternbild::col::status_failed),
+                               "SESSION LOST: the script went without a close; showing the last frames received");
         } else if (!L->client_alive) {
             ImGui::TextColored(sternbild::to_vec4(sternbild::col::status_failed),
                                "SESSION ENDED: the script is gone; showing the last frames received");
@@ -960,11 +931,12 @@ void draw_status(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
 // ---------------------------------------------------------------------------
 extern "C" int caliper_core_live_attach(CaliperCore* core, const char* session) {
     if (!core) return 0;
-    if (!session) {
-        core->fail("live_attach: session must be 1..20 chars of [A-Za-z0-9._-]");
-        return 0;
-    }
-    return attach_impl(core, session);
+    return attach_impl(core, session ? session : "", root_of(core->live));
+}
+
+extern "C" int caliper_core_live_attach_in(CaliperCore* core, const char* session, const char* data_root) {
+    if (!core) return 0;
+    return attach_impl(core, session ? session : "", caliper_live::data_root(data_root));
 }
 
 extern "C" int caliper_core_live_attach_url(CaliperCore* core, const char* url) {
@@ -978,9 +950,10 @@ extern "C" int caliper_core_live_attach_url(CaliperCore* core, const char* url) 
 
 extern "C" int caliper_core_live_attach_pid(CaliperCore* core, int32_t pid, const char* data_root) {
     if (!core) return 0;
+    const std::string root = caliper_live::data_root(data_root);
     std::vector<SessionEntry> all;
     std::string err;
-    if (!caliper_live::list_sessions(caliper_live::data_root(data_root), &all, &err)) {
+    if (!caliper_live::list_sessions(root, &all, &err)) {
         core->fail("live_attach_pid: " + err);
         return 0;
     }
@@ -993,9 +966,9 @@ extern "C" int caliper_core_live_attach_pid(CaliperCore* core, int32_t pid, cons
     }
 #endif
     for (const auto& e : all)
-        if (e.pid == pid) return attach_impl(core, e.session, data_root);
+        if (e.pid == pid) return attach_impl(core, e.session, root);
     core->fail("live_attach_pid: no live session of pid " + std::to_string(pid) + " under " +
-               caliper_live::sessions_dir(caliper_live::data_root(data_root)));
+               caliper_live::sessions_dir(root));
     return 0;
 }
 
@@ -1030,6 +1003,7 @@ extern "C" int caliper_core_live_poll(CaliperCore* core) {
         if (L->picker_enabled) {
             teardown_attached(core, L);
             refresh_picker(L, true);
+            L->sessions_t = 0;   // list again at the next poll: the script has not read the detach yet
         } else {
             destroy_state(core);
         }
@@ -1041,7 +1015,7 @@ extern "C" int caliper_core_live_poll(CaliperCore* core) {
         if (L->attach_request.empty()) return -1;
         const std::string token = std::move(L->attach_request);
         L->attach_request.clear();
-        if (!attach_impl(core, token)) {
+        if (!attach_impl(core, token, root_of(L))) {
             L->picker_error = caliper_core_last_error(core);
             return -1;
         }
@@ -1074,6 +1048,7 @@ extern "C" int caliper_core_live_status(CaliperCore* core, CaliperLiveStatus* o,
     o->attached = 1;
     o->client_pid = L->pid;
     o->client_alive = L->client_alive ? 1 : 0;
+    o->client_lost = L->client_lost ? 1 : 0;
     o->views = (int32_t)L->views.size();
     o->frames = L->frames;
     o->polls = L->polls;

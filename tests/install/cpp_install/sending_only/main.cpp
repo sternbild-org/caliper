@@ -1,12 +1,6 @@
 #include <caliper/caliper.hpp>
 #include <caliper/live_net.h>
 
-#if defined(__linux__)
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
-
 #include <iostream>
 #include <vector>
 
@@ -54,11 +48,6 @@ int main() {
     }
 
 #if defined(__linux__)
-    // Verify the first view exists in the POSIX namespace without SDK headers.
-    const auto name = "/" + sess.local_session() + "-v1";
-    const int fd = shm_open(name.c_str(), O_RDONLY, 0);
-    if (fd < 0) return 1;
-    ::close(fd);
     sess.close_local();
     if (sess.local_open() || !sess.serving()) return 1;
 #endif

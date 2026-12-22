@@ -18,6 +18,8 @@
 #    include "caliper/live.h"
 #    include "compute/device/device_adapter.h"
 #    include "compute/live/live_source.h"
+#    include "../support/live_viewer.h"
+#    include <filesystem>
 #  endif
 
 #  include <arpa/inet.h>
@@ -1051,8 +1053,14 @@ TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO
 
     EnvGuard env(caliper_env::kAudio);
     const std::string session = "aud-" + std::to_string(getpid());
+    struct Root {
+        std::string path = (std::filesystem::temp_directory_path() / "caliper-audio-XXXXXX").string();
+        Root() { REQUIRE(mkdtemp(path.data())); }
+        ~Root() { std::error_code ec; std::filesystem::remove_all(path, ec); }
+    } root;
 
     CaliperLiveClientDesc cdesc{};
+    cdesc.data_dir = root.path.c_str();
     cdesc.struct_size = sizeof(cdesc);
     cdesc.session = session.c_str();
     cdesc.script = "test_audio_shm_gate";
@@ -1121,47 +1129,38 @@ TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO
     CHECK_FALSE(caliper_audio::enabled());
     {
         std::string err;
-        auto src = caliper_live::open_shm_source(session, dev_ptr, &err, nullptr);
-        REQUIRE_MESSAGE(src != nullptr, err);
-        std::vector<caliper_live::SourceView> views;
-        REQUIRE(src->sync(&views));
-        REQUIRE(views.size() == 1);
-        CHECK(views[0].name == "loss");
-        CHECK(views[0].kind == CALIPER_LIVE_KIND_SERIES);
+        auto src = caliper_test::attach(root.path, session, dev_ptr, &err);
+        REQUIRE_MESSAGE(src, err);
+        const auto* loss = src.view("loss");
+        REQUIRE(loss);
+        CHECK(loss->kind == CALIPER_LIVE_KIND_SERIES);
+        CHECK_FALSE(src.view("speech"));
     }
 
     env.set("0");
     CHECK_FALSE(caliper_audio::enabled());
     {
         std::string err;
-        auto src = caliper_live::open_shm_source(session, dev_ptr, &err, nullptr);
-        REQUIRE_MESSAGE(src != nullptr, err);
-        std::vector<caliper_live::SourceView> views;
-        REQUIRE(src->sync(&views));
-        REQUIRE(views.size() == 1);
-        CHECK(views[0].name == "loss");
-        CHECK(views[0].kind == CALIPER_LIVE_KIND_SERIES);
+        auto src = caliper_test::attach(root.path, session, dev_ptr, &err);
+        REQUIRE_MESSAGE(src, err);
+        const auto* loss = src.view("loss");
+        REQUIRE(loss);
+        CHECK(loss->kind == CALIPER_LIVE_KIND_SERIES);
+        CHECK_FALSE(src.view("speech"));
     }
 
     env.set("1");
     CHECK(caliper_audio::enabled());
     {
         std::string err;
-        auto src = caliper_live::open_shm_source(session, dev_ptr, &err, nullptr);
-        REQUIRE_MESSAGE(src != nullptr, err);
-        std::vector<caliper_live::SourceView> views;
-        REQUIRE(src->sync(&views));
-        REQUIRE(views.size() == 2);
-        uint64_t audio_key = 0;
-        for (const auto& v : views) {
-            if (v.name == "speech") {
-                CHECK(v.kind == CALIPER_LIVE_KIND_AUDIO);
-                audio_key = v.key;
-            }
-        }
-        REQUIRE(audio_key != 0);
+        auto src = caliper_test::attach(root.path, session, dev_ptr, &err);
+        REQUIRE_MESSAGE(src, err);
+        CHECK(src.view("loss"));
+        const auto* speech = src.view("speech");
+        REQUIRE(speech);
+        CHECK(speech->kind == CALIPER_LIVE_KIND_AUDIO);
         caliper_live::Snapshot snap{};
-        REQUIRE(src->take(audio_key, 0, &snap));
+        REQUIRE(src->take(speech->key, 0, &snap));
         CHECK(snap.kind == CALIPER_LIVE_KIND_AUDIO);
         CHECK(snap.sample_rate == 48000u);
         CHECK(snap.shape[0] == 4);

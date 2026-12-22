@@ -358,8 +358,8 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 
 `caliper_live_posix_tests` starts a separate producer and uses the shared-memory reader on macOS and Linux.
 It checks discovery, slot claims, view replacement, detach and cleanup after producer death.
-It also checks malformed layouts and Linux allocation failure. It checks that a token has one producer at a time, and that a fork child keeps no lock. On Linux it checks that a held producer lock protects a session whose PID has no process. On macOS the reader uses Metal without a window.
-One test attaches a second viewer while the first one holds a frame without a heartbeat. The session refuses the second viewer on Linux. macOS admits it, so the test has the doctest mark `should_fail` there. The suite fails when that test starts to pass, and the mark then goes away.
+A viewer holds a frame while the test kills the producer. The viewer then reports the loss, the bytes of the frame stay, and no segment has a name.
+It checks that a token has one producer and one viewer at a time, and that a fork child keeps no lock and no connection. It also checks malformed layouts, the limit of open files and Linux allocation failure. On macOS the reader uses Metal without a window.
 
 `caliper_live_tests` and `caliper_live_views_tests` cover live streaming on macOS only, in one process over an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
 

@@ -44,7 +44,7 @@ On macOS, a core can display data from an active `caliper::Session`, a Caliper P
 |---|---|
 | `core.attach(session)` | Attaches via WebSocket when `session.serving()` is true, else via POSIX shared memory when `session.local_open()` is true |
 | `core.attach_url(url)` | Accepts a `ws://` stream link or an `http://` page link with a valid token on `127.0.0.1` or `localhost`. The WebSocket path must be `/v3/stream`. |
-| `core.attach_session(name)` | Attaches to a named macOS POSIX shared-memory live session |
+| `core.attach_session(name, data_root)` | Attaches to a macOS POSIX shared-memory live session by its token. `data_root` is the data folder of the session, or empty for the default one |
 | `core.attach_pid(pid, data_root)` | Finds and attaches to the local macOS session opened by a process ID |
 
 When a live stream attaches, `core.frame()` polls the stream automatically before each render pass. You can also call `core.poll()` explicitly, pause live updates with `core.set_paused(true)`, inspect metrics with `core.live_status()`, and disconnect with `core.detach()`.

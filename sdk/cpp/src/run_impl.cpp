@@ -636,6 +636,11 @@ std::string SessionImpl::local_session_file() const {
     return local_.session_file();
 }
 
+std::string SessionImpl::local_data_dir() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return local_.data_dir();
+}
+
 void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& assets_dir,
                                             int max_connections, size_t series_retain) {
     if (net_) return;
@@ -3466,6 +3471,7 @@ bool Session::local_open() const { return impl_->local_open(); }
 bool Session::local_attached() const { return impl_->local_attached(); }
 std::string Session::local_session() const { return impl_->local_session(); }
 std::string Session::local_session_file() const { return impl_->local_session_file(); }
+std::string Session::local_data_dir() const { return impl_->local_data_dir(); }
 
 void Session::serve(const ServeOptions& opts) { impl_->serve(opts); }
 void Session::connect(const std::string& hub_url, const ConnectOptions& opts) { impl_->connect(hub_url, opts); }

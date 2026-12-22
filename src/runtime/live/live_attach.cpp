@@ -19,6 +19,7 @@ namespace caliper_live {
 namespace {
 constexpr uint64_t kRelistNs = 1000ull * 1000 * 1000;   // the list refreshes once a second
 constexpr uint64_t kStatsNs = 1000ull * 1000 * 1000;    // fps / latency over the last second
+constexpr const char* kAttachPrefix = "live_attach: ";
 }  // namespace
 
 // ---- row text ------------------------------------------------------------------
@@ -27,8 +28,6 @@ std::string state_text(const SessionEntry& e) {
     if (!e.stream_url.empty()) return "stream";   // caliper.serve(), listed while its server listens
     switch (session_state(e)) {
         case SessionState::Incompatible: return "protocol v" + std::to_string(e.protocol);
-        case SessionState::Starting:     return "starting";
-        case SessionState::Closing:      return "closing";
         case SessionState::Viewed:
             return e.viewer_pid > 0 ? "viewed by " + std::to_string(e.viewer_pid) : "viewed";
         case SessionState::Running:      return "running";
@@ -109,7 +108,7 @@ std::string SessionList::root() const { return data_root(root_.c_str()); }
 
 bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string& session,
                         std::string* err) {
-    return attach_with(renderer, &caliper_core_live_attach, session, "live_attach: ", err);
+    return attach_with(renderer, &caliper_core_live_attach, session, kAttachPrefix, err);
 }
 
 bool Attachment::attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
@@ -131,34 +130,43 @@ bool Attachment::attach_with(caliper_host::HostRenderer* renderer, int (*go)(Cal
     }
     core_->live_retention = retention_;
     if (!go(core_, what.c_str())) {
-        // "live_attach: <why>": the reason without the call's prefix.
-        std::string why = caliper_core_last_error(core_);
-        if (why.rfind(prefix, 0) == 0) why.erase(0, std::char_traits<char>::length(prefix));
-        *err = why;
+        *err = reason(prefix);
         caliper_core_destroy_hosted(core_);
         core_ = nullptr;
         return false;
     }
     ended_ = false;
+    refusal_.clear();
     window_ns_ = now_ns();
     activity_ = begin_viewer_activity("caliper: attached to a live session");
     refresh_status(/*reset_window=*/true);
-    events_.push_back(Event::Attached);
+    unanswered_ = status_.pending && go == &caliper_core_live_attach;
+    if (!unanswered_) events_.push_back(Event::Attached);
     return true;
 }
 
 int Attachment::poll() {
     if (!core_) return 0;
     const int n = caliper_core_live_poll(core_);
+    if (n < 0) {   // the script refused the attach
+        refusal_ = reason(kAttachPrefix);
+        close();
+        events_.push_back(Event::Refused);
+        return 0;
+    }
     const uint64_t t = now_ns();
     const bool reset = t - window_ns_ >= kStatsNs;
     if (reset) window_ns_ = t;
     refresh_status(reset);
+    if (unanswered_ && !status_.pending) {
+        unanswered_ = false;
+        events_.push_back(Event::Attached);
+    }
     if (!status_.alive && !ended_) {   // the script exited or died: once
         ended_ = true;
         events_.push_back(Event::Ended);
     }
-    return n < 0 ? 0 : n;
+    return n;
 }
 
 RunControls* Attachment::controls() const { return core_ ? caliper_live_controls(core_) : nullptr; }
@@ -169,6 +177,18 @@ void Attachment::draw(float x, float y, float w, float h, float scale) {
 
 void Attachment::detach() {
     if (!core_) return;
+    close();
+    events_.push_back(Event::Detached);
+}
+
+// "live_attach: <why>": the reason without the call's prefix.
+std::string Attachment::reason(const char* prefix) const {
+    std::string why = caliper_core_last_error(core_);
+    if (why.rfind(prefix, 0) == 0) why.erase(0, std::char_traits<char>::length(prefix));
+    return why;
+}
+
+void Attachment::close() {
     // destroy_hosted detaches first: the views' imports are released while the
     // bridge still has its renderer, and the source unmaps, clearing the
     // heartbeat and the claims, so the script stops taking snapshots.
@@ -178,7 +198,6 @@ void Attachment::detach() {
     activity_ = nullptr;
     status_ = Status{};
     ended_ = false;
-    events_.push_back(Event::Detached);
 }
 
 std::vector<Attachment::Event> Attachment::take_events() {
@@ -197,6 +216,7 @@ void Attachment::refresh_status(bool reset_window) {
     status_.attached = true;
     status_.pending = st.pending != 0;
     status_.alive = st.client_alive != 0;
+    status_.lost = st.client_lost != 0;
     status_.session = st.session ? st.session : "";
     status_.script = st.script ? st.script : "";
     status_.pid = st.client_pid;

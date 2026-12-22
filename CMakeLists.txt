@@ -582,7 +582,8 @@ endif()
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(caliper_live_posix OBJECT
         src/compute/live/live_client.cpp
-        src/compute/live/live_run.cpp)
+        src/compute/live/live_run.cpp
+        src/compute/live/live_socket.cpp)
     target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net caliper_device)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)

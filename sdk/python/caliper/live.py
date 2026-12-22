@@ -1,10 +1,11 @@
 """caliper.live: the live-session transport ("attach to app").
 
 A training script's first show opens a LOCAL LIVE SESSION: shared GPU snapshot
-memory (POSIX shm, one segment per view) plus a session file
-in ``<data_root>/live/`` (pid, script, start time, views, session token,
-segment names, protocol version; data_root = ``$CALIPER_DATA_DIR`` or Caliper's
-app-data folder). A viewer process (``caliper-viewer``, Caliper App's
+memory (one segment per view, which has no name) plus three files in
+``<data_root>/live/``: a lock that holds the session token, a socket that gives
+the segments to a viewer, and a session file (pid, script, start time, views,
+session token, protocol version). data_root = ``$CALIPER_DATA_DIR`` or Caliper's
+app-data folder. A viewer process (``caliper-viewer``, Caliper App's
 "Attach to process") lists the session files, attaches, and draws the newest
 completed snapshot of each view at up to 60 fps; it can detach again. Training
 never waits for it. Same user, local only, no network (caliper/live.h).
@@ -26,10 +27,9 @@ completed snapshot goes:
   no snapshot at all.
 * If the viewer dies nothing blocks: ``attached()`` turns False and snapshots
   stop. If the script dies the viewer shows "session ended" and keeps what it
-  received; ``close()`` (also at interpreter exit) removes the session file and
-  unlinks the shm. When the script ends without a close, a small process beside
-  it (``_live_names.py``) unlinks the shm, and the next listing
-  (``list_sessions``) removes the session file.
+  received; ``close()`` (also at interpreter exit) removes the files. When the
+  script ends without a close, the system frees the memory as soon as the viewer
+  lets go of it, and the next listing (``list_sessions``) removes the files.
 
 Not imported by ``import caliper``; ``from caliper import live`` loads it.
 
@@ -83,8 +83,8 @@ def data_root() -> str:
 def list_sessions(data_root: str | None = None) -> list[dict]:
     """List the live sessions under `<data_root>/live`, newest first.
 
-    Stale sessions are reclaimed, not listed. A session is stale when its process is gone.
-    The call unlinks its shared memory and removes its file.
+    The list has only running sessions. The call removes the files of a session whose process is
+    gone.
 
     Args:
         data_root (str | None): The data root. `None` takes [`data_root()`][caliper.live.data_root].
@@ -191,28 +191,6 @@ class _ClosedClient:
         raise RuntimeError("caliper live session is closed")
 
 
-class _NameOwner:
-    """The process that removes the shared memory names if this script ends without a close."""
-
-    def __init__(self, extension: str, session: str):
-        self._pid = os.getpid()
-        self._process = None
-        if not sys.executable or getattr(sys, "frozen", False):
-            return   # no interpreter to start: the next listing of the sessions removes the names
-        # A process group of its own, because the owner of a run ends the group of the script.
-        # Caliper App does so in src/core/platform/child_process_posix.cpp.
-        self._process = subprocess.Popen(
-            [sys.executable, "-I", "-S", str(Path(__file__).with_name("_live_names.py")),
-             extension, session, str(self._pid)],
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, cwd="/", start_new_session=True)
-
-    def dismiss(self) -> None:
-        """Report that the names are gone, and wait for the exit of the process."""
-        # A fork child does not close the session of its parent.
-        if self._process is not None and os.getpid() == self._pid:
-            self._process.communicate(b"\n")
-
-
 class SessionTransport:
     """One live session of this process.
 
@@ -230,7 +208,6 @@ class SessionTransport:
     def __init__(self, client, script: str, viewer_path: str | None, data_dir: str | None):
         self._client = client
         self._token = client.session
-        self._names = _NameOwner(_ext().__file__, self._token)
         # The hot path: bind the C method itself (no Python frame in between).
         self.attached = client.attached
         self.script = script
@@ -297,7 +274,7 @@ class SessionTransport:
         return self._client.closed
 
     def close(self) -> None:
-        """Remove the session file and unlink the shared memory.
+        """Close the session and remove its files.
 
         The call never waits for the viewer. The viewer keeps what it received and shows
         "session ended". Tensors that the session handed out keep their pages until they are
@@ -308,7 +285,6 @@ class SessionTransport:
                 self._views.clear()
                 if not self._client.closed:
                     self._client.close()
-                    self._names.dismiss()
                 # Drop the native instance (and the bound C method) now.
                 self._client = _ClosedClient()
                 self.attached = self._client.attached
@@ -553,8 +529,7 @@ class SessionTransport:
                 "viewer_reading_slot": info["viewer_reading_slot"],
                 "viewer_prev_slot": info["viewer_prev_slot"],
                 "dropped_client": info["dropped_client"], "viewer_seq": info["viewer_seq"],
-                "viewer_skipped": info["skipped_viewer"], "segment": info["segment"],
-                "segment_bytes": info["segment_bytes"]}
+                "viewer_skipped": info["skipped_viewer"], "segment_bytes": info["segment_bytes"]}
         return out
 
     def segment(self, name: str):

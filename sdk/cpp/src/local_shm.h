@@ -48,11 +48,11 @@ public:
 
     std::string session() const;
     std::string session_file() const;
+    std::string data_dir() const;
     bool attached() const;
 
-    // Whether a stream on this device can write the slots of the open session.
-    // A reader needs the session file, and the device must read pageable memory
-    // through the host page tables.
+    // Whether a stream on this device can write the slots of the open session. The
+    // device must read pageable memory through the host page tables.
     bool stream_ready(Device device) const;
     // Reserve a slot of the exact segment of the view before any device work.
     // The reservation keeps the segment, the slot, the publish metadata, the

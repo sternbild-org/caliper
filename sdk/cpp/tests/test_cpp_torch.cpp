@@ -779,18 +779,11 @@ TEST_CASE("CUDA views copy on the caller thread unless a supported local session
     check({1, 2, 3, 4}, {0, 1});
     CHECK(trace->host_reads.load() == 1);
 
-    // Token-only sessions cannot admit a CUDA reader, so they keep the host route.
-    caliper::LocalOptions local;
-    local.write_session_file = false;
-    session.open_local(local);
-    REQUIRE(emit());
-    CHECK(trace->host_reads.load() == 2);
-    CHECK(trace->begins.load() == 0);
-    CHECK(trace->addresses[0] == 0);
-    check({11, 12, 13, 14}, {1, 1});
 #ifdef CALIPER_CPP_CUDA_READER
     if (caliper_host::cudadrv::query_device(xy.get_device()).ats_access) {
-        local.write_session_file = true;
+        // A session without a record also gives its slots to a CUDA reader.
+        caliper::LocalOptions local;
+        local.write_session_file = false;
         local.data_dir = CALIPER_CPP_TEST_SCRATCH_DIR;
         session.open_local(local);
         REQUIRE(emit());
@@ -798,7 +791,7 @@ TEST_CASE("CUDA views copy on the caller thread unless a supported local session
         for (auto address : trace->addresses) CHECK(address != 0);
         // Only the active subscription reads host data, after the event.
         check({11, 12, 13, 14}, {1, 1});
-        CHECK(trace->host_reads.load() == 4);
+        CHECK(trace->host_reads.load() == 3);
 
         // A generic CUDA label view stages through its own host callback.
         int label_reads = 0;
@@ -877,8 +870,10 @@ struct Reader {
         for (int target : {STDIN_FILENO, STDOUT_FILENO})
             posix_spawn_file_actions_adddup2(&actions, pair[1], target);
         posix_spawn_file_actions_addclose(&actions, pair[1]);
-        auto token = session.local_session(), file = session.local_session_file(), ordinal = std::to_string(device);
-        const char* args[] = {CALIPER_CPP_CUDA_READER, "--read-cuda", token.c_str(), file.c_str(),
+        // The record is in the folder of the sessions, below the data folder.
+        const auto root = std::filesystem::path(session.local_session_file()).parent_path().parent_path().string();
+        auto token = session.local_session(), ordinal = std::to_string(device);
+        const char* args[] = {CALIPER_CPP_CUDA_READER, "--read-cuda", root.c_str(), token.c_str(),
                               ordinal.c_str(), nullptr};
         int rc = posix_spawn(&pid, args[0], &actions, nullptr, const_cast<char* const*>(args), environ);
         posix_spawn_file_actions_destroy(&actions);

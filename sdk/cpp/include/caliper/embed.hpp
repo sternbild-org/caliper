@@ -714,10 +714,12 @@ public:
 
     // ---- Live stream attachment ---------------------------------------------
 
-    bool attach_session(const std::string& session_name) {
+    // data_root is the data folder of the session. Empty takes the default one.
+    bool attach_session(const std::string& session_name, const std::string& data_root = "") {
         if (core_ == nullptr) return false;
         local_error_.clear();
-        if (caliper_core_live_attach(core_, session_name.c_str()) != 1) {
+        const char* root = data_root.empty() ? nullptr : data_root.c_str();
+        if (caliper_core_live_attach_in(core_, session_name.c_str(), root) != 1) {
             return false;
         }
         live_attached_ = true;
@@ -752,7 +754,7 @@ public:
             return attach_url(session.stream_url());
         }
         if (session.local_open()) {
-            return attach_session(session.local_session());
+            return attach_session(session.local_session(), session.local_data_dir());
         }
         local_error_ = "attach: session is neither serving nor locally open";
         return false;

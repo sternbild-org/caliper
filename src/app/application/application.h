@@ -204,6 +204,7 @@ private:
     struct Previous;
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
+    void attach_refused();
     void attach_session(const std::string& token);
     void attach_stream(const std::string& link);
     void attach_stream(caliper_host::StreamAttachRequest request);
@@ -256,6 +257,7 @@ private:
     caliper_live::AttachmentRunLink run_link_{live_};   // the session's run control acts through it
     std::string live_script_;
     int32_t live_pid_ = 0;
+    std::shared_ptr<const Previous> live_previous_;   // while the script has not answered the attach
     bool pending_live_home_ = false;  // Home from the live page: the landing after render
     bool pending_detach_ = false;     // Detach on the live page: detach after render
     std::string live_url_;            // the attached stream's link (attach_stream), "" otherwise

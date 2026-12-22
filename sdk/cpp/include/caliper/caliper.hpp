@@ -569,6 +569,8 @@ public:
     bool local_attached() const;
     std::string local_session() const;
     std::string local_session_file() const;
+    // The data folder of the local session, which a viewer needs with the token.
+    std::string local_data_dir() const;
 
     void serve(const ServeOptions& opts = {});
     void connect(const std::string& hub_url, const ConnectOptions& opts = {});

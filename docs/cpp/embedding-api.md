@@ -77,7 +77,7 @@ The signal handlers of the guard are installed once per process. They pass fault
 - **One canvas per core.** `caliper_core_attach_canvas` refuses a second canvas. It returns 0 with `last_error` set when the renderer could not start, and the message names the renderer and the reason. A canvas-info query and several canvases per core are not provided.
 - **`CaliperCoreDesc.data_dir` moves the app-data folder.** A non-`NULL` directory (created if missing) replaces the [app-data folder](../reference/folders-and-environment.md#app-data-folder) for that core. This covers the metrics, data and artifacts stores, the instrument data folders `data/<id>/`, and the user instruments folder `instruments/` that the core searches, unless `CALIPER_USER_INSTRUMENTS_DIR` names another one. The window layout is kept at `<data_dir>/imgui.ini`. The override lasts for the one live core and ends at shutdown.
 - **Without `data_dir`, `CALIPER_DATA_DIR` decides.** With `NULL` the core uses the folder that `CALIPER_DATA_DIR` names when it is set and not empty. Otherwise it uses the folder of the operating system. The core then keeps no window layout: it reads and writes no `imgui.ini`, so every run starts with the default layout and nothing lands in the working directory. The process reads `CALIPER_DATA_DIR` once, at the first lookup.
-- **Live session files follow `CALIPER_DATA_DIR` first.** The session files under `live/` (see [Platform and Memory](../development/platform-and-memory.md#session-file)) are found in an explicit root when the caller gives one. Otherwise the core looks in `CALIPER_DATA_DIR`, and only then in its `data_dir` or the folder of the operating system.
+- **Live session files follow `CALIPER_DATA_DIR` first.** The session files under `live/` (see [Platform and Memory](../development/platform-and-memory.md#session-files)) are found in an explicit root when the caller gives one. Otherwise the core looks in `CALIPER_DATA_DIR`, and only then in its `data_dir` or the folder of the operating system.
 - **`CaliperCoreDesc.instruments_dir` is searched first.** It replaces the `--instruments` folders of the `caliper` executable in the [search order](../reference/cli.md#search-order). As with those folders, a folder with no manifest but with an `instruments/` subfolder that has one stands for that subfolder, so you can pass a build folder as it is.
 - **Instrument log lines reach `log_fn`.** When the embedder sets `log_fn`, the instrument `caliper.log.v1` service routes there with the prefix `[instrument] `. Core diagnostics (renderer choice, refusals, crash text) arrive untagged. With `log_fn` unset, both go to stderr. The core calls `log_fn` from the frame thread for its own lines and from any thread for instrument lines. A sink that touches shared UI state must marshal to its UI thread.
 - **Windows `HWND` window mode has no automated test.** `caliper_cpp_embed_tests` covers macOS hidden-window mode automatically, while Windows `HWND` window mode has no automated test. Run `embed_host` to check a visible windowed canvas on either platform. The offscreen `read_pixels` tests check byte-exactness on both backends.
@@ -220,16 +220,19 @@ int n = caliper_live_list_sessions(s, 16);      /* newest first; -1 + caliper_li
 
 /* Attach: by token, by pid, by a stream link, or show the built-in session list. */
 caliper_core_live_attach(core, s[0].session);
+caliper_core_live_attach_in(core, "clp-41222-9f03ab", "/data/run-7");  /* a session of another data root */
 caliper_core_live_attach_pid(core, pid, NULL);  /* NULL = the default data root */
 caliper_core_live_attach_url(core, "ws://127.0.0.1:8765/v3/stream?token=...");
 caliper_core_live_picker(core, 1, NULL);        /* list with Attach buttons; Detach returns to it */
 
 /* Every frame, before caliper_core_frame. */
-caliper_core_live_poll(core);                   /* claim newest snapshots, write the heartbeat */
+caliper_core_live_poll(core);                   /* complete the attach, claim newest snapshots, write the heartbeat */
 caliper_core_frame(core);
 
-caliper_core_live_detach(core);                 /* release claims, clear the heartbeat */
+caliper_core_live_detach(core);                 /* release claims, end the connection */
 ```
+
+An attach to a local session returns before the script answers, and `status.pending` is 1 until a poll takes the answer. If another viewer has the session, that poll returns -1, and `caliper_core_last_error` gives the reason. When the script goes, `status.client_alive` becomes 0 and the views keep their last pixels. The field `status.client_lost` is 1 when the script went without a close.
 
 A host whose window can be hidden must keep its frame timer running. macOS slows the frames of a hidden window, and a slow viewer writes its heartbeat late. A stale heartbeat stops the script snapshots while the user stays attached. For this reason, Caliper Viewer holds an `NSProcessInfo` activity with `NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical`, and Caliper App holds the same activity while a session attaches.
 

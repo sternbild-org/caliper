@@ -1870,14 +1870,13 @@ void LandingScreen::draw_demos(const Context& ctx) {
 }
 
 // Sessions (Attach Session): the live sessions of training scripts on this
-// machine, read from their session files (<app data>/live/<pid>.json), and
+// machine, read from their session files (<app data>/live), and
 // the streams of caliper.serve() from their stream files (<app data>/streams/
 // <pid>.json, state "stream", attached by their stream URL), relisted once a
 // second, as a dense table like Instruments: script, pid, start
 // time, state and the views it shows. The live core's listing rules apply: a
-// killed script's row is reclaimed (its file and shared memory go) at the next
-// listing, and a closing or already-viewed one stays, marked, and cannot be
-// attached. ↑↓ move, Enter or a double click attaches; under the table the
+// killed script's row goes at the next listing, and an already-viewed one stays,
+// marked, and cannot be attached. ↑↓ move, Enter or a double click attaches; under the table the
 // Attach plate (disabled with the reason beside it when the row cannot
 // attach) and the stream link field.
 bool LandingScreen::attached(const caliper_live::SessionEntry& e) const {
@@ -2022,9 +2021,6 @@ void LandingScreen::draw_sessions(const Context& ctx) {
             switch (caliper_live::session_state(*cur)) {
                 case caliper_live::SessionState::Viewed:
                     reason = "another viewer is attached (one per session)";
-                    break;
-                case caliper_live::SessionState::Closing:
-                    reason = "the script is closing its session";
                     break;
                 case caliper_live::SessionState::Incompatible:
                     reason = "written by another Caliper version";

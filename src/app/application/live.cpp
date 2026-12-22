@@ -172,8 +172,8 @@ void CaliperApp::restore_previous(const Previous& p) {
 
 // The landing's Attach (and CALIPER_AUTOATTACH): attach through a hosted
 // core over this window's renderer and open the live page. A refusal (the
-// session went, another viewer holds it, no Metal device) stays on the
-// landing and says why in Activity.
+// session went, no Metal device) stays on the landing and says why in
+// Activity. The script's own answer comes in a later poll (attach_refused).
 void CaliperApp::attach_session(const std::string& token) {
     Previous previous;
     if (!make_room_for(token, &previous)) return;
@@ -201,6 +201,20 @@ void CaliperApp::attach_session(const std::string& token) {
     page_ = AppPage::Live;
     set_live_title();
     note_live_events();   // "attached"
+    if (previous.attached) live_previous_ = std::make_shared<const Previous>(std::move(previous));
+}
+
+// The script refused the attach, for example because another viewer has the
+// session: the live page goes back to the landing, which says why in Activity,
+// and the session before it is attached again.
+void CaliperApp::attach_refused() {
+    providers_.detach(live_);
+    landing_.log("attach failed", live_script_, live_.refusal());
+    if (page_ == AppPage::Live) {
+        page_ = AppPage::Landing;
+        glfwSetWindowTitle(window_, app_window_title().c_str());
+    }
+    if (const auto previous = std::exchange(live_previous_, nullptr)) restore_previous(*previous);
 }
 
 // --url: the stream to attach to once the app has started.
@@ -575,6 +589,7 @@ void CaliperApp::tap_live_events() {
 // detached (Detach, another session attached, or quitting).
 void CaliperApp::note_live_events() {
     using Event = caliper_live::Attachment::Event;
+    bool refused = false;
     for (const Event ev : live_.take_events()) {
         const std::string pid = "pid " + std::to_string(live_pid_);
         const char* what = "";
@@ -583,6 +598,10 @@ void CaliperApp::note_live_events() {
                 what = "attached";
                 landing_.log(what, live_script_, pid);
                 tap_live_events();
+                break;
+            case Event::Refused:
+                what = "attach failed";
+                refused = true;
                 break;
             case Event::Ended:
                 what = "session ended";
@@ -595,8 +614,13 @@ void CaliperApp::note_live_events() {
                 live_url_.clear();
                 break;
         }
-        caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << " (" << pid << ")";
+        if (ev == Event::Refused)
+            caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << ": " << live_.refusal();
+        else
+            caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << " (" << pid << ")";
     }
+    if (refused) attach_refused();
+    else if (!live_.attached() || !live_.status().pending) live_previous_.reset();
 }
 
 #if CALIPER_WITH_BUILDER

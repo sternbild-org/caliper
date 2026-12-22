@@ -24,13 +24,13 @@ Local attachment uses shared memory on macOS Metal, while in-process windows and
 
 ## Session List
 
-A local producer writes a JSON file in the `live/` directory of the Caliper data folder ([Folders and Environment](../reference/folders-and-environment.md)). The data folder defaults to the app-data folder and follows `$CALIPER_DATA_DIR` when set. Session tokens take the form `clp-41222-9f03ab`.
+A local producer writes a JSON file and makes a socket in the `live/` directory of the Caliper data folder ([Folders and Environment](../reference/folders-and-environment.md)). The data folder defaults to the app-data folder and follows `$CALIPER_DATA_DIR` when set. Session tokens take the form `clp-41222-9f03ab`.
 
 ```sh
 ls ~/Library/Application\ Support/Caliper/live/
 ```
 
-If a script sets `CALIPER_DATA_DIR`, pass `--data-dir` to Caliper Viewer (`caliper-viewer`) or set it for Caliper App. Inside Python, `caliper.session()` returns the open session object, and another process can list active sessions and prune stale ones:
+A viewer finds a session only in the data folder of the script, also with `--session`. If a script sets `CALIPER_DATA_DIR`, pass `--data-dir` to Caliper Viewer (`caliper-viewer`) or set it for Caliper App. Inside Python, `caliper.session()` returns the open session object, and another process can list active sessions and prune stale ones:
 
 ```python
 from caliper import live
@@ -39,7 +39,7 @@ for entry in live.list_sessions():
     print(entry["pid"], entry["script"], entry["session"], entry["view_count"])
 ```
 
-Each entry also includes `alive`, `protocol`, `compatible`, `start_unix_ms`, `viewer_pid`, and `path`. Use `path` to find the file. Two Linux sessions can report the same PID. When the PID matches more than one session, select a row or use the session token. The viewer skips records from a different `/dev/shm` mount and leaves them for a viewer that can check the owner.
+Each entry also includes `alive`, `protocol`, `compatible`, `start_unix_ms`, `viewer_pid`, and `path`. Use `path` to find the file. Two Linux sessions can report the same PID. When the PID matches more than one session, select a row or use the session token.
 
 ## Caliper App Attachment
 
@@ -107,7 +107,7 @@ Because Jupyter delivers widget traits between cell executions, `emb_w.selection
 
 ## Detachment
 
-Click **Detach** on the Caliper App live page or in Caliper Viewer. Detachment drops views, releases shared-memory slot claims, clears the heartbeat, or closes the stream socket. The script continues to run. Other routes can still take snapshots, and the network route can retain series values.
+Click **Detach** on the Caliper App live page or in Caliper Viewer. Detachment drops views, releases shared-memory slot claims, and closes the connection to the script. The script continues to run. Other routes can still take snapshots, and the network route can retain series values.
 
 In Caliper App, click **Home** to leave the live page and keep the session attached. Click **Live Page** to return. Attaching another session detaches the current one. Series views keep prior values across detach and reattach, but values logged while no viewer attaches are not recorded on shared-memory sessions.
 
@@ -116,9 +116,9 @@ In Caliper App, click **Home** to leave the live page and keep the session attac
 | Symptom | Cause | Remedy |
 |---|---|---|
 | `attach failed` in the Event Log | Another viewer holds the session, the session closed, or Metal is inactive | Detach the active viewer or select another session |
-| `caliper-viewer` exits with status 2 | The session is unknown or the initial attachment failed | Check the session token, `CALIPER_DATA_DIR` and the reported connection error |
+| `caliper-viewer` exits with status 2 | The data folder has no such session, another viewer holds it, or the connection failed | Check the session token, `--data-dir` or `CALIPER_DATA_DIR`, and the reported error |
 | Session missing from list | Script and viewer use different `CALIPER_DATA_DIR` values | Start the viewer with the same data directory |
-| `Attach` button disabled | Row state is `viewed by <pid>`, `closing`, or `protocol vN` | Check state meanings in [Caliper Viewer](viewer.md#session-list) |
+| `Attach` button disabled | Row state is `viewed by <pid>` or `protocol vN` | Check state meanings in [Caliper Viewer](viewer.md#session-list) |
 | `widget.selection` stays empty during training | Jupyter syncs widget traits only between cells | Wait for cell completion or read `ItemSpace.selection` |
 
 Shared-memory attachment works only on macOS with Metal, on the local host, for the same user, with one viewer per session ([Live Sessions](live-streaming.md#limits)). Notebook widgets and Caliper JS use loopback. For a remote kernel, forward the server port to the browser host. For a page with an HTTP or HTTPS `Origin`, the server requires `localhost`, `127.0.0.1` or `[::1]`.

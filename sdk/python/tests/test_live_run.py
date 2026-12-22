@@ -1,8 +1,9 @@
 """caliper.live.SessionTransport: the live session other processes attach to.
 
 Without a viewer: the session file, attached() (near-free), alloc() aliasing
-the shared segment, publish/reading_slot, close() cleanup, the end of a script
-by a signal. With a viewer: a headless caliper-viewer process
+the shared segment, publish/reading_slot, close() cleanup. With a viewer of
+these tests that knows only the protocol of caliper/live.h: the end of a script
+by a signal and by a close. With a viewer: a headless caliper-viewer process
 (offscreen canvas, --dump-dir) attached to the same session: its heartbeat
 makes attached() True and a published heatmap appears byte-exact in its
 texture (caliper_core_view_readback in the viewer), CPU and MPS; killing it
@@ -13,9 +14,12 @@ from __future__ import annotations
 from contextlib import contextmanager
 import json
 import math
+import mmap
 import os
 import select
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import textwrap
@@ -78,23 +82,17 @@ def test_open_writes_session_file(root, tr):
     f = Path(tr.session_file)
     assert (f.stat().st_mode & 0o777) == 0o600
     d = json.loads(f.read_text())
-    if sys.platform.startswith("linux"):
-        assert f == root / "live" / f"session-{os.getpid()}-{tr.session}.json"
-        assert d["record_lock"] is True
-    else:
-        assert f == root / "live" / f"session-{tr.session}.json"
-        assert d["record_lock"] == 1
+    assert f == root / "live" / f"session-{tr.session}.json"
     assert d["protocol"] == live._ext().PROTOCOL_VERSION
     assert d["pid"] == os.getpid()
     assert d["session"] == tr.session
     assert d["script"] == "unit_session.py"
     assert d["start_unix_ms"] > 0
     assert d["views"] == []
-    assert d["segments"] == [f"/{tr.session}-ctl"]
     spec = heatmap_spec(4, 4, "cpu")
     tr.alloc("w", spec, 0, _ring.ROLE_PAYLOAD, (4, 4), torch.float32)
     d = json.loads(f.read_text())
-    assert d["views"] == ["w"] and len(d["segments"]) == 2
+    assert d["views"] == ["w"]
     [s] = [s for s in live.list_sessions() if s["session"] == tr.session]
     assert s["pid"] == os.getpid() and s["alive"] and s["compatible"]
     assert s["script"] == "unit_session.py" and s["view_count"] == 1 and s["viewer_pid"] == 0
@@ -173,10 +171,9 @@ def test_alloc_aliases_the_segment(tr, device):
     with pytest.raises(ValueError):
         tr.alloc("w", spec, 0, _ring.ROLE_PAYLOAD, (9, 16), torch.float32)
     # A changed spec recreates the segment.
-    old = seg.info()["segment"]
     tr.alloc("w", heatmap_spec(4, 4, device), 0, _ring.ROLE_PAYLOAD, (4, 4), torch.float32)
-    assert tr.segment("w").info()["segment"] != old
-    assert not live._ext().shm_exists(old)
+    assert tr.segment("w") is not seg and tr.segment("w").info()["host_ptr"] != seg.info()["host_ptr"]
+    assert seg.info()["table_index"] == -1
 
 
 def test_publish_and_reading_slot(tr):
@@ -216,87 +213,161 @@ def test_publish_and_reading_slot(tr):
     assert tr.stats()["views"]["w"]["dropped_client"] == 1
 
 
-def test_close_removes_file_and_unlinks(tr):
+def session_files(root):
+    """The files of the sessions of a data root, without the lock of their folder."""
+    return sorted(p.name for p in (root / "live").iterdir() if p.name != ".lock")
+
+
+def test_close_removes_the_session_files(root, tr):
     t = tr
-    f = t.session_file
     alloc_slots(t, "w", heatmap_spec(4, 4, "cpu"))
-    names = [f"/{t.session}-ctl", t.segment("w").info()["segment"]]
-    assert all(live._ext().shm_exists(n) for n in names)
+    assert session_files(root) == [f"session-{t.session}.{x}" for x in ("json", "lock", "sock")]
     t.close()
     t.close()   # idempotent
-    assert not os.path.exists(f)
-    assert not any(live._ext().shm_exists(n) for n in names)
+    assert session_files(root) == []
     assert t.attached() is False and t.session_file == ""
     assert [s for s in live.list_sessions() if s["session"] == t.session] == []
 
 
-# The start of a script that streams and that a signal ends.
-DOOMED = """
-import ctypes, os, sys, torch
+class SocketViewer:
+    """A viewer that knows only the protocol of caliper/live.h and shares no code with Caliper."""
+
+    MESSAGE = struct.Struct("=4sIIiQ")   # magic, version, type, pid, view number
+    ADMITTED, BUSY, FULL, VIEW, GONE = 1, 2, 3, 4, 5
+    CONTROL_STATE = struct.Struct("=28xI")   # CaliperLiveControl.state, 2 after a close
+
+    def __init__(self, root, token):
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        # A long data folder has a link to a socket in the temporary folder.
+        self.socket.connect(os.path.realpath(root / "live" / f"session-{token}.sock"))
+        self.answer, self.pid, _, self.control = self.receive()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.socket.close()
+
+    def receive(self):
+        """The next message with a mapping of its segment. None at the end of the connection."""
+        data, files, *_ = socket.recv_fds(self.socket, self.MESSAGE.size, 1)
+        if not data:
+            return None
+        while len(data) < self.MESSAGE.size:
+            data += self.socket.recv(self.MESSAGE.size - len(data))
+        magic, version, kind, pid, number = self.MESSAGE.unpack(data)
+        assert magic == b"CLIV" and version == live._ext().PROTOCOL_VERSION
+        memory = None
+        for fd in files:
+            memory = mmap.mmap(fd, os.fstat(fd).st_size)
+            os.close(fd)
+        return kind, pid, number, memory
+
+    def view(self, number):
+        self.socket.sendall(self.MESSAGE.pack(b"CLIV", live._ext().PROTOCOL_VERSION, self.VIEW, 0, number))
+        kind, _, answered, memory = self.receive()
+        assert answered == number and kind in (self.VIEW, self.GONE)
+        return memory
+
+    def closed(self):
+        return {1: False, 2: True}[self.CONTROL_STATE.unpack_from(self.control)[0]]
+
+
+# A script that shows one view. One line from the test publishes the next value or closes the session.
+STREAMING = r"""
+import sys, time, torch
 from caliper import live, _ring
-t = live.SessionTransport.open(script_name="doomed.py")
+t = live.SessionTransport.open(script_name="streaming.py")
+spec = _ring.ViewSpec(kind=_ring.KIND_HEATMAP, shape=(4, 4), dtype=torch.float32, device=torch.device("cpu"))
+def show(name, value):
+    slot = t.alloc(name, spec, 0, "payload", (4, 4), torch.float32)
+    slot.fill_(value)
+    t.publish(name, 0, _ring.SnapshotMeta(kind=_ring.KIND_HEATMAP, slot=0, seq=0, stamp_ns=time.monotonic_ns()))
+    return t.segment(name).info()["slot_offsets"][0]
+print(t.session, show("first", 1.5), flush=True)
+for line in sys.stdin:
+    if line == "show\n":
+        print(show("second", 2.5), flush=True)
+    else:
+        t.close()
+        print("closed", flush=True)
 """
 
 
-def check_signal_exit(p, sig):
-    # Both the script and the name owner hold this pipe. EOF means both closed it.
-    stderr = p.stderr.read()
-    sys.stderr.write(stderr)
-    assert p.wait() == -sig
-    # Libraries can warn on stderr. The owner reports a cleanup failure with
-    # "caliper:" or a Python traceback, and its exit status is not ours to read.
-    assert not any(line.startswith(("caliper:", "Traceback (most recent call last):"))
-                   for line in stderr.splitlines())
+@contextmanager
+def streaming_script():
+    with subprocess.Popen([sys.executable, "-c", STREAMING], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, bufsize=1) as p:
+        token, offset = p.stdout.readline().split()
+        try:
+            yield p, token, int(offset)
+        finally:
+            end_processes(p)
+
+
+def values(memory, offset):
+    return np.frombuffer(memory, np.float32, 16, offset).copy()
 
 
 @pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
-@pytest.mark.parametrize("record", [True, False], ids=["record", "no-record"])
-def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, record):
-    code = DOOMED + textwrap.dedent("""
-        spec = _ring.ViewSpec(kind=_ring.KIND_HEATMAP, shape=(4, 4), dtype=torch.float32,
-                              device=torch.device("cpu"))
-        for name in ("w", "x"):
-            t.alloc(name, spec, 0, "payload", (4, 4), torch.float32)
-        print(t.session, *(t.segment(name).info()["segment"] for name in ("w", "x")), flush=True)
-        sys.stdin.read()
-    """)
-    with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as p:
-        report = p.stdout.readline()
-        assert report, p.stderr.read()
-        token, *segments = report.split()
-        names = [f"/{token}-ctl", *segments]
-        assert len(names) == 3 and all(live._ext().shm_exists(n) for n in names)
-        if not record:   # as when a test deletes its data folder
-            for path in (root / "live").glob("*.json"):
-                path.unlink()
+def test_a_viewer_reports_a_killed_script_as_lost_and_keeps_its_frame(root, sig):
+    with streaming_script() as (p, token, offset), SocketViewer(root, token) as viewer:
+        assert viewer.answer == viewer.ADMITTED
+        frame = viewer.view(1)
+        assert (values(frame, offset) == 1.5).all()
+        # The record goes first, so no part of the report can come from it.
+        (root / "live" / f"session-{token}.json").unlink()
         p.send_signal(sig)
-        check_signal_exit(p, sig)
-    assert not any(live._ext().shm_exists(n) for n in names)
-    # Nobody listed the sessions yet. A listing now finds only the file, and removes it.
+        assert p.wait() == -sig
+        assert viewer.receive() is None   # the end of the connection, without a wait for a time
+        assert not viewer.closed()        # thus a loss
+        assert (values(frame, offset) == 1.5).all()
+        if sys.platform == "linux":   # no name holds memory. macOS cannot list its names
+            assert not any(token in name for name in os.listdir("/dev/shm"))
+    # Nobody listed the sessions yet. The list finds only files and removes them.
     assert live.list_sessions() == []
-    assert not list((root / "live").glob("*.json"))
+    assert session_files(root) == []
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has a producer lock")
-def test_the_names_go_when_the_last_holder_of_the_producer_lock_ends(root):
-    code = DOOMED + textwrap.dedent("""
-        # _Fork runs no fork handler, thus the child keeps the producer lock.
-        if ctypes.PyDLL(None)._Fork() == 0:
+def test_a_viewer_gets_a_later_view_and_sees_a_close_as_a_close(root):
+    with streaming_script() as (p, token, _), SocketViewer(root, token) as viewer:
+        [entry] = live.list_sessions()
+        assert entry["viewer_pid"] == os.getpid() and entry["view_count"] == 1
+        assert viewer.view(2) is None
+        with SocketViewer(root, token) as second:
+            assert (second.answer, second.pid) == (second.BUSY, os.getpid())
+        p.stdin.write("show\n")
+        offset = int(p.stdout.readline())
+        frame = viewer.view(2)
+        assert (values(frame, offset) == 2.5).all()
+        p.stdin.write("close\n")
+        assert p.stdout.readline() == "closed\n"
+        assert viewer.receive() is None
+        assert viewer.closed()
+        assert (values(frame, offset) == 2.5).all()
+        assert session_files(root) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+def test_a_worker_of_a_killed_script_does_not_keep_the_session(root):
+    code = STREAMING.split("for line")[0] + textwrap.dedent("""
+        import os
+        if os.fork() == 0:
             os.read(0, 1)
             os._exit(0)
-        print(t.session, flush=True)
         os.waitpid(-1, 0)
     """)
-    with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as p:
-        name = f"/{p.stdout.readline().strip()}-ctl"
-        p.kill()
-        p.wait()
-        assert live._ext().shm_exists(name)
-        p.stdin.close()   # the child ends, and then the owner of the names
-        check_signal_exit(p, signal.SIGKILL)
-    assert not live._ext().shm_exists(name)
+    with subprocess.Popen([sys.executable, "-W", "ignore", "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as p:
+        token = p.stdout.readline().split()[0]
+        with SocketViewer(root, token) as viewer:
+            p.kill()
+            p.wait()
+            assert viewer.receive() is None
+        assert live.list_sessions() == []
+        with live.SessionTransport.open(session=token) as replacement:
+            assert replacement.session == token
+        p.stdin.close()   # the worker ends
 
 
 # ---------------------------------------------------------------------------
@@ -493,7 +564,7 @@ def posix_exe():
 
 @pytest.fixture
 def cpu_reader(cuda_session, posix_exe):
-    proc = subprocess.Popen([posix_exe, "--read-session", cuda_session.session],
+    proc = subprocess.Popen([posix_exe, "--read-session", live.data_root(), cuda_session.session],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     fd = proc.stdout.fileno()
     pending = bytearray()
@@ -537,8 +608,8 @@ def cpu_reader(cuda_session, posix_exe):
 
 
 @contextmanager
-def cuda_reader(exe, token, path, device):
-    proc = subprocess.Popen([exe, "--read-cuda", token, path, str(device.index)],
+def cuda_reader(exe, token, device):
+    proc = subprocess.Popen([exe, "--read-cuda", live.data_root(), token, str(device.index)],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
 
     def request(command=None):
@@ -562,8 +633,8 @@ def cuda_reader(exe, token, path, device):
 
 
 def _second_reader(exe, token):
-    """Open a CPU reader of ``token`` in another process. True when the reader lock admits it."""
-    proc = subprocess.Popen([exe, "--read-session", token], stdin=subprocess.PIPE,
+    """Open a CPU reader of ``token`` in another process. True when the script admits it."""
+    proc = subprocess.Popen([exe, "--read-session", live.data_root(), token], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         out, err = proc.communicate(b"\n")
@@ -572,23 +643,25 @@ def _second_reader(exe, token):
     if proc.returncode == 0:
         assert out == b"ready\n"
         return True
-    assert proc.returncode == 1 and b"one viewer per session" in err, err
+    assert proc.returncode == 1 and b"another viewer has it" in err, err
     return False
 
 
-def _mapped_slot(pid, base, info):
-    # Match both processes to file offset zero of the producer's actual inode.
-    st = os.stat("/dev/shm" + info["segment"])
+def _mapping(pid, base):
+    """The device, the inode, the size, the access and the offset of the mapping at ``base``."""
     for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
         extent, mode, offset, dev, ino, *_ = line.split()
         start, end = (int(v, 16) for v in extent.split("-"))
         if start == base:
-            assert end - start == st.st_size == info["segment_bytes"]
-            assert mode == "rw-s" and int(offset, 16) == 0
-            assert os.makedev(*(int(v, 16) for v in dev.split(":"))) == st.st_dev
-            assert int(ino) == st.st_ino
-            return
-    pytest.fail("slot base is not a shared mapping")
+            return dev, ino, end - start, mode, int(offset, 16)
+    pytest.fail("no mapping starts at the slot base")
+
+
+def _mapped_slot(pid, base, info):
+    # Both processes map the same inode from its first byte.
+    found = _mapping(pid, base)
+    assert found[2:] == (info["segment_bytes"], "rw-s", 0)
+    assert found == _mapping(os.getpid(), info["host_ptr"])
 
 
 def _publish_points(t, device, rows, value):
@@ -622,7 +695,7 @@ def _hold(reader, frame):
     state, *fields = request("points")
     assert state == "held"
     key, seq, slot, context, base, size, *regions = map(int, fields)
-    assert (key, seq, slot) == (int(info["segment"].rsplit("-v", 1)[1]), published, idx)
+    assert (seq, slot) == (published, idx)
     assert context and size == info["segment_bytes"]
     _mapped_slot(pid, base, info)
     offsets = ("slot_offsets", "aux_offsets", "stats_offsets")
@@ -653,7 +726,7 @@ def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe
     # The fixture polls only when it gets a command. Demand that does not
     # depend on that timing keeps every publish below.
     monkeypatch.setattr(t, "attached", lambda: True)
-    with cuda_reader(posix_exe, t.session, t.session_file, cuda_device) as reader:
+    with cuda_reader(posix_exe, t.session, cuda_device) as reader:
         reader_pid, request = reader
         first = _hold(reader, _publish_points(t, cuda_device, 4, 1))
         old = t.segment("points")
@@ -681,19 +754,20 @@ def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe
         _finish(reader, second)
         assert old.claims() == (a, -1)
 
+        old_base = old.info()["host_ptr"]
+        old_file = _mapping(os.getpid(), old_base)[:2]
         replacement = _hold(reader, _publish_points(t, cuda_device, 5, 41))
         assert replacement[0][0] != third[0][0]
-        old_name = old.info()["segment"]
-        assert not live._ext().shm_exists(old_name)
         assert old.claims() == (a, -1)
         _finish(reader, third)
         assert old.claims() == (-1, -1)
-        assert f"/dev/shm{old_name} (deleted)" not in Path(f"/proc/{reader_pid}/maps").read_text()
+        assert not any(tuple(line.split()[3:5]) == old_file
+                       for line in Path(f"/proc/{reader_pid}/maps").read_text().splitlines())
         current = t.segment("points")
         claimed = (current.published()[0], -1)
         assert current.claims() == claimed
         assert request("detach") == ["detached"] and not t._client.attached()
-        # The pending read keeps its claim and the reader lock after its source
+        # The pending read keeps its claim and the connection after its source
         # goes. No reader of this or another process is admitted, and the
         # session list names the holder.
         assert request("attach") == ["refused"]
@@ -717,7 +791,7 @@ def _cuda_producer(pipe, ordinal):
     torch.cuda.set_device(ordinal)
     t = caliper.session(auto_launch=False)
     t.attached = lambda: True  # the reader polls only on a command
-    pipe.send((t.session, t.session_file))
+    pipe.send(t.session)
     pipe.recv()
     pipe.send(_publish_points(t, torch.device("cuda", ordinal), 4, 51))
     pipe.recv()  # wait for SIGKILL with the reader event pending
@@ -733,8 +807,8 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
     producer.start()
     child.close()
     try:
-        token, path = await_message(parent, producer)
-        with cuda_reader(posix_exe, token, path, cuda_device) as reader:
+        token = await_message(parent, producer)
+        with cuda_reader(posix_exe, token, cuda_device) as reader:
             _, request = reader
             parent.send("publish")
             frame = await_message(parent, producer)
@@ -744,20 +818,18 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
             assert producer.exitcode == -signal.SIGKILL
             assert request("alive") == ["0"]
             assert live.list_sessions() == []
-            assert not Path(path).exists() and not live._ext().shm_exists(frame[0]["segment"])
+            assert session_files(root) == []
             with live.SessionTransport.open(session=token) as replacement:
                 slots = alloc_slots(replacement, "points", heatmap_spec(4, 4, "cpu"))
                 slots[0].payload.fill_(7)
                 replacement.publish("points", slots[0], meta(0))
                 new = replacement.segment("points")
-                assert new.info()["segment"] == frame[0]["segment"]
                 assert request("points") == ["pending"]
                 _finish(reader, held)
                 assert new.claims() == (-1, -1)
     finally:
         end_processes(producer)
         parent.close()
-        live.list_sessions()  # reclaim the private names also on an assertion failure
 
 
 @pytest.mark.gpu
@@ -938,7 +1010,6 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
         assert ring._take_stream("retire", cuda_device, time.perf_counter(), plan_show, (x, 0))
     old = t.segment("retire")
     assert wait_for(lambda: old.published()[1] == 1)
-    old_name = old.info()["segment"]
 
     def make(src, cm, *, stream):
         plan = plan_show(src, cm, stream=stream)
@@ -989,7 +1060,7 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
             t.close()
             assert "retire" not in ring.views()
         if retiring:
-            assert not live._ext().shm_exists(old_name)
+            assert old.info()["table_index"] == -1
             assert not work.event.query()
         else:
             monkeypatch.setattr(t, "attached", lambda: True)
@@ -1029,7 +1100,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
         ring._take_stream("rollback", cuda_device, time.perf_counter(), plan_show,
                         (torch.zeros((2, 2), device=cuda_device), 0))
     assert t.segment("rollback") is None
-    assert json.loads(Path(t.session_file).read_text())["segments"] == [f"/{t.session}-ctl"]
+    assert json.loads(Path(t.session_file).read_text())["views"] == []
     assert "rollback" not in ring.views()
 
 

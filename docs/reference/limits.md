@@ -62,7 +62,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `wire_details_timeout_ms` | `2000` | None | Maximum wait in milliseconds for a script selection-details callback. | Caliper Net wire protocol 3.1 selection specification in docs/reference/wire-protocol.md. |
 | `wire_reply_wait_ms` | `60000` | None | Maximum wait in milliseconds before a hub answers an unanswered CONTROL request with timeout. | Caliper Net wire protocol 3.1 controls specification in docs/reference/wire-protocol.md. |
 | `wire_recording_linger_ms` | `600000` | None | Duration in milliseconds that an opened recording remains listed after its last viewer leaves. | Caliper Net wire protocol 3.2 recordings specification in docs/reference/wire-protocol-3-2.md. |
-| `live_attach_window_ns` | `1000000000` | None | Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment. | Shared-memory live protocol v2 definition in sdk/c/include/caliper/live.h. |
+| `live_attach_window_ns` | `1000000000` | None | Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment. | Shared-memory live protocol v3 definition in sdk/c/include/caliper/live.h. |
 | `acp_cancel_timeout_ms` | `10000` | None | Wait in milliseconds after session/cancel before AcpClient synthesizes turn end. | Bounded cancellation teardown wait, from session/cancel to the end of the turn, in `src/agent/acp/acp_client.h`. |
 | `acp_kill_grace_ms` | `3000` | None | Grace wait in milliseconds between SIGTERM and SIGKILL when Caliper App stops an ACP agent process. | Bounded process shutdown wait in AcpClientOptions. |
 | `login_shell_timeout_ms` | `2000` | None | Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group. | Startup hang guard for Finder and Dock launches in `src/app/platform/login_shell_env.h`. |
@@ -258,7 +258,6 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `live_shm_max_views` | `64` | None | Maximum live views held in the fixed shared-memory control table. | Fixed binary C struct layout of CaliperLiveControl in sdk/c/include/caliper/live.h. |
 | `live_shm_slots` | `3` | None | Number of snapshot ring slots per non-series view in shared memory. | Triple-buffer C struct layout of CaliperLiveSegmentHeader in sdk/c/include/caliper/live.h. |
 | `live_shm_name_max` | `64` | None | Fixed byte buffer size of a NUL-terminated view name in shared memory. | Fixed C struct field width in CaliperLiveViewEntry (sdk/c/include/caliper/live.h). |
-| `live_shm_segname_max` | `32` | None | Fixed byte buffer size of a POSIX shared-memory segment name. | Matches the macOS 31-character POSIX shm_open name limit plus NUL terminator. |
 | `live_shm_session_max` | `20` | None | Maximum character length of a shared-memory live session token. | Fixed C struct field width in CaliperLiveControl (sdk/c/include/caliper/live.h). |
 | `live_shm_script_max` | `128` | None | Fixed byte buffer size of a NUL-terminated script name in shared memory. | Fixed C struct field width in CaliperLiveControl (sdk/c/include/caliper/live.h). |
 | `live_shm_stats_bytes` | `256` | None | Fixed byte size of the per-slot float statistics region in shared memory. | Holds 64 float32 statistics values in CaliperLiveSegmentHeader (sdk/c/include/caliper/live.h). |
@@ -607,7 +606,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `live_net_max_outgoing` | `1024` | None | Maximum outbound control messages queued from the UI thread to the network thread. | 1,024-message outbox bound in src/runtime/live/live_net_source.mm. |
 | `live_net_max_replies` | `256` | None | Maximum unread CONTROL_REPLY messages retained between UI frames. | 256-reply queue bound in src/runtime/live/live_net_source.mm. |
 | `live_net_max_program_answers` | `64` | None | Maximum unread GPU program reply messages retained between UI frames. | 64-reply queue bound in src/runtime/live/live_net_source.mm. |
-| `live_pending_retry_ms` | `50` | None | Retry interval in milliseconds while Caliper App opens a newly started live session. | 50 ms startup attach retry interval in src/runtime/live/live_core.cpp. |
 | `live_picker_refresh_ms` | `1000` | None | Refresh interval in milliseconds for the live stream picker list in Caliper App. | 1,000 ms discovery refresh cadence in src/runtime/live/live_core.cpp. |
 | `live_scene_max_notes` | `8` | None | Maximum diagnostic status notes retained on one live scene overlay. | 8-note display cap in src/runtime/live/live_scene.cpp. |
 | `ws_read_budget_bytes` | `4194304` | None | Maximum inbound bytes read per socket poll iteration on one WebSocket connection. | 4 MiB per-poll read slice keeps Hub event-loop latency fair in src/protocol/net/ws.h. |

@@ -12,9 +12,11 @@
 //
 // Without --session or --url the window shows the session list (refreshed
 // every second) with an Attach button per session; with --session it attaches
-// to that shared-memory session at once (tolerating a session that is still
-// starting). --url attaches to a wire protocol v3 stream on this machine
-// (caliper/live_net.h): ws://127.0.0.1:<port>/v3/stream?token=<token>, or the
+// to that shared-memory session at once and waits for the script's answer (exit
+// status 2 on a refusal). The session must be in the data folder of the viewer:
+// --data-dir, else CALIPER_DATA_DIR, else the default. --url attaches to a wire
+// protocol v3 stream on this machine (caliper/live_net.h):
+// ws://127.0.0.1:<port>/v3/stream?token=<token>, or the
 // http://127.0.0.1:<port>/?token=<token> link that caliper.serve() prints
 // (caliper_core_live_attach_url). Detach (status window) returns to the list.
 // The title reads "caliper: <script> (<pid>)", plus "session ended" once the
@@ -64,12 +66,11 @@
 #include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal)
 #include "protocol/env_gen.h"
 #include "runtime/live/live_activity.h"
+#include "compute/live/live_shm.h"
 #include "core/names_gen.h"
 
 #include <mach/mach.h>
 #include <signal.h>
-#include <fcntl.h>
-#include <sys/mman.h>
 #include <cerrno>
 #include <time.h>
 #include <unistd.h>
@@ -304,10 +305,25 @@ static void dump_views() {
 // The stream link without its query (the token), for messages.
 static std::string url_display(const std::string& url) { return url.substr(0, url.find('?')); }
 
+static bool g_attach_waits = false;   // the script answers a --session attach in a later poll
+
 // Attach to --url or --session. 1 ok.
 static int attach_requested() {
     if (!g_opt.url.empty()) return caliper_core_live_attach_url(g_core, g_opt.url.c_str());
+    g_attach_waits = true;
     return caliper_core_live_attach(g_core, g_opt.session.c_str());
+}
+
+// After a refusal of the --session attach this prints the reason and returns 2, else 0.
+static int check_attach() {
+    if (!g_attach_waits) return 0;
+    const CaliperLiveStatus st = live_status(0);
+    if (st.attached && st.pending) return 0;
+    g_attach_waits = false;
+    const std::string why = caliper_core_last_error(g_core);
+    if (st.attached || why.empty()) return 0;   // attached, or detached by the person
+    std::fprintf(stderr, "[caliper-viewer] %s\n", why.c_str());
+    return 2;
 }
 
 // One line per view: what this viewer received.
@@ -328,12 +344,13 @@ static void print_received() {
     }
 }
 
-// Exit 2 before any window when --session names nothing: no control segment
-// and no session file for that token.
+// Exit 2 before any window when --session names nothing: no script holds the token,
+// and the data folder has no session of protocol version 2 with it.
 static bool session_known(const std::string& token) {
-    const std::string ctl = "/" + token + "-ctl";
-    const int fd = shm_open(ctl.c_str(), O_RDONLY, 0);
-    if (fd >= 0) { close(fd); return true; }
+    if (!caliper_live::valid_session(token.c_str())) return false;
+    const std::string dir = caliper_live::sessions_dir(g_opt.data_root);
+    if (caliper_live::lock_state(caliper_live::session_paths(dir, token).token) == caliper_live::LockState::Held)
+        return true;
     const int n = caliper_live_list_sessions_in(g_opt.data_root.c_str(), nullptr, 0);
     if (n <= 0) return false;
     std::vector<CaliperLiveSessionInfo> v((size_t)n + 4);
@@ -564,6 +581,11 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     if (!g_core) return;
     @autoreleasepool {
         caliper_core_live_poll(g_core);
+        if (const int rc = check_attach()) {
+            caliper_core_shutdown(g_core);
+            g_core = nullptr;
+            std::exit(rc);
+        }
         caliper_core_frame(g_core);
         [self updateTitle];
         dump_views();
@@ -696,6 +718,7 @@ static int run_headless() {
         while (!g_stop) {
             @autoreleasepool {
                 caliper_core_live_poll(g_core);
+                if ((rc = check_attach())) break;
                 caliper_core_frame(g_core);
                 dump_views();
             }
@@ -707,8 +730,8 @@ static int run_headless() {
             if (g_opt.exit_after > 0 && now - t0 >= g_opt.exit_after) break;
             usleep(16000);
         }
-        if (g_opt.stats) print_stats(CACurrentMediaTime() - t0);
-        print_received();
+        if (!rc && g_opt.stats) print_stats(CACurrentMediaTime() - t0);
+        if (!rc) print_received();
     }
     caliper_core_shutdown(g_core);
     g_core = nullptr;
@@ -777,7 +800,7 @@ int main(int argc, const char* argv[]) {
     }
     if (!g_opt.session.empty() && !session_known(g_opt.session)) {
         // Fail before any window appears when there is no such session.
-        std::fprintf(stderr, "[caliper-viewer] no live session '%s' (no control segment, no session file under %s/live)\n",
+        std::fprintf(stderr, "[caliper-viewer] no live session '%s' in %s/live. --data-dir names the data folder of the script\n",
                      g_opt.session.c_str(), g_opt.data_root.c_str());
         return 2;
     }

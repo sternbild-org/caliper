@@ -1,5 +1,6 @@
 // The display thread owns the queue and the stream. Each view can submit one
 // replacement while its current frame remains available for draw and hover.
+#include "compute/live/live_socket.h"
 #include "runtime/live/slot_view.h"
 #include "runtime/renderer/linux_vulkan.h"
 
@@ -84,9 +85,8 @@ struct VulkanSource final : SlotSource {
 
     explicit VulkanSource(LinuxVulkanRenderer& host) : host(host) {}
 
-    std::unique_ptr<Source> open(const std::string& session, const std::string& path,
-                                 std::string& error, OpenFail& fail) override {
-        auto source = open_stream_source(session, path, &error, &fail);
+    std::unique_ptr<Source> open(std::unique_ptr<SessionConnection> connection, std::string& error) override {
+        auto source = open_stream_source(std::move(connection), &error);
         if (!source) return {};
         renderer = host.slots(error);
         if (!renderer) return {};

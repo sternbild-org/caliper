@@ -20,11 +20,7 @@
 #  include "test_viewer_helper.h"
 #endif
 #if (defined(__APPLE__) || defined(__linux__)) && !defined(CALIPER_TEST_WITH_TORCH)
-#  include "caliper/live.h"
-#  include "compute/live/live_shm.h"
-#  include <fcntl.h>
-#  include <sys/mman.h>
-#  include <unistd.h>
+#  include "../../../tests/support/live_viewer.h"
 #endif
 
 #include <algorithm>
@@ -383,26 +379,13 @@ TEST_CASE("cpp audio: local shared-memory writes CALIPER_LIVE_KIND_AUDIO and slo
     std::vector<float> pcm = {0.25f, -0.25f, 0.5f, -0.5f, 0.75f, -0.75f, 1.0f, -1.0f};
     REQUIRE(sess.audio("local_speech", pcm.data(), 4, 2, 48000));
 
-    // Inspect control segment and audio view segment directly.
-    const std::string ctl_name = caliper_live::ctl_name(lo.session);
-    int cfd = shm_open(ctl_name.c_str(), O_RDONLY, 0);
-    REQUIRE(cfd >= 0);
-    const uint64_t clen = caliper_live::ctl_bytes();
-    void* cp = mmap(nullptr, static_cast<size_t>(clen), PROT_READ, MAP_SHARED, cfd, 0);
-    ::close(cfd);
-    REQUIRE(cp != MAP_FAILED);
-
-    const auto* ctl = static_cast<const CaliperLiveControl*>(cp);
-    int found = -1;
-    for (int i = 0; i < CALIPER_LIVE_MAX_VIEWS; ++i) {
-        if (ctl->views[i].state == CALIPER_LIVE_ENTRY_ACTIVE &&
-            std::strcmp(ctl->views[i].name, "local_speech") == 0) {
-            found = i;
-            break;
-        }
-    }
-    REQUIRE(found >= 0);
-    const CaliperLiveViewEntry& e = ctl->views[found];
+    // Read the control and the audio view as a viewer receives them.
+    std::string why;
+    auto memory = caliper_test::read_session(lo.data_dir, lo.session, &why);
+    REQUIRE_MESSAGE(memory, why);
+    const auto* found = memory.entry("local_speech");
+    REQUIRE(found);
+    const CaliperLiveViewEntry& e = *found;
     CHECK(e.kind == CALIPER_LIVE_KIND_AUDIO);
     CHECK(e.dtype == CALIPER_DT_F32);
     CHECK(e.ndim == 2);
@@ -411,21 +394,17 @@ TEST_CASE("cpp audio: local shared-memory writes CALIPER_LIVE_KIND_AUDIO and slo
     CHECK(e.slot_count == CALIPER_LIVE_SLOTS);
     CHECK(e.aux_count == 0);
 
-    int sfd = shm_open(e.segment, O_RDONLY, 0);
-    REQUIRE(sfd >= 0);
-    void* sp = mmap(nullptr, static_cast<size_t>(e.segment_bytes), PROT_READ, MAP_SHARED, sfd, 0);
-    ::close(sfd);
-    REQUIRE(sp != MAP_FAILED);
-    const auto* hdr = static_cast<const CaliperLiveSegmentHeader*>(sp);
+    const auto segment = memory.segment(e.view_id);
+    REQUIRE(segment);
+    const auto* sp = static_cast<const uint8_t*>(segment.get());
+    const auto* hdr = reinterpret_cast<const CaliperLiveSegmentHeader*>(sp);
     const uint32_t slot = caliper_live::load_acquire(&hdr->published_slot);
     REQUIRE(slot < hdr->slot_count);
     CHECK(hdr->slot[slot].sample_rate == 48000u);
     CHECK(hdr->slot[slot].stats_count == 3);
-    const auto* payload = reinterpret_cast<const float*>(static_cast<const uint8_t*>(sp) + hdr->slot_offset[slot]);
+    const auto* payload = reinterpret_cast<const float*>(sp + hdr->slot_offset[slot]);
     CHECK(std::memcmp(payload, pcm.data(), pcm.size() * sizeof(float)) == 0);
 
-    munmap(sp, static_cast<size_t>(e.segment_bytes));
-    munmap(cp, static_cast<size_t>(clen));
     sess.close();
 }
 

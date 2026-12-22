@@ -3,8 +3,9 @@
 // training process does; an OFFSCREEN embed core attaches to that session as
 // the viewer does; the texture readback is byte-exact against the shared CPU
 // colormap reference (map_f32_to_rgba8 + colormap_lut, as test_embed.cpp).
-// A forked child maps a segment by name (plain POSIX, no Metal) to prove a
-// second process sees, and can write, the same pages. The live/app cases drive
+// Two processes are the subject of src/compute/live/tests/test_live_posix.cpp,
+// except the loss of a script, which a case here shows on the app's side. The
+// live/app cases drive
 // the Caliper app's side (live_attach.h): the session list, and a hosted core
 // inside a host that owns its renderer and ImGui contexts, as main.cpp does.
 //
@@ -14,7 +15,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 #include "../support/gpu_skip.h"
-#include "../support/session_record.h"
+#include "../support/live_viewer.h"
+#include "../support/other_process.h"
 
 #import <Metal/Metal.h>
 
@@ -23,7 +25,7 @@
 #include <caliper/tensor.h>
 
 #include "runtime/tensor_bridge/tensor_bridge.h"   // caliper_host::map_f32_to_rgba8 / colormap_lut (CPU reference)
-#include "compute/live/live_shm.h"     // session-file helpers (fake a dead session's file)
+#include "compute/live/live_shm.h"     // the paths and the record of a session
 #include "compute/live/live_source.h"  // the viewer-side Source (claim words, deterministic)
 #include "runtime/live/live_attach.h"  // the Caliper app's session list and hosted attachment
 #include "runtime/embed/core_lifecycle.h"    // the app-like host: UI contexts, renderer factory
@@ -39,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <stdexcept>
@@ -141,15 +144,15 @@ CaliperViewInfo view_info(CaliperCore* core, const char* name) {
 }
 
 // Poll until `want` views updated (the previous update's GPU read must retire
-// first; the probe never blocks, so a fresh update can take a frame or two).
-int poll_until(CaliperCore* core, int want, int max_tries = 200) {
-    for (int i = 0; i < max_tries; ++i) {
+// first, and a script sends an attached viewer the memory of each view. No probe
+// blocks, so a fresh update can take a few frames).
+int poll_until(CaliperCore* core, int want) {
+    for (;;) {
         const int n = caliper_core_live_poll(core);
         if (n >= want) return n;
         caliper_core_frame(core);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    return 0;
 }
 
 // An offscreen core with its canvas attached, or null with *why set (no
@@ -298,48 +301,19 @@ TEST_CASE("live/slots: acquire never hands out the published or the viewer's slo
     caliper_live_client_close(c);
 }
 
-TEST_CASE("live/shm: a second process sees and writes the same pages; GPU writes land too") {
+TEST_CASE("live/shm: a GPU write through the client's buffer lands in the mapped pages") {
     const std::string s = test_session("x");
     CaliperLiveClient* c = open_client(s);
     REQUIRE(c != nullptr);
-    const int W = 64, H = 48;
-    CaliperLiveViewDesc v = heatmap_desc("w", H, W);
+    CaliperLiveViewDesc v = heatmap_desc("w", 48, 64);
     CaliperLiveSegment* seg = caliper_live_client_add_view(c, &v);
     REQUIRE(seg != nullptr);
     CaliperLiveSegmentInfo info = seg_info(seg);
-    std::vector<float> ramp = ramp_f32(W, H);
     auto* base = (uint8_t*)info.host_ptr;
-    std::memcpy(base + info.slot_offset[1], ramp.data(), ramp.size() * 4);
-    const std::string segname = info.segment_name;
-    const uint64_t seglen = info.segment_bytes;
-    const uint64_t off1 = info.slot_offset[1], st1 = info.stats_offset[1];
 
-    // The child: POSIX only (no ObjC/Metal after fork).
-    pid_t pid = fork();
-    REQUIRE(pid >= 0);
-    if (pid == 0) {
-        int fd = shm_open(segname.c_str(), O_RDWR, 0);
-        if (fd < 0) _exit(10);
-        void* p = mmap(nullptr, (size_t)seglen, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        close(fd);
-        if (p == MAP_FAILED) _exit(11);
-        const bool same = std::memcmp((uint8_t*)p + off1, ramp.data(), ramp.size() * 4) == 0;
-        const uint32_t marker = 0xC0FFEE11u;
-        std::memcpy((uint8_t*)p + st1 + 8, &marker, 4);
-        _exit(same ? 0 : 12);
-    }
-    int status = 0;
-    REQUIRE(waitpid(pid, &status, 0) == pid);
-    REQUIRE(WIFEXITED(status));
-    CHECK(WEXITSTATUS(status) == 0);   // child saw the ramp bytes
-    uint32_t marker = 0;
-    std::memcpy(&marker, base + st1 + 8, 4);
-    CHECK(marker == 0xC0FFEE11u);      // and its write reached us
-
-    // A GPU write through the client's MTLBuffer lands in the same pages.
     id<MTLBuffer> buf = (__bridge id<MTLBuffer>)info.mtl_buffer;
     if (buf == nil || caliper_test::force_no_gpu()) {
-        CALIPER_NOTE_NO_GPU("no Metal device (the GPU-write half)");
+        CALIPER_NOTE_NO_GPU("no Metal device");
     } else {
         CHECK((uint8_t*)buf.contents == base);
         id<MTLCommandQueue> q = [buf.device newCommandQueue];
@@ -487,6 +461,7 @@ TEST_CASE("live/viewer: offscreen core attaches, heatmap byte-exact, second publ
     caliper_core_frame(core);
     REQUIRE(caliper_core_live_status(core, &st, 0) == 1);
     CHECK(st.client_alive == 0);
+    CHECK(st.client_lost == 0);   // an orderly close
     caliper_core_live_detach(core);
     CHECK(caliper_core_live_poll(core) == -1);
     caliper_core_shutdown(core);
@@ -531,23 +506,9 @@ TEST_CASE("live/viewer: (H,W,4) u8 image is blit-imported; shutdown with a live 
 }
 
 // ===========================================================================
-// v2: session files, heartbeat, starting sessions, points / series / histogram
+// v2: session files, heartbeat, attach, points / series / histogram
 // ===========================================================================
 namespace {
-
-bool shm_exists(const std::string& name) {
-    const int fd = shm_open(name.c_str(), O_RDONLY, 0);
-    if (fd < 0) return false;
-    close(fd);
-    return true;
-}
-
-void make_shm(const std::string& name, uint64_t len) {
-    const int fd = shm_open(name.c_str(), O_CREAT | O_RDWR, 0600);
-    REQUIRE(fd >= 0);
-    REQUIRE(ftruncate(fd, (off_t)len) == 0);
-    close(fd);
-}
 
 std::string live_dir() { return g_root.dir + "/live"; }
 
@@ -578,44 +539,33 @@ int32_t dead_pid() {
     return (int32_t)p;
 }
 
-// A mapping of a session's control segment, as a viewer would see it.
+// A mapping of a session's control segment, as a viewer has it. The viewer of this
+// call goes before the return.
 CaliperLiveControl* map_ctl(const std::string& session) {
-    const int fd = shm_open(("/" + session + "-ctl").c_str(), O_RDWR, 0);
-    REQUIRE(fd >= 0);
-    void* p = mmap(nullptr, (size_t)caliper_live::ctl_bytes(), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    close(fd);
+    std::string why;
+    const auto connection = caliper_test::connect(g_root.dir, session, &why);
+    REQUIRE_MESSAGE(connection, why);
+    void* p = mmap(nullptr, (size_t)caliper_live::ctl_bytes(), PROT_READ | PROT_WRITE, MAP_SHARED,
+                   connection->control(), 0);
     REQUIRE(p != MAP_FAILED);
     return (CaliperLiveControl*)p;
 }
 void unmap_ctl(CaliperLiveControl* c) { munmap(c, (size_t)caliper_live::ctl_bytes()); }
-
-// The names that a script leaves when it dies: a complete control and one view.
-// Its record is up to the test. Returns the start time of the session.
-uint64_t abandon_session(const std::string& session, int32_t pid) {
-    CaliperLiveClientDesc d{};
-    d.struct_size = sizeof d;
-    d.session = session.c_str();
-    d.flags = CALIPER_LIVE_CLIENT_NO_SESSION_FILE;
-    CaliperLiveClient* c = caliper_live_client_open(&d);
-    REQUIRE(c != nullptr);
-    CaliperLiveViewDesc v = heatmap_desc("w", 8, 8);
-    CaliperLiveSegment* seg = caliper_live_client_add_view(c, &v);
-    REQUIRE(seg != nullptr);
-    ((CaliperLiveSegmentHeader*)seg_info(seg).host_ptr)->writer_pid = pid;
-    CaliperLiveControl* ctl = map_ctl(session);
-    ctl->client_pid = 0;   // a client removes only names of its own process
-    caliper_live_client_close(c);
-    ctl->client_pid = pid;
-    const uint64_t start_ms = ctl->start_unix_ms;
-    unmap_ctl(ctl);
-    return start_ms;
-}
 
 CaliperLiveStatus core_status(CaliperCore* core) {
     CaliperLiveStatus st{};
     st.struct_size = sizeof st;
     REQUIRE(caliper_core_live_status(core, &st, 0) == 1);
     return st;
+}
+
+// Poll until the script answers the attach. False after a refusal.
+bool answered(CaliperCore* core) {
+    while (core_status(core).pending) {
+        caliper_core_live_poll(core);
+        std::this_thread::yield();
+    }
+    return core_status(core).attached == 1;
 }
 
 CaliperLiveViewStatus view_status(CaliperCore* core, int i) {
@@ -646,7 +596,7 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     CaliperLiveClient* c = caliper_live_client_open(&d);
     REQUIRE(c != nullptr);
     const std::string file = caliper_live_client_session_file(c);
-    CHECK(file == caliper_live::session_record_path(live_dir(), s));
+    CHECK(file == caliper_live::session_paths(live_dir(), s).record);
     struct stat st{};
     REQUIRE(stat(file.c_str(), &st) == 0);
     CHECK((st.st_mode & 0777) == 0600);
@@ -660,8 +610,6 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     CHECK(f.script == "unit_train.py");
     CHECK(f.start_unix_ms > 0);
     CHECK(f.views.empty());
-    REQUIRE(f.segments.size() == 1);
-    CHECK(f.segments[0] == "/" + s + "-ctl");
     CHECK(caliper_live_client_attached(c) == 0);   // nobody polled yet
 
     CaliperLiveViewDesc v = heatmap_desc("fc1.weight", 8, 8);
@@ -670,8 +618,6 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     REQUIRE(caliper_live::read_session_file(file, &f));
     REQUIRE(f.views.size() == 1);
     CHECK(f.views[0] == "fc1.weight");
-    REQUIRE(f.segments.size() == 2);
-    CHECK(f.segments[1] == std::string(seg_info(seg).segment_name));
 
     auto all = list_all();
     const CaliperLiveSessionInfo* e = find_token(all, s);
@@ -689,7 +635,7 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     const std::string s2 = test_session("f2");
     CaliperLiveClient* c2 = open_client(s2);
     REQUIRE(c2 != nullptr);
-    CHECK(std::string(caliper_live_client_session_file(c2)) == caliper_live::session_record_path(live_dir(), s2));
+    CHECK(std::string(caliper_live_client_session_file(c2)) == caliper_live::session_paths(live_dir(), s2).record);
     CHECK(list_all().size() == 2);
     caliper_live_client_close(c2);
 
@@ -699,14 +645,17 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     caliper_live_client_close(c);
     CHECK(access(file.c_str(), F_OK) != 0);
     CHECK(find_token(list_all(), s) == nullptr);
-    CHECK_FALSE(shm_exists("/" + s + "-ctl"));
+    CHECK(access(caliper_live::session_paths(live_dir(), s).token.c_str(), F_OK) != 0);
+    CHECK(access(caliper_live::session_paths(live_dir(), s).socket.c_str(), F_OK) != 0);
 
-    // NO_SESSION_FILE: shm only.
+    // NO_SESSION_FILE: a viewer needs the token.
     d.flags = CALIPER_LIVE_CLIENT_NO_SESSION_FILE;
     c = caliper_live_client_open(&d);
     REQUIRE(c != nullptr);
     CHECK(std::string(caliper_live_client_session_file(c)).empty());
     CHECK(find_token(list_all(), s) == nullptr);
+    std::string why;
+    CHECK_MESSAGE(caliper_test::connect(g_root.dir, s, &why), why);
     caliper_live_client_close(c);
 
     // Listing gates.
@@ -715,74 +664,6 @@ TEST_CASE("live/sessions: the session file is written, listed, rewritten per vie
     shorti.struct_size = sizeof shorti - 1;
     CHECK(caliper_live_list_sessions(&shorti, 1) == -1);
     CHECK(caliper_live_list_sessions_in("/nonexistent/caliper-root", nullptr, 0) == 0);
-}
-
-TEST_CASE("live/sessions: the lister reclaims a dead or reused pid's session, never a live one's names") {
-    // A SIGKILLed trainer: its file and shm names stay behind.
-    const int32_t dead = dead_pid();
-    const std::string tok = test_session("d");
-    const uint64_t dead_start = abandon_session(tok, dead);
-    const std::string foreign = "/clptz-" + std::to_string((int)getpid());   // outside its prefix
-    make_shm(foreign, 4096);
-    caliper_live::SessionFile f;
-    f.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
-    f.pid = dead;
-    f.proc_start_us = 1;
-    f.session = tok;
-    f.script = "crashed.py";
-    f.start_unix_ms = dead_start;
-    f.views = {"w"};
-    f.segments = {"/" + tok + "-ctl", "/" + tok + "-v1", foreign};
-    REQUIRE(caliper_live::ensure_dir(live_dir()));
-    const std::string dead_file = live_dir() + "/" + std::to_string(dead) + ".json";
-    REQUIRE(caliper_test::write_session_file(dead_file, f, nullptr));
-
-    // A reused pid: our own (alive) pid, but another process start time.
-    const std::string tok2 = test_session("r");
-    caliper_live::SessionFile g = f;
-    g.pid = (int32_t)getpid();
-    g.start_unix_ms = abandon_session(tok2, g.pid);
-    g.proc_start_us = caliper_live::proc_start_us(g.pid) + 12345;
-    g.session = tok2;
-    g.segments = {"/" + tok2 + "-ctl", "/" + tok2 + "-v1"};
-    const std::string reused_file = live_dir() + "/" + std::to_string((int)getpid()) + "-reused.json";
-    REQUIRE(caliper_test::write_session_file(reused_file, g, nullptr));
-    // An interrupted atomic write of a dead writer.
-    const std::string tmp_file = live_dir() + "/x.json.tmp." + std::to_string(dead);
-    REQUIRE(caliper_test::write_session_file(tmp_file, f, nullptr));
-
-    auto all = list_all();
-    CHECK(find_token(all, tok) == nullptr);
-    CHECK(find_token(all, tok2) == nullptr);
-    CHECK(access(dead_file.c_str(), F_OK) != 0);
-    CHECK(access(reused_file.c_str(), F_OK) != 0);
-    CHECK(access(tmp_file.c_str(), F_OK) != 0);
-    CHECK_FALSE(shm_exists("/" + tok + "-ctl"));
-    CHECK_FALSE(shm_exists("/" + tok + "-v1"));
-    CHECK_FALSE(shm_exists("/" + tok2 + "-ctl"));
-    CHECK_FALSE(shm_exists("/" + tok2 + "-v1"));
-    CHECK(shm_exists(foreign));   // not its name to unlink
-    shm_unlink(foreign.c_str());
-
-    // A stale file naming a token a LIVE client has since re-opened: only the
-    // stale file goes; the live session keeps its names and stays listed.
-    const std::string tok3 = test_session("l");
-    CaliperLiveClient* c = open_client(tok3);
-    REQUIRE(c != nullptr);
-    caliper_live::SessionFile h = f;
-    h.pid = dead_pid();
-    h.session = tok3;
-    h.segments = {"/" + tok3 + "-ctl"};
-    const std::string stale3 = live_dir() + "/" + std::to_string(h.pid) + ".json";
-    REQUIRE(caliper_test::write_session_file(stale3, h, nullptr));
-    all = list_all();
-    CHECK(access(stale3.c_str(), F_OK) != 0);
-    CHECK(shm_exists("/" + tok3 + "-ctl"));
-    const CaliperLiveSessionInfo* e = find_token(all, tok3);
-    REQUIRE(e != nullptr);
-    CHECK(e->pid == (int32_t)getpid());
-    CHECK(e->alive == 1);
-    caliper_live_client_close(c);
 }
 
 TEST_CASE("live/heartbeat: attached() follows the viewer's polls; staleness and detach clear it") {
@@ -795,9 +676,10 @@ TEST_CASE("live/heartbeat: attached() follows the viewer's polls; staleness and 
     CHECK(caliper_live_client_attached(nullptr) == 0);
     CHECK(caliper_live_client_attached(c) == 0);   // no heartbeat yet
 
+    CaliperLiveControl* ctl = map_ctl(s);
     REQUIRE(caliper_core_live_attach(core, s.c_str()) == 1);
     CHECK(caliper_live_client_attached(c) == 0);   // attach alone writes no heartbeat
-    CHECK(caliper_core_live_poll(core) == 0);
+    REQUIRE(answered(core));
     CHECK(caliper_live_client_attached(c) == 1);
     int32_t vpid = 0;
     uint64_t age = 0;
@@ -806,7 +688,6 @@ TEST_CASE("live/heartbeat: attached() follows the viewer's polls; staleness and 
     CHECK(age < CALIPER_LIVE_ATTACH_WINDOW_NS);
 
     // Stale: 1.5 s exceeds CALIPER_LIVE_ATTACH_WINDOW_NS (1 s in sdk/c/include/caliper/live.h), thus not attached.
-    CaliperLiveControl* ctl = map_ctl(s);
     __atomic_store_n(&ctl->viewer_heartbeat_ns, caliper_live_now_ns() - 1500000000ull, __ATOMIC_RELEASE);
     CHECK(caliper_live_client_attached(c) == 0);
     caliper_core_live_poll(core);
@@ -825,52 +706,44 @@ TEST_CASE("live/heartbeat: attached() follows the viewer's polls; staleness and 
     // Detach clears the heartbeat at once.
     caliper_core_live_detach(core);
     CHECK(caliper_live_client_attached(c) == 0);
-    CHECK(__atomic_load_n(&ctl->viewer_pid, __ATOMIC_ACQUIRE) == 0);
 
-    // One viewer per session: another live process with a fresh heartbeat
-    // holds it; a stale one does not.
-    __atomic_store_n(&ctl->viewer_pid, (int32_t)getppid(), __ATOMIC_RELEASE);
-    __atomic_store_n(&ctl->viewer_heartbeat_ns, caliper_live_now_ns(), __ATOMIC_RELEASE);
-    CHECK(caliper_core_live_attach(core, s.c_str()) == 0);
-    CHECK(std::string(caliper_core_last_error(core)).find("one viewer per session") != std::string::npos);
-    // 1.5 s exceeds CALIPER_LIVE_ATTACH_WINDOW_NS (1 s in sdk/c/include/caliper/live.h).
-    __atomic_store_n(&ctl->viewer_heartbeat_ns, caliper_live_now_ns() - 1500000000ull, __ATOMIC_RELEASE);
-    CHECK(caliper_core_live_attach(core, s.c_str()) == 1);
-    caliper_core_live_poll(core);
+    // One viewer per session: an open connection holds it, with or without a heartbeat.
+    std::string why;
+    auto other = caliper_test::connect(g_root.dir, s, &why);
+    REQUIRE_MESSAGE(other, why);
+    CHECK(caliper_live_client_attached(c) == 0);
+    REQUIRE(caliper_core_live_attach(core, s.c_str()) == 1);
+    CHECK_FALSE(answered(core));
+    CHECK(caliper_core_live_poll(core) == -1);
+    CHECK(std::string(caliper_core_last_error(core)).find("another viewer has it (pid " + std::to_string(getpid())) !=
+          std::string::npos);
+    other.reset();
+    REQUIRE(caliper_core_live_attach(core, s.c_str()) == 1);
+    REQUIRE(answered(core));
     CHECK(__atomic_load_n(&ctl->viewer_pid, __ATOMIC_ACQUIRE) == (int32_t)getpid());
 
     // The client goes: the viewer keeps running and says so.
     caliper_live_client_close(c);
     caliper_core_live_poll(core);
     CHECK(core_status(core).client_alive == 0);
+    CHECK(core_status(core).client_lost == 0);
     CHECK(core_status(core).attached == 1);
     unmap_ctl(ctl);
     caliper_core_shutdown(core);
 }
 
-TEST_CASE("live/attach: tolerant of a starting session; attach by pid; picker lists") {
+TEST_CASE("live/attach: the script's answer completes the attach; attach by pid; picker lists") {
     const int W = 16, H = 8;
     std::string no_gpu;
     CaliperCore* core = offscreen_core(64, 64, &no_gpu);
     if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
 
-    // (a) The control segment exists but is not initialised yet (magic 0).
+    // (a) The attach waits for the answer and shows the script of the record meanwhile.
     const std::string s = test_session("a");
-    make_shm("/" + s + "-ctl", caliper_live::ctl_bytes());
-    REQUIRE(caliper_core_live_attach(core, s.c_str()) == 1);
-    CaliperLiveStatus st = core_status(core);
-    CHECK(st.attached == 1);
-    CHECK(st.pending == 1);
-    CHECK(caliper_core_live_poll(core) == 0);
-    // A client of the same token cannot take this name, because its producer can still write it.
     CaliperLiveClientDesc d{};
     d.struct_size = sizeof d;
     d.session = s.c_str();
     d.script = "starting.py";
-    CHECK(caliper_live_client_open(&d) == nullptr);
-    CHECK(shm_exists("/" + s + "-ctl"));
-    // That producer gives up. The pending viewer finds the next client of the token.
-    REQUIRE(shm_unlink(("/" + s + "-ctl").c_str()) == 0);
     CaliperLiveClient* c = caliper_live_client_open(&d);
     REQUIRE(c != nullptr);
     CaliperLiveViewDesc v = heatmap_desc("w", H, W);
@@ -882,6 +755,13 @@ TEST_CASE("live/attach: tolerant of a starting session; attach by pid; picker li
     std::memcpy((uint8_t*)seg_info(seg).host_ptr + seg_info(seg).slot_offset[sl], ramp.data(), ramp.size() * 4);
     CaliperLivePublish p = pub(0, 0, 0.f, 1.f);
     REQUIRE(caliper_live_segment_publish(seg, sl, &p) == 1);
+    REQUIRE(caliper_core_live_attach(core, s.c_str()) == 1);
+    CaliperLiveStatus st = core_status(core);
+    CHECK(st.attached == 1);
+    CHECK(st.pending == 1);
+    CHECK(st.client_alive == 1);
+    CHECK(std::string(st.script) == "starting.py");
+    CHECK(st.client_pid == (int32_t)getpid());
     REQUIRE(poll_until(core, 1) == 1);
     st = core_status(core);
     CHECK(st.pending == 0);
@@ -893,38 +773,34 @@ TEST_CASE("live/attach: tolerant of a starting session; attach by pid; picker li
     caliper_core_live_detach(core);
     caliper_live_client_close(c);
 
-    // (b) Only a session file names the token so far (no control segment).
+    // (b) A script of protocol version 2 has only a record.
+    const std::string old = live_dir() + "/session-1-old.json";
+    {
+        std::ofstream record(old);
+        record << "{\"protocol\": 2, \"pid\": " << getpid() << ", \"proc_start_us\": "
+               << caliper_live::proc_start_us((int32_t)getpid()) << ", \"session\": \"clpt-old\", \"script\": \"old.py\"}\n";
+    }
+    CHECK(caliper_core_live_attach(core, "clpt-old") == 0);
+    CHECK(std::string(caliper_core_last_error(core)).find("protocol version mismatch (session v2, viewer v3)") !=
+          std::string::npos);
+    unlink(old.c_str());
+
     const std::string s2 = test_session("b");
-    caliper_live::SessionFile f;
-    f.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
-    f.pid = (int32_t)getpid();
-    f.proc_start_us = caliper_live::proc_start_us(f.pid);
-    f.session = s2;
-    f.script = "early.py";
-    f.segments = {"/" + s2 + "-ctl"};
-    REQUIRE(caliper_live::ensure_dir(live_dir()));
-    const std::string early = live_dir() + "/" + std::to_string((int)getpid()) + "-early.json";
-    REQUIRE(caliper_test::write_session_file(early, f, nullptr));
-    REQUIRE(caliper_core_live_attach(core, s2.c_str()) == 1);
-    CHECK(core_status(core).pending == 1);
-    CHECK(std::string(core_status(core).script) == "early.py");
-    unlink(early.c_str());
     CaliperLiveClient* c2 = open_client(s2);
     REQUIRE(c2 != nullptr);
-    for (int i = 0; i < 100 && core_status(core).pending; ++i) {
-        caliper_core_live_poll(core);
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(core_status(core).pending == 0);
-    CHECK(caliper_live_client_attached(c2) == 1);
-    caliper_core_live_detach(core);
 
     // (c) Unknown token: refused. (d) Attach by pid finds our session file.
     CHECK(caliper_core_live_attach(core, "clpt-unknown") == 0);
     CHECK(caliper_core_live_attach_pid(core, dead_pid(), nullptr) == 0);
     REQUIRE(caliper_core_live_attach_pid(core, (int32_t)getpid(), nullptr) == 1);
-    caliper_core_live_poll(core);
+    REQUIRE(answered(core));
     CHECK(std::string(core_status(core).session) == s2);
+    caliper_core_live_detach(core);
+    // The socket is in the data folder of the script.
+    CHECK(caliper_core_live_attach_in(core, s2.c_str(), (g_root.dir + "/other").c_str()) == 0);
+    CHECK(std::string(caliper_core_last_error(core)).find("no live session '" + s2 + "'") != std::string::npos);
+    REQUIRE(caliper_core_live_attach_in(core, s2.c_str(), g_root.dir.c_str()) == 1);
+    REQUIRE(answered(core));
     caliper_core_live_detach(core);
 
     // (e) The picker lists sessions while not attached; poll stays -1.
@@ -1047,13 +923,12 @@ TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the s
         caliper_core_live_detach(core);   // one reader at a time
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         std::string err;
-        caliper_live::OpenFail why;
-        auto src = caliper_live::open_shm_source(s, (__bridge void*)dev, &err, &why);
-        REQUIRE_MESSAGE(src != nullptr, err);
-        std::vector<caliper_live::SourceView> views;
-        REQUIRE(src->sync(&views));
-        REQUIRE(views.size() == 1);
-        const uint64_t key = views[0].key;
+        auto src = caliper_test::attach(g_root.dir, s, (__bridge void*)dev, &err);
+        REQUIRE_MESSAGE(src, err);
+        const auto* points = src.view("pts");
+        REQUIRE(points);
+        REQUIRE(src.views.size() == 1);
+        const uint64_t key = points->key;
         caliper_live::Snapshot snap;
         REQUIRE(src->take(key, 0, &snap));   // claims the published one (b of the block above)
         const uint32_t cur = snap.slot;
@@ -1219,8 +1094,9 @@ TEST_CASE("live/series+histogram: one never-claimed slot copied at apply; histog
     p = pub2(0, 0, 0.f, 1.f, 0, 0, 0, 2);
     REQUIRE(caliper_live_segment_publish(hs, hsl, &p) == 1);
 
+    // Both views can arrive in one poll or in two.
     REQUIRE(caliper_core_live_attach(core, s.c_str()) == 1);
-    REQUIRE(poll_until(core, 2) == 2);
+    while (core_status(core).updates < 2) poll_until(core, 1);
     std::vector<float> got(M, -1.0f);
     size_t count = 0;
     REQUIRE(caliper_core_live_view_values(core, "loss", got.data(), got.size(), &count) == 1);
@@ -1299,15 +1175,22 @@ struct AppHost {
         renderer->canvas_render();
     }
     // Polls and draws until `want` views updated (a read must retire first).
-    int poll_until(caliper_live::Attachment& a, int want, int max_tries = 200) {
+    int poll_until(caliper_live::Attachment& a, int want) {
         int total = 0;
-        for (int i = 0; i < max_tries; ++i) {
+        for (;;) {
             total += a.poll();
             frame(a);
             if (total >= want) return total;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        return total;
+    }
+    // Polls and draws until the script answers the attach. False after a refusal.
+    bool answered(caliper_live::Attachment& a) {
+        while (a.status().pending) {
+            a.poll();
+            frame(a);
+        }
+        return a.attached();
     }
 };
 
@@ -1316,7 +1199,7 @@ using Ev = caliper_live::Attachment::Event;
 }  // namespace
 
 TEST_CASE("live/app: the session list shows script, pid, start time and views; relists once a "
-          "second; a killed script's row is reclaimed") {
+          "second") {
     const std::string s = test_session("a");
     CaliperLiveClientDesc d{};
     d.struct_size = sizeof d;
@@ -1369,24 +1252,6 @@ TEST_CASE("live/app: the session list shows script, pid, start time and views; r
     REQUIRE(list.find(s) >= 0);
     CHECK(list.sessions()[(size_t)list.find(s)].views == std::vector<std::string>{"fc1.weight"});
 
-    // A SIGKILLed script's session file (dead pid): the next listing removes
-    // it instead of showing a row that cannot attach.
-    caliper_live::SessionFile f;
-    f.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
-    f.pid = dead_pid();
-    f.proc_start_us = 1;
-    f.session = test_session("k");
-    f.script = "killed.py";
-    f.start_unix_ms = caliper_live::unix_ms();
-    f.views = {"w"};
-    f.segments = {"/" + f.session + "-ctl"};
-    const std::string killed = live_dir() + "/" + std::to_string(f.pid) + ".json";
-    REQUIRE(caliper_test::write_session_file(killed, f, nullptr));
-    REQUIRE(list.refresh(true));
-    CHECK(list.find(f.session) < 0);
-    CHECK(access(killed.c_str(), F_OK) != 0);
-    CHECK(list.find(s) >= 0);
-
     // The script closes: its row goes.
     caliper_live_client_close(c);
     REQUIRE(list.refresh(true));
@@ -1395,20 +1260,15 @@ TEST_CASE("live/app: the session list shows script, pid, start time and views; r
     // The row rules every state, on synthetic entries.
     caliper_live::SessionEntry x;
     x.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
-    x.alive = true;
     CHECK(caliper_live::view_names(x) == "none yet");
+    CHECK(caliper_live::state_text(x) == "running");
+    CHECK(caliper_live::can_attach(x));
     x.viewer_pid = 4242;
     CHECK(caliper_live::state_text(x) == "viewed by 4242");
     CHECK_FALSE(caliper_live::can_attach(x));
     x.viewer_pid = 0;
-    x.alive = false;
-    CHECK(caliper_live::state_text(x) == "closing");
-    CHECK_FALSE(caliper_live::can_attach(x));
-    x.starting = true;
-    CHECK(caliper_live::state_text(x) == "starting");
-    CHECK(caliper_live::can_attach(x));
-    x.protocol = 1;
-    CHECK(caliper_live::state_text(x) == "protocol v1");
+    x.protocol = 2;
+    CHECK(caliper_live::state_text(x) == "protocol v2");
     CHECK_FALSE(caliper_live::can_attach(x));
     CHECK(caliper_live::clock_time(0) == "-");
     CHECK(caliper_live::age_text(0).empty());
@@ -1556,7 +1416,7 @@ TEST_CASE("live/app: attach through a hosted core, views live, session ended kee
     CHECK(a.take_events().empty());
 
     REQUIRE_MESSAGE(a.attach(host.renderer.get(), s, &err), err);
-    CHECK(a.take_events() == std::vector<Ev>{Ev::Attached});
+    CHECK(a.take_events().empty());   // the script has not answered
     CHECK_FALSE(a.attach(host.renderer.get(), s, &err));   // one session at a time
     CHECK(err.find("already attached") != std::string::npos);
     // The hosted core holds the one-core-per-process slot like any core.
@@ -1577,6 +1437,7 @@ TEST_CASE("live/app: attach through a hosted core, views live, session ended kee
 
     // The host's frames apply the snapshot: byte-exact through the app's path.
     REQUIRE(host.poll_until(a, 1) >= 1);
+    CHECK(a.take_events() == std::vector<Ev>{Ev::Attached});
     CHECK(a.status().views == 1);
     CHECK(caliper_live_client_attached(c) == 1);   // the heartbeat reached the script
     CHECK(readback(a.core(), "w", W, H) == map_ref(ramp, W, H, 0, 0.0f, 1.0f));
@@ -1623,6 +1484,7 @@ TEST_CASE("live/app: attach through a hosted core, views live, session ended kee
     }
     CHECK(a.take_events() == std::vector<Ev>{Ev::Ended});
     CHECK_FALSE(a.status().alive);
+    CHECK_FALSE(a.status().lost);
     CHECK(a.status().attached);
     CHECK(caliper_core_view_count(a.core()) == 1);
     CHECK(readback(a.core(), "w", W, H) == map_ref(rev, W, H, 0, 0.0f, 1.0f));
@@ -1652,20 +1514,106 @@ TEST_CASE("live/app: detach clears the heartbeat at once; the script keeps runni
     caliper_live::Attachment a;
     std::string err;
     REQUIRE_MESSAGE(a.attach(host.renderer.get(), s, &err), err);
-    a.poll();
-    host.frame(a);
+    REQUIRE(host.answered(a));
     CHECK(caliper_live_client_attached(c) == 1);
     a.detach();
     CHECK(caliper_live_client_attached(c) == 0);
     CHECK(a.take_events() == std::vector<Ev>{Ev::Attached, Ev::Detached});
-    // The script is untouched: it is still listed and a viewer may attach again.
-    caliper_live::SessionList list;
-    REQUIRE(list.refresh(true));
-    REQUIRE(list.find(s) >= 0);
-    CHECK(caliper_live::can_attach(list.sessions()[(size_t)list.find(s)]));
+    // The script is untouched: it is still listed, and a viewer may attach again.
     REQUIRE_MESSAGE(a.attach(host.renderer.get(), s, &err), err);
+    REQUIRE(host.answered(a));
+    a.detach();
+    caliper_live::SessionList list;
+    do {
+        REQUIRE(list.refresh(true));
+        REQUIRE(list.find(s) >= 0);
+    } while (!caliper_live::can_attach(list.sessions()[(size_t)list.find(s)]));   // the script reads the detach
+    caliper_live_client_close(c);
+}
+
+TEST_CASE("live/app: a refusal by the script ends the attach with its reason") {
+    AppHost host(96, 96);
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    const std::string s = test_session("q");
+    CaliperLiveClient* c = open_client(s);
+    REQUIRE(c != nullptr);
+    std::string err;
+    auto other = caliper_test::connect(g_root.dir, s, &err);
+    REQUIRE_MESSAGE(other, err);
+    caliper_live::Attachment a;
+    REQUIRE_MESSAGE(a.attach(host.renderer.get(), s, &err), err);
+    CHECK_FALSE(host.answered(a));
+    CHECK(a.take_events() == std::vector<Ev>{Ev::Refused});
+    CHECK(a.refusal() == "session '" + s + "': another viewer has it (pid " + std::to_string(getpid()) +
+                             "). One viewer can attach to a session");
+    CHECK(a.core() == nullptr);
+    other.reset();
+    REQUIRE_MESSAGE(a.attach(host.renderer.get(), s, &err), err);
+    REQUIRE(host.answered(a));
+    CHECK(a.take_events() == std::vector<Ev>{Ev::Attached});
     a.detach();
     caliper_live_client_close(c);
 }
 
-CALIPER_GPU_TEST_MAIN()
+namespace {
+
+// A script that shows one picture until a signal ends it.
+int show_one(const char* root, const char* token) {
+    CaliperLiveClientDesc d{};
+    d.struct_size = sizeof d;
+    d.session = token;
+    d.data_dir = root;
+    d.script = "lost.py";
+    CaliperLiveClient* c = caliper_live_client_open(&d);
+    CaliperLiveViewDesc v = heatmap_desc("w", 48, 64);
+    CaliperLiveSegment* seg = c ? caliper_live_client_add_view(c, &v) : nullptr;
+    CaliperLiveSegmentInfo info{};   // no doctest check here: this process runs no test case
+    info.struct_size = sizeof info;
+    if (!seg || caliper_live_segment_info(seg, &info) != 1) return 1;
+    const int slot = caliper_live_segment_acquire(seg, nullptr);
+    const std::vector<float> ramp = ramp_f32(64, 48);
+    std::memcpy((uint8_t*)info.host_ptr + info.slot_offset[slot], ramp.data(), ramp.size() * 4);
+    CaliperLivePublish p = pub(0, 0, 0.0f, 1.0f);
+    char byte = caliper_live_segment_publish(seg, slot, &p) == 1 ? '!' : '?';
+    caliper_test::transfer(STDOUT_FILENO, &byte, true);
+    caliper_test::transfer(STDIN_FILENO, &byte, false);
+    return 0;
+}
+
+}  // namespace
+
+TEST_CASE("live/app: a killed script is lost, and its last frame stays") {
+    AppHost host(160, 120);
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    const std::string s = test_session("k");
+    caliper_test::OtherProcess script("--show-one", g_root.dir, s);
+    script.expect_reply();
+    caliper_live::Attachment a;
+    std::string err;
+    REQUIRE_MESSAGE(a.attach(host.renderer.get(), s, &err), err);
+    REQUIRE(host.poll_until(a, 1) >= 1);
+    CHECK(a.status().script == "lost.py");
+    CHECK(a.take_events() == std::vector<Ev>{Ev::Attached});
+    REQUIRE(kill(script.pid, SIGKILL) == 0);
+    REQUIRE(script.finish() >= 0);
+    a.poll();
+    host.frame(a);
+    CHECK(a.take_events() == std::vector<Ev>{Ev::Ended});
+    CHECK_FALSE(a.status().alive);
+    CHECK(a.status().lost);
+    CHECK(readback(a.core(), "w", 64, 48) == map_ref(ramp_f32(64, 48), 64, 48, 0, 0.0f, 1.0f));
+    a.detach();
+    caliper_live::SessionList list;
+    REQUIRE(list.refresh(true));
+    CHECK(list.find(s) < 0);
+}
+
+REGISTER_LISTENER("caliper_case_counter", 0, ::caliper_test::CaseCounter);
+int main(int argc, char** argv) {
+    if (argc == 4 && std::strcmp(argv[1], "--show-one") == 0) return show_one(argv[2], argv[3]);
+    caliper_test::test_program = argv[0];
+    doctest::Context ctx(argc, argv);
+    const int res = ctx.run();
+    if (ctx.shouldExit()) return res;
+    return ::caliper_test::finish(res);
+}

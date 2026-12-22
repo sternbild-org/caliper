@@ -98,7 +98,7 @@ struct ReadSpec {
     void* stream;        // consumer queue, null for synchronous reads
     // Submit after the producer fence. The returned Read covers all submitted work.
     std::function<bool(const Segment&, void* stream)> submit;
-    std::function<bool()> admitted;  // process readers must still hold their reader lock
+    std::function<bool()> admitted;  // a process reader must still hold its connection
 };
 
 class DeviceAdapter {

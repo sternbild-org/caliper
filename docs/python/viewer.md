@@ -13,9 +13,9 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 | Option | Effect |
 |---|---|
-| `--session <token>` | Attach to this session at once |
+| `--session <token>` | Attach at once to this session of the data folder |
 | `--url <link>` | Attach to a network stream by its link ([Network Streams](stream-links.md)) |
-| `--data-dir <root>` | Session-file root, `$CALIPER_DATA_DIR` by default, then the app-data folder |
+| `--data-dir <root>` | Data folder of the script, `$CALIPER_DATA_DIR` by default, then the app-data folder |
 | `--exit-after <s>` | Close the window after `s` seconds |
 | `--size <w>x<h>` | Window size in points, 1280x800 by default |
 | `--stats` | Print a stats line to stderr each 2 s. The line includes fps, updates, dropped counts, renderer statistics, memory use, and the timing data below. See [Copy Counters and Frame Statistics](../instruments/rendering.md#copy-counters-and-frame-statistics). |
@@ -30,9 +30,7 @@ The Sessions section of Caliper App and the "Live sessions" window of Caliper Vi
 | State | Meaning | Attach |
 |---|---|---|
 | running | The script runs and no viewer is attached | On |
-| starting | The session file exists but the shared memory is not ready | On, and the viewer waits |
 | viewed by `<pid>` | One more viewer holds the session | Off |
-| closing | The script closes the session | Off |
 | protocol v`N` | A Caliper version that is not compatible wrote it | Off |
 | attached | The app is attached, and Enter opens its live page | Not applicable |
 | stream | A script that streams listens on this computer | On |

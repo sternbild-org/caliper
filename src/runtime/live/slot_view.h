@@ -26,8 +26,7 @@ struct SlotView {
 
 struct SlotSource {
     virtual ~SlotSource() = default;
-    virtual std::unique_ptr<Source> open(const std::string& session, const std::string& path,
-                                         std::string& error, OpenFail& fail) = 0;
+    virtual std::unique_ptr<Source> open(std::unique_ptr<SessionConnection> connection, std::string& error) = 0;
     virtual std::unique_ptr<SlotView> view() = 0;
 };
 

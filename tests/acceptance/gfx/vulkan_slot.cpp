@@ -3,6 +3,7 @@
 #include "gpu/colormaps/colormap_ref.h"
 #include "compute/device/device_adapter.h"
 #include "protocol/base/sha256.h"
+#include "../../support/live_viewer.h"
 
 #include <cuda_runtime_api.h>
 
@@ -118,7 +119,7 @@ void check_submit_loss(caliper_gfx::VulkanDevice& device, std::unique_ptr<Vulkan
     std::cerr << "Simulated loss after real queue submission drained the device\n";
 }
 
-void run(const char* session, const char* file, int ordinal, cudaStream_t stream) {
+void run(const char* root, const char* session, int ordinal, cudaStream_t stream) {
     std::string error;
     auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
     require(adapter != nullptr, error);
@@ -130,33 +131,35 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
     std::cerr << "[renderer] vulkan " << device->properties.deviceName << ", device cuda " << ordinal << '\n';
     auto renderer = caliper_host::VulkanSlotRenderer::create(device, *storage, error);
     require(bool(renderer), error);
-    std::shared_ptr<caliper_live::Source> source = caliper_live::open_stream_source(session, file, &error);
-    require(bool(source), "could not open the producer session");
+    const auto open = [&] {
+        return caliper_test::attach(root, session, &error, [](auto connection, std::string* why) {
+            return caliper_live::open_stream_source(std::move(connection), why);
+        });
+    };
+    auto viewer = open();
+    require(bool(viewer), error);
     std::string mnist_digest;
     require(std::getline(std::cin, mnist_digest) && mnist_digest.size() == 64, "invalid MNIST digest");
-    source->heartbeat();
+    viewer->heartbeat();
     std::cout << "ready" << std::endl;
 
-    std::vector<caliper_live::SourceView> views;
     std::map<uint64_t, std::unique_ptr<VulkanSlotFrame>> current;
     std::string name;
     while (std::getline(std::cin, name)) {
-        source->heartbeat();
+        viewer->heartbeat();
         if (name.empty()) {
             std::cout << "ready" << std::endl;
             continue;
         }
         if (name == "detach") break;
-        source->sync(&views);
-        const auto view = std::find_if(views.begin(), views.end(),
-            [&](const auto& v) { return v.name == name; });
-        if (view == views.end()) {
+        const auto* view = viewer.view(name);
+        if (!view) {
             std::cout << "pending" << std::endl;
             continue;
         }
         auto& previous = current[view->key];
         const bool on_demand = name == "mnist" || name == "image";
-        auto frame = renderer->read(source, view->key, stream, previous.get(), !on_demand, error);
+        auto frame = renderer->read(viewer.source, view->key, stream, previous.get(), !on_demand, error);
         require(error.empty(), error);
         if (!frame) {
             std::cout << "pending" << std::endl;
@@ -165,7 +168,7 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
         if (previous) {
             check_import_failure(*device, std::move(frame));
             check_frame(*previous);
-            frame = renderer->read(source, view->key, stream, previous.get(), true, error);
+            frame = renderer->read(viewer.source, view->key, stream, previous.get(), true, error);
             require(frame && error.empty(), "failed import did not release its claim for retry");
             std::cerr << "Rejected host import preserved the prior frame and allowed retry\n";
         }
@@ -186,7 +189,7 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
         if (name == "mnist") {
             require(caliper_host::sha256_hex(frame->payload(), slot.payload.bytes) == mnist_digest,
                     "shared MNIST payload differs from producer output");
-            require(!renderer->read(source, view->key, stream, frame.get(), false, error) && error.empty(),
+            require(!renderer->read(viewer.source, view->key, stream, frame.get(), false, error) && error.empty(),
                     "an unchanged publication should return no frame and no error");
             std::cerr << "MNIST payload matched the producer SHA-256\n";
         }
@@ -194,9 +197,9 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
         if (previous) {
             require(s.seq > previous->slot().snapshot.seq && s.slot != previous->slot().snapshot.slot,
                     "the frame did not rotate to a new publication");
-            require(!renderer->read(source, view->key, stream, previous.get(), false, error) && !error.empty(),
+            require(!renderer->read(viewer.source, view->key, stream, previous.get(), false, error) && !error.empty(),
                     "two occupied claims should report an error");
-            require(!renderer->read(source, view->key, stream, frame.get(), false, error) && error.empty(),
+            require(!renderer->read(viewer.source, view->key, stream, frame.get(), false, error) && error.empty(),
                     "the current frame needs no new claim while both frames are held");
             std::cerr << "Only the older frame needed a new claim while both frames were held\n";
             check_frame(*previous);
@@ -205,35 +208,36 @@ void run(const char* session, const char* file, int ordinal, cudaStream_t stream
             require(std::getline(std::cin, release) && release == "release", "missing release reply");
         }
         previous = std::move(frame);
-        source->drew(slot.key, s.seq, 0);
+        viewer->drew(slot.key, s.seq, 0);
         std::cerr << name << " seq " << s.seq << " slot " << s.slot << " offset " << s.byte_offset
                   << " bytes " << slot.payload.bytes << " copied_bytes " << s.copied_bytes << " imported in place, exact RGBA8\n";
         std::cout << "frame " << s.seq << ' ' << s.slot << ' ' << s.shape[1] << ' ' << s.shape[0]
                   << ' ' << s.byte_offset << ' ' << slot.payload.bytes << std::endl;
     }
     // Frames still own the claimed ranges and textures after detach.
-    source.reset();
+    viewer.reset();
     for (const auto& pair : current) check_frame(*pair.second);
     std::cout << "detached" << std::endl;
     require(!std::getline(std::cin, name) && std::cin.eof(), "expected EOF after detach");
     current.clear();
 
     // Reopen the real session and exercise a submit error without image readback.
-    source = caliper_live::open_stream_source(session, file, &error);
-    require(source && source->sync(&views) && !views.empty(), "cannot reopen the live session");
+    viewer = open();
+    const auto* view = viewer ? viewer.view("ramp") : nullptr;
+    require(view != nullptr, "cannot reopen the live session: " + error);
     // As in test_cpp_torch.cpp, use real graph capture to reject setup before a claim.
     require(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess,
             "could not start CUDA stream capture");
-    auto captured = renderer->read(source, views.front().key, stream, nullptr, false, error);
+    auto captured = renderer->read(viewer.source, view->key, stream, nullptr, false, error);
     cudaGraph_t graph = nullptr;
     require(cudaStreamEndCapture(stream, &graph) == cudaSuccess && cudaGraphDestroy(graph) == cudaSuccess,
             "could not end CUDA stream capture");
     require(!captured && !error.empty(), "a capturing stream should report a CUDA setup error");
     std::cerr << "CUDA capture and occupied claims reported errors. An unchanged publication did not.\n";
-    auto last = renderer->read(source, views.front().key, stream, nullptr, false, error);
+    auto last = renderer->read(viewer.source, view->key, stream, nullptr, false, error);
     require(bool(last), "no slot for the submit error test");
     check_submit_loss(*device, std::move(last));
-    source.reset();
+    viewer.reset();
     renderer.reset();
     device.reset();
     require(!validation->load(), "Vulkan reported validation warnings or errors");

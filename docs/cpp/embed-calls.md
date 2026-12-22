@@ -77,7 +77,7 @@ When a live stream attaches, `frame()` calls `caliper_core_live_poll()` automati
 ## Live Stream Attachment
 
 ```cpp
-bool attach_session(const std::string& session_name);
+bool attach_session(const std::string& session_name, const std::string& data_root = "");
 bool attach_pid(int32_t pid, const std::string& data_root = "");
 bool attach_url(const std::string& url);
 bool attach(const caliper::Session& session);
@@ -87,7 +87,7 @@ bool live_attached() const noexcept;
 CaliperLiveStatus live_status(bool reset_window = false);
 ```
 
-`attach(session)` attaches to `session.stream_url()` when `session.serving()` is `true`, or to `session.local_session()` when `session.local_open()` is `true`. It returns `false` with `last_error()` set if neither route is open. Live stream attachment runs on macOS and returns `false` on Windows.
+`attach(session)` attaches to `session.stream_url()` when `session.serving()` is `true`, or to `session.local_session()` when `session.local_open()` is `true`. It returns `false` with `last_error()` set if neither route is open. `data_root` is the data folder of the session, or empty for the default one. Live stream attachment runs on macOS and returns `false` on Windows.
 
 ## Direct Views, Readback, and PNG Export
 

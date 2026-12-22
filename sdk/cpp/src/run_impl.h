@@ -105,6 +105,7 @@ struct SessionImpl : public std::enable_shared_from_this<SessionImpl> {
     bool local_attached() const;
     std::string local_session() const;
     std::string local_session_file() const;
+    std::string local_data_dir() const;
 
     void serve(const ServeOptions& opts);
     void connect(const std::string& hub_url, const ConnectOptions& opts);

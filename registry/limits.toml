@@ -516,7 +516,7 @@ copies = [
 
 [limit.live_attach_window_ns]
 summary = "Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment."
-source = "Shared-memory live protocol v2 definition in sdk/c/include/caliper/live.h."
+source = "Shared-memory live protocol v3 definition in sdk/c/include/caliper/live.h."
 status = "active"
 class = "wait"
 value = 1000000000
@@ -2443,16 +2443,6 @@ class = "input_safety"
 value = 64
 copies = [
     { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_NAME_MAX\s+(?P<value>\d+)\b' },
-]
-
-[limit.live_shm_segname_max]
-summary = "Fixed byte buffer size of a POSIX shared-memory segment name."
-source = "Matches the macOS 31-character POSIX shm_open name limit plus NUL terminator."
-status = "active"
-class = "input_safety"
-value = 32
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_SEGNAME_MAX\s+(?P<value>\d+)\b' },
 ]
 
 [limit.live_shm_session_max]
@@ -5054,16 +5044,6 @@ class = "tuning"
 value = 64
 copies = [
     { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
-]
-
-[limit.live_pending_retry_ms]
-summary = "Retry interval in milliseconds while Caliper App opens a newly started live session."
-source = "50 ms startup attach retry interval in src/runtime/live/live_core.cpp."
-status = "active"
-class = "tuning"
-value = 50
-copies = [
-    { file = "src/runtime/live/live_core.cpp", pattern = 'constexpr uint64_t kPendingRetryNs = (?P<value>\d+)ull \* 1000 \* 1000;' },
 ]
 
 [limit.live_picker_refresh_ms]

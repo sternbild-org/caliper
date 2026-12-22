@@ -82,6 +82,7 @@ struct LocalShmClient::Impl {
     // this mutex. No holder of either mutex waits for a stream or an event.
     mutable std::mutex mu;
     CaliperLiveClient* client = nullptr;
+    std::string data_dir;
     std::map<std::string, View> views;
     uint64_t generation = 0;  // open() and close() change it.
 
@@ -186,7 +187,7 @@ struct LocalShmClient::Impl {
     }
 
     bool stream_ready(Device device) const {
-        if (!client || !*caliper_live_client_session_file(client)) return false;
+        if (!client) return false;
         // The registry assigns the same values to both SDKs. Lookup also
         // rejects a kind without a compiled adapter on this platform.
         auto* adapter = caliper::device::find(static_cast<CaliperDeviceKind>(device.type));
@@ -370,6 +371,7 @@ void LocalShmClient::open(const LocalOptions& opts) {
     if (!opts.write_session_file) d.flags = CALIPER_LIVE_CLIENT_NO_SESSION_FILE;
     impl_->client = caliper_live_client_open(&d);
     if (!impl_->client) throw std::runtime_error(caliper_live_last_error());
+    impl_->data_dir = caliper_live::data_root(d.data_dir);
 }
 
 void LocalShmClient::close() {
@@ -390,6 +392,11 @@ std::string LocalShmClient::session() const {
 std::string LocalShmClient::session_file() const {
     std::lock_guard<std::mutex> lk(impl_->mu);
     return caliper_live_client_session_file(impl_->client);
+}
+
+std::string LocalShmClient::data_dir() const {
+    std::lock_guard<std::mutex> lk(impl_->mu);
+    return impl_->client ? impl_->data_dir : std::string();
 }
 
 bool LocalShmClient::attached() const {
@@ -508,6 +515,7 @@ void LocalShmClient::close() {}
 bool LocalShmClient::is_open() const { return false; }
 std::string LocalShmClient::session() const { return {}; }
 std::string LocalShmClient::session_file() const { return {}; }
+std::string LocalShmClient::data_dir() const { return {}; }
 bool LocalShmClient::attached() const { return false; }
 bool LocalShmClient::publish_snapshot(const std::string&, const PreparedSnapshot&, uint64_t) { return false; }
 bool LocalShmClient::append_series(const std::string&, const float*, size_t, uint64_t, bool) { return false; }

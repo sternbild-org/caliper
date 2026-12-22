@@ -40,11 +40,11 @@ In `caliper.offscreen()` mode, the same render loop waits for requests because t
 
 ## Shared-Memory Client
 
-`caliper._live` binds the client side of the local live-session protocol (`caliper/live.h`) and backs `sdk/python/caliper/live.py`. The Linux wheel builds this module from the POSIX client. The macOS module gets the device of a framework buffer from the Metal adapter. It exports `Client`, `Segment`, `list_sessions`, `data_root`, `now_ns`, `registry_id_of_buffer`, `shm_exists`, and `cuda_slots_supported`. The local session uses `cuda_slots_supported` to accept a CUDA device. Thus this route does not need `caliper._netio`.
+`caliper._live` binds the client side of the local live-session protocol (`caliper/live.h`) and backs `sdk/python/caliper/live.py`. The Linux wheel builds this module from the POSIX client. The macOS module gets the device of a framework buffer from the Metal adapter. It exports `Client`, `Segment`, `list_sessions`, `data_root`, `now_ns`, `registry_id_of_buffer`, and `cuda_slots_supported`. The local session uses `cuda_slots_supported` to accept a CUDA device. Thus this route does not need `caliper._netio`.
 
-`Client` creates the control shared-memory segment and writes a JSON record in `live/` with mode `0600`. Its `attached()` method reads the viewer heartbeat with one atomic load so unattached view calls return immediately. `Segment` maps one view's shared-memory segment (3 slots, or 1 for a series) and returns DLPack capsules over the segment's shared `MTLBuffer` or POSIX mapping (CPU and supported Linux CUDA devices).
+`Client` creates the control shared-memory segment and the socket of the session, and it writes a JSON record in `live/` with mode `0600`. Its `attached()` method reads the viewer heartbeat with one atomic load so unattached view calls return immediately. `Segment` maps one view's shared-memory segment (3 slots, or 1 for a series) and returns DLPack capsules over the segment's shared `MTLBuffer` or POSIX mapping (CPU and supported Linux CUDA devices).
 
-Each capsule retains a reference to its `CaliperLiveSegment` inside its DLPack deleter. As a result, a PyTorch tensor created with `torch.from_dlpack` keeps the shared mapping and `MTLBuffer` valid until PyTorch frees its last storage alias, even after `remove()` or `close()`. The publisher retains CUDA slots and their inputs until the writer stream completes. `list_sessions()` scans `live/` and automatically reclaims stale segments from exited scripts.
+Each capsule retains a reference to its `CaliperLiveSegment` inside its DLPack deleter. As a result, a PyTorch tensor created with `torch.from_dlpack` keeps the shared mapping and `MTLBuffer` valid until PyTorch frees its last storage alias, even after `remove()` or `close()`. The publisher retains CUDA slots and their inputs until the writer stream completes. `list_sessions()` scans `live/` and removes the files of scripts that ended without a close.
 
 ## Network I/O Engine
 

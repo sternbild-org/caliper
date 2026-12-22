@@ -23,7 +23,7 @@ Session& default_session();
 void close();
 ```
 
-`Session` is move-only and non-copyable. Its destructor calls `close()`, which joins the pump thread or detaches it if the pump itself calls `close()`, wakes any paused `step()`, shuts down GPU programs, unlinks local shared-memory segments, and closes network sockets. `default_session()` returns a process-wide singleton `Session`.
+`Session` is move-only and non-copyable. Its destructor calls `close()`, which joins the pump thread or detaches it if the pump itself calls `close()`, wakes any paused `step()`, shuts down GPU programs, closes the local session, and closes network sockets. `default_session()` returns a process-wide singleton `Session`.
 
 ## Local Shared Memory Calls
 
@@ -35,16 +35,17 @@ bool Session::local_open() const;
 bool Session::local_attached() const;
 std::string Session::local_session() const;
 std::string Session::local_session_file() const;
+std::string Session::local_data_dir() const;
 ```
 
-`open_local()` opens a POSIX shared-memory live session on macOS and Linux. It throws `std::runtime_error` on other platforms. `close_local()` closes the local segments and leaves any active WebSocket transport open. Use `local_attached()` to check the local heartbeat independently of network viewers. The Linux trainer uses this check in `--mode attach`.
+`open_local()` opens a POSIX shared-memory live session on macOS and Linux. It throws `std::runtime_error` on other platforms. `close_local()` closes the local session and leaves any active WebSocket transport open. Use `local_attached()` to check the local heartbeat independently of network viewers. The Linux trainer uses this check in `--mode attach`.
 
 | Field in `LocalOptions` | Type | Default | Purpose |
 |---|---|---|---|
-| `session` | `std::string` | empty | Explicit session token (auto-generated `clp-<pid>-<hex>` when empty). `open_local()` throws `std::runtime_error` while another producer has the session with this token |
+| `session` | `std::string` | empty | Explicit session token (auto-generated `clp-<pid>-<hex>` when empty). `open_local()` throws `std::runtime_error` while another producer in the same data folder has the session with this token |
 | `script` | `std::string` | empty | Display name stored in the control header and session file |
-| `data_dir` | `std::string` | empty | Root folder for live session records in `live/` (uses `CALIPER_DATA_DIR` or OS default when empty) |
-| `write_session_file` | `bool` | `true` | Write the mode `0600` discovery file under `<data_dir>/live/` |
+| `data_dir` | `std::string` | empty | Root folder for the session files and the socket in `live/` (uses `CALIPER_DATA_DIR` or OS default when empty) |
+| `write_session_file` | `bool` | `true` | Write the mode `0600` discovery file under `<data_dir>/live/`, which the session list shows |
 
 ## Direct Server Calls
 
