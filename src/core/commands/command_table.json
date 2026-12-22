@@ -14584,7 +14584,7 @@
                   "type": "string"
                 },
                 "end": {
-                  "description": "Why the job or the session ended. Empty before the end of a job.",
+                  "description": "Why the job, managed run or session ended. Empty before the end of a job.",
                   "enum": [
                     "",
                     "normal",
