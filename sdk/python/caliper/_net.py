@@ -1573,6 +1573,9 @@ class _Listener:
         self.conns[ws] = None
         link = None
         try:
+            if s._aborting.is_set():
+                ws.transport.abort()
+                return
             if s._ending.is_set():
                 await ws.close(_wire.CLOSE_GOING_AWAY, s._end_reason)
                 return
@@ -1647,7 +1650,7 @@ class _Listener:
                 s.counters["handler_errors"] += 1
                 _log.debug("connection failed", exc_info=True)
         finally:
-            del self.conns[ws]
+            self.conns.pop(ws, None)
             if link is not None:
                 s.producer.links.discard(link)
                 link.close()
@@ -1781,7 +1784,10 @@ class _Listener:
 
     def abort(self):
         from websockets.protocol import State
-        for ws, link in list(self.conns.items()):
+        # The direct wake and the pump can both call abort. Take each socket
+        # once, before transport.abort() clears the unsent bytes.
+        while self.conns:
+            ws, link = self.conns.popitem()
             transport = ws.transport
             unsent = transport.get_write_buffer_size()
             # An incomplete frame precludes a goodbye. Otherwise let the

@@ -1445,7 +1445,7 @@ def test_viewer_resets_in_the_middle_of_a_frame(server, monkeypatch):
 
 
 @pytest.mark.parametrize("end_request", ["drain", "abort", "second-stop"])
-def test_shutdown_with_frames_queued(server, end_request):
+def test_shutdown_with_frames_queued(server, mode, end_request):
     abort = end_request != "drain"
     port = server.port
     W = torch.randn(2048, 2048, device=DEV)
@@ -1465,10 +1465,19 @@ def test_shutdown_with_frames_queued(server, end_request):
                 closing = asyncio.create_task(asyncio.to_thread(caliper.close))
                 await asyncio.to_thread(server._ending.wait)
                 if abort:
-                    if end_request == "second-stop":
+                    if end_request == "second-stop" and mode == "python":
+                        # Queue both wakes before the transport drops its buffer.
+                        def repeat_stop():
+                            caliper._terminate(signal.SIGTERM, None)
+                            caliper._terminate(signal.SIGTERM, None)
+
+                        server._loop.call_soon_threadsafe(repeat_stop)
+                    elif end_request == "second-stop":
                         caliper._terminate(signal.SIGTERM, None)
                     else:
                         await asyncio.to_thread(server.abort)
+                    # Keep the peer open until the local abort takes effect.
+                    await closing
                     c.ws.transport.abort()
                 else:
                     c.ws.transport.resume_reading()
