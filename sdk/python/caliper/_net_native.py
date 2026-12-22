@@ -59,7 +59,6 @@ def refresh_interpretation() -> None:
             server._refresh_interpretation()
 
 
-PUMP_END_S = _limits.PY_NET_SHUTDOWN_WAIT_S        # the longest close() waits for the pump thread to hand over and end
 _DTYPE = {"torch.float32": _wire.DType.F32, "torch.uint8": _wire.DType.U8,
           "float32": _wire.DType.F32, "uint8": _wire.DType.U8,
           "<f4": _wire.DType.F32}
@@ -560,10 +559,9 @@ class NativeServer(NetServer):
         _unroute(self)
         if not pump:
             self.nio.wake()
-            self._thread.join(PUMP_END_S)
+            self._thread.join()
         ctl = self.producer.controls
-        # While the pump thread still runs (its join timed out), it flushes the controls itself:
-        # a flush here as well would let two threads hand over the same stored messages.
+        # Only the owner of the pending replies may hand them to the socket.
         if ctl is not None and (pump or not self._thread.is_alive()):
             try:
                 ctl.flush(final=True)
@@ -572,8 +570,6 @@ class NativeServer(NetServer):
         # A live pump or pending data makes the handoff incomplete.
         self.nio.close(finished and not self._thread.is_alive()
                        and not self.counters["pump_errors"] and not self.producer.busy())
-        if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(_limits.PY_NETWORK_JOIN_S)
         q = self.producer._event_q
         if q is not None:
             q.put(None)

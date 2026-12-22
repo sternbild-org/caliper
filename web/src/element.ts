@@ -136,7 +136,6 @@ export class CaliperView extends HTMLElement {
   private dirtyData = false;
   private raf = 0;
   private lastHover = 0;
-  private msgTimer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
   private built = false;
   private ro: ResizeObserver | null = null;
@@ -575,6 +574,10 @@ export class CaliperView extends HTMLElement {
     this.parts.wasm.classList.remove('is-pending');
     this.parts.wasm.hidden = true;
     this.drawer = 'ts';
+    if (replay && mode === 'wasm') {
+      this.dispatchEvent(new CustomEvent('caliper-wasm-failed', { detail: 'wasm-mount-failed' }));
+      if (gen !== this.generation) return;
+    }
     // A scene is drawn only by the WebAssembly views on WebGPU (protocol 3.2 draft): the element's
     // own views do not draw scenes, so it subscribes to nothing and shows a notice in its place.
     if (kind !== 'scene') this.subscribe();
@@ -589,6 +592,7 @@ export class CaliperView extends HTMLElement {
     const peer = replay.attachFramePeer((frame) => { currentHandle?.feedFrame?.(frame); });
     const handle = await mountWasm(this.parts.wasm, {
       src: '', view, kind, header: false, assetBase: base, feed: 'frames',
+      onStopped: (message) => this.wasmFailed(gen, message),
       onFrame: (bytes, h) => {
         currentHandle = h;
         peer.receive(bytes);
@@ -659,6 +663,12 @@ export class CaliperView extends HTMLElement {
     });
   }
 
+  private wasmFailed(gen: number, message: string): void {
+    if (gen !== this.generation) return;
+    this.message(message, true);
+    this.dispatchEvent(new CustomEvent('caliper-wasm-failed', { detail: `wasm-error:${message}` }));
+  }
+
   private useWasm(handle: WasmHandle): void {
     this.wasm = handle;
     this.drawer = 'wasm';
@@ -689,7 +699,7 @@ export class CaliperView extends HTMLElement {
         if (gen !== this.generation) return;
         requestAnimationFrame(() => finish());
       });
-    });
+    }, (error: unknown) => this.wasmFailed(gen, String(error)));
     this.message('Waiting for data');
     this.status();
   }
@@ -1036,15 +1046,12 @@ export class CaliperView extends HTMLElement {
 
   private message(text: string | null, error = false): void {
     const m = this.parts.msg;
-    if (this.msgTimer) clearTimeout(this.msgTimer);
-    this.msgTimer = null;
     m.replaceChildren();
     m.className = error ? 'msg error' : 'msg';
     if (!text) return;
     const span = document.createElement('span');
     span.textContent = text;
     m.append(span);
-    if (error) this.msgTimer = setTimeout(() => this.message(this.gotData ? null : this.client?.reconnecting ? 'Reconnecting to stream…' : 'Waiting for data'), limits.WEB_ERROR_NOTICE_CLEAR_MS);
   }
 
   private report(type: 'select' | 'pick' | 'hover', detail: Record<string, unknown>): void {

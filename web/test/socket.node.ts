@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { RECONNECT_BASE_MS, RECONNECT_CAP_MS, SocketClient } from '../src/client/socket.js';
+import { RECONNECT_BASE_MS, RECONNECT_CAP_MS, SocketClient, acquire, release } from '../src/client/socket.js';
 import type { ConnectionState } from '../src/client/stream.js';
 import { sendControl } from '../src/controls/run.js';
 import { decode, encode, MessageError } from '../src/protocol/codec.js';
@@ -55,17 +55,35 @@ const reads: InterpretationRequest[] = [
   { version: 1, method: 'trace.read', params: { node_offset: 0, node_limit: 8 } },
 ];
 const read = { op: 'interpret', interpretation: reads[3] } as const;
-function connected(t: TestContext, {
-  serverCaps = caps, sessionCaps = caps, hub = true, control = true, controls = true, ready = true,
-}: { serverCaps?: readonly string[]; sessionCaps?: readonly string[]; hub?: boolean; control?: boolean; controls?: boolean; ready?: boolean } = {}) {
+function usePeer(t: TestContext): void {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
   Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: PeerSocket });
-  const client = new SocketClient('ws://localhost/v3/stream');
   t.after(() => {
-    client.close();
     if (original) Object.defineProperty(globalThis, 'WebSocket', original);
     else Reflect.deleteProperty(globalThis, 'WebSocket');
   });
+}
+
+test('a shared socket survives a DOM move and closes after the last release', async (t) => {
+  usePeer(t);
+  const src = 'ws://localhost/v3/stream';
+  const client = acquire(src);
+  const peer = PeerSocket.current;
+  release(src);
+  assert.equal(acquire(src), client);
+  await Promise.resolve();
+  assert.equal(peer.lastClose, null);
+  release(src);
+  await Promise.resolve();
+  assert.equal(peer.readyState, 3);
+});
+
+function connected(t: TestContext, {
+  serverCaps = caps, sessionCaps = caps, hub = true, control = true, controls = true, ready = true,
+}: { serverCaps?: readonly string[]; sessionCaps?: readonly string[]; hub?: boolean; control?: boolean; controls?: boolean; ready?: boolean } = {}) {
+  usePeer(t);
+  const client = new SocketClient('ws://localhost/v3/stream');
+  t.after(() => client.close());
   client.connect();
   const peer = PeerSocket.current;
   peer.onopen?.();

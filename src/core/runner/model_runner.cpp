@@ -1433,7 +1433,13 @@ void ModelRunner::shutdown() {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
         if (!r->proc->wait(static_cast<int>(std::max<std::int64_t>(0, left)), &code)) {
             r->proc->kill();
-            r->proc->wait(caliper_limits::kRunnerReapMs.count(), &code);
+            // A kill request can fail or leave a child in kernel I/O.
+            // Report the missing exit instead of blocking every run on that child.
+            if (!r->proc->wait(caliper_limits::kRunnerReapMs.count(), &code)) {
+                r->entry.error = "The script did not exit after the stop request.";
+                r->entry.state = "failed";
+                continue;
+            }
         }
         append_output(*r->proc, r->output);
         r->entry.exit_code = code;

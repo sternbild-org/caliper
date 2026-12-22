@@ -312,6 +312,8 @@ The folder has one frame per message type, a few more for sections and options, 
 
 ## Close Codes
 
+A WebSocket Close frame carries at most 125 payload bytes. The status code uses two bytes. The sender ends the reason at a complete UTF-8 character within the other 123 bytes. See [RFC 6455, section 5.5.1](https://www.rfc-editor.org/rfc/rfc6455#section-5.5.1).
+
 The producer decides when a direct run ends. A standalone script calls `caliper.finish()` after its last update because cleanup can also follow an error. In a managed run, `caliper.finish()` keeps the model available at its last step. The checkpoint must execute the approved `caliper.stop` action because a queued reply confirms only receipt. The flush must report zero pending snapshots because any other result leaves delivery unconfirmed.
 
 At close, `caliper.serve()` checks delivery for each attached viewer. For a complete transfer, the final samples, run state and action replies precede BYE. Only BYE `normal` with WebSocket code 1000 confirms completion to the native viewer. The viewer needs both because a replacement also uses 1000 and the connection can fail after BYE.

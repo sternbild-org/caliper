@@ -1367,7 +1367,7 @@ LoaderStore::Sample LoaderStore::sample(const std::string& source_id, uint64_t l
     const LoadedSource& s = got.source;
     if (s.kind == "table") {
         if (limit < 1) limit = 1;
-        if (limit > 1000) limit = 1000;
+        if (limit > caliper_limits::kCatalogMaxSampleRows) limit = caliper_limits::kCatalogMaxSampleRows;
         QueryResult q = query("SELECT * FROM " + sql_identifier(s.name), limit, default_query_silence_ms());
         if ((r.error = q.error)) return r;
         json cols = json::array();

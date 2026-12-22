@@ -353,7 +353,7 @@ export class SocketClient implements StreamClient {
         this.failControlReplies();
         return;
       }
-      const delay = Math.min(RECONNECT_CAP_MS, RECONNECT_BASE_MS * 2 ** Math.min(this.retries++, 20));
+      const delay = Math.min(RECONNECT_CAP_MS, RECONNECT_BASE_MS * 2 ** this.retries++);
       this._nextRetryDelayMs = delay;
       this.state = 'connecting';
       this.retryTimer = setTimeout(() => {
@@ -590,7 +590,7 @@ export class SocketClient implements StreamClient {
 
 // --- one client per src -------------------------------------------------------
 
-const shared = new Map<string, { client: SocketClient | ReplaySource; refs: number; timer: ReturnType<typeof setTimeout> | null }>();
+const shared = new Map<string, { client: SocketClient | ReplaySource; refs: number }>();
 
 function sharedKey(src: string): string {
   return isStreamUrl(src) ? src : resolvePageUrl(src);
@@ -607,30 +607,26 @@ export function acquire(src: string): StreamClient {
   let e = shared.get(key);
   if (!e || e.client.state === 'ended') {
     const client = isStreamUrl(src) ? new SocketClient(src) : new ReplaySource(key);
-    e = { client, refs: 0, timer: null };
+    e = { client, refs: 0 };
     shared.set(key, e);
   }
   e.refs++;
-  if (e.timer) {
-    clearTimeout(e.timer);
-    e.timer = null;
-  }
   e.client.connect();
   return e.client;
 }
 
-/** Drops a reference; the client closes shortly after the last one goes. */
+/** An element can detach and reattach in the same DOM update. Check ownership after that update. */
 export function release(src: string): void {
   const key = sharedKey(src);
   const e = shared.get(key);
   if (!e) return;
   e.refs = Math.max(0, e.refs - 1);
-  if (e.refs === 0 && !e.timer) {
-    e.timer = setTimeout(() => {
+  if (e.refs === 0) {
+    queueMicrotask(() => {
       if (e.refs === 0 && shared.get(key) === e) {
         shared.delete(key);
         e.client.close();
       }
-    }, limits.WEB_SHARED_SOCKET_RELEASE_MS);
+    });
   }
 }

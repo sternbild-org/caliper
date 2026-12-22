@@ -116,11 +116,9 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_flush_timeout_s` | `5.0 s` | None | Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_close_flush_timeout_s` | `1.0 s` | None | Maximum flush wait in seconds during route shutdown in Caliper Py. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_close_final_s` | `0.5 s` | None | Maximum drain wait in seconds for final control frames during server shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_net_shutdown_wait_s` | `2.0 s` | None | Maximum shutdown join wait in seconds for network sender threads in Caliper Py. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_wait_connected_s` | `10.0 s` | None | Default wait timeout in seconds for viewer attachment and hub connection helpers. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_managed_flush_s` | `2.0 s` | None | Maximum flush wait in seconds when a managed run stops. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_programs_linger_s` | `5.0 s` | None | Seconds that installed GPU programs stay active after the last viewer disconnects. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_programs_idle_poll_s` | `5.0 s` | None | Idle queue wait in seconds for the GPU program worker thread in Caliper Py. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_acp_shutdown_grace_s` | `2.0 s` | None | Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_close_wait_s` | `10.0 s` | None | Maximum wait in seconds for a cancelled turn to end during `session/close`. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -133,9 +131,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_provider_http_timeout_s` | `600.0 s` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_capability_cache_ttl_s` | `2592000 s` | None | Expiry age for cached model capability probe results in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_ollama_keep_alive` | `60 s` | None | Default Ollama model keep-alive duration sent by Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `web_shared_socket_release_ms` | `2000 ms` | None | Grace period in milliseconds before a shared browser socket closes after the last element detaches. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `web_docs_embed_ready_deadline_ms` | `30000 ms` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | No reason. [Whole Publication](#whole-publication) removes this value. |
-| `web_error_notice_clear_ms` | `5000 ms` | None | Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `demo_git_probe_timeout_ms` | `10000 ms` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `piece_pick_snapshot_wait_ms` | `10000 ms` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `instrument_service_call_timeout_ms` | `10000 ms` | None | Maximum milliseconds to wait for one instrument service call. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
@@ -160,7 +156,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_final_send_s` | `1.0 s` | None | Wait for an error or shutdown frame to leave the socket. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_peer_close_s` | `3.0 s` | None | Wait for the server or a rejected connection to close. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_stop_poll_s` | `0.005 s` | None | Inspect the outgoing queue during shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_network_join_s` | `5 s` | None | Wait for the network thread to exit. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_native_drain_poll_s` | `0.002 s` | None | Inspect the native queue at shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_native_ready_poll_s` | `0.01 s` | None | Check the native connection state. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_copy_poll_s` | `0.001 s` | None | Inspect the network ring for a complete copy. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -169,7 +164,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_cadence_empty_wait_s` | `0.0002 s` | None | Classify a short synchronization as an empty queue. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `py_ring_copy_poll_s` | `5e-05 s` | None | Check for a complete device copy. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_ring_check_s` | `0.002 s` | None | Check for work in a local ring. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_stub_stall_s` | `3600 s` | None | Hold a scripted reply until cancellation. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_demo_control_poll_s` | `0.05 s` | None | Check for a demo control action. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_hosted_blocked_s` | `0.05 s` | None | Check pending controls while the interpreter blocks. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_hosted_idle_s` | `1.0 s` | None | Check for interpreter work when idle. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -186,7 +180,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `acp_min_stall_ms` | `1000 ms` | None | Reject a stall window below this bound. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `acp_wait_slice_ms` | `100 ms` | None | Check cancellation during an agent turn. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `acp_min_slice_ms` | `1 ms` | None | Wait for at least one clock unit on a positive remainder. | The wait function takes whole milliseconds. Zero requests an immediate probe. |
-| `endpoint_reread_ms` | `100 ms` | None | Read the endpoint file again after a parse error. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `store_poll_ns` | `1000000000 ns` | None | Check for new store samples. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `step_pulse_hold_ns` | `250000000 ns` | None | Keep the step indicator visible after a step. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `step_pulse_break_ns` | `50000000 ns` | None | Separate consecutive step pulses. | No reason. [Whole Publication](#whole-publication) removes this value. |
@@ -204,7 +197,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `silence_heartbeats` | `3` | None | Count consecutive missed heartbeat intervals. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `job_shutdown_poll_ms` | `1 ms` | None | Check for a job to finish after shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `child_exit_poll_ms` | `5 ms` | None | Check whether a child process exited. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `feed_stop_poll_ms` | `20 ms` | None | Check for a stop request between samples. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `feed_windows_poll_ms` | `50 ms` | None | Check the Windows feed during startup. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `process_poll_first_ms` | `1 ms` | None | First wait before a child exit check. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `process_poll_max_ms` | `20 ms` | None | Last interval between child exit checks. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -265,9 +257,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `app_probe_exit_s` | `2 s` | None | Wait for the interpreter to exit. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `app_probe_poll_ms` | `25 ms` | None | Check for a canceled interpreter probe. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `app_probe_terminate_ms` | `1000 ms` | None | Terminate the interpreter after a probe. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_listen_wait_s` | `15 s` | None | Wait for the listener startup result. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_drain_wait_s` | `3 s` | None | Wait for the final network drain result. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_stop_wait_s` | `10 s` | None | Wait for the listener shutdown result. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `probe_connect_max_ms` | `250 ms` | None | Connect to the local model service. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `probe_min_ms` | `50 ms` | None | Minimum duration of a model probe. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `probe_max_ms` | `5000 ms` | None | Maximum duration of a local probe. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
@@ -290,6 +279,8 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `viewer_stats_period_s` | `2.0 s` | None | Reporting interval for the optional viewer statistics. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `elapsed_label_s` | `1.0 s` | None | First complete second in the elapsed time label. | The label reports completed whole seconds. Until one full second it would display zero. |
 | `demo_start_limit_s` | `1800 s` | None | Wait for the first demo run to publish its link after the download. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `mnist_replace_initial_ms` | `1 ms` | None | First delay after a transient Windows file replacement error. | Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The first delay is one millisecond. Each retry adds uniform jitter below the current delay. |
+| `mnist_replace_budget_ms` | `2000 ms` | None | Maximum retry interval for replacement of the viewer URL file on Windows. | Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The rename loop stops before a delay would reach the two-second budget. |
 
 ## Input Safety Limits
 
@@ -751,6 +742,11 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `ui_tab_depth` | `4` | None | Levels of nested tab bars. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `ui_hint_bytes` | `256` | None | Bytes in a widget hint. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `producer_write_buffer_bytes` | `65536` | None | Socket write buffer size at which the sender waits for the viewer. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `wire_header_bytes` | `24` | None | Bytes in a Caliper Net frame header. | Fixed by the wire protocol 3.1 frame layout for compatibility with existing peers. |
+| `wire_section_align` | `8` | None | Byte alignment of a binary frame section. | Fixed by the wire protocol 3.1 frame layout for compatibility with existing peers. |
+| `program_tensor_axes_max` | `4` | None | Maximum rank of a program output tensor. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `ws_control_payload_bytes` | `125` | None | Maximum payload in a WebSocket control frame. | RFC 6455 section 5.5 limits a control payload to 125 bytes. |
+| `ws_close_reason_bytes` | `123` | None | Maximum UTF-8 byte count of a WebSocket close reason. | RFC 6455 sections 5.5 and 5.5.1 reserve two bytes of the 125-byte control payload for the status code. |
 
 ## Tuning Constants
 
@@ -899,7 +895,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `agent_probe_heartbeat_interval_s` | `0.25 s` | None | Minimum interval in seconds between stderr token heartbeats during capability probes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `web_socket_watchdog_poll_ms` | `1000 ms` | None | Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `web_controls_slider_steps` | `10000` | None | Maximum discrete integer range rendered as a range slider in `caliper-controls`. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `web_docs_embed_health_poll_ms` | `200 ms` | None | Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `piece_ui_lint_heap_sample_frames` | `20` | None | Frames between post-GC heap samples in the offscreen check. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `piece_ui_lint_heap_samples` | `4` | None | Number of post-GC heap samples in the offscreen check. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `piece_ui_lint_heap_drift_bytes` | `2048` | None | Post-GC heap drift allowance in bytes. | test_ui_soak.cpp records 1360 bytes of stack variation for pool_and_channel_detail over 20000 samples on arm64. The allowance rounds up to 2 KiB. |
@@ -933,6 +928,9 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `ui_sync_instructions` | `16000000` | None | Instruction count before a synchronous script stops. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `linux_psi_full_percent` | `60.0` | None | Linux full memory pressure threshold as a percentage of the sample interval. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `progress_wall_limit_s` | `86400.0 s` | None | Upper bound on wall time when the run estimates elapsed time from the start timestamp. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `catalog_default_list` | `100` | None | Default entries per catalog list page. | No reason. [Whole Publication](#whole-publication) removes this value. |
+| `catalog_stats_elements` | `67108864` | None | Elements per tensor statistics sample. | No reason. [Whole Publication](#whole-publication) removes this value. |
+| `query_page_rows` | `1000` | None | Rows in a data query page when the caller omits its limit. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 
 ## Limits Without a Reason
 
@@ -1212,6 +1210,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `program_side_max`
 - `program_source_max`
 - `program_state_rate_hz`
+- `program_tensor_axes_max`
 - `program_tensor_elements_max`
 - `program_time_ms_max`
 - `program_time_ms_min`
@@ -1451,6 +1450,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_interp_label_vocab_chunk`
 - `python_loader_default_timeout_s`
 - `python_loader_max_timeout_s`
+- `query_page_rows`
 - `query_poll_max_ms`
 - `query_poll_min_ms`
 - `query_silence_watchdog`
@@ -1497,7 +1497,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `demo_process_poll_ms`
 - `embed_exit_s`
 - `feature_reap_s`
-- `feed_stop_poll_ms`
 - `feed_windows_poll_ms`
 - `http_poll_ms`
 - `hub_ended_session_ttl_ms`
@@ -1540,7 +1539,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_dataview_compiled_cache`
 - `py_dataview_index_cache`
 - `py_demo_control_poll_s`
-- `py_drain_wait_s`
 - `py_event_return_s`
 - `py_event_slice_s`
 - `py_final_send_s`
@@ -1549,7 +1547,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_hosted_idle_s`
 - `py_interp_index_cache_features`
 - `py_interp_memory_check_interval_s`
-- `py_listen_wait_s`
 - `py_live_close_s`
 - `py_live_poll_s`
 - `py_managed_flush_s`
@@ -1561,18 +1558,13 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_net_copy_poll_s`
 - `py_net_pump_idle_ms`
 - `py_net_pump_poll_ms`
-- `py_net_shutdown_wait_s`
 - `py_net_stop_poll_s`
 - `py_net_wait_connected_s`
-- `py_network_join_s`
 - `py_peer_close_s`
 - `py_pressure_poll_s`
-- `py_programs_idle_poll_s`
 - `py_programs_linger_s`
 - `py_ring_check_s`
 - `py_ring_copy_poll_s`
-- `py_stop_wait_s`
-- `py_stub_stall_s`
 - `py_training_join_s`
 - `reconnect_cap_ms`
 - `reconnect_initial_ms`
@@ -1588,7 +1580,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `shm_completion_ms`
 - `socket_poll_max_ms`
 - `subprocess_kill_grace_ms`
-- `web_shared_socket_release_ms`
 - `web_socket_watchdog_poll_ms`
 - `wire_handshake_timeout_ms`
 - `wire_idle_timeout_ms`
@@ -1615,11 +1606,13 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `catalog_column_name`
 - `catalog_column_type`
 - `catalog_columns`
+- `catalog_default_list`
 - `catalog_default_rows`
 - `catalog_idle_copy_ns`
 - `catalog_rank`
 - `catalog_rate_window_ns`
 - `catalog_slice_axis`
+- `catalog_stats_elements`
 - `catalog_wanted_ns`
 - `catalog_warning_bytes`
 - `catalog_warning_count`
@@ -1630,7 +1623,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `demo_subdirs`
 - `demo_walk_entries`
 - `desktop_settings_bytes`
-- `endpoint_reread_ms`
 - `evaluation_retry_cap_s`
 - `evaluation_retry_s`
 - `frame_error_reports`
@@ -1747,9 +1739,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `web_audio_actions`
 - `web_audio_bytes`
 - `web_audio_clips`
-- `web_docs_embed_health_poll_ms`
 - `web_docs_embed_ready_deadline_ms`
-- `web_error_notice_clear_ms`
 - `web_facts_ms`
 - `web_series_capacity`
 - `webgpu_spare_pool_bytes`

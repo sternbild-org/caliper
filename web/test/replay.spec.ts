@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { WEB_DOCS_EMBED_READY_DEADLINE_MS } from '../src/limits.gen.js';
 import { decode, encode } from '../src/protocol/codec.js';
 import {
   KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
@@ -396,8 +397,7 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
 
     // WebGPU (metal) and SwiftShader: real WASM views draw every recorded view with no server and no WebSocket.
     const firstState = await waitReplayLive(page);
-    // A measurement for READY_DEADLINE_MS in docs-embed.ts: the time from live mode until the 200 ms
-    // health poll saw every plate ready.
+    // Record when the last view becomes ready. Only the readiness event controls the reveal.
     console.log(`${info.project.name} docs embed ready after ${Number(firstState.readyMs).toFixed(0)} ms`);
     const steps = firstState.steps as number[];
     expect(steps.length).toBeGreaterThan(1);
@@ -580,6 +580,32 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
       saveShot(info, 'replay-mnist-views-reset', shotViewsReset);
     }
     expect(errors).toEqual([]);
+  } finally {
+    site.close();
+  }
+});
+
+test('a stalled adapter request releases the replay to the fallback', async ({ page }) => {
+  const site = await startStaticSite({
+    '/index.html': { type: 'text/html', body: `
+      <script type="module" src="./caliper-replay.js"></script>
+      <caliper-replay src="./rec.calrec"></caliper-replay>` },
+    '/caliper-replay.js': { type: 'text/javascript', body: fs.readFileSync(EMBED_BUNDLE) },
+  });
+  try {
+    await page.clock.install();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'gpu', { value: {
+        requestAdapter: () => new Promise(() => {}),
+      } });
+    });
+    await page.goto(site.origin + '/index.html');
+    const replay = page.locator('caliper-replay');
+    const mode = () => replay.evaluate((el) =>
+      (el as HTMLElement & { debugState(): { mode: string } }).debugState().mode);
+    expect(await mode()).toBe('loading');
+    await page.clock.fastForward(WEB_DOCS_EMBED_READY_DEADLINE_MS);
+    expect(await mode()).toBe('fallback');
   } finally {
     site.close();
   }

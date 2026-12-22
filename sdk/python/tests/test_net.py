@@ -227,6 +227,33 @@ def test_no_viewer_means_no_work(server):
     assert "idle" not in server.stats()["views"]         # never reached the ring
 
 
+def test_fatal_close_aborts_a_blocked_writer():
+    # A zero high watermark pauses asyncio on the first buffered byte.
+    aborted = threading.Event()
+    transport = types.SimpleNamespace(get_write_buffer_limits=lambda: (0, 0),
+                                      get_write_buffer_size=lambda: 1, abort=aborted.set)
+    ws = types.SimpleNamespace(transport=transport)
+
+    async def blocked(*args):
+        await asyncio.Future()
+
+    async def reject(*args):
+        raise _net._Fatal(w.CLOSE_PROTOCOL_ERROR, "unexpected message")
+
+    listener = _net._Listener(None)
+    listener._reader = reject
+    listener._writer = listener._heartbeat = blocked
+    run(listener.run(ws, None))
+    assert aborted.is_set()
+
+
+def test_close_reason_keeps_whole_utf8_characters():
+    from caliper._limits_gen import WS_CLOSE_REASON_BYTES
+    prefix = "a" * (WS_CLOSE_REASON_BYTES - 1)
+    assert _net._close_reason(prefix + "é") == prefix
+    assert _net._close_reason(prefix + "!") == prefix + "!"
+
+
 def test_serve_twice_and_close(server):
     assert caliper.serve() is server
     assert caliper._server is server and _net.current_server() is server
@@ -1318,7 +1345,7 @@ async def _write_blocked(server):
         conns = server._listener.conns
         assert conns, "viewer disconnected before shutdown"
         ws, = conns
-        return ws.paused
+        return server._listener._blocked(ws)
 
     return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(paused(), server._loop))
 

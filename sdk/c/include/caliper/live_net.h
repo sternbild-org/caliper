@@ -138,8 +138,10 @@ extern "C" {
 #define CALIPER_NET_TOKEN_PARAM    "token"
 
 /* --- frame layout ---------------------------------------------------------- */
-#define CALIPER_NET_HEADER_BYTES   24u
-#define CALIPER_NET_SECTION_ALIGN  8u
+/* BEGIN generated layout limits */
+#define CALIPER_NET_HEADER_BYTES         24u
+#define CALIPER_NET_SECTION_ALIGN        8u
+/* END generated layout limits */
 
 /* The fixed header at offset 0 of every frame. The struct matches the bytes on
  * a little-endian machine; read it with memcpy (a received buffer need not be

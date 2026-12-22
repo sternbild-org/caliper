@@ -137,8 +137,8 @@ struct PanelData {
 
 // The bounds a CatalogDataSource keeps to when it gives data.
 struct ServedRequest {
-    std::uint64_t max_rows = 100000;                       // rows of a tabular source
-    std::uint64_t max_cells = std::uint64_t(1) << 22;      // rows times columns
+    std::uint64_t max_rows = caliper_limits::kResolveMaxRows;                       // rows of a tabular source
+    std::uint64_t max_cells = caliper_limits::kResolveMaxCells;      // rows times columns
     std::uint64_t max_bytes = caliper_limits::kResolveMaxTensorBytes;    // bytes of a tensor
 };
 

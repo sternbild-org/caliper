@@ -32,23 +32,13 @@ defineView();
 
 const SCREENSHOT_TEXT = 'The image below is a static screenshot of the replay.';
 
-// Hang guard: the visible time from live mode until every plate's WebAssembly view is ready, after
-// which a plate that is still not ready falls back. The module is fetched before live mode, so this
-// covers the mount on the device and the first frame. A plate gets ready in a requestAnimationFrame
-// frame, which a hidden tab does not run, so only the polls of a visible page count. Measured in
-// headless Chromium on Apple silicon, five runs each (web/test/replay.spec.ts prints it): ready at the
-// first 200 ms poll on Metal WebGPU and at the second, 0.4 s, on SwiftShader. 30 s is 75 times the
-// slowest run, generous for slower machines.
-const HEALTH_POLL_MS = limits.WEB_DOCS_EMBED_HEALTH_POLL_MS;
-const READY_DEADLINE_MS = limits.WEB_DOCS_EMBED_READY_DEADLINE_MS;
-
 /** The first sentence of the fallback notice: why the live replay does not show. */
 function fallbackCause(reason: string): string {
   if (reason === 'insecure-context') {
     return 'WebGPU is not available because this page is not served over HTTPS or from localhost.';
   }
-  if (reason === 'no-webgpu') return 'This browser does not support WebGPU.';
   if (reason === 'wasm-ready-timeout') return 'The live replay did not start in time.';
+  if (reason === 'no-webgpu') return 'This browser does not support WebGPU.';
   if (reason === 'no-adapter' || reason.startsWith('wasm-')) return 'WebGPU did not start in this browser.';
   return 'The recorded run did not load.';
 }
@@ -110,9 +100,8 @@ export class CaliperReplay extends HTMLElement {
   private reason = '';
   private replay: ReplaySource | null = null;
   private unlistenTimeline: (() => void) | null = null;
-  private healthTimer: ReturnType<typeof setInterval> | null = null;
+  private stopLoading?: () => void;
   private liveSince = 0;
-  private visibleWaitMs = 0;
   private readyMs: number | null = null;
   private plates: CaliperView[] = [];
   private loadReady = 0;
@@ -315,10 +304,7 @@ export class CaliperReplay extends HTMLElement {
 
   private teardown(): void {
     this.generation++;
-    if (this.healthTimer) {
-      clearInterval(this.healthTimer);
-      this.healthTimer = null;
-    }
+    this.stopLoading?.();
     this.readyMs = null;
     this.revealing = false;
     this.uploading = false;
@@ -382,16 +368,7 @@ export class CaliperReplay extends HTMLElement {
 
   private showFallback(reason: string): void {
     const p = this.parts;
-    if (this.healthTimer) {
-      clearInterval(this.healthTimer);
-      this.healthTimer = null;
-    }
-    this.revealing = false;
-    for (const plate of this.plates) plate.remove();
-    this.plates = [];
-    this.replay?.close();
-    this.replay = null;
-
+    this.teardown();
     this.mode = 'fallback';
     this.reason = reason;
     p.shell.style.minHeight = '';
@@ -441,7 +418,7 @@ export class CaliperReplay extends HTMLElement {
     p.step.style.minWidth = `${`Step ${last} / ${last}`.length}ch`;
   }
 
-  private checkPlates(gen: number, tickTimeout = false): void {
+  private checkPlates(gen: number): void {
     if (gen !== this.generation || this.mode !== 'loading') return;
     let readyCount = 0;
     for (const plate of this.plates) {
@@ -462,10 +439,6 @@ export class CaliperReplay extends HTMLElement {
     this.uploading = allReady;
     this.updateLoadingUi();
     if (allReady) {
-      if (this.healthTimer) {
-        clearInterval(this.healthTimer);
-        this.healthTimer = null;
-      }
       if (!this.revealing) {
         this.revealing = true;
         // Wait one animation frame after every plate reports wasmReady so the browser
@@ -473,6 +446,7 @@ export class CaliperReplay extends HTMLElement {
         requestAnimationFrame(() => {
           if (gen !== this.generation || this.mode !== 'loading') return;
           this.readyMs = performance.now() - this.liveSince;
+          this.stopLoading?.();
           this.mode = 'live';
           this.reason = '';
           this.parts.loading.hidden = true;
@@ -481,10 +455,36 @@ export class CaliperReplay extends HTMLElement {
           this.syncTimeline();
         });
       }
-    } else if (tickTimeout && !document.hidden) {
-      this.visibleWaitMs += HEALTH_POLL_MS;
-      if (this.visibleWaitMs > READY_DEADLINE_MS) this.showFallback('wasm-ready-timeout');
     }
+  }
+
+  // The browser need not settle adapter, device or module requests. Count
+  // visible time only because hidden pages can suspend the first animation frame.
+  private watchLoad(): Promise<void> {
+    let remaining: number = limits.WEB_DOCS_EMBED_READY_DEADLINE_MS;
+    let started = 0;
+    let timer: number | undefined;
+    const visibility = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        remaining -= performance.now() - started;
+        timer = undefined;
+      }
+      if (!document.hidden) {
+        started = performance.now();
+        timer = window.setTimeout(() => this.showFallback('wasm-ready-timeout'), remaining);
+      }
+    };
+    return new Promise((resolve) => {
+      this.stopLoading = () => {
+        window.clearTimeout(timer);
+        document.removeEventListener('visibilitychange', visibility);
+        this.stopLoading = undefined;
+        resolve();
+      };
+      document.addEventListener('visibilitychange', visibility);
+      visibility();
+    });
   }
 
   private async start(): Promise<void> {
@@ -500,7 +500,8 @@ export class CaliperReplay extends HTMLElement {
     this.showLoading(requestedNames.length);
 
     // Check WebGPU before fetching the WebAssembly module or recording.
-    const adapterOk = await hasAdapter();
+    const stopped = this.watchLoad();
+    const adapterOk = await Promise.race([hasAdapter(), stopped]);
     if (gen !== this.generation) return;
     if (!adapterOk) {
       // WebGPU exists only in secure contexts, so check the context before navigator.gpu.
@@ -540,7 +541,7 @@ export class CaliperReplay extends HTMLElement {
         this.updateLoadingUi();
       }
     });
-    await Promise.all([wasmTask, recTask]);
+    await Promise.race([Promise.all([wasmTask, recTask]), stopped]);
     if (gen !== this.generation) return;
     if (!kinds || !preloaded) {
       this.showFallback('wasm-unavailable');
@@ -596,6 +597,10 @@ export class CaliperReplay extends HTMLElement {
         if (gen !== this.generation || this.mode !== 'loading') return;
         this.checkPlates(gen);
       });
+      el.addEventListener('caliper-wasm-failed', (event) => {
+        if (gen !== this.generation || this.mode !== 'loading') return;
+        this.showFallback((event as CustomEvent<string>).detail);
+      });
       el.source = replay;
       p.grid.append(el);
       return el;
@@ -603,15 +608,9 @@ export class CaliperReplay extends HTMLElement {
 
     this.unlistenTimeline = replay.onTimeline(() => this.syncTimeline());
 
-    // Monitor WASM device startup behind the loading gate: reveal whole once every plate is ready,
-    // or switch cleanly to the static fallback if any plate errors, falls off WASM, or exceeds
-    // READY_DEADLINE_MS.
+    // Each plate reports readiness or a failure. Keep the stage hidden until all are ready.
     this.liveSince = performance.now();
-    this.visibleWaitMs = 0;
     this.readyMs = null;
-    this.healthTimer = setInterval(() => {
-      this.checkPlates(gen, true);
-    }, HEALTH_POLL_MS);
     this.checkPlates(gen);
   }
 }

@@ -113,7 +113,7 @@ CatalogSampleResult LoaderCatalogProvider::sample(const std::string& id, const C
         s.id = id;
         s.kind = entry.kind;
         if (entry.kind == CatalogKind::table) {
-            QueryResult q = store_.query("SELECT * FROM " + quote_sql_identifier(got.source.name), request.limit, 10000);
+            QueryResult q = store_.query("SELECT * FROM " + quote_sql_identifier(got.source.name), request.limit);
             if (q.error) {
                 out.error = Error(caliper_codes::kCatalogProviderFailed, q.error.message, "id");
                 return out;

@@ -448,10 +448,10 @@ void publish() {
 }
 
 void fail(const std::string& why, bool unavailable = false) {
-    if (g.destroyed || (g.cfg.session_feed && !g.error.empty())) return;
+    if (g.destroyed || ((g.cfg.session_feed || g.cfg.frame_feed) && !g.error.empty())) return;
     g.error = why;
     std::fprintf(stderr, "[caliper-views] %s\n", why.c_str());
-    if (g.cfg.session_feed) {
+    if (g.cfg.session_feed || g.cfg.frame_feed) {
         put("error", g.error.c_str());
         emscripten_cancel_main_loop();
         EM_ASM({
@@ -1233,7 +1233,8 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
     dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type,
                                                  WGPUStringView m, void*, void*) {
         if (g.destroyed) return;
-        if (g.cfg.session_feed) return fail("WebGPU error " + std::to_string(type) + ": " + gpu_message(m));
+        if (g.cfg.session_feed || g.cfg.frame_feed)
+            return fail("WebGPU error " + std::to_string(type) + ": " + gpu_message(m));
         std::fprintf(stderr, "[webgpu] uncaptured error %d: %.*s\n", (int)type,
                      (int)(m.length == WGPU_STRLEN ? std::strlen(m.data) : m.length), m.data);
         g.error = "WebGPU validation error (see the console)";
@@ -1242,7 +1243,7 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
     dd.deviceLostCallbackInfo.callback = [](WGPUDevice const*, WGPUDeviceLostReason reason,
                                             WGPUStringView m, void*, void*) {
         if (g.destroyed) return;   // caliper_views_destroy() destroyed it
-        if (g.cfg.session_feed)
+        if (g.cfg.session_feed || g.cfg.frame_feed)
             return fail("WebGPU device lost (" + std::to_string(reason) + "): " + gpu_message(m), !g.ready);
         std::fprintf(stderr, "[webgpu] device lost (%d): %.*s\n", (int)reason,
                      (int)(m.length == WGPU_STRLEN ? std::strlen(m.data) : m.length), m.data);

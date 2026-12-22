@@ -1,5 +1,6 @@
 // session_catalog.cpp: catalog, data query/import, and loader command handlers
 // of Session::Impl (session_internal.h).
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
 
@@ -113,7 +114,7 @@ CommandOutput Session::Impl::catalog_list(const CommandContext& ctx) {
     CatalogFilter f;
     if (a.contains("kind")) f.kind = catalog_kind_from_name(str_arg(a, "kind"));
     f.prefix = str_arg(a, "prefix");
-    f.limit = static_cast<std::size_t>(int_arg(a, "limit", 100));
+    f.limit = static_cast<std::size_t>(int_arg(a, "limit", CatalogSampleLimits::default_list));
     CatalogMergedList r = catalog->list(f);
     if (r.error) return CommandOutput::fail(r.error);
     json entries = json::array();
@@ -134,7 +135,7 @@ CommandOutput Session::Impl::catalog_describe(const CommandContext& ctx) {
 CommandOutput Session::Impl::catalog_sample(const CommandContext& ctx) {
     const json& a = ctx.invocation.args;
     CatalogSampleRequest req;
-    req.limit = static_cast<std::size_t>(int_arg(a, "limit", 20));
+    req.limit = static_cast<std::size_t>(int_arg(a, "limit", CatalogSampleLimits::default_rows));
     req.start = int_list_arg(a, "start");
     req.count = int_list_arg(a, "count");
     CatalogSampleResult r = catalog->sample(str_arg(a, "id"), req);
@@ -145,7 +146,7 @@ CommandOutput Session::Impl::catalog_sample(const CommandContext& ctx) {
 CommandOutput Session::Impl::data_query(const CommandContext& ctx) {
     const json& a = ctx.invocation.args;
     const std::uint64_t cursor = static_cast<std::uint64_t>(std::max<std::int64_t>(0, int_arg(a, "cursor", 0)));
-    const std::uint64_t limit = static_cast<std::uint64_t>(std::max<std::int64_t>(1, int_arg(a, "limit", 1000)));
+    const std::uint64_t limit = static_cast<std::uint64_t>(std::max<std::int64_t>(1, int_arg(a, "limit", caliper_limits::kQueryPageRows)));
     const std::uint32_t timeout_ms =
         a.contains("timeout_ms")
             ? static_cast<std::uint32_t>(std::clamp<std::int64_t>(

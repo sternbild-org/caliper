@@ -1120,7 +1120,7 @@ void NetSender::fatal(Link& l, const std::string& code, const std::string& msg, 
     e.message = msg;
     e.fatal = true;
     if (SharedBytes b = encode_message(e)) xsend(l, b);
-    xclose(l, close_code, msg.substr(0, 120));
+    xclose(l, close_code, msg);
 }
 
 void NetSender::drop_sub(Link& l, uint32_t sub) {

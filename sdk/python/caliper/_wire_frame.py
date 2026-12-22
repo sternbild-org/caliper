@@ -39,8 +39,8 @@ PATH = f"/v{MAJOR}/stream"
 TOKEN_PARAM = "token"
 
 HEADER = struct.Struct("<IHHHHIIHH")   # magic major minor type flags frame_len meta_len count reserved
-HEADER_BYTES = 24
-SECTION_ALIGN = 8
+HEADER_BYTES = _limits.WIRE_HEADER_BYTES
+SECTION_ALIGN = _limits.WIRE_SECTION_ALIGN
 FRAME_FLAGS_NONE = 0
 assert HEADER.size == HEADER_BYTES
 

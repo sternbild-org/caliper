@@ -209,7 +209,7 @@ void Hub::Impl::error(ConnId conn, const std::string& code, const std::string& t
 
 void Hub::Impl::fatal(ConnId conn, uint16_t close_code, const std::string& code, const std::string& text) {
     error(conn, code, text, {}, true);
-    close(conn, close_code, text.substr(0, 120));
+    close(conn, close_code, text);
 }
 
 void Hub::Impl::reply_error(ConnId conn, uint32_t request_id, uint32_t sub, const std::string& view,

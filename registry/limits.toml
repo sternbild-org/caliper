@@ -1262,6 +1262,10 @@ status = "active"
 class = "input_safety"
 value = 63
 bindings = [
+    "web/src/protocol/frame.ts",
+    "src/protocol/net/wire_programs.cpp",
+    "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_wire_programs.py",
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_NAME_MAX", section = "frame", comment = "bytes: view, source, dim names" },
     "sdk/python/caliper/_wire_frame.py",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "VIEW_NAME_MAX" },
@@ -4397,6 +4401,7 @@ status = "active"
 class = "input_safety"
 value = 1000
 bindings = [
+    "src/core/loaders/store.cpp",
     "src/core/catalog/catalog.h",
 ]
 
@@ -6125,19 +6130,6 @@ bindings = [
     "sdk/python/caliper/_net.py",
 ]
 
-[limit.py_net_shutdown_wait_s]
-summary = "Maximum shutdown join wait in seconds for network sender threads in Caliper Py."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 2.0
-unit = "s"
-bindings = [
-    "sdk/python/caliper/_net_native.py",
-    "sdk/python/caliper/_net.py",
-]
-
 [limit.py_netio_close_flush_ms]
 summary = "Former total close flush limit for the native producer hub link."
 source = "The sender drains local output without a queue-age limit. Only blocked socket writes and the peer close exchange have limits."
@@ -6175,18 +6167,6 @@ bindings = [
 
 [limit.py_programs_linger_s]
 summary = "Seconds that installed GPU programs stay active after the last viewer disconnects."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 5.0
-unit = "s"
-bindings = [
-    "sdk/python/caliper/_net_programs.py",
-]
-
-[limit.py_programs_idle_poll_s]
-summary = "Idle queue wait in seconds for the GPU program worker thread in Caliper Py."
 reason = "none"
 removed_by = "Teardown and Stated Ends"
 status = "active"
@@ -6345,18 +6325,6 @@ bindings = [
     "sdk/python/caliper/agent/ollama_native.py",
 ]
 
-[limit.web_shared_socket_release_ms]
-summary = "Grace period in milliseconds before a shared browser socket closes after the last element detaches."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 2000
-unit = "ms"
-bindings = [
-    "web/src/client/socket.ts",
-]
-
 [limit.web_docs_embed_ready_deadline_ms]
 summary = "Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot."
 reason = "none"
@@ -6368,22 +6336,6 @@ unit = "ms"
 bindings = [
     "web/src/docs-embed.ts",
 ]
-
-[limit.web_error_notice_clear_ms]
-summary = "Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS."
-reason = "none"
-removed_by = "Whole Publication"
-status = "active"
-class = "wait"
-value = 5000
-unit = "ms"
-bindings = [
-    "web/src/element.ts",
-]
-
-# ---------------------------------------------------------------------------
-# Input Safety Limits (Caliper Py, Caliper AI, Caliper JS)
-# ---------------------------------------------------------------------------
 
 [limit.py_net_max_connections]
 summary = "Maximum concurrent WebSocket client connections accepted by `caliper.serve()`."
@@ -7874,18 +7826,6 @@ bindings = [
     "web/src/controls.ts",
 ]
 
-[limit.web_docs_embed_health_poll_ms]
-summary = "Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views."
-reason = "none"
-removed_by = "Whole Publication"
-status = "active"
-class = "tuning"
-value = 200
-unit = "ms"
-bindings = [
-    "web/src/docs-embed.ts",
-]
-
 [limit.demo_git_probe_timeout_ms]
 summary = "Maximum wait in milliseconds for local git revision probes in Demo Manager."
 reason = "none"
@@ -8374,19 +8314,6 @@ bindings = [
     "sdk/python/caliper/_net.py",
 ]
 
-[limit.py_network_join_s]
-summary = "Wait for the network thread to exit."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 5
-unit = "s"
-bindings = [
-    "sdk/python/caliper/_net.py",
-    "sdk/python/caliper/_net_native.py",
-]
-
 [limit.py_native_drain_poll_s]
 summary = "Inspect the native queue at shutdown."
 reason = "none"
@@ -8481,19 +8408,6 @@ value = 0.002
 unit = "s"
 bindings = [
     "sdk/python/caliper/_ring.py",
-]
-
-[limit.py_stub_stall_s]
-summary = "Hold a scripted reply until cancellation."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 3600
-unit = "s"
-bindings = [
-    "sdk/python/caliper/agent/scripted.py",
-    "sdk/python/caliper/agent/stub_transport.py",
 ]
 
 [limit.py_demo_control_poll_s]
@@ -8685,18 +8599,6 @@ value = 1
 unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.cpp",
-]
-
-[limit.endpoint_reread_ms]
-summary = "Read the endpoint file again after a parse error."
-reason = "none"
-removed_by = "Whole Publication"
-status = "active"
-class = "wait"
-value = 100
-unit = "ms"
-bindings = [
-    "src/agent/mcp/api_file.cpp",
 ]
 
 [limit.store_poll_ns]
@@ -8904,19 +8806,6 @@ value = 5
 unit = "ms"
 bindings = [
     "src/core/platform/child_process_posix.cpp",
-]
-
-[limit.feed_stop_poll_ms]
-summary = "Check for a stop request between samples."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 20
-unit = "ms"
-bindings = [
-    "src/core/platform/feed_provider_mac.mm",
-    "src/core/platform/feed_provider_win.cpp",
 ]
 
 [limit.feed_windows_poll_ms]
@@ -9986,42 +9875,6 @@ bindings = [
     "src/app/application/demos.cpp",
 ]
 
-[limit.py_listen_wait_s]
-summary = "Wait for the listener startup result."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 15
-unit = "s"
-bindings = [
-    "sdk/python/caliper/_net.py",
-]
-
-[limit.py_drain_wait_s]
-summary = "Wait for the final network drain result."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 3
-unit = "s"
-bindings = [
-    "sdk/python/caliper/_net.py",
-]
-
-[limit.py_stop_wait_s]
-summary = "Wait for the listener shutdown result."
-reason = "none"
-removed_by = "Teardown and Stated Ends"
-status = "active"
-class = "wait"
-value = 10
-unit = "s"
-bindings = [
-    "sdk/python/caliper/_net.py",
-]
-
 [limit.duckdb_metrics_memory_ceiling_mb]
 summary = "Maximum DuckDB memory in decimal megabytes for the metrics store."
 reason = "none"
@@ -10881,4 +10734,118 @@ value = 86400.0
 unit = "s"
 bindings = [
     "src/core/session/run_control.cpp",
+]
+
+[limit.wire_header_bytes]
+summary = "Bytes in a Caliper Net frame header."
+source = "Fixed by the wire protocol 3.1 frame layout for compatibility with existing peers."
+status = "active"
+class = "input_safety"
+value = 24
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_HEADER_BYTES", section = "layout" },
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/frame.ts",
+]
+
+[limit.wire_section_align]
+summary = "Byte alignment of a binary frame section."
+source = "Fixed by the wire protocol 3.1 frame layout for compatibility with existing peers."
+status = "active"
+class = "input_safety"
+value = 8
+bindings = [
+    { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SECTION_ALIGN", section = "layout" },
+    "sdk/python/caliper/_wire_frame.py",
+    "web/src/protocol/frame.ts",
+]
+
+[limit.program_tensor_axes_max]
+summary = "Maximum rank of a program output tensor."
+reason = "none"
+removed_by = "Registered Limits"
+status = "active"
+class = "input_safety"
+value = 4
+bindings = [
+    "src/protocol/net/wire_programs.cpp",
+    "web/src/protocol/messages.ts",
+    "sdk/python/caliper/_wire_programs.py",
+]
+
+[limit.ws_control_payload_bytes]
+summary = "Maximum payload in a WebSocket control frame."
+source = "RFC 6455 section 5.5 limits a control payload to 125 bytes."
+status = "active"
+class = "input_safety"
+value = 125
+bindings = [
+    "src/protocol/net/ws.cpp",
+]
+
+[limit.ws_close_reason_bytes]
+summary = "Maximum UTF-8 byte count of a WebSocket close reason."
+source = "RFC 6455 sections 5.5 and 5.5.1 reserve two bytes of the 125-byte control payload for the status code."
+status = "active"
+class = "input_safety"
+value = 123
+bindings = [
+    "sdk/python/caliper/_net.py",
+    "src/protocol/net/ws.cpp",
+]
+
+[limit.catalog_default_list]
+summary = "Default entries per catalog list page."
+reason = "none"
+removed_by = "Whole Publication"
+status = "active"
+class = "tuning"
+value = 100
+bindings = [
+    "src/core/catalog/catalog.h",
+]
+
+[limit.catalog_stats_elements]
+summary = "Elements per tensor statistics sample."
+reason = "none"
+removed_by = "Whole Publication"
+status = "active"
+class = "tuning"
+value = 67108864
+bindings = [
+    "src/core/catalog/catalog.h",
+]
+
+[limit.query_page_rows]
+summary = "Rows in a data query page when the caller omits its limit."
+reason = "none"
+removed_by = "Slow Commands as Jobs"
+status = "active"
+class = "tuning"
+value = 1000
+bindings = [
+    "src/core/session/session_catalog.cpp",
+    "src/core/loaders/store.h",
+]
+
+[limit.mnist_replace_initial_ms]
+unit = "ms"
+summary = "First delay after a transient Windows file replacement error."
+source = "Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The first delay is one millisecond. Each retry adds uniform jitter below the current delay."
+status = "active"
+class = "wait"
+value = 1
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_REPLACE_INITIAL_MS" },
+]
+
+[limit.mnist_replace_budget_ms]
+unit = "ms"
+summary = "Maximum retry interval for replacement of the viewer URL file on Windows."
+source = "Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The rename loop stops before a delay would reach the two-second budget."
+status = "active"
+class = "wait"
+value = 2000
+bindings = [
+    { file = "examples/mnist/train.cpp", name = "MNIST_REPLACE_BUDGET_MS" },
 ]

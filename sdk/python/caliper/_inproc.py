@@ -301,6 +301,8 @@ class Window:
         try:
             while worker.is_alive():
                 if self.offscreen or self._closed or user_closed:
+                    # Before Python 3.14 a Windows lock wait cannot take Ctrl-C.
+                    # Return to the interpreter until the worker exits.
                     worker.join(_limits.PY_TRAINING_JOIN_S)
                     continue
                 # Bounded: run_event_loop clears its stop flag on entry, so a
@@ -312,11 +314,12 @@ class Window:
         except KeyboardInterrupt:
             ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(worker.ident),
                                                        ctypes.py_object(KeyboardInterrupt))
-            worker.join()
+            # A native training call can defer the injected exception.
+            # Do not hold the main thread if it never returns to Python.
+            worker.join(_limits.PY_TRAINING_JOIN_S)
             raise
         finally:
             self._in_run = False
-        worker.join()
         if user_closed:
             self.close()
         if "error" in result:

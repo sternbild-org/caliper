@@ -121,6 +121,11 @@ CLOSE_OVERFLOW = 1008                # as the hub closes an overflowing send que
 FINAL_S = _limits.PY_NET_CLOSE_FINAL_S                        # close(): what the controls held back goes out within this
 
 
+def _close_reason(text: str) -> str:
+    """A Close frame must end at a complete UTF-8 character."""
+    return text.encode("utf-8")[:_limits.WS_CLOSE_REASON_BYTES].decode("utf-8", "ignore")
+
+
 class _Fatal(Exception):
     """Close the connection with ``code`` (after an optional fatal ERROR)."""
 
@@ -1535,9 +1540,9 @@ class _Listener:
         self.ws_server = await serve(
             self.handler, "127.0.0.1", port, process_request=self.process_request,
             compression=None, ping_interval=None, ping_timeout=None,
-            max_size=_wire.MAX_FRAME_BYTES, max_queue=16, write_limit=WRITE_LIMIT,
+            max_size=_wire.MAX_FRAME_BYTES, write_limit=WRITE_LIMIT,
             server_header=None, open_timeout=_limits.seconds(_wire.HANDSHAKE_TIMEOUT_MS),
-            close_timeout=_limits.PY_NET_SHUTDOWN_WAIT_S, logger=_log)
+            logger=_log)
         self.port = self.ws_server.sockets[0].getsockname()[1]
 
     def process_request(self, connection, request):
@@ -1574,26 +1579,26 @@ class _Listener:
         link = None
         try:
             if len(self.conns) > MAX_CONNECTIONS:
-                await ws.close(_wire.CLOSE_SERVER_FULL, "server full")
+                await self._close(ws, _wire.CLOSE_SERVER_FULL, "server full")
                 return
             try:
                 first = await asyncio.wait_for(ws.recv(), _limits.seconds(_wire.HANDSHAKE_TIMEOUT_MS))
             except asyncio.TimeoutError:
-                await ws.close(_wire.CLOSE_HANDSHAKE_TIMEOUT, "The peer did not complete the handshake.")
+                await self._close(ws, _wire.CLOSE_HANDSHAKE_TIMEOUT, "The peer did not complete the handshake.")
                 return
             if isinstance(first, str):
-                await ws.close(_wire.CLOSE_UNSUPPORTED_DATA, "binary frames only")
+                await self._close(ws, _wire.CLOSE_UNSUPPORTED_DATA, "binary frames only")
                 return
             try:
                 hello = _wire.decode(first)
             except _wire.WireError as e:
-                await ws.close(e.close_code, e.reason)
+                await self._close(ws, e.close_code, e.reason)
                 return
             except _wire.MessageError as e:
                 await self._fatal(ws, e.code, e.message, _wire.CLOSE_PROTOCOL_ERROR)
                 return
             if isinstance(hello, _wire.Bye):
-                await ws.close(_wire.CLOSE_NORMAL)
+                await self._close(ws, _wire.CLOSE_NORMAL)
                 return
             if not isinstance(hello, _wire.Hello):
                 await self._fatal(ws, _wire.ERR_BAD_REQUEST, "the first message is hello",
@@ -1649,11 +1654,35 @@ class _Listener:
                 s.producer.links.discard(link)
                 link.close()
 
-    async def _fatal(self, ws, code: str, text: str, close_code: int) -> None:
+    @staticmethod
+    def _blocked(ws) -> bool:
+        # asyncio pauses writes above the high watermark. A close frame would
+        # queue behind the same data, and only the absent reader could drain it.
+        transport = ws.transport
+        _, high = transport.get_write_buffer_limits()
+        return transport.get_write_buffer_size() > high
+
+    async def _close(self, ws, code: int = _wire.CLOSE_NORMAL, reason: str = "",
+                     final: bytes | None = None) -> None:
+        if self._blocked(ws):
+            ws.transport.abort()
+            return
+        if final is not None:
+            try:
+                await asyncio.wait_for(ws.send(final), _limits.PY_FINAL_SEND_S)
+            except Exception:
+                ws.transport.abort()
+                return
+        # A close can itself pause writes. websockets checks its handshake
+        # deadline only after drain returns. Abort the transport even in drain.
+        abort = asyncio.get_running_loop().call_later(_limits.PY_PEER_CLOSE_S, ws.transport.abort)
         try:
-            await ws.send(_wire.encode(_wire.Error(code, text, True)))
+            await ws.close(code, _close_reason(reason))
         finally:
-            await ws.close(close_code, text[:120])
+            abort.cancel()
+
+    async def _fatal(self, ws, code: str, text: str, close_code: int) -> None:
+        await self._close(ws, close_code, text, _wire.encode(_wire.Error(code, text, True)))
 
     async def run(self, ws, link: Link) -> None:
         tasks = {
@@ -1671,19 +1700,14 @@ class _Listener:
         for t in done:
             exc = t.exception()
             if isinstance(exc, _Fatal):
+                final = None
                 if exc.error and exc.code != _wire.CLOSE_NORMAL:
-                    try:
-                        await asyncio.wait_for(
-                            ws.send(_wire.encode(_wire.Error(_wire.ERR_BAD_REQUEST, exc.error, True))), _limits.PY_FINAL_SEND_S)
-                    except Exception:
-                        pass
-                try:                                 # a peer that reads nothing cannot take the close
-                    await asyncio.wait_for(ws.close(exc.code, exc.reason[:120]), _limits.PY_PEER_CLOSE_S)
-                except asyncio.TimeoutError:
-                    ws.transport.abort()
-            elif exc is not None:
+                    final = _wire.encode(_wire.Error(_wire.ERR_BAD_REQUEST, exc.error, True))
+                await self._close(ws, exc.code, exc.reason, final)
+                return
+            if exc is not None:
                 raise exc
-        await ws.close()
+        await self._close(ws)
 
     async def _reader(self, ws, link: Link) -> None:
         from websockets.exceptions import ConnectionClosed
@@ -1768,24 +1792,13 @@ class _Listener:
                         and not self.s.counters["pump_errors"])
             reason = _wire.BYE_NORMAL if finished else _wire.BYE_SHUTDOWN
             bye = _wire.encode(_wire.Bye(reason, "the producer is closing"))
-            try:
-                await asyncio.wait_for(ws.send(bye), _limits.PY_FINAL_SEND_S)
-            except Exception:
-                finished = False
-            try:
-                if finished:
-                    await ws.close(_wire.CLOSE_NORMAL, reason)
-                    return
-                await asyncio.wait_for(ws.close(_wire.CLOSE_GOING_AWAY, "shutdown"), _limits.PY_NET_SHUTDOWN_WAIT_S)
-            except Exception:
-                pass
+            code = _wire.CLOSE_NORMAL if finished else _wire.CLOSE_GOING_AWAY
+            await self._close(ws, code, reason, bye)
+
         await asyncio.gather(*(close_one(ws, link) for ws, link in self.conns.items()), return_exceptions=True)
         if self.ws_server is not None:
             self.ws_server.close()
-            try:
-                await asyncio.wait_for(self.ws_server.wait_closed(), _limits.PY_PEER_CLOSE_S)
-            except asyncio.TimeoutError:
-                pass
+            await self.ws_server.wait_closed()
 
 
 # ===========================================================================
@@ -1837,7 +1850,7 @@ class NetServer:
         self._thread.start()
         fut = asyncio.run_coroutine_threadsafe(self._start(port), self._loop)
         try:
-            fut.result(_limits.PY_LISTEN_WAIT_S)
+            fut.result()
         except BaseException:
             self._stop_loop()
             raise
@@ -1873,7 +1886,7 @@ class NetServer:
                 for t in left:
                     t.cancel()
                 if left:
-                    self._loop.run_until_complete(asyncio.wait(left, timeout=_limits.PY_NET_SHUTDOWN_WAIT_S))
+                    self._loop.run_until_complete(asyncio.gather(*left, return_exceptions=True))
                 self._loop.run_until_complete(self._loop.shutdown_asyncgens())
             except Exception:
                 pass
@@ -2038,7 +2051,7 @@ class NetServer:
                 # gathered series values (moved only if this thread gathered
                 # them) and queued snapshots
                 self.ring.flush(timeout=_limits.PY_CLOSE_FLUSH_TIMEOUT_S)
-                asyncio.run_coroutine_threadsafe(self._drain(_limits.PY_CLOSE_FLUSH_TIMEOUT_S), self._loop).result(_limits.PY_DRAIN_WAIT_S)
+                asyncio.run_coroutine_threadsafe(self._drain(_limits.PY_CLOSE_FLUSH_TIMEOUT_S), self._loop).result()
             except Exception:
                 self._finished = False
         else:
@@ -2049,13 +2062,17 @@ class NetServer:
         self.ring.close()
         self.transport.n_attached = 0
         _unroute(self)
-        if self._loop.is_running():
-            fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
-            try:
-                fut.result(_limits.PY_STOP_WAIT_S)
-            except Exception:
-                pass
-        self._stop_loop()
+        if self._loop.is_running() and threading.current_thread() is self._thread:
+            # A callback on this loop cannot wait for its own shutdown coroutine.
+            self._loop.create_task(self._shutdown()).add_done_callback(lambda _: self._loop.stop())
+        else:
+            if self._loop.is_running():
+                fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
+                try:
+                    fut.result()
+                except Exception:
+                    pass
+            self._stop_loop()
         q = self.producer._event_q
         if q is not None:
             q.put(None)
@@ -2094,7 +2111,7 @@ class NetServer:
         if self._loop.is_running():
             self._loop.call_soon_threadsafe(self._loop.stop)
         if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(_limits.PY_NETWORK_JOIN_S)
+            self._thread.join()
 
     def __enter__(self):
         return self

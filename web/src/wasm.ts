@@ -45,6 +45,8 @@ export interface WasmOptions {
   assetBase: string;
   /** 'frames': page-fed binary wire v3 frames with no WebSocket. */
   feed?: 'frames';
+  /** The module stopped after a rendering error. */
+  onStopped?(message: string): void;
   /** feed 'frames': outgoing wire v3 frames from the WebAssembly view. */
   onFrame?: (bytes: Uint8Array, handle: WasmHandle) => void;
   /** Every selection the module's views make; the module has already sent it to the producer. */

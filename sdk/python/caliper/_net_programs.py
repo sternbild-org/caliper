@@ -180,10 +180,11 @@ class ProgramsPort:
     def _run(self) -> None:
         while True:
             try:
-                link, msg = self._jobs.get(timeout=_PERIOD_S if self._installed else _limits.PY_PROGRAMS_IDLE_POLL_S)
+                # With no state to publish, only a job or the close sentinel can change it.
+                period = _PERIOD_S if self._installed or self._local else None
+                link, msg = self._jobs.get(timeout=period)
             except queue.Empty:
-                if self._installed or self._local:
-                    self._tick()
+                self._tick()
                 continue
             if link is None:                         # close(): the last job
                 self._remove_all()

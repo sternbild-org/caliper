@@ -263,6 +263,7 @@ export class ReplaySource implements StreamClient {
   private playFrame: number | null = null;
   private started = false;
   private closed = false;
+  private readonly load = new AbortController();
   private readonly listeners = new Set<StreamListener>();
   private readonly timelineListeners = new Set<() => void>();
   private readonly subs = new Map<number, Sub>();
@@ -318,6 +319,8 @@ export class ReplaySource implements StreamClient {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.load.abort();
+    this.resolveReady();
     this.pause();
     this.state = 'ended';
     emit(this.listeners, 'onStatus', 'ended');
@@ -557,7 +560,7 @@ export class ReplaySource implements StreamClient {
 
   private async fetchAndLoad(): Promise<void> {
     try {
-      const res = await fetch(this.src, { mode: 'cors', credentials: 'omit' });
+      const res = await fetch(this.src, { mode: 'cors', credentials: 'omit', signal: this.load.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status} loading ${this.src}`);
       let bytes: Uint8Array | ArrayBuffer;
       if (this.onProgress && res.body && typeof res.body.getReader === 'function') {
