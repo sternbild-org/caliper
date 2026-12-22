@@ -45,6 +45,8 @@
 // prompt capabilities.
 #include <core/platform/subprocess.h>
 
+#include "../../../../tests/support/test_wait.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -394,7 +396,14 @@ void learning_rate(const json& id) {
 // One Caliper command as a tool call row: in progress, then completed or failed.
 json caliper_call(Mcp& mcp, const std::string& row, const std::string& tool, const char* kind, const json& args) {
     update(tool_call(row, tool, kind, "in_progress", args));
-    const json r = mcp.answer(mcp.call(tool, args));
+    json r = mcp.answer(mcp.call(tool, args));
+    // The next tool can depend on this job. In particular, the document
+    // still has unsaved changes until the drain applies the save reply.
+    if (r.contains("job")) {
+        json response{{"ok", true}, {"result", std::move(r)}};
+        caliper_test::follow_command_job(response, [&](const json& query) { return mcp.call("events_wait", query); });
+        r = response.at("ok") == true ? response.at("result") : json{{"error", response.at("error")}};
+    }
     tool_status(row, r.contains("error") ? "failed" : "completed");
     return r;
 }
