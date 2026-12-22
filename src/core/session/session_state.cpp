@@ -164,8 +164,9 @@ SessionStateWriter::SessionStateWriter(std::function<void(const std::string&)> r
                   lock.unlock();
                   report(e.what());
               }
-              if (last) return;
               lock.lock();
+              if (write) finished_.push_back(std::move(write));
+              if (last) return;
           }
       }) {}
 
@@ -173,6 +174,10 @@ SessionStateWriter::~SessionStateWriter() { close(); }
 
 void SessionStateWriter::schedule(std::function<void()> snapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
+    // The lock orders the writer's last read before the drain reuses a document,
+    // preview or history stack. At most the active and pending writes can finish
+    // between submissions.
+    finished_.clear();
     failed_ = {};
     pending_ = std::move(snapshot);
     wake_.notify_one();
