@@ -58,12 +58,6 @@ MetricsStore& host_metrics_store();
 class FeedStore;
 FeedStore& host_feed_store();
 
-// The process-wide artifact store backing caliper.artifacts.v1 (§7.8).
-// Opened by services_init() under the app data dir; may be unopened if the
-// disk failed (the service is still vended, its thunks no-op).
-class ArtifactStore;
-ArtifactStore& host_artifact_store();
-
 // The process-wide data store backing caliper.data.v1 (§7.7). Opened by
 // services_init() at caliper::app_data_path("data.duckdb"); may be unopened
 // (thunks fail with last_error, never crash).
