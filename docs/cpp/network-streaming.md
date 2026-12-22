@@ -31,7 +31,7 @@ When you call `serve()` without a custom token, the session generates a random 1
 
 During the handshake, the session and each viewer exchange `HELLO` and `WELCOME` flags under [Caliper Net 3.2](../reference/wire-protocol-3-2.md).
 
-The session advertises controls independently of the control option. `ServeOptions::control` and `ConnectOptions::control` set permission. The session advertises `programs` when `programs` is `true` or `enable_programs(true)` enables it. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
+The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session advertises `programs` when `programs` is `true` or `enable_programs(true)` enables it. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
 
 ## Latest-Wins Snapshots and Data Views
 
@@ -59,7 +59,7 @@ After the tunnel opens, attach Caliper App on macOS with `caliper --url <http-ur
 
 ## Security and Limits
 
-The network sender binds exclusively to `127.0.0.1` and accepts loopback connections only. HTTP requests must supply a loopback `Host` header, and A WebSocket upgrade requires an allowed host and a valid session token. If the request includes `Origin`, the server also checks it.
+The network sender binds exclusively to `127.0.0.1` and accepts loopback connections only. HTTP requests must supply a loopback `Host` header. A WebSocket upgrade requires an allowed host and a valid session token. If the request includes `Origin`, the server also checks it.
 
 The shared HTTP listener uses the [nginx 1.28.0 defaults](https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c).
 It allows 60 seconds for the complete request head and 60 seconds between body reads or response writes.
@@ -75,7 +75,7 @@ A blocked socket write uses the [nginx send timeout](https://nginx.org/en/docs/h
 | Limit | Default Value |
 |---|---|
 | Bind Address | `127.0.0.1` (loopback only) |
-| Maximum Connections With a Complete Protocol Handshake | `64` (`kDefaultMaxConnections`, via `ServeOptions::max_connections`) |
+| Viewer Admission Limit at the Hello Message | `64` (`kDefaultMaxConnections`, via `ServeOptions::max_connections`) |
 | Retained Series Capacity | `1,048,576` floats (`kSeriesNetworkRetain`, floor `4,096`) |
 | Scene Resource Split Size | `8` MiB per `RESOURCE` part |
 | Protocol Endpoint | `/v3/stream` (Caliper Net wire protocol 3.2) |
