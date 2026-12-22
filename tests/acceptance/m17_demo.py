@@ -393,8 +393,8 @@ def undo_steps(history: dict) -> list[dict]:
     return history.get("undo") or []
 
 
-def approved(app: App, approvals: Path, name: str, args: dict, done) -> None:
-    """Check the effect after the decision and any resulting job."""
+def approved(app: App, approvals: Path, name: str, args: dict, done) -> dict:
+    """Check the effect after the decision and any resulting job, and return the result."""
     def read(query):
         return app.command("events.wait", query)
 
@@ -409,6 +409,7 @@ def approved(app: App, approvals: Path, name: str, args: dict, done) -> None:
         raise Fail(f"{name}: {json.dumps(answer)[:900]}")
     if not done():
         raise Fail(f"{name}: the command ended but its postcondition failed")
+    return answer["result"]
 
 
 def history_move(app: App, approvals: Path, name: str) -> None:
@@ -959,7 +960,7 @@ def drive(a) -> dict:
         #    and assert the exact exit reason for SIGKILL.
         if MNIST_ID not in second.instruments():
             raise Skip(f"{MNIST_ID} is not built (give --instruments)")
-        launch_reply = second.http("POST", f"/instruments/{MNIST_ID}/launch")
+        launch_reply = approved(second, approvals, "app.launch", {"id": MNIST_ID}, lambda: True)
         hosts = budget.until(
             "the C++ MNIST instrument host process",
             second.instrument_hosts,

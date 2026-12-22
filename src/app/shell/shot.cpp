@@ -405,8 +405,9 @@ int run_shot(const CommandLine& cl) {
                      (on_blueprint && blueprint_frames < kBlueprintSettle)) &&
                     alive && !g_stop;
          ++f) {
-        // The API's calls of this frame: the instruments and launches now,
-        // before the frame is drawn, and captures once it is rendered.
+        // The API's calls of this frame: the instruments now, before the
+        // frame is drawn, and captures once it is rendered. take() also hands
+        // the commands to the session, a launch with them.
         std::vector<uint64_t> captures;
         if (s.api) {
             for (const caliper_api::Call& c : s.api->take()) {
@@ -415,9 +416,7 @@ int run_shot(const CommandLine& cl) {
                 } else if (c.kind == caliper_api::Call::Kind::Capture) {
                     captures.push_back(c.ticket);
                 } else {
-                    const LaunchOutcome o = launch(c.instrument_id);
-                    if (o.status == 200) s.api->reply(c.ticket, 200, o.body);
-                    else s.api->reply_error(c.ticket, o.status, o.body);
+                    s.api->reply_error(c.ticket, 404, "a headless shot serves no audio clip");
                 }
             }
         }
