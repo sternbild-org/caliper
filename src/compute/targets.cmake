@@ -39,16 +39,23 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(_live_os linux)
     endif()
+    # The C++ sender needs session ownership without the reader or the Metal wrapper.
+    add_library(caliper_live_ownership STATIC src/compute/live/platform/ownership_${_live_os}.cpp)
+    target_include_directories(caliper_live_ownership PUBLIC ${CMAKE_SOURCE_DIR}/sdk/c/include)
+    target_link_libraries(caliper_live_ownership PUBLIC caliper::sdk caliper_app_paths)
+    # Both the sender and the Python module embed this private implementation.
+    set_target_properties(caliper_live_ownership PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON
+        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
     add_library(caliper_live_posix OBJECT
         src/compute/live/discovery.cpp
         src/compute/live/platform/discovery_${_live_os}.cpp
         src/compute/live/platform/reader_${_live_os}.cpp
-        src/compute/live/platform/ownership_${_live_os}.cpp
         src/compute/live/platform/publication_posix.cpp
         src/compute/live/platform/publication_${_live_os}.cpp
         src/compute/live/live_client.cpp
         src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net caliper_audio_config)
+    target_link_libraries(caliper_live_posix PUBLIC caliper_live_ownership caliper_net caliper_audio_config)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     if(APPLE)

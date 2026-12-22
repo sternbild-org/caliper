@@ -740,7 +740,7 @@ endif()
 # the hub. Headless, like caliper_net, so the unit tests link it directly; the
 # app's side (src/app/api/app_api.cpp) is in the caliper executable.
 add_library(caliper_api STATIC src/app/api/api_server.cpp)
-target_link_libraries(caliper_api PUBLIC caliper_net)
+target_link_libraries(caliper_api PUBLIC caliper_net PRIVATE caliper_audio_config)
 set_target_properties(caliper_api PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 

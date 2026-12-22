@@ -2,6 +2,7 @@
 #include "compute/live/platform/ownership_linux.h"
 #include "compute/live/live_cuda.h"
 #include "protocol/base/cuda_driver.h"
+#include <dlfcn.h>
 
 namespace caliper_live {
 // An open descriptor remains tied to the original object even if the name
