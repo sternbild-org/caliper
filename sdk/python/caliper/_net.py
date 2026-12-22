@@ -1916,7 +1916,9 @@ class NetServer:
             if (self.ring.pending or self.ring.views_version != p.views_version
                     or (sc is not None and sc.pending)
                     or any(st.watched and st.q for st in list(self.ring.series.values()))):
-                continue
+                # The writer and reader share this loop. A producer can queue a new
+                # snapshot during every pass, so schedule the next pass behind ready tasks.
+                self._loop.call_soon(self._pump_wake.set)
             await self._pump_wake.wait(IDLE_S)
             self._pump_idle = False
 
