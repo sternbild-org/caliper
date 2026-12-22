@@ -1218,8 +1218,14 @@ endif()
 if(NOT CALIPER_WITH_BUILDER AND (APPLE OR WIN32))
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        # Only the Mac recent list uses flock on the data directory.
+        if(APPLE)
+            set(_project_probe platform/workspace_mac.py)
+        else()
+            set(_project_probe test_no_builder_workspace.py)
+        endif()
         add_test(NAME caliper_no_builder_project
-                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install/test_no_builder_workspace.py $<TARGET_FILE:caliper>)
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install/${_project_probe} $<TARGET_FILE:caliper>)
         set_tests_properties(caliper_no_builder_project PROPERTIES LABELS "landing" TIMEOUT 0 RESOURCE_LOCK gpu
             SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
     endif()
