@@ -1693,6 +1693,10 @@ def serve(port: int = 0, *, control: bool = True):
     browser page, the notebook widget and Caliper App. A second call while the server runs
     returns the same server. [`close`][caliper.close] stops it.
 
+    The output of a [managed run](../agents/managed-runs.md) is a log, thus `serve` prints no link
+    there. [`watch`][caliper.watch] writes it into the private file that `CALIPER_RUN_LINK_FILE`
+    names.
+
     The server listens on 127.0.0.1 only and makes a new random session token. While it listens,
     it writes a JSON file in the `streams/` subfolder of the Caliper data folder
     (`$CALIPER_DATA_DIR` when set, see [Environment](../reference/folders-and-environment.md)).

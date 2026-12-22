@@ -117,7 +117,7 @@ The side that opens a connection is its **client**. The side that accepts it is 
 | Viewer to hub | A viewer | The hub |
 | Producer to hub | A producer | The hub |
 
-`caliper.serve(port=0)` listens on 127.0.0.1 and prints `http://127.0.0.1:<port>/?token=<token>`. The viewer page reads the token from its own address. It then connects to `ws://<same host>/v3/stream?token=<token>`. A viewer written for `caliper.serve()` works against the hub unchanged, because a server that holds exactly one session attaches a new viewer to it.
+`caliper.serve(port=0)` listens on 127.0.0.1. Its link is `http://127.0.0.1:<port>/?token=<token>`. It prints this link outside a [managed run](../agents/managed-runs.md#logs-and-files). The viewer page reads the token from its own address. It then connects to `ws://<same host>/v3/stream?token=<token>`. A viewer written for `caliper.serve()` works against the hub unchanged, because a server that holds exactly one session attaches a new viewer to it.
 
 The pages use these terms with one meaning each:
 

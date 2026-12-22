@@ -2242,6 +2242,8 @@ _producer = None                     # the route's server: serve()'s, or connect
 def serve(port: int = 0, control: bool = True) -> NetServer:
     """Start (or return) the stream server of this process. See caliper.serve."""
     import caliper
+    from . import _managed
+    managed = _managed.current() is not None      # before the server starts: a wrong variable raises
     with caliper.LOCK:
         s = current_server()
         if s is not None:
@@ -2260,7 +2262,10 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
         s._stream_file = sf
         s.producer.stream_file = sf
         sf.write()
-    print(s.url, flush=True)
+    # The output of a managed run is a log that run.logs returns to agents, thus the link of the run
+    # goes only into its private link file (caliper._managed).
+    if not managed:
+        print(s.url, flush=True)
     from ._assets import note_missing_views
     note_missing_views()
     return s

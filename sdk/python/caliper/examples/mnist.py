@@ -717,9 +717,11 @@ def main(argv: list[str] | None = None) -> int:
                            probe_x, probe_y, proj, device, **run_kwargs)
         elif args.mode == "app":
             server = caliper._server
+            # The output of a managed run is a log, thus the link stays in the link file of the run.
+            link = "" if managed is not None else f", or open {server.url}"
             print(
                 f"stream {server.session} (pid {os.getpid()}): in Caliper, press F4 "
-                f"(Attach to process) and open this script's row, or open {server.url}",
+                f"(Attach to process) and open this script's row{link}",
                 flush=True,
             )
             if not wait_for_app(args.wait):
