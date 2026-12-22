@@ -62,3 +62,20 @@ test('A refused session leaves the tab, and a tab without one reads as a refused
   tab.setItem(SESSION_KEY, '{"token": 7}');
   assert.equal(storedSession(tab), null);
 });
+
+test('A refused launch code cannot become a viewer credential', async () => {
+  const tab = new TabStorage();
+  const server = app('launch');
+  await exchangeLinkToken(base, 'launch', tab, server.send);
+  const replay = await exchangeLinkToken(base, 'launch', tab, server.send);
+  assert.equal(replay.token, '');
+  assert.equal(replay.assetToken, '');
+});
+
+test('A lost exchange leaves the launch code out of the viewer link', async () => {
+  const credentials = await exchangeLinkToken(base, 'launch', new TabStorage(), async () => {
+    throw new TypeError('offline');
+  });
+  assert.equal(credentials.token, '');
+  assert.equal(credentials.assetToken, '');
+});

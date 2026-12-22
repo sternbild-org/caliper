@@ -73,7 +73,8 @@ test.describe('Browser Display Transitions', () => {
     expect((await pageState(page)).layoutLocked).toBe(false);
     expect(await canvas?.evaluate((element) => element === document.querySelector('#canvas'))).toBe(true);
     expect(mock.requests.filter((r) => !r.name.startsWith('GET ')).every((r) =>
-      r.name === 'page.snapshot' && r.args.instrument === undefined && r.headers['x-caliper-origin'] === 'ui')).toBe(true);
+      (r.name === 'page.snapshot' || r.name === 'events.wait') &&
+      r.args.instrument === undefined && r.headers['x-caliper-origin'] === 'ui')).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn'), timeout: 0 });
   });
 

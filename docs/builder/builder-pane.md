@@ -134,7 +134,11 @@ Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to 
 
 Click **Open in browser** to open the instrument in your default browser. Caliper Web draws the blueprint on display in the app, including unsaved changes. Use the run controls in either window to pause, resume, step or change a parameter. The transport of a browser session moves the session cursor. Layout changes and picks stay on the browser page. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
 
-The browser session follows the open instrument. When you change tabs or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser draws a valid snapshot. The button is disabled, with the reason in its tooltip, for a blueprint that was never saved and for an instrument written as a blueprint found outside the workspace.
+Both windows show the same approval cards. You can approve or deny a request in either window.
+The first decision takes the card. Use the app window to set a permission rule.
+A viewer link shows no cards.
+
+The browser session follows the open instrument. When you change tabs or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser receives the open cards and draws a valid snapshot. The button is disabled, with the reason in its tooltip, for a blueprint that was never saved and for an instrument written as a blueprint found outside the workspace.
 
 The link carries a single-use launch code, which the page exchanges for a browser session that reads the instrument open in the app. A new link ends the browser session of the last one. If you started the app without `--api`, the button starts Caliper API as the side chat does. It uses a free port of 127.0.0.1 only, with new tokens, and the status bar shows `api 127.0.0.1:<port>`. The HTTP interface stays on until the app quits, because the browser page continues to read the instrument's data. [Caliper API](../agents/http-api.md#app-startup) describes what the link carries and who can use it.
 

@@ -267,7 +267,7 @@ test.describe('WebGPU Instrument Page', () => {
       };
       const frame = { panels: [panelData('message', 'text')] };
       let answer = snapshot(instrument, blueprint, { frame });
-      const app: MockApp = { snapshots: { [instrument]: answer }, requests: [] };
+      const app: MockApp = { snapshots: { [instrument]: answer }, requests: [], session: fault === 'device' };
       const consoleMessages: { type: string; text: string }[] = [];
       page.on('console', (message) => consoleMessages.push({ type: message.type(), text: message.text() }));
       let navigations = 0;
@@ -297,6 +297,12 @@ test.describe('WebGPU Instrument Page', () => {
             return route.fulfill({ json: { token: sessionToken, asset_token: TOKEN } });
           }
           return route.fulfill({ status: req.method() === 'DELETE' ? 204 : 401 });
+        });
+        await page.route(`${ORIGIN}/v0/commands/events.wait`, async (route) => {
+          const req = route.request();
+          if (req.headers().authorization !== `Bearer ${sessionToken}`) return route.fulfill({ status: 401 });
+          if (req.postDataJSON().snapshot)
+            return route.fulfill({ json: { ok: true, result: { cursor: 1, lost: 0, events: [] } } });
         });
         await page.route(`${ORIGIN}/v0/commands/page.snapshot`, async (route) => {
           const req = route.request();
@@ -622,6 +628,83 @@ test.describe('HTML Page States', () => {
     await page.goto(`${ORIGIN}/v0/blueprint?token=nope&instrument=run42-dashboard`);
     await expect(page.getByRole('heading', { name: 'Access refused' })).toBeVisible();
     await expect(page.locator(PAGE_CANVAS)).toHaveCount(0);
+  });
+
+  test('the launch code leaves the address before the exchange returns', async ({ page }) => {
+    await mockApp(page, { session: true, requests: [], snapshots: {} });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`${ORIGIN}/v0/session`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    const exchange = page.waitForRequest((r) => r.url() === `${ORIGIN}/v0/session`);
+    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}&instrument=review`);
+    await exchange;
+    const address = page.url();
+    release();
+    expect(address).toBe(`${ORIGIN}/v0/blueprint?instrument=review`);
+    await page.getByRole('heading', { name: 'WebGPU unavailable' }).waitFor();
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(1);
+  });
+
+  test('a new launch refuses the stale tab on reload and clears its credential', async ({ page }) => {
+    await mockApp(page, { session: true, requests: [], snapshots: {} });
+    await openBlueprint(page, 'review');
+    await page.getByRole('heading', { name: 'WebGPU unavailable' }).waitFor();
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(1);
+    const exchanges: string[] = [];
+    await page.route(`${ORIGIN}/v0/session`, (route) => {
+      exchanges.push(route.request().method());
+      return route.fallback();
+    });
+    await page.route(`${ORIGIN}/v0/commands/page.snapshot`, (route) => route.fulfill({ status: 401 }));
+    await page.reload();
+    await page.getByRole('heading', { name: 'Access refused' }).waitFor();
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+    expect(exchanges).toEqual([]);
+    expect(await page.locator(PAGE_CANVAS).count()).toBe(0);
+  });
+
+  test('a page at another port has no tab credential and cannot frame the instrument', async ({ page }) => {
+    await mockApp(page, { session: true, requests: [], snapshots: {} });
+    await openBlueprint(page, 'review');
+    await page.getByRole('heading', { name: 'WebGPU unavailable' }).waitFor();
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(1);
+    const other = 'http://127.0.0.1:7400/';
+    await page.route(other, (route) => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
+    await page.goto(other);
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+    const blocked = page.waitForEvent('console', (message) =>
+      message.type() === 'error' && message.text().includes('frame-ancestors'));
+    await page.evaluate((url) => {
+      const child = document.createElement('iframe');
+      child.src = url;
+      document.body.appendChild(child);
+    }, `${ORIGIN}/v0/blueprint?instrument=review`);
+    await blocked;
+    expect(await page.locator('iframe').count()).toBe(1);
+    expect(await page.frameLocator('iframe').locator(PAGE_CANVAS).count()).toBe(0);
+  });
+
+  test('a new tab after a close has no credential for the active session', async ({ context, page }) => {
+    const app = { session: true, requests: [], snapshots: {} };
+    const ends: string[] = [];
+    context.on('request', (request) => {
+      if (request.method() === 'DELETE') ends.push(request.url());
+    });
+    await mockApp(page, app);
+    await openBlueprint(page, 'review');
+    await page.getByRole('heading', { name: 'WebGPU unavailable' }).waitFor();
+    const clean = page.url();
+    await page.close();
+    const fresh = await context.newPage();
+    await mockApp(fresh, app);
+    await fresh.goto(clean);
+    await fresh.getByRole('heading', { name: 'Access refused' }).waitFor();
+    expect(await fresh.evaluate(() => sessionStorage.length)).toBe(0);
+    expect(ends).toEqual([]);
+    await fresh.close();
   });
 
   test('a browser without WebGPU shows the fallback plate', async ({ page }) => {

@@ -6,7 +6,7 @@ import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
 import { PRODUCTS } from '../../../sdk/js/names.gen.js';
 import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
 import { hasAdapter, LOADER_FILE } from '../../../sdk/js/wasm.js';
-import { SessionConnection, type ControlContext } from './connection.js';
+import { SessionConnection, type ControlContext, type SessionEvent } from './connection.js';
 
 export interface PageCredentials { token: string; assetToken: string; origin: 'viewer' | 'ui'; audio: boolean }
 
@@ -26,6 +26,7 @@ interface CloseResult { ok: boolean; error?: PageError }
 
 type Connection = 'connecting' | 'connected' | 'offline';
 type PageAction =
+  | { kind: 'events'; snapshot: boolean; events: SessionEvent[] }
   | { kind: 'layout-lock'; locked: boolean }
   | { kind: 'close-panel' | 'close-control'; id: string };
 
@@ -97,6 +98,8 @@ export class BlueprintPage {
   private audioFrame = 0;
   private hasDrawn = false;
   private validAnswer = false;
+  private watching: SessionHandle | null = null;
+  private listed = false;
   private publishInfo = false;
   private readonly connection: SessionConnection;
 
@@ -130,6 +133,8 @@ export class BlueprintPage {
 
   stop(): void {
     this.reads.abort();
+    this.watching = null;
+    this.listed = false;
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.disposeAudio();
@@ -281,6 +286,31 @@ export class BlueprintPage {
     list.hidden = false;
   }
 
+  // A new connection starts with the whole list. The next frame can restore input
+  // only after both the instrument and the list belong to this connection.
+  private async watch(handle: SessionHandle): Promise<void> {
+    const signal = this.reads.signal;
+    this.watching = handle;
+    try {
+      const code = await this.connection.follow((events, snapshot) => {
+        if (this.handle !== handle || signal.aborted) return;
+        const changes = events.filter((event) => event.kind === 'approval');
+        if (snapshot || changes.length) handle.pageAction({ kind: 'events', events: changes, snapshot });
+        if (snapshot) this.listed = true;
+      });
+      if (!signal.aborted && this.handle === handle && (code === 'http.401' || code === 'http.403')) {
+        this.showCommandError(code);
+        return;
+      }
+    } catch {
+      // A lost read ends this watch. The next frame from the app starts a new list.
+    }
+    if (signal.aborted || this.handle !== handle) return;
+    this.watching = null;
+    this.listed = false;
+    this.showOffline();
+  }
+
   private async readSnapshot(): Promise<void> {
     // Validate access before the loader fetches assets. The app session follows the open instrument.
     const instrument = this.snapshotInstrument;
@@ -336,7 +366,8 @@ export class BlueprintPage {
       }
       return;
     }
-    this.validAnswer = true;
+    if (this.credentials.origin === 'ui' && !this.watching) void this.watch(handle);
+    this.validAnswer = this.credentials.origin === 'viewer' || this.listed;
     this.publishInfo = true;
     const previous = this.info;
     if (info.replacing || !previous || previous.instrument !== info.instrument || previous.openInApp !== info.openInApp ||

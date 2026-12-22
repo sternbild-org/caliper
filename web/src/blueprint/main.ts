@@ -30,8 +30,11 @@ addEventListener('pagehide', (event) => {
   if (!event.persisted) page.dispose();
 });
 
+// The two types of link share the query field. Remove it before the network
+// request and restore the address only for a viewer link.
+holdSession();
 void exchangeLinkToken(base, link).then((exchanged) => {
   Object.assign(credentials, exchanged);
-  if (credentials.origin === 'ui') holdSession();
+  if (link && credentials.origin === 'viewer' && credentials.token) history.replaceState(history.state, '', base.href);
   page.start();
 });

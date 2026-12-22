@@ -151,3 +151,44 @@ test('a series reads table:signal and bound text reflects local state', async ({
   expect(await summary()).toBe('Latest 0.745  |  Gain 2.75  |  Boosts 4');
   expect(app.requests.filter((r) => !r.name.startsWith('GET ')).every((r) => r.name === 'page.snapshot')).toBe(true);
 });
+
+test('a decision in the approval strip reaches the session once and its event closes the card', async ({ page }) => {
+  const blueprint = {
+    caliper_blueprint: 4, instrument: { title: 'Review' },
+    panel: [{ id: 'note', primitive: 'text', options: { text: 'Review' } }], layout: 'note',
+  };
+  const card = {
+    name: 'instrument.save', origin: 'mcp', who: 'Caliper MCP', what: 'instrument.save · review',
+    loss: 'Instrument review overwritten', detail: '', body_lines: [], review: false, diff: [], full_diff: '',
+    warnings: [], panels: [], rules: false, rule: '',
+  };
+  const approval = { kind: 'approval', approval: 'ap-1', command: card.name };
+  let publish!: (event: Json) => void;
+  const decision = new Promise<Json>((resolve) => { publish = resolve; });
+  const app: MockApp = {
+    session: true, requests: [],
+    snapshots: { '': snapshot('review', blueprint, { frame: { panels: [panelData('note', 'text')] } }) },
+    events: (args) => {
+      if (args.snapshot) return { cursor: 1, lost: 0, events: [{ ...approval, state: 'requested', card }] };
+      if (args.cursor === 1) return decision;
+      return undefined;
+    },
+    command: (name, args) => {
+      if (name !== 'approval.decide') return;
+      publish({ cursor: 2, lost: 0, events: [{ ...approval, state: 'denied' }] });
+      return { ok: true, id: 'decision', result: args };
+    },
+  };
+  await mockApp(page, app);
+  await openBlueprint(page, 'review');
+  const { page: shown } = await waitForBlueprintDraw(page, { approvals: 1 });
+  expect(shown.approvals[0].id).toBe(approval.approval);
+  const next = page.waitForRequest((r) => r.url().endsWith('/events.wait') && r.postDataJSON().cursor === 2);
+  await clickCanvas(page, shown.approvals[0].deny);
+  await next;
+  const { page: ended } = await waitForBlueprintDraw(page, { approvals: 0 });
+  expect(ended.approvals).toEqual([]);
+  expect(app.requests.filter((r) => r.name === 'approval.decide').map((r) => r.args)).toEqual([
+    { approval: approval.approval, decision: 'deny' },
+  ]);
+});

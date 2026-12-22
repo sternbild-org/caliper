@@ -927,6 +927,13 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     const int held = send_command(port, "run.start", {{"script", "scripts/train.py"}}, "mcp");
     const std::string agents = approval_id(held);
     REQUIRE_FALSE(agents.empty());
+    const json self = {{"approval", agents}, {"decision", "approve"}};
+    CHECK(error_code(command(port, "approval.decide", self, "mcp")) == "command.not_allowed");
+    auto permanent = self;
+    permanent["scope"] = "always";
+    for (const char* origin : {"mcp", "agent", "api", "ui"})
+        CHECK(error_code(command(port, "approval.decide", permanent, origin)) == "command.invalid_args");
+    CHECK(runner.started() == 0);
     const json agent_card = lookup(agents);
     CHECK(agent_card["state"] == "pending");
     CHECK(agent_card["review"].is_object());

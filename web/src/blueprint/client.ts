@@ -56,22 +56,24 @@ function sessionStore(): Storage | null {
 }
 
 /**
- * The page's credentials. A token in the link wins: a launch code gives the session's
- * credentials, which the tab stores. Any other answer keeps the token as the viewer's:
- * the viewer token's {"origin": "viewer"}, an app without the route, and a refused token,
- * whose reads the app then refuses too, so that the page shows Access refused. A link
- * without a token reads the tab's stored session, as after a reload.
+ * A link wins over stored credentials. The app identifies a viewer link.
+ * An older app without this endpoint serves viewer links only. A failed
+ * exchange must never put an unconfirmed launch code back in the address.
+ * With no link, read the stored session of the tab.
  */
 export async function exchangeLinkToken(base: URL, link: string, storage: Storage | null = sessionStore(),
                                         send: typeof fetch = fetch.bind(globalThis)): Promise<PageCredentials> {
   const viewer: PageCredentials = { token: link, assetToken: link, origin: 'viewer', audio: false };
   if (!link) return storedSession(storage) ?? viewer;
+  const refused = { ...viewer, token: '', assetToken: '' };
   try {
     const res = await send(sessionUrl(base), { method: 'POST', headers: { 'Authorization': `Bearer ${link}` }, cache: 'no-store' });
-    if (res.status !== 200) return viewer;
-    const body = (await res.json()) as { token?: string; asset_token?: string; audio?: boolean };
+    if (res.status === 404) return viewer;
+    if (res.status !== 200) return refused;
+    const body = (await res.json()) as { token?: string; asset_token?: string; audio?: boolean; origin?: string };
     const audio = body.audio === true;
-    if (!body.token || !body.asset_token) return { ...viewer, audio };
+    if (body.origin === 'viewer') return { ...viewer, audio };
+    if (!body.token || !body.asset_token) return refused;
     const stored: Stored = { token: body.token, asset_token: body.asset_token, audio };
     try {
       storage?.setItem(SESSION_KEY, JSON.stringify(stored));
@@ -80,12 +82,12 @@ export async function exchangeLinkToken(base: URL, link: string, storage: Storag
     }
     return { token: body.token, assetToken: body.asset_token, origin: 'ui', audio };
   } catch {
-    return viewer;
+    return refused;
   }
 }
 
 /**
- * After the exchange: the used code leaves the page's address. The session lasts until the app
+ * The launch code leaves the address before the exchange starts. The session lasts until the app
  * ends it: a new Open in Browser, a quit, or a second exchange of the same code. The page ends
  * nothing when it unloads, because at that moment it cannot tell a reload from a close, as
  * Jupyter Server and the VS Code server end nothing when a tab closes. A closed tab takes its

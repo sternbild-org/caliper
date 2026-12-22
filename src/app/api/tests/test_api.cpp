@@ -848,7 +848,9 @@ TEST_CASE("api: the viewer token passes only the blueprint page and the page's r
     CHECK(check(req("POST", "/v0/commands/panel.data", {as_viewer, json, len, {"x-caliper-origin", "mcp"}}), kToken,
                 true, vt).status == 400);
     CHECK(check(req("POST", "/v0/commands/panel.data?token=" + vt, {json, len}), kToken, true, vt).status == 401);
-    for (const char* path : {"/v0/commands/panel.remove", "/v0/commands/data.query", "/v0/instruments/x/launch"}) {
+    for (const char* path : {"/v0/commands/panel.remove", "/v0/commands/data.query", "/v0/instruments/x/launch",
+                             "/v0/commands/chat.get", "/v0/commands/chat.answer", "/v0/commands/chat.send",
+                             "/v0/commands/chat.cancel", "/v0/commands/approval.decide"}) {
         CAPTURE(path);
         CHECK(check(req("POST", path, {as_viewer, json, len}), kToken, true, vt).status == 403);
     }
@@ -889,7 +891,7 @@ const std::string kAsset = "api_asset_token-0123456789abcdefghi";     // its ass
 // review cards, which the browser session runs as the person does in the app.
 const std::vector<std::string> kPersonUiCommands = {
     "cursor.get", "cursor.set", "cursor.step", "run.state", "run.pause", "run.set_param", "run.action",
-    "state.get", "state.set", "control.set", "selection.get", "selection.set", "blueprint.get", "panel.data",
+    "state.get", "state.set", "control.set", "selection.get", "selection.set", "blueprint.get", "panel.data", "page.snapshot",
     "run.eval", "run.list", "run.start", "run.fork", "run.stop", "instrument.list", "instrument.open",
     "approval.decide", "approval.cancel", "approval.result", "events.wait", "job.cancel"};
 
@@ -1083,6 +1085,12 @@ TEST_CASE("api: the browser session's tokens are refused with the Origin of any 
         CHECK(check(req("GET", "/v0/blueprint/caliper-views.js?token=" + kAsset, {{"origin", other}}), t).status == 403);
     }
     CHECK(check(req("POST", "/v0/session", {as_code, {"origin", "https://evil.example"}}), t).status == 403);
+    const auto json = std::make_pair(std::string("content-type"), std::string("application/json"));
+    const auto len = std::make_pair(std::string("content-length"), std::string("2"));
+    const char* path = "/v0/commands/approval.decide";
+    CHECK(check(req("POST", path, {{"cookie", "token=" + kSession}, json, len}), t, true).status == 401);
+    for (const char* foreign : {"https://evil.example", "http://127.0.0.1:8888", "null"})
+        CHECK(check(req("POST", path, {as_session, json, len, {"origin", foreign}}), t, true).status == 403);
     // Without the server's port no Origin header passes with them.
     CHECK(check(req("POST", "/v0/session", {as_code, {"origin", "http://127.0.0.1:7341"}}), browser_tokens(0)).status == 403);
 }
@@ -1242,6 +1250,16 @@ TEST_CASE("api: a new browser link replaces the session it finds, whose tokens a
     REQUIRE(second.status == 200);
     CHECK(page_with(port, second.token) == 200);
     CHECK(page_with(port, first.token) == 401);
+    const std::string previous = "Authorization: Bearer " + first.token + "\r\n";
+    CHECK(http(port, "GET", "/v0/approvals/ap-1", previous).status == 401);
+    CHECK(http(port, "GET", "/v0/blueprint/caliper-views.js?token=" + first.asset_token).status == 401);
+    CHECK(http(port, "DELETE", "/v0/session", previous).status == 401);
+    for (const auto& name : kPersonUiCommands) {
+        CAPTURE(name);
+        CHECK(http(port, "POST", "/v0/commands/" + name,
+                   previous + "Content-Type: application/json\r\nContent-Length: 2\r\n", {}, "{}").status == 401);
+    }
+    CHECK(page_with(port, second.token) == 200);
     // A link replaced before its page opened is dead too.
     const std::string unused = app.server->issue_launch_code();
     const std::string newest = app.server->issue_launch_code();

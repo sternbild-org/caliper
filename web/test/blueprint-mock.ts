@@ -20,6 +20,7 @@ export interface MockApp {
   requests: { name: string; args: Json; headers: Record<string, string> }[];
   instruments?: Record<string, string>;
   session?: boolean;
+  events?: (args: Json) => Json | undefined | Promise<Json>;
   beforeSnapshot?: (args: Json) => number | 'abort' | undefined;
   /** The answer to a command other than the page's reads; undefined refuses it as the viewer token is refused. */
   command?: (name: string, args: Json, headers: Record<string, string>) => Envelope | undefined;
@@ -121,6 +122,13 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
         cursor: 1, lost: 0, events: [{ kind: 'job', job: args.job, state: 'done', result: { instruments } }],
       } });
     }
+    if (app.session && name === 'events.wait') {
+      // A long poll stays open until the app publishes a change or this page closes.
+      if (!args.snapshot && !app.events) return;
+      const result = app.events ? await app.events(args) : { cursor: 1, lost: 0, events: [] };
+      if (!result) return;
+      return reply(200, { id: 'api-events', ok: true, result });
+    }
     if (name === 'page.snapshot') {
       const failure = app.beforeSnapshot?.(args);
       if (failure === 'abort') return route.abort();
@@ -179,8 +187,9 @@ export function waitForBlueprintDraw(page: Page, request: {
   after?: number;
   pieces?: string[];
   refusal?: string;
+  approvals?: number;
 }): Promise<PageState> {
-  return page.evaluate(async ({ versions, after, pieces = [], refusal }) => {
+  return page.evaluate(async ({ versions, after, pieces = [], refusal, approvals }) => {
     const browser = window as unknown as {
       caliperBlueprint: { debugState(): PageState };
       caliperStats: { error?: string };
@@ -227,6 +236,7 @@ export function waitForBlueprintDraw(page: Page, request: {
         let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered &&
           (!versions || (state.blueprintVersion === versions.blueprint && state.frameVersion === versions.frame)) &&
           (after === undefined || state.framesApplied > after) &&
+          (approvals === undefined || state.approvals?.length === approvals) &&
           (!refusal || !!state.controls?.[refusal]?.refusal);
 
         // A refused or stopped program cannot supply the requested draw.

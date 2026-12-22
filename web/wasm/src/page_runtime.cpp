@@ -5,6 +5,7 @@
 #include "web_interface_engine.h"
 
 #include "compute/live/audio_gate.h"
+#include "runtime/blueprint_runtime/approval_strip.h"
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_mirror.h"
@@ -126,6 +127,53 @@ struct PageAudio {
     }
 };
 
+// These cards belong to the session. An instrument replacement changes
+// neither their order nor the decision that the person just sent.
+struct BrowserApprovals final : caliper_host::ApprovalList {
+    caliper_host::ApprovalStrip strip{*this};
+    std::vector<cb::CommandInvocation> commands;
+
+    void receive(const json& events, bool snapshot) {
+        if (snapshot) cards_.clear();
+        for (const auto& event : events) {
+            if (event.value("kind", "") != "approval") continue;
+            const auto id = event.at("approval").get<std::string>();
+            auto it = std::find_if(cards_.begin(), cards_.end(), [&](const auto& c) { return c.id == id; });
+            if (event.at("state") != "requested") {
+                if (it != cards_.end()) cards_.erase(it);
+            } else if (it == cards_.end() && event.contains("card")) {
+                auto& card = cards_.emplace_back();
+                card.id = id;
+                event.at("card").get_to(static_cast<caliper_host::ApprovalCardContent&>(card));
+                // Only the app window has a permission editor. A command accepts one decision.
+                card.rules = false;
+            }
+        }
+    }
+
+    bool decide(const std::string& id, const char* decision) {
+        for (auto& c : cards_) {
+            if (c.id != id || c.state != caliper_host::ApprovalState::waiting) continue;
+            auto& call = commands.emplace_back();
+            call.name = "approval.decide";
+            call.origin = cb::CommandOrigin::ui;
+            call.args = {{"approval", id}, {"decision", decision}};
+            c.state = caliper_host::ApprovalState::deciding;
+            return true;
+        }
+        return false;
+    }
+    bool approve(const std::string& id) override { return decide(id, "approve"); }
+    bool deny(const std::string& id) override { return decide(id, "deny"); }
+    bool allow_always(const std::string&, bool) override { return false; }
+
+    void refused(const std::string& id) {
+        for (auto& c : cards_)
+            if (c.id == id) c.state = caliper_host::ApprovalState::waiting;
+    }
+};
+std::unique_ptr<BrowserApprovals> g_approvals;
+
 std::uint64_t g_page_serial = 0;
 
 struct Page {
@@ -179,6 +227,7 @@ struct SentCommand {
     std::uint64_t page = 0;
     std::string control, name;
     std::uint64_t generation = 0;
+    std::string approval;
 };
 std::map<int, SentCommand> g_sent;
 int g_last_ticket = 0;
@@ -186,7 +235,12 @@ int g_last_ticket = 0;
 // Gives the person's control commands of the last draw to the page's host, in click order. The host
 // sends them to the app, one at a time and in this order (web/src/blueprint/connection.ts).
 void send_commands(Page& p) {
-    for (cb::CommandInvocation& inv : p.runtime.take_control_commands()) {
+    auto calls = p.runtime.take_control_commands();
+    if (g_approvals) {
+        for (auto& call : g_approvals->commands) calls.push_back(std::move(call));
+        g_approvals->commands.clear();
+    }
+    for (cb::CommandInvocation& inv : calls) {
         if (!p.person) {
             // A viewer can change a local value, but cannot send a command to the session.
             p.runtime.note_command_result(inv.source_panel, inv.name,
@@ -202,7 +256,8 @@ void send_commands(Page& p) {
         json context = {{"source_panel", inv.source_panel}, {"parameter_drag", inv.parameter_drag}};
         if (inv.control_attachment) context["control_attachment"] = *inv.control_attachment;
         const std::string args = inv.args.dump(), sent_context = context.dump();
-        g_sent[ticket] = {p.serial, inv.source_panel, inv.name, p.runtime.blueprint_generation()};
+        g_sent[ticket] = {p.serial, inv.source_panel, inv.name, p.runtime.blueprint_generation(),
+                          inv.name == "approval.decide" ? inv.args.at("approval").get<std::string>() : ""};
         const int taken = EM_ASM_INT({
             var f = Module["onPageCommand"];
             if (!f) return 0;
@@ -494,7 +549,14 @@ std::unique_ptr<Page> make_page(CaliperCore* core, const std::string& instrument
                 return p.audio.submit(panel, actions, cur.live ? cur.latest : cur.step);
             }});
     }
-    p.runtime.set_overlay([&p](const caliper_host::BlueprintPanelFrame& frame) { draw_close_button(p, frame); });
+    p.runtime.set_overlay([&p](const caliper_host::BlueprintPanelFrame& frame) {
+        draw_close_button(p, frame);
+        if (!g_approvals || !p.mirror.open_in_app()) return;
+        if (const auto* panel = p.mirror.blueprint()->find_panel(frame.id))
+            g_approvals->strip.mark_panel(frame.id, caliper_host::blueprint_panel_title(*p.mirror.blueprint(), *panel),
+                                          frame.rect.Min.x, frame.rect.Min.y, frame.rect.GetWidth(),
+                                          frame.rect.GetHeight(), frame.header.GetHeight());
+    });
     // The scenes of scene panels draw on the module's WebGPU renderer, as its own scene views do.
     p.runtime.set_scene_layer([core](std::unique_ptr<caliper_gfx::Backend>* owned, caliper_gfx::Backend** gfx,
                                      const caliper_gfx::ProgramDesc** programs, std::string* why) {
@@ -509,6 +571,7 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
     g_submitted_cover = true;
     g_submitted_terminal = false;
     g_sent.clear();
+    g_approvals = person ? std::make_unique<BrowserApprovals>() : nullptr;
     g_page = make_page(core, instrument, person);
 }
 
@@ -517,6 +580,12 @@ void page_runtime_reply(int ticket, const std::string& envelope_json) {
     if (it == g_sent.end()) return;
     const SentCommand sent = std::move(it->second);
     g_sent.erase(it);
+    if (!sent.approval.empty()) {
+        // The ring alone closes the card. A refusal leaves it available for a new decision.
+        const auto answer = json::parse(envelope_json, nullptr, false);
+        if (g_approvals && (!answer.is_object() || !answer.value("ok", false))) g_approvals->refused(sent.approval);
+        return;
+    }
     Page* p = g_page && g_page->serial == sent.page                 ? g_page.get()
               : g_replacement && g_replacement->serial == sent.page ? g_replacement.get()
                                                                     : nullptr;
@@ -534,6 +603,7 @@ bool page_runtime_feed_audio(const char* audio_json) {
 }
 
 void page_runtime_stop() {
+    g_approvals.reset();
     g_replacement.reset();
     g_page.reset();
     g_sent.clear();
@@ -706,6 +776,10 @@ void page_runtime_draw() {
         if (!progress.empty()) sternbild::status_item(progress.c_str());
     }
     sternbild::status_bar_end();
+    if (g_approvals) {
+        g_approvals->strip.frame(ImGui::GetTime());
+        g_approvals->strip.draw_strip();
+    }
 
     // The instrument over the work area that the bars leave, as the app's blueprint page draws it.
     const ImRect area = caliper_host::work_area();
@@ -778,6 +852,12 @@ std::string page_runtime_stats() {
     if (!g_page) return "{}";
     Page& p = *g_page;
     json stats = page_info(p);
+    stats["approvals"] = json::array();
+    if (g_approvals) {
+        auto rect = [](const caliper_host::WidgetRect& r) { return rect_json(r.x, r.y, r.w, r.h); };
+        for (const auto& b : g_approvals->strip.buttons())
+            stats["approvals"].push_back({{"id", b.id}, {"approve", rect(b.approve)}, {"deny", rect(b.deny)}});
+    }
     json panels = json::object(), controls = json::object(), ui_pieces = json::object();
     json picks = json::object(), states = json::object();
     std::map<std::string, json> drawn_programs;
@@ -917,6 +997,10 @@ std::string page_runtime_info() { return g_page ? page_info(*g_page).dump() : "{
 std::string page_runtime_action(const char* text) {
     const json action = text ? json::parse(text, nullptr, false) : json();
     const std::string kind = string_field(action, "kind");
+    if (g_approvals && kind == "events" && action.contains("events") && action["events"].is_array()) {
+        g_approvals->receive(action["events"], action.value("snapshot", false));
+        return json{{"ok", true}}.dump();
+    }
     if (g_page && kind == "layout-lock" && action.contains("locked") && action["locked"].is_boolean()) {
         g_page->layout_locked = action["locked"].get<bool>();
         return json{{"ok", true}}.dump();
