@@ -293,16 +293,12 @@ if(APPLE)
         "-framework Metal" "-framework Foundation" "-framework IOKit")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(caliper_host_lib PRIVATE src/core/platform/feed_provider_linux.cpp)
-else()
-    if(WIN32)
-        target_sources(caliper_host_lib PRIVATE
-            src/core/platform/feed_provider_win.cpp)   # caliper.feed.v1 Windows sensor provider (§6.2)
-        # powrprof backs CallNtPowerInformation (sys.power.battery). PUBLIC so
-        # consumers of the static lib (the exe, the test binary) link it too.
-        target_link_libraries(caliper_host_lib PUBLIC powrprof)
-    else()
-        target_sources(caliper_host_lib PRIVATE src/core/platform/feed_provider_none.cpp)
-    endif()
+elseif(WIN32)
+    target_sources(caliper_host_lib PRIVATE
+        src/core/platform/feed_provider_win.cpp)   # caliper.feed.v1 Windows sensor provider (§6.2)
+    # powrprof backs CallNtPowerInformation (sys.power.battery). PUBLIC so
+    # consumers of the static lib (the exe, the test binary) link it too.
+    target_link_libraries(caliper_host_lib PUBLIC powrprof)
 endif()
 set_target_properties(caliper_host_lib PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
