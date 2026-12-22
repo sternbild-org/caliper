@@ -57,7 +57,7 @@ finally:
 
 `InterpretationService` queues at most 32 pending requests and executes them at `caliper.step()`.
 `trace.status` returns cached state immediately without a model forward pass.
-`feature.show` and `feature.examples` suspend interventions through the intervention service. Without that service, active ablation hooks cause a refusal.
+`feature.show` and `feature.examples` suspend interventions through the intervention service. Without that service, the query fails if the run controls have an active ablation hook.
 Missing resources return structured error codes such as `interpret.missing_dictionary`, `interpret.missing_trace`, and `interpret.unsupported`.
 
 ## Example Panel Bindings
