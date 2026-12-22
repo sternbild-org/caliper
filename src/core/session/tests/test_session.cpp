@@ -14,6 +14,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <functional>
 #include <set>
 #include <thread>
 
@@ -1504,6 +1505,76 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         ok(*opened.session, "history.redo");
         CHECK(opened.session->open_blueprint()->blueprint.find_source("rows") != nullptr);
     }
+}
+
+namespace {
+
+// The session state that the app wrote before blueprint format 5: version 1, with the blueprint
+// texts and the panel arguments in format 4. It holds each text in the manifest, not in a blob.
+void write_format_4_state(const std::string& ws) {
+    const fs::path folder = fs::path(ws) / "session";
+    json state = json::parse(read_text((folder / "state.json").string()));
+    std::function<void(json&)> back = [&](json& v) {
+        if (v.is_string()) {
+            std::string s = v.get<std::string>();
+            if (s.size() == 65 && s[0] == '@') s = read_text((folder / "blobs" / s.substr(1)).string());
+            for (const auto& [now, before] : std::vector<std::pair<std::string, std::string>>{
+                     {"caliper_blueprint = 5", "caliper_blueprint = 4"}, {"\nkind = \"", "\nprimitive = \""},
+                     {"\"caliper_blueprint\":5", "\"caliper_blueprint\":4"}, {"\"kind\":\"text\"", "\"primitive\":\"text\""}})
+                for (std::size_t at = s.find(now); at != std::string::npos; at = s.find(now, at + before.size()))
+                    s.replace(at, now.size(), before);
+            v = s;
+        } else if (v.is_structured()) {
+            if (v.is_object() && v.contains("name") && v["name"] == "panel.create" && v["args"].contains("kind")) {
+                v["args"]["primitive"] = v["args"]["kind"];
+                v["args"].erase("kind");
+            }
+            for (auto& [key, child] : v.items()) back(child);
+        }
+    };
+    back(state);
+    state["version"] = 1;
+    write_text((folder / "state.json").string(), state.dump());
+}
+
+}  // namespace
+
+TEST_CASE("a restart with a session state of version 1 opens its format 4 file with no unsaved change, and undo works") {
+    Fixture f("restore-format-4");
+    ok(*f.s, "blueprint.new", {{"title", "Four"}});
+    ok(*f.s, "panel.create", {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "Saved by format 4"}}}});
+    ok(*f.s, "instrument.save", {{"id", "four"}});
+    const auto saved = f.s->open_blueprint()->text;
+    const std::string file = f.ws + "/" + f.s->open_blueprint()->path.value();
+    f.s.reset();
+    // The file and the state as the app wrote them before format 5.
+    std::string text = read_text(file);
+    for (const auto& [now, before] : std::vector<std::pair<std::string, std::string>>{
+             {"caliper_blueprint = 5", "caliper_blueprint = 4"}, {"\nkind = \"", "\nprimitive = \""}})
+        text.replace(text.find(now), now.size(), before);
+    write_text(file, text);
+    write_format_4_state(f.ws);
+    std::vector<Error> problems;
+    SessionOptions options;
+    options.on_state_problem = [&](const Error& e) { problems.push_back(e); };
+    f.reopen(std::move(options));
+    CHECK(problems.empty());
+    REQUIRE(f.s->open_blueprint());
+    CHECK(f.s->open_blueprint()->text == saved);
+    CHECK_FALSE(f.s->open_blueprint()->dirty);
+    CHECK(read_text(file) == text);  // The reader writes no file.
+    bool created = false;
+    for (const auto& step : f.s->registry().history_snapshot().undo_stack())
+        for (const auto& record : step.records)
+            if (record.invocation.name == "panel.create") {
+                CHECK(record.invocation.args.value("kind", "") == "text");
+                CHECK_FALSE(record.invocation.args.contains("primitive"));
+                created = true;
+            }
+    CHECK(created);
+    ok(*f.s, "history.undo");  // the save
+    ok(*f.s, "history.undo");  // the panel
+    CHECK(f.s->open_blueprint()->text.find("note") == std::string::npos);
 }
 
 TEST_CASE("a restart after a demo update deleted the unedited open blueprint opens none, notes it, and undo reaches earlier steps") {

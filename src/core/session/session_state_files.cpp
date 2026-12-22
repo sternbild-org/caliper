@@ -2,6 +2,8 @@
 
 #include "protocol/caliper_versions.gen.h"
 #include "core/session/util.h"
+#include <core/blueprint/format.h>
+#include <core/blueprint/format_4.h>
 #include <core/commands/schema.h>
 #include <core/commands/sha256.h>
 #include <core/loaders/paths.h>
@@ -16,6 +18,39 @@ namespace {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
+
+// The last session state version whose blueprint texts and command arguments are in blueprint
+// format 4. Version 2 holds them in format 5.
+constexpr std::uint64_t kFormat4SessionState = 1;
+
+// Converts a session state of version 1 to version 2 (docs/development/blueprint-format-4.md, Saved
+// Session State). The blueprint snapshots need nothing: the reader converts them. The saved texts
+// become the canonical text of format 5, so that the restored document matches its saved file. The
+// panel and entity arguments of the edit commands become format 5, so that a preview restores its
+// edits and the history shows them as format 5.
+void convert_format_4_state(json& v) {
+    if (v.is_array()) {
+        for (json& item : v) convert_format_4_state(item);
+        return;
+    }
+    if (!v.is_object()) return;
+    for (const char* key : {"saved_text", "displayed_saved_text"}) {
+        const auto it = v.find(key);
+        if (it == v.end() || !it->is_string()) continue;
+        const auto parsed = blueprint::parse_toml(it->get_ref<const std::string&>());
+        if (parsed.ok()) *it = blueprint::to_toml(parsed.blueprint);
+    }
+    const auto name = v.find("name");
+    const auto args = v.find("args");
+    if (name != v.end() && name->is_string() && args != v.end() && args->is_object()) {
+        const std::string& command = name->get_ref<const std::string&>();
+        if (command == "panel.create") blueprint::convert_panel_from_format_4(*args);
+        if (command == "panel.patch" && args->contains("patch")) blueprint::convert_panel_from_format_4((*args)["patch"]);
+        if (command == "entity.set" && args->contains("entity")) blueprint::convert_entity_from_format_4((*args)["entity"]);
+    }
+    for (auto& [key, child] : v.items())
+        if (child.is_structured()) convert_format_4_state(child);
+}
 
 void regular_path(const fs::path& path) {
     if (fs::is_symlink(fs::symlink_status(path)) || touches_protected_file(path.u8string()))
@@ -147,7 +182,7 @@ json load_state(const fs::path& folder, std::string& cleanup_error) {
     };
     json manifest = json::parse(text, parse_budget);
     if (!manifest.is_object() || !manifest.at("version").is_number_unsigned() ||
-        manifest.at("version") != caliper_versions::kSessionState)
+        (manifest.at("version") != caliper_versions::kSessionState && manifest.at("version") != kFormat4SessionState))
         throw std::runtime_error("Unsupported session state version.");
     const fs::path blobs = folder / "blobs";
     regular_path(blobs);
@@ -171,6 +206,10 @@ json load_state(const fs::path& folder, std::string& cleanup_error) {
         s = it->second;
     }, nodes);
     clean();
+    if (manifest.at("version") == kFormat4SessionState) {
+        convert_format_4_state(manifest);
+        manifest["version"] = caliper_versions::kSessionState;
+    }
     return manifest;
 }
 

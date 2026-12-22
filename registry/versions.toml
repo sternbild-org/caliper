@@ -91,9 +91,9 @@ copies = [
 
 [entries.session_state]
 title = "Workspace Session State"
-value = 1
+value = 2
 summary = "Version of the saved document, history stacks, and previews."
-source = "Undo across restarts requires that workspace history and stacked previews survive a restart."
+source = "Undo across restarts requires that workspace history and stacked previews survive a restart. Version 2 holds blueprint format 5 text and command arguments, and the session converts a version 1 state when it restores it (docs/development/blueprint-format-4.md, Saved Session State)."
 status = "active"
 copies = []
 

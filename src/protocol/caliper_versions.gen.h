@@ -23,8 +23,8 @@
 #define CALIPER_VERSION_WIRE_PROTOCOL_3_1_MINOR 1
 #define CALIPER_VERSION_BLUEPRINT_FORMAT 5
 #define CALIPER_VERSION_BLUEPRINT_FORMAT_STR "5"
-#define CALIPER_VERSION_SESSION_STATE 1
-#define CALIPER_VERSION_SESSION_STATE_STR "1"
+#define CALIPER_VERSION_SESSION_STATE 2
+#define CALIPER_VERSION_SESSION_STATE_STR "2"
 #define CALIPER_VERSION_UNDO_RECORD 1
 #define CALIPER_VERSION_UNDO_RECORD_STR "1"
 #define CALIPER_VERSION_PYTHON_PACKAGE "0.1.0"
@@ -69,7 +69,7 @@ inline constexpr char kWireProtocol3_1[] = "3.1";
 inline constexpr int kWireProtocol3_1Major = 3;
 inline constexpr int kWireProtocol3_1Minor = 1;
 inline constexpr std::int64_t kBlueprintFormat = 5;
-inline constexpr std::int64_t kSessionState = 1;
+inline constexpr std::int64_t kSessionState = 2;
 inline constexpr std::int64_t kUndoRecord = 1;
 inline constexpr char kPythonPackage[] = "0.1.0";
 inline constexpr int kPythonPackageMajor = 0;
