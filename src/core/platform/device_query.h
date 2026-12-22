@@ -12,9 +12,7 @@ struct DeviceInfo {
     uint64_t free_memory_hint = 0;   // bytes; 0 = unknown
 };
 
-// Detect-once, cached for the process lifetime. Never links an ML framework:
-// Metal is queried directly on Apple; CUDA detection arrives with
-// Phase 4 hardware (until then non-Apple reports CPU).
+// The service caches the sole available accelerator or the host for the process lifetime.
 const DeviceInfo& device_info();
 
 } // namespace caliper_host

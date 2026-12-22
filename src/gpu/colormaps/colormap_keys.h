@@ -15,8 +15,6 @@
 //
 // Plain C++17 with no GPU. The derivation evaluates map_f32_to_rgba8, so a target that derives
 // keys links src/runtime/tensor_bridge/tensor_bridge.cpp, as the host, the tests and the WebAssembly views do.
-// The functions the decision needs are marked CALIPER_CMAP_HD, which is __host__ __device__
-// under nvcc, so that a CUDA kernel can include this header and take the same steps.
 //
 // What the keys rest on: the reference is monotone in the value, because every IEEE operation
 // in it is, so it is monotone in the key. For a range, key k (1 to 255) is the first key whose
@@ -40,12 +38,6 @@
 #include <memory>
 #include <unordered_map>
 
-#if defined(__CUDACC__)
-#define CALIPER_CMAP_HD __host__ __device__
-#else
-#define CALIPER_CMAP_HD
-#endif
-
 namespace caliper_gfx {
 namespace cmap {
 
@@ -57,10 +49,10 @@ inline constexpr uint32_t kKeyCount = 257;           // key[0..256]: each level'
 // The key of a float's bits: bits | 0x80000000 for a positive float, ~bits for a negative one.
 // Keys order floats numerically, from -inf (0x007fffff) to +inf (0xff800000), with -0 just below
 // +0; NaN bits fall outside that span.
-CALIPER_CMAP_HD inline uint32_t key_of(uint32_t bits) { return (bits >> 31) ? ~bits : (bits | 0x80000000u); }
+inline uint32_t key_of(uint32_t bits) { return (bits >> 31) ? ~bits : (bits | 0x80000000u); }
 // The bits of a key: key_of's inverse.
-CALIPER_CMAP_HD inline uint32_t bits_of(uint32_t key) { return (key & 0x80000000u) ? (key & 0x7fffffffu) : ~key; }
-CALIPER_CMAP_HD inline bool nan_bits(uint32_t bits) { return (bits & 0x7fffffffu) > 0x7f800000u; }
+inline uint32_t bits_of(uint32_t key) { return (key & 0x80000000u) ? (key & 0x7fffffffu) : ~key; }
+inline bool nan_bits(uint32_t bits) { return (bits & 0x7fffffffu) > 0x7f800000u; }
 
 struct Keys {
     uint32_t flip = 0;               // 0xffffffff for a decreasing range, whose keys are flipped
@@ -138,19 +130,19 @@ inline bool derive_block(int32_t colormap, float vmin, float vmax, shaders::Cmap
 // ---- The decision, as the shader takes it ------------------------------------------------------
 
 // The first key of level k, 0 to 256 (256: the end, kSentinel).
-CALIPER_CMAP_HD inline uint32_t key_at(const shaders::Cmap& m, uint32_t k) {
+inline uint32_t key_at(const shaders::Cmap& m, uint32_t k) {
     return k < 256 ? m.levels[k][0] : m.levels[255][1];
 }
 // Whether a key lies in level k, from that level's entry alone.
-CALIPER_CMAP_HD inline bool level_ok(const shaders::Cmap& m, uint32_t key, uint32_t k) {
+inline bool level_ok(const shaders::Cmap& m, uint32_t key, uint32_t k) {
     return key >= m.levels[k][0] && key < m.levels[k][1];
 }
 // The packed colour of level k.
-CALIPER_CMAP_HD inline uint32_t level_rgba(const shaders::Cmap& m, uint32_t k) { return m.levels[k][2]; }
+inline uint32_t level_rgba(const shaders::Cmap& m, uint32_t k) { return m.levels[k][2]; }
 
 // The usual float formula, which only chooses which comparisons run. WGSL's clamp and u32()
 // saturate; here NaN and out-of-range values are clamped first, so the conversion is defined.
-CALIPER_CMAP_HD inline uint32_t guess_level(float v, float vmin, float vmax) {
+inline uint32_t guess_level(float v, float vmin, float vmax) {
     float t = (v - vmin) / (vmax - vmin);
     if (!(t >= 0.0f)) t = 0.0f;
     else if (t > 1.0f) t = 1.0f;
@@ -160,7 +152,7 @@ CALIPER_CMAP_HD inline uint32_t guess_level(float v, float vmin, float vmax) {
 
 // The level of a value's bits: NaN from the bits, then the guess if two integer comparisons
 // confirm it, then its two neighbours, then a binary search of eight integer steps.
-CALIPER_CMAP_HD inline uint32_t colormap_index(uint32_t bits, const shaders::Cmap& m) {
+inline uint32_t colormap_index(uint32_t bits, const shaders::Cmap& m) {
     if (nan_bits(bits)) return 0;
     const uint32_t key = key_of(bits) ^ m.flip;
     float v;
@@ -178,7 +170,7 @@ CALIPER_CMAP_HD inline uint32_t colormap_index(uint32_t bits, const shaders::Cma
 }
 
 // The packed colour of a value's bits, r | g << 8 | b << 16 | a << 24.
-CALIPER_CMAP_HD inline uint32_t colormap_rgba(uint32_t bits, const shaders::Cmap& m) {
+inline uint32_t colormap_rgba(uint32_t bits, const shaders::Cmap& m) {
     return level_rgba(m, colormap_index(bits, m));
 }
 

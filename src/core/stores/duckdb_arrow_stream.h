@@ -9,7 +9,7 @@
 // array whose release is NULL (end of stream), then release the stream exactly
 // once; release nulls itself.
 //
-// This is an INTERNAL host header (src/host); no DuckDB type crosses the ABI.
+// This header is internal to src/core/stores/. No DuckDB type crosses the ABI.
 #include <caliper/arrow_c.h>
 
 #include <duckdb.hpp>

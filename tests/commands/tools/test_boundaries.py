@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.boundaries.check import compare
+from tools.boundaries.check import compare, moved_conditions
 from tools.boundaries.includes import check as includes
 from tools.boundaries.platform import check as platform
 from tools.boundaries.python import check as python_imports
@@ -34,7 +34,20 @@ class SourceCases:
         self.assertIn(self.source, {path for path, detail in self.findings()})
 
 
-class BoundaryCases(SourceCases):
+class PlatformConditions(SourceCases, unittest.TestCase):
+    tool = platform
+    source = "src/core/session/probe.cpp"
+    good = "#if defined(__clang__)\n#endif\n"
+    bad = "#ifdef _WIN32\n#endif\n"
+    other = "#if CALIPER_HAVE_VULKAN\n#endif\n"
+    support = {}
+
+    def test_move_preserves_counts_without_permitting_a_copy(self):
+        old = Counter({("runner.cpp", "ifdef _WIN32"): 2})
+        moved = Counter({("case.cpp", "ifdef _WIN32"): 2})
+        paths = [("runner.cpp", "case.cpp")]
+        self.assertEqual(moved_conditions(old, moved, paths), moved)
+        self.assertEqual(moved_conditions(old, old + moved, paths), old)
 
     def test_listed_dependency_passes(self):
         self.write(self.source, self.bad)
@@ -53,13 +66,35 @@ class BoundaryCases(SourceCases):
         self.write(self.source, self.bad)
         self.assertIn("addition", next(compare(self.findings(), [self.source], original=[])))
 
+    def test_only_implementation_paths_are_exempt(self):
+        for path in ("src/core/platform/mac.mm", "src/app/platform/win.cpp",
+                     "src/compute/device/metal/memory.mm", "src/compute/device/host/probe.cpp",
+                     "src/compute/device/cuda/kernel.cu", "src/compute/gfx/webgpu_backend.cpp"):
+            self.write(path, self.bad)
+        self.assertFalse(self.findings())
 
-class Includes(BoundaryCases, unittest.TestCase):
+    def test_device_registry_is_shared(self):
+        self.write("src/compute/device/registry.cpp", self.other)
+        self.assertIn(("src/compute/device/registry.cpp", "if CALIPER_HAVE_VULKAN"), self.findings())
+
+    def test_continuation_in_an_elif_counts_once(self):
+        self.write(self.source, "#if X\n# elif X || \\\n defined(__linux__) || defined(__APPLE__)\n#endif\n")
+        self.assertEqual(self.findings().total(), 1)
+
+    def test_text_outside_a_condition_is_ignored(self):
+        self.write(self.source, '/*\n#ifdef _WIN32\n*/\nR"cpp(\n#if CUDA\n)cpp"\n#if X // __APPLE__\n#endif')
+        self.assertFalse(self.findings())
+
+    def test_cuda_header_probe_in_a_test_counts(self):
+        self.write("tests/commands/probe.cuh", "#if __has_include(<cuda_runtime_api.h>)\n#endif")
+        self.assertEqual(self.findings().total(), 1)
+
+
+class Includes(SourceCases, unittest.TestCase):
     tool = includes
     source = "src/compute/tests/probe.cpp"
     good = '#include "protocol/base.h"\n'
     bad = '#include "app/window.h"\n'
-    other = "#include <core/commands.h>\n"
     support = {}
 
     def test_public_header_cannot_use_a_layer(self):
@@ -146,35 +181,3 @@ class WebImports(SourceCases, unittest.TestCase):
         self.write(self.source, "const broken: = ;")
         with self.assertRaisesRegex(ValueError, "Parsing error"):
             self.findings()
-
-
-class PlatformConditions(BoundaryCases, unittest.TestCase):
-    tool = platform
-    source = "src/core/session/probe.cpp"
-    good = "#if defined(__clang__)\n#endif\n"
-    bad = "#ifdef _WIN32\n#endif\n"
-    other = "#if CALIPER_HAVE_VULKAN\n#endif\n"
-    support = {}
-
-    def test_only_implementation_paths_are_exempt(self):
-        for path in ("src/core/platform/mac.mm", "src/app/platform/win.cpp",
-                     "src/compute/device/metal/memory.mm", "src/compute/device/host/probe.cpp",
-                     "src/compute/device/cuda/kernel.cu", "src/compute/gfx/webgpu_backend.cpp"):
-            self.write(path, self.bad)
-        self.assertFalse(self.findings())
-
-    def test_device_registry_is_shared(self):
-        self.write("src/compute/device/registry.cpp", self.other)
-        self.assertIn(("src/compute/device/registry.cpp", "if CALIPER_HAVE_VULKAN"), self.findings())
-
-    def test_continuation_in_an_elif_counts_once(self):
-        self.write(self.source, "#if X\n# elif X || \\\n defined(__linux__) || defined(__APPLE__)\n#endif\n")
-        self.assertEqual(self.findings().total(), 1)
-
-    def test_text_outside_a_condition_is_ignored(self):
-        self.write(self.source, '/*\n#ifdef _WIN32\n*/\nR"cpp(\n#if CUDA\n)cpp"\n#if X // __APPLE__\n#endif')
-        self.assertFalse(self.findings())
-
-    def test_cuda_header_probe_in_a_test_counts(self):
-        self.write("tests/commands/probe.cuh", "#if __has_include(<cuda_runtime_api.h>)\n#endif")
-        self.assertEqual(self.findings().total(), 1)

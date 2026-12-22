@@ -32,7 +32,7 @@ The module compiles the native app's view code unchanged, so the views in the br
 
 | Native files | In the module |
 |---|---|
-| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp` | Compiled unchanged. The non-Apple block of `live_views.cpp` stands in for `live_views_metal.mm` |
+| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp` | Compiled unchanged. The host adapter supplies CPU views |
 | `src/runtime/live/live_scene.cpp`, `live_views_scene.cpp`, `src/runtime/scene/*.cpp` | Compiled unchanged: the scene view and the scene core it draws through |
 | `src/runtime/draw/scene_pieces.cpp` | Compiled unchanged: the converter of each scene batch into a program of a library piece, with which the scene view draws its shapes, as in the app |
 | `src/core/blueprint/toml_form.cpp` and the blueprint sources it needs | Compiled unchanged, with toml++: the reader of the library pieces' manifests, which the converter calls |
@@ -42,7 +42,7 @@ The module compiles the native app's view code unchanged, so the views in the br
 | `src/protocol/net/wire.cpp`, `json.cpp` | Compiled unchanged into `caliper_wire`, the codec of Caliper Net wire protocol v3 that the native source and the hub use too |
 | `src/runtime/ui/sternbild_fonts.cpp`, `sternbild_theme.cpp` | Compiled unchanged: the app's faces and style |
 | `src/runtime/instrument_host/host_services.cpp` | Replaced by `src/web_services.cpp`, which provides the three functions the views use (`services_set_renderer`, `services_renderer`, `services_bridge`); the real file pulls in DuckDB, the stores and the job system |
-| `embed_core.cpp`, `live_core.cpp`, `live_attach.cpp`, `live_net_source.mm`, `live_session.mm`, `live_client.mm`, `live_views_metal.mm`, `viewer_main.mm` | Not compiled: the instrument loader, the services, the jobs and the app paths, the native transports and the macOS viewer shell |
+| `embed_core.cpp`, `live_core.cpp`, `live_attach.cpp`, `live_net_source.mm`, `live_session.mm`, `live_client.mm`, `viewer_main.mm` | Not compiled: the instrument loader, the services, the jobs and the app paths, the native transports and the macOS viewer shell |
 | `src/compute/gfx/core.cpp`, `src/compute/gfx/webgpu_backend.cpp` | Compiled: the graphics layer's core (validation, the uniform arena, frames, serials and readback) and its WebGPU backend on the standard `webgpu.h` |
 | `metal_renderer.mm`, `vulkan_renderer.cpp` | Not compiled. `src/runtime/renderer/webgpu_renderer.cpp` draws instead |
 | Dear ImGui, ImPlot, `imgui_impl_wgpu` | Compiled unchanged with ImPlot3D. The text editor is not compiled |

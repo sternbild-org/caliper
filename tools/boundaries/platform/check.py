@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 from tools.boundaries.check import sources
+from tools.registry_devices import adapter_folders
 
 FOLDERS = ("src", "sdk", "examples", "web", "tests", "tools", "cmake")
 
@@ -11,7 +12,7 @@ FOLDERS = ("src", "sdk", "examples", "web", "tests", "tools", "cmake")
 # and adapter interface live one level above the implementations and are
 # shared. The recording backend implements no graphics interface.
 PLATFORMS = (Path("src/core/platform"), Path("src/app/platform"))
-ADAPTERS = tuple(Path("src/compute/device", name) for name in ("metal", "cuda", "host"))
+ADAPTERS = adapter_folders()
 BACKENDS = {"metal_backend", "vulkan_backend", "webgpu_backend"}
 
 # Match components of compiler and build macros, including vendor header

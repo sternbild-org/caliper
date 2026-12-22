@@ -898,7 +898,8 @@ bool viewer_caught_up(FakeProducer& p) {
     });
 }
 
-// The receiver calls only this allocation method on the device for heatmaps.
+// Forward device identity and allocation limits to the real device. Only the
+// second allocation fails, after the first snapshot occupies its slot.
 class FailSecondMetalAllocation {
 public:
     FailSecondMetalAllocation() {
@@ -906,8 +907,11 @@ public:
         device_ = MTLCreateSystemDefaultDevice();
         if (!device_) return;
         type_ = objc_allocateClassPair(objc_lookUpClass("NSObject"), "CaliperFailSecondMetalAllocation", 0);
-        if (!type_ || !class_addMethod(type_, sel_registerName("newBufferWithLength:options:"),
-                                       reinterpret_cast<IMP>(allocate), "@@:QQ")) return;
+        if (!type_ || !class_addProtocol(type_, objc_getProtocol("MTLDevice")) ||
+            !class_addMethod(type_, sel_registerName("forwardingTargetForSelector:"),
+                             reinterpret_cast<IMP>(forward), "@@::") ||
+            !class_addMethod(type_, sel_registerName("newBufferWithLength:options:"),
+                             reinterpret_cast<IMP>(allocate), "@@:QQ")) return;
         objc_registerClassPair(type_);
         proxy_ = class_createInstance(type_, sizeof(State));
         if (proxy_) new (object_getIndexedIvars(proxy_)) State{device_};
@@ -927,6 +931,10 @@ private:
         id device;
         unsigned allocations = 0;
     };
+
+    static id forward(id self, SEL, SEL) {
+        return static_cast<State*>(object_getIndexedIvars(self))->device;
+    }
 
     static id allocate(id self, SEL method, unsigned long length, unsigned long options) {
         auto& state = *static_cast<State*>(object_getIndexedIvars(self));

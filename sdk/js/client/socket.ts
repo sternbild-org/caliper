@@ -37,7 +37,7 @@ const FINAL_CODES = new Set<number>([
   CLOSE.normal, CLOSE.goingAway, CLOSE.unsupportedMajor, CLOSE.roleRefused, CLOSE.protocolError,
 ]);
 
-export interface SocketClientOptions {
+interface SocketClientOptions {
   /** Explicitly opt in (true) or out (false) of wire capability "audio". */
   audio?: boolean;
 }
