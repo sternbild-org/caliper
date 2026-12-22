@@ -150,10 +150,14 @@ class Server:
             # registrations here because TypeScript 7 can close its own watcher
             # while it still registers files after the reply.
             workspace_caps["didChangeWatchedFiles"] = {"dynamicRegistration": True}
+        text_caps = {"diagnostic": {}, "rename": {"prepareSupport": True}}
+        if language == "cpp":
+            # Request literal quick fixes to inspect the proposed edit without executing a command.
+            text_caps["codeAction"] = {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}}
         info = self.request("initialize", {
             "processId": os.getpid(), "rootUri": folder["uri"], "workspaceFolders": [folder],
             "capabilities": {"workspace": workspace_caps, "window": {"workDoneProgress": True},
-                             "textDocument": {"diagnostic": {}, "rename": {"prepareSupport": True}}},
+                             "textDocument": text_caps},
         })
         self.send(method="initialized", params={})
         for file in files:
@@ -233,7 +237,32 @@ def index(root, threads):
             return passes
 
 
-def diagnose(server, capabilities, root, source):
+INCLUDE_CODES = {"missing-includes", "unused-includes"}
+
+
+def include_proposals(server, uri, issues):
+    if not issues:
+        return {}
+
+    def key(pos):
+        return pos["line"], pos["character"]
+
+    span = {"start": min((d["range"]["start"] for d in issues), key=key),
+            "end": max((d["range"]["end"] for d in issues), key=key)}
+    actions = server.request("textDocument/codeAction", {
+        "textDocument": {"uri": uri}, "range": span, "context": {"diagnostics": issues, "only": ["quickfix"]},
+    })
+    proposals = {}
+    for action in actions or []:
+        edits = action.get("edit", {}).get("changes", {}).get(uri, [])
+        # clangd also sends a batch action for each finding. Only report individual fixes.
+        if len(edits) == 1:
+            for issue in action.get("diagnostics", []):
+                proposals.setdefault(key(issue["range"]["start"]), action["title"])
+    return proposals
+
+
+def diagnose(server, capabilities, root, source, *, includes=False):
     uri = source.as_uri()
     if "diagnosticProvider" in capabilities:
         # TypeScript 7 serves pull diagnostics. No previous result ID requests a full report.
@@ -243,10 +272,14 @@ def diagnose(server, capabilities, root, source):
         issues = server.diagnostics[uri]
     # LSP DiagnosticSeverity starts at one. clangd includes header advice at lower severities.
     levels = {1: "error", 2: "warning", 3: "information", 4: "hint"}
-    issues = [d for d in issues if d.get("severity", 1) <= 2 or d.get("code") in
-              ("missing-includes", "unused-includes")]
+    issues = [d for d in issues if d.get("code") in INCLUDE_CODES or (not includes and d.get("severity", 1) <= 2)]
+    if includes:
+        proposals = include_proposals(server, uri, issues)
     hits = ((uri, d["range"]["start"], None) for d in issues)
     for row, issue in zip(locations(root, hits), issues):
+        if includes:
+            start = issue["range"]["start"]
+            row["proposal"] = proposals.get((start["line"], start["character"]))
         yield dict(row, severity=levels[issue.get("severity", 1)], code=issue.get("code"), message=issue["message"])
 
 
@@ -375,6 +408,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("diagnose", help="Show diagnostics for the file on disk")
     check.add_argument("file", type=Path)
+    advice = commands.add_parser("fix-includes", help="Report clangd include proposals without edits")
+    advice.add_argument("file", type=Path)
     for name in ("refs", "callers", "def", "unused", "rename"):
         action = commands.add_parser(name, description="Line and column count from one.")
         action.add_argument("file", type=Path)
@@ -400,11 +435,15 @@ def main():
         args.file = args.file.resolve(strict=True)
         args.language = language_of(args.file)
     root = checkout(args.file or Path.cwd())
-    with session(root, args.language, args.file, diagnose=args.command == "diagnose") as (server, capabilities):
+    includes = args.command == "fix-includes"
+    if includes and args.language != "cpp":
+        raise ValueError("Include proposals require a clangd source file")
+    check_file = includes or args.command == "diagnose"
+    with session(root, args.language, args.file, diagnose=check_file) as (server, capabilities):
         if args.command == "rename":
             old, edits = rename_request(server, args)
-        elif args.command == "diagnose":
-            rows = list(diagnose(server, capabilities, root, args.file))
+        elif check_file:
+            rows = list(diagnose(server, capabilities, root, args.file, includes=includes))
         else:
             rows = list(locations(root, lookup(server, capabilities, args)))
     if args.command == "rename":
@@ -414,10 +453,13 @@ def main():
     if args.json:
         print(json.dumps(rows))
     else:
+        if includes:
+            print("Report only. Check platform headers before you apply a proposal.")
         for row in rows:
             if "severity" in row:
                 code = f" [{row['code']}]" if row["code"] is not None else ""
-                print(f"{row['path']}:{row['line']}:{row['col']}  {row['severity']}{code}  {row['message']}")
+                proposal = f"  {row['proposal']}" if row.get("proposal") else ""
+                print(f"{row['path']}:{row['line']}:{row['col']}  {row['severity']}{code}  {row['message']}{proposal}")
                 continue
             name = f"{row['name']}  " if "name" in row else ""
             print(f"{row['path']}:{row['line']}:{row['col']}  {name}{row['source'].strip()}")

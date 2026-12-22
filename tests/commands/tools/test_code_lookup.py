@@ -80,6 +80,22 @@ class CodeLookupTest(unittest.TestCase):
         with patch.object(lookup.Server, "request", return_value=[]), self.assertRaisesRegex(ValueError, "No symbol"):
             list(lookup.lookup(lookup.Server(None), {}, args))
 
+    def test_include_advice_reports_the_individual_edit_without_applying_it(self):
+        source = self.root / "example.cpp"
+        source.write_text("std::string name;\n")
+        span = {"start": {"line": 0, "character": 5}, "end": {"line": 0, "character": 11}}
+        issue = {"range": span, "message": "missing", "code": "missing-includes"}
+        edit = {"range": span, "newText": "#include <string>\n"}
+        uri = source.as_uri()
+        server = lookup.Server(None)
+        server.diagnostics[uri] = [issue]
+        actions = [{"title": title, "diagnostics": [issue], "edit": {"changes": {uri: edits}}}
+                   for title, edits in [("batch", [edit, edit]), ("#include <string>", [edit])]]
+        with patch.object(server, "request", return_value=actions):
+            row, = lookup.diagnose(server, {}, self.root, source, includes=True)
+        self.assertEqual(row["proposal"], "#include <string>")
+        self.assertEqual(source.read_text(), "std::string name;\n")
+
     def test_rename_uses_original_utf16_positions_and_preserves_line_endings(self):
         source = self.root / "a #1.ts"
         source.write_bytes("// 😀\r\n'😀'; x(x)\r\n".encode())
