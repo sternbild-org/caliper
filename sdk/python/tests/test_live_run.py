@@ -659,9 +659,8 @@ def _mapping(pid, base):
 
 def _mapped_slot(pid, base, info):
     # Both processes map the same inode from its first byte.
-    found = _mapping(pid, base)
-    assert found[2:] == (info["segment_bytes"], "rw-s", 0)
-    assert found == _mapping(os.getpid(), info["host_ptr"])
+    assert info["mapping"][2:] == (info["segment_bytes"], "rw-s", 0)
+    assert _mapping(pid, base) == info["mapping"]
 
 
 def _publish_points(t, device, rows, value):
@@ -681,7 +680,7 @@ def _publish_points(t, device, rows, value):
     idx, seq = seg.published()
     assert seg.slot_meta(idx)["seq"] == seq
     info = seg.info()
-    _mapped_slot(os.getpid(), info["host_ptr"], info)
+    info["mapping"] = _mapping(os.getpid(), info["host_ptr"])  # the test can run in another process
     slot = caliper._session_route.ring._views["points"].slots[idx]
     for tensor, key in ((slot.payload, "slot_offsets"), (slot.aux, "aux_offsets"), (slot.stats, "stats_offsets")):
         assert tensor.device == device
