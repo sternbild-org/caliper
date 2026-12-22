@@ -186,6 +186,7 @@ bool to_producer_dtype(DType dt, uint32_t* out) {
 }
 
 struct StorageKey {
+    Device device;
     void* buffer = nullptr;
     uint64_t byte_offset = 0;
     uint64_t byte_size = 0;
@@ -193,7 +194,7 @@ struct StorageKey {
     std::vector<int64_t> shape;
 
     bool operator==(const StorageKey& o) const {
-        return buffer == o.buffer && byte_offset == o.byte_offset && byte_size == o.byte_size &&
+        return device == o.device && buffer == o.buffer && byte_offset == o.byte_offset && byte_size == o.byte_size &&
                dtype == o.dtype && shape == o.shape;
     }
     bool operator!=(const StorageKey& o) const { return !(*this == o); }
@@ -889,7 +890,7 @@ struct ProgramManager::Impl {
                 return true;
             }
         }
-        if (!pub.view.device.is_metal() || !pub.view.native_handle) {
+        if (!pub.view.device.uses_buffer_object() || !pub.view.native_handle) {
             *err_out = make_prog_error(caliper_codes::kProgramImportRefused,
                                        "Tensor '" + name +
                                            "' is not on Metal; the producer runtime imports Metal buffers in place.");
@@ -1239,7 +1240,9 @@ void ProgramManager::publish_tensor(const std::string& name, const TensorView& t
     std::lock_guard<std::mutex> lk(impl_->mu);
     PublishedEntry e;
     e.view = tensor;
-    e.key.buffer = tensor.device.is_metal() ? tensor.native_handle : const_cast<void*>(tensor.data);
+    // An address alone cannot identify storage across device domains.
+    e.key.device = tensor.device;
+    e.key.buffer = tensor.device.uses_buffer_object() ? tensor.native_handle : const_cast<void*>(tensor.data);
     e.key.byte_offset = tensor.byte_offset;
     e.key.byte_size = tensor.nbytes();
     e.key.dtype = tensor.dtype;

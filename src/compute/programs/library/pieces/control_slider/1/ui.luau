@@ -5,9 +5,7 @@
 -- integer slider widget supporting step snapping, logarithmic scaling, and
 -- disabled state tooltips.
 
--- BEGIN generated limits
-local SLIDER_LIMIT = 1000000000000000
--- END generated limits
+local SLIDER_LIMIT = 1e15
 local ELLIPSIS = utf8.char(8230)
 
 local standalone_value: number = 0.5

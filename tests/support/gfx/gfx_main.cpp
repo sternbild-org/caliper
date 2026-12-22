@@ -45,7 +45,7 @@
 #endif
 
 #ifdef CALIPER_HAVE_VULKAN
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 #include <utility>
 #ifdef _WIN32
 #include <windows.h>   // CloseHandle for the VMM shareable-handle test blocks

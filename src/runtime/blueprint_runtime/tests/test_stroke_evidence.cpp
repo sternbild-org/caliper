@@ -39,11 +39,11 @@ cb::blueprint::Blueprint instrument(bool live = false) {
         // Keep the published Part 3 programs and two-lane bindings in the
         // original fixtures even when the demo selects the new pieces.
         const std::map<std::string, std::pair<std::uint32_t, std::string>> pins{
-            {"digit_draw_pad", {5, "sha256:9e58375f20523d140b7c98deb5d422d175d55e67432991580b2883dd80cdc3cf"}},
+            {"digit_draw_pad", {5, "sha256:9c2b24b220feba39acf6761d71fd44afe48fa52076b2ddf47d2f7e626afc5261"}},
             {"conv_layer_maps", {3, "sha256:520527993219fdfe2f8db824f7860acda8e012c37bcae48fa1cf759732d95e25"}},
             {"pool_and_channel_detail", {3, "sha256:0e1bd2297855f9c96f8976d4a6efa9ff316be29fcbed89a88e41ab8342f9abee"}},
             {"dense_layer_response", {3, "sha256:1c5d9dcbe6d55a45fa1c98000850963951e2fe41b0ad8092a193334d64a95f4c"}},
-            {"stroke_evidence", {2, "sha256:babec4566240ff2dd80d0360514fa89dc19102ca025fdc72badf5e2644d2fc62"}}};
+            {"stroke_evidence", {2, "sha256:062b79a098aaad40b090795ffb196d64407b48fbafc0469e7e3e5f665fbf2631"}}};
         for (auto& program : bp.programs) {
             auto& piece = *program.piece;
             const auto& pin = pins.at(piece.name);

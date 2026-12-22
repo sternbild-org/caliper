@@ -209,9 +209,7 @@ def registered(data):
     for row in data["limit"].values():
         if row["status"] != "active":
             continue
-        if row["class"] != "wait" and not row["source"].startswith(
-            "no reason, goes with "
-        ):
+        if row["class"] != "wait" and row.get("reason") != "none":
             continue
         for copy in row.get("copies", []):
             # The pending retry schedule has exact component patterns instead of

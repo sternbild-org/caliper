@@ -12,10 +12,10 @@
 // ===========================================================================
 #pragma once
 
-// BEGIN generated limits
-#define CALIPER_EXAMPLE_EXIT_SECONDS 1.0
-#define CALIPER_EXAMPLE_FRAME_MS 16u
-// END generated limits
+/* BEGIN generated limits */
+#define CALIPER_EXAMPLE_EXIT_SECONDS     1.0
+#define CALIPER_EXAMPLE_FRAME_MS         16u
+/* END generated limits */
 
 #include <caliper/embed.h>
 

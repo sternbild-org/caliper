@@ -22,12 +22,7 @@ local accepted_id: string? = nil
 local accepted_scores: { number }? = nil
 local pending_id: string? = nil
 local queued = false
--- BEGIN generated limits
-local RETRY_START = 1.0
-local RETRY_MAX = 30.0
--- END generated limits
-
-local age, retry = 0.0, RETRY_START
+local age, retry = 0.0, 1.0
 local READ_ONLY = "Read-only view: model evaluation is unavailable."
 
 local function invalidate(): ()
@@ -391,13 +386,13 @@ return {
                     accepted_id, accepted_scores = pending_id, scored
                 end
                 pending_id = nil
-                retry = RETRY_START
+                retry = 1.0
             elseif pending_id then
                 age += ctx.dt
                 if age >= retry then
                     pending_id = nil
                     queued = not canvas_is_empty()
-                    retry = math.min(RETRY_MAX, retry * 2.0)
+                    retry = math.min(30.0, retry * 2.0)
                 end
             end
             if not pending_id and queued then dispatch() end

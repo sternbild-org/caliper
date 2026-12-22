@@ -1533,8 +1533,8 @@ bool SessionImpl::retry_deferred_snapshots() {
 #ifdef __linux__
 // Only a LibTorch CUDA tensor in a local session on a supported device takes
 // the slot route. A network-only session keeps the caller-thread host copy.
-bool SessionImpl::local_cuda(const TensorView& input) const {
-    return cuda_stage(input) && local_.cuda_ready(input.device.index);
+bool SessionImpl::local_stream(const TensorView& input) const {
+    return cuda_stage(input) && local_.stream_ready(input.device);
 }
 #endif
 
@@ -1554,11 +1554,11 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
     }
 
 #ifdef __linux__
-    const bool cuda_local = local_cuda(tensor);
+    const bool on_stream = local_stream(tensor);
 #else
-    const bool cuda_local = false;
+    const bool on_stream = false;
 #endif
-    TensorView owned = cuda_local ? tensor : copy_cpu_owned(ensure_cpu(tensor, mtl_contents_fn()));
+    TensorView owned = on_stream ? tensor : copy_cpu_owned(ensure_cpu(tensor, mtl_contents_fn()));
     if (owned.empty()) throw std::invalid_argument("show: empty tensor");
 
     const size_t orig_rank = owned.shape.size();
@@ -1629,7 +1629,7 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
     // A transform that the slot writer does not support keeps the host route.
     std::optional<CudaPlan> plan;
     std::unique_ptr<CudaWrite> work;
-    if (cuda_local) {
+    if (on_stream) {
         plan = cuda_heatmap(src, kind, offer.default_view, cmap, opts.vmin, opts.vmax, opts.raw);
         if (plan) {
             work = cuda_stage(tensor)->begin(tensor, nullptr);
@@ -1691,7 +1691,7 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
         if (work) {
             // Reserve the slot before any device work. The write starts after
             // this block, with no lock held.
-            ticket = local_.reserve(name, *plan, tensor.device.index, now, vr.epoch);
+            ticket = local_.reserve(name, *plan, tensor.device, now, vr.epoch);
             network = net_ != nullptr;
             local_active = false;
         } else
@@ -1789,18 +1789,18 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
     }
 
 #ifdef __linux__
-    const bool cuda_local = local_cuda(xyz);
+    const bool on_stream = local_stream(xyz);
 #else
-    const bool cuda_local = false;
+    const bool on_stream = false;
 #endif
-    TensorView xyz_owned = cuda_local ? xyz : copy_cpu_owned(ensure_cpu(xyz, mtl_contents_fn()));
+    TensorView xyz_owned = on_stream ? xyz : copy_cpu_owned(ensure_cpu(xyz, mtl_contents_fn()));
     if (xyz_owned.shape.size() != 2 || (xyz_owned.shape[1] != 2 && xyz_owned.shape[1] != 3)) {
         throw std::invalid_argument("points() expects shape (N, 2) or (N, 3)");
     }
     std::optional<TensorView> aux_owned;
     if (aux_or_labels) {
 #ifdef __linux__
-        if (cuda_local) {
+        if (on_stream) {
             // LibTorch labels on the point device stay on the device. Other
             // labels stage on the caller thread, as on the host route, into a
             // private float copy that the slot writer uploads.
@@ -1832,7 +1832,7 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
 #ifdef __linux__
     std::optional<CudaPlan> plan;
     std::unique_ptr<CudaWrite> work;
-    if (cuda_local) {
+    if (on_stream) {
         auto* aux = aux_owned ? &*aux_owned : nullptr;
         plan = cuda_points(xyz, aux, opts, cmap);
         work = cuda_stage(xyz)->begin(xyz, aux);
@@ -1881,7 +1881,7 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
         local_active = local_.is_open();
 #ifdef __linux__
         if (work) {
-            ticket = local_.reserve(name, *plan, xyz.device.index, now, vr.epoch);
+            ticket = local_.reserve(name, *plan, xyz.device, now, vr.epoch);
             network = net_ != nullptr;
             local_active = false;
         } else
@@ -2047,7 +2047,7 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
 #ifdef __linux__
     std::optional<CudaPlan> plan;
     std::unique_ptr<CudaWrite> work;
-    if (opts.min.has_value() == opts.max.has_value() && local_cuda(values)) {
+    if (opts.min.has_value() == opts.max.has_value() && local_stream(values)) {
         plan = cuda_histogram(values, opts);
         work = cuda_stage(values)->begin(values, nullptr);
     } else
@@ -2108,7 +2108,7 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
         }
 #ifdef __linux__
         else {
-            ticket = local_.reserve(name, *plan, values.device.index, now, vr.epoch);
+            ticket = local_.reserve(name, *plan, values.device, now, vr.epoch);
             network = net_ != nullptr;
         }
 #endif
@@ -2542,7 +2542,7 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
     // Only the local selection of a supported transform writes a CUDA slot.
     std::optional<CudaPlan> plan;
     std::unique_ptr<CudaWrite> work;
-    if (local_hit && local_cuda(tensor)) {
+    if (local_hit && local_stream(tensor)) {
         plan = cuda_heatmap(src_desc, kind, default_dv, cmap, vmin, vmax, raw);
         if (plan) work = cuda_stage(tensor)->begin(tensor, nullptr);
     }
@@ -2566,7 +2566,7 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
         if (vit == views_.end() || !call_current_locked(view_name, call)) return;
 #ifdef __linux__
         if (work) {
-            ticket = local_.reserve(view_name, *plan, tensor.device.index, now, call.view);
+            ticket = local_.reserve(view_name, *plan, tensor.device, now, call.view);
             network = net_ != nullptr;
             local_hit = false;
         } else

@@ -14,10 +14,7 @@ local CLASS_SEG_ITEMS: { string } = { "All", "0", "1", "2", "3", "4", "5", "6", 
 local LOGIT_SCALE = 14.0
 local LOGIT_DETAIL_RADIUS = 0.79
 local LOGIT_FULL_RADIUS = 20.20 / LOGIT_SCALE
--- BEGIN generated limits
-local TRANSITION_SECONDS = 0.5
 local MAX_DIGITS = 512
--- END generated limits
 
 type StepSummary = {
 	step: number,
@@ -199,7 +196,7 @@ local function rotate_basis_for_drag(q: { { number } }, dragged_row: number, tx:
 	return true
 end
 
-
+local TRANSITION_SECONDS = 0.5 -- TeaserRenderer.js:6, framesPerTransition = 30, at 60 Hz
 
 -- Module-local interactive state
 local basis: { { number } } = make_initial_basis()

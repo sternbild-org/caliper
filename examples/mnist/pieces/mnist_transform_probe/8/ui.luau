@@ -38,12 +38,7 @@ local shown_map: ShownMap? = nil
 local pending: buffer? = nil
 local pending_ids: { number } = {}
 -- Retry transport loss after one second, with backoff to limit slow-run traffic.
--- BEGIN generated limits
-local RETRY_START = 1.0
-local RETRY_MAX = 30.0
--- END generated limits
-
-local pending_age, retry_delay = 0.0, RETRY_START
+local pending_age, retry_delay = 0.0, 1.0
 local result_version = 0
 local next_case, completed = 1, 0
 local scan_min_step = -1
@@ -151,7 +146,7 @@ local function send(
         pending_age += dt
         if pending_age >= retry_delay then
             cmd.run("run.eval", { shape = { #pending_ids, 1, 28, 28 }, values = pending })
-            pending_age, retry_delay = 0, math.min(retry_delay * 2, RETRY_MAX)
+            pending_age, retry_delay = 0, math.min(retry_delay * 2, 30)
         end
         return
     end
@@ -170,7 +165,7 @@ local function send(
     end
     local result = sources.tensor("eval_result")
     result_version = if result then result.generation or 0 else 0
-    pending, pending_ids, pending_age, retry_delay = request, ids, 0, RETRY_START
+    pending, pending_ids, pending_age, retry_delay = request, ids, 0, 1
     cmd.run("run.eval", { shape = { #ids, 1, 28, 28 }, values = request })
 end
 

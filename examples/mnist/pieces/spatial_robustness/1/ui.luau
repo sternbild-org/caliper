@@ -24,9 +24,7 @@ local CLASSES = 10
 local REPLY_COLS = 12 -- the tag, the model step, then 10 log-probabilities
 -- Rows of one scores reply, registry/limits.toml eval_reply_rows_max. A piece cannot read the registry, thus the
 -- registry lists this line as a copy of the limit and checks that the two stay equal.
--- BEGIN generated limits
 local REPLY_ROWS_MAX = 4096
--- END generated limits
 -- The columns of the grid of the paper among the 13 shifts: -3, -1.5, 0, +1.5, +3 pixels.
 local PAPER_SHIFTS: { number } = { 0, 3, 6, 9, 12 }
 local PAPER_GRID_POINTS = 5 * 5 * ANGLE_COUNT -- 775

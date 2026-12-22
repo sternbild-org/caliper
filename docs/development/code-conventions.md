@@ -52,7 +52,7 @@ The top `CMakeLists.txt` defines four link tiers under `src/`:
 1. **Headless host core (`caliper_host_lib`):** Owns manifest checks, negotiation, crash guard, loader, jobs, DuckDB stores, and `FeedStore`. It links `caliper::sdk` and `sternbild::tokens`, never links any renderer or LibTorch, and hides DuckDB behind pimpl (`src/core/stores/metrics_store.h`).
 2. **Portable headless subsystems (`caliper_net`, `caliper_api`, `caliper_gfx`, `caliper_scene`):** Depend on no window chrome or ML runtime, so headless tests and `web/wasm/` compile them directly.
 3. **Platform core (`libcaliper`):** Joins `caliper_host_lib`, `caliper_tensor_bridge`, `caliper_net`, `caliper_scene`, `src/runtime/live/`, `src/runtime/embed/`, and the OS renderer backend (`caliper_metal_backend` or `caliper_vulkan_backend`). Only `libcaliper` exposes `sdk/c/include/` (`sdk/c/include/caliper/embed.h`) for the Caliper C++ view part, while `caliper::sdk` exposes only `sdk/instrument/include/`. The `caliper_sdk_install` test (`tests/install/sdk_install_probe/`) verifies that instrument code cannot include `caliper/embed.h`.
-4. **Caliper App (`caliper`):** `src/app/main.cpp` links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).
+4. **Caliper App (`caliper`):** The target compiles `src/app/main.cpp` and the source files in `src/app/application/`. It links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).
 
 Two repository scripts check host hygiene on request, and CI runs neither of them:
 
@@ -120,16 +120,23 @@ Protocol and interface code has no time threshold. A wait ends on the event that
 
 Only a person grants a lasting permission. No command, Caliper API route, agent tool or agent file write sets a permanent permission rule. A person sets one on an approval card, in the settings of the app, or in `agent-permissions.json`.
 
-A change does its task and nothing more. A defect outside the task is not part of the change. It gets its own pull request with a fix directly after the change, and it does not wait as an issue. Only a defect that needs a decision of the project owner becomes an issue. Before you build a capability, look for an established tool or library that provides it, and build only what is new.
+[Change Scope](development-practices.md#change-scope) in Development Practices gives the scope of a change and the place of a defect outside the task.
 
 ### Limit Tables
 
 Add a fixed duration or size limit to `registry/limits.toml`. Give its reason in `source`.
+For an existing value without a reason, omit `source` and set `reason = "none"`.
+Set `removed_by` to the name of the pull request item in the [Plan](../roadmap/plan.md).
+The [Product Limits](../reference/limits.md) page lists these values by item.
+A fixed contract explains why a value must stay compatible. It gives no evidence for the original choice.
+
 List each source file in `bindings`. A file path selects the shared table for that language.
 Native code uses `src/protocol/limits.gen.h`. The C++ SDK uses `sdk/cpp/include/caliper/limits.gen.hpp`.
 The Python and browser tables are `sdk/python/caliper/_limits_gen.py` and `web/src/limits.gen.ts`.
 A standalone source uses a table with `file` and `name` for a local constant.
 Use `section` to select a named block in a file with more than one table.
+A C macro can include its documentation in `comment`.
+List literals in saved pieces in `copies`. A change to a saved piece invalidates its hash.
 For a memory budget, use `file` and `field` to select `share`, `floor_bytes` or `floor_mb`.
 Use `floor_mb` when the consumer takes decimal megabytes.
 
@@ -171,6 +178,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `web/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `web/src/`, `web/wasm/` | `python3 tools/build_web.py` (`--check`) and `python3 tools/build_wasm.py` (or `tools/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
+| `registry/devices.toml` | `python3 tools/registry.py --write` and `--check` | Device tables in `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py` and `web/src/devices.gen.ts`. Generated blocks retain the public values in `device_v1.h`, `caliper.hpp` and `embed.hpp`. |
 | `registry/versions.toml`, `registry/env.toml`, `registry/names.toml`, `registry/limits.toml`, `registry/codes.toml` | `python3 tools/registry.py --write` and `--check` (also run as CTest `caliper_registry`) | `src/protocol/env_gen.h`, `sdk/python/caliper/_env_gen.py`, `web/src/env.gen.ts`, `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, `web/src/names.gen.ts`, `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, `web/src/codes.gen.ts`, [Naming](../reference/naming.md), [Product Limits](../reference/limits.md), [Refusal Codes](../reference/refusal-codes.md) (`docs/reference/refusal-codes.md`), [Registries](../reference/registries.md), and generated blocks in [Compatibility and Epochs](compatibility-and-epochs.md), [Folders and Environment](../reference/folders-and-environment.md), and [Glossary](../reference/glossary.md) |
 
 Two cross-language subsystems remain manual mirrors and require synchronized edits plus parity tests whenever their contracts change:

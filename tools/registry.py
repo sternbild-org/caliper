@@ -22,6 +22,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 try:
@@ -151,6 +152,11 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
         validate_offerings_paths,
     )
 
+try:
+    import registry_devices
+except ModuleNotFoundError:  # Package import in the tool tests.
+    from tools import registry_devices
+
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
     "versions",
@@ -161,6 +167,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "codes",
     "demos",
     "offerings",
+    "devices",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -329,6 +336,8 @@ LIMITS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "limit"})
 LIMITS_ENTRY_KEYS: frozenset[str] = frozenset(
     {
         "bindings",
+        "reason",
+        "removed_by",
         "summary",
         "source",
         "status",
@@ -553,8 +562,16 @@ def validate_common_entry(
         raise ValueError(f"{ctx}.summary must be a non-empty string")
 
     source = entry.get("source")
-    if not isinstance(source, str) or not source.strip():
+    if reg_name == "limits" and ("reason" in entry or "removed_by" in entry):
+        if entry.get("reason") != "none" or "source" in entry or entry.get("status") != "active":
+            raise ValueError(f"{ctx}: only an active limit without a source can have reason = 'none'")
+        item = entry.get("removed_by")
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"{ctx}.removed_by must name a plan item")
+    elif not isinstance(source, str) or not source.strip():
         raise ValueError(f"{ctx}.source must be a non-empty string")
+    elif reg_name == "limits" and source.lower().startswith("no reason"):
+        raise ValueError(f"{ctx}: use reason = 'none' and removed_by")
 
     status = entry.get("status")
     if not isinstance(status, str) or status not in VALID_STATUSES:
@@ -695,6 +712,9 @@ def check_entry_copies(
                             f"{reg_rel}: [{section}.{entry_id}] unknown capture group {gname!r}"
                         )
                     actual = match.group(gname)
+                    # Saved Luau code uses equivalent spellings such as 1e15 and 1.0.
+                    if file_rel.endswith(".luau") and gname == "value" and Decimal(actual) == Decimal(want):
+                        continue
                     if actual != want:
                         issues.append(
                             f"{file_rel}: {entry_id} ({gname}) is {actual!r}, "
@@ -2597,6 +2617,18 @@ def _format_limit_override(entry: dict[str, Any]) -> str:
     return ", ".join(md_code(name) for name in env)
 
 
+def validate_limit_removals(root: pathlib.Path, data: dict[str, Any]) -> None:
+    items = {row["removed_by"] for row in data["limit"].values() if "removed_by" in row}
+    if not items:
+        return
+    plan = (root / "docs/roadmap/plan.md").read_text(encoding="utf-8")
+    # Only numbered pull requests assign work. A mention in prose does not.
+    declared = re.findall(r"^ +\d+\. \*\*(.+?)\.\*\*", plan, re.MULTILINE)
+    unknown = items.difference(declared)
+    if unknown:
+        raise ValueError(f"limits: unknown plan item(s): {', '.join(sorted(unknown))}")
+
+
 def render_limits_page(data: dict[str, Any]) -> str:
     """Render docs/reference/limits.md from registry/limits.toml."""
     limits: dict[str, Any] = data["limit"]
@@ -2605,11 +2637,11 @@ def render_limits_page(data: dict[str, Any]) -> str:
         "# Product Limits",
         "",
         (
-            "The source of each value is in `registry/limits.toml`. "
+            "Each row in `registry/limits.toml` gives a source or names the plan item that removes the value. "
             "The `bindings` list names the files that use the generated value. "
             "A file with a local table also specifies the constant name. "
             "The script `tools/registry.py` checks these references and the remaining code copies. "
-            "It generates this page and the tables for C, C++, Python, TypeScript and Luau."
+            "It generates this page and the tables for C, C++, Python and TypeScript. Saved pieces keep their original bytes."
         ),
     ]
 
@@ -2637,10 +2669,25 @@ def render_limits_page(data: dict[str, Any]) -> str:
             rule_col = _format_limit_rule_or_value(entry)
             override_col = _format_limit_override(entry)
             summary_col = md_cell(entry["summary"])
-            source_col = md_cell(entry["source"])
+            if "removed_by" in entry:
+                item = entry["removed_by"]
+                source_col = f"No reason. [{item}](#{item.lower().replace(' ', '-')}) removes this value."
+            else:
+                source_col = md_cell(entry["source"])
             lines.append(
                 f"| {limit_col} | {rule_col} | {override_col} | {summary_col} | {source_col} |"
             )
+
+    removals: dict[str, list[str]] = {}
+    for key, entry in limits.items():
+        if "removed_by" in entry:
+            removals.setdefault(entry["removed_by"], []).append(key)
+    if removals:
+        lines.extend(["", "## Limits Without a Reason", "",
+                      "Each list names the limits for one item of the [Plan](../roadmap/plan.md)."])
+        for item, keys in sorted(removals.items()):
+            lines.extend(["", f"### {item}", ""])
+            lines.extend(f"- {md_code(key)}" for key in sorted(keys))
 
     retired_rows = [
         (limit_id, entry)
@@ -2658,7 +2705,7 @@ def render_limits_page(data: dict[str, Any]) -> str:
                     "that replaces each entry."
                 ),
                 "",
-                "| Limit | Class | Replacement | Summary | Source |",
+                "| Limit | Class | Replacement | Summary | Retirement |",
                 "|---|---|---|---|---|",
             ]
         )
@@ -2747,7 +2794,48 @@ def _make_generic_handler(name: str) -> RegistryHandler:
     )
 
 
+def validate_devices(data: dict[str, Any]) -> None:
+    validate_schema_version("devices", data)
+    registry_devices.validate(data)
+
+
 HANDLERS: dict[str, RegistryHandler] = {
+    "devices": RegistryHandler(
+        name="devices",
+        validate=validate_devices,
+        full_targets=(
+            FullTarget("src/compute/devices_gen.h", registry_devices.header),
+            FullTarget("src/compute/devices.gen.cmake", registry_devices.cmake),
+            FullTarget("sdk/python/caliper/_devices_gen.py", registry_devices.python),
+            FullTarget("web/src/devices.gen.ts", registry_devices.typescript),
+        ),
+        block_targets=(
+            BlockTarget(
+                "sdk/instrument/include/caliper/services/device_v1.h",
+                "    // BEGIN generated device kinds",
+                "    // END generated device kinds",
+                registry_devices.c_enum,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "    // BEGIN generated device types",
+                "    // END generated device types",
+                registry_devices.cpp_enum,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "            // BEGIN generated buffer representation",
+                "            // END generated buffer representation",
+                registry_devices.cpp_object_buffer,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/embed.hpp",
+                "        // BEGIN generated device cases",
+                "        // END generated device cases",
+                registry_devices.cpp_cases,
+            ),
+        ),
+    ),
     "versions": RegistryHandler(
         name="versions",
         validate=validate_versions,
@@ -2801,6 +2889,7 @@ HANDLERS: dict[str, RegistryHandler] = {
     "limits": RegistryHandler(
         name="limits",
         validate=validate_limits,
+        validate_paths=validate_limit_removals,
         full_targets=(
             FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
             *(FullTarget(file, lambda data, file=file: registry_limits.render(data, file, gen_banner("limits")))
@@ -2957,9 +3046,6 @@ def check_registries(
             if actual != expected:
                 issues.append(f"{target.rel}: generated block drifted from {source_rel}")
 
-        if handler.name == "limits":
-            for rel in registry_limits.piece_pins(root, data, {}):
-                issues.append(f"{rel}: piece hash differs from the generated UI source")
         if handler.check_copies is not None:
             issues.extend(handler.check_copies(root, data))
 
@@ -3004,8 +3090,6 @@ def write_registries(
             outputs[target.rel] = _replace_marked_block(
                 existing, target.begin, target.end, target.render(data), target.rel
             )
-        if handler.name == "limits":
-            outputs.update(registry_limits.piece_pins(root, data, outputs))
 
     if include_index is None:
         include_index = selected is None

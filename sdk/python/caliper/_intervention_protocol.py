@@ -28,9 +28,9 @@ else:
 
 KINDS = ("ablate", "add", "scale", "clamp", "patch")
 # BEGIN generated limits
+MAX_BYTES = 262144
 MAX_VECTOR = 16384
 MAX_POSITIONS = 32
-MAX_BYTES = 262144
 # END generated limits
 FIELDS = {"ablate": set(), "add": {"vector", "coefficient", "positions"},
           "scale": {"feature", "multiplier", "positions", "dictionary"},
