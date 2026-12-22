@@ -275,7 +275,7 @@ Docs and Deploy Pages run `python tools/check_site.py` after both builds. The ch
 - `python tools/registry.py --check`: Fails if generated registry files or listed literal copies drift from `registry/`.
 - `python tools/check_api_reference.py` checks that each public symbol has a reference page.
 - `python tools/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
-- `python -m unittest discover -s tests/commands/tools -v` runs the tool tests. They include the site generators, reference coverage and shared colors.
+- `python -m unittest -v` runs the files in `tests/commands/tools/`. They include the site generators, reference coverage and shared colors. Boundaries runs `test_boundaries.py`, because that file needs the linters.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
 The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Playwright. The CTest summary rejects missing results, zero doctest cases and a set of results with no executed test. The acceptance action reports each permitted hardware skip separately.
