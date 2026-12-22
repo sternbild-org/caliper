@@ -65,8 +65,8 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Managed run | `ModelRunner` | The run event with the state `exited` or `failed`, the exit code and an error text. The exit status of the child process is the only evidence, and it comes from the kernel. | The event has no reason: a clean stop, a stop that needed a signal and a close of the app all give `exited`. A start fails after 120 s with no link file. |
-| Stop of a managed run | `ModelRunner` | The stop action to the script at its checkpoint | After `kill_after_s` (10 s for `run.stop`) the runner sends SIGTERM, and after 2 s SIGKILL. The event does not say that a signal ended the run. |
-| Managed runs at the close of the app | `ModelRunner::shutdown`, on the frame thread | None. The runner sends SIGTERM with no stop action. | The frame thread waits 2 s for each child, sends SIGKILL and waits 2,000 ms more. The state becomes `exited` in each case. |
+| Stop of a managed run | `ModelRunner` | The stop action to the script at its checkpoint | After `kill_after_s` (10 s for `run.stop`) the runner sends SIGTERM, and after 2 s SIGKILL. The event gives the exit status and the end reason. |
+| Managed runs at the close of the app | The runner thread | The stop action, then the `run` event with `end` set to `shutdown` after exit | The same escalation as `run.stop`. The app draws frames until the runner publishes the last event. |
 | Parent watch in a managed run | The script process (`sdk/python/caliper/_managed.py`) | None | The script polls the parent process each 0.5 s and then exits with no BYE. Each viewer sees a loss. |
 | Attached run on a direct stream | The script, through `caliper.finish()` and the native sender | BYE `normal` with close code 1000 after a complete delivery, or else BYE `shutdown` with 1001 | A killed script sends nothing, and the viewer sees a close with no frame. The default SIGTERM handler of Caliper Py requests shutdown. |
 | Attached run through a hub | The script | BYE `shutdown` with 1001. The native sender never sends `normal` to a hub. | The hub ends the run on each close of the producer connection and does not read the reason (`src/protocol/net/hub.cpp`). The `ended` state in SESSIONS has no reason, thus a finished run and a killed run look the same. |
@@ -109,7 +109,7 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
-| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, the join of each network source |
+| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
 | Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | The app draws frames until each host job returns. The cleanup of a library instrument runs with no bound. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
@@ -160,7 +160,7 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Process | First Step of the Owner | Reaction of the Process |
 |---|---|---|
 | Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | On POSIX, Caliper Py handles SIGTERM when the main thread opens a route and the script uses the default signal action. The interpreter runs the exit handler that closes the routes. |
-| Managed run script at the close of the app | SIGTERM with no stop action | The same |
+| Managed run script at the close of the app | The same stop action as `run.stop` | The same |
 | Instrument process, page close | A half close of the frame socket (`src/runtime/instrument_process/surface.mm`) | The child leaves its loop and runs its cleanup. |
 | Instrument process, `app.stop_instrument` | A half close of the frame socket | The child runs its cleanup. A separate stop during cleanup kills a child that still runs. |
 | Viewer process that Caliper Py starts | None. `sdk/python/caliper/live.py` starts the viewer in its own session and never ends it. | The viewer turns SIGTERM and SIGINT into a close of its window. |

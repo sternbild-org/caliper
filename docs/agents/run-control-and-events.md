@@ -130,7 +130,7 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 | `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
 | `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key` |
-| `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
+| `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `end`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
 | `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |
 | `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column` |
@@ -141,6 +141,8 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 | `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
 | `session` | The session ended. It is the last event of the session | `end`, `reason` |
 <!-- END generated event kinds -->
+
+A terminal `run` event with `change` equal to `runner` includes `end`. A successful exit gives `normal`. An error gives `error`, and a signal from outside the runner gives `lost`. If the runner must terminate the process after `run.stop`, the event gives `cancelled`. A workspace close that stops the run gives `shutdown`. The field `exit_code` retains the process result.
 
 A pick in a scene panel has the panel id in `panel` and the name of the scene in `view`. A pick or a selection in a live view outside a blueprint has `panel` null. The key `index` is the index of the item in the batch that the script sent. The key `row_id` is its row in the source tensor of the script, or null. The key `position` is the point that the click hit in scene coordinates, or null without depth. Each entry of `entities` in a selection has `entity`, `primitive`, `indices` and `row_ids`, and an empty list means that the selection was cleared. The key `truncated` is true when the selection held more than 32,768 items.
 

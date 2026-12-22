@@ -719,6 +719,45 @@ struct StandIn {
 
 }  // namespace
 
+TEST_CASE("runner: app shutdown sends the stop action and publishes the process exit") {
+    if (std::string(CALIPER_RUNNER_TEST_PYTHON).empty()) {
+        MESSAGE("skipped: the build names no Python that imports Caliper LIB");
+        return;
+    }
+    struct Sink final : cb::EventSink {
+        std::promise<bool> ready;
+        std::promise<cb::Event> end;
+        bool announced = false;
+        std::uint64_t seq = 0;
+        std::uint64_t push(cb::Event event) override {
+            const auto& state = event.fields.at("state");
+            const bool terminal = state == "exited" || state == "failed";
+            if (!announced && (state == "running" || terminal)) {
+                announced = true;
+                ready.set_value(!terminal);
+            }
+            if (terminal) end.set_value(std::move(event));
+            return ++seq;
+        }
+    } sink;
+    StandIn t("runner_app_shutdown");
+    t.runner.set_event_sink(&sink);
+    cb::RunEntry run;
+    REQUIRE(!t.runner.start(t.w.start({"100000", "0"}, json::object(), "base"), &run));
+    REQUIRE(sink.ready.get_future().get());
+    t.runner.begin_shutdown();
+    const auto event = sink.end.get_future().get();
+    CHECK(event.fields.at("end") == "shutdown");
+    CHECK(event.fields.at("exit_code") == 0);
+    t.runner.shutdown();
+    CHECK_FALSE(t.runner.shutdown_pending());
+    CHECK(t.runner.running_pids().empty());
+    std::vector<std::string> lines;
+    REQUIRE(!t.runner.logs("base", 1, &lines));
+    REQUIRE_FALSE(lines.empty());
+    CHECK(lines.back().find("stopped at step") != std::string::npos);
+}
+
 TEST_CASE("runner: a stop ends a fork that waits for its checkpoint, and the checkpoint starts nothing") {
     if (std::string(CALIPER_RUNNER_TEST_PYTHON).empty()) {
         MESSAGE("skipped: the build names no Python that imports Caliper LIB");
@@ -804,7 +843,9 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
     REQUIRE(quits->error);
     CHECK(quits->error->find("exit code 3") != std::string::npos);
     REQUIRE(ignores->exit_code);
-    CHECK(*ignores->exit_code < 0);
+    // The Python handler exits through cleanup on SIGTERM. A process
+    // that cannot run the handler can also end directly from the signal.
+    CHECK((*ignores->exit_code == 128 + SIGTERM || *ignores->exit_code < 0));
     CHECK_FALSE(ignores->error);
     CHECK(runner.running_pids().empty());
 }

@@ -13,7 +13,7 @@ origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "scr
 pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"]
 select = ["entities", "truncated"]
 control = ["control", "bind", "value", "key"]
-run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"]
+run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "end", "error", "point", "op"]
 blueprint = ["command", "event", "instrument"]
 approval = ["approval", "command", "state", "target", "reason", "replacement"]
 program = ["program", "change", "host", "half", "pass", "code", "message", "line", "column"]
@@ -138,7 +138,7 @@ label = { type = "string", description = "Job name in the tray. For a command jo
 progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
 reason = { type = "string", description = "Cause of failure, denial, cancellation or session end. Empty for other states." }
 # The generator adds the names of [ends] as the enum of this field.
-end = { type = "string", description = "Why the job or the session ended. Empty before the end of a job." }
+end = { type = "string", description = "Why the job, managed run or session ended. Empty before the end of a job." }
 replacement = { type = "string", description = "New approval ID after a change to the reviewed content. Empty without a replacement." }
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }

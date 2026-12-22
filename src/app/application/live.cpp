@@ -629,11 +629,11 @@ void CaliperApp::close_runner() {
         runner_session_->catalog().remove_provider("runs");
         runner_session_->data_sources().set(caliper_builder::CatalogKind::run, nullptr);
     }
+    runner_->shutdown();
     runner_->set_event_sink(nullptr);
     runner_session_ = nullptr;
     session_->set_model_runner(nullptr);
     runner_->set_app_control(nullptr);
-    runner_->shutdown();
     runner_.reset();
 }
 #endif

@@ -11,7 +11,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"},
         {"entities", "truncated"},
         {"control", "bind", "value", "key"},
-        {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"},
+        {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "end", "error", "point", "op"},
         {"command", "event", "instrument"},
         {"approval", "command", "state", "target", "reason", "replacement"},
         {"program", "change", "host", "half", "pass", "code", "message", "line", "column"},
@@ -397,7 +397,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "end": {
       "type": "string",
-      "description": "Why the job or the session ended. Empty before the end of a job.",
+      "description": "Why the job, managed run or session ended. Empty before the end of a job.",
       "enum": [
         "",
         "normal",
