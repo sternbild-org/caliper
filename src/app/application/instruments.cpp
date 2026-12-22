@@ -230,8 +230,19 @@ void CaliperApp::launch_from_landing(int idx) {
     else save_prompt_.ask("open " + a.manifest.name, std::move(launch), ws_id, [this] { show_current_blueprint(); });
 }
 
-// `origin`: who asked, "ui" for the person (and CALIPER_AUTOLAUNCH, the
-// person's own setting), else the app.launch's or the API token's.
+// The library file whose native code launch_by_id() would start now, from the
+// same scan and the same page (caliper_host::started_library()).
+std::optional<std::string> CaliperApp::started_library(const std::string& id) {
+    refresh_workspace_instruments();
+    const int i = loader_->find(id);
+    if (i < 0) return std::nullopt;
+    return caliper_host::started_library(loader_->at(i), page_ == AppPage::Instrument && active_instrument_ == i);
+}
+
+// The session's app.launch, after the approval policy: opens that instrument's
+// page as a click on its row does. The page shown goes first, as Home takes it:
+// an instrument is torn down, and an attached live session stays attached.
+// `source` is the caller of the command.
 caliper_host::LaunchOutcome CaliperApp::launch_by_id(const std::string& id, const caliper_api::CommandSource& source) {
     refresh_workspace_instruments();
     const int i = loader_->find(id);

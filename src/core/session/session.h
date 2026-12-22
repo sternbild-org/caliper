@@ -202,6 +202,15 @@ public:
     virtual CommandOutput app_launch(const std::string& id, const CommandInvocation& invocation) {
         return app_launch(id, invocation.origin);
     }
+    // The library file whose native code app.launch of `id` would start now,
+    // for the approval policy and the card. None when that launch starts no
+    // code: a blueprint, an instrument that is already open, or a status that
+    // the app refuses. The default names no file and still says that code
+    // starts, thus a host that does not answer keeps the card.
+    virtual std::optional<std::string> started_library(const std::string& id) {
+        (void)id;
+        return std::string();
+    }
     // Draws one panel of the open blueprint off screen. The session has found the
     // panel and resolved its data; the host draws `data` and answers
     // {"png_base64", "width", "height"} or panel.render_failed. When `data`
@@ -317,7 +326,7 @@ struct PermissionErrors {
     std::string first;  // "" without errors
 };
 
-// The rules of the permissions file for commands that can run Python code,
+// The rules of the permissions file for commands that can start code,
 // which never apply (rule_runs_code()): how many, and the first.
 struct PermissionCodeRules {
     std::size_t count = 0;
@@ -525,7 +534,7 @@ public:
     std::uint64_t permission_change_serial() const;
     // The person has seen the changes: the notice empties.
     void dismiss_permission_change();
-    // The rules that the file holds for commands that can run Python code.
+    // The rules that the file holds for commands that can start code.
     PermissionCodeRules permission_code_rules() const;
 
     // The open blueprint, or nothing.

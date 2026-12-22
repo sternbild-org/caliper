@@ -108,6 +108,15 @@ void populate_run_start_details(ApprovalCard& c, const cb::CommandInvocation& in
     c.detail += "\n" + c.body_lines.back();
 }
 
+// The card of app.launch names the library file, which its approval is bound to.
+void populate_launch_details(ApprovalCard& c, const json& review) {
+    const std::string library = str_arg(review, "library");
+    c.body_lines.push_back("Native code: " + (library.empty() ? std::string("The app did not name the library file.")
+                                                              : cb::run_card_field_text(library)));
+    c.body_lines.push_back("The library runs with your rights on this computer.");
+    c.detail = c.body_lines.front() + "\n" + c.body_lines.back();
+}
+
 }  // namespace
 
 // ---- one card -----------------------------------------------------------------------------
@@ -172,6 +181,8 @@ std::string approval_what(const cb::CommandInvocation& inv, const cb::OpenBluepr
         if (!script.empty()) target = cb::run_card_field_text(script);
     } else if (n == "run.fork" || n == "run.stop") {
         target = str_arg(a, "run");
+    } else if (n == "app.launch") {
+        target = str_arg(a, "id");
     }
     return target.empty() ? n : n + " \xC2\xB7 " + target;   // ·
 }
@@ -476,6 +487,8 @@ ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
     c.loss = approval_loss(inv, open ? &*open : nullptr);
     if (inv.name == "run.start") {
         populate_run_start_details(c, inv, cb::run_review_interpreter(p.review).value_or(cb::RunInterpreter{}));
+    } else if (inv.name == "app.launch") {
+        populate_launch_details(c, p.review);
     } else if (inv.name.rfind("run.", 0) == 0 || inv.name == "intervene.set" || inv.name == "intervene.clear") {
         // The script of the run that the command names (a managed run), else
         // of the attached script.

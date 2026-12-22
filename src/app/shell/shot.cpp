@@ -4,6 +4,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "app/api/app_api.h"
+#include "app/api/process_start.h"
 #include "protocol/base/app_paths.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/platform/background_process.h"
@@ -326,6 +327,10 @@ int run_shot(const CommandLine& cl) {
         AppSession::Hooks h = app_session_hooks();
         h.instruments_json = [&] { return instruments_json(loader); };
         h.launch = [&launch](const std::string& id, const caliper_api::CommandSource&) { return launch(id); };
+        h.started_library = [&loader, &current](const std::string& want) -> std::optional<std::string> {
+            const int i = loader.find(want);
+            return i < 0 ? std::nullopt : started_library(loader.at(i), i == current);
+        };
         h.request_capture = [&] { capture_wanted = true; };
         auto options = app_session_options(cl, /*scripts_allowed=*/true);
 #if CALIPER_WITH_BUILDER

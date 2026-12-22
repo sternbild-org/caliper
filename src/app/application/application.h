@@ -163,6 +163,7 @@ private:
     int workspace_blueprint_entry(const std::string& id) const;
     void log_scan(const std::string& dir, int added);
     void launch_from_landing(int idx);
+    std::optional<std::string> started_library(const std::string& id);
     caliper_host::LaunchOutcome launch_by_id(const std::string& id, const caliper_api::CommandSource& source);
     void launch_instrument(int idx);
     void restart_instrument(int idx);

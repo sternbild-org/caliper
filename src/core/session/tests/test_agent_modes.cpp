@@ -711,7 +711,7 @@ TEST_CASE("a rule added by hand and a rule from a card at the same time both sta
     CHECK(change.modes.empty());
 }
 
-TEST_CASE("a rule in the file for a command that can run Python code never applies, and the file's other rules do") {
+TEST_CASE("a rule in the file for a command that can start code never applies, and the file's other rules do") {
     Fixture f("modes-code-rule");
     const AgentRule code{"claude", "loader.run"}, patch{"claude", "panel.patch"};
     edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "claude", "command": "loader.run"},
@@ -738,7 +738,7 @@ TEST_CASE("every command gated by session permissions names approval or refusal 
         if (!d.agents) continue;
         const bool gated = is_blueprint_edit_command(d.name) || d.destructive || d.effect == CommandEffect::run ||
                            d.name == "loader.create" || d.name == "blueprint.new" || d.name == "blueprint.open" ||
-                           d.name == "instrument.open";
+                           d.name == "instrument.open" || d.name == "app.launch";
         if (!gated) continue;
         ++checked;
         CAPTURE(d.name);
@@ -749,5 +749,5 @@ TEST_CASE("every command gated by session permissions names approval or refusal 
             CHECK(d.brief.find("returns an approval ID at once") != std::string::npos);
         }
     }
-    CHECK(checked == 48);
+    CHECK(checked == 49);
 }

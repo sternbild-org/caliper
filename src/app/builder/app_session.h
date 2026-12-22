@@ -73,6 +73,7 @@
 #include <functional>
 #include <memory>
 #include <ostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -241,6 +242,10 @@ public:
         // `origin` is the command origin of whoever asked ("ui", "api",
         // "mcp", "agent"), which an instrument's instrument.open is sent from.
         std::function<LaunchOutcome(const std::string& id, const caliper_api::CommandSource& source)> launch;
+        // The library file whose native code that launch would start now, none
+        // when it starts no code (SessionHost::started_library()). Without this
+        // hook each launch of an agent needs a card.
+        std::function<std::optional<std::string>(const std::string& id)> started_library;
         std::function<bool(const std::string& id)> stop_instrument;
         // "" when the app can read its frame back; otherwise why it cannot,
         // which capture.frame answers as capture.unavailable.
@@ -449,7 +454,7 @@ std::string allow_all_status(const caliper_builder::Session& s);
 // The Permissions section's note, "" when the file has no errors and holds
 // what the session holds. While the file has errors: their count and the
 // first (Session::permission_errors()). While it holds rules for commands
-// that can run Python code (rule_runs_code()): their count and the first,
+// that can start code (rule_runs_code()): their count and the first,
 // which do not apply. After a failed save: why. While a
 // mode in use differs from the file's: which mode the file still holds and
 // returns at the next launch. After either, that choosing the mode again

@@ -7,6 +7,7 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "blueprint_test_workspace.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
+#include "../../../../tests/support/library_host.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -839,6 +840,28 @@ TEST_CASE("approval cards: the card of run.start names the interpreter and who c
     CHECK(text({"/opt/py/bin/python", "option"}).find("It runs with the Python at /opt/py/bin/python. "
           "The app option for the run Python chose it.") != std::string::npos);
     CHECK(text({}) == approval_run_text(start, "") + " No Python interpreter was found.");
+}
+
+TEST_CASE("approval cards: the card of app.launch names the instrument and its library file") {
+    Rig r("launch-card");
+    const std::string library = r.ws + "/libviewer.so";
+    std::ofstream(library) << "first build";
+    auto host = std::make_shared<caliper_test::LibraryHost>(library);
+    r.s->set_host(host);
+    auto launch = r.submit("app.launch", {{"id", host->kId}});
+    r.frame();
+    const ApprovalCard& card = r.only();
+    CHECK(card.what == "app.launch \xC2\xB7 com.example.viewer");
+    REQUIRE(card.body_lines.size() == 2);
+    CHECK(card.body_lines[0] == "Native code: " + library);
+    CHECK(card.body_lines[1] == "The library runs with your rights on this computer.");
+    CHECK(card.detail.find(library) != std::string::npos);
+    CHECK_FALSE(card.rules);
+    CHECK(host->starts == 0);
+    r.cards->approve(card.id);
+    r.frame();
+    CHECK(r.outcome(launch).ok);
+    CHECK(host->starts == 1);
 }
 
 TEST_CASE("approval cards: Details shows when no Python interpreter was found") {
