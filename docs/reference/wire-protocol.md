@@ -429,7 +429,7 @@ The table pairs each Caliper Net close code with its [header](#header-listing) n
 | Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |
 | First stop or interrupt | Producer | `cancelled` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Keeps the last frames. |
 | Exception | Producer | `error` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Keeps the last frames. |
-| Owner destruction without close | Producer | `shutdown` if possible | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` if possible | Reconnects. |
+| Owner destruction without close | Producer | `shutdown` if possible | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects. An abort can prevent delivery of both frames. |
 | Hub shutdown | Hub | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects to the hub. |
 | Producer sends a normal goodbye to the hub | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
 | Native sender disconnects from the hub without a run close | Native producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
