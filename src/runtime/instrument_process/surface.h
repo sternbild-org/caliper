@@ -31,12 +31,7 @@ using Factory = std::function<std::unique_ptr<Session>(caliper_host::InstrumentE
 
 using StopCommand = std::function<void(const std::string&)>;
 
-#if defined(__APPLE__) || (defined(__linux__) && defined(CALIPER_HAVE_VULKAN))
 void configure(caliper_host::InstrumentLoader&, caliper_host::HostRenderer&,
                std::function<bool()> overlay_open, StopCommand stop_command);
-#else
-inline void configure(caliper_host::InstrumentLoader&, caliper_host::HostRenderer&,
-                      std::function<bool()>, StopCommand) {}
-#endif
 
 } // namespace caliper_surface

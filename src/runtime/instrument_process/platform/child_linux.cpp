@@ -1,8 +1,8 @@
-// The Linux caliper-instrument-host. It follows child.mm. Each slot is Vulkan
+// The Linux caliper-instrument-host. It follows child_mac.mm. Each slot is Vulkan
 // memory that goes to the app as an opaque descriptor with its ready reply
 // (shared_surface_linux.h).
 #include "runtime/instrument_process/input.h"
-#include "runtime/instrument_process/shared_surface_linux.h"
+#include "runtime/instrument_process/platform/shared_surface_linux.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/renderer/linux_vulkan.h"

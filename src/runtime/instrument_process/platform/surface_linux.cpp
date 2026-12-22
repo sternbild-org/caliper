@@ -1,22 +1,30 @@
+// The Linux session of the instrument host process. It follows session.mm. The
+// child shares each slot as Vulkan memory with an opaque descriptor on the
+// frame socket (shared_surface_linux.h) instead of an IOSurface over Mach.
 #include "runtime/instrument_process/surface.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/input.h"
-#include "runtime/instrument_process/shared_surface.h"
+#include "runtime/instrument_process/platform/shared_surface_linux.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/renderer/host_renderer.h"
+#include "runtime/renderer/linux_vulkan.h"
 #include "core/platform/child_process.h"
 #include "runtime/ui/work_area.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/interface_engine/ui_imgui.h"
 #endif
 
+#include <cerrno>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 namespace caliper_surface {
 using namespace caliper_host;
@@ -35,13 +43,28 @@ struct Geometry {
     }
 };
 
-class MetalSession final : public Session {
+struct Slot {
+    std::shared_ptr<SlotImage> image;
+    uint64_t texture = 0;
+};
+
+struct Descriptor {
+    int fd = -1;
+    ~Descriptor() {
+        if (fd >= 0) close(fd);
+    }
+    int release() { return std::exchange(fd, -1); }
+};
+
+class VulkanSession final : public Session {
 public:
-    MetalSession(HostRenderer& renderer, std::function<bool()> overlay, StopCommand stop_command)
+    VulkanSession(HostRenderer& renderer, std::function<bool()> overlay, StopCommand stop_command)
         : renderer_(renderer), overlay_(std::move(overlay)), stop_command_(std::move(stop_command)) {}
 
-    ~MetalSession() override {
+    ~VulkanSession() override {
         if (socket_ >= 0) close(socket_);
+        // The reader retires its acquire independently of the renderer's UI draws.
+        reader_.reset();
     }
 
     bool reaped() override {
@@ -51,16 +74,19 @@ public:
     }
 
     void start(InstrumentEntry& entry) {
-        device_ = (__bridge id<MTLDevice>)renderer_.native_device();
-        if (!device_ || !receiver_.open()) return fail(entry, "Could not open the Metal surface receiver.");
+        vulkan_ = dynamic_cast<LinuxVulkanRenderer*>(&renderer_);
+        device_ = vulkan_ ? vulkan_->device() : nullptr;
+        DeviceIds ids{};
+        if (!device_ || !device_ids(*device_, ids) || !(reader_ = SlotReader::create(device_, nullptr)))
+            return fail(entry, "Could not open the Vulkan surface receiver.");
         int pair[2];
-        if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return fail(entry, strerror(errno));
+        // Linux has no POSIX_SPAWN_CLOEXEC_DEFAULT. Only the copy on the stdin of the child reaches it.
+        if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) return fail(entry, strerror(errno));
         socket_ = pair[0];
-        int one = 1;
-        // Darwin can block a stream write against a full peer buffer with MSG_DONTWAIT alone.
+        // The display thread never waits on the frame socket. Linux has no
+        // SO_NOSIGPIPE, thus each send uses MSG_NOSIGNAL.
         const int flags = fcntl(socket_, F_GETFL);
-        if (flags == -1 || fcntl(socket_, F_SETFL, flags | O_NONBLOCK) == -1 ||
-            setsockopt(socket_, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one))) {
+        if (flags == -1 || fcntl(socket_, F_SETFL, flags | O_NONBLOCK) == -1) {
             const int error = errno;
             close(pair[1]);
             return fail(entry, strerror(error));
@@ -72,7 +98,7 @@ public:
         }
         caliper_runner::ChildSpec spec;
         spec.program = (std::filesystem::path(caliper::executable_dir()) / "caliper-instrument-host").string();
-        spec.args = {std::to_string(getpid()), receiver_.name(), entry.manifest_path, entry.manifest.id,
+        spec.args = {std::to_string(getpid()), format_ids(ids), entry.manifest_path, entry.manifest.id,
                      std::filesystem::path(entry.data_dir).parent_path().string()};
         spec.env = caliper_runner::current_environment();
         spec.input_fd = pair[1];
@@ -101,13 +127,13 @@ public:
     void poll(InstrumentEntry& entry) override {
         if (entry.status == InstrumentStatus::Closing) {
             int64_t status;
-            if (child_->poll(&status)) {
-                if (status == 0) {
-                    entry.status = InstrumentStatus::Ready;
-                    entry.status_text.clear();
-                } else {
-                    fail(entry, "Instrument process exited during cleanup (" + std::to_string(status) + ").");
-                }
+            if (!child_->poll(&status)) return;
+            if (status != 0) {
+                fail(entry, "Instrument process exited during cleanup (" + std::to_string(status) + ").");
+            } else if (services_->finish()) {
+                // Launch can replace a Ready session. Keep Closing until both workers finish.
+                entry.status = InstrumentStatus::Ready;
+                entry.status_text.clear();
             }
             return;
         }
@@ -118,7 +144,7 @@ public:
         const bool exited = child_->poll(&status);
         for (size_t i = 0; i < kFrameInputLimit; ++i) {
             auto* bytes = reinterpret_cast<char*>(&reply_);
-            const auto n = recv(socket_, bytes + received_, sizeof(reply_) - received_, 0);
+            const auto n = descriptors_.receive(socket_, bytes + received_, sizeof(reply_) - received_);
             if (n <= 0) {
                 if (n < 0 && errno == EINTR) continue;
                 break;
@@ -143,15 +169,21 @@ public:
         }
         if (ready_) {
             if (pending_geometry_ == geometry_) {
-                // The previous front can still be in the app's last GPU submission.
-                if (front_ >= 0) fence_ = (__bridge id<MTLCommandBuffer>)renderer_.last_frame_submission();
-                front_ = pending_;
-                front_geometry_ = pending_geometry_;
-                child_captures_escape_ = ready_captures_escape_;
-                last_frame_ = Clock::now();
+                // The previous front can still be in the last app frame. The
+                // acquire comes after that frame on the same queue, thus its
+                // fence replaces last_frame_submission(), which is null on Linux.
+                if (reader_->acquire(slots_[pending_].image)) {
+                    front_ = pending_;
+                    front_geometry_ = pending_geometry_;
+                    child_captures_escape_ = ready_captures_escape_;
+                    last_frame_ = Clock::now();
+                } else {
+                    fail(entry, "The Vulkan command queue failed.");
+                }
             }
             pending_ = -1;
             ready_ = false;
+            if (entry.status != InstrumentStatus::Active) return;
         }
         elapsed_ += frame.delta_sec;
         if (started_) {
@@ -161,7 +193,8 @@ public:
         flush(entry);
         if (entry.status != InstrumentStatus::Active) return;
         if (!waiting())
-            ImGui::GetBackgroundDrawList()->AddImage((ImTextureID)(__bridge void*)slots_[front_], area.Min, area.Max);
+            ImGui::GetBackgroundDrawList()->AddImage(static_cast<ImTextureID>(slots_[front_].texture),
+                                                     area.Min, area.Max);
         const bool stalled = Clock::now() - last_frame_ >= kShowStopDelay;
         const auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings;
         if (waiting()) {
@@ -197,7 +230,7 @@ private:
         if (requests_.empty()) return;
         const auto* bytes = reinterpret_cast<const char*>(requests_.data());
         const size_t size = requests_.size() * sizeof(Request);
-        const auto n = send(socket_, bytes + sent_, size - sent_, 0);
+        const auto n = send(socket_, bytes + sent_, size - sent_, MSG_NOSIGNAL);
         if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
         if (n <= 0) return fail(entry, "The instrument process disconnected.");
         sent_ += n;
@@ -209,6 +242,12 @@ private:
 
     void on_reply(InstrumentEntry& entry) {
         reply_.text[sizeof(reply_.text) - 1] = '\0';
+        // A descriptor comes only with a ready reply that names a new surface.
+        // Each descriptor that the app does not import closes here.
+        Descriptor descriptor;
+        const bool one = descriptors_.take(descriptor.fd);
+        if (!one || (descriptor.fd >= 0 && (reply_.kind != ReplyKind::ready || !reply_.surface_id)))
+            return fail(entry, "Invalid frame reply from the instrument process.");
         switch (reply_.kind) {
         case ReplyKind::service:
             if (started_ || !serves(reply_.text)) {
@@ -230,12 +269,16 @@ private:
             if (pending_ < 0 || reply_.slot != static_cast<uint32_t>(pending_))
                 return fail(entry, "Invalid frame reply from the instrument process.");
             if (reply_.surface_id) {
-                auto surface = receiver_.take(reply_.surface_id);
-                if (!surface) return fail(entry, "Could not import the instrument surface.");
-                slots_[pending_] = make_texture(device_, surface);
-                CFRelease(surface);
+                if (descriptor.fd < 0) return fail(entry, "Could not import the instrument surface.");
+                const auto extent = slot_extent(pending_geometry_.width, pending_geometry_.height,
+                                                pending_geometry_.scale_x, pending_geometry_.scale_y);
+                auto image = import_slot(device_, extent, descriptor.release(), nullptr);
+                if (!image) return fail(entry, "Could not import the instrument surface.");
+                const auto view = image->view;
+                // The renderer keeps the import until the last frame that read it retires.
+                slots_[pending_] = {image, vulkan_->sample(view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image)};
             }
-            if (!slots_[pending_]) return fail(entry, "Could not import the instrument texture.");
+            if (!slots_[pending_].texture) return fail(entry, "Could not import the instrument texture.");
             ready_ = true;
             ready_captures_escape_ = reply_.captures_escape != 0;
             return;
@@ -245,8 +288,9 @@ private:
 
     void request_frame(InstrumentEntry& entry, const CaliperFrameInfo& frame) {
         if (pending_ >= 0 || !requests_.empty() || geometry_.width <= 0 || geometry_.height <= 0) return;
-        if (fence_ && fence_.status < MTLCommandBufferStatusCompleted) return;
-        if (fence_.status == MTLCommandBufferStatusError) return fail(entry, "The Metal command queue failed.");
+        const VkResult acquired = reader_->status();
+        if (acquired == VK_NOT_READY) return;
+        if (acquired != VK_SUCCESS) return fail(entry, "The Vulkan command queue failed.");
         Request r{Kind::frame};
         r.code = front_ == 0 ? 1 : 0;
         r.x = geometry_.width;
@@ -265,13 +309,14 @@ private:
     HostRenderer& renderer_;
     std::function<bool()> overlay_;
     StopCommand stop_command_;
-    Receiver receiver_;
+    LinuxVulkanRenderer* vulkan_ = nullptr;
+    std::shared_ptr<caliper_gfx::VulkanDevice> device_;
     std::unique_ptr<caliper_runner::ChildProcess> child_;
     std::unique_ptr<service::Server> services_;
     int socket_ = -1;
-    id<MTLDevice> device_;
-    id<MTLCommandBuffer> fence_;
-    id<MTLTexture> slots_[2]{};
+    Slot slots_[2]{};
+    // Declared after the slots, thus it ends first.
+    std::unique_ptr<SlotReader> reader_;
     int front_ = -1;
     int pending_ = -1;
     double elapsed_ = 0;
@@ -286,6 +331,7 @@ private:
     size_t sent_ = 0;
     Reply reply_{};
     size_t received_ = 0;
+    DescriptorReader descriptors_;
     Clock::time_point last_frame_ = Clock::now();
 };
 } // namespace
@@ -295,7 +341,7 @@ void configure(InstrumentLoader& loader, HostRenderer& renderer,
     loader.set_process_factory([&renderer, overlay_open = std::move(overlay_open),
                                 stop_command = std::move(stop_command)]
                                (InstrumentEntry& entry) -> std::unique_ptr<Session> {
-        auto session = std::make_unique<MetalSession>(renderer, overlay_open, stop_command);
+        auto session = std::make_unique<VulkanSession>(renderer, overlay_open, stop_command);
         session->start(entry);
         return session;
     });

@@ -1,7 +1,7 @@
 # Both endpoints import external memory through the renderer's Volk dispatch.
-target_sources(caliper-instrument-host PRIVATE ${_surface_dir}/child_linux.cpp)
-target_sources(caliper_shared_surface PRIVATE ${_surface_dir}/shared_surface_linux.cpp)
-target_sources(caliper_surface PRIVATE ${_surface_dir}/surface_linux.cpp)
+target_sources(caliper-instrument-host PRIVATE ${_surface_dir}/platform/child_linux.cpp)
+target_sources(caliper_shared_surface PRIVATE ${_surface_dir}/platform/shared_surface_linux.cpp)
+target_sources(caliper_surface PRIVATE ${_surface_dir}/platform/surface_linux.cpp)
 target_compile_definitions(caliper_shared_surface PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK)
 target_link_libraries(caliper_shared_surface PUBLIC volk::volk)
 

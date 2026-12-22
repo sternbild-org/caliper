@@ -137,7 +137,7 @@ Codes under `app.*` originate from `src/app/main.cpp`.
 | `app.launch_failed` | `src/app/main.cpp` | Caliper App fails to validate or start the requested instrument at launch. |
 | `app.launch_refused` | `src/app/main.cpp` | The instrument status prevents launch, or the previous host for this instrument still needs cleanup. |
 | `app.instrument_process_result_limit` | `src/core/stores/arrow_budget.h` | A table result exceeds the instrument service byte budget. |
-| `app.instrument_process_service` | `src/runtime/instrument_process/surface.mm` | The library requires a service that the instrument process cannot supply. |
+| `app.instrument_process_service` | `src/runtime/instrument_process/platform/surface_mac.mm` | The library requires a service that the instrument process cannot supply. |
 
 ### Blueprint Format and Validation
 

@@ -1,4 +1,4 @@
-#include "runtime/instrument_process/shared_surface.h"
+#include "runtime/instrument_process/platform/shared_surface_mac.h"
 #include <servers/bootstrap.h>
 
 namespace caliper_surface {

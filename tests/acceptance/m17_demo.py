@@ -114,7 +114,7 @@ EXPECTED_UNDO_STEPS = [
     ("instrument.copy", 1, "ui"),         # copying the original
     ("instrument.open", 1, "ui"),         # opening the selected original
 ]
-EXPECTED_SIGKILL_REASON = f"Instrument process exited ({-int(signal.SIGKILL)})."  # src/runtime/instrument_process/surface.mm
+EXPECTED_SIGKILL_REASON = f"Instrument process exited ({-int(signal.SIGKILL)})."  # src/runtime/instrument_process/platform/surface_mac.mm
 
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",

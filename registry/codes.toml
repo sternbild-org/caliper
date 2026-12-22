@@ -804,11 +804,11 @@ copies = [
 
 [entries."app.instrument_process_service"]
 summary = "The library requires a service that the instrument process cannot supply."
-source = "src/runtime/instrument_process/surface.mm"
+source = "src/runtime/instrument_process/platform/surface_mac.mm"
 status = "active"
 copies = [
     { file = "src/runtime/instrument_host/instrument_loader.cpp", pattern = 'caliper_codes::kAppInstrumentProcessService' },
-    { file = "src/runtime/instrument_process/surface.mm", pattern = 'caliper_codes::kAppInstrumentProcessService' },
+    { file = "src/runtime/instrument_process/platform/surface_mac.mm", pattern = 'caliper_codes::kAppInstrumentProcessService' },
 ]
 
 # --- blueprint.* ---
