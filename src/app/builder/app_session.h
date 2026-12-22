@@ -16,7 +16,8 @@
 // nothing. The frame thread adopts the opened session at its next frame():
 // it names itself to the registry as the frame thread and binds the host. A
 // workspace that cannot be opened leaves the app without the builder; the
-// Activity pane and standard error say why.
+// Activity pane and standard error say why. The next action that needs the
+// workspace tries the open again (open_for_action()). No frame does.
 //
 // The frame loop. frame() runs once per frame, where the app takes the calls
 // of Caliper API. It drains the queue within a time budget (4 ms by default,
@@ -311,8 +312,12 @@ public:
     // runs with a refusal diagnostic on critical. Safe from any thread.
     void on_memory_pressure(MemoryPressureLevel level);
 
-    // Asks for the workspace to be opened, if it is not; never waits. Any thread.
+    // Asks for the workspace to be opened, if it is not; never waits. A refused
+    // open stays refused, thus a caller can run in each frame. Any thread.
     void ensure_open();
+    // The same for one action of the person or one command of a client. It also
+    // tries a refused open again: the reason can be gone by then.
+    void open_for_action();
     // Opens the workspace if needed and waits until the frame thread has
     // adopted it, at most `limit`. Any thread but the frame thread, where it
     // never waits. Null when it is not open (open_error() then says why, or it
@@ -421,7 +426,8 @@ public:
     // comes before the workspace is open opens it, the default workspace on
     // first use as wait_open() does, and goes to the queue once the frame
     // thread has adopted the session; when the workspace cannot be opened it
-    // answers command.not_available with the reason. GET /v0/approvals/{id}
+    // answers command.not_available with the reason, and the next command tries
+    // the open again. GET /v0/approvals/{id}
     // reads the last frame's cards and the registry's decisions.
     // After close() its commands answer command.shutdown. The app clears it
     // from the API before the session closes. Null without the builder.

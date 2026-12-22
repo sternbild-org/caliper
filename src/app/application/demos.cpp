@@ -496,7 +496,7 @@ void CaliperApp::launch_builtin_demo_now(const std::string& demo_id, const std::
         });
         return;
     }
-    session_->ensure_open();
+    session_->open_for_action();
     open_demo_tab(instrument, stream, mnist_script);
 }
 

@@ -760,6 +760,8 @@ struct AppSession::Impl {
     std::string run(const std::string& label, std::function<void()> fn) {
         if (hooks.run_job) return hooks.run_job(label, std::move(fn));
         try {
+            // The worker of a refused open takes m before it returns, thus its join comes first.
+            if (open_worker.joinable()) open_worker.join();
             // The worker reports its return under m. Publish its handle first.
             std::lock_guard<std::mutex> lock(m);
             open_worker = std::thread(std::move(fn));
@@ -771,10 +773,17 @@ struct AppSession::Impl {
 
     // ---- opening ---------------------------------------------------------
 
-    void ensure_open() {
+    // Only an action tries a refused open again. A caller that runs in each frame gives false.
+    void ensure_open(bool action = false) {
         {
             std::lock_guard<std::mutex> lock(m);
-            if (!started || close_request || state != State::idle) return;
+            if (!started || close_request) return;
+            if (action && state == State::failed) {
+                state = State::idle;
+                error.clear();
+                failure_reported = false;
+            }
+            if (state != State::idle) return;
             state = State::opening;
             ++in_flight;
         }
@@ -852,7 +861,7 @@ struct AppSession::Impl {
             if (close_request && hooks.stop_workers) std::exchange(hooks.stop_workers, {})();
             say("workspace not opened: " + opt.workspace + ": " + why);
             log("workspace not opened", shown_path(opt.workspace), why);
-            if (!opt.script.empty()) {
+            if (script_on.load()) {
                 write_results_failure("the workspace could not be opened: " + why);
                 script_on.store(false);
             }
@@ -894,7 +903,8 @@ struct AppSession::Impl {
             say(allow_all + ", as saved in agent-permissions.json");
             log("allow all", allow_all, "");
         }
-        if (!opt.script.empty() && !close_request) script = std::thread([this, raw] { run_script(*raw); });
+        // After a refused open the script has its result already.
+        if (script_on.load() && !close_request) script = std::thread([this, raw] { run_script(*raw); });
     }
 
     // ---- the frame loop ----------------------------------------------------
@@ -1063,6 +1073,11 @@ struct AppSession::Impl {
             if (const std::string why = open_failure(); !why.empty()) {
                 for (const auto& control : opening_controls) refuse_run_control(control, why);
                 opening_controls.clear();
+                // Detach and Stop act on the app itself, thus they also work without a session.
+                if (auto attachment = std::exchange(requested_detach, {}); attachment && hooks.detach)
+                    hooks.detach(*attachment);
+                for (const auto& id : std::exchange(requested_stops, {}))
+                    if (hooks.stop_instrument) hooks.stop_instrument(id);
             }
             return;
         }
@@ -1413,7 +1428,7 @@ public:
         {
             std::lock_guard<std::mutex> lock(core_->m);
             if (!core_->im) return caliper_api::ready_command(shutdown_envelope(r.invocation.id));
-            core_->im->ensure_open();
+            core_->im->ensure_open(/*action=*/true);
         }
         auto cmd = std::make_unique<AppCommand>(core_, std::move(r.invocation));
         cmd->ready();   // to the queue now when the session is there
@@ -1483,12 +1498,12 @@ void AppSession::frame() { impl_->frame(); }
 
 void AppSession::request_detach(const std::string& attachment) {
     impl_->requested_detach = attachment;
-    ensure_open();
+    open_for_action();
 }
 
 void AppSession::request_instrument_stop(const std::string& id) {
     impl_->requested_stops.insert(id);
-    ensure_open();
+    open_for_action();
 }
 
 void AppSession::capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
@@ -1542,6 +1557,8 @@ void AppSession::close() {
 void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
 
 void AppSession::ensure_open() { impl_->ensure_open(); }
+
+void AppSession::open_for_action() { impl_->ensure_open(/*action=*/true); }
 
 caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds limit) {
     Impl& im = *impl_;
@@ -1629,7 +1646,7 @@ void AppSession::submit_run_control(const std::string& op, const std::string& na
         impl_->send_run_control(*s, std::move(control));
         return;
     }
-    ensure_open();
+    open_for_action();
     if (opening()) {
         impl_->opening_controls.push_back(std::move(control));
         return;
@@ -1876,6 +1893,7 @@ void AppSession::close() {
 }
 void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
 void AppSession::ensure_open() {}
+void AppSession::open_for_action() {}
 caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds) { return nullptr; }
 caliper_builder::Session* AppSession::session() { return nullptr; }
 bool AppSession::opening() const { return false; }

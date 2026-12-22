@@ -374,7 +374,7 @@ bool CaliperApp::launch_blueprint_instrument(int idx, std::string* why, const ca
         landing_.log("launch failed", name, *why);
         return false;
     }
-    session_->ensure_open();
+    session_->open_for_action();
     const std::string ws_id = workspace_instrument_id(loader_->at(idx));
     if (!ws_id.empty()) {
         pending_blueprint_open_ = ws_id;
@@ -437,7 +437,7 @@ void CaliperApp::note_blueprint_open_answers() {
 // the title; note_blueprint_instruments() shows the page in build mode when it
 // succeeds.
 void CaliperApp::new_blueprint(const std::string& title) {
-    session_->ensure_open();
+    session_->open_for_action();
     pending_new_title_ = title.empty() ? std::string("Untitled") : title;
     new_requested_ = true;
     landing_.log("new", pending_new_title_, "blueprint");
@@ -452,6 +452,8 @@ void CaliperApp::on_drop(std::vector<std::string> paths) {
                      "the builder is not in this build");
         return;
     }
+    // One drop makes one new try of a refused workspace. The frames that wait for it make none.
+    if (page_ != AppPage::Instrument) session_->open_for_action();
     pending_drops_.push_back(std::move(paths));
 }
 
@@ -476,6 +478,14 @@ void CaliperApp::note_drops() {
     const std::vector<std::string>& paths = pending_drops_.front();
     const std::string what = paths.size() == 1 ? std::filesystem::path(paths[0]).filename().string()
                                                 : std::to_string(paths.size()) + " files";
+    if (page_ != AppPage::Instrument) {
+        session_->ensure_open();
+        if (!session_->open_error().empty()) {
+            landing_.log("drop refused", what, session_->open_error());
+            pending_drops_.clear();
+            return;
+        }
+    }
     if (page_ == AppPage::Blueprint) {
         if (!session_->session() || blueprint_page_->importing()) return;   // wait
         std::string why;
@@ -486,12 +496,6 @@ void CaliperApp::note_drops() {
         return;
     }
     if (page_ == AppPage::Landing || page_ == AppPage::Live) {
-        session_->ensure_open();
-        if (!session_->open_error().empty()) {
-            landing_.log("drop refused", what, session_->open_error());
-            pending_drops_.clear();
-            return;
-        }
         if (!session_->session() || new_requested_ || new_pending_) return;   // wait
         // One new blueprint per drop: when its blueprint.new failed (said in
         // Activity), the drop goes instead of asking again every frame.
