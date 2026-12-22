@@ -68,7 +68,7 @@ An instrument class overrides three methods from `caliper::Instrument`:
 
 - **`on_init(Host& host)`:** Runs once when the instrument opens. Keep the `Host*` pointer for the instrument lifetime and probe required and optional services. Log through `host.log_info(...)` instead of `printf` ([Instrument Debugging](instrument-debugging.md)). Return `false` to abort loading.
 - **`on_frame(const Frame& f)`:** Runs on the frame thread on each frame. Keep it fast because it shares the frame thread with Caliper App. `f.fb_width` and `f.fb_height` are physical pixels, and `f.dpi_scale` converts them to logical ImGui units. Drive animation from `f.time_sec` and `f.delta_sec`, never from wall-clock sleeps.
-- **`on_cleanup()`:** Runs when the instrument closes, after the host cancels its jobs and joins their workers. Release textures, persist state, and return. Do not call host services after `on_cleanup()` returns.
+- **`on_cleanup()`:** Runs when the instrument closes, after Caliper App cancels its jobs and joins their workers. Release textures, persist state, and return. Do not call host services after `on_cleanup()` returns.
 
 Hello World also checks two test environment variables in `on_init`. `CALIPER_HELLO_WORLD_CRASH` triggers a fault on the first frame for quarantine tests, and `CALIPER_HELLO_WORLD_INIT_FAIL` makes `on_init` return `false` for load-failure tests. Normal instruments do not need those hooks.
 
