@@ -101,9 +101,10 @@ jobs:
         run: |
           python tests/commands/tools/test_cmake_membership.py
           python tools/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
-      - name: Vulture
+      - name: Ruff and Vulture
         run: |
           python -m pip install --group unused
+          ruff check .
           python tools/check_unused_python.py
       - uses: actions/setup-node@v7
         with:

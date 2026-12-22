@@ -72,8 +72,22 @@ interp = [
 caliper-agent = "caliper.agent.cli:main"
 
 [dependency-groups]
-unused = ["vulture==2.14"]
+unused = ["vulture==2.14", "ruff==0.17.6"]
 coverage = ["coverage==7.12.0"]
+
+[tool.ruff]
+extend-exclude = ["third_party"]
+
+[tool.ruff.lint]
+# Unused imports and unused local variables. tools/check_unused_python.py
+# checks functions, methods and classes.
+select = ["F401", "F841"]
+
+[tool.ruff.lint.per-file-ignores]
+# These two modules give the names of their part modules to the package and to
+# the tests.
+"sdk/python/caliper/_controls.py" = ["F401"]
+"sdk/python/caliper/_programs.py" = ["F401"]
 
 [tool.scikit-build]
 minimum-version = "0.10"

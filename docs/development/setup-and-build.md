@@ -296,6 +296,7 @@ Use the Python environment of the checkout. Install the pinned tools and run the
 
 ```sh
 uv pip install --group unused
+ruff check .
 python tools/check_unused_python.py
 npm --prefix web ci
 npm --prefix web run unused
