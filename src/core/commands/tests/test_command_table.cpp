@@ -304,6 +304,22 @@ TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees t
     }
 }
 
+TEST_CASE("a history reply is either one job receipt or one complete move") {
+    for (const char* name : {"history.undo", "history.redo"}) {
+        const auto* descriptor = cb::find_command_descriptor(name);
+        REQUIRE(descriptor);
+        const auto accepts = [&](const json& value) {
+            return cb::validate_command_value(descriptor->result, value, "result").ok();
+        };
+        CHECK_FALSE(accepts(json::object()));
+        CHECK(accepts({{"job", 1}}));
+        json move{{"steps", json::array()}, {"can_undo", false}, {"can_redo", true}};
+        CHECK(accepts(move));
+        move["job"] = 1;
+        CHECK_FALSE(accepts(move));
+    }
+}
+
 TEST_CASE("M8 command schemas retain inference resources and structured intervention fields") {
     const auto* start = cb::find_command_descriptor("run.start");
     REQUIRE(start);

@@ -309,6 +309,34 @@ TEST_CASE("builder pane: dropped files are imported from the builder origin and 
     CHECK(pickle);
 }
 
+TEST_CASE("builder pane: an undo of an import shows its outcome at the end of its job") {
+    Rig r = rig("pane-undo-import");
+    BuilderPane& p = *r.pane;
+    REQUIRE(p.find_source("table:run42_metrics"));
+    REQUIRE(p.can_undo());
+    REQUIRE(p.undo());
+    // The undo of a loader step runs as a job. The step is still there, and
+    // the pane offers no second move until the end of that job.
+    CHECK(r.s->store().list().size() == 2);
+    CHECK_FALSE(p.can_undo());
+    CHECK_FALSE(p.can_redo());
+    CHECK_FALSE(p.undo());
+    CHECK(p.error().code == "builder.busy");
+    r.drain();
+    p.update();
+    CHECK(p.error().ok());
+    CHECK(r.s->store().list().empty());
+    CHECK(p.can_redo());
+    // The redo is a job too. An edit during it shows the refusal of the session.
+    REQUIRE(p.redo());
+    CHECK_FALSE(p.can_undo());
+    r.drain();
+    p.update();
+    CHECK(p.error().ok());
+    CHECK(r.s->store().list().size() == 2);
+    CHECK(p.can_undo());
+}
+
 // Metrics in Sources, grouped by run: a real MetricsStore with more metrics
 // than one catalog.list returns, through the app's MetricsCatalog.
 TEST_CASE("builder pane: metrics grouped by run, newest first, the last few until Show all, the filter across runs") {

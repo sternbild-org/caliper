@@ -23,6 +23,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <atomic>
@@ -62,9 +64,57 @@ std::optional<CommandEffect> command_effect_from_name(std::string_view name);
 
 inline constexpr std::size_t kMaxCommandBriefChars = 90;
 
-// File jobs share the workspace lock. Loader writes share the database.
-// A read-only query uses its own connection and does not reserve a writer.
-enum class CommandJob { none, query, files, loaders };
+// A resource is a thing that two pieces of work cannot use together. The
+// store writer is the one write connection of the loader store. The workspace
+// files are the saved instruments and pieces under the workspace file lock.
+// The history is the undo and redo stacks of the session.
+enum class Resource : std::uint8_t { store_writer, workspace_files, history };
+inline constexpr std::size_t kResourceCount = 3;
+const char* resource_name(Resource resource);
+
+// Two shared claims on one resource can exist together. An exclusive claim
+// excludes each other claim on its resource.
+enum class ClaimMode : std::uint8_t { none, shared, exclusive };
+
+// The resources that a command row needs, with the mode of each. The claim
+// table of the session (core/session/claims.h) decides each conflict on the
+// drain at admission, with no wait.
+struct ResourceClaims {
+    std::array<ClaimMode, kResourceCount> modes{};
+
+    constexpr ClaimMode mode(Resource r) const { return modes[static_cast<std::size_t>(r)]; }
+    constexpr ResourceClaims with(Resource r, ClaimMode m) const {
+        ResourceClaims out = *this;
+        if (m > out.modes[static_cast<std::size_t>(r)]) out.modes[static_cast<std::size_t>(r)] = m;
+        return out;
+    }
+    // The stronger mode of both for each resource.
+    constexpr ResourceClaims merged(const ResourceClaims& other) const {
+        ResourceClaims out = *this;
+        for (std::size_t i = 0; i < kResourceCount; ++i)
+            if (other.modes[i] > out.modes[i]) out.modes[i] = other.modes[i];
+        return out;
+    }
+    constexpr bool conflicts(const ResourceClaims& other) const {
+        for (std::size_t i = 0; i < kResourceCount; ++i)
+            if (modes[i] != ClaimMode::none && other.modes[i] != ClaimMode::none &&
+                (modes[i] == ClaimMode::exclusive || other.modes[i] == ClaimMode::exclusive))
+                return true;
+        return false;
+    }
+};
+
+// The open job that holds a resource, as a busy refusal names it.
+struct ClaimHolder {
+    std::uint64_t job = 0;
+    Resource resource = Resource::history;
+};
+
+// When a command answers with a job receipt. A job returns its ID at once,
+// and its end event carries the result. `by_step` is for history.undo and
+// history.redo: they are jobs only when a step holds a record whose replay
+// needs file access or SQL, because the session sequence does neither.
+enum class JobUse : std::uint8_t { never, always, by_step };
 
 struct CommandDescriptor {
     std::string name;     // group.verb
@@ -85,8 +135,12 @@ struct CommandDescriptor {
     bool needs_approval = false;
     CommandEffect effect = CommandEffect::unset;  // what it does (above)
     nlohmann::json job_result;  // The end event carries this value. Null for an immediate result.
+    JobUse job = JobUse::never;  // Immediate commands return their result on the drain.
+    // An immediate command holds its claims for its own drain turn. A job
+    // holds them from admission to its reply. Not in the JSON form, because
+    // a client needs only the outcome: a receipt or the busy refusal.
+    ResourceClaims claims;
     bool barrier = false;  // Only a command that needs a rendered frame suspends the drain.
-    CommandJob job = CommandJob::none;  // Immediate commands return their result on the drain.
 };
 
 Error check_command_name(std::string_view name);
@@ -99,6 +153,8 @@ Error check_command_descriptor(const CommandDescriptor& descriptor);
 // {"name", "brief", "summary", "args", "result", "examples", "mutates",
 // "destructive", "frame_thread", "agents", "effect"}.
 nlohmann::json command_descriptor_to_json(const CommandDescriptor& descriptor);
+// An asynchronous history move returns the same receipt as each other job.
+nlohmann::json job_receipt_schema();
 
 // "panel_create" for "panel.create", and back; an empty string when the input
 // is not a well-formed name.
@@ -202,6 +258,10 @@ struct CommandResult {
 
     static CommandResult success(std::string id, nlohmann::json result);
     static CommandResult failure(std::string id, Error error);
+    // The refusal of an immediate command that needs a resource of an open
+    // job. `error.job` is that job: the caller follows its end event and
+    // submits the command again.
+    static CommandResult busy(std::string id, std::uint64_t holder, Resource resource);
 };
 
 // {"id", "ok", "result"} or {"id", "ok", "error"}; a deferred result is written here.

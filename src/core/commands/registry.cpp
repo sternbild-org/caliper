@@ -66,6 +66,21 @@ CommandDescriptor make_history(const char* name, const char* brief, const char* 
     d.frame_thread = true;
     // Moving the history changes the workspace; listing it reads.
     d.effect = mutates ? CommandEffect::change : CommandEffect::read;
+    if (mutates) {
+        // A step with a loader record or a saved instrument record replays
+        // with SQL or file access, which the session sequence does not do.
+        d.job = JobUse::by_step;
+        // The result has one of two forms. The immediate form has the three
+        // fields of the move. The receipt has only the job ID, and the end
+        // event of that job carries the move in the job_result schema.
+        d.job_result = d.result;
+        d.result = {{"oneOf", {d.job_result, job_receipt_schema()}}};
+        d.summary += " When a step holds a loader change or a saved instrument change, the command returns only a "
+                     "job ID. Follow the job events with events.wait, and the end event carries the result. Until "
+                     "that end, each command that changes the workspace gets command.busy. The command does not "
+                     "wait for an open job: when a job holds the history, the loader store or the workspace files "
+                     "that the steps need, it gets command.busy.";
+    }
     return d;
 }
 
@@ -151,6 +166,7 @@ CommandRegistry::CommandRegistry(RegistryOptions options) : options_(std::move(o
     if (!options_.wall_now) options_.wall_now = [] { return std::chrono::system_clock::now(); };
     if (options_.max_pending == 0) options_.max_pending = 1;
     for (auto& d : history_command_descriptors()) {
+        if (d.mutates) d.claims = d.claims.with(Resource::history, ClaimMode::shared);
         const std::string name = d.name;
         commands_.emplace(name, Entry{std::move(d), [](const CommandContext&) { return CommandOutput(); }});
         order_.push_back(name);
@@ -162,6 +178,10 @@ Error CommandRegistry::add(CommandDescriptor d, CommandHandler handler) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (commands_.count(d.name))
         return Error(caliper_codes::kCommandBadDescriptor, "A command of this name is already in the registry.", d.name);
+    // Each command that files an undo step changes the history in its own
+    // turn, thus it shares the history and waits for no one. Only a history
+    // job holds the history across turns, in exclusive mode.
+    if (d.mutates) d.claims = d.claims.with(Resource::history, ClaimMode::shared);
     const std::string name = d.name;
     commands_.emplace(name, Entry{std::move(d), std::move(handler)});
     order_.push_back(name);
@@ -181,7 +201,14 @@ Error CommandRegistry::add_all(const std::vector<CommandDescriptor>& descriptors
 
 void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, UndoHandler apply) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(apply)});
+    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(apply), {}, {}, {}});
+}
+
+void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work,
+                                UndoApply apply) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    undo_handlers_.insert_or_assign(std::move(kind),
+                                    UndoBinding{std::move(validate), {}, claims, std::move(work), std::move(apply)});
 }
 
 std::optional<UndoRecord> CommandRegistry::decode_undo_record(const json& value, std::string* refusal) const {
@@ -196,7 +223,8 @@ std::optional<UndoRecord> CommandRegistry::decode_undo_record(const json& value,
     if (!value.contains("kind") || !value["kind"].is_string()) return refuse("The undo record needs a kind.");
     const auto& kind = value["kind"].get_ref<const std::string&>();
     const auto binding = undo_handlers_.find(kind);
-    if (kind.empty() || binding == undo_handlers_.end() || !binding->second.apply || !binding->second.validate)
+    if (kind.empty() || binding == undo_handlers_.end() || !binding->second.validate ||
+        (!binding->second.apply && !binding->second.work))
         return refuse("Unknown undo record kind: " + kind + ".");
 
     auto valid = [&](const json& fields) {
@@ -349,9 +377,9 @@ void CommandRegistry::restore_history(std::vector<HistoryStep> undo, std::vector
     history_.restore(std::move(undo), std::move(redo));
 }
 
-void CommandRegistry::set_history_guard(std::function<Error(const CommandDescriptor&)> guard) {
+void CommandRegistry::set_claim_gate(ClaimGate gate) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    history_guard_ = std::move(guard);
+    gate_ = std::move(gate);
 }
 
 void CommandRegistry::set_history_observer(std::function<void(bool)> observer) {
@@ -738,11 +766,21 @@ CommandResult CommandRegistry::run(std::unique_lock<std::recursive_mutex>& lock,
                                    const ApprovalContent* approved) {
     CommandResult result;
     if (inv.name == "history.undo" || inv.name == "history.redo") {
-        result = run_history_move(inv, inv.name == "history.undo", steps);
-        if (history_observer_) history_observer_(!steps.empty());
+        // The move checks its own results, also the end of a move that is a job.
+        return run_history_move(inv, entry, inv.name == "history.undo", steps);
     } else if (inv.name == "history.list") {
         result = run_history_list(inv);
     } else {
+        // An immediate command promises its result in this turn, thus it
+        // cannot wait for a resource of an open job.
+        if (gate_.holder) {
+            // A job can wait for files or the writer. A history move changes
+            // the meaning of the caller's edit, so it needs a new request.
+            const ResourceClaims& all = entry.descriptor.claims;
+            const ResourceClaims needs = entry.descriptor.job == JobUse::never
+                ? all : ResourceClaims{}.with(Resource::history, all.mode(Resource::history));
+            if (const auto held = gate_.holder(needs)) return CommandResult::busy(inv.id, held->job, held->resource);
+        }
         // Only a session drain can run a bound handler. Approval and history
         // readers need the registry lock for publication, not for the handler.
         if (queue_) lock.unlock();
@@ -960,51 +998,183 @@ Error CommandRegistry::apply_record(HistoryRecord& record, bool undo) {
     }
 }
 
-Error CommandRegistry::undo_step(HistoryStep& step) {
-    for (std::size_t k = step.records.size(); k-- > 0;) {
-        if (Error err = apply_record(step.records.edit()[k], true)) {
-            // Roll back: redo the records already undone, oldest first.
-            for (std::size_t j = k + 1; j < step.records.size(); ++j)
-                if (Error again = apply_record(step.records.edit()[j], false))
-                    return Error(caliper_codes::kHistoryInconsistent,
-                                 "The undo of " + step.records[k].invocation.name + " failed (" + err.message +
-                                     "), and redoing " + step.records[j].invocation.name +
-                                     " to roll it back failed too (" + again.message +
-                                     "). The history was cleared; the workspace may be partly changed.",
-                                 step.records[k].invocation.name);
-            if (err.code == caliper_codes::kHistoryConflict && step.records[k].undo.kind == UndoRecord::kBlueprintChange &&
-                step.records[k].merged > 1)
-                return err;
-            if (err.code == caliper_codes::kCommandBusy) return err;
-            return Error(caliper_codes::kHistoryUndoFailed,
-                         "The undo of " + step.records[k].invocation.name + " failed: " + err.message,
-                         step.records[k].invocation.name);
+// One history move, across the turns of the drain. An immediate move ends in
+// its first turn. A move that is a job continues after each worker leg.
+struct CommandRegistry::Move {
+    CommandInvocation inv;
+    bool undo = false;
+    std::size_t want = 1;
+    bool ended = false;
+    std::size_t done = 0;
+    json summaries = json::array();
+    // The top step: how many of its records moved, in the order of the move.
+    std::size_t at = 0;
+    // A record failed. The records that moved go back, the newest first.
+    bool rollback = false;
+    Error fault;
+    std::string fault_command;
+    bool fault_as_is = false;
+    std::shared_ptr<UndoWorked> leg;  // The worker part in flight.
+};
+
+JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& worker_fault, CommandResult& result) {
+    const bool undo = m.undo;
+    // `moved` says that the history changed: a step moved or was dropped.
+    const auto end = [&](CommandResult r, bool moved) {
+        m.ended = true;
+        result = std::move(r);
+        if (history_observer_) history_observer_(moved);
+        return JobLeg{};
+    };
+    const auto before = [&](Error& err) {
+        if (m.done > 0)
+            err.message += " " + std::to_string(m.done) + (m.done == 1 ? " step was " : " steps were ") +
+                           (undo ? "undone" : "redone") + " before it.";
+    };
+    // The record at one position of the top step, in the order of the move.
+    const auto record_at = [&](HistoryStep& step, std::size_t position) -> HistoryRecord& {
+        const std::size_t n = step.records.size();
+        return step.records.edit()[undo ? n - 1 - position : position];
+    };
+    // Takes the outcome of one record. False when the move has ended.
+    const auto settle = [&](HistoryStep& step, HistoryRecord& record, Error err) {
+        if (m.rollback) {
+            if (!err) {
+                --m.at;
+                return true;
+            }
+            const std::string group = step.group;
+            history_.clear();
+            journal_history(m.inv, undo, group, {}, false, caliper_codes::kHistoryInconsistent);
+            end(CommandResult::failure(m.inv.id, Error(caliper_codes::kHistoryInconsistent,
+                std::string("The ") + (undo ? "undo" : "redo") + " of " + m.fault_command + " failed (" +
+                    m.fault.message + "), and " + (undo ? "redoing " : "undoing ") + record.invocation.name +
+                    " to roll it back failed too (" + err.message +
+                    "). The history was cleared; the workspace may be partly changed.",
+                m.fault_command)), true);
+            return false;
         }
+        if (!err) {
+            ++m.at;
+            return true;
+        }
+        // A cancellation before the commit point changed nothing, thus the
+        // history stays whole. The commit point is the first record of a job.
+        if (control && control->cancelled() && m.at == 0) {
+            Error cancelled(caliper_codes::kCommandCancelled, "The job was cancelled.", m.inv.name);
+            before(cancelled);
+            journal_history(m.inv, undo, step.group, {}, false, cancelled.code);
+            end(CommandResult::failure(m.inv.id, std::move(cancelled)), m.done > 0);
+            return false;
+        }
+        m.fault = std::move(err);
+        m.fault_command = record.invocation.name;
+        m.fault_as_is = undo && m.fault.code == caliper_codes::kHistoryConflict &&
+                        record.undo.kind == UndoRecord::kBlueprintChange && record.merged > 1;
+        m.rollback = true;
+        return true;
+    };
+
+    if (m.leg) {
+        HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
+        const bool reverse = m.rollback;
+        HistoryRecord& record = record_at(*step, reverse ? m.at - 1 : m.at);
+        const bool record_undo = undo != reverse;
+        Error err = worker_fault ? worker_fault : m.leg->error;
+        const auto binding = undo_handlers_.find(record.undo.kind);
+        // Data beside a fault means a change that is half made. Its state
+        // change still runs, and the fault of the worker part stays.
+        if (!worker_fault && m.leg->data.has_value() && binding != undo_handlers_.end() && binding->second.drain) {
+            HandlerScope scope;
+            json& fields = !record_undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
+            try {
+                Error applied = binding->second.drain(fields, record_undo, m.leg->data);
+                if (!err) err = std::move(applied);
+            } catch (const std::exception& e) {
+                err = Error(caliper_codes::kCommandHandlerFailed, e.what(), record.invocation.name);
+            } catch (...) {
+                err = Error(caliper_codes::kCommandHandlerFailed, "The history handler threw a non-standard exception.",
+                            record.invocation.name);
+            }
+        }
+        m.leg.reset();
+        if (!settle(*step, record, std::move(err))) return {};
     }
-    return {};
+
+    for (;;) {
+        HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
+        if (m.done == m.want || !step) {
+            if (m.done == 0)
+                return end(CommandResult::failure(
+                    m.inv.id, Error(undo ? caliper_codes::kHistoryNothingToUndo : caliper_codes::kHistoryNothingToRedo,
+                                    undo ? "There is nothing to undo." : "There is nothing to redo.", "")), false);
+            return end(CommandResult::success(m.inv.id, json{{"steps", m.summaries},
+                                                             {"can_undo", history_.can_undo()},
+                                                             {"can_redo", history_.can_redo()}}), true);
+        }
+        if (!m.rollback && m.at == step->records.size()) {
+            // The whole step moved. Only now does the history move.
+            m.summaries.push_back(history_step_summary_to_json(CommandHistory::summarize(*step)));
+            const std::string group = step->group;
+            std::vector<std::uint64_t> seqs = step->seqs();
+            if (undo)
+                history_.undone();
+            else
+                history_.redone();
+            journal_history(m.inv, undo, group, std::move(seqs), true, {});
+            ++m.done;
+            m.at = 0;
+            continue;
+        }
+        if (m.rollback && m.at == 0) {
+            // The step is as it was before the move. Report the first fault.
+            Error err = std::move(m.fault);
+            if (!m.fault_as_is)
+                err = Error(undo ? caliper_codes::kHistoryUndoFailed : caliper_codes::kHistoryRedoFailed,
+                            std::string("The ") + (undo ? "undo" : "redo") + " of " + m.fault_command +
+                                " failed: " + err.message,
+                            m.fault_command);
+            const std::string group = step->group;
+            if (undo) {
+                history_.clear_undo();
+                err.message += " The step and every older step were dropped from the history.";
+            } else {
+                history_.clear_redo();
+                err.message += " The step and every step after it were dropped from the history.";
+            }
+            before(err);
+            journal_history(m.inv, undo, group, {}, false, err.code);
+            return end(CommandResult::failure(m.inv.id, std::move(err)), true);
+        }
+        const bool reverse = m.rollback;
+        HistoryRecord& record = record_at(*step, reverse ? m.at - 1 : m.at);
+        const bool record_undo = undo != reverse;
+        const auto binding = undo_handlers_.find(record.undo.kind);
+        if (binding != undo_handlers_.end() && binding->second.work) {
+            if (!control) {
+                // A registry with no session has no worker for this record.
+                if (!settle(*step, record, Error(caliper_codes::kCommandNotBound,
+                        "The history record " + record.undo.kind + " needs the job worker of a session.",
+                        record.invocation.name)))
+                    return {};
+                continue;
+            }
+            m.leg = std::make_shared<UndoWorked>();
+            const json& fields = !record_undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
+            return [work = binding->second.work, fields, record_undo, worked = m.leg](JobControl& control, StoreWriter* writer) {
+                *worked = work(fields, record_undo, control, writer);
+            };
+        }
+        // The first record of a job is its commit point, also when the
+        // drain applies it.
+        Error err = control && !control->commit()
+            ? Error(caliper_codes::kCommandCancelled, "The job was cancelled.", m.inv.name)
+            : apply_record(record, record_undo);
+        if (!settle(*step, record, std::move(err))) return {};
+    }
 }
 
-Error CommandRegistry::redo_step(HistoryStep& step) {
-    for (std::size_t k = 0; k < step.records.size(); ++k) {
-        if (Error err = apply_record(step.records.edit()[k], false)) {
-            for (std::size_t j = k; j-- > 0;)
-                if (Error again = apply_record(step.records.edit()[j], true))
-                    return Error(caliper_codes::kHistoryInconsistent,
-                                 "The redo of " + step.records[k].invocation.name + " failed (" + err.message +
-                                     "), and undoing " + step.records[j].invocation.name +
-                                     " to roll it back failed too (" + again.message +
-                                     "). The history was cleared; the workspace may be partly changed.",
-                                 step.records[k].invocation.name);
-            if (err.code == caliper_codes::kCommandBusy) return err;
-            return Error(caliper_codes::kHistoryRedoFailed,
-                         "The redo of " + step.records[k].invocation.name + " failed: " + err.message,
-                         step.records[k].invocation.name);
-        }
-    }
-    return {};
-}
-
-CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bool undo,
+CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, const Entry& entry, bool undo,
                                                 const std::vector<std::uint64_t>& expected) {
     const auto& stack = undo ? history_.undo_stack() : history_.redo_stack();
     // An approved history command checks that the steps it was approved for
@@ -1015,60 +1185,62 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bo
                 inv.id, Error(caliper_codes::kHistoryChanged,
                               "The history changed while the request waited for approval; list it and ask again.", ""));
 
-    const std::size_t want = steps_arg(inv.args, 1);
-    // Check the complete move before the first write. Resource contention
-    // cannot invalidate a step or leave half a group on the other stack.
-    if (history_guard_) {
-        for (std::size_t i = 0; i < std::min(want, stack.size()); ++i) {
-            for (const auto& record : stack[stack.size() - 1 - i].records) {
-                const auto found = commands_.find(record.invocation.name);
-                if (found == commands_.end()) continue; // The undo decoder reports unknown records.
-                if (Error e = history_guard_(found->second.descriptor))
-                    return CommandResult::failure(inv.id, std::move(e));
-            }
+    auto move = std::make_shared<Move>();
+    move->inv = inv;
+    move->undo = undo;
+    move->want = steps_arg(inv.args, 1);
+    // Read the complete move before its first write. Its records decide if
+    // the move needs a worker and which resources it claims, so that no
+    // conflict can stop the move after half a group.
+    ResourceClaims claims = entry.descriptor.claims;
+    bool worker = false;
+    for (std::size_t i = 0; i < std::min(move->want, stack.size()); ++i) {
+        const HistoryStep& step = stack[stack.size() - 1 - i];
+        for (const auto& record : step.records) {
+            const auto binding = undo_handlers_.find(record.undo.kind);
+            if (binding == undo_handlers_.end() || !binding->second.work) continue;
+            worker = true;
+            claims = claims.merged(binding->second.claims);
         }
     }
-    json summaries = json::array();
-    std::size_t done = 0;
-    for (; done < want; ++done) {
-        HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
-        if (!step) {
-            if (done == 0)
-                return CommandResult::failure(
-                    inv.id, Error(undo ? caliper_codes::kHistoryNothingToUndo : caliper_codes::kHistoryNothingToRedo,
-                                  undo ? "There is nothing to undo." : "There is nothing to redo.", ""));
-            break;
-        }
-        Error err = undo ? undo_step(*step) : redo_step(*step);
-        const std::string group = step->group;
-        if (err) {
-            // A busy file did not invalidate the record. The caller can repeat this step.
-            if (err.code == caliper_codes::kCommandBusy) return CommandResult::failure(inv.id, err);
-            if (err.code == caliper_codes::kHistoryInconsistent) {
-                history_.clear();
-            } else if (undo) {
-                history_.clear_undo();
-                err.message += " The step and every older step were dropped from the history.";
-            } else {
-                history_.clear_redo();
-                err.message += " The step and every step after it were dropped from the history.";
+    const auto checked = [this, schema = entry.descriptor.job_result](CommandResult result) {
+        if (result.ok && options_.check_results)
+            if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+                err.code = caliper_codes::kCommandInvalidResult;
+                return CommandResult::failure(result.id, err);
             }
-            if (done > 0)
-                err.message += " " + std::to_string(done) + (done == 1 ? " step was " : " steps were ") +
-                               (undo ? "undone" : "redone") + " before it.";
-            journal_history(inv, undo, group, {}, false, err.code);
-            return CommandResult::failure(inv.id, err);
-        }
-        summaries.push_back(history_step_summary_to_json(CommandHistory::summarize(*step)));
-        std::vector<std::uint64_t> seqs = step->seqs();
-        if (undo)
-            history_.undone();
-        else
-            history_.redone();
-        journal_history(inv, undo, group, std::move(seqs), true, {});
+        return result;
+    };
+    if (!worker || !gate_.job) {
+        if (gate_.holder)
+            if (const auto held = gate_.holder(claims)) return CommandResult::busy(inv.id, held->job, held->resource);
+        CommandResult result;
+        advance_move(*move, nullptr, {}, result);
+        return checked(std::move(result));
     }
-    return CommandResult::success(
-        inv.id, json{{"steps", summaries}, {"can_undo", history_.can_undo()}, {"can_redo", history_.can_redo()}});
+    // The job holds the history across its turns, thus no other command
+    // can file a step or move the history until its reply. The move does not
+    // wait behind an open job, because the reply of that job can file a step
+    // above the steps that the caller asked for.
+    claims = claims.with(Resource::history, ClaimMode::exclusive);
+    if (gate_.holder)
+        if (const auto held = gate_.holder(claims)) return CommandResult::busy(inv.id, held->job, held->resource);
+    CommandOutput out = gate_.job(CommandContext{inv, entry.descriptor}, claims,
+        [this, move](JobControl& control, const Error& fault) -> JobStep {
+            std::lock_guard<std::recursive_mutex> lock(mutex_);
+            CommandResult result;
+            if (JobLeg leg = advance_move(*move, &control, fault, result)) return {std::move(leg), {}};
+            return {{}, result.ok ? CommandOutput::ok(std::move(result.result)) : CommandOutput::fail(result.error)};
+        });
+    return out.start([this, move, checked](CommandOutput reply) {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        // A job that ended before its first turn, such as a cancelled one,
+        // gets its journal line here.
+        if (!move->ended && reply.error)
+            journal_history(move->inv, move->undo, move->inv.group, {}, false, reply.error.code);
+        return checked(reply.error ? CommandResult::failure(move->inv.id, reply.error)
+                                   : CommandResult::success(move->inv.id, std::move(reply.result)));
+    });
 }
 
 CommandResult CommandRegistry::run_history_list(const CommandInvocation& inv) {

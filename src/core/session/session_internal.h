@@ -356,7 +356,6 @@ struct Session::Impl {
     CommandOutput loader_job(const CommandContext&, CommandOutput (LoaderWork::*)(const CommandInvocation&), bool);
     static nlohmann::json run_outputs(const RunResult& r);
     std::map<std::string, std::vector<std::string>> outputs_by_loader();
-    RunResult run_loader(const std::string& id, bool allow_python, double* elapsed_ms = nullptr);
     CommandOutput catalog_list(const CommandContext& ctx);
     CommandOutput catalog_describe(const CommandContext& ctx);
     CommandOutput catalog_sample(const CommandContext& ctx);

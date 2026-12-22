@@ -1636,10 +1636,10 @@ copies = []
 
 [entries."command.busy"]
 summary = "An immediate command needs a resource that another job or process holds."
-source = "src/core/session/command_jobs.cpp"
+source = "src/core/commands/command.cpp"
 status = "active"
 copies = [
-    { file = "src/core/session/command_jobs.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
+    { file = "src/core/commands/command.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
     { file = "src/core/commands/permissions.cpp", pattern = '\bcaliper_codes::kCommandBusy\b' },
 ]
 

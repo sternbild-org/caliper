@@ -2674,8 +2674,19 @@ struct Effect {
     // Destructive actions, edits and run commands can need consent by
     // effect. Only the rows with a different review rule override it.
     std::optional<bool> review = std::nullopt;
-    CommandJob job = CommandJob::none;  // Only worker calls need a receipt and an end event.
+    JobUse job = JobUse::never;  // Only worker calls need a receipt and an end event.
+    // The resources that the command needs besides the history, which each
+    // command that changes the workspace shares (registry.h, Resources).
+    ResourceClaims claims;
 };
+// A read-only query uses its own connection and claims no resource. A file
+// read shares the workspace files with other reads, and a file write
+// excludes each other use, because both run under the workspace file lock.
+// A loader write holds the one writer of the loader store. The piece writes
+// are immediate: they publish files in their own drain turn.
+constexpr ResourceClaims kStoreWrite = ResourceClaims{}.with(Resource::store_writer, ClaimMode::exclusive);
+constexpr ResourceClaims kFilesRead = ResourceClaims{}.with(Resource::workspace_files, ClaimMode::shared);
+constexpr ResourceClaims kFilesWrite = ResourceClaims{}.with(Resource::workspace_files, ClaimMode::exclusive);
 const Effect kEffects[] = {
     {"app.info", E::read},
     {"app.instruments", E::read},
@@ -2684,14 +2695,14 @@ const Effect kEffects[] = {
     {"catalog.list", E::read},
     {"catalog.describe", E::read},
     {"catalog.sample", E::read},
-    {"data.query", E::read, {}, CommandJob::query},
-    {"data.import", E::change, {}, CommandJob::loaders},
+    {"data.query", E::read, {}, JobUse::always},
+    {"data.import", E::change, {}, JobUse::always, kStoreWrite},
     {"loader.list", E::read},
     {"loader.describe", E::read},
-    {"loader.create", E::change, true, CommandJob::loaders},  // The recipe can run Python.
-    {"loader.update", E::change, {}, CommandJob::loaders},
-    {"loader.run", E::change, {}, CommandJob::loaders},
-    {"loader.delete", E::change},
+    {"loader.create", E::change, true, JobUse::always, kStoreWrite},  // The recipe can run Python.
+    {"loader.update", E::change, {}, JobUse::always, kStoreWrite},
+    {"loader.run", E::change, {}, JobUse::always, kStoreWrite},
+    {"loader.delete", E::change, {}, JobUse::always, kStoreWrite},
     {"blueprint.new", E::change, true},  // A new document can replace unsaved work.
     {"blueprint.open", E::change, true},  // An open can replace unsaved work.
     {"blueprint.get", E::read},
@@ -2713,12 +2724,12 @@ const Effect kEffects[] = {
     {"preview.diff", E::read},
     {"preview.commit", E::edit, false},  // The person already chose to apply the preview.
     {"preview.discard", E::read},
-    {"instrument.save", E::change, {}, CommandJob::files},
-    {"instrument.copy", E::change, {}, CommandJob::files},
-    {"instrument.rename", E::change, {}, CommandJob::files},
-    {"instrument.remove", E::change, {}, CommandJob::files},
+    {"instrument.save", E::change, {}, JobUse::always, kFilesWrite},
+    {"instrument.copy", E::change, {}, JobUse::always, kFilesWrite},
+    {"instrument.rename", E::change, {}, JobUse::always, kFilesWrite},
+    {"instrument.remove", E::change, {}, JobUse::always, kFilesWrite},
     {"instrument.open", E::change, true},  // An open can replace unsaved work.
-    {"instrument.list", E::read, {}, CommandJob::files},
+    {"instrument.list", E::read, {}, JobUse::always, kFilesRead},
     {"review.status", E::read},
     {"approval.cancel", E::change},
     {"approval.result", E::read},
@@ -2761,12 +2772,12 @@ const Effect kEffects[] = {
     {"program.remove", E::edit},
     {"program.status", E::read},
     {"piece.check", E::read},
-    {"piece.list", E::read, {}, CommandJob::files},
+    {"piece.list", E::read, {}, JobUse::always, kFilesRead},
     {"piece.show", E::read},
-    {"piece.save", E::change},
-    {"piece.copy", E::change},
-    {"piece.update", E::change},
-    {"piece.remove", E::change, {}, CommandJob::files},
+    {"piece.save", E::change, {}, JobUse::never, kFilesWrite},
+    {"piece.copy", E::change, {}, JobUse::never, kFilesWrite},
+    {"piece.update", E::change, {}, JobUse::never, kFilesWrite},
+    {"piece.remove", E::change, {}, JobUse::always, kFilesWrite},
     {"program.read", E::read},
     {"intervene.points", E::read},
     {"feature.dictionary", E::read},
@@ -2918,15 +2929,16 @@ Table build() {
                                             "something else (kEffects).");
             else {
                 d.effect = e->kind;
-                d.job = e->job;
+                // The history commands carry their own job use (registry.cpp).
+                if (e->job != JobUse::never) d.job = e->job;
+                d.claims = d.claims.merged(e->claims);
                 d.needs_approval = e->review.value_or(d.destructive || d.effect == E::run || d.effect == E::edit);
             }
             // A job returns its ID before the worker has a value. Keep the
             // original schema only on the command that produces that value.
-            if (d.job != CommandJob::none) {
+            if (d.job == JobUse::always) {
                 d.job_result = std::move(d.result);
-                d.result = json::parse(R"json({"type":"object","additionalProperties":false,"required":["job"],
-                    "properties":{"job":{"type":"integer","minimum":1,"description":"Positive ID of the accepted job. Use this ID to follow its events."}}})json");
+                d.result = job_receipt_schema();
                 d.summary = "Returns a job ID. Follow job events with events.wait for the result or failure. " + d.summary;
             }
             if (d.agents && d.needs_approval) {
