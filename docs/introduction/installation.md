@@ -6,7 +6,7 @@ kind: procedure
 
 Build Caliper from a local source checkout. This page gives the steps for Caliper App, Caliper Py and the Linux CUDA producer. Caliper includes two main parts.
 
-1. **Caliper App** provides the native desktop application and **Caliper CLI**, which on macOS and Linux also serves **Caliper Web** through `caliper serve`.
+1. **Caliper App** provides the native desktop application and **Caliper CLI**. On macOS and Linux, use `caliper serve --assets <dir>` with the **Caliper Web** files.
 2. User scripts import **Caliper Py** (`caliper`) to publish live tensors. When Caliper Py prepares a CUDA snapshot, the training thread can wait for copies to the CPU.
 
 Every `caliper` subcommand runs through the app executable. The Caliper Py wheel installs the `caliper` Python package and **Caliper AI** (`caliper-agent`). The macOS wheel also includes **Caliper Viewer** (`caliper-viewer`). The Linux aarch64 training wheel includes the native network module `caliper._netio`.
@@ -123,11 +123,11 @@ Removal uninstalls the packages of each named feature and keeps any package that
 Caliper separates built-in demos from optional external demos, and thus the base install stays small. Built-in MNIST (`mnist`) ships inside Caliper App and needs only the `examples` Python feature (`caliper setup examples`). Optional external demos such as `circuit-trace` and `stable-diffusion` live in separate repositories and install on demand through `caliper demo`.
 
 Open **Settings > Demos** to install an external demo and accept its model license.
-Then return to Home and open the external demo under **Demos**.
+Return to Home and double-click the external demo under **Demos**. If the demo has no launch entry, the app shows a note.
 The row shows **Ready**, **Not installed**, **Needs model download**, **Installing**, or **Update required**.
 If an installation differs from the registry pin or lacks launch files, click **Update** before launch.
-Caliper opens the demo workspace, installs its pieces, and opens its default instrument.
-Caliper App starts only the shipped MNIST demo, thus it starts no run of an installed demo. The Launch button opens the instrument and shows a notice with the path of the demo's script. Run that script with the Python of the demo's virtual environment, and Caliper App attaches to it.
+For a demo with a launch entry, Caliper can open the workspace and its default instrument.
+Caliper App starts only the shipped MNIST demo, thus it starts no run of an installed demo. For a demo with a script, the launch notice can give the script path. Run that script with the Python of the demo's virtual environment, and Caliper App attaches to it.
 
 **Stable Diffusion** opens **Model 3D**. Its script capture.py, in the scripts folder of the demo repository and run with the arguments `--live --with-daam --no-export` from that repository folder, captures all 51 U-Net evaluations with DAAM maps.
 Open **Word Attribution** from **Instruments** during or after that capture to inspect the retained steps.
@@ -154,15 +154,15 @@ caliper demo remove circuit-trace
 
 External demos and their model weights carry separate licenses. The interactive prompt lists the identifiers that require confirmation before a download. An update can reuse earlier acceptance. Pass `--accept-license` to confirm those terms in scripts or CI without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start. Run `caliper demo update` to move an installed demo to the commit that the active Caliper version pins. Pass `<id>` to update one demo, or omit `<id>` to update every installed external demo.
 
-You can also select demos at install time with `sh tools/install.sh --from dist/macos --demos <list>`. For an installed bundle, use its installer with `--runtime-only --demos <list>`. Pass `--accept-license` and `--no-models` with `--demos` for non-interactive setup in scripts or CI. Built-in `mnist` installs the `examples` Python feature, while external demo IDs install into `<app_data>/demos/<id>/`.
+You can also select demos at install time with `sh tools/install.sh --from dist/macos --demos <list>`. For an installed bundle, use its installer with `--runtime-only --demos <list>`. Pass `--accept-license` and `--no-models` with `--demos` for non-interactive setup in scripts or CI. Built-in `mnist` installs the `examples` Python feature, while external demo IDs install into `<runtime>/demos/<id>/`.
 
-On macOS, each external demo installs into its own folder at `~/Library/Application Support/Caliper/demos/<id>/`. That path maps to `<app_data>/demos/<id>/` and follows `CALIPER_DATA_DIR` ([App-Data Folder](../reference/folders-and-environment.md#app-data-folder)). Each demo can use three subdirectories. The model folder can appear later if you defer downloads.
+Each external demo installs in `<runtime>/demos/<id>/`. The installer creates the model folders even with `--no-models`. Each demo folder holds three isolated subdirectories:
 
 - `repo/`: The demo repository at the commit that Caliper pins.
 - `venv/`: An isolated virtual environment that `uv` builds with Caliper Py and the demo dependencies.
 - `models/`: Model weights and caches, because Caliper points `HF_HOME` and `TORCH_HOME` to this directory.
 
-`caliper demo remove <id>` deletes the installed demo folder. Separate workspace copies remain. See [`caliper demo`](../reference/cli.md#caliper-demo) for the complete command reference.
+`caliper demo remove <id>` deletes the installed demo folder. The app stores its workspace under `<app_data>/demos/<id>/workspace/` ([App-Data Folder](../reference/folders-and-environment.md#app-data-folder)). Removal deletes that workspace too if the runtime folder is the app-data folder. See [`caliper demo`](../reference/cli.md#caliper-demo) for the complete command reference.
 
 ## First Open Without Signing
 
