@@ -1044,11 +1044,13 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
                 return true;
             }
             const std::string group = step.group;
+            // Clearing the history destroys both the step and the failed record.
+            const std::string rollback_command = record.invocation.name;
             history_.clear();
             journal_history(m.inv, undo, group, {}, false, caliper_codes::kHistoryInconsistent);
             end(CommandResult::failure(m.inv.id, Error(caliper_codes::kHistoryInconsistent,
                 std::string("The ") + (undo ? "undo" : "redo") + " of " + m.fault_command + " failed (" +
-                    m.fault.message + "), and " + (undo ? "redoing " : "undoing ") + record.invocation.name +
+                    m.fault.message + "), and " + (undo ? "redoing " : "undoing ") + rollback_command +
                     " to roll it back failed too (" + err.message +
                     "). The history was cleared; the workspace may be partly changed.",
                 m.fault_command)), true);

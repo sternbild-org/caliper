@@ -424,6 +424,7 @@ TEST_CASE("a failed redo rolls back, and a failed rollback leaves the history cl
         s.fail_redo_of = 3;  // the rollback of k3 fails too
         const auto failed = r.invoke(inv("history.undo"));
         CHECK(failed.error.code == "history.inconsistent");
+        CHECK(failed.error.message.find("redoing toy.set") != std::string::npos);
         CHECK_FALSE(state(r).can_undo);
         CHECK_FALSE(state(r).can_redo);
     }
