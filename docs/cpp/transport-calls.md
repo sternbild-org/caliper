@@ -71,7 +71,7 @@ int Session::attached() const;
 | `control` | `bool` | `true` | Allow connected loopback clients to issue run-control mutations |
 | `programs` | `bool` | `true` | Advertise GPU derive program support in `WELCOME` |
 | `audio` | `std::optional<bool>` | unset | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
-| `max_connections` | `int` | `64` | Maximum concurrent connections with a complete protocol handshake (`kDefaultMaxConnections`) |
+| `max_connections` | `int` | `64` | Limit at viewer admission (`kDefaultMaxConnections`). This option applies only when `serve()` creates the sender |
 | `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, floor `4096`) |
 | `assets_dir` | `std::string` | empty | Optional folder of static Caliper Web files served over HTTP |
 
@@ -85,13 +85,13 @@ bool Session::connected() const;
 bool Session::wait_connected(int timeout_ms = kDefaultWaitConnectedMs) const;
 ```
 
-`connect()` waits for any previous upstream thread to exit, then starts a background WebSocket connection to a `caliper serve` hub. It normalizes `http://` to `ws://`, adds `/v3/stream` for an empty or root path, and appends `?token=` when `opts.token` is set and absent from `hub_url`. It throws `std::invalid_argument` if `hub_url` lacks a scheme.
+`connect()` waits for any previous upstream thread to exit, then starts a background WebSocket connection to a `caliper serve` hub. It converts `http://` to `ws://` and adds `/v3/stream` for an empty or root path. It appends a nonempty `opts.token` unless a query field starts with `token=`. It uses `?token=` for an empty query and `&token=` otherwise. It throws `std::invalid_argument` if `hub_url` lacks a scheme.
 
 `connected()` reports whether the upstream session handshake is active. `wait_connected()` polls every 10 ms until `connected()` becomes `true` or `timeout_ms` expires. `disconnect()` closes the upstream link while any local `serve()` listener or local shared-memory session stays open.
 
 | Field in `ConnectOptions` | Type | Default | Purpose |
 |---|---|---|---|
-| `token` | `std::string` | empty | Hub token appended to `hub_url` when not already in the query string |
+| `token` | `std::string` | empty | Hub token for a URL without a literal `token=` field |
 | `script` | `std::string` | empty | Script label announced to the hub |
 | `session_id` | `std::string` | empty | Proposed session ID (hub appends `-2`, `-3` on live collision) |
 | `control` | `bool` | `true` | Accept run controls forwarded by a hub started with `--allow-control` |
