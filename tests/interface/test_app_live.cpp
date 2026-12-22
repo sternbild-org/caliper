@@ -1443,7 +1443,8 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
     std::ofstream(decisions, std::ios::app) << "approve instrument.open mcp\n";
     CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "one"; }));
     const auto approval_reply = [&](const std::string& approval) {
-        const auto reply = http(a.port, "POST", "/v0/commands/approval.result", a.token,
+        // The launch came from the MCP client. Only that caller can read its result over HTTP.
+        const auto reply = http(a.port, "POST", "/v0/commands/approval.result", mcp,
                                 json{{"approval", approval}}.dump());
         REQUIRE(reply.status == 200);
         return json::parse(reply.body).at("result").at("response");

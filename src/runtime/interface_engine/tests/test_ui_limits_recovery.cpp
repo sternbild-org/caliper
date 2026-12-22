@@ -14,7 +14,6 @@
 #include <lualib.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -662,14 +661,12 @@ return {
     };
     for (std::uint64_t frame = 1; frame <= 2; ++frame) {
         CAPTURE(frame);
-        // Use the app tests' 60-second hang guard outside the frame clock.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         auto out = draw();
-        while (!out.published && std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        while (!out.published) {
+            // The worker signals completion. Only a draw can publish the completed frame.
+            while (host.busy() && !host.has_ready_live_frame()) std::this_thread::yield();
             out = draw();
         }
-        REQUIRE(out.published);
         CHECK_FALSE(out.kept_last_good_frame);
         CHECK_FALSE(out.retried_after_gc);
         CHECK(draw_data_has_color(ImGui::GetDrawData(), 0xFF3377AAu));
