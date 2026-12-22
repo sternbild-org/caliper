@@ -32,6 +32,8 @@ Results go to standard output. Errors go to standard error and start with `calip
 
 `caliper` with no subcommand starts the app. It draws with Metal on macOS and Vulkan on Windows and has no fallback renderer. Where that renderer cannot start, the app prints `caliper: the Metal renderer could not start (<reason>)` (Vulkan on Windows) with a no-fallback notice and exits with 1. With `CALIPER_RENDERER=gl` it prints `caliper: CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed; unset it, and Caliper draws with Metal on macOS and Vulkan on Windows` and exits with 1 ([Renderer Refusals](refusal-messages.md#renderer-refusals)). `--instruments <dir>`, or `--instruments=<dir>`, adds a development folder to the search. You may give it more than once, and the app searches the folders in the order given. It is accepted when starting the app and with `dev`, `list` and `shot`. With any other subcommand it is a usage error, and so is `--instruments` followed by an argument that starts with `--`, such as `--instruments --help`. The app ignores an argument that starts with `-psn_`, which Finder passes on older versions of macOS.
 
+On macOS the app needs a desktop session, also with `--hidden`. When nobody is logged in at the screen, for example over SSH, the app prints `caliper: this process has no macOS desktop session ...` on standard error and exits with 1.
+
 `--url <link>`, or `--url=<link>`, attaches the app to a [Caliper Net](wire-protocol.md) stream as soon as it starts. It works as pasting the link into the attach pane does. The link is one of these:
 
 - The page link `http://127.0.0.1:<port>/?token=<token>` that `caliper.serve()` prints.
