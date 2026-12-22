@@ -747,6 +747,16 @@ include(cmake/CaliperAudio.cmake)
 
 add_executable(caliper
     src/app/main.cpp
+    src/app/application/api.cpp
+    src/app/application/application.cpp
+    src/app/application/application.h
+    src/app/application/demo_feature_probe.h
+    src/app/application/demos.cpp
+    src/app/application/frame_loop.cpp
+    src/app/application/instruments.cpp
+    src/app/application/live.cpp
+    src/app/application/window_input.h
+    src/app/application/workspace.cpp
     src/app/api/process_start.cpp
     # The landing screen, drawn with ImGui on every renderer backend, with its
     # recent projects and the Caliper icon of its rail.

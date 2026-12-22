@@ -1091,7 +1091,7 @@ void start() {
     ImPlot::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;   // no file system in the page
-    // The native app's look (src/app/main.cpp): its faces, then its style.
+    // The native app's look (src/app/application/application.cpp): its faces, then its style.
     const caliper_web::EmbeddedFont ui = caliper_web::ui_font(), mono = caliper_web::mono_font();
     sternbild::load_fonts_from_memory(ui.data, ui.size, mono.data, mono.size);
     sternbild::apply_style();

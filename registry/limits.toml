@@ -9830,7 +9830,7 @@ status = "active"
 class = "wait"
 value = 8
 copies = [
-    { file = "src/app/main.cpp", pattern = 'deadline = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>8)\)' },
+    { file = "src/app/application/demos.cpp", pattern = 'deadline = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>8)\)' },
 ]
 
 [limit.app_probe_exit_s]
@@ -9841,7 +9841,7 @@ status = "active"
 class = "wait"
 value = 2
 copies = [
-    { file = "src/app/main.cpp", pattern = 'wait_end = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>2)\)' },
+    { file = "src/app/application/demos.cpp", pattern = 'wait_end = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>2)\)' },
 ]
 
 [limit.app_probe_poll_ms]
@@ -9852,7 +9852,7 @@ status = "active"
 class = "wait"
 value = 25
 copies = [
-    { file = "src/app/main.cpp", pattern = 'proc->wait_for\((?P<value>25),' },
+    { file = "src/app/application/demos.cpp", pattern = 'proc->wait_for\((?P<value>25),' },
 ]
 
 [limit.app_probe_terminate_ms]
@@ -9863,8 +9863,8 @@ status = "active"
 class = "wait"
 value = 1000
 copies = [
-    { file = "src/app/main.cpp", pattern = 'else if \(timed_out\) \{\s*proc->terminate\((?P<value>1000)\)' },
-    { file = "src/app/main.cpp", pattern = 'if \(std::chrono::steady_clock::now\(\) >= wait_end\) \{\s*proc->terminate\((?P<value>1000)\)' },
+    { file = "src/app/application/demos.cpp", pattern = 'else if \(timed_out\) \{\s*proc->terminate\((?P<value>1000)\)' },
+    { file = "src/app/application/demos.cpp", pattern = 'if \(std::chrono::steady_clock::now\(\) >= wait_end\) \{\s*proc->terminate\((?P<value>1000)\)' },
 ]
 
 [limit.py_listen_wait_s]
@@ -10700,5 +10700,5 @@ status = "active"
 class = "wait"
 value = 1800
 copies = [
-    { file = "src/app/main.cpp", pattern = 'ro\.start_limit_s = (?P<value>1800)\.0;' },
+    { file = "src/app/application/workspace.cpp", pattern = 'ro\.start_limit_s = (?P<value>1800)\.0;' },
 ]

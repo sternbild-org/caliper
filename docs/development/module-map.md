@@ -12,8 +12,21 @@ Large host translation units split along clear functional seams so builds stay m
 
 `src/core/runner/` implements managed child processes and viewer links in `caliper_runner`. Its files are `model_runner.cpp`, `run_connection.cpp`, `child_process_posix.cpp`, and `child_process_win.cpp`. On macOS, `src/runtime/instrument_process/` builds `caliper-instrument-host` and `caliper_process_services` for out-of-process library instruments, `IOSurface` frames, and store proxies over Arrow IPC. Other host subdirectories supply Caliper API routes (`src/app/api/`), offscreen screenshots (`src/app/shell/`), host catalog adapters (`src/runtime/catalog_providers/`), and the Caliper C++ view part wrappers (`src/runtime/embed/`). Top-level pages live in `src/app/pages/`, headless GPU derive passes live in `src/compute/producer/`, native blueprint rendering lives in `src/runtime/blueprint_runtime/`, and Sternbild UI assets live in `src/runtime/ui/`.
 
+The entry point in `src/app/main.cpp` dispatches Caliper CLI and starts Caliper App. The header `src/app/application/application.h` declares `CaliperApp`, the window title function and the stop flag in the `caliper_app` namespace. The class stores the pointer state from `window_input.h` and the demo probes from `demo_feature_probe.h`. CMake compiles each source file separately. A change to one method body requires a new build of that file and a link of the app.
+
+| Source in `src/app/application/` | Responsibility |
+|---|---|
+| `application.cpp` | Startup, window and pointer state, desktop menus and shutdown |
+| `frame_loop.cpp` | Frame order, zoom shortcuts, page draw, scripted input, status and frame log |
+| `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
+| `instruments.cpp` | Instrument catalog and launch, blueprint navigation, file drops and teardown of instrument and blueprint pages |
+| `demos.cpp` | Python feature checks, demo catalog and launch |
+| `live.cpp` | Live attachment, events, controls, live page entry and exit, and model runner |
+| `api.cpp` | Caliper API server, request dispatch and browser handoff |
+
 | Folder | CMake Targets | Role |
 |---|---|---|
+| `src/app/application/` | `caliper` | Class declaration, method definitions and shared helpers for `CaliperApp` |
 | `src/app/api/` | `caliper_api`, `caliper_api_session` | Caliper API (`/v0`), tokens, `CommandGateway` |
 | `src/app/shell/` | `caliper` | Offscreen capture driver (`shot.cpp`) |
 | `src/app/builder/` | `caliper_builder_pane`, `caliper_side_chat`, `caliper_widget_surface`, `caliper_agent_settings`, `caliper_runs_panel` | `AppSession`, `BlueprintPage`, `BuilderPane`, `SideChat`, approvals |
