@@ -2577,6 +2577,46 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
 
 
 @pytest.mark.parametrize("mode", ["native"], indirect=True)
+def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatch):
+    """The second accepted frame must wait for room before BYE."""
+    data = np.zeros((2048, 2048), np.float32)
+    dv = {"source": "s", "index": {}, "reduce": {}, "budget": {}}
+    frames = [w.encode(w.Snapshot(1, "w", seq, seq, w.Kind.HEATMAP, dv, data)) for seq in (1, 2)]
+    # Allow the largest WebSocket header and exactly one snapshot.
+    monkeypatch.setenv("CALIPER_WS_QUEUE_BYTES", str(max(map(len, frames)) + 14))
+    monkeypatch.setenv("CALIPER_CONTROL_QUEUE_BYTES", str(sum(map(len, frames))))
+    server = caliper.serve(port=0)
+
+    async def go():
+        async with Client(server) as viewer:
+            conn, = server.stats()["connections"]
+            viewer.ws.transport.pause_reading()
+            try:
+                for frame in frames:
+                    assert server.nio.send(conn["id"], frame)
+                # A listen reply comes from the native event loop. The second
+                # frame stays in the control queue while the first blocks.
+                assert server.nio.listen(server.port) == server.port
+                assert server.nio.control_bytes(conn["id"]) == len(frames[1])
+                closing = asyncio.create_task(asyncio.to_thread(caliper.close))
+                await asyncio.to_thread(server._ending.wait)
+            finally:
+                viewer.ws.transport.resume_reading()
+            assert [(await viewer.expect(w.Snapshot)).seq for _ in frames] == [1, 2]
+            assert (await viewer.expect(w.Bye)).reason == w.BYE_NORMAL
+            await viewer.ws.wait_closed()
+            assert viewer.ws.close_code == 1000
+            await closing
+
+    try:
+        run(go())
+        result = server.stats()["last_close"]
+        assert result["delivery"] == "delivered" and result["unsent_bytes"] == 0
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize("mode", ["native"], indirect=True)
 def test_native_close_reports_the_cause_behind_blocked_output(server, monkeypatch):
     """A last socket error must preserve the server's first close reason."""
     closed = Future()
