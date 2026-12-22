@@ -884,7 +884,8 @@ TEST_CASE("api commands: browser review preserves interpreter path bytes") {
     const std::string escaped = R"("/ws/byte-\xff\\xff/python")";
     CHECK(caliper_builder::run_card_field_text(bytes) == escaped);
     CHECK(review_for("owner") == json{{"interpreter", {{"path", escaped}, {"source", "workspace"}}}});
-    CHECK(review_for("other").is_null());
+    CHECK(review_for("other") == review_for("owner"));
+    CHECK(review_for("").is_null());
     CHECK(card.review["interpreter"]["path"] == bytes);
 }
 
@@ -916,7 +917,7 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     // The card still waits for the person, and nothing started.
     CHECK(app.pending_approval("run.start", "ui") == parked["error"]["approval"].get<std::string>());
     CHECK(runner.started() == 0);
-    // The browser cannot read the interpreter or decide across sessions or origins.
+    // A browser session represents the person, including across a new launch.
     const auto lookup = [&](const std::string& approval) {
         const Response r = read_response(send_request(port, "GET", "/v0/approvals/" + approval, bearer("ui")));
         REQUIRE(r.status == 200);
@@ -925,23 +926,19 @@ TEST_CASE("api commands: approval.decide is refused to the api, mcp, agent and v
     const int held = send_command(port, "run.start", {{"script", "scripts/train.py"}}, "mcp");
     const std::string agents = approval_id(held);
     REQUIRE_FALSE(agents.empty());
-    CHECK(error_code(command(port, "approval.cancel", {{"approval", agents}}, "ui")) == "command.not_allowed");
     const json agent_card = lookup(agents);
     CHECK(agent_card["state"] == "pending");
-    CHECK(agent_card["review"].is_null());
-    CHECK(error_code(command(port, "approval.decide", {{"approval", agents}, {"decision", "approve"}}, "ui")) ==
-          "command.not_allowed");
-    open_browser_session(app);   // a new link and a new session end the first
-    const json old_card = lookup(decide["approval"].get<std::string>());
-    CHECK(old_card["state"] == "pending");
-    CHECK(old_card["review"].is_null());
-    CHECK(error_code(command(port, "approval.decide", decide, "ui")) == "command.not_allowed");
-    CHECK(app.session->queue().deny(agents).get().error.code == "command.denied");
-    CHECK(error_code(command(port, "approval.result", {{"approval", agents}}, "ui")) == "command.not_allowed");
-    CHECK(app.session->queue().deny(decide.at("approval").get<std::string>()).get().error.code == "command.denied");
-    // The new browser session shares the origin and client of the first one, but owns no earlier card.
-    CHECK(error_code(command(port, "approval.result", {{"approval", decide.at("approval")}}, "ui")) ==
-          "command.not_allowed");
+    CHECK(agent_card["review"].is_object());
+    CHECK(command(port, "approval.cancel", {{"approval", agents}}, "ui")["ok"] == true);
+    CHECK(error_code(decided_outcome(port, agents)) == "command.cancelled");
+    const auto previous = bearer("ui");
+    open_browser_session(app);
+    const auto id = decide.at("approval").get<std::string>();
+    CHECK(read_response(send_request(port, "GET", "/v0/approvals/" + id, previous)).status == 401);
+    CHECK(lookup(id)["review"].is_object());
+    CHECK(command(port, "approval.decide", {{"approval", id}, {"decision", "deny"}}, "ui")["ok"] == true);
+    CHECK(error_code(command(port, "approval.decide", decide, "ui")) == "command.unknown_approval");
+    CHECK(error_code(decided_outcome(port, id)) == "command.denied");
     CHECK(runner.started() == 0);
     // The table an agent's token is shown leaves it out; the person's has it.
     auto names = [&](const std::string& origin) {
@@ -1077,6 +1074,7 @@ TEST_CASE("api commands: each connection reads and cancels only its own jobs and
             .value();
     };
 
+    const std::string person = open_browser_session(app);
     const json receipt = as(own, "data.query", {{"sql", "SELECT 42 AS answer"}});
     REQUIRE_MESSAGE(receipt["ok"] == true, receipt.dump());
     const json job = receipt["result"]["job"];
@@ -1089,6 +1087,7 @@ TEST_CASE("api commands: each connection reads and cancels only its own jobs and
         const json mine = as(own, "events.wait", query)["result"]["events"].back();
         CHECK(mine["state"] == "done");
         CHECK(mine["result"] == answer["result"]);
+        CHECK(as(person, "events.wait", query)["result"]["events"].back()["result"] == answer["result"]);
         const json theirs = as(other, "events.wait", query)["result"]["events"].back();
         CHECK(theirs["state"] == "done");
         CHECK_FALSE(theirs.contains("result"));

@@ -423,10 +423,7 @@ TEST_CASE("runner commands: one decision consumes the card before the next queue
     CHECK(f.s->registry().pending_approvals().empty());
 }
 
-// The browser page (origin ui, client browser) decides only the card of a run
-// start or fork that it asked for in its own session: an agent's card, the
-// app's own, another session's and a review of its own edit stay the app's.
-TEST_CASE("runner commands: the browser page's approval.decide decides only its own session's start or fork") {
+TEST_CASE("runner commands: the person decides the cards of all callers in either window") {
     Fixture f("runner_decide_browser");
     f.runner.runs.push_back(running("train-1"));
     auto browser = [&](const std::string& name, json args, const std::string& connection) {
@@ -455,19 +452,20 @@ TEST_CASE("runner commands: the browser page's approval.decide decides only its 
     f.s->set_review(CommandOrigin::ui, true);
     const CommandResult edit = browser("layout.lock", {{"locked", true}}, "8");
     REQUIRE(edit.error.code == "command.needs_approval");
-    for (const CommandResult* r : {&agents, &apps, &others, &edit}) {
-        CAPTURE(r->approval);
-        CHECK(decide(r->approval, "8").error.code == "command.not_allowed");
-    }
     CHECK(decide(own.approval, "").error.code == "command.not_allowed");
     REQUIRE(decide(own.approval, "8").ok);
     f.s->queue().drain();
     CHECK(f.runner.starts.size() == 1);
     CHECK(f.runner.forks.empty());
-    // The app decides any card, as its buttons do.
-    REQUIRE(send(*f.s, "approval.decide", {{"approval", agents.approval}, {"decision", "deny"}}, CommandOrigin::ui, "").ok);
+    for (const CommandResult* r : {&agents, &apps, &others}) {
+        CAPTURE(r->approval);
+        REQUIRE(browser("approval.decide", {{"approval", r->approval}, {"decision", "deny"}}, "8").ok);
+        f.s->queue().drain();
+        CHECK(decide(r->approval, "8").error.code == "command.unknown_approval");
+    }
+    REQUIRE(send(*f.s, "approval.decide", {{"approval", edit.approval}, {"decision", "deny"}}, CommandOrigin::ui, "").ok);
     f.s->queue().drain();
-    CHECK(f.s->registry().pending_approvals().size() == 3);
+    CHECK(f.s->registry().pending_approvals().empty());
     f.s->registry().cancel_pending();
     // The journal names the browser page as the client of its commands.
     const auto journal = read_journal(f.ws + "/journal/commands.jsonl");

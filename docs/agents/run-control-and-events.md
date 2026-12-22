@@ -173,7 +173,7 @@ The request waits for the next event. If `lost` is positive, request a new snaps
 Read `result` from the `done` event.
 A `failed` or `cancelled` event gives the error code, reason and location.
 Each job has one end. Two clients can follow the same ID independently.
-Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
+Only the [owner](#answer-owner) of the job and both windows of the person receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
 Its `label` is the name of the command alone, because the full label names an argument.
 
@@ -195,7 +195,7 @@ The identity is random because a restarted server must not repeat an earlier one
 | Client | Connection |
 |---|---|
 | Local window of the person | None. The person reads each answer and can stop each job. |
-| Browser page | One for each browser session. A new launch code starts a new session. |
+| Browser session of the person | Each new link replaces the connection. The person reads each answer and can stop each job. |
 | Side chat or inline chat | One for each agent token, thus one for each start of the agent. |
 | Outside agent (`mcp`) | One for each open [`GET /v0/mcp/connection`](http-api.md#post-v0commandsname). Caliper MCP and the Caliper Py agent open it themselves. |
 | Outside agent with the token of `api.json` alone | None, because every outside agent can read that token. It reads no answer of a job and no approval response. |

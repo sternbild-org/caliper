@@ -95,8 +95,8 @@
 // and DELETE /v0/session ends it. A reload keeps the session because the page
 // sends no DELETE on unload (web/src/blueprint/client.ts). Its commands
 // carry the client "browser" and the connection of the session
-// (CommandSource::connection), by which approval.decide decides only that
-// session's own run starts and forks. A command of a session that ended while it waited for the frame
+// (CommandSource::connection). Both windows read and decide each card.
+// A command of a session that ended while it waited for the frame
 // thread is 401.
 //
 // THE STREAM. /v3/stream is wire protocol v3 with the app in the hub role: the
@@ -244,7 +244,7 @@ inline constexpr const char* kSessionCommands[] = {
     // The project tabs: the saved instruments and the switch to one
     // (instrument.open, as blueprint_page.cpp's request_open sends it).
     "instrument.list", "instrument.open",
-    // The page can decide or withdraw its own request and read the response.
+    // The person's windows can decide or withdraw each request and read its response.
     "approval.decide", "approval.cancel", "approval.result",
 };
 bool session_command(const std::string& name);

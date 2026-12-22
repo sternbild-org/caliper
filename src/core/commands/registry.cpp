@@ -585,7 +585,7 @@ CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
     // only: the app's cards and its browser session, both origin ui. An
     // agent, a program with the api token and the WYSIWYG builder never decide
     // a card.
-    if (inv.name == "approval.decide" && inv.origin != CommandOrigin::ui)
+    if (inv.name == "approval.decide" && !CommandOwner::person(inv))
         return CommandResult::failure(
             inv.id, Error(caliper_codes::kCommandNotAllowed,
                           "approval.decide is the person's own decision on a review card, from Caliper App or its "

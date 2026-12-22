@@ -239,8 +239,7 @@ std::string approval_state_json(const std::string& approval_id, bool decided,
                 j["state"] = "pending";
                 j["name"] = p.invocation.name;
                 j["origin"] = caliper_builder::command_origin_name(p.invocation.origin);
-                const bool show_review = p.invocation.name != "run.start" ||
-                                         caliper_builder::browser_owns_run_approval(p, browser);
+                const bool show_review = p.invocation.name != "run.start" || !browser.empty();
                 j["review"] = show_review ? p.review : json(nullptr);
                 if (show_review && p.invocation.name == "run.start") {
                     if (const auto interpreter = caliper_builder::run_review_interpreter(p.review))

@@ -245,12 +245,17 @@ struct CommandOwner {
 
     explicit CommandOwner(const CommandInvocation& request) : connection(request.connection) {}
 
+    // The app has no connection. Only a browser session receives a UI token.
+    static bool person(const CommandInvocation& caller) {
+        return caller.origin == CommandOrigin::ui &&
+               ((caller.client.empty() && caller.connection.empty()) ||
+                (caller.client == "browser" && !caller.connection.empty()));
+    }
+
     // Whether `caller` reads the answer, withdraws a request that waits, or
     // cancels the job.
     bool allows(const CommandInvocation& caller) const {
-        // Only the local window represents the person. A browser page shares
-        // the UI origin, but its connection has an identity.
-        if (caller.origin == CommandOrigin::ui && caller.client.empty() && caller.connection.empty()) return true;
+        if (person(caller)) return true;
         return !connection.empty() && connection == caller.connection;
     }
 };
