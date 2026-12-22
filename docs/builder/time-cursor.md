@@ -58,7 +58,9 @@ Over `caliper.serve()`, each value of a live series carries the step at which th
 
 A chart over a stamped series shows the recorded scalar values from step 0 (the first step of the run). This holds when its instrument opens at the start of the run, during training, or after the run ends. The live view of a series holds its newest 65,536 values with their steps, and `history` is at most 65,536 steps. In each frame, Caliper gives each source over the series every value of the run that the view holds, at its step. A source that opens late thus receives the full series from step 0, and new values follow. The same applies when a source grows its `history`.
 
-When the script corrects an earlier value, the kept step changes with it. Steps that left the view stay in the source up to its depth. `StepHistory::series_events()` keeps each appended value in order under one lock when it decides whether a run restarted on the same link. When an appended value arrives at an earlier step, it starts a new epoch, drops prior steps after that step, and keeps the new value. Steps up to the restart step stay, and Caliper trims each ring to its depth after the last appended value.
+A step identifies a sample within a run. A late sample can fill a gap or replace a value at the same step. It does not remove later steps from this source or any other source. In a stamped series, a value without a stamp has no position in the step history. Caliper trims the history of each source to its depth after each group of samples.
+
+The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run.
 
 The chart shows fewer steps in two cases. In each case the catalog entry of the series (`catalog.describe`) has a warning that gives the cause:
 

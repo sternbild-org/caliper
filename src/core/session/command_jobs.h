@@ -9,6 +9,12 @@
 // a capacity. A cancellation of a job that no worker took ends that job on
 // the drain at once. Errors and cancellation end the same job record that
 // clients see in the workspace snapshot.
+//
+// The drain is the owner of each job, and it states each end one time, with
+// the reason in the field `end` of the job event. At the close of the queue
+// the drain requests the end of each open job and joins the worker only
+// after the last reply. A job past its commit point completes on the worker,
+// because the drain does no file access and cannot wait for a lock.
 #include "core/jobs/job_control.h"
 #include "core/loaders/store.h"
 #include "core/session/claims.h"
@@ -97,7 +103,8 @@ private:
         }
     }
     CommandOutput admit(const DrainToken&, const CommandContext&, const ResourceClaims&, JobPlan, GatherInputs);
-    void stop();
+    void cancel_all(const DrainToken&, const End& end);
+    void join();
     void work();
     void post(Job& job);
     void run(std::uint64_t id);
@@ -118,8 +125,9 @@ private:
     ClaimTable claims_;
     // Present while no job holds it. Only the drain moves it.
     std::optional<StoreWriter> writer_;
-    // The drain refuses new legs after the stop and runs a remaining leg itself.
-    bool stopped_ = false;
+    // The reason of the close of the queue, from its start. No job that
+    // waits for its claims starts after that.
+    std::optional<End> closing_;
     std::mutex mutex_;
     std::condition_variable changed_;
     // Granted jobs whose next leg no worker took yet. The mutex orders a

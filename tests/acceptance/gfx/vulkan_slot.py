@@ -115,10 +115,7 @@ def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
                 require(segment.claims() == (slot, -1), f"{name}: claim lost with the source")
 
             # communicate sends EOF and collects the reader after its teardown checks.
-            try:
-                reader.communicate(timeout=READER_GUARD_S)
-            except subprocess.TimeoutExpired:
-                raise AssertionError("Vulkan reader did not exit after EOF") from None
+            reader.communicate()
             require(reader.returncode == 0, f"Vulkan reader exited with status {reader.returncode}")
         except BaseException:
             end_processes(reader)

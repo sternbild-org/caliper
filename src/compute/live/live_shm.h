@@ -32,6 +32,7 @@
 
 #include <fcntl.h>
 #ifdef __APPLE__
+#include "protocol/base/process_exit_mac.h"
 #include <libproc.h>
 #elif defined(__linux__)
 #include <pthread.h>

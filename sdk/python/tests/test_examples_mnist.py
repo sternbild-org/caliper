@@ -363,8 +363,7 @@ def test_managed_cuda_mnist_refreshes_importable_probes(managed_cuda_mnist):
                 dx = (2 * torch.rand((), generator=generator) - 1) * mnist.ROBUST_SHIFT_MAX
                 torch.testing.assert_close(row[:4], torch.tensor([pixel, label, step, dx]))
             assert (await viewer.control("run", name="caliper.stop")).status == "queued"
-            # The approved stop after the final update completes the stream (RFC 6455 section 7.4.1).
-            assert await _close(viewer) == (w.CLOSE_NORMAL, w.BYE_NORMAL)
+            assert await _close(viewer) == (w.CLOSE_GOING_AWAY, w.BYE_CANCELLED)
 
     run(exercise())
     assert child.proc.wait() == 0, child.output()

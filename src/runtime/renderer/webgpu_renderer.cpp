@@ -134,6 +134,7 @@ void WebGpuRenderer::configure_surface(int w, int h) {
 }
 
 void WebGpuRenderer::new_frame() {
+    begin_texture_frame();
     if (imgui_ready_) ImGui_ImplWGPU_NewFrame();
 }
 
@@ -162,6 +163,7 @@ void WebGpuRenderer::render(int fb_w, int fb_h) {
 }
 
 bool WebGpuRenderer::submit_frame(int fb_w, int fb_h) {
+    FrameEnd end{*this};
     if (!surface_ || fb_w <= 0 || fb_h <= 0) {
         release_retired();
         return false;
@@ -231,6 +233,7 @@ void WebGpuRenderer::on_work_done(double submitted_ms) {
 }
 
 void WebGpuRenderer::shutdown() {
+    end_texture_frame();
     if (gfx_) {
         for (auto& kv : tex_) free_tex(kv.second);
         for (auto& r : readbacks_) {
@@ -341,7 +344,7 @@ bool WebGpuRenderer::tex_upload_rgba8(uint64_t id, const void* data, int w, int 
 // release_retired). The ImGui backend makes one bind group per texture view while it records a
 // frame, keyed by the view's address, and releases all of them at the end of that frame, so no
 // bind group outlives the frame and a later view at the same address gets its own.
-void WebGpuRenderer::tex_release(uint64_t id) {
+void WebGpuRenderer::retire_texture(uint64_t id) {
     if (!gfx_) return;
     auto it = tex_.find(id);
     if (it == tex_.end()) return;

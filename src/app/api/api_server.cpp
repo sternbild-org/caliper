@@ -725,7 +725,6 @@ struct Server::Impl {
         uint64_t deadline_ms = 0;
         bool layer = false;              // a command request or an approval lookup
         bool event_wait = false;  // A disconnect must release even a bounded poll.
-        bool follow = false;      // Only an explicit follow has no transport deadline.
         bool held = false;               // a command the frame thread handed to the command layer
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
@@ -1164,22 +1163,20 @@ struct Server::Impl {
         for (auto& d : done) answer(d.first, 200, "application/json", d.second->envelope());
     }
 
-    // The hub's thread, every round: held commands that have been answered,
-    // and calls past their deadline, which get 504.
+    // Only a call that still needs the frame thread can expire here.
     void on_tick() {
         poll_commands();
         const uint64_t now = caliper_net::monotonic_ms();
-        std::vector<std::pair<ConnId, bool>> late;   // the connection, and whether it was held
+        std::vector<ConnId> late;
         {
             std::lock_guard<std::mutex> g(mu);
             for (auto it = pending.begin(); it != pending.end();) {
-                // The ring owns the wait. A transport deadline cannot decide
-                // that a job ended or release its reader before the event.
-                if (it->second.follow || it->second.deadline_ms > now) {
+                // Once the frame takes a command, only its owner can state the result.
+                if (it->second.held || it->second.deadline_ms > now) {
                     ++it;
                     continue;
                 }
-                late.emplace_back(it->second.conn, it->second.held);
+                late.push_back(it->second.conn);
                 const uint64_t t = it->first;
                 queue.erase(std::remove_if(queue.begin(), queue.end(),
                                            [t](const Call& q) { return q.ticket == t; }),
@@ -1187,17 +1184,13 @@ struct Server::Impl {
                 layer_queue.erase(std::remove_if(layer_queue.begin(), layer_queue.end(),
                                                  [t](const LayerCall& q) { return q.ticket == t; }),
                                   layer_queue.end());
-                if (it->second.held) --held;
                 it = pending.erase(it);
             }
             publish_counts();
         }
         const std::string why = "the app did not answer within " +
                                 std::to_string(opt.frame_timeout_ms) + " ms";
-        const std::string why_held = "the command did not finish within " +
-                                     std::to_string(opt.command_timeout_ms / 1000) +
-                                     " s; it may still complete";
-        for (const auto& l : late) answer_error(l.first, 504, l.second ? why_held : why);
+        for (ConnId conn : late) answer_error(conn, 504, why);
     }
 
     // Takes a call out of `pending`; false when it timed out or was answered.
@@ -1231,10 +1224,7 @@ struct Server::Impl {
         }
         std::lock_guard<std::mutex> g(mu);
         auto it = pending.find(l.ticket);
-        if (it != pending.end()) {
-            it->second.follow = result->follows_events();
-            it->second.result = std::move(result);
-        }
+        if (it != pending.end()) it->second.result = std::move(result);
     }
 
     void encoder() {
@@ -1541,7 +1531,7 @@ void Server::stop() {
     }
     m.enc_cv.notify_all();
     if (m.enc_thread.joinable()) m.enc_thread.join();
-    m.hub->stop();
+    m.hub->abort();
     if (m.hub_thread.joinable()) m.hub_thread.join();
     for (const auto& connection : m.connections) revoke_token(connection.second);
     impl_.reset();
@@ -1579,14 +1569,10 @@ std::vector<Call> Server::take() {
         out.swap(m.queue);
         layer.swap(m.layer_queue);
         gw = m.gateway;
-        // A command the frame thread takes is held from now on, with the
-        // command layer's own time limits and command_timeout_ms behind them.
-        const uint64_t deadline = caliper_net::monotonic_ms() + (uint64_t)opt_.command_timeout_ms;
         for (const Impl::LayerCall& l : layer) {
             auto it = m.pending.find(l.ticket);
             if (it == m.pending.end() || l.lookup || !gw) continue;
             it->second.held = true;
-            it->second.deadline_ms = deadline;
             ++m.held;
         }
         m.publish_counts();
@@ -1658,6 +1644,7 @@ void Server::set_command_gateway(std::shared_ptr<CommandGateway> gateway) {
     {
         std::lock_guard<std::mutex> g(impl_->mu);
         const bool changed = impl_->gateway != gateway;
+        if (changed && impl_->gateway) impl_->hub->replace_viewers();
         if (changed) ++impl_->gateway_generation;
         impl_->gateway = std::move(gateway);
         if (changed && !impl_->layer_queue.empty()) {

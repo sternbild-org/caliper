@@ -268,6 +268,7 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     }
     p.role = Peer::Role::Viewer;
     p.cap_controls = has_cap(h.capabilities, CALIPER_NET_CAP_CONTROLS);
+    p.cap_session_ends = has_cap(h.capabilities, CALIPER_NET_CAP_SESSION_ENDS);
     p.cap_finished_runs = p.cap_controls && has_cap(h.capabilities, CALIPER_NET_CAP_FINISHED_RUNS);
     p.cap_selection = has_cap(h.capabilities, CALIPER_NET_CAP_SELECTION);
     p.cap_scenes = has_cap(h.capabilities, CALIPER_NET_CAP_SCENES);
@@ -282,10 +283,11 @@ void Hub::Impl::on_hello(Peer& p, const wire::Hello& h) {
     p.cap_timelines = has_cap(h.capabilities, CALIPER_NET_CAP_TIMELINES);
     p.cap_audio = opt.allow_audio && has_cap(h.capabilities, CALIPER_NET_CAP_AUDIO);
     wire::Welcome w = hub_welcome(p.cap_controls, p.cap_eval_full_occlude);
+    if (p.cap_session_ends) w.capabilities.push_back(CALIPER_NET_CAP_SESSION_ENDS);
     if (p.cap_controls && p.watch_only) w.control = false;
     send(p.conn, w);
     std::vector<uint8_t> sb;
-    if (wire::encode(sessions_msg(), &sb))
+    if (wire::encode(sessions_msg(p.cap_session_ends), &sb))
         offer_sessions(p, std::make_shared<const Bytes>(std::move(sb)));
     reconsider_defaults();
 }
@@ -573,6 +575,18 @@ void Hub::Impl::forward_controls(Session& s) {
     }
 }
 
+void Hub::Impl::end_peers(bool replace) {
+    const auto reason = replace ? CALIPER_NET_BYE_REPLACED : CALIPER_NET_BYE_SHUTDOWN;
+    auto bytes = std::make_shared<Bytes>();
+    wire::encode(wire::Bye{reason, {}}, bytes.get());
+    for (auto& [id, peer] : peers) {
+        if (replace && peer.role != Peer::Role::Viewer) continue;
+        if (replace) server.abort(id, CALIPER_NET_CLOSE_NORMAL, reason, bytes);
+        else server.close(id, CALIPER_NET_CLOSE_GOING_AWAY, reason, bytes);
+        peer.closing = true;
+    }
+}
+
 void Hub::Impl::run(const std::atomic<bool>& stop) {
     {
         std::lock_guard<std::mutex> g(replies_mu);
@@ -584,6 +598,7 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
         if (opt.tick_ms > 0) wait = std::min(wait, opt.tick_ms);
         publish(wait > 0);   // current whenever the loop is about to wait
         std::vector<Event> evs = server.poll(wait);
+        if (replace_viewers.exchange(false)) end_peers(true);
         for (Event& e : evs) handle(e);
         write_replies();
         if (opt.on_tick) opt.on_tick();
@@ -602,23 +617,17 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
     {
         std::lock_guard<std::mutex> g(replies_mu);
         running = false;
-        replies.clear();
     }
+    // No new replies can enter. Include the API's closing answers even
+    // when the stop arrived after the last poll.
+    write_replies();
     // Shut down: the controls of finished commands, BYE to every connection, then the close handshake.
     // A command that did not end finds its route closed.
     for (auto& kv : sessions) {
         forward_controls(kv.second);
         for (auto& route : kv.second.routes) route.second.held.reset();
     }
-    for (auto& kv : peers)
-        if (!kv.second.closing && server.is_open(kv.first)) {
-            wire::Bye b;
-            b.reason = CALIPER_NET_BYE_SHUTDOWN;
-            b.message = "the hub is shutting down";
-            std::vector<uint8_t> bytes;
-            if (wire::encode(b, &bytes) && can_queue(kv.first, bytes.size()))
-                server.send(kv.first, std::make_shared<const Bytes>(std::move(bytes)));
-        }
+    end_peers(false);
     // A peer can answer a close after the last poll. Record the result while
     // the peer roles are still available, without dispatching new work.
     for (const Event& e : server.shutdown(CALIPER_NET_CLOSE_GOING_AWAY, opt.shutdown_timeout_ms))
@@ -687,6 +696,16 @@ void Hub::run() {
 
 void Hub::stop() {
     stop_.store(true);
+    impl_->server.wake();
+}
+
+void Hub::abort() {
+    impl_->server.abort_shutdown();
+    stop();
+}
+
+void Hub::replace_viewers() {
+    impl_->replace_viewers = true;
     impl_->server.wake();
 }
 

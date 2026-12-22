@@ -229,6 +229,11 @@ struct CommandInvocation {
 
     // A local slider streams intermediate values. Release commits the edit once.
     bool parameter_drag = false;
+
+    // A browser also uses the UI origin, but its connection has an identity.
+    bool local_window() const {
+        return origin == CommandOrigin::ui && client.empty() && connection.empty();
+    }
 };
 
 // The party that submitted a command: the connection that it came in.
@@ -248,10 +253,7 @@ struct CommandOwner {
     // Whether `caller` reads the answer, withdraws a request that waits, or
     // cancels the job.
     bool allows(const CommandInvocation& caller) const {
-        // Only the local window represents the person. A browser page shares
-        // the UI origin, but its connection has an identity.
-        if (caller.origin == CommandOrigin::ui && caller.client.empty() && caller.connection.empty()) return true;
-        return !connection.empty() && connection == caller.connection;
+        return caller.local_window() || (!connection.empty() && connection == caller.connection);
     }
 };
 

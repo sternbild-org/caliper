@@ -17,13 +17,20 @@ public:
     Session(Session&&) noexcept;
     Session& operator=(Session&&) noexcept;
     void close();
+    void abort();
+    std::optional<ConnectionEnd> last_close() const;
 };
 
 Session& default_session();
 void close();
+void abort();
 ```
 
-`Session` is move-only and non-copyable. Its destructor calls `close()`, which joins the pump thread or detaches it if the pump itself calls `close()`, wakes any paused `step()`, shuts down GPU programs, unlinks local shared-memory segments, and closes network sockets. `default_session()` returns a process-wide singleton `Session`.
+`Session` is move-only. Call `default_run()` to access the default run of the process. The earlier name `default_session()` returns the same object. Both `close()` and `abort()` end a pause, stop the pump and GPU programs, and remove local segments. A call from the pump thread detaches that thread and does not wait for it.
+
+Call `close()` to send queued data, BYE and the close frame in order. Call `abort()` from another thread to interrupt the wait. The destructor requests an abort with reason `shutdown` if the owner did not close the session.
+
+After a connection ends, `last_close()` returns its `connection` number, first `reason`, `delivered` flag and `unsent_bytes`. Before the first end it returns no value. The flag describes [socket output](../reference/wire-protocol.md#close-codes). A peer sends no receipt.
 
 ## Local Shared Memory Calls
 

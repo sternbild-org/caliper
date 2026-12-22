@@ -639,7 +639,7 @@ test('Socket Reconnects Indefinitely After Open Disconnects', (t) => {
   assert.equal(client.state, 'open');
   assert.equal(client.reconnecting, false);
 
-  const transientCodes = [1006, CLOSE.idleTimeout, CLOSE.handshakeTimeout, CLOSE.serverFull];
+  const transientCodes = [CLOSE.normal, CLOSE.goingAway, 1006, CLOSE.idleTimeout, CLOSE.handshakeTimeout, CLOSE.serverFull];
   for (let i = 0; i < 16; i++) {
     PeerSocket.current.close(transientCodes[i % transientCodes.length]);
     assert.equal(client.state, 'connecting');
@@ -661,9 +661,30 @@ test('Socket Reconnects Indefinitely After Open Disconnects', (t) => {
   assert.equal(client.retryCount, 0);
 });
 
+for (const [reason, code, state] of [
+  ['normal', CLOSE.normal, 'ended'],
+  ['cancelled', CLOSE.goingAway, 'ended'],
+  ['error', CLOSE.goingAway, 'ended'],
+  ['normal', 1006, 'connecting'],
+  ['shutdown', CLOSE.goingAway, 'connecting'],
+  ['replaced', CLOSE.normal, 'connecting'],
+] as const) {
+  test(`Socket End After BYE ${reason} and Code ${code}`, (t) => {
+    withFakeTimers(t);
+    const client = new SocketClient('ws://localhost/v3/stream');
+    t.after(() => client.close());
+    client.connect();
+    PeerSocket.current.onopen?.();
+    PeerSocket.current.receive({ type: 'welcome', role: 'producer', capabilities: [], minor: 1 });
+    PeerSocket.current.receive({ type: 'views', session: 'run-1', views: [] });
+    PeerSocket.current.receive({ type: 'bye', reason, message: '' });
+    assert.equal(client.state, 'open');
+    PeerSocket.current.close(code);
+    assert.equal(client.state, state);
+  });
+}
+
 for (const [label, code] of [
-  ['normal', CLOSE.normal],
-  ['goingAway', CLOSE.goingAway],
   ['unsupportedMajor', CLOSE.unsupportedMajor],
   ['roleRefused', CLOSE.roleRefused],
   ['protocolError', CLOSE.protocolError],

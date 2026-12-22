@@ -575,6 +575,7 @@ public:
         for (const auto& kv : extra) r += kv.first + ": " + kv.second + "\r\n";
         r += "\r\n";
         queue_raw(r);
+        out_.back().upgrade = true;
         phase_ = Phase::Open;
         deadline_ms_ = 0;
         reported_ = true;
@@ -680,7 +681,8 @@ public:
     }
 
     // Starts the close handshake (an open connection) or ends the exchange.
-    void close(uint16_t code, const std::string& reason, bool priority, std::vector<Event>& ev) {
+    void close(uint16_t code, const std::string& reason, bool priority, std::vector<Event>& ev,
+               const SharedBytes& bye = {}) {
         switch (phase_) {
             case Phase::Open: {
                 std::string p;
@@ -688,6 +690,12 @@ public:
                 p.push_back(char(code & 0xff));
                 p += reason.substr(0, 123);
                 if (priority) drop_unsent_data();
+                // Reserve the two terminal frames even when data fills the send queue.
+                if (bye) {
+                    queue_frame(2, true, bye, 0, bye->size(), true, false);
+                    out_.back().goodbye = true;
+                    ++out_msgs_;
+                }
                 send_control(0x8, p, priority);
                 close_sent_ = true;
                 close_code_ = code;
@@ -704,9 +712,39 @@ public:
                 break;
             default:   // not upgraded: just end it
                 initiated_here_ = true;
+                close_code_ = code;
+                close_reason_ = reason;
                 die(ev, code, reason);
                 break;
         }
+    }
+
+    void abort(uint16_t code, const std::string& reason, const SharedBytes& bye, std::vector<Event>& ev) {
+        close(code, reason, false, ev, bye);
+        // HTTP has no BYE. Give its final response the same nonblocking
+        // write opportunity as a WebSocket close.
+        if (phase_ == Phase::Flush && http_output_) flush(ev);
+        if (dead()) return;
+        // RFC 6455 section 7.1.7 permits a disconnect. A BYE cannot replace
+        // the tail of a frame or follow an unfinished fragmented message.
+        if (phase_ == Phase::Closing && !fragment_open_ && (out_.empty() || !out_.front().sent)) {
+            // A pending HTTP upgrade must precede all WebSocket frames.
+            auto it = out_.begin();
+            while (it != out_.end() && !it->goodbye && !it->close_frame) {
+                if (it->upgrade) {
+                    ++it;
+                    continue;
+                }
+                const size_t bytes = it->head.size() + it->end - it->begin;
+                discarded_ += bytes;
+                out_bytes_ -= bytes;
+                if (it->ends_message) --out_msgs_;
+                it = out_.erase(it);
+            }
+            flush(ev);
+        }
+        if (close_written_) die(ev, close_code_, close_reason_);
+        else die(ev, kCloseAbnormal, "output aborted");
     }
 
     // Writes what the socket takes now. Reports Writable when the queue drains,
@@ -760,6 +798,8 @@ public:
                     deadline_ms_ = monotonic_ms() + (uint64_t)opt_.write_timeout_ms;
             }
             if (o.receipt) o.receipt->sent_at = std::chrono::steady_clock::now();
+            if (o.data) fragment_open_ = !o.ends_message;
+            if (o.close_frame) close_written_ = true;
             if (o.ends_message) --out_msgs_;
             if (o.close_frame && phase_ == Phase::Closing)
                 deadline_ms_ = monotonic_ms() + (uint64_t)peer_close_timeout_ms_;
@@ -793,6 +833,9 @@ public:
         e.reason = reason;
         e.http_status = http_status_;
         e.initiated_here = initiated_here_;
+        if (initiated_here_) e.requested = CloseRequest{close_code_, close_reason_};
+        e.unsent_bytes = discarded_ + out_bytes_;
+        if ((close_written_ || http_output_) && !e.unsent_bytes) e.delivery = Delivery::Delivered;
         ev.push_back(std::move(e));
     }
 
@@ -807,6 +850,8 @@ private:
         bool data = false;     // a data frame (dropped by a failing close)
         bool ends_message = false;
         bool close_frame = false;
+        bool goodbye = false;
+        bool upgrade = false;
         std::shared_ptr<SendReceipt> receipt;
     };
 
@@ -887,6 +932,7 @@ private:
     void drop_unsent_data() {
         for (auto it = out_.begin(); it != out_.end();) {
             if (it->data && it->sent == 0) {
+                discarded_ += it->head.size() + (it->end - it->begin);
                 out_bytes_ -= it->head.size() + (it->end - it->begin);
                 if (it->ends_message) --out_msgs_;
                 it = out_.erase(it);
@@ -1115,9 +1161,6 @@ private:
         if (phase_ == Phase::Open) {
             close(code, why, /*priority=*/true, ev);
         }
-        close_code_ = code;
-        close_reason_ = why;
-        initiated_here_ = true;
         phase_ = Phase::Flush;   // write the close, then end the TCP connection
         deadline_ms_ = monotonic_ms() + (uint64_t)opt_.close_timeout_ms;
     }
@@ -1342,6 +1385,8 @@ private:
 
     // close
     bool close_sent_ = false, close_received_ = false, initiated_here_ = false;
+    bool close_written_ = false, fragment_open_ = false;
+    size_t discarded_ = 0;
     int peer_close_timeout_ms_;
     uint16_t close_code_ = 0;
     std::string close_reason_;
@@ -1554,8 +1599,17 @@ bool Server::ping(ConnId c, const std::string& payload) {
     return k && payload.size() <= 125 && k->send_control(0x9, payload, true);
 }
 
-void Server::close(ConnId c, uint16_t code, const std::string& reason) {
-    if (Conn* k = find(c)) k->close(code, reason, /*priority=*/false, pending_);
+void Server::close(ConnId c, uint16_t code, const std::string& reason, SharedBytes bye) {
+    if (Conn* k = find(c)) k->close(code, reason, false, pending_, bye);
+}
+
+void Server::abort(ConnId c, uint16_t code, const std::string& reason, SharedBytes bye) {
+    if (Conn* k = find(c)) k->abort(code, reason, bye, pending_);
+}
+
+void Server::abort_shutdown() {
+    abort_shutdown_ = true;
+    wake();
 }
 
 size_t Server::queued_bytes(ConnId c) const {
@@ -1607,6 +1661,9 @@ std::vector<Event> Server::shutdown(uint16_t code, int timeout_ms) {
     }
     std::vector<Event> out;
     while (!conns_.empty()) {
+        if (abort_shutdown_) {
+            for (auto& kv : conns_) kv.second->abort(code, "server shutting down", {}, pending_);
+        }
         std::vector<Event> ev = poll(-1);
         out.insert(out.end(), std::make_move_iterator(ev.begin()), std::make_move_iterator(ev.end()));
     }
@@ -1723,8 +1780,12 @@ bool Client::ping(const std::string& payload) {
     return conn_ && payload.size() <= 125 && conn_->send_control(0x9, payload, true);
 }
 
-void Client::close(uint16_t code, const std::string& reason) {
-    if (conn_) conn_->close(code, reason, /*priority=*/false, pending_);
+void Client::close(uint16_t code, const std::string& reason, SharedBytes bye) {
+    if (conn_) conn_->close(code, reason, false, pending_, bye);
+}
+
+void Client::abort(uint16_t code, const std::string& reason, SharedBytes bye) {
+    if (conn_) conn_->abort(code, reason, bye, pending_);
 }
 
 size_t Client::queued_bytes() const { return conn_ ? conn_->queued_bytes() : 0; }

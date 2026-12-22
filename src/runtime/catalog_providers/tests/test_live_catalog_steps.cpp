@@ -822,20 +822,20 @@ TEST_CASE("overlapping stamped series correct earlier values without rewinding o
     CHECK(f.history.window("quiet", 6, 6).size() == 1);
 }
 
-TEST_CASE("an unchanged stamped series does not refill history after a run rewind") {
+TEST_CASE("a late stamp keeps later steps in both the active series and an unchanged series") {
     Fixture f("history = 64\n[[source]]\nid = 'quiet'\ncatalog = 'live:quiet'\nhistory = 64\n");
     const std::vector<float> initial{10, 15}, quiet_values{1, 2};
     const auto quiet = stamped_series("quiet", 1, quiet_values, {0, 8});
     f.catalog->apply(true, "s1", {stamped_series("act", 1, initial, {0, 5}), quiet});
     CHECK(f.history.window("quiet", 8, 8).size() == 1);
 
-    const std::vector<float> reset_values{10, 15, 31};
-    const auto reset = stamped_series("act", 2, reset_values, {0, 5, 1});
-    f.catalog->apply(true, "s1", {reset, quiet});
-    f.catalog->apply(true, "s1", {reset, quiet});
-    CHECK(f.history.window("quiet", 8, 8).empty());
-    CHECK(f.history.window("live:quiet", 8, 8).empty());
-    CHECK(f.history.window("act", 5, 5).empty());
+    const std::vector<float> late_values{10, 15, 31};
+    const auto late = stamped_series("act", 2, late_values, {0, 5, 1});
+    f.catalog->apply(true, "s1", {late, quiet});
+    f.catalog->apply(true, "s1", {late, quiet});
+    CHECK(f.history.window("quiet", 8, 8).size() == 1);
+    CHECK(f.history.window("live:quiet", 8, 8).size() == 1);
+    CHECK(f.history.window("act", 5, 5).size() == 1);
     const auto current = f.history.window("act", 1, 1);
     REQUIRE(current.size() == 1);
     CHECK(current.front().second.element(0) == 31);
@@ -909,7 +909,7 @@ TEST_CASE("an instrument opened during the run receives the series from its firs
     CHECK(f.history.at("accuracy", 300)->second.element(0) == 150);
 }
 
-TEST_CASE("a deeper series recovers the shared steps of a restarted run") {
+TEST_CASE("a deeper series recovers all steps after a late stamp") {
     Fixture f;
     // The saved instrument keeps the full series while the open source changes depth.
     const auto full = series_blueprint("act", "live:act", blueprint::limits::kHistorySteps);
@@ -918,21 +918,21 @@ TEST_CASE("a deeper series recovers the shared steps of a restarted run") {
     const std::vector<float> initial{5, 4, 3}, other{7, 8};
     f.catalog->apply(true, "run", {stamped_series("act", 1, initial, {0, 1, 10})});
 
-    // Another view restarts at step 1. The old step 10 stays in the view but belongs to the old run.
+    // An older value of another view follows its step 20.
     const std::vector<float> values{5, 4, 3, 2, 1};
     const auto paused = stamped_series("act", 2, values, {0, 1, 10, 20, 30});
-    const auto restart = stamped_series("other", 1, other, {20, 1});
-    f.catalog->apply(true, "run", {restart, paused});
+    const auto late = stamped_series("other", 1, other, {20, 1});
+    f.catalog->apply(true, "run", {late, paused});
     const auto before = f.history.window("act", 0, 30);
-    REQUIRE(kept_steps_of(f.history, "act") == std::vector<std::int64_t>{0, 1, 20, 30});
+    REQUIRE(kept_steps_of(f.history, "act") == std::vector<std::int64_t>{0, 1, 10, 20, 30});
 
     // Keep only the two new steps, then restore the saved depth without another publication.
     f.history.configure(series_blueprint("act", "live:act", 2));
-    f.catalog->apply(true, "run", {restart, paused});
+    f.catalog->apply(true, "run", {late, paused});
     REQUIRE(kept_steps_of(f.history, "act") == std::vector<std::int64_t>{20, 30});
-    REQUIRE(kept_steps_of(f.history, "live:act") == std::vector<std::int64_t>{0, 1, 20, 30});
+    REQUIRE(kept_steps_of(f.history, "live:act") == std::vector<std::int64_t>{0, 1, 10, 20, 30});
     f.history.configure(full);
-    f.catalog->apply(true, "run", {restart, paused});
+    f.catalog->apply(true, "run", {late, paused});
     const auto after = f.history.window("act", 0, 30);
     REQUIRE(after.size() == before.size());
     for (std::size_t i = 0; i < before.size(); ++i) {

@@ -52,7 +52,6 @@ using caliper_net::monotonic_ms;
 constexpr uint32_t kNone = CALIPER_LIVE_SLOT_NONE;
 constexpr size_t kStatsFloats = CALIPER_LIVE_STATS_BYTES / sizeof(float);   // 64
 constexpr int kPollMs = 50;
-constexpr int kStopFlushMs = 300;
 constexpr int kBackoffFirstMs = 250;
 constexpr int kBackoffMaxMs = 2000;
 
@@ -751,6 +750,7 @@ public:
 
     AttachmentState attachment_state() const override {
         std::lock_guard<std::mutex> g(mu_);
+        if (lost_) return AttachmentState::reconnecting;
         if (failed_ || ended_) return AttachmentState::ended;
         if (attached_) return AttachmentState::attached;
         return ever_attached_ ? AttachmentState::reconnecting : AttachmentState::pending;
@@ -1061,7 +1061,7 @@ private:
                         // it draws scenes.
                         wire::Hello h;
                         h.role = CALIPER_NET_ROLE_VIEWER;
-                        h.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
+                        h.capabilities = {CALIPER_NET_CAP_SESSION_ENDS, CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
                                           CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS, CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                           CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
                                           CALIPER_NET_CAP_FINISHED_RUNS};
@@ -1082,7 +1082,7 @@ private:
                         std::lock_guard<std::mutex> g(mu_);
                         connected_ = true;
                         // A goodbye or ended session belongs to the previous socket.
-                        ended_ = false;
+                        ended_ = lost_ = false;
                         break;
                     }
                     case caliper_net::Event::Type::Message:
@@ -1120,16 +1120,11 @@ private:
                 });
             }
         }
-        // Stopping: say goodbye, close, and give the close a moment to go out.
+        // The viewer owns this side. Detach cannot wait for the producer.
         if (open && client_->state() == Client::State::Open) {
-            send(wire::Bye{CALIPER_NET_BYE_NORMAL, "the viewer detached"});
-            client_->close(CALIPER_NET_CLOSE_NORMAL, "detached");
-            const uint64_t end = monotonic_ms() + kStopFlushMs;
-            while (monotonic_ms() < end) {
-                bool closed = false;
-                for (auto& e : client_->poll(20)) closed |= e.type == caliper_net::Event::Type::Closed;
-                if (closed) break;
-            }
+            auto bye = std::make_shared<Bytes>();
+            wire::encode(wire::Bye{CALIPER_NET_BYE_NORMAL, "the viewer detached"}, bye.get());
+            client_->abort(CALIPER_NET_CLOSE_NORMAL, "detached", bye);
         }
         return true;
     }
@@ -1206,7 +1201,17 @@ private:
         // a replacement also uses 1000. Reconnect after a hub restart or
         // socket loss because the native sender can resume the session
         // (docs/python/stream-links.md).
-        if (bye_reason_ == CALIPER_NET_BYE_NORMAL && e.code == CALIPER_NET_CLOSE_NORMAL) return true;
+        if ((bye_reason_ == CALIPER_NET_BYE_NORMAL && e.code == CALIPER_NET_CLOSE_NORMAL) ||
+            ((bye_reason_ == CALIPER_NET_BYE_CANCELLED || bye_reason_ == CALIPER_NET_BYE_ERROR) &&
+             e.code == CALIPER_NET_CLOSE_GOING_AWAY)) {
+            {
+                std::lock_guard<std::mutex> g(mu_);
+                ended_ = true;
+            }
+            end_controls();
+            publish_connection();
+            return true;
+        }
         set_problem(bye_reason_.empty() ? "disconnected (code " + std::to_string(e.code) + "); reconnecting"
                                         : "the producer said goodbye (" + bye_reason_ + "); reconnecting");
         bye_reason_.clear();
@@ -1730,15 +1735,8 @@ private:
     }
 
     void on_bye(const wire::Bye& b) {
-        bye_reason_ = b.reason;
-        if (b.reason == CALIPER_NET_BYE_SHUTDOWN || b.reason == CALIPER_NET_BYE_NORMAL) {
-            {
-                std::lock_guard<std::mutex> g(mu_);
-                ended_ = true;
-            }
-            end_controls();
-            publish_connection();
-        }
+        // Keep the statement until the matching close frame arrives.
+        if (bye_reason_.empty()) bye_reason_ = b.reason;
     }
 
     void on_error(const wire::Error& e) {
@@ -1803,7 +1801,7 @@ private:
             }
         } else if (session_id_.empty()) {
             int live = 0;
-            for (const auto& x : sessions_) live += x.state == CALIPER_NET_SESSION_LIVE;
+            for (const auto& x : sessions_) live += x.state == CALIPER_NET_RUN_LIVE;
             if (live == 0) set_problem("the server holds no live session yet");
             else if (live > 1)
                 set_problem("the server holds " + std::to_string(live) +
@@ -1814,7 +1812,8 @@ private:
             if (x.identity.id != session_id_ || session_id_.empty()) continue;
             remember_identity(x.identity);
             std::lock_guard<std::mutex> g(mu_);
-            ended_ = x.state == CALIPER_NET_SESSION_ENDED;
+            lost_ = x.state == CALIPER_NET_RUN_LOST;
+            ended_ = x.state != CALIPER_NET_RUN_LIVE;
         }
         note_session_caps();
         if (control_connection() && !producer_alive()) end_controls();
@@ -1869,11 +1868,12 @@ private:
         }
         note_session_caps();
         session_seen_on_connection_ = true;
-        bool live = true;
+        bool live = true, lost = false;
         for (const auto& x : sessions_)
             if (x.identity.id == session_id_) {
                 remember_identity(x.identity);
-                live = x.state != CALIPER_NET_SESSION_ENDED;
+                live = x.state == CALIPER_NET_RUN_LIVE;
+                lost = x.state == CALIPER_NET_RUN_LOST;
             }
         std::vector<std::shared_ptr<NetView>> old = views_snapshot();
         const bool same_session = views_session_ == session_id_;
@@ -1943,6 +1943,7 @@ private:
             attached_ = true;
             ever_attached_ = true;
             ended_ = !live;
+            lost_ = lost;
             problem_.clear();
             cv_.notify_all();
         }
@@ -2257,7 +2258,7 @@ private:
     int32_t pid_ CALIPER_GUARDED_BY(mu_) = 0;
     bool connected_ CALIPER_GUARDED_BY(mu_) = false, attached_ CALIPER_GUARDED_BY(mu_) = false,
          ever_attached_ CALIPER_GUARDED_BY(mu_) = false, ended_ CALIPER_GUARDED_BY(mu_) = false,
-         failed_ CALIPER_GUARDED_BY(mu_) = false;
+         lost_ CALIPER_GUARDED_BY(mu_) = false, failed_ CALIPER_GUARDED_BY(mu_) = false;
     std::optional<std::size_t> probe_offer_rows_ CALIPER_GUARDED_BY(mu_);
     std::string views_session_;  // Network thread only, kept across reconnects.
     // 3.1, guarded by mu_.

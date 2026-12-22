@@ -8,6 +8,8 @@
 #include <utility>
 #include <string>
 
+namespace caliper_builder { class JobControl; }
+
 namespace caliper_workspace {
 
 inline constexpr char kBundledFiles[] = ".caliper-bundled-files.json";
@@ -38,7 +40,8 @@ public:
         NoWait& operator=(const NoWait&) = delete;
     };
     WorkspaceLock(const std::filesystem::path& workspace, std::error_code& ec,
-                  const std::filesystem::path& relative = {}, bool wait = true);
+                  const std::filesystem::path& relative = {}, bool wait = true,
+                  caliper_builder::JobControl* control = nullptr);
     ~WorkspaceLock();
     WorkspaceLock(const WorkspaceLock&) = delete;
     WorkspaceLock& operator=(const WorkspaceLock&) = delete;

@@ -9,6 +9,7 @@ import gc
 import json
 import os
 import select
+import signal
 import socket
 import subprocess
 import sys
@@ -1254,6 +1255,51 @@ def test_event_queue_is_bounded(server, viewer_closed):
 # ---------------------------------------------------------------------------
 # shutdown
 # ---------------------------------------------------------------------------
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+@pytest.mark.parametrize("end, reason", [
+    ("sigterm", w.BYE_CANCELLED), ("exception", w.BYE_ERROR), ("exit", w.BYE_NORMAL),
+])
+def test_interpreter_ends_the_stream(mode, tmp_path, end, reason):
+    code = """
+import caliper, contextlib, sys
+with contextlib.redirect_stdout(sys.stderr):
+    server = caliper.serve()
+print(server.port, server.token, flush=True)
+if sys.stdin.readline().strip() == "exception":
+    raise RuntimeError("producer failed")
+"""
+    env = {**os.environ, "CALIPER_DATA_DIR": str(tmp_path), "PYTHONPATH": str(PKG.parent)}
+    with subprocess.Popen([sys.executable, "-c", code], env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as child:
+        port, token = child.stdout.readline().split()
+        with RawViewer(types.SimpleNamespace(port=int(port), token=token)) as viewer:
+            viewer.send(w.Hello("viewer"))
+            viewer.expect(lambda m: isinstance(m, w.Views), "attachment")
+            if end == "sigterm":
+                child.terminate()
+            else:
+                print(end, file=child.stdin, flush=True)
+            bye = viewer.expect(lambda m: isinstance(m, w.Bye), "interpreter end")
+            assert bye.reason == reason
+            if end == "exception":
+                assert bye.message == "producer failed"
+            assert viewer.next() is None
+            assert viewer.close_code == (w.CLOSE_NORMAL if end == "exit" else w.CLOSE_GOING_AWAY)
+        assert child.wait() == {"sigterm": 128 + signal.SIGTERM, "exception": 1, "exit": 0}[end]
+    assert not list((tmp_path / "streams").glob("*.json"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process signals")
+def test_a_script_keeps_its_own_sigterm_handler(mode):
+    previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        with caliper.serve():
+            assert signal.getsignal(signal.SIGTERM) == signal.SIG_IGN
+        assert signal.getsignal(signal.SIGTERM) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def test_close_with_a_viewer_connected(mode):
     server = caliper.serve()
     port = server.port
@@ -1263,14 +1309,15 @@ def test_close_with_a_viewer_connected(mode):
     async def go():
         async with Client(server) as c:
             await c.subscribe(1, "w", pump=show)
-            await asyncio.get_running_loop().run_in_executor(None, caliper.close)
+            closing = asyncio.create_task(asyncio.to_thread(caliper.close))
             bye = await c.expect(w.Bye)
-            assert bye.reason == w.BYE_SHUTDOWN
+            assert bye.reason == w.BYE_NORMAL
             with pytest.raises(ConnectionClosed):
                 while True:
                     await c.ws.recv()
+            await closing
             return c.ws.close_code
-    assert run(go()) == w.CLOSE_GOING_AWAY
+    assert run(go()) == w.CLOSE_NORMAL
     assert server.closed and caliper._server is None
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=None).close()
@@ -1433,7 +1480,9 @@ def test_ready_writer_runs_when_another_snapshot_arrives_during_publication(serv
     run(go())
 
 
-def test_shutdown_with_frames_queued(server):
+@pytest.mark.parametrize("end_request", ["drain", "abort", "second-stop"])
+def test_shutdown_with_frames_queued(server, mode, end_request):
+    abort = end_request != "drain"
     port = server.port
     W = torch.randn(2048, 2048, device=DEV)
     show = lambda: caliper.show(W, name="big", rate=0)  # noqa: E731
@@ -1445,11 +1494,40 @@ def test_shutdown_with_frames_queued(server):
             c.ws.transport.pause_reading()
             try:
                 await _wait_for_stall(server, show, replacements=1)
-                # Close must return before the viewer resumes reads.
-                await asyncio.to_thread(server.close)
+                final = server.stats()["views"]["big"]["seq"]
+                if end_request == "second-stop":
+                    with pytest.raises(SystemExit):
+                        caliper._terminate(signal.SIGTERM, None)
+                closing = asyncio.create_task(asyncio.to_thread(caliper.close))
+                await asyncio.to_thread(server._ending.wait)
+                if abort:
+                    if end_request == "second-stop" and mode == "python":
+                        # Queue both wakes before the transport drops its buffer.
+                        def repeat_stop():
+                            caliper._terminate(signal.SIGTERM, None)
+                            caliper._terminate(signal.SIGTERM, None)
+
+                        server._loop.call_soon_threadsafe(repeat_stop)
+                    elif end_request == "second-stop":
+                        caliper._terminate(signal.SIGTERM, None)
+                    else:
+                        await asyncio.to_thread(server.abort)
+                    # Keep the peer open until the local abort takes effect.
+                    await closing
+                    c.ws.transport.abort()
+                else:
+                    c.ws.transport.resume_reading()
+                    snapshot = await c.expect(w.Snapshot, lambda m: m.seq == final)
+                    assert snapshot.seq == final
+                    assert (await c.expect(w.Bye)).reason == w.BYE_NORMAL
             finally:
                 c.ws.transport.resume_reading()
+            await closing
     run(go())
+    end = server.stats()["last_close"]
+    assert end["requested_reason"] == (w.BYE_CANCELLED if end_request == "second-stop" else w.BYE_NORMAL)
+    assert end["delivery"] == ("lost" if abort else "delivered")
+    assert (end["unsent_bytes"] > 0) == abort
     assert server.closed and caliper._server is None
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=None).close()
@@ -2002,6 +2080,19 @@ def test_connect_finds_the_hub(hub, monkeypatch, tmp_path):
 
 
 @needs_native
+def test_hub_abort_keeps_the_local_listener(hub):
+    server = caliper.serve()
+    conn = caliper.connect(hub.url)
+    hub.wait_for(lambda msg: isinstance(msg, w.Views))
+    conn.abort()
+    hub.wait_closed()
+    assert not conn.connected
+    with RawViewer(server) as viewer:
+        viewer.send(w.Hello("viewer"))
+        viewer.expect(lambda msg: isinstance(msg, w.Views), "the listener still accepts viewers")
+
+
+@needs_native
 def test_serve_and_connect_share_one_producer(hub, monkeypatch):
     conn = caliper.connect(hub.url)
     if sys.platform == "linux":
@@ -2029,8 +2120,8 @@ def test_serve_and_connect_share_one_producer(hub, monkeypatch):
     assert server.stats()["views"]["w"]["groups"] == 1               # computed once for both
     caliper.close()
     hub.wait_closed()
-    assert w.CLOSE_GOING_AWAY in hub.closes
-    assert any(isinstance(m, w.Bye) and m.reason == w.BYE_SHUTDOWN for m in hub.msgs)
+    assert w.CLOSE_NORMAL in hub.closes
+    assert any(isinstance(m, w.Bye) and m.reason == w.BYE_NORMAL for m in hub.msgs)
 
 
 # ---------------------------------------------------------------------------
@@ -2530,6 +2621,90 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
     assert caliper.show(W, name="w") is False         # still returns at once, nothing attached
 
 
+@pytest.mark.parametrize("mode", ["native"], indirect=True)
+def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatch):
+    """The second accepted frame must wait for room before BYE."""
+    data = np.zeros((2048, 2048), np.float32)
+    dv = {"source": "s", "index": {}, "reduce": {}, "budget": {}}
+    frames = [w.encode(w.Snapshot(1, "w", seq, seq, w.Kind.HEATMAP, dv, data)) for seq in (1, 2)]
+    # Allow the largest WebSocket header and exactly one snapshot.
+    monkeypatch.setenv("CALIPER_WS_QUEUE_BYTES", str(max(map(len, frames)) + 14))
+    monkeypatch.setenv("CALIPER_CONTROL_QUEUE_BYTES", str(sum(map(len, frames))))
+    server = caliper.serve(port=0)
+
+    async def go():
+        async with Client(server) as viewer:
+            conn, = server.stats()["connections"]
+            viewer.ws.transport.pause_reading()
+            try:
+                for frame in frames:
+                    assert server.nio.send(conn["id"], frame)
+                # A listen reply comes from the native event loop. The second
+                # frame stays in the control queue while the first blocks.
+                assert server.nio.listen(server.port) == server.port
+                assert server.nio.control_bytes(conn["id"]) == len(frames[1])
+                closing = asyncio.create_task(asyncio.to_thread(caliper.close))
+                await asyncio.to_thread(server._ending.wait)
+            finally:
+                viewer.ws.transport.resume_reading()
+            assert [(await viewer.expect(w.Snapshot)).seq for _ in frames] == [1, 2]
+            assert (await viewer.expect(w.Bye)).reason == w.BYE_NORMAL
+            await viewer.ws.wait_closed()
+            assert viewer.ws.close_code == 1000
+            await closing
+
+    try:
+        run(go())
+        result = server.stats()["last_close"]
+        assert result["delivery"] == "delivered" and result["unsent_bytes"] == 0
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize("mode", ["native"], indirect=True)
+def test_native_close_reports_the_cause_behind_blocked_output(server, monkeypatch):
+    """A last socket error must preserve the server's first close reason."""
+    closed = Future()
+    on_control = server._on_control
+
+    def record(kind, conn, frame):
+        on_control(kind, conn, frame)
+        if kind == "closed":
+            closed.set_result(frame)
+
+    monkeypatch.setattr(server, "_on_control", record)
+
+    class SilentViewer(RawViewer):
+        # Read the PING without the automatic PONG. Then leave the socket unread.
+        _decode = staticmethod(w.decode)
+
+    with SilentViewer(server) as viewer:
+        viewer.send(w.Hello("viewer"))
+        viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
+        viewer.expect(lambda m: type(m) is w.Ping, "PING")
+        conn, = server.stats()["connections"]
+        # Use the large heatmap from the shutdown case. Confirm backpressure on a later control.
+        data = np.zeros((2048, 2048), np.float32)
+        dv = {"source": "s", "index": {}, "reduce": {}, "budget": {}}
+        snapshot = w.encode(w.Snapshot(1, "w", 1, 1, w.Kind.HEATMAP, dv, data))
+        assert server.nio.send(conn["id"], snapshot)
+        assert server.nio.send(conn["id"], w.encode(w.Pong(0)))
+        assert server.nio.listen(server.port) == server.port
+        assert server.stats()["connections"][0]["control_frames"]
+        viewer.send(w.Attach("no-such-session"))
+        reason = closed.result()
+        assert server.stats()["producer"]["overflow_closed"] == 0
+        assert b"The peer did not answer the ping." in reason
+        result = json.loads(reason)
+        assert result["requested_code"] == 4004
+        assert result["requested_reason"] == "The peer did not answer the ping."
+        assert result["delivery"] == "lost"
+        assert result["unsent_bytes"] > 0
+        assert result["code"] == 1006
+        assert result["reason"] == "the peer stopped reading the socket output"
+        assert server.stats()["last_close"] == {"id": conn["id"], **result}
+
+
 def test_producer_state_broadcasts_coalesce_without_overflow(server, mode):
     """Rapid producer-originated state broadcasts (CONTROLS, SELECTION per space,
     unrequested PROGRAM_STATE, and VIEWS) coalesce in place for a stalled viewer
@@ -2856,7 +3031,7 @@ def test_native_listen_after_close_fails_at_once():
     assert out == ["listen: the server is closed"]
 
 
-def test_the_python_sender_counts_its_time_for_the_cadence():
+def test_the_python_sender_counts_its_time_for_the_cadence(monkeypatch):
     # The shared cadence counts the sender thread's time between two passes as part of a pass
     # (ring.publish_s); the Python sender adds its pump's thread time as the native one does.
     from caliper._net_ring import NetRing
@@ -2867,13 +3042,12 @@ def test_the_python_sender_counts_its_time_for_the_cadence():
         calls.append(1)
         if len(calls) > 1:
             raise asyncio.CancelledError
-        end = time.thread_time() + 0.005
-        while time.thread_time() < end:
-            pass
         return True
 
+    # Supply the thread clock at the start and end of the first pass and the start of the next.
+    monkeypatch.setattr(time, "thread_time", iter([0, 1, 1]).__next__)
     srv = types.SimpleNamespace(producer=types.SimpleNamespace(pump_once=pump_once), ring=ring,
-                                counters={"pump_errors": 0})
+                                counters={"pump_errors": 0}, _ending=threading.Event())
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(_net.NetServer._pump(srv))
-    assert ring.publish_s >= 0.005 and srv.counters["pump_errors"] == 0
+    assert ring.publish_s == 1 and srv.counters["pump_errors"] == 0

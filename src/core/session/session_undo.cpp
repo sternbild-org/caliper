@@ -168,6 +168,7 @@ void Session::Impl::bind_document_undo() {
             doc = read_document(fields.at("redo"));
         }
         if (doc) check_saved_file(*doc);
+        refresh_previews();
         return {};
     });
 
@@ -182,6 +183,7 @@ void Session::Impl::bind_document_undo() {
         if (restored.staged) read_stage(restored, fields.at(undo ? "before_stage" : "after_stage"));
         else restored.display_working();
         doc = std::make_shared<Document>(std::move(restored));
+        refresh_previews();
         return {};
     });
 }
@@ -191,6 +193,7 @@ UndoRecord Session::Impl::replace_document(Document next) {
                                         {"current_id", next.id}, {"redo", document_fields(next)}}};
     doc = std::make_shared<Document>(std::move(next));
     refuse_unresolved_pins(doc->blueprint);
+    refresh_previews();
     return record;
 }
 
@@ -210,6 +213,7 @@ UndoRecord Session::Impl::change_blueprint(blueprint::Blueprint after, bool merg
     }
     doc->blueprint = std::move(after);
     if (!doc->staged) doc->display_working();
+    refresh_previews();
     fields["after_stage"] = stage_fields(*doc);
     return {UndoRecord::kBlueprintChange, std::move(fields)};
 }
