@@ -15,7 +15,7 @@ import shutil
 import numpy as np
 import torch
 
-from ._memory import autorelease_scope as _device_scope
+from .._autorelease_mac import autorelease_scope as _device_scope
 
 INDEX_VERSION = 1
 TOP_EXAMPLES = _limits.PY_INTERP_TOP_EXAMPLES

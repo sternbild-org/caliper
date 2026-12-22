@@ -160,8 +160,9 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
 
 try:
     import registry_devices
+    import registry_events
 except ModuleNotFoundError:  # Package import in the tool tests.
-    from tools import registry_devices
+    from tools import registry_devices, registry_events
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
@@ -174,6 +175,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "demos",
     "offerings",
     "devices",
+    "events",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -196,7 +198,7 @@ ENV_TYPES: frozenset[str] = frozenset({"bool", "int", "float", "string", "path",
 ENV_AREAS: tuple[str, ...] = ("host", "renderer", "examples", "test", "python", "memory")
 ENV_VAR_NAME_RE = re.compile(r"^CALIPER_[A-Z0-9_]+\Z")
 ENV_FALSE_POSITIVE_KEY_RE = re.compile(r"^CALIPER_[A-Z0-9_]*\Z")
-ENV_SCAN_DIRS: tuple[str, ...] = ("src", "sdk/python", "tools/bench", "web/src", "sdk/c/include", "sdk/instrument", "tests/support/builder")
+ENV_SCAN_DIRS: tuple[str, ...] = ("src", "sdk/python", "tools/bench", "sdk/js", "web/src", "sdk/c/include", "sdk/instrument", "tests/support/builder")
 ENV_SCAN_SUFFIXES: frozenset[str] = frozenset(
     {".c", ".cc", ".cpp", ".cu", ".h", ".hpp", ".mm", ".py", ".ts", ".mts", ".js", ".mjs"}
 )
@@ -206,7 +208,7 @@ ENV_SKIP_REL_FILES: frozenset[str] = frozenset(
     {
         "src/core/names_gen.h",
         "sdk/python/caliper/_names_gen.py",
-        "web/src/names.gen.ts",
+        "sdk/js/names.gen.ts",
         ENV_HEADER_REL,
         ENV_PYTHON_REL,
         ENV_TS_REL,
@@ -256,7 +258,7 @@ _JS_REGEX_KEYWORDS: frozenset[str] = frozenset(
 
 NAMES_HEADER_REL = "src/core/names_gen.h"
 NAMES_PYTHON_REL = "sdk/python/caliper/_names_gen.py"
-NAMES_TS_REL = "web/src/names.gen.ts"
+NAMES_TS_REL = "sdk/js/names.gen.ts"
 NAMES_DOC_REL = "docs/reference/naming.md"
 NAMES_GLOSSARY_DOC_REL = "docs/reference/glossary.md"
 NAMES_GLOSSARY_BEGIN_MARKER = "<!-- BEGIN generated glossary products -->"
@@ -1251,18 +1253,9 @@ def _extract_clike_strings_and_code(
     return strings, "".join(code_parts)
 
 
-def _separate_test_paths() -> set[str]:
-    # The environment scan includes module tests. The separate tests tree was outside
-    # its roots. The index map identifies those files in the new folders.
-    path_map = pathlib.Path(__file__).with_name("codebase-structure-map.tsv")
-    rows = path_map.read_text(encoding="utf-8").splitlines()
-    return {row.split("\t")[1] for row in rows if row.startswith("tests/")}
-
-
 def _iter_env_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
     """Yield sorted (path, rel_posix) pairs under ENV_SCAN_DIRS."""
     scanned: list[tuple[pathlib.Path, str]] = []
-    separate_tests = _separate_test_paths()
     for scan_dir_rel in ENV_SCAN_DIRS:
         scan_dir = root / scan_dir_rel
         if not scan_dir.is_dir():
@@ -1288,7 +1281,7 @@ def _iter_env_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
                 if rel_path.parts[:4] == ("sdk", "python", "caliper", "_web"):
                     continue
                 rel_file = rel_path.as_posix()
-                if rel_file in ENV_SKIP_REL_FILES or rel_file in separate_tests:
+                if rel_file in ENV_SKIP_REL_FILES:
                     continue
                 scanned.append((path, rel_file))
     return scanned
@@ -1767,7 +1760,7 @@ def render_names_python(data: dict[str, Any]) -> str:
 
 
 def render_names_ts(data: dict[str, Any]) -> str:
-    """Render web/src/names.gen.ts from registry/names.toml."""
+    """Render sdk/js/names.gen.ts from registry/names.toml."""
     products: dict[str, Any] = data["products"]
     fixed: dict[str, Any] = data["fixed"]
 
@@ -2589,9 +2582,8 @@ def _check_structured_separators(
                         "'caliper-<word>'"
                     )
 
-    # 5. customElements.define calls (web/src/**/*.{ts,mts,js,mjs})
-    web_src_dir = root / "web" / "src"
-    if web_src_dir.is_dir():
+    # 5. Both the package and the pages can register custom elements.
+    for web_src_dir in (root / "sdk/js", root / "web/src"):
         for dirpath, dirs, fnames in os.walk(web_src_dir):
             dirs[:] = sorted(d for d in dirs if d not in ENV_SKIP_DIR_PARTS)
             dir_path = pathlib.Path(dirpath)
@@ -3107,6 +3099,11 @@ def check_limits_copies(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def validate_events(data: dict[str, Any]) -> None:
+    validate_schema_version("events", data)
+    registry_events.validate(data)
+
+
 def _make_generic_handler(name: str) -> RegistryHandler:
     def validate(data: dict[str, Any]) -> None:
         validate_schema_version(name, data)
@@ -3163,7 +3160,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget("src/compute/devices_gen.h", registry_devices.header),
             FullTarget("src/compute/devices.gen.cmake", registry_devices.cmake),
             FullTarget("sdk/python/caliper/_devices_gen.py", registry_devices.python),
-            FullTarget("web/src/devices.gen.ts", registry_devices.typescript),
+            FullTarget("sdk/js/devices.gen.ts", registry_devices.typescript),
         ),
         block_targets=(
             BlockTarget(
@@ -3285,6 +3282,20 @@ HANDLERS: dict[str, RegistryHandler] = {
         ),
         check_copies=check_demos_copies,
         validate_paths=validate_demos_paths,
+    ),
+    "events": RegistryHandler(
+        name="events",
+        validate=validate_events,
+        block_targets=(
+            BlockTarget("docs/agents/run-control-and-events.md", "<!-- BEGIN generated event kinds -->",
+                        "<!-- END generated event kinds -->", registry_events.kind_table),
+            BlockTarget("docs/reference/wire-protocol.md", "<!-- BEGIN generated state events -->",
+                        "<!-- END generated state events -->", registry_events.reference),
+        ),
+        full_targets=(
+            FullTarget(rel="src/core/events_gen.h", render=registry_events.header),
+            FullTarget(rel="src/core/events_json.gen.h", render=registry_events.codec),
+        ),
     ),
     "offerings": RegistryHandler(
         name="offerings",

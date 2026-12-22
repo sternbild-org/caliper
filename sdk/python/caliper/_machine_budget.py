@@ -79,6 +79,10 @@ _HOST_HEADROOM_SHARE = _limits.PY_INTERP_MEMORY_BUDGET_SHARE
 _FALLBACK_INTERP_FLOOR_BYTES = _limits.PY_INTERP_MEMORY_BUDGET_FLOOR_BYTES
 
 
+class CleanStop(RuntimeError):
+    """A resource limit or signal requests a checkpoint and exit."""
+
+
 @dataclass(frozen=True)
 class MachineInfo:
     """Detected memory capacities of the current machine and active GPUs."""

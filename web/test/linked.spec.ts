@@ -98,7 +98,7 @@ test.describe('linked selection', () => {
     const l = (await state(page, 's')).linked!;
     expect(l.space).toBe('step');
     // Series selection maps drag endpoints [xStart, xEnd] via area/window to [ceil(d0x), floor(d1x) + 1)
-    // (web/src/views/series.ts:onSelect and src/runtime/live/live_views_draw.cpp:draw_series).
+    // (sdk/js/views/series.ts:onSelect and src/runtime/live/live_views_draw.cpp:draw_series).
     const toStep = (px: number) => s.window.x0 + ((px - body.x - s.area.x) / s.area.w) * (s.window.x1 - s.window.x0);
     const wantS0 = Math.ceil(toStep(xStart));
     const wantS1 = Math.floor(toStep(xEnd)) + 1;

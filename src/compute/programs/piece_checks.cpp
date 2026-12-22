@@ -8,10 +8,8 @@
 #include "protocol/limits.gen.h"
 #include <compute/programs/pieces.h>
 
-#if defined(CALIPER_HAVE_UI_VM)
-#include "runtime/interface_engine/ui_vm.h"
-#endif
-
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <set>
@@ -138,7 +136,7 @@ bool is_import(std::string_view s, std::string* name) {
 
 class ManifestCheck {
 public:
-    explicit ManifestCheck(const blueprint::Piece& p) : p_(p) {}
+    ManifestCheck(const blueprint::Piece& p, LuauSourceCheck* check_source) : p_(p), check_source_(check_source) {}
 
     Verdict run() {
         Verdict v = check_piece_name(p_.name, p_.version);
@@ -803,20 +801,7 @@ private:
                         "The file ui.luau has " + std::to_string(it->second.size()) +
                             " bytes; ui.luau holds at most " + std::to_string(pl::kUiFileBytes) + " bytes.",
                         "files.ui");
-#if defined(CALIPER_HAVE_UI_VM)
-        const caliper_ui::UiCheckResult res = caliper_ui::check_and_compile_ui_piece(
-            it->second, caliper_ui::limits::kSourceBytesMax, p_.name);
-        if (!res.ok()) {
-            Verdict v;
-            v.code = res.diagnostic.code;
-            v.message = res.diagnostic.message;
-            v.where = "ui.luau";
-            v.line = res.diagnostic.line > 0 ? static_cast<std::uint32_t>(res.diagnostic.line) : 0u;
-            v.column = res.diagnostic.column > 0 ? static_cast<std::uint32_t>(res.diagnostic.column) : 0u;
-            return v;
-        }
-#endif
-        return {};
+        return check_source_ ? check_source_(it->second, p_.name) : Verdict{};
     }
 
     Verdict sample() {
@@ -878,6 +863,7 @@ private:
     }
 
     const blueprint::Piece& p_;
+    LuauSourceCheck* check_source_;
 };
 
 }  // namespace
@@ -950,7 +936,9 @@ Verdict element_layout(const blueprint::Layout& layout, ElementLayout* out) {
     return {};
 }
 
-Verdict check_piece_manifest(const blueprint::Piece& piece) { return ManifestCheck(piece).run(); }
+Verdict check_piece_manifest(const blueprint::Piece& piece, LuauSourceCheck* check_source) {
+    return ManifestCheck(piece, check_source).run();
+}
 
 Verdict check_web_limits(const blueprint::Piece& piece) {
     if (!piece.draw) return {};

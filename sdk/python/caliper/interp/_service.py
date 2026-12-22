@@ -25,6 +25,8 @@ from .._codes_gen import (
     INTERPRET_STOPPED,
     INTERPRET_UNSUPPORTED,
 )
+from .._interpret_protocol import Refused
+from .._machine_budget import CleanStop
 from ._labels import pack_labels
 
 _MISSING_RESOURCE_CODES = {
@@ -40,12 +42,6 @@ def _accepts_kwarg(fn, name: str) -> bool:
         name in parameters
         and parameters[name].kind in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
     )
-
-
-class Refused(ValueError):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
 
 
 class InterpretationService:
@@ -70,7 +66,6 @@ class InterpretationService:
         self.failure = None
         self.owner = None
         self.progress_callback = None
-        from ._memory import CleanStop
         self.stop_exception = CleanStop
         self._bind_resources()
 
@@ -278,7 +273,6 @@ class InterpretationService:
         return handler(**params)
 
     def _run_request(self, method, params, step):
-        from ._memory import CleanStop
         if method == "trace.run":
             with self.lock:
                 self.status = {"state": "running", "seconds": 0., "step": step}
@@ -309,7 +303,6 @@ class InterpretationService:
 
     def _retrace(self, params, step):
         """Run an automatic retrace when idle."""
-        from ._memory import CleanStop
         with self.lock:
             if self.running or self.closed:
                 return None
@@ -351,7 +344,6 @@ class InterpretationService:
 
     def step(self, step=None):
         """Execute the requests present at entry, once, on the run thread."""
-        from ._memory import CleanStop
         with self.lock:
             if self.running or self.closed:
                 return 0

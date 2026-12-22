@@ -175,7 +175,7 @@ struct PageSnapshotCache;   // session_page_snapshot.cpp
 
 struct Session::Impl {
     // Declared first, so that it outlives the journal that feeds it.
-    std::shared_ptr<EventRing> events = std::make_shared<EventRing>();
+    std::shared_ptr<EventRing> events;
     std::atomic<RunControl*> run_control{nullptr};
     std::atomic<ModelRunner*> model_runner{nullptr};
     std::atomic<ChatControl*> chat_control{nullptr};
