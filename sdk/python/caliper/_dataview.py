@@ -62,10 +62,6 @@ from collections import OrderedDict
 from ._dataview_request import (
     KINDS, MAX_DIMS, MAX_SOURCES, NAME_MAX, POOL_OPS, REDUCE_OPS,
     DataViewError, Offer, SourceSpec,
-    DEFAULT_MAX_EXTENT as DEFAULT_MAX_EXTENT, DEFAULT_MAX_POINTS as DEFAULT_MAX_POINTS,
-    DTYPES as DTYPES, KIND_NAMES as KIND_NAMES, LIMIT_MAX_EXTENT as LIMIT_MAX_EXTENT,
-    LIMIT_MAX_POINTS as LIMIT_MAX_POINTS, REQUEST_BYTES_LIMIT as REQUEST_BYTES_LIMIT,
-    SERIES_RETAIN_MIN as SERIES_RETAIN_MIN,
     _check_name, _is_int, _kind, _layout, _resolve, _say, dtype_name, layout,
     parse_request, resolve,
 )

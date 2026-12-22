@@ -59,7 +59,7 @@ import caliper
 # --8<-- [end:imports]
 
 from caliper import _env_gen, _load_stages, _managed
-from caliper._dataview import LIMIT_MAX_EXTENT
+from caliper._dataview_request import LIMIT_MAX_EXTENT
 from caliper._intervention_protocol import internal_forward
 
 # Standard PyTorch MNIST normalization constants (pytorch/examples/mnist/main.py).

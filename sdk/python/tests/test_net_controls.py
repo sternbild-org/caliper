@@ -732,7 +732,8 @@ def test_step_stays_cheap_with_a_viewer(server, ctl, monkeypatch):
 
 def test_interpretation_capability_and_real_service_round_trip(mode, ctl, make_server, tmp_path, monkeypatch):
     from caliper.interp._backend import make_tiny_backend
-    from caliper.interp._index import FeatureIndex, build_index
+    from caliper.interp._index import FeatureIndex
+    from caliper.interp._index_build import build_index
     from caliper.interp._service import register_service, unregister_service
 
     backend = make_tiny_backend()

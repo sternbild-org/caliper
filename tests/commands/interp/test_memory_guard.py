@@ -9,7 +9,8 @@ from caliper import _machine_budget
 from caliper.interp import _memory
 from caliper._memory_pressure import PressureLevel, register_warning_handler
 from caliper.interp._backend import make_tiny_backend
-from caliper.interp._index import FeatureIndex, build_index
+from caliper.interp._index import FeatureIndex
+from caliper.interp._index_build import build_index
 from caliper._machine_budget import CleanStop
 from caliper.interp._memory import BudgetMemory, MemoryGuard
 

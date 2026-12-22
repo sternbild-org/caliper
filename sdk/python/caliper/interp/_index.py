@@ -21,8 +21,6 @@ from ._memory import MemoryGuard
 from ._index_build import (
     INDEX_VERSION, TOP_EXAMPLES, _DOCUMENT, _encode_batch_layers, _output_embedding_weight,
     _positive_integer, _stable_topk,
-    MAX_TOKENS as MAX_TOKENS, _TopTable as _TopTable, _tokenizer_hash as _tokenizer_hash,
-    build_index as build_index,
 )
 
 WINDOW_TOKENS = 33

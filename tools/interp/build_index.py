@@ -10,7 +10,8 @@ from pathlib import Path
 import torch
 
 from caliper.interp._backend import load_backend
-from caliper.interp._index import FeatureIndex, MAX_TOKENS, build_index
+from caliper.interp._index import FeatureIndex
+from caliper.interp._index_build import MAX_TOKENS, build_index
 from caliper._machine_budget import CleanStop
 from caliper.interp._memory import MemoryGuard, StopControl
 from .stop_records import clean_stop_record

@@ -10,7 +10,8 @@ import torch
 from .._autorelease_mac import autorelease_scope
 from .._env_gen import CALIPER_AGENT_OFFLINE, CALIPER_FEATURE_INDEX
 from ._backend import load_backend
-from ._index import FeatureIndex, LiveFeatureIndex, build_index
+from ._index import FeatureIndex, LiveFeatureIndex
+from ._index_build import build_index
 from ._memory import MemoryGuard
 
 DEFAULT_PROMPT = "He saw a carrot and had to grab it, his hunger was like a starving"

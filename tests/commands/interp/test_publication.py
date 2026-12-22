@@ -9,7 +9,8 @@ import torch
 from caliper import _controls, _programs as P
 from caliper.interp import Tracer, _publish, publish
 from caliper.interp._backend import make_tiny_backend
-from caliper.interp._index import FeatureIndex, build_index
+from caliper.interp._index import FeatureIndex
+from caliper.interp._index_build import build_index
 from caliper.interp._service import register_service, unregister_service
 from .test_token_labels import execute
 

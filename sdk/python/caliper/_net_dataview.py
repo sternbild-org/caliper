@@ -55,6 +55,7 @@ from collections import OrderedDict
 
 from . import _dataview as dv
 from . import _wire
+from ._dataview_request import KIND_NAMES
 from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE,
                     KIND_POINTS, STATS_FLOATS, RingSlot)
 
@@ -179,7 +180,7 @@ class DataViewEngine:
         dims = _PLAIN_DIMS.get(call.kind, ())
         dtype = "u8" if call.kind == KIND_IMAGE else "f32"
         spec = dv.SourceSpec(_SOURCE, dims, tuple(int(n) for n in p.shape[:len(dims)]), dtype)
-        return dv.Offer(dv.KIND_NAMES[call.kind], (spec,), None, call.name)
+        return dv.Offer(KIND_NAMES[call.kind], (spec,), None, call.name)
 
     def offer(self, call: Call) -> dict:
         c = self._dv(call)
