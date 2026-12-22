@@ -1,10 +1,9 @@
 #include <caliper/embed.hpp>
 #include <caliper/services/metrics_v1.h>
 
-#include <chrono>
+#include "platform/views.h"
 #include <iostream>
 #include <string>
-#include <thread>
 #include <vector>
 
 int main(int argc, char** argv) {
@@ -72,58 +71,19 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-#if defined(__APPLE__)
-    if (!core.attach(sess)) {
-        std::cerr << "core.attach failed: " << core.last_error() << "\n";
+    if (!supply_views(core, sess, hm_tv, hm_w, hm_h)) {
         sess.close();
         return 1;
     }
-
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    bool arrived = false;
-    while (std::chrono::steady_clock::now() < deadline) {
-        core.frame();
-        const auto loss_vals = core.live_view_values("loss");
-        const auto hm_info = core.live_view_info("hm");
-        if (core.live_view_count() >= 2 && loss_vals.size() >= 3u && hm_info.has_value() &&
-            hm_info->width == hm_w && hm_info->height == hm_h) {
-            arrived = true;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    if (!arrived) {
-        std::cerr << "timed out waiting for streamed heatmap and series views\n";
-        core.detach();
-        sess.close();
-        return 1;
-    }
-#else
-    if (!core.show_heatmap("hm", hm_tv)) {
-        std::cerr << "core.show_heatmap failed: " << core.last_error() << "\n";
-        sess.close();
-        return 1;
-    }
-    std::vector<float> loss_vec = {2.0f, 1.0f, 0.5f};
-    if (!core.show_series("loss", caliper::TensorView::from_vector(loss_vec))) {
-        std::cerr << "core.show_series failed: " << core.last_error() << "\n";
-        sess.close();
-        return 1;
-    }
-#endif
 
     if (!core.render_png(out_png, 3)) {
         std::cerr << "core.render_png failed: " << core.last_error() << "\n";
-#if defined(__APPLE__)
-        core.detach();
-#endif
+        release_views(core);
         sess.close();
         return 1;
     }
 
-#if defined(__APPLE__)
-    core.detach();
-#endif
+    release_views(core);
     sess.close();
 
     std::cout << "with_embed ok: png=" << out_png << "\n";
