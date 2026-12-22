@@ -261,9 +261,15 @@ def lookup(server, capabilities, args):
                     yield call["from"]["uri"], span["start"], call["from"]["name"]
         return
 
-    if args.command == "refs":
-        place["context"] = {"includeDeclaration": True}
+    if args.command in ("refs", "unused"):
+        # The server knows which declarations and definitions belong to the symbol.
+        place["context"] = {"includeDeclaration": args.command == "refs"}
         result = server.request("textDocument/references", place)
+        if args.command == "unused" and not result:
+            # An empty result at whitespace gives no evidence of an unused symbol.
+            place["context"] = {"includeDeclaration": True}
+            if not server.request("textDocument/references", place):
+                raise ValueError("No symbol at this position")
     else:
         result = server.request("textDocument/definition", place)
     # A definition can be a single Location or a list of Locations.
@@ -283,7 +289,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("diagnose", help="Show diagnostics for the file on disk")
     check.add_argument("file", type=Path)
-    for name in ("refs", "callers", "def"):
+    for name in ("refs", "callers", "def", "unused"):
         action = commands.add_parser(name, description="Line and column count from one.")
         action.add_argument("file", type=Path)
         action.add_argument("line", type=positive)
@@ -324,6 +330,8 @@ def main():
             name = f"{row['name']}  " if "name" in row else ""
             print(f"{row['path']}:{row['line']}:{row['col']}  {name}{row['source'].strip()}")
         print(f"{len(rows)} locations in {len({row['path'] for row in rows})} files")
+    if args.command == "unused" and rows:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

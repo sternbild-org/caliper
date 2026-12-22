@@ -73,6 +73,13 @@ class CodeLookupTest(unittest.TestCase):
             ("warning", None, 5), ("information", "missing-includes", 5), ("hint", "unused-includes", 5),
         ])
 
+    def test_unused_rejects_a_position_without_a_symbol(self):
+        source = self.root / "test.cpp"
+        source.write_text("  // blank\n")
+        args = SimpleNamespace(command="unused", file=source, line=1, col=1)
+        with patch.object(lookup.Server, "request", return_value=[]), self.assertRaisesRegex(ValueError, "No symbol"):
+            list(lookup.lookup(lookup.Server(None), {}, args))
+
     def test_index_stops_after_a_load_only_pass(self):
         with patch.object(lookup, "session") as session:
             session.return_value.__enter__.side_effect = [
