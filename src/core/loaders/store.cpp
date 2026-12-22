@@ -1076,13 +1076,14 @@ struct LoaderStore::Impl {
                                          out_dir.u8string()));
         }
 
-        // The script can change external files. Until the process has a
-        // stop protocol, launch is the last reversible point of this run.
+        // Loader output is private until the store keeps it. A cancellation
+        // stops the process group and discards the private directory.
+        args.control = control;
+        PythonScriptResult ran = run_python_script(args, options.python, options.python_limits);
         if (control && !control->commit()) {
             cleanup();
             return {};
         }
-        PythonScriptResult ran = run_python_script(args, options.python, options.python_limits);
 
         if (ran.error) {
             cleanup();
