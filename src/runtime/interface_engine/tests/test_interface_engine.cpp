@@ -246,6 +246,11 @@ return {
     CHECK_MESSAGE(checked.ok(), checked.diagnostic.code << ": " << checked.diagnostic.message);
     CHECK_FALSE(checked.bytecode.empty());
 
+    // The manifest supplies a piece name and the engine's source budget.
+    const auto named = caliper_ui::check_and_compile_ui_piece(source, caliper_ui::limits::kSourceBytesMax, "widgets");
+    CHECK_MESSAGE(named.ok(), named.diagnostic.message);
+    CHECK_FALSE(named.bytecode.empty());
+
     caliper_ui::UiVm vm;
     REQUIRE(vm.load(source));
     CHECK(vm.ready());

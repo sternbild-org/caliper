@@ -67,11 +67,30 @@ Blueprint format 4 has no control that binds an intervention, and `control.creat
 
 ## Events
 
-The app keeps the last 1,024 events in a ring. The command `events.wait` returns the events after a cursor, and a call can select kinds and panels. An agent waits for an event after a change, and it does not poll the state. [Event Stream Commands](../reference/mcp-commands.md#event-stream-commands) lists the arguments. The output schema of the tool `events_wait` lists the event kinds and the keys of each kind.
+The app keeps a separate history for each kind in one ring. The command `events.wait` returns the events after a cursor, and a call can select kinds and panels. An agent waits for an event after a change, and it does not poll the state. [Event Stream Commands](../reference/mcp-commands.md#event-stream-commands) lists the arguments. The table below lists the kinds, and the output schema of the tool `events_wait` describes each key.
 
-Pass the cursor of each result to the next call. The new cursor is past every event that the call looked at, also the events that did not match, thus the next call does not read them again. The result also says how many events the ring dropped before the call and whether more matching events wait.
+Pass the cursor of each result to the next call. The new cursor is past every event that the call looked at, also the events that did not match, thus the next call does not read them again. The result also says whether the ring dropped events of a requested kind before the call and whether more matching events wait.
 
-When matching events wait, the call answers at once. Otherwise it holds the request until one arrives or its wait time ends. Other commands run while the call waits. `caliper-mcp` waits for the answer up to that time plus the margin of a Caliper API call. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
+The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. Any other call ends at its wait time, and Caliper MCP adds the transport margin. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
+
+A call can also ask for a snapshot of the [current job and app states](../reference/wire-protocol.md#command-events). A snapshot returns immediately and replaces the read after a cursor.
+
+<!-- BEGIN generated event kinds -->
+| Kind | Cause | Fields |
+|---|---|---|
+| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
+| `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
+| `control` | The person finished an edit of a control, or `control.set` set one | `control`, `bind`, `value`, `key` |
+| `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
+| `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
+| `approval` | A card asked or was decided | `approval`, `command`, `state`, `target` |
+| `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column` |
+| `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
+| `cursor` | The time cursor changed | `change`, `step`, `first`, `latest`, `playing`, `speed` |
+| `chat` | An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands)) | `state`, `stamp` |
+| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason` |
+| `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
+<!-- END generated event kinds -->
 
 A pick in a scene panel has the panel id in `panel` and the name of the scene in `view`. A pick or a selection in a live view outside a blueprint has `panel` null. A selection with an empty list of entities means that the selection was cleared.
 

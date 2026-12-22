@@ -19,7 +19,7 @@
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
-#include "runtime/live/camera_drag.h"   // a right click on a camera's picture is a click as the camera decides it
+#include "runtime/scene/camera_defaults.h"
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
 #include "core/stores/export_service.h"     // export_encode_png
 #include "runtime/loading/loading_run.h"
@@ -625,7 +625,7 @@ struct BlueprintPage::Impl {
             const float dx = io.MousePos.x - press.x, dy = io.MousePos.y - press.y;
             const bool camera = runtime && runtime->camera_area(f.id, press.x, press.y);
             const bool click =
-                camera ? caliper_live_views::camera_press_is_click(
+                camera ? caliper_scene::camera_press_is_click(
                              std::max(io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right], dx * dx + dy * dy))
                        : !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Right) &&
                              dx * dx + dy * dy <= io.MouseDragThreshold * io.MouseDragThreshold;

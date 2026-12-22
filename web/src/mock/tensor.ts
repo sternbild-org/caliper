@@ -2,7 +2,7 @@
 // computes them on its device (sdk/python/caliper/_wire.py resolve_data_view and
 // payload_layout); the viewer itself never does.
 
-import type { DataView, IndexSpec, PayloadAxis, Reduction, SourceInfo } from '../protocol/messages.js';
+import type { DataView, IndexSpec, PayloadAxis, Reduction, SourceInfo } from '../../../sdk/js/protocol/messages.js';
 
 export interface Tensor { data: Float32Array; shape: number[] }
 

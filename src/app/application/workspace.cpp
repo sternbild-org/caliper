@@ -238,6 +238,9 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     h.request_capture = [this] { captures_.add(caliper_host::AppSession::kCaptureTicket); };
     h.log = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log(e, o, d); };
     h.log_own = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log_own(e, o, d); };
+#if CALIPER_WITH_BUILDER
+    so.events = workspace_events_.ring;
+#endif
     session_->start(std::move(so), std::move(h));
     blueprint_page_->set_hidden(hidden_);
     // The attached script's run (design/instruments.md, Run Control in
@@ -532,10 +535,11 @@ void CaliperApp::switch_workspace(const std::string& new_workspace, const std::s
 
     // Join all host jobs before closing instruments so no worker thread can
     // touch freed instrument state (matching cleanup()).
-    note_failed_jobs(caliper_host::host_job_system().views());
+    note_failed_jobs(workspace_events_.jobs());
     caliper_host::host_job_system().cancel_all_and_join();
 
     workspace_dir_ = new_workspace;
+    workspace_events_.start();
     loader_->close_all();
     scan_instruments();
 

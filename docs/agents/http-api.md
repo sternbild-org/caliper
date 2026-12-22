@@ -137,6 +137,7 @@ The browser session token runs these commands, which match what the app's own UI
 | Family | Commands |
 |---|---|
 | Transport and cursor | `cursor.get`, `cursor.set`, `cursor.step` |
+| Session events | [`events.wait`](run-control-and-events.md#events) |
 | Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
 | State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
 | Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
@@ -392,7 +393,7 @@ The app frame thread compares versions and resolves panels when their data chang
 
 ## Threads and Limits
 
-Requests that read or change app state wait for the app frame thread, which processes them between frames. These requests are instrument list, launch, capture, command execution, and approval lookups. The 5-second limit covers the wait before the frame thread accepts a command. After acceptance, the request waits for the command result, and requests held for approval wait as described under [`POST /v0/commands/{name}`](#post-v0commandsname).
+Requests that read or change app state wait for the app frame thread, which processes them between frames. These requests are instrument list, launch, capture, command execution, and approval lookups. The frame limit applies before command acceptance, except for [event requests](run-control-and-events.md#events). After acceptance, the request waits for the command result, and requests held for approval wait as described under [`POST /v0/commands/{name}`](#post-v0commandsname).
 
 | Limit | Value | Response Beyond Limit |
 |---|---|---|
@@ -405,8 +406,10 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Idle interval between response writes that transfer bytes | 60 s | Connection closes |
 | Held commands (active, pending approval, or queued) | 32 | 503 with `Retry-After: 1` |
 | Approval wait for `mcp` or `agent` command | 120 s | 200 with `command.approval_timeout` |
-| Result wait for a held command | 600 s | 504. The command may still complete |
+| Result wait for a held command except `events.wait` with `follow` | 600 s | 504. The command may still complete |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
+
+Only `events.wait` with `follow: true` omits both deadlines because the duration of a job is unknown.
 
 Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
 

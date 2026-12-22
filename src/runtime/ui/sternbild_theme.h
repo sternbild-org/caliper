@@ -128,6 +128,10 @@ void apply_style();
 void rule_h(ImDrawList* dl, float x0, float x1, float y, ImU32 c = col::rule);
 void rule_v(ImDrawList* dl, float x, float y0, float y1, ImU32 c = col::rule);
 
+// Moving segment for loads without a known total. The frame thread owns
+// the draw list and the ImGui clock.
+void activity_mark(ImDrawList* dl, ImVec2 start, ImVec2 end, ImU32 color, float scale);
+
 // The open star (SPEC §6.13): four separate triangular arms, tip at R, base on
 // the inner vertices (±0.276R across, 0.356R from the centre), each arm with a
 // 1 px `halo` stroke so the centre stays open and the point's own colour shows.

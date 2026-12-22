@@ -5,11 +5,11 @@
 // image). It answers subscriptions, data view requests and events like a real
 // producer, without a socket, so the views can be built and tested alone.
 
-import { emit, type ConnectionState, type StreamClient, type StreamListener } from '../client/stream.js';
+import { emit, type ConnectionState, type StreamClient, type StreamListener } from '../../../sdk/js/client/stream.js';
 import {
   KIND_IDS, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN, type DataView, type SeriesMsg, type SessionIdentity, type SnapshotMsg,
   type ViewEntry, type ViewerEvent,
-} from '../protocol/messages.js';
+} from '../../../sdk/js/protocol/messages.js';
 import { applyDataView, type Tensor } from './tensor.js';
 
 /** A small deterministic generator (mulberry32) and a normal sampler. */

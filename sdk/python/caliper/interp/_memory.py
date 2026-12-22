@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from functools import lru_cache
 import json
 import math
 import os
@@ -12,7 +11,9 @@ import time
 
 import torch
 
+from .._autorelease_mac import autorelease_functions
 from .._machine_budget import (
+    CleanStop,
     _cuda_device_capabilities,
     _cuda_device_ordinal,
     _linux_available_memory_bytes,
@@ -33,43 +34,13 @@ except ImportError:
     resource = None
 
 
-class CleanStop(RuntimeError):
-    """A resource limit or signal requests a checkpoint and exit."""
-
-
-@lru_cache(maxsize=1)
-def _autorelease_functions():
-    import ctypes
-    library = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-    push, pop = library.objc_autoreleasePoolPush, library.objc_autoreleasePoolPop
-    push.argtypes, push.restype = [], ctypes.c_void_p
-    pop.argtypes, pop.restype = [ctypes.c_void_p], None
-    return push, pop
-
-
-@contextmanager
-def autorelease_scope(device):
-    """Release temporary Objective-C objects after one MPS work unit."""
-    if torch.device(device).type != "mps":
-        yield
-        return
-    if sys.platform != "darwin":
-        raise ValueError("MPS autorelease scopes require macOS")
-    push, pop = _autorelease_functions()
-    pool = push()
-    try:
-        yield
-    finally:
-        pop(pool)
-
-
 @contextmanager
 def mps_batch_pool_scope(device):
     """Drain per-batch Objective-C Metal allocations during multi-batch attribution."""
     if torch.device(device).type != "mps" or sys.platform != "darwin" or sys.getprofile() is not None:
         yield
         return
-    push, pop = _autorelease_functions()
+    push, pop = autorelease_functions()
     pools: dict[int, object] = {}
     tracked = {
         "compute_batch",

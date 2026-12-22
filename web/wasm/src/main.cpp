@@ -644,7 +644,7 @@ std::string num(double v) {
 }
 
 // What the page's header says about a view, as the element's own views say
-// it (web/src/views/info.ts formats it): JSON facts by kind.
+// it (sdk/js/views/info.ts formats it): JSON facts by kind.
 std::string facts(const caliper_live_views::View& v) {
     char b[256];
     switch (v.kind) {
