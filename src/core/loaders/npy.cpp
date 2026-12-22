@@ -1,4 +1,5 @@
 // The .npy reader and writer.
+#include "protocol/platform/whole_file.h"
 #include <core/loaders/tensor_readers.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -8,7 +9,6 @@
 
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 
 namespace caliper_builder {
@@ -325,7 +325,7 @@ TensorReadResult read_npy(const std::string& path, const ReaderLimits& limits) {
     return result;
 }
 
-Error write_npy(const std::string& path, const TensorData& tensor, uint64_t* data_offset) {
+Error stage_npy(const std::string& path, const TensorData& tensor, uint64_t* data_offset, caliper::WholeFile& file) {
     if (!tensor.valid()) return Error(caliper_codes::kLoaderIo, "There is no tensor to write.", path);
     std::string dict = "{'descr': '" + npy_descr(tensor.dtype()) + "', 'fortran_order': False, 'shape': (";
     for (std::size_t i = 0; i < tensor.shape().size(); ++i) {
@@ -345,15 +345,21 @@ Error write_npy(const std::string& path, const TensorData& tensor, uint64_t* dat
     head.push_back(static_cast<uint8_t>(len & 0xFF));
     head.push_back(static_cast<uint8_t>(len >> 8));
     head.insert(head.end(), dict.begin(), dict.end());
-    std::ofstream out(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc);
-    if (!out) return Error(caliper_codes::kLoaderIo, "The tensor file could not be created.", path);
-    out.write(reinterpret_cast<const char*>(head.data()), static_cast<std::streamsize>(head.size()));
-    if (tensor.nbytes() > 0) {
-        out.write(reinterpret_cast<const char*>(tensor.data()), static_cast<std::streamsize>(tensor.nbytes()));
-    }
-    out.close();
-    if (!out) return Error(caliper_codes::kLoaderIo, "The tensor file could not be written.", path);
+    // The store commits the path of this derived tensor. Sync its bytes first.
+    if (file.create(std::filesystem::u8path(path), caliper::FileDurability::disk))
+        return Error(caliper_codes::kLoaderIo, "The tensor file could not be created.", path);
+    if (std::fwrite(head.data(), 1, head.size(), file.stream()) != head.size() ||
+        (tensor.nbytes() && std::fwrite(tensor.data(), 1, tensor.nbytes(), file.stream()) != tensor.nbytes()) ||
+        file.finish())
+        return Error(caliper_codes::kLoaderIo, "The tensor file could not be written.", path);
     if (data_offset) *data_offset = head.size();
+    return {};
+}
+
+Error write_npy(const std::string& path, const TensorData& tensor, uint64_t* data_offset) {
+    caliper::WholeFile file;
+    if (Error e = stage_npy(path, tensor, data_offset, file)) return e;
+    if (auto ec = file.publish()) return Error(caliper_codes::kLoaderIo, ec.message(), path);
     return {};
 }
 

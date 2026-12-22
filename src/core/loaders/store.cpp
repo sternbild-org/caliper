@@ -187,7 +187,7 @@ const char* kLoaderColumns =
 
 // A derived tensor written under a temporary name, renamed once the run commits.
 struct PendingFile {
-    fs::path temp;
+    caliper::WholeFile file;
     fs::path final;
 };
 
@@ -498,6 +498,8 @@ struct LoaderStore::Impl {
         std::error_code ec;
         for (fs::directory_iterator it(ws() / "tensors", ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code rec;
+            // A stage may belong to an active writer. Only collect complete tensors.
+            if (it->path().extension() != ".npy") continue;
             const std::string p = fs::canonical(it->path(), rec).u8string();
             if (!rec && !used.count(p) && it->is_regular_file(rec) && !touches_protected_file(it->path().u8string()))
                 fs::remove(it->path(), rec);
@@ -547,14 +549,11 @@ struct LoaderStore::Impl {
         s.derived = derived;
         if (derived) {
             const fs::path final = ws() / "tensors" / fs::u8path(name + ".npy");
-            const fs::path temp = fs::u8path(final.u8string() + ".tmp");
-            std::error_code rec;
-            fs::remove(temp, rec);   // a name already there, such as a link, is removed, not written through
-            if (touches_protected_file(final.u8string()) || touches_protected_file(temp.u8string()))
-                return protected_error(final);
+            if (touches_protected_file(final.u8string())) return protected_error(final);
             uint64_t offset = 0;
-            if (Error e = write_npy(temp.u8string(), data, &offset)) return e;
-            pending->push_back({temp, final});
+            PendingFile stage{{}, final};
+            if (Error e = stage_npy(final.u8string(), data, &offset, stage.file)) return e;
+            pending->push_back(std::move(stage));
             s.data_file = final.u8string();
             s.data_offset = static_cast<int64_t>(offset);
         } else {
@@ -855,16 +854,13 @@ struct LoaderStore::Impl {
 
     // Replaces a loader's sources in one transaction with those `make` creates,
     // then renames the derived tensors into place and deletes the previous ones.
-    // A failure rolls everything back and keeps the previous sources whole.
+    // Before commit, rollback discards all stages. After commit, report a
+    // failed publication without removing the previous complete tensor.
     RunResult commit_run(const Loader& l, const std::string& now, const MakeSources& make) {
         RunResult res;
         const std::string& id = l.id;
         std::vector<LoadedSource> made;
         std::vector<PendingFile> pending;
-        auto discard = [&] {
-            std::error_code ec;
-            for (const PendingFile& p : pending) fs::remove(p.temp, ec);
-        };
         const std::vector<LoadedSource> old = select_sources("\"loader\" = " + lit(id));
         if (Error e = db->begin()) return failed(id, now, e);
         Error err = [&]() -> Error {
@@ -890,22 +886,16 @@ struct LoaderStore::Impl {
         }();
         if (err) {
             db->rollback();
-            discard();
             return failed(id, now, err);
         }
         if (Error e = db->commit()) {
             db->rollback();
-            discard();
             return failed(id, now, e);
         }
         std::set<std::string> kept;
-        for (const PendingFile& p : pending) {
-            std::error_code ec;
-            fs::rename(p.temp, p.final, ec);
-            if (ec) {
-                fs::remove(p.final, ec);
-                fs::rename(p.temp, p.final, ec);
-            }
+        for (PendingFile& p : pending) {
+            if (auto ec = p.file.publish())
+                return failed(id, now, Error(caliper_codes::kLoaderIo, ec.message(), p.final.u8string()));
             kept.insert(p.final.u8string());
         }
         for (const LoadedSource& s : old) {

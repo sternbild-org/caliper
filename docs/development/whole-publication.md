@@ -52,7 +52,7 @@ The table lists each kind of file that one process writes and another process re
 | Session checkpoint and its blobs | `write_file_atomic` (`src/core/session/util.cpp`) | The next session of the workspace | Helper, disk durability. The next publication removes a new file that a crash left. |
 | Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Folder form of the helper relative to the pinned parent folder, disk durability |
 | Loader files and run manifests | `write_text_atomic` (`src/core/loaders/store.cpp`) | The loader store, the Python loader | Helper, disk durability |
-| Derived tensors | `LoaderStore` (`src/core/loaders/store.cpp`) | The data store | New file, and a rename after the store commit |
+| Derived tensors | `LoaderStore` (`src/core/loaders/store.cpp`) | The data store | Helper, disk durability. The writer closes each stage before the store commit and publishes it after the commit. |
 | Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Helper, disk durability, before the index row that names the blob |
 | PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Helper, disk durability |
 | Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Helper, disk durability, under the lock file, with one read back |

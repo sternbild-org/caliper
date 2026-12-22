@@ -28,6 +28,8 @@
 #include <string>
 #include <vector>
 
+namespace caliper { class WholeFile; }
+
 namespace caliper_builder {
 
 struct ReaderLimits {
@@ -89,6 +91,8 @@ TensorReadResult read_hdf5(const std::string& path, const std::string& dataset =
 
 // Writes a tensor as a version 1 .npy file whose data starts on a 64-byte
 // boundary, and returns that offset in `data_offset`.
+// A loader can defer publication until its store transaction succeeds.
+Error stage_npy(const std::string& path, const TensorData& tensor, uint64_t* data_offset, caliper::WholeFile& file);
 Error write_npy(const std::string& path, const TensorData& tensor, uint64_t* data_offset = nullptr);
 
 }  // namespace caliper_builder
