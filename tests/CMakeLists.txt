@@ -181,7 +181,7 @@ add_executable(caliper_loader_noblueprint_tests support/test_main.cpp ../src/run
     ${CMAKE_SOURCE_DIR}/src/core/jobs/job_system.cpp)
 target_include_directories(caliper_loader_noblueprint_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_loader_noblueprint_tests PRIVATE doctest::doctest caliper::sdk caliper_workspace_files
-    tomlplusplus::tomlplusplus)
+    tomlplusplus::tomlplusplus caliper_whole_file)
 if(UNIX)
     target_link_libraries(caliper_loader_noblueprint_tests PRIVATE ${CMAKE_DL_LIBS})
 endif()

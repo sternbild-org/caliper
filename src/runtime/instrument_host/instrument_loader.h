@@ -76,8 +76,8 @@ inline constexpr const char* kDataStampName = ".caliper-data.toml";
 // stamp or it cannot be read (a damaged stamp is ignored and rewritten by the
 // next launch that declares a schema).
 uint32_t read_data_schema_stamp(const std::string& data_dir);
-// Records `schema` when it is higher than the recorded one, through a
-// temporary file renamed over the stamp, so a reader never sees half a file.
+// Records `schema` when it is higher than the recorded one, through the file
+// helper (protocol/platform/whole_file.h), so a reader never sees half a file.
 // True when the stamp now holds at least `schema`.
 bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema);
 

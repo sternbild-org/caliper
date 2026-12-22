@@ -259,7 +259,8 @@ TEST_CASE("data stamp: read, raise, never lowered") {
     CHECK(read_data_schema_stamp(d) == 2);
     CHECK(raise_data_schema_stamp(d, 5));
     CHECK(read_data_schema_stamp(d) == 5);
-    CHECK_FALSE(fs::exists(fs::path(d) / (std::string(kDataStampName) + ".tmp")));
+    // No new file of the file helper stays beside the stamp.
+    for (const auto& e : fs::directory_iterator(d)) CHECK(e.path().extension() != ".tmp");
     std::ofstream(fs::path(d) / kDataStampName) << "schema = {{{";
     CHECK(read_data_schema_stamp(d) == 0);     // damaged: ignored
 }
