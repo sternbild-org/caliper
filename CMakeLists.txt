@@ -374,7 +374,7 @@ endif()
 # The tensor bridge uploads the pixels from the shared CPU conversions.
 add_library(caliper_tensor_bridge STATIC src/runtime/tensor_bridge/tensor_bridge.cpp)
 target_include_directories(caliper_tensor_bridge PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps)
+target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps caliper_device)
 set_target_properties(caliper_tensor_bridge PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
@@ -440,15 +440,6 @@ if(WIN32)
     add_custom_target(caliper_shaders DEPENDS
         "${CALIPER_SPV_DIR}/colormap_spv.h")
 
-    # The direct-image kernels ship as checked-in PTX, embedded here so
-    # no build needs the CUDA toolkit. See kernels/cmap_direct.cu.
-    set(CALIPER_DIRECT_PTX "${CMAKE_SOURCE_DIR}/src/runtime/renderer/kernels/cmap_direct.ptx")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CALIPER_DIRECT_PTX}")
-    file(READ "${CALIPER_DIRECT_PTX}" CALIPER_DIRECT_PTX_HEX HEX)
-    string(REGEX REPLACE "(..)" "0x\\1," CALIPER_DIRECT_PTX_BYTES "${CALIPER_DIRECT_PTX_HEX}")
-    file(GENERATE OUTPUT "${CALIPER_SPV_DIR}/cmap_direct_ptx.h" CONTENT
-        "static const unsigned char kCmapDirectPtx[] = {${CALIPER_DIRECT_PTX_BYTES}0x00};\n")
-
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/vulkan_renderer.cpp
         ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp
@@ -464,7 +455,7 @@ if(WIN32)
                 VK_USE_PLATFORM_WIN32_KHR)
     target_link_libraries(caliper_vulkan_backend
         PUBLIC caliper::sdk caliper_tensor_bridge
-        PRIVATE caliper_cuda_driver caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
+        PRIVATE caliper_device caliper_gfx volk::volk caliper::ui_stack imgui_backends glfw)
     set_target_properties(caliper_vulkan_backend PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         POSITION_INDEPENDENT_CODE ON)
@@ -494,7 +485,6 @@ if(APPLE)
     set(CALIPER_LIVE_OBJCXX_SOURCES
         src/runtime/live/live_activity.mm
         src/runtime/live/live_net_source.mm
-        src/runtime/live/live_views_metal.mm
     )
     set_source_files_properties(${CALIPER_LIVE_OBJCXX_SOURCES}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -517,8 +507,8 @@ if(APPLE)
         src/runtime/live/live_core.cpp
         ${CALIPER_LIVE_OBJCXX_SOURCES}
     )
-else()
-    # The native live renderer and attachment are Apple-only.
+elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN AND NOT SKBUILD))
+    # The Linux display target supplies the attachment when it builds the renderer.
     list(APPEND CALIPER_LIVE_SOURCES
         src/runtime/live/live_unsupported.cpp
     )
@@ -526,6 +516,7 @@ endif()
 add_library(libcaliper STATIC
     src/runtime/instrument_host/host_services.cpp
     src/runtime/embed/core_lifecycle.cpp
+    src/runtime/renderer/renderer_factory.cpp
     src/runtime/embed/embed_core.cpp
     src/runtime/embed/embed_views.cpp
     ${CALIPER_LIVE_SOURCES}

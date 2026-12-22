@@ -743,20 +743,29 @@ export function createUnetView(view, { look = 'panel', labels = true, select = '
   const state = { t: 0, az: -20, el: 30, lift: 0, labelAlpha: 1, step: 0 };
   function set(next) { Object.assign(state, next); }
   let labelFloor = 20;
+  let bufW = 0, bufH = 0, bufRatio = 0;
   function resize() {
     W = view.clientWidth; H = view.clientHeight;
     if (!W || !H) return false;
-    // On a wide screen the stage column is zoomed (site.css), so the canvas shows larger than its CSS size.
-    renderer.setPixelRatio(Math.min(3, DPR * (view.currentCSSZoom || 1)));
-    renderer.setSize(W, H, false);
-    U.uRes.value.copy(renderer.getDrawingBufferSize(new THREE.Vector2()));
     camera.aspect = W / H;
     for (const it of labelItems) it.w = 0;
     shownSlab = '';
     return true;
   }
+  // The drawing buffer follows the view's size here, just before a draw, and not in resize(). Each change of the
+  // canvas size allocates a new buffer, so a window resize then allocates at most one buffer per drawn frame,
+  // and none while the view is off screen. On a wide screen the stage column is zoomed (site.css), so the canvas
+  // shows larger than its CSS size.
+  function sizeBuffer() {
+    const ratio = Math.min(3, DPR * (view.currentCSSZoom || 1));
+    if (W === bufW && H === bufH && ratio === bufRatio) return;
+    bufW = W; bufH = H; bufRatio = ratio;
+    renderer.setDrawingBufferSize(W, H, ratio);
+    U.uRes.value.copy(renderer.getDrawingBufferSize(new THREE.Vector2()));
+  }
   function render() {
     if (!W || !H) return;
+    sizeBuffer();
     const { t, lift } = state;
     const step = rec ? Math.max(0, Math.min(rec.frameCount - 1, state.step)) : 0;
     const small = W < 600;

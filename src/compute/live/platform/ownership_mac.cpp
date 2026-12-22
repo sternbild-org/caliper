@@ -3,10 +3,6 @@
 
 namespace caliper_live {
 
-uint64_t now_ns() {
-    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-}
-// Darwin discovery records use the original epoch-based process start time.
 uint64_t proc_start_us(int32_t pid) {
     struct proc_bsdinfo bi{};
     if (pid <= 0 || proc_pidinfo((pid_t)pid, PROC_PIDTBSDINFO, 0, &bi, (int)sizeof bi) != (int)sizeof bi)

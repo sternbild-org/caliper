@@ -1,5 +1,4 @@
 #include "compute/live/platform/publication.h"
-#include "compute/live/platform/live_metal_mac.h"
 
 #include <set>
 
@@ -9,7 +8,6 @@ bool reclaim_orphan_view(const std::string& session, const std::string& name);
 
 struct Publication::State {
     int record = -1;
-    std::shared_ptr<void> device;
     ~State() { if (record >= 0) close(record); }
 };
 
@@ -28,11 +26,9 @@ const char* program_name() {
     return name ? name : "caliper";
 }
 
-int allocate_shm(const std::string& name, uint64_t len, int& fd) {
-    // Exclusive creation protects an existing session. Only the owner can open this mapping.
-    fd = shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
-    if (fd < 0) return errno;
-    return ftruncate(fd, static_cast<off_t>(len)) == 0 ? 0 : errno;
+int create_shm(const std::string& name) {
+    // Exclusive creation protects an existing session. Only its owner can open it.
+    return shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
 }
 
 void discard_shm(const std::string& name) { shm_unlink(name.c_str()); }
@@ -48,9 +44,8 @@ std::string Publication::create_control(NewShm& shm, const std::string& session,
     return {};
 }
 
-std::string Publication::publish_control(NewShm&, const std::string&, const std::string&, void* device) {
+std::string Publication::publish_control(NewShm&, const std::string&, const std::string&) {
     // The name already exists. The control magic signals that the mapping is ready.
-    state->device = retain_metal_device(device);
     return {};
 }
 
@@ -81,12 +76,6 @@ void Publication::remove_record(const std::string& file, const SessionFile& meta
 
 bool Publication::unlink_control(const std::string& name) {
     return shm_unlink(name.c_str()) == 0 || errno == ENOENT;
-}
-
-bool Publication::attach_buffer(const std::shared_ptr<void>& mapping, uint64_t size, std::shared_ptr<void>& buffer) {
-    if (!state->device) return true;  // A host-only client needs no device buffer.
-    buffer = wrap_metal_mapping(state->device.get(), mapping, static_cast<size_t>(size));
-    return static_cast<bool>(buffer);
 }
 
 std::string create_view(NewShm& shm, ViewName& name, uint64_t len, std::shared_ptr<void>& mapping, struct stat&) {

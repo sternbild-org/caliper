@@ -2,18 +2,23 @@
 
 namespace caliper_live {
 
-int allocate_shm(const std::string& name, uint64_t len, int& fd);
+int create_shm(const std::string& name);
 void discard_shm(const std::string& name);
 
 std::shared_ptr<void> NewShm::create(const std::string& name, uint64_t len, int* error) {
     if (!mapping_length_ok(len)) { *error = EOVERFLOW; return {}; }
-    *error = allocate_shm(name, len, fd);
-    if (fd < 0) return {};
-    if (!*error) {
-        void* base = mmap(nullptr, (size_t)len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (base != MAP_FAILED) return own_mapping(base, (size_t)len);
-        *error = errno;
+    fd = create_shm(name);
+    if (fd < 0) { *error = errno; return {}; }
+    caliper::device::SegmentFile file{fd};
+    std::string reason;
+    auto segment = adapter->create_segment({{}, len, 0, &file, device}, reason);
+    if (segment) {
+        *error = 0;
+        if (native && segment->memory.kind == caliper::device::ExternalKind::NativeBuffer)
+            *native = segment->data;
+        return {segment->memory.owner, segment->host_pointer};
     }
+    *error = file.failure ? file.failure : EINVAL;
     discard_shm(name);
     return {};
 }

@@ -3889,7 +3889,8 @@ copies = [
     { file = "src/compute/programs/sandbox.h", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '\bPROGRAM_OUTPUT_MISMATCH\b' },
-    { file = "sdk/python/src/_producer_binding.inc", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
+    { file = "sdk/python/src/_producer.mm", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
+    { file = "sdk/python/src/_producer.cpp", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
 ]
 
 [entries."program.over_budget"]

@@ -906,8 +906,7 @@ private:
 
     void fill(const Slot& s, uint32_t index, Snapshot* out) {
         const SlotMeta& m = s.meta;
-        out->mtl_buffer = s.buf.metal();
-        out->host_base = s.buf.data();
+        s.buf.describe(*out, s.cap);
         out->byte_offset = 0;
         out->aux_offset = m.aux_offset;
         out->aux_count = m.aux_count;
@@ -966,8 +965,7 @@ private:
             copied += d.values.size() * sizeof(float);
         }
         out->copied_bytes = copied;
-        out->mtl_buffer = v.ring.metal();
-        out->host_base = ring;
+        v.ring.describe(*out, M * sizeof(float));
         out->byte_offset = 0;
         out->aux_offset = 0;
         out->aux_count = 0;
@@ -2159,7 +2157,7 @@ private:
         slot.map = payload_map(s.axes, s.tile);
         Snapshot snapshot;
         if (retention_ && (owned || m.step != INT64_MIN)) {
-            snapshot.host_base = base;
+            slot.buf.describe(snapshot, slot.cap);
             snapshot.kind = m.kind;
             snapshot.dtype = m.dtype;
             snapshot.ndim = m.ndim;
@@ -2375,7 +2373,14 @@ std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device,
         if (err) *err = "no renderer device";
         return nullptr;
     }
-    return std::make_unique<NetSourceImpl>(u, net_device(device), std::move(retention));
+    std::string reason;
+    auto native = net_device(device, reason);
+    // A rejected renderer handle must not allocate slots on the default device.
+    if (!native.adapter || (!native.handle && caliper::device::description(native.adapter->kind())->supports(caliper::device::Export::NativeBuffer))) {
+        if (err) *err = native.adapter ? "invalid renderer device" : reason;
+        return nullptr;
+    }
+    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention));
 }
 
 }  // namespace caliper_live

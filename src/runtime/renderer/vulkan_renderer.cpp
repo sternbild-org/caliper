@@ -54,8 +54,9 @@
 #include <GLFW/glfw3.h>           // sees VK_VERSION_1_0 -> vulkan support on
 
 #include "runtime/renderer/host_renderer.h"
+#include "runtime/tensor_bridge/tensor_bridge.h"
 #include "protocol/env_gen.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/device_adapter.h"
 #include <caliper/services/tensor_bridge_v1_2.h>   // CALIPER_ALLOC_HANDLE_OPAQUE_WIN32
 
 #include <imgui.h>
@@ -80,7 +81,6 @@
 // Build-time SPIR-V of shaders/colormap.comp (glslang -V --vn kColormapSpv),
 // byte-identical index math to the CPU reference (§16).
 #include <colormap_spv.h>
-#include <cmap_direct_ptx.h>
 
 namespace caliper_host {
 
@@ -92,17 +92,6 @@ namespace caliper_host {
 const uint32_t* colormap_lut(int32_t colormap);
 
 namespace {
-
-// Byte extent a tensor addresses (same derivation as metal_renderer.mm).
-// Unlike Metal — where the incoming MTLBuffer knows its own length — a CUDA
-// device pointer carries no size, so this extent (already sanity-bounded by
-// the bridge) is also what we size the shared buffer with.
-uint64_t tensor_extent_bytes(const CaliperTensor& t, uint64_t elem_size) {
-    uint64_t maxidx = 0;
-    for (int i = 0; i < t.ndim; ++i)
-        maxidx += (uint64_t)(t.shape[i] - 1) * (uint64_t)t.strides[i];
-    return (maxidx + 1) * elem_size;
-}
 
 struct CmapPush {
     uint32_t w, h, sx, sy;
@@ -197,7 +186,7 @@ public:
     // Otherwise the backend still renders, but via CPU staging,
     // so it advertises CPU and the bridge won't accept CUDA tensors.
     CaliperDeviceKind interop_device() const override {
-        return interop_ok_ ? CALIPER_DEV_CUDA : CALIPER_DEV_CPU;
+        return interop_ok_ ? pairing_->kind() : CALIPER_DEV_CPU;
     }
 
     // M2a: only the pipelined path GPU-orders after t.stream; the
@@ -262,7 +251,7 @@ public:
         ImGui_ImplVulkanH_DestroyWindow(instance_, device_, &wd_, nullptr);
         surface_ = VK_NULL_HANDLE;   // destroyed by DestroyWindow
         if (imgui_pool_) { vkDestroyDescriptorPool(device_, imgui_pool_, nullptr); imgui_pool_ = VK_NULL_HANDLE; }
-        release_cuda();
+        pairing_.reset();
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;
         vkDestroyInstance(instance_, nullptr);
@@ -597,36 +586,28 @@ public:
     // Device-resident update: t.data is a CUDA device pointer (torch CUDA
     // tensor). One in-VRAM DtoD into the exported shared buffer, then one
     // Vulkan pass into the texture. Returns false -> caller CPU-stages.
+    unsigned tensor_imports() const override { return caliper::device::Export::SharedHandle; }
     bool tex_update_from_device(uint64_t tex, const CaliperTensor& t,
                                 const uint32_t* lut256,
                                 float vmin, float vmax) override {
         auto it = textures_.find(tex);
         if (it == textures_.end()) return dev_bail("no such texture");
         Tex& dst = it->second;
-        if (t.device != CALIPER_DEV_CUDA || t.data == nullptr)
+        if (t.device != interop_device() || t.data == nullptr)
             return dev_bail("tensor not CUDA-resident");
         if (!interop_ok_) return dev_bail("external-memory interop unavailable");
 
-        const uint64_t elem = (t.dtype == CALIPER_DT_F32) ? 4 : 1;
         if (t.dtype != CALIPER_DT_F32 && t.dtype != CALIPER_DT_U8)
             return dev_bail("dtype not f32/u8");
-        const uint64_t bytes = tensor_extent_bytes(t, elem);
+        const uint64_t bytes = tensor_extent_bytes(t);
+        if (!bytes) return dev_bail("invalid tensor extent");
 
-        if (!ensure_cuda()) return dev_bail("CUDA context init failed");
-        const cudadrv::Api* cu = cudadrv::api();
-        cu->cuCtxSetCurrent(cuda_ctx_);
-
-        // Bounds check before any copy (spec §3.3.2 — the CUDA analog of Metal's
-        // src.length check): the tensor's byte extent must fit inside the owning
-        // CUDA allocation, or the DtoD below would read past it. The bridge
-        // already bounded the extent in elements; this re-bounds it against the
-        // real allocation. Query failure -> treat as unbounded -> reject.
-        const cudadrv::CUdeviceptr src = (cudadrv::CUdeviceptr)(uintptr_t)t.data;
-        cudadrv::CUdeviceptr base = 0; size_t alloc = 0;
-        if (cu->cuMemGetAddressRange(&base, &alloc, src) != cudadrv::CUDA_SUCCESS)
-            return dev_bail("cuMemGetAddressRange failed");
-        if (src < base || (src - base) + bytes > alloc)
-            return dev_bail("tensor extent exceeds CUDA allocation");
+        if (!pairing_->current()) return dev_bail("Device context init failed");
+        std::string error;
+        // Strided tensors can touch bytes beyond the packed pixel count.
+        auto memory = caliper::device::wrap(t, 0, bytes, error);
+        if (!memory) return dev_bail(error.c_str());
+        const auto src = reinterpret_cast<uintptr_t>(memory->data);
 
         // Direct path: the kernel reads the tensor where it lies, so this path needs no
         // shared buffer at all. Any refusal lands on the buffer path below.
@@ -640,7 +621,7 @@ public:
         // When the tensor's data IS our shared buffer (the alloc_shared
         // literal-zero-copy path, spec §3.5), there is nothing to copy — the
         // instrument's kernels already wrote it in place.
-        const bool shared_in_place = (src == dst.interop.cuda_ptr);
+        const bool shared_in_place = (src == uintptr_t(dst.interop.ext->data()));
 
         bool ok = false;
         if (pipelined_ok_ && ensure_pipeline_objects(dst)) {
@@ -651,12 +632,8 @@ public:
         } else {
             // Synchronous fallback (the v1 model, Metal's waitUntilCompleted
             // shape): in-VRAM copy, drain, fence-waited Vulkan pass.
-            if (!shared_in_place &&
-                cu->cuMemcpyDtoD(dst.interop.cuda_ptr, src, (size_t)bytes)
-                    != cudadrv::CUDA_SUCCESS)
-                return dev_bail("cuMemcpyDtoD failed");
-            if (cu->cuCtxSynchronize() != cudadrv::CUDA_SUCCESS)
-                return dev_bail("cuCtxSynchronize failed");
+            if (!dst.interop.ext->write(reinterpret_cast<void*>(src), bytes, nullptr))
+                return dev_bail("Device transfer failed");
             if (t.dtype == CALIPER_DT_F32 && lut256 != nullptr)
                 ok = colormap_compute(dst, t, lut256, vmin, vmax);
             else if (t.dtype == CALIPER_DT_U8)
@@ -687,10 +664,9 @@ public:
         if (!interop_ok_ || out == nullptr) return false;
         auto it = textures_.find(tex);
         if (it == textures_.end()) return false;
-        if (!ensure_cuda()) return false;
-        cudadrv::api()->cuCtxSetCurrent(cuda_ctx_);
+        if (!pairing_ || !pairing_->current()) return false;
         if (!ensure_shared_buffer(it->second, bytes)) return false;
-        *out = (void*)(uintptr_t)it->second.interop.cuda_ptr;
+        *out = it->second.interop.ext->data();
         return true;
     }
 
@@ -811,8 +787,8 @@ public:
 
         if (desc.dtype != CALIPER_DT_F32 && desc.dtype != CALIPER_DT_U8)
             return dev_bail("import-update: dtype not f32/u8");
-        const uint64_t elem = (desc.dtype == CALIPER_DT_F32) ? 4 : 1;
-        const uint64_t bytes = tensor_extent_bytes(desc, elem);
+        const uint64_t bytes = tensor_extent_bytes(desc);
+        if (!bytes) return dev_bail("invalid tensor extent");
         // offset + bytes <= size, phrased to never overflow.
         if (bytes > (uint64_t)src.size || offset_bytes > (uint64_t)src.size - bytes)
             return dev_bail("import-update: extent exceeds imported allocation");
@@ -830,8 +806,7 @@ public:
         if (!is_cmap && (offset_bytes % 4u) != 0)
             return dev_bail("import-update: u8 offset not 4-aligned");
 
-        if (!ensure_cuda()) return dev_bail("import-update: CUDA context init failed");
-        cudadrv::api()->cuCtxSetCurrent(cuda_ctx_);
+        if (!pairing_ || !pairing_->current()) return dev_bail("Device context init failed");
 
         // stream != NULL => GPU-order after the producer via the texture's
         // timeline semaphore (no copy). stream == NULL => adapter drained (v1
@@ -868,8 +843,7 @@ private:
     struct Interop {
         Buffer shared;                       // exported device-local buffer
         void* win32_handle = nullptr;        // NT handle from Vulkan
-        cudadrv::CUexternalMemory ext = nullptr;
-        cudadrv::CUdeviceptr cuda_ptr = 0;
+        std::shared_ptr<caliper::device::SharedBuffer> ext;
 
         // V4 pipelining (per texture): a shared timeline semaphore orders
         // CUDA-copy -> Vulkan-pass -> frame-draw entirely on the GPU. The
@@ -877,7 +851,7 @@ private:
         // a host wait on it retires the whole prior chain.
         VkSemaphore timeline = VK_NULL_HANDLE;
         void* sem_handle = nullptr;          // NT handle exported to CUDA
-        cudadrv::CUexternalSemaphore cuda_sem = nullptr;
+        std::shared_ptr<caliper::device::SharedEvent> producer_sem;
         uint64_t timeline_value = 0;
         VkCommandBuffer cb = VK_NULL_HANDLE; // re-recorded per update (retired first)
         VkDescriptorSet set = VK_NULL_HANDLE;// per-texture cmap descriptor set
@@ -893,9 +867,7 @@ private:
         bool broken = false;                 // import failed: stay on the buffer path
         VkDeviceSize mem_size = 0;
         void* win32_handle = nullptr;
-        cudadrv::CUexternalMemory ext = nullptr;
-        cudadrv::CUmipmappedArray mip = nullptr;
-        cudadrv::CUsurfObject surf = 0;
+        std::shared_ptr<caliper::device::SharedImage> image;
     };
     struct Tex {
         VkImage image = VK_NULL_HANDLE;
@@ -1153,7 +1125,7 @@ private:
             vkDestroyFence(device_, oneshot_fence_, nullptr);
             oneshot_fence_ = VK_NULL_HANDLE;
         }
-        release_cuda();   // drop the primary-ctx retain (mirrors exe shutdown()).
+        pairing_.reset();   // drop the primary-ctx retain (mirrors exe shutdown()).
         if (device_ != VK_NULL_HANDLE) {
             vkDestroyDevice(device_, nullptr);
             device_ = VK_NULL_HANDLE;
@@ -1523,7 +1495,6 @@ private:
     // a partially-constructed ensure_pipeline_objects). Caller guarantees the
     // GPU is done with them (retire/queue-idle/device-idle).
     void destroy_sync_objects(Interop& io) {
-        const cudadrv::Api* cu = cudadrv::api();
         if (io.timeline != VK_NULL_HANDLE) {
             if (last_update_sem_ == io.timeline) last_update_sem_ = VK_NULL_HANDLE;
             // A destroyed semaphore must never linger in the frame-wait list.
@@ -1531,10 +1502,9 @@ private:
                 if (pending_frame_waits_[i].first == io.timeline)
                     pending_frame_waits_.erase(pending_frame_waits_.begin() + (long)i);
         }
-        if (io.cuda_sem && cu) {
-            cu->cuCtxSetCurrent(cuda_ctx_);
-            cu->cuDestroyExternalSemaphore(io.cuda_sem);
-            io.cuda_sem = nullptr;
+        if (io.producer_sem) {
+            pairing_->current();
+            io.producer_sem.reset();
         }
         if (io.sem_handle) {
 #ifdef _WIN32
@@ -1552,13 +1522,10 @@ private:
 
     void destroy_interop(Interop& io) {
         destroy_sync_objects(io);
-        const cudadrv::Api* cu = cudadrv::api();
-        if (io.ext && cu) {
-            cu->cuCtxSetCurrent(cuda_ctx_);
-            cu->cuDestroyExternalMemory(io.ext);
-            io.ext = nullptr;
+        if (io.ext) {
+            pairing_->current();
+            io.ext.reset();
         }
-        io.cuda_ptr = 0;
         if (io.win32_handle) {
 #ifdef _WIN32
             caliper_gfx::close_win32_handle(io.win32_handle);
@@ -1620,12 +1587,8 @@ private:
         }
         io.sem_handle = h;
 
-        const cudadrv::Api* cu = cudadrv::api();
-        cu->cuCtxSetCurrent(cuda_ctx_);
-        cudadrv::ExternalSemaphoreHandleDesc sd{};
-        sd.type = cudadrv::kExtSemHandleTypeTimelineOpaqueWin32;
-        sd.handle.win32.handle = h;
-        if (cu->cuImportExternalSemaphore(&io.cuda_sem, &sd) != cudadrv::CUDA_SUCCESS) {
+        io.producer_sem = pairing_->import_event(h);
+        if (!io.producer_sem) {
             destroy_sync_objects(io);
             return false;
         }
@@ -1656,15 +1619,8 @@ private:
     }
 
     void destroy_direct(Direct& d) {
-        const cudadrv::Api* cu = cudadrv::api();
-        const cudadrv::DirectApi* da = cudadrv::direct_api();
-        if (cu && da && (d.surf || d.mip || d.ext)) {
-            cu->cuCtxSetCurrent(cuda_ctx_);
-            if (d.surf) da->cuSurfObjectDestroy(d.surf);
-            if (d.mip) da->cuMipmappedArrayDestroy(d.mip);
-            if (d.ext) cu->cuDestroyExternalMemory(d.ext);
-        }
-        d.surf = 0; d.mip = nullptr; d.ext = nullptr;
+        if (d.image) pairing_->current();
+        d.image = {};
 #ifdef _WIN32
         if (d.win32_handle) caliper_gfx::close_win32_handle(d.win32_handle);
 #endif
@@ -1696,14 +1652,15 @@ private:
     // (init()) and the embed canvas path (canvas_init()) so the interop caps are
     // identical under both — otherwise embed advertises 0 and instruments fall back.
     void resolve_interop_pairing() {
-        interop_ok_ = external_memory_ok_ && ensure_cuda();
+        std::string error;
+        if (external_memory_ok_) pairing_ = caliper::device::pair(device_uuid_, error);
+        if (!error.empty()) dev_note(error.c_str());
+        interop_ok_ = bool(pairing_);
 
         // V4 semaphore pipelining: available when the device also exports
         // timeline semaphores CUDA can import. Per-texture creation can still
         // fall back to the synchronous path if a runtime step fails.
-        const cudadrv::Api* cu = cudadrv::api();
-        pipelined_ok_ = interop_ok_ && timeline_ok_ &&
-                        cu && cu->cuImportExternalSemaphore != nullptr;
+        pipelined_ok_ = interop_ok_ && timeline_ok_ && pairing_->supports_events();
         if (interop_ok_)
             dev_note(pipelined_ok_
                          ? "sync mode: pipelined (shared timeline semaphores)"
@@ -1716,40 +1673,8 @@ private:
     // buffer path, whose Vulkan pass the composite's queue order covers.
     bool direct_available() const {
         static const bool off = std::getenv(caliper_env::kVulkanNoDirect) != nullptr;
-        return !off && pipelined_ok_ && cudadrv::direct_api() != nullptr &&
+        return !off && pipelined_ok_ && pairing_->supports_images() &&
                !direct_failed_ && !(canvas_active_ && canvas_mode_ == CANVAS_OFFSCREEN);
-    }
-
-    bool ensure_cuda() {
-        if (cuda_ctx_) return true;
-        const cudadrv::Api* cu = cudadrv::api();
-        if (!cu) return false;
-        int count = 0;
-        if (cu->cuDeviceGetCount(&count) != cudadrv::CUDA_SUCCESS || count <= 0)
-            return false;
-        int matched = -1;
-        for (int i = 0; i < count; ++i) {
-            cudadrv::CUuuid u{};
-            if (cu->cuDeviceGetUuid(&u, i) == cudadrv::CUDA_SUCCESS &&
-                std::memcmp(u.bytes, device_uuid_, 16) == 0) {
-                matched = i;
-                break;
-            }
-        }
-        // No CUDA device matches the Vulkan device's UUID (hybrid laptop,
-        // or the Vulkan device isn't the NVIDIA one) -> interop OFF. Never fall
-        // back to device 0, which would pair with the wrong GPU.
-        if (matched < 0) return false;
-        cuda_dev_ = matched;
-        return cu->cuDevicePrimaryCtxRetain(&cuda_ctx_, cuda_dev_) == cudadrv::CUDA_SUCCESS;
-    }
-
-    void release_cuda() {
-        const cudadrv::Api* cu = cudadrv::api();
-        if (cuda_ctx_ && cu) {
-            cu->cuDevicePrimaryCtxRelease(cuda_dev_);
-            cuda_ctx_ = nullptr;
-        }
     }
 
     // Copy a texture's pixels back to host RGBA8 (requires TRANSFER_SRC usage,
@@ -1781,7 +1706,7 @@ private:
 
     bool ensure_shared_buffer(Tex& t, uint64_t bytes) {
         Interop& io = t.interop;
-        if (io.shared.buf != VK_NULL_HANDLE && io.shared.size >= bytes && io.cuda_ptr)
+        if (io.shared.buf != VK_NULL_HANDLE && io.shared.size >= bytes && io.ext)
             return true;
         retire(t);   // a direct update may be in flight on the timeline torn down here
         t.direct_value = 0;
@@ -1805,21 +1730,8 @@ private:
         }
         io.win32_handle = h;
 
-        const cudadrv::Api* cu = cudadrv::api();
-        cu->cuCtxSetCurrent(cuda_ctx_);
-        cudadrv::ExternalMemoryHandleDesc hd{};
-        hd.type = cudadrv::kExtMemHandleTypeOpaqueWin32;
-        hd.handle.win32.handle = h;
-        hd.size = io.shared.size;
-        if (cu->cuImportExternalMemory(&io.ext, &hd) != cudadrv::CUDA_SUCCESS) {
-            destroy_interop(io);
-            return false;
-        }
-        cudadrv::ExternalMemoryBufferDesc bd{};
-        bd.offset = 0;
-        bd.size = io.shared.size;
-        if (cu->cuExternalMemoryGetMappedBuffer(&io.cuda_ptr, io.ext, &bd) !=
-            cudadrv::CUDA_SUCCESS) {
+        io.ext = pairing_->import_buffer(h, io.shared.size);
+        if (!io.ext) {
             destroy_interop(io);
             return false;
         }
@@ -2030,7 +1942,7 @@ private:
     // this same texture hasn't finished (rare; command-buffer re-record and
     // shared-buffer overwrite safety demand it).
     bool update_pipelined(Tex& dst, const CaliperTensor& t,
-                          cudadrv::CUdeviceptr src, uint64_t bytes,
+                          uint64_t src, uint64_t bytes,
                           bool shared_in_place, const uint32_t* lut256,
                           float vmin, float vmax) {
         Interop& io = dst.interop;
@@ -2068,17 +1980,11 @@ private:
         // supplied one — stream order puts the copy after the
         // producer's kernels, so the adapter's torch::cuda::synchronize() is
         // elided. NULL keeps the legacy default stream (v1 drained handoff).
-        const cudadrv::Api* cu = cudadrv::api();
-        cudadrv::CUstream stream = (cudadrv::CUstream)t.stream;
+        void* stream = t.stream;
         const uint64_t base = io.timeline_value;
-        if (!shared_in_place &&
-            cu->cuMemcpyDtoDAsync(io.cuda_ptr, src, (size_t)bytes, stream)
-                != cudadrv::CUDA_SUCCESS)
-            return dev_bail("pipelined: cuMemcpyDtoDAsync failed");
-        cudadrv::ExternalSemaphoreSignalParams sp{};
-        sp.params.fence.value = base + 1;
-        if (cu->cuSignalExternalSemaphoresAsync(&io.cuda_sem, &sp, 1, stream)
-                != cudadrv::CUDA_SUCCESS)
+        if (!shared_in_place && !io.ext->write(reinterpret_cast<void*>(src), bytes, stream))
+            return dev_bail("pipelined: device transfer failed");
+        if (!io.producer_sem->signal(base + 1, stream))
             return dev_bail("pipelined: semaphore signal failed");
 
         // Vulkan side: re-record this texture's command buffer (retired above)
@@ -2126,23 +2032,14 @@ private:
     // Frames submitted before the timeline existed never signal it, so let them
     // finish first. Any failure turns the path off for this renderer.
     bool ensure_direct_globals() {
-        if (direct_module_) return true;
+        if (producer_frame_sem_) return true;
         if (!direct_available()) return false;
-        const cudadrv::DirectApi* da = cudadrv::direct_api();
-        const cudadrv::Api* cu = cudadrv::api();
         const auto fail = [&](const char* why) {
             dev_note(why);
             direct_failed_ = true;
             destroy_direct_globals();
             return false;
         };
-        cudadrv::CUmodule mod = nullptr;
-        if (da->cuModuleLoadData(&mod, kCmapDirectPtx) != cudadrv::CUDA_SUCCESS)
-            return fail("direct image: PTX did not load, using the buffer path");
-        direct_module_ = mod;
-        if (da->cuModuleGetFunction(&direct_cmap_, mod, "caliper_cmap_f32") != cudadrv::CUDA_SUCCESS ||
-            da->cuModuleGetFunction(&direct_blit_, mod, "caliper_blit_rgba8") != cudadrv::CUDA_SUCCESS)
-            return fail("direct image: kernel lookup failed, using the buffer path");
 
 #ifdef _WIN32
         VkSemaphoreTypeCreateInfoKHR sti{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO_KHR};
@@ -2163,10 +2060,8 @@ private:
         if (vkGetSemaphoreWin32HandleKHR(device_, &gi, &h) != VK_SUCCESS)
             return fail("direct image: frame timeline export failed, using the buffer path");
         frame_sem_handle_ = h;
-        cudadrv::ExternalSemaphoreHandleDesc sd{};
-        sd.type = cudadrv::kExtSemHandleTypeTimelineOpaqueWin32;
-        sd.handle.win32.handle = h;
-        if (cu->cuImportExternalSemaphore(&cuda_frame_sem_, &sd) != cudadrv::CUDA_SUCCESS)
+        producer_frame_sem_ = pairing_->import_event(h);
+        if (!producer_frame_sem_)
             return fail("direct image: frame timeline import failed, using the buffer path");
         vkQueueWaitIdle(queue_);
         frame_timeline_ = timeline;
@@ -2178,11 +2073,8 @@ private:
     }
 
     void destroy_direct_globals() {
-        const cudadrv::Api* cu = cudadrv::api();
-        const cudadrv::DirectApi* da = cudadrv::direct_api();
-        if (cu && cuda_ctx_) cu->cuCtxSetCurrent(cuda_ctx_);
-        if (cuda_frame_sem_ && cu) cu->cuDestroyExternalSemaphore(cuda_frame_sem_);
-        cuda_frame_sem_ = nullptr;
+        if (pairing_) pairing_->current();
+        producer_frame_sem_.reset();
 #ifdef _WIN32
         if (frame_sem_handle_) caliper_gfx::close_win32_handle(frame_sem_handle_);
 #endif
@@ -2191,21 +2083,15 @@ private:
         direct_frame_timeline_ = VK_NULL_HANDLE;
         frame_timeline_ = VK_NULL_HANDLE;
         frame_value_ = 0;
-        if (direct_module_ && da) da->cuModuleUnload(direct_module_);
-        direct_module_ = nullptr;
-        direct_cmap_ = nullptr;
-        direct_blit_ = nullptr;
     }
 
     // Import the image's memory into CUDA once and make it a surface.
     bool ensure_direct_image(Tex& t) {
         Direct& d = t.direct;
-        if (d.surf) return true;
+        if (d.image) return true;
         if (!d.exportable || d.broken) return false;
         d.broken = true;   // cleared below on success; a failed import is not retried
 #ifdef _WIN32
-        const cudadrv::Api* cu = cudadrv::api();
-        const cudadrv::DirectApi* da = cudadrv::direct_api();
         VkMemoryGetWin32HandleInfoKHR gi{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR};
         gi.memory = t.memory;
         gi.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
@@ -2213,26 +2099,8 @@ private:
         if (vkGetMemoryWin32HandleKHR(device_, &gi, &h) != VK_SUCCESS) return false;
         d.win32_handle = h;
 
-        cudadrv::ExternalMemoryHandleDesc hd{};
-        hd.type = cudadrv::kExtMemHandleTypeOpaqueWin32;
-        hd.handle.win32.handle = h;
-        hd.size = d.mem_size;
-        hd.flags = cudadrv::kExtMemDedicated;
-        cudadrv::ExternalMemoryMipmappedArrayDesc md{};
-        md.arrayDesc.Width = (size_t)t.w;
-        md.arrayDesc.Height = (size_t)t.h;
-        md.arrayDesc.Format = cudadrv::kArrayFormatUnsignedInt8;
-        md.arrayDesc.NumChannels = 4;
-        md.arrayDesc.Flags = cudadrv::kArray3dSurfaceLdst;
-        md.numLevels = 1;
-        cudadrv::CUarray level = nullptr;
-        cudadrv::ResourceDesc rd{};
-        rd.resType = cudadrv::kResourceTypeArray;
-        if (cu->cuImportExternalMemory(&d.ext, &hd) != cudadrv::CUDA_SUCCESS ||
-            da->cuExternalMemoryGetMappedMipmappedArray(&d.mip, d.ext, &md) != cudadrv::CUDA_SUCCESS ||
-            da->cuMipmappedArrayGetLevel(&level, d.mip, 0) != cudadrv::CUDA_SUCCESS ||
-            (rd.res.array.hArray = level,
-             da->cuSurfObjectCreate(&d.surf, &rd)) != cudadrv::CUDA_SUCCESS) {
+        d.image = pairing_->import_image(h, d.mem_size, t.w, t.h);
+        if (!d.image) {
             destroy_direct(d);
             dev_note("direct image: CUDA import failed, using the buffer path");
             return false;
@@ -2250,7 +2118,7 @@ private:
     // touch is checked here. The caller already bounded the tensor's extent
     // against its allocation; the kernel reads no further than that extent as
     // long as the shape equals the texture's, which is checked here.
-    bool update_direct(Tex& dst, const CaliperTensor& t, cudadrv::CUdeviceptr src,
+    bool update_direct(Tex& dst, const CaliperTensor& t, uint64_t src,
                        const uint32_t* lut256, float vmin, float vmax) {
         if (!dst.direct.exportable || dst.direct.broken || !direct_available()) return false;
         const bool is_cmap = (t.dtype == CALIPER_DT_F32 && lut256 != nullptr);
@@ -2279,19 +2147,14 @@ private:
         Tex& target = in_place ? dst : *dst.back;
         if (!ensure_direct_image(target)) return false;
 
-        const cudadrv::Api* cu = cudadrv::api();
-        const cudadrv::DirectApi* da = cudadrv::direct_api();
         Interop& io = dst.interop;
-        cudadrv::CUstream stream = (cudadrv::CUstream)t.stream;
+        void* stream = t.stream;
         const uint64_t base = io.timeline_value;
 
         // After anything but a direct update on this stream, wait on the GPU for
         // that update to finish; it may still be writing this image.
         if (base != 0 && !(dst.direct_value == base && dst.direct_stream == stream)) {
-            cudadrv::ExternalSemaphoreWaitParams wp{};
-            wp.params.fence.value = base;
-            if (da->cuWaitExternalSemaphoresAsync(&io.cuda_sem, &wp, 1, stream)
-                    != cudadrv::CUDA_SUCCESS)
+            if (!io.producer_sem->wait(base, stream))
                 return dev_bail("direct: chain wait failed");
         }
         // Only frames from before the last swap can still be sampling the back
@@ -2303,29 +2166,14 @@ private:
             vkGetSemaphoreCounterValueKHR(device_, frame_timeline_, &frames_done) == VK_SUCCESS &&
             frames_done < last_sampler) {
             ++stats_frame_waits_;
-            cudadrv::ExternalSemaphoreWaitParams wp{};
-            wp.params.fence.value = last_sampler;
-            if (da->cuWaitExternalSemaphoresAsync(&cuda_frame_sem_, &wp, 1, stream)
-                    != cudadrv::CUDA_SUCCESS)
+            if (!producer_frame_sem_->wait(last_sampler, stream))
                 return dev_bail("direct: frame wait failed");
         }
 
-        const void* src_arg = (const void*)(uintptr_t)src;
-        int w = dst.w, h = dst.h;
-        void* cmap_params[] = {&src_arg, &target.direct.surf, &w, &h, &stride_x, &stride_y,
-                               &vmin, &vmax, const_cast<uint32_t*>(lut256)};
-        void* blit_params[] = {&src_arg, &target.direct.surf, &w, &h, &stride_x, &stride_y};
-        if (da->cuLaunchKernel(is_cmap ? direct_cmap_ : direct_blit_,
-                               ((unsigned)w + 15) / 16, ((unsigned)h + 15) / 16, 1,
-                               16, 16, 1, 0, stream,
-                               is_cmap ? cmap_params : blit_params, nullptr)
-                != cudadrv::CUDA_SUCCESS)
-            return dev_bail("direct: kernel launch failed");
-
-        cudadrv::ExternalSemaphoreSignalParams sp{};
-        sp.params.fence.value = base + 1;
-        if (cu->cuSignalExternalSemaphoresAsync(&io.cuda_sem, &sp, 1, stream)
-                != cudadrv::CUDA_SUCCESS)
+        std::string error;
+        if (!target.direct.image->write(t, is_cmap ? lut256 : nullptr, vmin, vmax, error))
+            return dev_bail(error.c_str());
+        if (!io.producer_sem->signal(base + 1, stream))
             return dev_bail("direct: semaphore signal failed");
 
         io.timeline_value = base + 1;
@@ -2417,13 +2265,8 @@ private:
             wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
         }
 
-        const cudadrv::Api* cu = cudadrv::api();
-        cudadrv::CUstream stream = (cudadrv::CUstream)desc.stream;
         const uint64_t base = io.timeline_value;
-        cudadrv::ExternalSemaphoreSignalParams sp{};
-        sp.params.fence.value = base + 1;
-        if (cu->cuSignalExternalSemaphoresAsync(&io.cuda_sem, &sp, 1, stream)
-                != cudadrv::CUDA_SUCCESS)
+        if (!io.producer_sem->signal(base + 1, desc.stream))
             return dev_bail("import-pipelined: semaphore signal failed");
 
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -2544,7 +2387,7 @@ private:
     VkDescriptorPool cmap_pool_ = VK_NULL_HANDLE;
     VkDescriptorSet cmap_set_ = VK_NULL_HANDLE;
 
-    // CUDA interop (driver API, loaded at runtime; see ../../protocol/base/cuda_driver.h).
+    // CUDA interop (driver API, loaded at runtime; see ../../compute/device/cuda/cuda_driver.h).
     bool external_memory_ok_ = false;   // Vulkan side exports external memory
     bool interop_ok_ = false;           // …AND a UUID-matched CUDA device paired
     bool timeline_ok_ = false;          // device exports timeline semaphores
@@ -2559,19 +2402,15 @@ private:
     uint64_t stats_direct_ = 0, stats_buffer_ = 0;
     uint64_t stats_frame_waits_ = 0, stats_retire_blocks_ = 0;
     double stats_retire_ms_ = 0.0;
-    cudadrv::CUmodule direct_module_ = nullptr;
-    cudadrv::CUfunction direct_cmap_ = nullptr;
-    cudadrv::CUfunction direct_blit_ = nullptr;
     // Each frame submission signals ++frame_value_ on this timeline, which CUDA
     // has imported. frame_timeline_ is null until the direct path first runs.
     VkSemaphore direct_frame_timeline_ = VK_NULL_HANDLE;
     VkSemaphore frame_timeline_ = VK_NULL_HANDLE;
     uint64_t frame_value_ = 0;
     void* frame_sem_handle_ = nullptr;
-    cudadrv::CUexternalSemaphore cuda_frame_sem_ = nullptr;
+    std::shared_ptr<caliper::device::SharedEvent> producer_frame_sem_;
     uint8_t device_uuid_[16] = {};
-    cudadrv::CUcontext cuda_ctx_ = nullptr;
-    cudadrv::CUdevice cuda_dev_ = 0;
+    std::unique_ptr<caliper::device::Interop> pairing_;
 
     // Timeline waits the next frame submission must honor before sampling
     // (semaphore, value) — filled by pipelined updates, consumed by

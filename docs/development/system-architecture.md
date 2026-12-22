@@ -33,9 +33,9 @@ Nine properties define a clean Caliper codebase. A change that breaks one of the
 4. **One command path.** Every state change is a command with an origin, in one queue that one thread drains. Thus Caliper App, Caliper Web, agents and Caliper API can do the same things, within the role of each client.
 5. **One name per concept.** Code, commands, formats, docs and the interface use one term for each concept. `registry/names.toml` and the [Glossary](../reference/glossary.md) define the terms, and the check for retired terms passes.
 6. **Generated surfaces.** The command table and `registry/` generate every surface that names a command, a code, a limit or a product name. Nobody edits a generated file or copies a registered value by hand.
-7. **Tests as product code.** Each module has its tests beside it and its own test target, under the same layer rules, names and size limit as product code. A test proves one behavior and waits for events. It has no time limit, no sleep and no retry. Behavior is tested at the command level against a headless session, and interface tests remain only for focus, input and pixels.
-8. **Platform code in platform folders.** OS code sits only in platform folders. GPU code for one vendor or one graphics interface sits only in a device adapter folder or in a graphics backend file named after its graphics interface. Shared code has no condition on an OS or a GPU. A new platform or a new GPU adds files and does not edit shared code.
-9. **No unused or repeated code.** A build target, a test or a package reaches every file. Tools check for unused code and for repeated code, and no product file or test file exceeds the size limit in [Code Conventions](code-conventions.md#file-size-unused-code-and-repeated-code).
+7. **Tests as product code.** Each module has its tests beside it and its own test target, under the same layer rules, names and file shape rules as product code. A test proves one behavior and waits for events. It has no time limit, no sleep and no retry. Behavior is tested at the command level against a headless session, and interface tests remain only for focus, input and pixels.
+8. **Platform code in platform folders.** OS code sits only in platform folders. GPU code for one vendor or one graphics interface sits only in a device adapter folder or in a graphics backend file named after its graphics interface. Shared code has no condition on an OS or a GPU. Shared types describe memory and synchronization mechanisms. A new GPU adds one adapter folder and one registry row. Copy, in-place import and ordered reads require no shared code changes.
+9. **No unused or repeated code.** A build target, a test or a package reaches every file. Tools check for unused code and report repeated code. Each product file and test file holds a cohesive area that a maintainer works on as a unit. [Code Conventions](code-conventions.md#file-shape-unused-code-and-repeated-code) gives the file shape rule.
 
 ## Layers
 
@@ -71,7 +71,7 @@ Standard tools check the boundaries, and the project writes no checker of its ow
 
 ## Device Adapters
 
-GPU code differs along two axes, and each axis has one interface in `compute`. The draw axis is the graphics interface that draws a frame: Metal, Vulkan or WebGPU. The graphics layer covers it with one backend file for each graphics interface. The memory axis is the device that holds the tensors of the framework: Metal on Apple Silicon, or CUDA. A device adapter covers it. The two axes meet in one neutral description of external memory. A device adapter exports that description, and a graphics backend imports it in place when it can and copies when it cannot. This is the design of the execution providers of ONNX Runtime and of the backend folders of Dawn: one interface in shared code, one folder for each implementation, and a registry.
+GPU code differs along two axes, and each axis has one interface in `compute`. The draw axis is the graphics interface that draws a frame: Metal, Vulkan or WebGPU. The graphics layer covers it with one backend file for each graphics interface. The memory axis identifies the device that holds the framework tensors. It includes CPU memory, Metal and CUDA. A device adapter covers it. The two axes meet in one neutral description of external memory. A device adapter exports that description, and a graphics backend imports it in place when it can and copies when it cannot. This is the design of the execution providers of ONNX Runtime and of the backend folders of Dawn: one interface in shared code, one folder for each implementation, and a registry.
 
 A device adapter is one folder, `src/compute/device/<name>/`. It implements one interface, `DeviceAdapter`, with these parts:
 
@@ -81,14 +81,15 @@ A device adapter is one folder, `src/compute/device/<name>/`. It implements one 
 | Segment | Creates and opens the memory that a producer process and a viewer process share |
 | Tensor memory | Wraps the memory of a framework tensor in place, from its DLPack description, with no copy |
 | Synchronization | Reports when a write of the producer is complete. A reader thus never sees a partial snapshot |
+| Registered Storage | Associates a tensor with its allocation generation and transfers a pool segment between queues |
 | Kernels | Runs the compute kernels of the vendor on device memory, as an optional part |
 | Capabilities | States which of these parts work in place and which need a copy |
 
-Three adapters exist in the design: `metal`, `cuda` and `host`. The `host` adapter uses CPU memory and copies. It serves a machine with no supported GPU, a view that arrives over Caliper Net, and Caliper Web. Thus Caliper Web is the WebGPU backend with the `host` adapter, and it has no code path of its own.
+The `host` adapter wraps CPU tensors in place. A view copies the data at upload. This adapter supports machines without a GPU and views from Caliper Net. Caliper Web uses the WebGPU backend with the `host` adapter.
 
 The public seam of the instrument side stays as it is. An instrument fills a `CaliperTensor`, whose `device` field is a `CaliperDeviceKind`, and passes it to the tensor bridge service ([Zero-Copy Tensors](../python/zero-copy-tensors.md)). The tensor bridge in `runtime` selects the adapter by that kind, and the live client and the producer select it in the same way. Thus each path of that page is one adapter with one graphics backend, and no condition in shared code selects a path.
 
-Shared code reaches an adapter only through the interface and the registry. A registry file, registry/devices.toml, lists the device kinds with the values of `CaliperDeviceKind`, which do not change, and it generates the kind tables of C++, Caliper Py and Caliper JS. CMake compiles an adapter folder only on a platform that has its device. Caliper Py finds the device of a tensor through the DLPack protocol in one module, and no other Python module names a device kind. One conformance suite runs against every registered adapter, and an adapter is complete when it passes that suite.
+Shared code reaches an adapter only through the interface and the registry. A registry file, `registry/devices.toml`, lists the device kinds with the values of `CaliperDeviceKind`, which do not change, and it generates the kind tables of C++, Caliper Py and Caliper JS. CMake compiles an adapter folder only on a platform that has its device. Caliper Py finds the device of a tensor through the DLPack protocol in one module, and no other Python module names a device kind. One conformance suite runs against every registered adapter, and an adapter is complete when it passes that suite.
 
 ## Command Path
 
@@ -110,7 +111,7 @@ Data flows one way, from tensors to pixels. A Python run computes on its run thr
 
 The layers tell a contributor where new work goes. A new module or file goes into the lowest layer whose allowed dependencies cover all of its includes. A new generated table goes to the root of the lowest layer that uses it, and `registry/` is its only source.
 
-A file for one OS carries the OS in its name, such as `_mac`, `_win`, `_linux` or `_posix`. Each module keeps these files in its own `platform` folder. CMake selects the implementation for the target system. If modules need the same service, the lowest layer that needs it owns the implementation. A new graphics backend adds one file to the graphics layer in `compute`, named after its graphics interface, such as `metal_backend.mm`. A new GPU adds one device adapter folder, `src/compute/device/<name>/`, one row in the registry file, and a runner or a machine with that GPU for the conformance suite. It edits no shared file. When no graphics backend imports the external memory of the new adapter in place, the views still work through a copy, and the in-place import is one method in one backend file. No folder on the include path takes the name of a graphics interface, because a folder named `vulkan` hides the system header `<vulkan/vulkan.h>`.
+A file for one OS carries the OS in its name, such as `_mac`, `_win`, `_linux` or `_posix`. Each module keeps these files in its own `platform` folder. CMake selects the implementation for the target system. If modules need the same service, the lowest layer that needs it owns the implementation. A new graphics backend adds one file to the graphics layer in `compute`, named after its graphics interface, such as `metal_backend.mm`. A new GPU adds one device adapter folder, `src/compute/device/<name>/`, one row in the registry file, and a runner or a machine with that GPU for the conformance suite. It edits no shared file. The adapter declares its exports in the registry. A backend declares which mechanisms it accepts. A match permits direct import on the same device. Otherwise the adapter supplies host bytes for upload. An event orders a queue read after a producer write. A synchronous publisher needs no event. No folder on the include path takes the name of a graphics interface, because a folder named `vulkan` hides the system header `<vulkan/vulkan.h>`.
 
 A new interface for other code, such as a language binding, goes to `sdk/<language>/`. It uses only `protocol`, `compute` and the public headers. It reaches a running app through Caliper API and Caliper Net, never through app internals.
 
@@ -120,31 +121,9 @@ A new command adds one row to the command table and one handler in the `core` mo
 
 ## Migration State
 
-The `protocol` targets build with `-DCALIPER_TOP_LAYER=protocol`. The browser uses `caliper_wire`, the Python sender uses `caliper_sender`, and the hub uses both. The `caliper_net_tests` target checks all three.
+Caliper C++ and Caliper SDK use the same device values from `registry/devices.toml`. DLPack assigns its own values for framework tensors. The registry also states whether a tensor stores a buffer object or a pointer. The C++ sender reads this property before it loads the producer library.
 
 The source files now use the layer folders above. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The four interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/cpp/` and `sdk/c/`.
-
-Caliper Py reads [copy counters and frame statistics](../cpp/embedding-api.md#copy-counters-and-frame-statistics) through the embed C interface. It needs no renderer header.
-
-The `cli` build compiles the subcommands and template once. The app and the command tests link `caliper_cli`.
-
-The `agent` build adds ACP, MCP and the sidecar to the headless tools. The MCP tests use the subprocess library for child processes.
-
-The `core` build has separate targets for jobs, stores, platform services and subprocesses. The Python loader and agent clients use `caliper_subprocess`.
-
-The `compute` build includes the live client, producer, graphics backends, programs and sender libraries. The Linux sender job omits the upper layers from its checkout.
-
-Native hosts register one `LuauChecks` provider from `runtime` for blueprint validation and session commands. The loader supplies the registration object to its hosts. Command hosts without a loader link the object directly. A session refuses to open without a provider.
-
-The draw runtime uses the same provider on native hosts and in Caliper Web. Each caller passes the source check to the manifest validator in `compute`. The validator receives a verdict with the source location. Only the session requests lint findings and gesture data.
-
-The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The memory pressure suite covers jobs and the hub. The wire suite checks live programs.
-
-The runtime builds the instrument loader, renderer, UI and instrument process without app sources. It also supplies the Python embed extension. The app owns desktop preferences, background activation and demo publication.
-
-The CPU conversions and lookup tables in `caliper_colormaps` serve both the shader tests and the tensor bridge. The GPU suites need no renderer.
-
-The WGSL suite in `tests/commands/` compares compiler output with generated shaders. The Metal tests in `tests/interface/gfx/` use the renderer and the tensor bridge for colormap readbacks. The Vulkan tests there draw library pieces.
 
 The move script, rules and index map are in `tools/`. The map gives the new path for each file in the original index. [Ordered Layers](../roadmap/plan.md#ordered-layers) gives the sequence of changes.
 
@@ -153,11 +132,11 @@ Most properties do not hold. The table states the state of each property.
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
-| Ordered layers | The native targets follow the layer order. `CALIPER_TOP_LAYER` selects the last layer in the build. |
-| Enforced boundaries | Partly holds. The Linux sender job builds with only `protocol`, `compute` and the SDK. The headless builder needs no window, and `caliper_sdk_install` keeps instruments away from `caliper/embed.h`. No tool checks include direction. The session uses `LuauChecks` for piece analysis. The `blueprint.check` command applies the frame budget and shares its warning format with offscreen draws. No file in `core` includes a header from `runtime`. |
+| Ordered layers | Partly holds. The folders follow the layers. The dependencies between modules still need review. |
+| Enforced boundaries | Does not hold. CMake targets keep the headless builder free of windows and graphics backends, and `caliper_sdk_install` keeps instruments away from `caliper/embed.h`. No tool checks include direction. The headless builder includes generated tables, base utilities and the Luau interface engine from `src/protocol/` and `src/runtime/`. |
 | One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. Deferred actions in `src/app/main.cpp`, the Luau run controls and the live run bar still change state outside the queue. Slow commands drain on a job thread while the frame skips the session, and approval cards close after a wait. |
 | One name per concept | Partly holds. `tools/registry.py --check` checks product names and retired terms in listed copies. Older names, such as `ui_piece`, widget and project, remain in files and types. |
-| Generated surfaces | Partly holds. `registry/` generates names, codes, limits, versions and environment tables, and the command table generates [Caliper MCP Commands](../reference/mcp-commands.md). The [Caliper API](../agents/http-api.md) page is written by hand, and Caliper Py and Caliper JS have no generated command bindings. |
-| Tests as product code | Does not hold. The builder modules keep their tests beside them, and the builder suites drive the session headless. Tests across modules use the folders under `tests/`. Each module has a test target. The `module` label selects the suites from the former shared executable. App lifecycle changes, such as Home, Detach and a workspace open, need the hidden app and the scripted interface drivers. A first count on `main` found 189 sleep calls in 98 test files and 79 lines with a numeric wait or time limit in 43 files. |
-| Platform code in platform folders | Does not hold. Some OS files still sit beside shared code. Files for one OS already carry the OS in their names. The graphics layer has its backends and an import of external memory, but no device adapter exists. The Metal and CUDA memory code sits in the live client, the producer, the renderer and the SDK sources. A count on 20 December 2026 found 854 conditions on an OS or a GPU in 178 files that carry no OS or graphics interface in their place. |
-| No unused or repeated code | Does not hold. 28 product files and 23 test files have more than 2,000 lines. No tool checks for unused code or for repeated code. The MNIST demo keeps numbered copies of its pieces, such as seven versions of `mnist_class_axes`. |
+| Generated surfaces | Partly holds. `registry/` generates device kinds, names, codes, limits, versions and environment tables, and the command table generates [Caliper MCP Commands](../reference/mcp-commands.md). The [Caliper API](../agents/http-api.md) page is written by hand, and Caliper Py and Caliper JS have no generated command bindings. |
+| Tests as product code | Does not hold. The builder modules keep their tests beside them, and the builder suites drive the session headless. Tests across modules use the folders under `tests/`. The shared `caliper_tests` executable holds the tests of many modules. App lifecycle changes, such as Home, Detach and a workspace open, need the hidden app and the scripted interface drivers. A first count on `main` found 189 sleep calls in 98 test files and 79 lines with a numeric wait or time limit in 43 files. |
+| Platform code in platform folders | Does not hold. Some OS files still sit beside shared code. Files for one OS already carry the OS in their names. The `host` adapter maps files for local sessions. Each session retains its own locks and publishes the name after it initializes the pages. The graphics layer imports `ExternalMemory` from `src/compute/device/external_memory.h`. The tensor bridge selects an adapter by device kind. The Metal adapter owns buffer imports for live views, the producer and native bindings. The CUDA adapter retains the stream context, shared pages and completion event. It owns the allocation registry and retires pool pages after the last consumer releases them. The producer shares one pass loop across graphics backends. A renderer can supply a slot image for direct display and hover. The `metal`, `cuda`, `host` and test adapters share a [conformance suite](testing.md#device-adapter-conformance). The protocol memory budget accepts device capacity from its caller. A count on 20 December 2026 found 854 conditions on an OS or a GPU in 178 files that carry no OS or graphics interface in their place. |
+| No unused or repeated code | Does not hold. For example, `src/app/main.cpp` combines areas that maintainers change independently, such as workspace selection and the live session. On 19 December 2026, 28 product files and 23 test files had more than 2,000 lines. The largest test file had 10,868 lines. These counts set no limit and do not decide where to split a file. No tool checks for unused code or reports repeated code. The MNIST demo keeps numbered copies of its pieces, such as seven versions of `mnist_class_axes`. |

@@ -624,9 +624,9 @@ endif()
 
 # On Windows the §16 matrix runs on the Vulkan backend (CPU-staged path),
 # plus hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
-# Vulkan backend and the driver that creates the device tensors.
+# Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_cuda_driver)
+    target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=nightly)

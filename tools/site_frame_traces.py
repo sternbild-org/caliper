@@ -24,7 +24,8 @@ MN_COMMON = "examples/mnist/mnist_common.hpp"
 TORCH = "sdk/instrument/include/caliper/adapters/torch.hpp"
 MR = "src/runtime/renderer/metal_renderer.mm"
 VR = "src/runtime/renderer/vulkan_renderer.cpp"
-KERNEL = "src/runtime/renderer/kernels/cmap_direct.cu"
+CU = "src/compute/device/cuda/platform/interop_win.cpp"
+KERNEL = "src/compute/device/cuda/kernels/cmap_direct.cu"
 
 # A ref is (path, text) or (path, text, anchor): the line holding text, the first one after the anchor's line when
 # an anchor is given. Without an anchor the text must occur once in the file.
@@ -58,7 +59,7 @@ VSYNC = 1000 / 60
 MR_NEW_FRAME = [(MR, "drawable_ = [layer_ nextDrawable];"), (MR, "frame_cmd_ = [queue_ commandBuffer];")]
 MR_CCF = "bool colormap_compute_from("
 MR_FRAME = "void render(int /*fb_w*/, int /*fb_h*/) override {"   # the window's render, not the canvas's
-MR_RENDER = (MR, "ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(),", MR_FRAME)
+MR_RENDER = (MR, "ImGui_ImplMetal_RenderDrawData(data, buffer, encoder);")
 MR_PRESENT = (MR, "[frame_cmd_ presentDrawable:drawable_];")
 MR_SIGNAL = (MR, "[sig encodeSignalEvent:ev value:v];")
 MR_WAIT = (MR, "[cb encodeWaitForEvent:ev value:v];")
@@ -135,8 +136,8 @@ METAL = {
 }
 
 VR_DIRECT = "bool update_direct("
-VR_LAUNCH = (VR, "if (da->cuLaunchKernel(is_cmap ? direct_cmap_ : direct_blit_,", VR_DIRECT)
-VR_SIGNAL = (VR, "if (cu->cuSignalExternalSemaphoresAsync(&io.cuda_sem, &sp, 1, stream)", VR_DIRECT)
+VR_LAUNCH = (CU, "if (!surface || cu::direct_api()->cuLaunchKernel(lut ? map_ : blit_,")
+VR_SIGNAL = (CU, "return !cu::api()->cuSignalExternalSemaphoresAsync(&semaphore, &params, 1, stream);")
 VR_NEW_FRAME = [(VR, "ImGui_ImplVulkan_NewFrame();", "void new_frame() override {")]
 VR_DRAW = (VR, "ImGui_ImplVulkan_RenderDrawData(dd, fd->CommandBuffer);")
 VR_PRESENT = (VR, "VkResult err = vkQueuePresentKHR(queue_, &pi);")
@@ -164,7 +165,8 @@ NVIDIA = {
         (1, 3.25, 3.45, "caliper", "kernel", "the colormap kernel enqueued on torch's stream, after a wait only if a frame may still be sampling the back image",
          [VR_LAUNCH, (VR, "if (last_sampler != 0 &&", VR_DIRECT)]),
         (1, 3.45, 3.6, "caliper", "signal", "the semaphore signal, base+1, enqueued on torch's stream",
-         [VR_SIGNAL, (VR, "sp.params.fence.value = base + 1;", VR_DIRECT), (VR, "cudadrv::ExternalSemaphoreSignalParams sp{};", VR_DIRECT)]),
+         [VR_SIGNAL, (VR, "if (!pairing_->signal(io.producer_sem.get(), base + 1, stream))", VR_DIRECT),
+          (CU, "params.params.fence.value = value;", "bool signal(")]),
         (1, 3.6, 3.75, "caliper", "swap", "the two images trade places; the id the instrument holds does not change",
          [(VR, "if (!in_place) swap_images(dst);"), (VR, "std::swap(t.image, b.image);")]),
         (1, 3.75, 5.4, "caliper", "instrument UI", "the instrument draws the texture with ImGui::Image", [IMAGE]),

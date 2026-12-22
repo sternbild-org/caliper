@@ -7,6 +7,7 @@
 #pragma once
 
 #include "caliper/live.h"
+#include "compute/live/live_clock.h"
 
 #include <caliper/tensor.h>
 
@@ -57,9 +58,6 @@ template <typename T> inline void store_release(T* p, T v) { __atomic_store_n(p,
 template <typename T> inline void store_seqcst(T* p, T v)  { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
 template <typename T> inline T fetch_add(T* p, T v) { return __atomic_fetch_add(p, v, __ATOMIC_ACQ_REL); }
 
-// CLOCK_UPTIME_RAW == mach_absolute_time in ns == Python's time.monotonic_ns()
-// on macOS (verified by `tools/bench/bench_live.py clock`).
-uint64_t now_ns();
 inline uint64_t unix_ms() {
     struct timespec ts{};
     clock_gettime(CLOCK_REALTIME, &ts);

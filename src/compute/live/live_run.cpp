@@ -1,16 +1,9 @@
 // live_run.cpp: the viewer-side shared-memory transport (a caliper_live::
 // Source) and session discovery (caliper_live_list_sessions).
 //
-// THE SOURCE maps another process's live session (caliper/live.h) and hands
-// ../../runtime/live/live_core.cpp completed snapshots as a mapping and byte offsets. The viewer
-// never creates or unlinks a name. It maps the control segment and each view
-// segment read-write (it writes only the words that belong to it: the two
-// claims, viewer_seq, skipped_viewer, the heartbeat) and wraps each view
-// segment once as an MTLBuffer on the RENDERER's device, so the embed core's
-// import (which refuses a buffer from another device) takes it as is.
-// On Apple the MTLBuffer retains the mapping in its deallocator, so a
-// view removed while a GPU pass still reads it stays mapped until that command
-// buffer retires.
+// The viewer maps each view once. The adapter retains the published pages
+// through the final draw. Only the reader thread changes a claim. A stale
+// name or invalid layout cannot supply a snapshot.
 //
 // Discovery reads <root>/live/*.json. Linux checks locks on a matching
 // control or the record itself. macOS uses the PID and process start time.
@@ -19,21 +12,19 @@
 
 namespace caliper_live {
 
-std::shared_ptr<void> map_view_segment(const char* name, uint64_t len) {
-    const int fd = shm_open(name, O_RDWR, 0);
-    if (fd < 0) return {};
-    struct stat st{};
-    bool backed = fstat(fd, &st) == 0 && shm_size_ok(st, len);
-    if (backed) backed = reserve_backing(fd, len) == 0;
-    void* base = backed ? mmap(nullptr, (size_t)len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
-                       : MAP_FAILED;
+// Consume this open file description. A reader lock uses a separate one
+// because a fork child can keep the mapping alive.
+static std::shared_ptr<void> map_session_file(int fd, uint64_t len, std::string& reason) {
+    caliper::device::SegmentFile file{fd};
+    auto* host = caliper::device::find(CALIPER_DEV_CPU);
+    auto segment = host->open_segment({{}, len, 0, &file}, reason);
     close(fd);
-    return base == MAP_FAILED ? std::shared_ptr<void>{} : own_mapping(base, (size_t)len);
+    return segment ? std::move(segment->memory.owner) : std::shared_ptr<void>{};
 }
 
-
-std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_device,
-                                        std::string* err, OpenFail* fail) {
+std::unique_ptr<ShmSource> open_mapping(const std::string& session, void* native_device,
+                                        std::string* err, OpenFail* fail,
+                                        caliper::device::DeviceAdapter* adapter) {
     OpenFail dummy;
     OpenFail& f = fail ? *fail : dummy;
     f = OpenFail::Refused;
@@ -41,8 +32,15 @@ std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_de
         *err = "session must be 1..20 chars of [A-Za-z0-9._-]";
         return nullptr;
     }
-    auto source = make_reader(session, mtl_device, err);
-    if (!source) return nullptr;
+    if (!adapter) adapter = caliper::device::local_storage(*err);
+    if (!adapter) return {};
+    // A graphics import requires the viewer's own device, even on a multi-device host.
+    if (caliper::device::description(adapter->kind())->supports(caliper::device::Export::NativeBuffer) && !native_device) {
+        *err = "no renderer device";
+        return nullptr;
+    }
+    auto device = adapter->native_device(native_device, nullptr).handle;
+    auto source = make_reader(session, *adapter, std::move(device));
     const std::string name = ctl_name(session);
     int fd = shm_open(name.c_str(), O_RDWR, 0);
     if (fd < 0) {
@@ -60,25 +58,16 @@ std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_de
         *err = "session '" + session + "': control segment size or backing is invalid";
         return nullptr;
     }
-    const int reserve_error = reserve_backing(fd, len);
-    if (reserve_error) {
-        close(fd);
-        *err = std::string("control backing: ") + std::strerror(reserve_error);
+    std::string reason;
+    auto control = map_session_file(fd, len, reason);
+    if (!control) {
+        *err = "control backing: " + reason;
         return nullptr;
     }
-    void* p = mmap(nullptr, (size_t)len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    const int map_error = errno;
-    close(fd);
     if (!source->prepare(name, st)) {
-        if (p != MAP_FAILED) munmap(p, (size_t)len);
         *err = "session '" + session + "': control changed during open";
         return nullptr;
     }
-    if (p == MAP_FAILED) {
-        *err = std::string("mmap(control): ") + std::strerror(map_error);
-        return nullptr;
-    }
-    auto control = own_mapping(p, (size_t)len);
     auto* ctl = static_cast<CaliperLiveControl*>(control.get());
     std::string why;
     const uint64_t magic = load_acquire(&ctl->magic);
@@ -106,6 +95,11 @@ std::unique_ptr<Source> open_shm_source(const std::string& session, void* mtl_de
     f = OpenFail::None;
     source->attach(std::move(control));
     return source;
+}
+
+std::unique_ptr<Source> open_shm_source(const std::string& session, void* device,
+                                        std::string* error, OpenFail* why) {
+    return open_mapping(session, device, error, why, nullptr);
 }
 
 }  // namespace caliper_live

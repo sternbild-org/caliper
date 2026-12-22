@@ -22,10 +22,6 @@
 #include "runtime/live/camera_drag.h"   // a right click on a camera's picture is a click as the camera decides it
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
 #include "core/stores/export_service.h"     // export_encode_png
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/view_loading.h"
@@ -196,10 +192,14 @@ private:
 #else
         std::string why;
         if (!canvas_) canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
-        if (!canvas_ || !canvas_->native_device()) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        auto gfx = caliper_gfx::make_metal_backend(canvas_->native_device(), canvas_->native_queue());
-        if (!gfx) return refuse("The scene cannot be drawn off screen: no Metal backend.");
-        caliper_live_views::SceneView view(*gfx, caliper_gfx::shaders::kMetalPrograms);
+        if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
+        auto open = canvas_->scene_layer();
+        std::unique_ptr<caliper_gfx::Backend> owned;
+        caliper_gfx::Backend* gfx = nullptr;
+        const caliper_gfx::ProgramDesc* programs = nullptr;
+        if (!open || !open(&owned, &gfx, &programs, &why))
+            return refuse("The scene cannot be drawn off screen: no Metal backend.");
+        caliper_live_views::SceneView view(*gfx, programs);
         if (!view.init(&why)) return refuse("The scene cannot be drawn off screen: " + why + ".");
         view.set_box_fit(true);
         view.set_starting(blueprint_starting_camera(panel));

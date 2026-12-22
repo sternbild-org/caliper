@@ -1,5 +1,5 @@
 #include "compute/live/tests/live_fixture.h"
-#include "compute/live/platform/live_metal_mac.h"
+#include "compute/device/device_adapter.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <crt_externs.h>
 
@@ -8,7 +8,7 @@ namespace live_test {
 char** spawn_environment() { return *_NSGetEnviron(); }
 
 bool reader_device(std::shared_ptr<void>& device) {
-    if (!caliper_test::force_no_gpu()) device = retain_metal_device(nullptr);
+    if (!caliper_test::force_no_gpu()) device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
     return static_cast<bool>(device);
 }
 
@@ -21,8 +21,9 @@ void check_reader(const Session&, Producer&) {}
 void check_replacement(Client&, CaliperLiveViewDesc&, const std::string&, const SessionFile&) {}
 
 void sync_removed(Source& reader, std::vector<SourceView>* views, const Snapshot& next) {
-    REQUIRE(next.mtl_buffer);
-    std::unique_ptr<const void, decltype(&CFRelease)> keep(CFRetain(next.mtl_buffer), CFRelease);
+    CHECK(next.device == CALIPER_DEV_METAL);
+    CHECK(next.memory.kind == caliper::device::ExternalKind::NativeBuffer);
+    std::unique_ptr<const void, decltype(&CFRelease)> keep(CFRetain(next.memory.handle), CFRelease);
     REQUIRE(reader.sync(views));
     CHECK(*region(next.host_base, next.byte_offset) == 22);
 }

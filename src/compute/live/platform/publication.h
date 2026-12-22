@@ -4,12 +4,19 @@
 #pragma once
 
 #include "compute/live/live_shm.h"
+#include "compute/device/device_adapter.h"
 
 namespace caliper_live {
 
 struct NewShm {
     int fd = -1;
-    NewShm() = default;
+    caliper::device::DeviceAdapter* adapter;
+    void* device = nullptr;
+    void** native = nullptr;
+    // The control table holds CPU data. Only views can own a native buffer.
+    NewShm() : adapter(caliper::device::find(CALIPER_DEV_CPU)) {}
+    NewShm(caliper::device::DeviceAdapter& storage, void* handle, void*& buffer)
+        : adapter(&storage), device(handle), native(&buffer) {}
     NewShm(const NewShm&) = delete;
     NewShm& operator=(const NewShm&) = delete;
     ~NewShm() { if (fd >= 0) close(fd); }
@@ -44,12 +51,11 @@ struct Publication {
     bool owner(const CaliperLiveControl& ctl) const;
     std::string create_control(NewShm& shm, const std::string& session, const std::string& name,
                                uint64_t len, std::shared_ptr<void>& mapping);
-    std::string publish_control(NewShm& shm, const std::string& session, const std::string& name, void* device);
+    std::string publish_control(NewShm& shm, const std::string& session, const std::string& name);
     bool write_record(const std::string& dir, std::string& file, SessionFile& meta, std::string* why);
     void update_record(std::string& file, const SessionFile& meta);
     void remove_record(const std::string& file, const SessionFile& meta, bool complete);
     bool unlink_control(const std::string& name);
-    bool attach_buffer(const std::shared_ptr<void>& mapping, uint64_t size, std::shared_ptr<void>& buffer);
 };
 
 std::string create_view(NewShm& shm, ViewName& name, uint64_t len, std::shared_ptr<void>& mapping, struct stat& identity);

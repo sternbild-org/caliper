@@ -61,16 +61,18 @@ Two repository scripts check host hygiene on request, and CI runs neither of the
 - **`tools/check_windows_includes.py`:** Preprocesses every Windows translation unit on macOS with Clang for `x86_64-pc-windows-msvc` and `-nostdinc`. It fails if Windows code reaches a macOS-only or POSIX-only header (`unistd.h`, `dlfcn.h`, `pthread.h`, `sys/mman.h`) or non-MSVC extensions.
 - **`tools/check_app_names_no_instrument.py`:** Collects every `[instrument]` ID, name, and `ImGui::Begin(...)` title from `instruments/` and `examples/`. It fails if any appears as a C or C++ string literal under `src/` or `sdk/c/include/`. Its local CTest entry is `caliper_host_names_no_instrument`, with the `manual` label.
 
-## File Size, Unused Code and Repeated Code
+## File Shape, Unused Code and Repeated Code
 
-Product code and tests stay small, as property 9 of [System Architecture](system-architecture.md#architecture-properties) states. These rules apply to product files and to test files alike:
+Property 9 of [System Architecture](system-architecture.md#architecture-properties) applies to product code and tests alike. In a well-run production codebase, a file holds a cohesive area that a maintainer works on as a unit. For example, the methods that select, open and switch workspaces belong together. The methods that attach and detach a live session form a separate area.
 
-- **Size limit.** No product file or test file has more than 2,000 lines. Generated files and third-party files are outside the rule. The rule has no exception list.
+A file with one small helper has the same fault as a file that holds everything. The first separates code that changes together, and the second combines areas that change independently.
+
+- **File shape.** The reviewer checks that each file keeps the code of its area together. No rule requires a separate file for each function, task or subject. A line count cannot show which parts change together. Thus files have no line limit, and CI has no line count check.
 - **Unused code.** Vulture checks Python and knip checks TypeScript for the unused code of property 9. A check confirms that every source file under `src/` belongs to a CMake target.
-- **Repeated code.** jscpd scans product code and tests. Its failure threshold stays at the measured level, thus repeated code cannot grow.
+- **Repeated code.** One piece of logic exists in one place. jscpd scans product code and tests and lists each new repeated block in the pull request. The reviewer decides each block: it moves to one shared place, or it stays with a stated reason, such as two tests that read better with their setup in view. The scan has no numeric threshold, because a count of repeated lines does not tell a harmful copy from a clear one.
 - **Reach of checks.** A check builds or runs each part that the repository declares. Each CMake preset builds in a CI job. Each test belongs to a lane of [Test Lanes](testing.md#test-lanes) or to the local real-model gate. Each build output names every input file that it copies or reads, thus a changed input builds it again. Each link of the site and the docs resolves in a check. A part that no check reaches gets a check or goes, because nobody knows whether it works.
 
-No check for these rules runs in CI. The Plan entries for these checks are [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) for unused code and the line count, and [One Name per Concept](../roadmap/plan.md#one-name-per-concept) for jscpd. A change makes no file pass the size limit, adds no unused file and copies no existing code.
+No check for these rules runs in CI. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers unused code and the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change keeps related code together, adds no unused file and copies no existing code.
 
 ## State Changes and Threads
 
@@ -120,7 +122,7 @@ Protocol and interface code has no time threshold. A wait ends on the event that
 
 Only a person grants a lasting permission. No command, Caliper API route, agent tool or agent file write sets a permanent permission rule. A person sets one on an approval card, in the settings of the app, or in `agent-permissions.json`.
 
-A change does its task and nothing more. A defect outside the task is not part of the change. It gets its own pull request with a fix directly after the change, and it does not wait as an issue. Only a defect that needs a decision of the project owner becomes an issue. Before you build a capability, look for an established tool or library that provides it, and build only what is new.
+[Change Scope](development-practices.md#change-scope) in Development Practices gives the scope of a change and the place of a defect outside the task.
 
 ## Thread Safety Annotations
 
@@ -155,6 +157,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `web/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `web/src/`, `web/wasm/` | `python3 tools/build_web.py` (`--check`) and `python3 tools/build_wasm.py` (or `tools/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
+| `registry/devices.toml` | `python3 tools/registry.py --write` and `--check` | Device tables in `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py` and `web/src/devices.gen.ts`. Generated blocks retain the public values in `device_v1.h`, `caliper.hpp` and `embed.hpp`. |
 | `registry/versions.toml`, `registry/env.toml`, `registry/names.toml`, `registry/limits.toml`, `registry/codes.toml` | `python3 tools/registry.py --write` and `--check` (also run as CTest `caliper_registry`) | `src/protocol/env_gen.h`, `sdk/python/caliper/_env_gen.py`, `web/src/env.gen.ts`, `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, `web/src/names.gen.ts`, `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, `web/src/codes.gen.ts`, [Naming](../reference/naming.md), [Product Limits](../reference/limits.md), [Refusal Codes](../reference/refusal-codes.md) (`docs/reference/refusal-codes.md`), [Registries](../reference/registries.md), and generated blocks in [Compatibility and Epochs](compatibility-and-epochs.md), [Folders and Environment](../reference/folders-and-environment.md), and [Glossary](../reference/glossary.md) |
 
 Two cross-language subsystems remain manual mirrors and require synchronized edits plus parity tests whenever their contracts change:

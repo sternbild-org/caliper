@@ -47,7 +47,7 @@ struct CALIPER_CPP_API CudaObservation {
 };
 
 inline const CudaObservation* cuda_observation(const TensorView& t) {
-    return t.device.is_cuda() ? t.to_cpu.target<CudaObservation>() : nullptr;
+    return t.to_cpu.target<CudaObservation>();
 }
 
 struct CALIPER_CPP_API CudaStage {
@@ -58,7 +58,7 @@ struct CALIPER_CPP_API CudaStage {
 };
 
 inline const CudaStage* cuda_stage(const TensorView& t) {
-    return t.device.is_cuda() ? t.to_cpu.target<CudaStage>() : nullptr;
+    return t.to_cpu.target<CudaStage>();
 }
 
 }  // namespace caliper::detail

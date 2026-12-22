@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compute/device/device_adapter.h"
 #include "compute/live/audio_gate.h"
 #include "caliper/live.h"
 #include "caliper/live_net.h"
@@ -27,8 +28,6 @@ namespace caliper_live {
 
 // Reader and discovery code use the same test for the backing of a mapping.
 bool shm_size_ok(const struct stat& st, uint64_t len);
-int reserve_backing(int fd, uint64_t len);
-std::shared_ptr<void> map_view_segment(const char* name, uint64_t len);
 
 inline std::string cstr(const char* p, size_t cap) { return std::string(p, strnlen(p, cap)); }
 
@@ -37,7 +36,8 @@ inline std::string cstr(const char* p, size_t cap) { return std::string(p, strnl
 // it after its last use of the mapping.
 class ShmSource : public Source {
 public:
-    explicit ShmSource(std::string session) : session_(std::move(session)) {}
+    ShmSource(std::string session, caliper::device::DeviceAdapter& adapter, std::shared_ptr<void> device)
+        : session_(std::move(session)), adapter_(adapter), device_(std::move(device)) {}
 
     virtual bool prepare(const std::string& name, const struct stat& identity) = 0;
     virtual std::string claim(const CaliperLiveControl& ctl) = 0;
@@ -192,8 +192,6 @@ protected:
     virtual bool admitted() const = 0;
     virtual bool producer_present() const = 0;
     virtual bool control_has_name() const = 0;
-    virtual bool attach_buffer(const std::shared_ptr<void>& mapping, size_t len,
-                               std::shared_ptr<void>& buffer) = 0;
 
     void detach(bool clear_pid) {
         if (!ctl_ || !admitted()) return;
@@ -225,7 +223,8 @@ protected:
         Layout      layout;
         std::shared_ptr<void> mapping;
         CaliperLiveSegmentHeader* hdr = nullptr;
-        std::shared_ptr<void> buffer;
+        caliper::device::ExternalMemory memory;
+        CaliperDeviceKind device = CALIPER_DEV_CPU;  // POSIX mapping without a device wrapper
     };
 
     // Back to the claim before the last take(): the old current claim is what the view still shows.
@@ -239,7 +238,9 @@ protected:
     }
 
     void fill(const Mapped& m, uint32_t s, const CaliperLiveSlotMeta& meta, Snapshot* out) {
-        out->mtl_buffer = m.buffer.get();
+        out->memory = m.memory;
+        out->device = m.device;
+        out->device_index = 0;  // local mappings use the session device
         out->host_base = m.mapping.get();
         out->byte_offset = m.layout.slot_offset[s];
         out->aux_offset = m.aux_count ? m.layout.aux_offset[s] : 0;
@@ -316,8 +317,17 @@ protected:
             e.segment_bytes < sizeof(CaliperLiveSegmentHeader) || e.segment_bytes % page_size())
             return false;
 
-        m->mapping = map_view_segment(e.segment, e.segment_bytes);
-        if (!m->mapping) return false;   // removed before we got here
+        const int fd = shm_open(e.segment, O_RDWR, 0);
+        if (fd < 0) return false;
+        std::string reason;
+        caliper::device::SegmentFile file{fd};
+        auto buffer = adapter_.open_segment({{}, e.segment_bytes, 0, &file, device_.get()}, reason);
+        close(fd);
+        if (!buffer) return false;
+        m->memory = std::move(buffer->memory);
+        m->memory.read_only = true;
+        m->mapping = {m->memory.owner, buffer->host_pointer};
+        m->device = m->memory.kind == caliper::device::ExternalKind::HostMemory ? CALIPER_DEV_CPU : adapter_.kind();
         // A new producer of the same token can link the same view name.
         if (!control_has_name()) return false;
         auto* h = static_cast<CaliperLiveSegmentHeader*>(m->mapping.get());
@@ -340,7 +350,6 @@ protected:
             layout.segment_bytes != e.segment_bytes || layout.stats_bytes != e.stats_bytes ||
             layout.aux_bytes != e.aux_bytes || !header_ok(&layout, e.segment_bytes, nullptr))
             return false;
-        if (!attach_buffer(m->mapping, static_cast<size_t>(e.segment_bytes), m->buffer)) return false;
         // A fresh mapping: claims a previous (dead or detached) viewer left are
         // ours to clear; nothing of ours reads this segment yet.
         store_seqcst(&h->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
@@ -368,12 +377,17 @@ protected:
     uint64_t            start_ms_ = 0;
     std::shared_ptr<void> control_;
     CaliperLiveControl* ctl_ = nullptr;
+    caliper::device::DeviceAdapter& adapter_;
+    std::shared_ptr<void> device_;
     int32_t             pid_ = 0;
     bool owns_claims_ = true;  // Host reads return their slots when the source closes.
     uint64_t            gen_seen_ = UINT64_MAX;
     std::vector<Mapped> maps_;
 };
 
-std::unique_ptr<ShmSource> make_reader(const std::string& session, void* device, std::string* error);
+std::unique_ptr<ShmSource> make_reader(const std::string& session, caliper::device::DeviceAdapter& adapter,
+                                       std::shared_ptr<void> device);
+std::unique_ptr<ShmSource> open_mapping(const std::string& session, void* native_device,
+                                        std::string* error, OpenFail* why, caliper::device::DeviceAdapter* adapter);
 
 }  // namespace caliper_live

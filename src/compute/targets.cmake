@@ -1,3 +1,6 @@
+# The host, live reader and producer all use the device registry.
+add_subdirectory(src/compute/device)
+
 # The graphics layer of the renderer core (src/compute/gfx, gfx.h): its backend-neutral core
 # (validation, handles, the uniform arena, frames, serials, readback) and the recording
 # backend that the headless tests use. Portable C++17 with no graphics API and nothing
@@ -32,7 +35,7 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/live/audio.cmake")
 
 # POSIX session client and reader. The headless tests link this without the app
-# or viewer. The Apple buffer wrapper still uses the device selected by each caller.
+# or viewer.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(APPLE)
         set(_live_os mac)
@@ -55,18 +58,9 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/compute/live/platform/publication_${_live_os}.cpp
         src/compute/live/live_client.cpp
         src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper_live_ownership caliper_net caliper_audio_config)
+    target_link_libraries(caliper_live_posix PUBLIC caliper_live_ownership caliper_net caliper_audio_config caliper_device)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(APPLE)
-        target_sources(caliper_live_posix PRIVATE src/compute/live/platform/live_metal_mac.mm)
-        set_source_files_properties(src/compute/live/platform/live_metal_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        set_target_properties(caliper_live_posix PROPERTIES
-            OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(caliper_live_posix PUBLIC "-framework Foundation" "-framework Metal")
-    else()
-        target_link_libraries(caliper_live_posix PUBLIC ${CMAKE_DL_LIBS})
-    endif()
 endif()
 
 # The sandbox also serves the producer without a builder or a UI engine.
