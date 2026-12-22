@@ -216,8 +216,8 @@ def test_publish_and_reading_slot(tr):
     assert tr.stats()["views"]["w"]["dropped_client"] == 1
 
 
-def test_close_removes_file_and_unlinks(root):
-    t = live.SessionTransport.open()
+def test_close_removes_file_and_unlinks(tr):
+    t = tr
     f = t.session_file
     alloc_slots(t, "w", heatmap_spec(4, 4, "cpu"))
     names = [f"/{t.session}-ctl", t.segment("w").info()["segment"]]
@@ -230,13 +230,18 @@ def test_close_removes_file_and_unlinks(root):
     assert [s for s in live.list_sessions() if s["session"] == t.session] == []
 
 
+# The start of a script that streams and that a signal ends.
+DOOMED = """
+import ctypes, os, sys, torch
+from caliper import live, _ring
+t = live.SessionTransport.open(script_name="doomed.py")
+"""
+
+
 @pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
-@pytest.mark.parametrize("session_file", [True, False], ids=["file", "no-file"])
-def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, session_file):
-    code = textwrap.dedent(f"""
-        import sys, torch
-        from caliper import live, _ring
-        t = live.SessionTransport.open(script_name="doomed.py", session_file={session_file})
+@pytest.mark.parametrize("record", [True, False], ids=["record", "no-record"])
+def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, record):
+    code = DOOMED + textwrap.dedent("""
         spec = _ring.ViewSpec(kind=_ring.KIND_HEATMAP, shape=(4, 4), dtype=torch.float32,
                               device=torch.device("cpu"))
         for name in ("w", "x"):
@@ -249,6 +254,9 @@ def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, ses
         token, *segments = p.stdout.readline().split()
         names = [f"/{token}-ctl", *segments]
         assert len(names) == 3 and all(live._ext().shm_exists(n) for n in names)
+        if not record:   # as when a test deletes its data folder
+            for path in (root / "live").glob("*.json"):
+                path.unlink()
         p.send_signal(sig)
         # The script and the owner of its names hold this pipe. Its end is the exit of both.
         assert p.stderr.read() == ""
@@ -261,10 +269,7 @@ def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, ses
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux has a producer lock")
 def test_the_names_go_when_the_last_holder_of_the_producer_lock_ends(root):
-    code = textwrap.dedent("""
-        import ctypes, os
-        from caliper import live
-        t = live.SessionTransport.open(script_name="doomed.py", session_file=False)
+    code = DOOMED + textwrap.dedent("""
         # _Fork runs no fork handler, thus the child keeps the producer lock.
         if ctypes.PyDLL(None)._Fork() == 0:
             os.read(0, 1)

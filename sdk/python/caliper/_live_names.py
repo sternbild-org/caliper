@@ -1,8 +1,8 @@
-"""Owner of the shared memory names of one live session.
+"""Owner of the shared memory names of one streamed run.
 
-``SessionTransport.open`` starts this file as a small process beside the script. A name in POSIX
-shared memory keeps its pages until a process removes it, thus a script that SIGKILL ends leaves
-its names. This process waits for the end of the script and then removes the names that are left.
+``live.py`` starts this file as a small process beside the script. A name in POSIX shared
+memory keeps its pages until a process removes it, thus a script that SIGKILL ends leaves its
+names. This process waits for the end of the script and then removes the names that are left.
 The kernel reports that end, so each way in which a script can end has the same result.
 
 The wait imports nothing of Caliper. The extension loads only after the script ended without a
