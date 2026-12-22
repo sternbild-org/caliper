@@ -315,9 +315,6 @@ class SnapshotRing:
         return dropped
 
     # -- rate --------------------------------------------------------------------
-    def interval(self, rate) -> float:
-        return self.default_interval if rate is None else rate_interval(rate)
-
     def due(self, name: str, interval: float, now: float) -> bool:
         v = self._views.get(name)
         if v is None or not self._current(name, v) or now - v.last >= interval:
@@ -568,10 +565,6 @@ class SnapshotRing:
 
     def views(self) -> list[str]:
         return list(self._views)
-
-    def view_kind(self, name: str) -> int:
-        v = self._views.get(name)
-        return v.spec.kind if v is not None else 0
 
     def _current(self, name: str, v: _View) -> bool:
         return self._generation is None or v.slots[0].generation is self._generation(name)

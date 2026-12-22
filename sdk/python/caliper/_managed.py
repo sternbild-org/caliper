@@ -366,10 +366,6 @@ class ManagedRun:
         return cls(run_id, run_dir, link, _params(params), resume, parent,
                    _interventions(interventions))
 
-    def value(self, name: str):
-        """The value that parameter ``name`` gets at its registration, or ``NONE``."""
-        return self.values.get(name, NONE)
-
     # -- watch(): before the hooks ---------------------------------------------------
     def prepare(self, pkg, model, optimizer) -> None:
         """Start the server, and load the checkpoint of a fork once per process.

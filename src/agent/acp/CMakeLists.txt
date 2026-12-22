@@ -21,6 +21,8 @@ target_include_directories(caliper_builder_acp
     PRIVATE "${_caliper_repo_root}/src")
 target_link_libraries(caliper_builder_acp PUBLIC nlohmann_json::nlohmann_json Threads::Threads caliper_subprocess PRIVATE caliper_system)
 target_compile_features(caliper_builder_acp PUBLIC cxx_std_17)
+# The layers above include only these headers (tools/boundaries/includes/deps.py).
+set_target_properties(caliper_builder_acp PROPERTIES PUBLIC_HEADER "acp_client.h;agents.h")
 
 add_executable(caliper-acp-harness harness_main.cpp)
 target_link_libraries(caliper-acp-harness PRIVATE caliper_builder_acp)
