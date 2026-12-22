@@ -18,6 +18,7 @@ Exit status: 0 when the host names no instrument, 1 when it does, 2 on bad input
 """
 
 import argparse
+from collections import Counter
 import pathlib
 import re
 import sys
@@ -33,6 +34,13 @@ SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".i
 # for window titles or ids, so they are not handled.
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 BEGIN_TITLE = re.compile(r'\bImGui::Begin\s*\(\s*"((?:[^"\\\n]|\\.)*)"')
+
+
+# The remaining faults on the main branch. Each entry permits one title in one file.
+# Issue #245: the host holds the guide text of five MNIST instruments, thus the
+# instrument of another person cannot supply one. Remove the entries when it closes.
+BASELINE = Counter(("src/runtime/loading/workspace_loading.cpp", title) for title in (
+    "Class Separation", "Decision Boundary", "Digit Occlusion", "Spatial Robustness", "Stroke Evidence"))
 
 
 def manifest_names(path):
@@ -124,15 +132,24 @@ def find_hits(root, needles):
                 continue
             text = strip_comments(source.read_text(encoding="utf-8", errors="replace"))
             for number, line in enumerate(text.splitlines(), start=1):
-                # The built-in guide displays the title from each MNIST manifest.
-                # Check the IDs and the remaining text even on a guide row.
-                if rel == pathlib.Path("src/runtime/loading/workspace_loading.cpp"):
-                    line = re.sub(r'^(\s*\{"[a-z_]+", \{)"[^"]+",', r"\1", line)
                 for match in STRING_LITERAL.finditer(line):
                     literal = match.group(1)
                     if literal in needles:
                         hits.append((source.relative_to(root), number, literal, needles[literal]))
     return hits
+
+
+def compare(hits, baseline):
+    """Splits the hits from the baseline. Returns the new hits and the stale entries."""
+    left = Counter(baseline)
+    new = []
+    for hit in hits:
+        entry = hit[0].as_posix(), hit[2]
+        if left[entry]:
+            left[entry] -= 1
+        else:
+            new.append(hit)
+    return new, sorted(left.elements())
 
 
 def main():
@@ -149,13 +166,16 @@ def main():
     needles = collect_needles(root)
     if not needles:
         raise SystemExit("No instrument names found under examples/")
-    hits = find_hits(root, needles)
+    hits, stale = compare(find_hits(root, needles), BASELINE)
+    for path, title in stale:
+        print(f'{path}: remove the stale baseline entry "{title}"')
     if hits:
         print(f"The host names {len(hits)} instrument string(s); it must name none:")
         for path, number, literal, origin in hits:
             print(f'  {path}:{number}: "{literal}" (from {origin})')
+    if hits or stale:
         return 1
-    print(f"The host names no instrument ({len(needles)} instrument ids, names and window titles checked).")
+    print(f"The host names no instrument outside {BASELINE.total()} baseline entries ({len(needles)} instrument ids, names and window titles checked).")
     return 0
 
 
