@@ -67,10 +67,7 @@ entities and 2,048 batches in a scene), and a part the entity cannot hold: a
 primitive at an entity that holds a camera, 3-D data under a camera, whose
 children live in its 2-D pixel space, and in a 3-D scene an image that is not
 under a camera logged before it. The checks run on each call. They can examine host values and copy CUDA inputs to the CPU. An argument of the wrong type raises
-`TypeError`. Strip lengths in an MPS tensor are checked once their copy
-reaches host memory, on the network thread: a batch whose lengths do not add
-up to V, or hold a length below 1, is dropped there with a warning, and the
-call has already returned `True`. `items=`, `blend=` and the instance arrays of
+`TypeError`. For delivery, Caliper converts strip lengths to 32-bit integers. The network thread checks the converted lengths in CPU memory. If their sum differs from V or any length is below 1, it warns and drops the batch. The call can return `True` before this check. `items=`, `blend=` and the instance arrays of
 a mesh are not supported and raise `NotImplementedError`, for example
 `items= is not supported (picking and linked selection)`.
 
@@ -124,8 +121,7 @@ transforms merge into one message, the newest of each entity.
 
 ## Late Viewers
 
-A new subscriber receives a reset, the class table if present, then ready static and dynamic transforms. Cameras and retained batches follow together in path and part order. Pending copies can arrive later. It draws an entity
-whose batch was not kept from its next call.
+A new subscriber receives a reset, the class table if present, then ready static and dynamic transforms. Cameras follow in path and part order. Subscribers that negotiate `scene_pieces` also receive retained drawable batches in that order. Pending copies can arrive later. For a batch that the scene did not keep, the viewer must wait for a new call.
 
 [](){#caliper.Scene}
 ## `Scene`
