@@ -2,6 +2,7 @@
 #include "gpu/colormaps/colormap_coeffs.h"
 #include "gpu/colormaps/colormap_tables.h"
 #include "runtime/renderer/host_renderer.h"
+#include "compute/device/tensor_extent.h"
 #include <caliper/services/log_v1.h>
 
 #include <cmath>
@@ -102,41 +103,7 @@ bool is_contiguous(const CaliperTensor& t) {
     return true;
 }
 
-int dtype_size(CaliperDType d) {
-    switch (d) {
-        case CALIPER_DT_F32:
-        case CALIPER_DT_I32:  return 4;
-        case CALIPER_DT_F16:
-        case CALIPER_DT_BF16: return 2;
-        case CALIPER_DT_I64:  return 8;
-        case CALIPER_DT_U8:   return 1;
-    }
-    return 0;
-}
-
-// Finding #1 (C2 review): compute the tensor's extent — max linear element
-// index + 1 from shape×strides — and sanity-bound it BEFORE any device path,
-// so the bridge never forwards a tensor addressing memory it hasn't reasoned
-// about. Returns false on non-positive dims, negative strides, or overflow.
-constexpr int64_t kMaxExtentElems = int64_t(1) << 40;   // ~1e12 elements
-bool safe_extent_elems(const CaliperTensor& t, int64_t* out) {
-    if (t.ndim < 1 || t.ndim > 8) return false;
-    int64_t maxidx = 0;
-    for (int i = 0; i < t.ndim; ++i) {
-        if (t.shape[i] <= 0 || t.strides[i] < 0) return false;
-        if (t.strides[i] && t.shape[i] - 1 > (kMaxExtentElems - 1 - maxidx) / t.strides[i]) return false;
-        maxidx += (t.shape[i] - 1) * t.strides[i];
-    }
-    *out = maxidx + 1;
-    return true;
-}
-
 }  // namespace
-
-uint64_t tensor_extent_bytes(const CaliperTensor& t) {
-    int64_t extent = 0;
-    return safe_extent_elems(t, &extent) ? uint64_t(extent) * dtype_size(t.dtype) : 0;
-}
 
 // Install the host's caliper.log.v1 route for bridge rejections. Declared (not
 // in the frozen tensor_bridge.h) by ../instrument_host/host_services.cpp, which owns log_impl.
@@ -286,8 +253,8 @@ bool accept_shape(const CaliperTensor& t, CaliperDeviceKind active,
                   int64_t* extent) {
     if (t.device != CALIPER_DEV_CPU && t.device != active)
                                          { bridge_log("foreign device");   return false; }
-    if (dtype_size(t.dtype) == 0)        { bridge_log("unknown dtype");    return false; }
-    if (!safe_extent_elems(t, extent))   { bridge_log("bad extent");       return false; }
+    if (caliper::device::dtype_size(t.dtype) == 0) { bridge_log("unknown dtype");    return false; }
+    if (!caliper::device::safe_extent_elems(t, extent)) { bridge_log("bad extent");       return false; }
     if (!is_contiguous(t))               { bridge_log("non-contiguous");   return false; }
     return true;
 }
@@ -401,7 +368,7 @@ bool TensorBridge::alloc_shared(CaliperDType dtype, int32_t ndim,
         if (shape[i] <= 0) return false;
         numel *= shape[i];
     }
-    const size_t bytes = (size_t)numel * (size_t)dtype_size(dtype);
+    const size_t bytes = (size_t)numel * (size_t)caliper::device::dtype_size(dtype);
 
     const uint64_t tex = renderer_.tex_create_rgba8(w, h);
     if (tex == 0) { bridge_log("alloc_shared: tex_create failed"); return false; }
@@ -494,7 +461,7 @@ bool TensorBridge::update_texture_from_alloc(CaliperTextureId tex, CaliperAllocI
 
     // The adapter checked the allocation length at import. Each update must
     // stay inside that declared window, even when the allocation is larger.
-    const uint64_t bytes = (uint64_t)extent * (uint64_t)dtype_size(desc->dtype);
+    const uint64_t bytes = (uint64_t)extent * (uint64_t)caliper::device::dtype_size(desc->dtype);
     if (offset_bytes > alloc.size_bytes || bytes > alloc.size_bytes - offset_bytes) {
         bridge_log("update_alloc: window out of imported bounds"); return false;
     }

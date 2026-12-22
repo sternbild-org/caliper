@@ -14,10 +14,10 @@
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
 #include "runtime/renderer/host_renderer.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
 #include "protocol/env_gen.h"
 #include "compute/gfx/gfx.h"
 #include "compute/device/device_adapter.h"
+#include "compute/device/tensor_extent.h"
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
 #include "runtime/ui/frame_textures.h"
@@ -692,7 +692,7 @@ public:
         if (dst == nil) return false;
         if (t.device != interop_device()) return false;
         std::string error;
-        auto view = caliper::device::wrap(t, 0, tensor_extent_bytes(t), error);
+        auto view = caliper::device::wrap(t, 0, caliper::device::tensor_extent_bytes(t), error);
         if (!view) return false;
         id<MTLBuffer> src = (__bridge id<MTLBuffer>)view->data;
         if (src.device.registryID != device_.registryID) return false;

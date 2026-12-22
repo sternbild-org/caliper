@@ -54,9 +54,9 @@
 #include <GLFW/glfw3.h>           // sees VK_VERSION_1_0 -> vulkan support on
 
 #include "runtime/renderer/host_renderer.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
 #include "protocol/env_gen.h"
 #include "compute/device/device_adapter.h"
+#include "compute/device/tensor_extent.h"
 #include <caliper/services/tensor_bridge_v1_2.h>   // CALIPER_ALLOC_HANDLE_OPAQUE_WIN32
 
 #include <imgui.h>
@@ -599,7 +599,7 @@ public:
 
         if (t.dtype != CALIPER_DT_F32 && t.dtype != CALIPER_DT_U8)
             return dev_bail("dtype not f32/u8");
-        const uint64_t bytes = tensor_extent_bytes(t);
+        const uint64_t bytes = caliper::device::tensor_extent_bytes(t);
         if (!bytes) return dev_bail("invalid tensor extent");
 
         if (!pairing_->current()) return dev_bail("Device context init failed");
@@ -787,7 +787,7 @@ public:
 
         if (desc.dtype != CALIPER_DT_F32 && desc.dtype != CALIPER_DT_U8)
             return dev_bail("import-update: dtype not f32/u8");
-        const uint64_t bytes = tensor_extent_bytes(desc);
+        const uint64_t bytes = caliper::device::tensor_extent_bytes(desc);
         if (!bytes) return dev_bail("invalid tensor extent");
         // offset + bytes <= size, phrased to never overflow.
         if (bytes > (uint64_t)src.size || offset_bytes > (uint64_t)src.size - bytes)
