@@ -3,7 +3,7 @@
 #pragma once
 
 #include "core/source_gate.h"
-#include "runtime/draw/pick_mask.h"
+#include "runtime/scene/pick_mask.h"
 #include "runtime/interface_engine/ui_limits.h"
 
 #include <nlohmann/json.hpp>

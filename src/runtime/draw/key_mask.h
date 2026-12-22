@@ -1,7 +1,7 @@
 #pragma once
 
 #include "compute/gfx/gfx.h"
-#include "runtime/draw/pick_mask.h"
+#include "runtime/scene/pick_mask.h"
 
 #include <map>
 #include <memory>

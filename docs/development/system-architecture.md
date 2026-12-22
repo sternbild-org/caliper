@@ -81,6 +81,7 @@ The module that owns a concept sits below its users. A mutual include makes each
 | `runtime` | `live` | `interface_engine` | The scene provides the viewport for a piece. |
 | `runtime` | `interface_engine` | `loading` | A panel reports its load stage to the page. |
 | `runtime` | `live` | `scene` | The scene controller applies pointer motion to the camera. |
+| `runtime` | `draw` | `interface_engine` | The draw runtime checks the Luau source of a piece before it builds the piece. |
 | `app` | `builder` | `alive` | The builder draws the activity indicators that `alive` maintains. |
 | `app` | `alive` | `chat` | The indicators read the header and items of the conversation. |
 | `app` | `builder` | `api` | The session uses the response format of the launch command. |
@@ -165,7 +166,7 @@ Most properties do not hold. The table states the state of each property.
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
-| Ordered layers | Partly holds. CI checks the layer folders. No two modules in `protocol` or `app` include each other. Mutual includes remain in `compute`, between `device` and both `gfx` and `producer`. They also remain in `runtime`, between `embed` and both `live` and `renderer`, between `renderer` and `tensor_bridge`, and between `draw` and `interface_engine`. |
+| Ordered layers | Partly holds. CI checks the layer folders. No two modules in `protocol` or `app` include each other. Mutual includes remain in `compute`, between `device` and both `gfx` and `producer`. They also remain in `runtime`, between `embed` and both `live` and `renderer`, and between `renderer` and `tensor_bridge`. |
 | Enforced boundaries | Partly holds. [CI](ci.md#source-boundaries) checks includes and imports. Native includes, Caliper Py imports and Caliper JS imports pass without exceptions. The session uses `LuauChecks` for piece analysis. The `blueprint.check` command applies the frame budget and shares its warning format with offscreen draws. No file in `core` includes a header from `runtime`. CMake checks some links. |
 | One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. The Jobs tray and command clients read [job and app events](../reference/wire-protocol.md#command-events) from the workspace ring. Deferred actions in `src/app/application/frame_loop.cpp`, the Luau run controls and the live run bar still change state outside the queue. Slow commands drain on a job thread while the frame skips the session, and approval cards close after a wait. |
 | One name per concept | Partly holds. `registry/names.toml` defines the terms for the [Glossary](../reference/glossary.md#terms). CI rejects an increase in the count of a retired word. Use `tools/registry.py --retired-uses` to list the remaining uses. |

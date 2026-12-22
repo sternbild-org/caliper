@@ -2,7 +2,7 @@
 // blueprint_offscreen.cpp: a blueprint or one panel drawn into an offscreen canvas
 // (blueprint_offscreen.h).
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
-#include "runtime/draw/pick_mask.h"
+#include "runtime/scene/pick_mask.h"
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_entities.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"

@@ -7386,7 +7386,7 @@ status = "active"
 class = "input_safety"
 value = 4194304
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
+    { file = "src/runtime/scene/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
 ]
 
 [limit.piece_pick_snapshot_wait_ms]
@@ -7396,7 +7396,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
+    { file = "src/runtime/scene/pick_mask.h", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
 ]
 
 [limit.instrument_process_frame_input]
