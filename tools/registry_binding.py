@@ -15,7 +15,7 @@ REPO_BLOB_URL = "https://github.com/sternbild-org/caliper/blob/main"
 VERSIONS_CMAKE_REL = "cmake/caliper_versions.gen.cmake"
 VERSIONS_CPP_REL = "src/protocol/caliper_versions.gen.h"
 VERSIONS_PYTHON_REL = "sdk/python/caliper/_versions_gen.py"
-VERSIONS_TS_REL = "web/src/versions.gen.ts"
+VERSIONS_TS_REL = "sdk/js/versions.gen.ts"
 REGISTRIES_INDEX_REL = "docs/reference/registries.md"
 
 _CMAKE_CANONICAL_ALIASES: tuple[tuple[str, str], ...] = (
@@ -57,6 +57,7 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Demo Catalog",
         "Built-in and external demos, pinned commits, Python features, licenses, and asset downloads.",
     ),
+    "events": ("Command Events", "Event kinds, public fields and state records for jobs and the app."),
     "offerings": (
         "Offerings",
         "Caliper offerings, summaries, availability status, order, and documentation paths.",
@@ -275,7 +276,7 @@ def render_versions_python(data: Mapping[str, Any]) -> str:
 
 
 def render_versions_ts(data: Mapping[str, Any]) -> str:
-    """Render web/src/versions.gen.ts from registry/versions.toml."""
+    """Render sdk/js/versions.gen.ts from registry/versions.toml."""
     lines = [f"// {_gen_banner('versions')}"]
     active = _active_entries(data)
 

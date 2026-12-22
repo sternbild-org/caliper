@@ -282,8 +282,6 @@ struct Blueprint {
 
 // The format version of a blueprint (always kFormatVersion).
 std::int64_t required_version(const Blueprint& blueprint);
-// The format version of a primitive (always kFormatVersion).
-std::int64_t primitive_version(Primitive p);
 
 bool operator==(const Transform& a, const Transform& b);
 bool operator==(const Source& a, const Source& b);

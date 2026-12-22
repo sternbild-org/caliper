@@ -299,7 +299,8 @@ Codes under `command.*` originate from `src/core/commands/registry.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `command.approval_timeout` | `src/core/commands/registry.cpp` | A user approval card expires after 120 seconds without a user decision. |
+| `command.busy` | `src/core/commands/command.cpp` | An immediate command needs a resource that another job or process holds. |
+| `command.cancelled` | `src/core/commands/registry.cpp` | The caller cancels a command before the person answers its approval. |
 | `command.bad_descriptor` | `src/core/commands/registry.cpp` | A command descriptor declares an invalid name, bad schema, or duplicate registration. |
 | `command.bad_schema` | `src/core/commands/schema.cpp` | A command JSON Schema definition is malformed or uses unsupported schema keywords. |
 | `command.denied` | `src/core/commands/registry.cpp` | The user or active permission mode denies command execution. |
@@ -769,7 +770,7 @@ Codes under `resolve.*` originate from `src/core/session/resolve.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `resolve.bad_transform` | `src/core/session/operator_steps.cpp` | A transform step in an operator chain is not a runnable operator. |
-| `resolve.busy` | `src/app/builder/blueprint_page.cpp` | Panel data resolution waits because a background loader mutates the workspace store. |
+| `resolve.busy` | `src/runtime/blueprint_runtime/blueprint_runtime.cpp` | A panel source reports a busy loader. The runtime keeps the last complete frame. |
 | `resolve.cycle` | `src/core/session/resolve.cpp` | Derived source resolution finds a cycle in `from` links. |
 | `resolve.failed` | `src/core/session/resolve.cpp` | The blueprint resolver catches an unexpected exception during panel source resolution. |
 | `resolve.not_a_tensor` | `src/core/session/resolve.cpp` | A tensor transform or tensor slot receives a tabular source instead of a tensor. |
@@ -929,4 +930,5 @@ Retired codes stay in the registry with a replacement reference instead of silen
 
 | Code | Replaced By | Source | Summary |
 |---|---|---|---|
+| `command.approval_timeout` | `command.cancelled` | `src/core/commands/registry.cpp` | Former refusal when an approval had a time limit. A card now stays open until a decision or cancellation. |
 | `piece.ui_check_timeout` | `piece.ui_type_error` | `src/runtime/interface_engine/ui_vm.cpp` | Former refusal when the Luau static type check exceeded the removed 0.5 s module time limit. |

@@ -6,7 +6,7 @@ The `caliper` executable is the first embedder. The second is `examples/embed_ho
 
 This page describes the Caliper C++ view part interface, not Instrument ABI. Instruments link Caliper SDK (`caliper::sdk`) and use [Instrument ABI](../instruments/instrument-contract.md) (`caliper/abi.h`) and [C++ Sugar](../instruments/cpp-sugar.md). The header `caliper/embed.h` sits on a separate include root, so an instrument cannot `#include <caliper/embed.h>`. If both packages share one prefix, the header remains reachable as `<caliper-embed/caliper/embed.h>` through the `sdk/c/include/` root of Caliper SDK. Install the two packages into separate prefixes for full separation.
 
-The Caliper C++ view part runs with Metal on Apple Silicon and with Vulkan and an `HWND` on Windows. `CALIPER_EMBED_API_VERSION` is 2, and the interface version is `2.0.0` (`CALIPER_EMBED_VERSION_MAJOR = 2`, `MINOR = 0`, `PATCH = 0`, as [Versions](#versions) explains).
+The Caliper C++ view part runs with Metal on Apple Silicon and with Vulkan and an `HWND` on Windows. `CALIPER_EMBED_API_VERSION` is 2, and the interface version is `2.1.0` (`CALIPER_EMBED_VERSION_MAJOR = 2`, `MINOR = 1`, `PATCH = 0`, as [Versions](#versions) explains).
 
 ## Core Calls
 
@@ -107,7 +107,7 @@ if ((lib >> 16) != CALIPER_EMBED_VERSION_MAJOR ||
 }
 ```
 
-The macros are integer constant expressions, so `#if` can test them. The call needs no core and may run on any thread. `CALIPER_EMBED_HAVE_VIEWS` stays defined as 1 for code that tests for the views. The [`caliper-embed` package](#caliper-embed-package) carries the same version (`2.0.0`).
+The macros are integer constant expressions, so `#if` can test them. The call needs no core and may run on any thread. `CALIPER_EMBED_HAVE_VIEWS` stays defined as 1 for code that tests for the views. The [`caliper-embed` package](#caliper-embed-package) carries the same version (`2.1.0`).
 
 ## Host Service Access
 
@@ -177,6 +177,16 @@ The texture is the own copy of the pixels in the view, and the core reads the so
 A different `vmin`, `vmax` or `colormap` on an existing f32 view re-pins the mapping of the bridge entry. The core then maps the new tensor into the **same** texture, and `creates` does not change. A different shape or dtype recreates the texture (`creates += 1`). The core builds the new texture before it releases the old one, so a failed recreate leaves the old view intact.
 
 <!-- c-api types sdk/c/include/caliper/embed.h CaliperViewInfo level=0 -->
+
+### Copy Counters and Frame Statistics
+
+Caliper Py reads [copy counters](../instruments/rendering.md#copy-counters-and-frame-statistics) through the same calls as other hosts. Use `caliper_core_view_copies` for one tensor or stream. Use `caliper_core_frame_stats` for the last frame and the window since the last reset. A reset keeps the total frame count.
+
+Metal reports timing data and update counts by path when `CALIPER_METAL_STATS` is on. The callback must copy each path that it needs after the call.
+
+<!-- c-api types sdk/c/include/caliper/embed.h CaliperViewCopies CaliperFrameStats CaliperUpdateCountFn -->
+
+<!-- c-api calls sdk/c/include/caliper/embed.h caliper_core_frame_stats -->
 
 ### Threading
 
@@ -256,7 +266,7 @@ The header defines these feature macros and client flags:
 | `lib/cmake/caliper-embed/` | `caliper-embed-config.cmake`, its version file and the exported target. |
 | `share/caliper-embed/` | `LICENSE` and `NOTICE`. |
 
-`find_package(caliper-embed CONFIG)` gives one imported target, `caliper::embed`, which carries the library and the include root `include/caliper-embed`. On macOS the library needs macOS 14 (Sonoma) or later. The package sets `CALIPER_MACOS_MIN` to its minimum, `14.0` by default. It makes that value `CMAKE_OSX_DEPLOYMENT_TARGET` unless the project, `-DCMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` chose one. The package version is the interface version ([Versions](#versions)), `2.0.0`, with the CMake `SameMajorVersion` rule: a request for 2.0 accepts 2.x, and a request for 3 refuses it. In the core build, `caliper::embed` is an alias of the `caliper_embed` target, so one `target_link_libraries` line works in the tree and outside it.
+`find_package(caliper-embed CONFIG)` gives one imported target, `caliper::embed`, which carries the library and the include root `include/caliper-embed`. On macOS the library needs macOS 14 (Sonoma) or later. The package sets `CALIPER_MACOS_MIN` to its minimum, `14.0` by default. It makes that value `CMAKE_OSX_DEPLOYMENT_TARGET` unless the project, `-DCMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` chose one. The package version is the interface version ([Versions](#versions)), `2.1.0`, with the CMake `SameMajorVersion` rule: a request for 2.0 accepts 2.x, and a request for 3 refuses it. In the core build, `caliper::embed` is an alias of the `caliper_embed` target, so one `target_link_libraries` line works in the tree and outside it.
 
 ### Shared Library
 

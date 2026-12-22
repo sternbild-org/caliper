@@ -7,7 +7,7 @@ import {
   waitForBlueprintDraw, type Json, type MockApp,
 } from './blueprint-mock.js';
 import { REPO, shotPath } from './util.js';
-import { HOUSE_PIGMENTS, TOKENS } from '../src/render/palette.gen.js';
+import { HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
 
 const DASHBOARD = {
   caliper_blueprint: 4,
@@ -613,7 +613,8 @@ test.describe('HTML Page States', () => {
     await expect(links.nth(0)).toHaveText('Run 42');
     await expect(links.nth(0)).toHaveAttribute('href', `${ORIGIN}/v0/blueprint?token=${TOKEN}&instrument=run42-dashboard`);
     await expect(page.locator(PAGE_CANVAS)).toHaveCount(0);
-    expect(app.requests.map((r) => r.name)).toEqual(['instrument.list']);
+    expect(app.requests.map((r) => r.name)).toEqual(['instrument.list', 'events.wait']);
+    expect(app.requests[1].args).toEqual({ job: 1, snapshot: true });
   });
 
   test('a refused token draws nothing of the instrument', async ({ page }) => {

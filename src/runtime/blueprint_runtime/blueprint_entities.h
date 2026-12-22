@@ -2,12 +2,9 @@
 // The entities of a scene panel in the blueprint runtime
 // (design/instrument-interface.md, Scene Entities).
 //
-// A BlueprintScene holds the batches that one scene panel builds from the blueprint's
-// own sources: each entity under the reserved root "blueprint/" of the panel's
-// scene, and the overlays of annotations under "blueprint-overlay/". The runtime
-// writes an entity again when its source has a new generation, when the
-// cursor moves or when a reference that its chain reads changes, at most
-// once a frame.
+// A BlueprintScene holds the entity batches under "blueprint/" in one scene panel.
+// The runtime updates each entity at most once per frame when its source,
+// cursor or a reference in its chain changes.
 //
 // Threads: the frame thread only. Defined in blueprint_entities.cpp.
 #include <cstdint>
@@ -18,10 +15,6 @@
 #include <core/session/resolve.h>
 #include <core/session/values.h>
 #include <core/blueprint/blueprint.h>
-
-namespace caliper_scene {
-struct Batch;  // scene/scene.h
-}
 
 namespace caliper_host {
 
@@ -37,11 +30,6 @@ public:
     void set_entities(const caliper_builder::blueprint::Panel& panel,
                       const caliper_builder::PanelData& data,
                       const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
-    // An overlay batch at "blueprint-overlay/<path>": the outline of a threshold's
-    // plane or a band's slab on the data box (blueprint_annotations.h).
-    void set_overlay_batch(const std::string& path, const caliper_scene::Batch& batch);
-    // Removes the batch at an entity's or an overlay's path.
-    void clear(const std::string& path);
     // The pick fields of a hit on item `item` of the entity at `path`, or
     // empty when the path is not an entity of the panel.
     std::optional<caliper_builder::PickFields> pick_fields(const std::string& path, std::uint64_t item) const;

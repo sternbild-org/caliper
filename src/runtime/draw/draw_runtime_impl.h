@@ -1,7 +1,7 @@
 #pragma once
 // The state of a DrawRuntime (draw_runtime.h), which draw_runtime.cpp (the
 // render graph), draw_pick.cpp (the item map) and draw_text.cpp (the labels)
-// share. Internal to src/host/draw.
+// share. Internal to src/runtime/draw.
 //
 // The item map and the text table read `slots`: the slot of a resource that
 // the piece's pick or text names keeps a CPU copy of the version that the

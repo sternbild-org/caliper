@@ -60,7 +60,14 @@ private:
 // A command in the session's queue.
 class QueuedCommand final : public PendingCommand {
 public:
-    explicit QueuedCommand(std::future<CommandResult> f) : f_(std::move(f)) {}
+    explicit QueuedCommand(std::future<CommandResult> f, std::function<void()> cancel = {}, bool follow = false)
+        : f_(std::move(f)), cancel_(std::move(cancel)), follow_(follow) {}
+    bool follows_events() const override { return follow_; }
+    ~QueuedCommand() override {
+        // A delivered answer consumes the future. Only an abandoned request
+        // still needs to interrupt its wait.
+        if (cancel_ && f_.valid()) cancel_();
+    }
     bool ready() override {
         return f_.valid() && f_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
@@ -75,6 +82,8 @@ public:
 
 private:
     std::future<CommandResult> f_;
+    std::function<void()> cancel_;
+    const bool follow_;
 };
 
 std::string refused(const std::string& id, const char* code, const char* message, const char* where) {
@@ -93,19 +102,19 @@ public:
         try {
             RequestInvocation r = request_invocation(std::move(request));
             if (!r.refused.empty()) return ready_command(std::move(r.refused));
-            return session_command(session_, std::move(r.invocation), r.options, &encoder_);
+            return session_command(session_, std::move(r.invocation), &encoder_);
         } catch (...) {
             return ready_command(refused(request.id, caliper_codes::kCommandHandlerFailed,
                                          "The command could not be handed to the command layer.", ""));
         }
     }
 
-    std::string approval_json(const std::string& approval_id, const std::string& browser_session) override {
+    std::string approval_json(const std::string& approval_id, const std::string& browser) override {
         try {
-            return approval_state_json(approval_id, session_.queue().approval_outcome(approval_id),
-                                       session_.registry().pending_approvals(), browser_session);
+            return approval_state_json(approval_id, session_.registry().approval_decided(approval_id),
+                                       session_.registry().pending_approvals(), browser);
         } catch (...) {
-            return "{\"approval\":null,\"result\":null,\"state\":\"unknown\"}";
+            return "{\"approval\":null,\"state\":\"unknown\"}";
         }
     }
 
@@ -131,33 +140,37 @@ private:
 
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
-                                                caliper_builder::SubmitOptions options, SnapshotEncoder* encoder) {
+                                                SnapshotEncoder* encoder) {
     if (encoder && invocation.name == "page.snapshot") {
         std::string slot = snapshot_slot(invocation);
-        return encoder->pending(session.queue().submit(std::move(invocation), options), std::move(slot));
+        return encoder->pending(session.queue().submit(std::move(invocation)), std::move(slot));
     }
-    if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation), options));
+    if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation)));
     // A long poll (design/instruments.md, Long Poll): the server holds the
     // request until its PendingCommand is ready, and a thread of its own waits
     // in wait_for_events(), so that neither the server nor the frame thread
     // blocks. The hold is taken here, while the session is open, so that
     // Session::close() waits until the thread has left wait_for_events(); a
     // closed session's queue and ring answer at once.
+    const bool follow = caliper_builder::is_event_follow(invocation.args);
     auto done = std::make_shared<std::promise<CommandResult>>();
     std::future<CommandResult> result = done->get_future();
     auto hold = std::make_unique<caliper_builder::EventWaitHold>(session.events());
-    std::thread([done, hold = std::move(hold), queue = &session.queue(), ring = &session.events(),
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    std::thread([done, cancelled, hold = std::move(hold), queue = &session.queue(), ring = &session.events(),
                  inv = std::move(invocation)]() mutable {
         const std::string id = inv.id;
         CommandResult r = CommandResult::failure(id, Error(caliper_codes::kCommandHandlerFailed, "events.wait failed.", ""));
         try {
-            r = caliper_builder::wait_for_events(*queue, *ring, std::move(inv));
+            r = caliper_builder::wait_for_events(*queue, *ring, std::move(inv), cancelled.get());
         } catch (...) {
         }
         hold.reset();   // the session may close from here on
         done->set_value(std::move(r));
     }).detach();
-    return queued_command(std::move(result));
+    return std::make_unique<QueuedCommand>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
+        if (auto events = ring.lock()) events->cancel_wait(*cancelled);
+    }, follow);
 }
 
 std::shared_ptr<CommandGateway> make_session_gateway(caliper_builder::Session& session) {
@@ -184,16 +197,15 @@ RequestInvocation request_invocation(CommandRequest request) {
     r.invocation.name = std::move(request.name);
     r.invocation.args = std::move(args);
     r.invocation.origin = *origin;
+    if (*origin == CommandOrigin::viewer) r.invocation.stream_control = std::move(request.stream_control);
     // The token's client names an agent the app started, or the browser
     // session (client browser, origin ui); no other token has one.
     if (*origin == CommandOrigin::agent || *origin == CommandOrigin::ui) r.invocation.client = std::move(request.client);
-    if (*origin == CommandOrigin::ui) r.invocation.session = std::move(request.session);
+    r.invocation.connection = std::move(request.connection);
     r.invocation.agent_turn = std::move(request.agent_turn);
     r.invocation.turn_open = std::move(request.turn_open);
     r.invocation.group = std::move(request.group);
     r.invocation.preview = std::move(request.preview);
-    r.options.wait_for_approval = request.approval_wait_ms > 0;
-    r.options.approval_timeout = std::chrono::milliseconds(request.approval_wait_ms > 0 ? request.approval_wait_ms : 0);
     return r;
 }
 
@@ -205,14 +217,13 @@ std::unique_ptr<PendingCommand> queued_command(std::future<CommandResult> result
     return std::make_unique<QueuedCommand>(std::move(result));
 }
 
-std::string approval_state_json(const std::string& approval_id, const std::optional<CommandResult>& outcome,
+std::string approval_state_json(const std::string& approval_id, bool decided,
                                 const std::vector<caliper_builder::PendingApproval>& pending,
-                                const std::string& browser_session) {
+                                const std::string& browser) {
     try {
-        json j{{"approval", approval_id}, {"state", "unknown"}, {"result", nullptr}};
-        if (outcome) {
+        json j{{"approval", approval_id}, {"state", "unknown"}};
+        if (decided) {
             j["state"] = "decided";
-            j["result"] = caliper_builder::command_result_to_json(*outcome);
         } else {
             for (const auto& p : pending) {
                 if (p.approval != approval_id) continue;
@@ -222,7 +233,7 @@ std::string approval_state_json(const std::string& approval_id, const std::optio
                 j["name"] = p.invocation.name;
                 j["origin"] = caliper_builder::command_origin_name(p.invocation.origin);
                 const bool show_review = p.invocation.name != "run.start" ||
-                                         caliper_builder::browser_owns_run_approval(p, browser_session);
+                                         caliper_builder::browser_owns_run_approval(p, browser);
                 j["review"] = show_review ? p.review : json(nullptr);
                 if (show_review && p.invocation.name == "run.start") {
                     if (const auto interpreter = caliper_builder::run_review_interpreter(p.review))
@@ -233,7 +244,7 @@ std::string approval_state_json(const std::string& approval_id, const std::optio
         }
         return dump(j);
     } catch (...) {
-        return "{\"approval\":null,\"result\":null,\"state\":\"unknown\"}";
+        return "{\"approval\":null,\"state\":\"unknown\"}";
     }
 }
 

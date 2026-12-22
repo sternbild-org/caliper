@@ -243,8 +243,6 @@ bool operator==(const Blueprint& a, const Blueprint& b) {
            a.states == b.states && a.provenance == b.provenance && a.x == b.x;
 }
 
-std::int64_t primitive_version(Primitive /*p*/) { return kFormatVersion; }
-
 std::int64_t required_version(const Blueprint& /*blueprint*/) { return kFormatVersion; }
 
 Error Diagnostic::to_error() const {

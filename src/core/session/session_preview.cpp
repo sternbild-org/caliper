@@ -69,7 +69,6 @@ json Session::Impl::review_of(const CommandInvocation& inv) {
                   {"warnings", warnings_json(warnings)}};
         kept = Reviewed{invocation_key(inv), doc->id, change_lines(before, after)};
     }
-    std::lock_guard<std::mutex> lock(review_mutex);
     reviewed.push_back(std::move(kept));
     while (reviewed.size() > 256) reviewed.pop_front();
     last_review = {invocation_key(inv), review};
@@ -93,7 +92,6 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
         return content;
     }
 
-    std::lock_guard<std::mutex> lock(review_mutex);
     if (last_review.first != invocation_key(inv)) {
         const bool needs_binding = inv.name == "instrument.copy" || inv.name == "instrument.rename" ||
                                    inv.name == "instrument.remove" || inv.name == "instrument.save" ||
@@ -108,7 +106,6 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
 
 std::optional<Session::Impl::Reviewed> Session::Impl::take_reviewed(const CommandInvocation& inv) {
     const std::string key = invocation_key(inv);
-    std::lock_guard<std::mutex> lock(review_mutex);
     const auto it = std::find_if(reviewed.begin(), reviewed.end(), [&](const Reviewed& r) { return r.key == key; });
     if (it == reviewed.end()) return std::nullopt;
     Reviewed out = std::move(*it);
@@ -122,15 +119,34 @@ CommandOutput Session::Impl::review_status(const CommandContext& ctx) {
         {{"origin", command_origin_name(o)}, {"blueprint_edits", review_for(o)}, {"destructive", !user_origin(o)}});
 }
 
+CommandOutput Session::Impl::approval_cancel(const CommandContext& ctx) {
+    const auto& caller = ctx.invocation;
+    const auto id = str_arg(caller.args, "approval");
+    // The registry holds its invocation lock across the ownership check and
+    // withdrawal. A second decision cannot take the card between them.
+    for (const auto& card : registry->pending_approvals()) {
+        if (card.approval != id) continue;
+        if (!CommandOwner(card.invocation).allows(caller))
+            return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this request.",
+                        "args.approval");
+        registry->cancel_approval(id);
+        return CommandOutput::ok({{"approval", id}});
+    }
+    return fail(caliper_codes::kCommandUnknownApproval, "No command waits for approval under this ID.", "args.approval");
+}
+
+CommandOutput Session::Impl::approval_result(const CommandContext& ctx) {
+    return registry->approval_result(str_arg(ctx.invocation.args, "approval"), ctx.invocation);
+}
+
 // The person's Approve or Deny on one card, from the app's own UI or its
 // browser session (the registry refuses every other origin). The browser
 // page (client browser) decides only the card of a run start or fork that it
-// asked for itself, in the same session; every other card, an agent's loader
+// asked for itself, on the same connection; every other card, an agent's loader
 // run, an instrument write or an edit's review included, stays the app's. It
 // takes the path of the card's buttons: the queue runs the decision at its
 // next drain, so this handler, which runs inside a drain, never runs another
-// command itself, and the decided command's outcome is the queue's
-// (approval_outcome(), GET /v0/approvals/{id}).
+// command itself. The registry stores the response for approval.result.
 CommandOutput Session::Impl::approval_decide(const CommandContext& ctx) {
     const std::string approval = str_arg(ctx.invocation.args, "approval");
     const std::string decision = str_arg(ctx.invocation.args, "decision");
@@ -138,7 +154,7 @@ CommandOutput Session::Impl::approval_decide(const CommandContext& ctx) {
     const auto card = std::find_if(waiting.begin(), waiting.end(), [&](const PendingApproval& p) { return p.approval == approval; });
     if (card == waiting.end())
         return fail(caliper_codes::kCommandUnknownApproval, "No command waits for approval under this id.", "args.approval");
-    if (ctx.invocation.client == "browser" && !browser_owns_run_approval(*card, ctx.invocation.session))
+    if (ctx.invocation.client == "browser" && !browser_owns_run_approval(*card, ctx.invocation.connection))
         return fail(caliper_codes::kCommandNotAllowed,
                     "The browser page decides only the run starts and forks that it asked for; the person decides "
                     "this card in Caliper App.",
@@ -435,6 +451,7 @@ CommandOutput Session::Impl::preview_discard(const CommandContext& ctx) {
 }
 
 void Session::set_review(CommandOrigin origin, bool on) {
+    impl_->queue->check_sequence();
     impl_->review_on[static_cast<std::size_t>(origin)].store(on);
 }
 
