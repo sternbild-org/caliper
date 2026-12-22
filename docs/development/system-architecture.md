@@ -141,7 +141,7 @@ Caliper Py reads [copy counters and frame statistics](../cpp/embedding-api.md#co
 
 The native hosts register one `LuauChecks` provider from `runtime` for blueprint validation and session commands. The draw runtime uses the same provider on native hosts and in Caliper Web. Each caller passes the source check to the manifest validator in `compute`. The validator receives a verdict with the source location. Only the session requests lint findings and gesture data.
 
-The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The memory pressure suite covers jobs and the hub. The wire suite checks live programs.
+The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The wire suite checks live programs.
 
 The WGSL suite in `tests/commands/` compares compiler output with generated shaders. The Metal tests in `tests/interface/gfx/` use the renderer and the tensor bridge for colormap readbacks. The Vulkan tests there draw library pieces.
 
