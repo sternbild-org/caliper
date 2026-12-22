@@ -277,7 +277,7 @@ def test_numpy_points_reject_cuda_labels_with_cuda_default():
         plan_points(coords, labels)
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(devices=2)
 @pytest.mark.skipif(
     not torch.cuda.is_available() or torch.cuda.device_count() < 2,
     reason="requires two CUDA devices",

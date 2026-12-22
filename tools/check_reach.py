@@ -123,9 +123,16 @@ def other_suites(sidecar):
     for root in sorted(roots_seen):
         for case in python_cases([root]):
             covered[case]
-    for case in python_cases(["sdk/python/tests", "tests/acceptance", "tests/commands/interp",
-                              "-m", "gpu or window or notebook or timing"]):
-        covered[case].add("Local Python (DGX Spark)" if "cuda" in case.lower() else "Local Python (Mac)")
+    local_roots = ["sdk/python/tests", "tests/acceptance", "tests/commands/interp"]
+    # The Spark has one GPU. These tests check device mismatches across two.
+    multi_gpu = python_cases([*local_roots, "-m", "gpu(devices=2)"])
+    for case in python_cases([*local_roots, "-m", "gpu or window or notebook or timing"]):
+        if case in multi_gpu:
+            covered[case].add("Local Python (two CUDA devices)")
+        elif "cuda" in case.lower():
+            covered[case].add("Local Python (DGX Spark)")
+        else:
+            covered[case].add("Local Python (Mac)")
     for path in Path("tests/interface/headless").glob("test_*.py"):
         covered[path.as_posix()].add("Local notebook (Mac)")
 
