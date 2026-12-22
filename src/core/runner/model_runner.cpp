@@ -1484,18 +1484,15 @@ void ModelRunner::loop() {
             events.push_back(std::move(event));
             changed = true;
         };
-        if (s.shut) {
+        const bool closing = s.shut.load();
+        if (closing) {
             // Cancel pending forks before a parent's last reply can start one.
             for (auto& [id, run] : s.runs) {
-                if (finished(run->entry.state) || run->entry.stopping) continue;
+                if (run->proc || finished(run->entry.state) || run->entry.stopping) continue;
                 run->shutdown = true;
-                if (run->proc) {
-                    run->request_stop(cb::kRunStopAfterSeconds);
-                } else {
-                    run->entry.stopping = true;
-                    run->waits_for.clear();
-                    set_state(*run, "exited");
-                }
+                run->entry.stopping = true;
+                run->waits_for.clear();
+                set_state(*run, "exited");
             }
         }
         auto fail_run = [&](Run& r, const std::string& why) {
@@ -1618,6 +1615,12 @@ void ModelRunner::loop() {
                     }
                 }
                 continue;
+            }
+            // The kernel may already have an exit for a run when quit arrives.
+            // Only a live process can receive a shutdown request.
+            if (closing && r.proc && !r.entry.stopping) {
+                r.shutdown = true;
+                r.request_stop(cb::kRunStopAfterSeconds);
             }
             // 2. A fork waits for its parent's checkpoint.
             if (!r.proc && !r.waits_for.empty()) {

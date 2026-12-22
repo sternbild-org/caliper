@@ -427,7 +427,7 @@ TEST_CASE("runner: a child process writes its output to the file and reports its
 TEST_CASE("runner: terminate reaches the interpreter in a launcher's process group") {
     cr::ChildSpec spec;
     spec.program = CALIPER_RUNNER_TEST_PYTHON;
-    REQUIRE_FALSE(spec.program.empty());
+    if (spec.program.empty()) spec.program = "python3";
     spec.env = cr::current_environment();
     spec.output = fresh_dir("child-group") + "/output.log";
     // The interpreter stops its parent when it can receive SIGTERM. The
@@ -729,8 +729,39 @@ struct StandIn {
 
 }  // namespace
 
-TEST_CASE("runner: app shutdown sends the stop action and publishes the process exit") {
-    REQUIRE_FALSE(std::string(CALIPER_RUNNER_TEST_PYTHON).empty());
+TEST_CASE("runner: app shutdown preserves an exit that the kernel already reported") {
+    Workspace w("runner_exit_before_quit");
+    std::ofstream(w.ws + "/scripts/stand_in_run.py") << "raise SystemExit(7)\n";
+    Events sink;
+    PassGate gate;
+    gate.close_at = 1;
+    cr::ModelRunner::Options options;
+    options.workspace = w.ws;
+    options.python = w.python.empty() ? "python3" : w.python;
+    options.before_pass = [&] { gate.before_pass(); };
+    cr::ModelRunner runner(options);
+    runner.set_event_sink(&sink);
+    struct Release {
+        PassGate& gate;
+        ~Release() { gate.open(); }
+    } release{gate};
+    cb::RunEntry run;
+    REQUIRE(!runner.start(w.start({}, json::object(), "base"), &run));
+    const auto pids = runner.running_pids();
+    REQUIRE(pids.size() == 1);
+    siginfo_t status{};
+    REQUIRE(::waitid(P_PID, pids.front(), &status, WEXITED | WNOWAIT) == 0);
+    REQUIRE(status.si_status == 7);
+    runner.begin_shutdown();
+    gate.open();
+    runner.shutdown();
+    REQUIRE_FALSE(sink.events.empty());
+    CHECK(sink.events.back().fields.at("end") == "error");
+    CHECK(sink.events.back().fields.at("exit_code") == 7);
+}
+
+TEST_CASE("runner: app shutdown sends the stop action and publishes the process exit" *
+          doctest::skip(std::string(CALIPER_RUNNER_TEST_PYTHON).empty())) {
     struct Sink final : cb::EventSink {
         std::promise<bool> ready;
         std::promise<cb::Event> end;
