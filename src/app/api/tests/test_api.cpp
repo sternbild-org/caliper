@@ -1980,6 +1980,104 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK(p.text.find(person, p.text.find(person) + 1) == std::string::npos);
 }
 
+// A headless session (--headless): the app with no window and no display
+// server, drawing into the renderer's offscreen canvas. DISPLAY and
+// WAYLAND_DISPLAY are empty, so the app would fail if it started GLFW.
+TEST_CASE("api: the headless app serves every endpoint from its canvas and stops on SIGTERM") {
+    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
+    if (!exe || !*exe || !instruments || !*instruments) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE or CALIPER_TEST_INSTRUMENTS is not set: run the ctest entry caliper_cli_app_headless");
+        return;
+    }
+    TempDir t("app-headless");
+    const std::string data = t.str("data");
+    fs::create_directories(t.str("user-instruments"));
+    // The person's token comes from a file only its owner can read, as a
+    // session container passes it.
+    const std::string token_file = t.str("api-token");
+    const std::string person = caliper_net::random_token();
+    std::ofstream(token_file) << person << "\n";
+    fs::permissions(token_file, fs::perms::owner_read | fs::perms::owner_write);
+    Proc p;
+    REQUIRE(p.start(exe, {"--headless", "--instruments", instruments, "--api", "--api-port", "0",
+                          "--api-token-file", token_file},
+                    {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
+                     "CALIPER_WINDOW_SIZE=640x400", "DISPLAY=", "WAYLAND_DISPLAY="}));
+    while (p.text.find("[api] Caliper API on ") == std::string::npos && !p.eof && !p.exited()) {
+        p.read_some(20);
+    }
+    p.read_some(0);
+    if (p.text.find("renderer could not start") != std::string::npos) {
+        const char* require = std::getenv("CALIPER_REQUIRE_GPU");
+        REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
+        MESSAGE("caliper --headless --api: run skipped: no GPU");
+        return;
+    }
+    REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
+    CHECK(p.text.find("GLFW") == std::string::npos);
+
+    const std::string api_file = (fs::path(data) / "api.json").string();
+    REQUIRE(fs::exists(api_file));
+    std::ifstream af(api_file);
+    const Json api = parse_json(std::string((std::istreambuf_iterator<char>(af)), std::istreambuf_iterator<char>()));
+    uint64_t port64 = 0;
+    REQUIRE(api.find("port")->get_u64(&port64));
+    const uint16_t port = (uint16_t)port64;
+
+    Response info = http(port, "GET", "/v0/info", bearer(person));
+    REQUIRE(info.status == 200);
+
+    // A capture: the canvas at the size asked for, at a scale of 1, not one colour.
+    auto capture = [&](std::vector<uint8_t>* px) {
+        Response r = http(port, "GET", "/v0/capture.png", bearer(person));
+        REQUIRE_MESSAGE(r.status == 200, r.body);
+        int w = 0, h = 0;
+        REQUIRE(decode_png(r.body, &w, &h, px));
+        CHECK(w == 640);
+        CHECK(h == 400);
+        std::unordered_set<uint32_t> colours;
+        for (size_t i = 0; i < (size_t)w * (size_t)h; ++i) {
+            uint32_t c;
+            std::memcpy(&c, px->data() + 4 * i, 4);
+            colours.insert(c);
+        }
+        CHECK(colours.size() > 1);
+    };
+    std::vector<uint8_t> landing, page;
+    capture(&landing);
+
+    // The launch of the hello_world fixture changes what the canvas shows.
+    Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(person));
+    REQUIRE_MESSAGE(launched.status == 200, launched.body);
+    const auto active = [&] {
+        Response r = http(port, "GET", "/v0/instruments", bearer(person));
+        REQUIRE(r.status == 200);
+        for (const Json& e : parse_json(r.body).find("instruments")->items())
+            if (e.find("id")->as_string() == "ai.caliperapp.hello-world") {
+                const std::string now = e.find("status")->as_string();
+                REQUIRE_MESSAGE((now == "ACTIVE" || now == "PENDING" || now == "READY"), now);
+                return now == "ACTIVE";
+            }
+        return false;
+    };
+    while (!active()) {
+        REQUIRE_MESSAGE(!(p.eof || p.exited()), p.text);
+        p.read_some(20);
+    }
+    capture(&page);
+    CHECK(page != landing);
+
+    // SIGTERM ends the session in its normal order: the API file goes,
+    // nothing listens, and no layout was written.
+    REQUIRE(p.stop());
+    CHECK_MESSAGE(p.wait() == 0, p.text);
+    CHECK_FALSE(fs::exists(api_file));
+    CHECK_FALSE(fs::exists(fs::path(data) / "imgui.ini"));
+    CHECK(open_socket(port) == (api_sock)-1);
+    CHECK(p.text.find(person) == std::string::npos);
+}
+
 // A relative --api-token-file names a file in the folder that the command
 // started in. The bundled app (Caliper.app, which every macOS build
 // assembles) moves into Contents/Resources when GLFW starts

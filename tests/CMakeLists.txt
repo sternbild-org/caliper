@@ -651,6 +651,14 @@ if(TARGET caliper)
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
             SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+        # A headless session (--headless): the app with no window and no display
+        # server, drawing into the offscreen canvas, its capture read from the
+        # canvas, and a normal close on SIGTERM. Skipped without a GPU.
+        add_test(NAME caliper_cli_app_headless
+                 COMMAND caliper_tests "--test-case=api: the headless app serves*")
+        set_tests_properties(caliper_cli_app_headless PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
+            ENVIRONMENT "${_api_env}"
+            SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
         # The app's live page as a 3.1 viewer (tests/commands/test_net_hub.cpp): the
         # hidden app attached with --url through an in-process hub, its run bar
         # clicked by scripted ImGui input, with and without --allow-control.
