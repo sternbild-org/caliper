@@ -313,12 +313,20 @@ TEST_CASE("builder pane: dropped files are imported from the builder origin and 
 TEST_CASE("builder pane: an undo of an import shows its outcome at the end of its job") {
     Rig r = rig("pane-undo-import");
     BuilderPane& p = *r.pane;
+    auto start_move = [&](auto move) {
+        // Submit as a frame and dispatch only the input. Even a fast reply
+        // must wait for the next drain while we check the busy pane.
+        auto& queue = r.s->queue();
+        queue.bind_to_current_thread([] { return true; });
+        REQUIRE((p.*move)());
+        REQUIRE(queue.drain(1) == 1);
+        queue.bind_to_current_thread();  // The fixture follows piece jobs during update.
+    };
     REQUIRE(p.find_source("table:run42_metrics"));
+    // The import made one loader per file. Undo can remove them as soon as it starts.
+    REQUIRE(r.s->store().list().size() == 2);
     REQUIRE(p.can_undo());
-    REQUIRE(p.undo());
-    // The undo of a loader step runs as a job. The step is still there, and
-    // the pane offers no second move until the end of that job.
-    CHECK(r.s->store().list().size() == 2);
+    start_move(&BuilderPane::undo);
     CHECK_FALSE(p.can_undo());
     CHECK_FALSE(p.can_redo());
     CHECK_FALSE(p.undo());
@@ -328,8 +336,7 @@ TEST_CASE("builder pane: an undo of an import shows its outcome at the end of it
     CHECK(p.error().ok());
     CHECK(r.s->store().list().empty());
     CHECK(p.can_redo());
-    // The redo is a job too. An edit during it shows the refusal of the session.
-    REQUIRE(p.redo());
+    start_move(&BuilderPane::redo);
     CHECK_FALSE(p.can_undo());
     r.drain();
     p.update();
