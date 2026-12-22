@@ -66,7 +66,6 @@
 // everything else does nothing. Free of any graphics dependency, so its tests
 // drive it with a fake frame loop.
 // ============================================================================
-#include "core/events_gen.h"
 #include "protocol/base/memory_pressure.h"
 
 #include <chrono>
@@ -88,6 +87,7 @@
 
 namespace caliper_builder {
 namespace blueprint { struct Blueprint; }
+enum class AppPage;
 class Session;
 class RunControl;
 class ModelRunner;

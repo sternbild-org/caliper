@@ -335,9 +335,13 @@ void CaliperApp::autoattach() {
 // F4): the live page of the attached session, which never detached.
 void CaliperApp::show_live_page() {
     if (!live_.attached() || page_ != AppPage::Landing) return;
-    live_frame_t_ = 0.0;
-    page_ = AppPage::Live;
-    set_live_title();
+    // F5, the current row and its stream link all show the same attachment.
+    session_->request_page(AppPage::Live, [this] {
+        if (!live_.attached() || page_ != AppPage::Landing) return;
+        live_frame_t_ = 0.0;
+        page_ = AppPage::Live;
+        set_live_title();
+    });
 }
 
 // Home from the live page, after the frame that drew its views. The

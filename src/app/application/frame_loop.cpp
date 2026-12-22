@@ -396,9 +396,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
                 live_row.script = live_script_;
                 live_row.ended = !live_.status().alive && !live_.status().pending;
                 ctx.live = &live_row;
-                ctx.show_live = [this] {
-                    session_->request_page(AppPage::Live, [this] { show_live_page(); });
-                };
+                ctx.show_live = [this] { show_live_page(); };
             }
 #if CALIPER_WITH_BUILDER
             LandingScreen::RunPreview run_preview;

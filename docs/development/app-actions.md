@@ -54,7 +54,7 @@ The journal records the import once. A second client can follow the job through
 [command events](../reference/wire-protocol.md#command-events). Only the owner can read the result of the job.
 The `app` event gives the page and attachment after the frame applies the changes.
 
-Home from Live keeps the attachment and the workspace. F5 shows the same live run again.
+Home from Live keeps the attachment and the workspace. F5, the current row and its link show the same live run again.
 The window can also show the open blueprint without a second `instrument.open` or a file read.
 
 The `window.attach` event records the request. The `app` event reports the resulting attachment.
