@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+from host_platform import metal_preflight
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
@@ -993,21 +994,8 @@ def run_acceptance(arguments) -> int:
     try:
         if not (Path(arguments.data_dir).expanduser() / "MNIST/raw").exists():
             raise Skip("cached MNIST dataset not found")
-        if sys.platform == "darwin":
-            gpu = subprocess.run(
-                [
-                    arguments.python,
-                    "-c",
-                    "try:\n"
-                    "    import torch\n"
-                    "except ModuleNotFoundError as exc:\n"
-                    "    if exc.name == 'torch':\n"
-                    "        raise SystemExit(77)\n"
-                    "    raise\n"
-                    "raise SystemExit(0 if torch.backends.mps.is_available() else 3)\n",
-                ],
-                check=False, capture_output=True, text=True,
-            )
+        gpu = metal_preflight(arguments.python, optional_torch=True)
+        if gpu is not None:
             if gpu.returncode == 77:
                 raise Skip("Python runtime module missing: torch")
             if gpu.returncode == 3:

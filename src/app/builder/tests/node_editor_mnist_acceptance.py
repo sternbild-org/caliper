@@ -48,6 +48,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
+sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
+from host_platform import editor  # noqa: E402
 
 from caliper._env_gen import (  # noqa: E402
     CALIPER_AGENT_OFFLINE,
@@ -357,22 +359,9 @@ def drive(args) -> dict:
     if pre.returncode != 0:
         raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
 
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal/MPS device")
-        device = "mps"
-    else:
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.cuda.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no CUDA device")
-        device = "cuda"
+    if editor.probe(args.python, env).returncode != 0:
+        raise Skip(f"this machine has no {editor.label} device")
+    device = editor.device
 
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():

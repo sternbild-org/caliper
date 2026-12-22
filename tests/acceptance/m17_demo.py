@@ -40,6 +40,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from host_platform import metal_preflight
 import tempfile
 import time
 import tomllib
@@ -570,12 +571,8 @@ def drive(a) -> dict:
     if not (data_dir / "MNIST" / "raw").exists():
         raise Skip(f"cached MNIST dataset not found under {data_dir}")
 
-    if not packaged and sys.platform == "darwin":
-        gpu = subprocess.run(
-            [runner_python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            check=False, env=base_env, capture_output=True, text=True,
-            timeout=budget.timeout("PyTorch MPS preflight"),
-        )
+    gpu = None if packaged else metal_preflight(runner_python, base_env, budget=budget)
+    if gpu is not None:
         if gpu.returncode == 3:
             raise Skip("PyTorch MPS is unavailable on this machine")
         if gpu.returncode != 0:

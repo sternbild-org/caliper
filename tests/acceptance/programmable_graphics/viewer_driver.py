@@ -31,6 +31,8 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from host_platform import viewer  # noqa: E402
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)
@@ -299,14 +301,8 @@ for name in sys.argv[1:]:
         raise Skip(detail)
     if pre.returncode != 0:
         raise Fail(f"Python dependency check failed (exit {pre.returncode}): {detail}")
-    if sys.platform == "linux":
-        device = "cuda"
-        available = "torch.cuda.is_available()"
-    else:
-        device = "mps"
-        available = "torch.backends.mps.is_available()"
-    gpu = subprocess.run([a.python, "-c", f"import torch; raise SystemExit(0 if {available} else 3)"],
-                         env=env, capture_output=True, text=True)
+    device = viewer.device
+    gpu = viewer.probe(a.python, env)
     if gpu.returncode == 3:
         raise Skip(f"PyTorch {device.upper()} is unavailable on this machine")
     if gpu.returncode != 0:

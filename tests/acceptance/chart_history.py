@@ -23,6 +23,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from host_platform import metal_preflight
 import tempfile
 import time
 
@@ -324,13 +325,9 @@ def drive(args: argparse.Namespace) -> dict:
     )
     if pre.returncode != 0:
         raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=base_env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal device")
+    gpu = metal_preflight(args.python, base_env)
+    if gpu is not None and gpu.returncode != 0:
+        raise Skip("this machine has no Metal device")
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
         raise Skip(f"cached MNIST dataset not found under {data_dir}")

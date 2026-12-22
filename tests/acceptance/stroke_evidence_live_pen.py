@@ -14,6 +14,7 @@ import select
 import struct
 import subprocess
 import sys
+from host_platform import has_metal_app
 import tempfile
 
 from stroke_evidence_proof import (
@@ -556,7 +557,7 @@ def main():
     parser.add_argument("--comparison", choices=("solo", "stock"), help="private hidden instrument comparison")
     parser.add_argument("--ctest", action="store_true")
     args = parser.parse_args()
-    if sys.platform != "darwin":
+    if not has_metal_app:
         print(f"{SUITE} unavailable: requires the macOS Metal app")
         return 77 if args.ctest else 2
     try:
