@@ -33,9 +33,10 @@ bool viewer_link_openable(const std::string& url) {
     if (i == digits || i - digits > 5) return false;
     static const char kPage[] = "/" CALIPER_VERSION_HTTP_API_PREFIX "/blueprint?";
     if (url.compare(i, sizeof kPage - 1, kPage) != 0) return false;
-    // The query: the token, then at most one instrument, and nothing else.
+    // The query: the token, then at most one instrument and the audio flag that
+    // AppApi::browser_link() adds when the app plays sound, and nothing else.
     std::string query = url.substr(i + sizeof kPage - 1), token, instrument;
-    bool has_instrument = false;
+    bool has_instrument = false, has_audio = false;
     while (!query.empty()) {
         const size_t amp = query.find('&');
         const std::string part = query.substr(0, amp);
@@ -48,6 +49,8 @@ bool viewer_link_openable(const std::string& url) {
         } else if (part.rfind("instrument=", 0) == 0 && !has_instrument) {
             has_instrument = true;
             instrument = part.substr(11);
+        } else if (part == "audio=1" && !has_audio) {
+            has_audio = true;
         } else {
             return false;
         }

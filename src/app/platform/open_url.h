@@ -17,8 +17,8 @@
 namespace caliper_host {
 
 // True for a link of the browser viewer on loopback (see above): its query
-// is the token, of [A-Za-z0-9_-], and at most one instrument, which
-// viewer_instrument_id() takes, and nothing else.
+// is the token, of [A-Za-z0-9_-], at most one instrument, which
+// viewer_instrument_id() takes, and at most one audio=1, and nothing else.
 bool viewer_link_openable(const std::string& url);
 
 // True for an id a link of the viewer may name, by the workspace's rule for
