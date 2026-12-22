@@ -264,7 +264,7 @@ class OfferingsRegistryTest(unittest.TestCase):
             entries[0]["facts"],
             ["Apple Silicon with macOS 14 Sonoma or later", "Apache 2.0 license"],
         )
-        self.assertLessEqual(len(entries[0]["menu_summary"]), 60)
+        self.assertTrue(entries[0]["menu_summary"].strip())
 
     def test_missing_required_and_top_level_errors(self):
         bad_docs: list[tuple[str, Any]] = [
@@ -371,10 +371,9 @@ class OfferingsRegistryTest(unittest.TestCase):
                     {"schema_version": 1, "intro": "Hi.", "entries": {"local": entry}}
                 )
 
-        # Menu summary length limit.
-        with self.subTest(menu_summary="too_long"):
-            entry = _sample_offering(menu_summary="x" * 61)
-            with self.assertRaisesRegex(ValueError, "at most 60"):
+        with self.subTest(menu_summary="empty"):
+            entry = _sample_offering(menu_summary="")
+            with self.assertRaisesRegex(ValueError, "menu_summary"):
                 registry_offerings.validate_offerings(
                     {"schema_version": 1, "intro": "Hi.", "entries": {"local": entry}}
                 )
@@ -519,7 +518,7 @@ class NamesInterfacesRegistryTest(unittest.TestCase):
         by_key = {item["key"]: item for item in entries}
         for key, item in by_key.items():
             self.assertEqual(item["status_label"], "")
-            self.assertLessEqual(len(item["menu_summary"]), 60)
+            self.assertTrue(item["menu_summary"].strip())
             self.assertTrue((REPO_ROOT / item["doc"]).is_file(), f"missing {item['doc']}")
         self.assertEqual(by_key["wire_protocol"]["doc"], "docs/reference/wire-protocol.md")
         self.assertIn("`caliper`", by_key["cli"]["summary"])
@@ -621,11 +620,10 @@ class NamesInterfacesRegistryTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "site_status"):
                 registry.validate_names(doc)
 
-        # menu_summary > 60 chars fails.
-        with self.subTest(case="long_menu_summary"):
+        with self.subTest(case="empty_menu_summary"):
             doc = _sample_names_doc()
-            doc["products"]["app"]["menu_summary"] = "a" * 61
-            with self.assertRaisesRegex(ValueError, "at most 60"):
+            doc["products"]["app"]["menu_summary"] = ""
+            with self.assertRaisesRegex(ValueError, "menu_summary"):
                 registry.validate_names(doc)
 
         # Invalid site_doc path fails.

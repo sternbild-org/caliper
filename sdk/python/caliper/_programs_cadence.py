@@ -389,7 +389,7 @@ class _Cadence:
 
 
 def _marks():
-    """The step marks of torch's queue, made at the first step that needs them; None off MPS."""
+    """The step marks of torch's queue, made at the first step that needs them; None without queue marks."""
     from . import _programs as _mod
 
     m = _mod._STATE["marks"]

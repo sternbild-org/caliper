@@ -16,13 +16,9 @@ snapshot ring itself (slot choice, rate limit, GPU event polling) is
 ``caliper/__init__.py``; this module only knows where slots live and where a
 completed snapshot goes:
 
-* ``alloc`` hands out torch tensors ALIASING a view's segment (payload, aux and
-  stats regions of each slot): for MPS a kDLMetal DLPack capsule over the
-  segment's MTLBuffer at the region's offset, so ``copy_`` / ``aminmax(out=)``
-  run on torch's own stream straight into the shared pages (no host copy); for
-  CUDA on supported Linux a kDLCUDA capsule over the mapping; for CPU a
-  kDLCPU capsule over the mapping. The segment is created lazily on the
-  first ``alloc`` of a view, sized from its ``ViewSpec``.
+* ``alloc`` returns tensor aliases of a slot through DLPack. A buffer object
+  carries its byte offset separately. A pointer addresses the region directly.
+  The first allocation creates the segment from the view specification.
 * ``publish`` writes the slot metadata (colormap, range, flags, series_total,
   points_dims, label_count, stats_count, stamp) and the publish seq.
 * ``attached()`` is near-free (one atomic load and a clock read in C): True
@@ -43,6 +39,8 @@ purpose. The C++ extension built from sdk/python/src/_live.cpp is
 before ``.py``, so a ``_live.py`` next to it would be shadowed by the .so.
 """
 from __future__ import annotations
+
+from . import _device
 
 import atexit
 import os
@@ -66,9 +64,9 @@ def _ext():
     return _live
 
 
-def _wait_for_cuda_stream(stream) -> None:
-    # The only wait for CUDA work. Publisher.stop() calls it at process exit,
-    # after it releases the module lock, to retire CUDA writes that are still
+def _wait_for_stream(stream) -> None:
+    # The only wait for stream work. Publisher.stop() calls it at process exit,
+    # after it releases the module lock, to retire stream writes that are still
     # pending. Snapshot code (_ring.py, _convert.py) never calls it.
     stream.synchronize()
 
@@ -124,18 +122,6 @@ def _script_name() -> str:
     if not a or a == "-c":
         return "python -c" if a == "-c" else "python"
     return os.path.basename(a)
-
-
-def _device_type(device) -> str:
-    t = getattr(device, "type", None) or str(device).split(":")[0]
-    if t == "cuda" and sys.platform == "linux":
-        import torch
-        dev = torch.device(device)
-        ordinal = dev.index if dev.index is not None else torch.cuda.current_device()
-        return f"cuda:{ordinal}"
-    if t not in ("mps", "cpu"):
-        raise ValueError(f"unsupported live slot device {device!r}")
-    return t
 
 
 def _dtype_name(dtype) -> str:
@@ -278,11 +264,9 @@ class SessionTransport:
             raise _SessionUnavailable("the live session extension is unavailable in this build") from e
         ptr = 0
         try:
-            import torch
-            if torch.backends.mps.is_available():
-                # Create the segment MTLBuffers on torch's own device.
-                metal_probe = torch.empty(1, device="mps")
-                ptr = metal_probe.untyped_storage().data_ptr()
+            probe = _device.buffer_probe()
+            if probe is not None:
+                ptr = probe.untyped_storage().data_ptr()
         except ImportError:
             pass
         script = script_name or _script_name()
@@ -331,12 +315,12 @@ class SessionTransport:
                     self._viewer_log.close()
                     self._viewer_log = None
             # The native close marks the session closed before it clears the
-            # rows, so a reader keeps its last frame. The ring forgets its CUDA
+            # rows, so a reader keeps its last frame. The ring forgets its stream
             # views only after that. A removal before the close clears a row of
             # an open session, and a fork child cannot remove a view at all.
             ring = self._ring_ref() if self._ring_ref is not None else None
             if ring is not None:
-                ring._retire_cuda_views()
+                ring._retire_stream_views()
             _OPEN.discard(self)
 
     def _bind_ring(self, ring) -> None:
@@ -356,10 +340,9 @@ class SessionTransport:
         (role "payload" | "aux" | "stats"), on ``spec.device``. Creates the
         view's segment on first use (and recreates it if the spec changed)."""
         import torch
-        dev = _device_type(spec.device)
+        dev, stream_device = _device.slot(spec.device)
         key = (int(spec.kind), tuple(int(d) for d in spec.shape), _dtype_name(spec.dtype), dev,
                tuple(spec.aux_shape) if spec.aux_shape else None, int(spec.slots))
-        ordinal = int(dev.partition(":")[2]) if dev.startswith("cuda:") else None
         with _ring.LOCK, self._lock:
             v = self._views.get(name)
             if v is not None and v.key != key:
@@ -369,7 +352,7 @@ class SessionTransport:
             if created:
                 aux = int(spec.aux_shape[0]) if spec.aux_shape else 0
                 seg = self._client.add_view(name, key[0], key[2], list(key[1]), key[5], aux,
-                                            _cuda_ordinal=ordinal)
+                                            _stream_device=stream_device)
                 v = self._views[name] = _View(name, key, seg)
             try:
                 cap = v.segment.region(role, int(slot), dev, [int(d) for d in shape], _dtype_name(dtype))
@@ -382,21 +365,8 @@ class SessionTransport:
     def _slot_generation(self, name: str):
         return self._views.get(name)
 
-    @staticmethod
-    def _cuda_source_device(value):
-        if sys.platform != "linux":
-            return None
-        import torch
-        if isinstance(value, torch.Tensor) and value.device.type == "cuda":
-            return value.device
-        return None
-
-    @staticmethod
-    def _supports_cuda(device) -> bool:
-        # The live client queries the driver itself. The network module is not necessary.
-        if sys.platform != "linux" or getattr(device, "type", None) != "cuda":
-            return False
-        return bool(_ext().cuda_slots_supported(int(_device_type(device).partition(":")[2])))
+    _stream_source_device = staticmethod(_device.stream_source)
+    _supports_stream = staticmethod(_device.supports_slots)
 
     def reading_slot(self, name: str) -> int:
         """The slot the viewer may still be reading, or -1. A points view can

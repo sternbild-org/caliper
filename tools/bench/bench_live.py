@@ -2,7 +2,7 @@
 caliper.live.SessionTransport, drawn by a separate caliper-viewer process over
 shared GPU memory.
 
-Training loop: the TinyCNN of examples/python/train_show.py (batch 64, Adam)
+Training loop: the shared TinyCNN in workload.py (batch 64, Adam)
 plus a synthetic weight W (S x S f32) on the same device, rewritten in place
 every step (W.add_(0.001)) and shown every step with caliper.show. A
 loss.item() every 100 steps (identical in every row) stands in for logging.
@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import importlib.util
 import json
 import os
 import signal
@@ -65,19 +64,11 @@ from process_end import end_processes   # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
-REPO = HERE.parent.parent
 
 
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
-def load_train_show():
-    spec = importlib.util.spec_from_file_location("train_show", REPO / "examples" / "python" / "train_show.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)   # imports caliper (lazy: no window, no native load)
-    return mod
-
-
 class _RUsage(ctypes.Structure):   # rusage_info_v0 (libproc)
     _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(n, ctypes.c_uint64) for n in (
         "user_time", "system_time", "pkg_idle_wkups", "interrupt_wkups", "pageins",
@@ -159,17 +150,14 @@ def close_session(tr) -> None:
     end_processes(v)
 
 
-def wait_viewer_attached(tr, timeout=15.0, step=None):
+def wait_viewer_attached(tr, step):
     """Keep training (step()) until the spawned viewer has attached."""
     t0 = time.perf_counter()
-    while time.perf_counter() - t0 < timeout:
-        if tr.attached():
-            return time.perf_counter() - t0
-        if step:
-            step()
-        else:
-            time.sleep(0.01)
-    raise RuntimeError("viewer did not attach")
+    while not tr.attached():
+        if tr.viewer.poll() is not None:
+            raise RuntimeError("viewer exited before attachment")
+        step()
+    return time.perf_counter() - t0
 
 
 def view_stats(tr, name):
@@ -185,9 +173,10 @@ def view_stats(tr, name):
 def window_stats(stats_lines: list[dict], t_start: int, t_end: int, view: str) -> dict:
     """Frame and GPU times, and copies, over the viewer's 2 s stats windows that
     lie inside [t_start, t_end] (CLOCK_UPTIME_RAW ns, the stamp of each line)."""
-    inside = [d for d in stats_lines
-              if "now_ns" in d and "frame_ms_p50" in d
-              and d["now_ns"] - 2.2e9 >= t_start and d["now_ns"] <= t_end]
+    # Adjacent timestamps delimit a complete sample, even after a delayed frame.
+    stamps = [d for d in stats_lines if "now_ns" in d]
+    inside = [d for previous, d in zip(stamps, stamps[1:])
+              if "frame_ms_p50" in d and t_start <= previous["now_ns"] <= d["now_ns"] <= t_end]
     if not inside:
         return {"stats_windows": 0}
     med = lambda k: statistics.median(d[k] for d in inside)
@@ -220,7 +209,7 @@ def run_row(mode: str, size: int, device: str, seconds: float, warmup: float, ta
             sync_every: int = 100, kind: str = "heatmap", headless: bool = True) -> dict:
     import torch
     import torch.nn.functional as F
-    ts = load_train_show()
+    import workload as ts
     import caliper
     dev = torch.device(device)
     torch.manual_seed(0)
@@ -245,7 +234,7 @@ def run_row(mode: str, size: int, device: str, seconds: float, warmup: float, ta
     if use_viewer:
         for p in (vlog, llog):
             p.unlink(missing_ok=True)
-        vargs = ("--stats", "--latency-log", str(llog), "--exit-after", str(int(warmup + seconds + 60)))
+        vargs = ("--stats", "--latency-log", str(llog))
         tr = open_session((("--headless",) if headless else ()) + vargs, str(vlog))
     elif mode == "unattached":
         tr = open_session(launch=False)
@@ -301,12 +290,13 @@ def run_row(mode: str, size: int, device: str, seconds: float, warmup: float, ta
     vname = "fc1.weight" if mode == "spike2" else "W"
     if mode in ("idleviewer", "record60viewer", "recordviewer"):
         attach_s = wait_viewer_attached(tr, step=step)   # a session and a viewer; no show()
-        loop(0.5, False)
     if use_show and use_viewer:
         src0 = (lambda: model.fc1.weight) if mode == "spike2" else (lambda: W)
         show0 = caliper.points if points else caliper.show
         attach_s = wait_viewer_attached(tr, step=lambda: (step(), show0(src0(), name=vname, rate=rate)))
-        loop(0.5, False)
+    if use_viewer:
+        # Warm the attached pipeline for the same interval as the trainer.
+        loop(warmup, False)
     alloc0 = torch.mps.current_allocated_memory() if dev.type == "mps" else 0
     rss0 = mem_of(os.getpid())
     ring0, view0 = view_stats(tr, vname) if tr is not None else ({}, {})
@@ -345,7 +335,6 @@ def run_row(mode: str, size: int, device: str, seconds: float, warmup: float, ta
             "viewer_seq": vw.get("viewer_seq"), "viewer_skipped_total": vw.get("viewer_skipped"),
             "viewer_rss_mb_end": mem_of(vpid)[0] if vpid else None,
         })
-        time.sleep(2.5)   # one more viewer stats window (flushes the latency log)
         close_session(tr)   # SIGTERM -> graceful close + final stats line
         lat = []
         if llog.exists():
@@ -502,26 +491,23 @@ def run_mem(size: int, n: int):
     import caliper
     RESULTS.mkdir(exist_ok=True)
     vlog = RESULTS / f"S-raw-mem{size}-viewer.txt"
-    tr = open_session(("--stats", "--exit-after", "90"), str(vlog))
+    tr = open_session(("--headless", "--stats"), str(vlog))
     W = torch.randn(size, size, device="mps")
     wait_viewer_attached(tr, step=lambda: (W.add_(0.001), caliper.show(W, name="W", rate=0)))
-    for _ in range(50):
-        W.add_(0.001)
-        caliper.show(W, name="W", rate=0)
     caliper.flush()
-    time.sleep(0.5)
     vpid = tr.viewer.pid
     a0, d0 = torch.mps.current_allocated_memory(), torch.mps.driver_allocated_memory()
     r0, f0 = mem_of(os.getpid())
     vr0, vf0 = mem_of(vpid)
     times, busy_times = [], []
     calls = 0
-    deadline = time.perf_counter() + 30.0
     # n snapshots actually taken (busy calls are dropped). A sync every 10 calls
     # bounds the CPU run-ahead like any logging loop does: a sync-free loop of
     # W.add_ lets torch queue commands without limit (B-backlog.txt), and the
     # pending snapshots then wait behind that backlog.
-    while len(times) < n and time.perf_counter() < deadline:
+    while len(times) < n:
+        if tr.viewer.poll() is not None:
+            raise RuntimeError("viewer exited during the memory sample")
         W.add_(0.001)
         t = time.perf_counter()
         took = caliper.show(W, name="W", rate=0)
@@ -530,12 +516,10 @@ def run_mem(size: int, n: int):
         if calls % 10 == 0:
             torch.mps.synchronize()
     caliper.flush()
-    time.sleep(1.0)
     a1, d1 = torch.mps.current_allocated_memory(), torch.mps.driver_allocated_memory()
     r1, f1 = mem_of(os.getpid())
     vr1, vf1 = mem_of(vpid)
     ring, st = view_stats(tr, "W")
-    time.sleep(2.2)
     close_session(tr)
     paths = {d["per_view"]["W"].get("path") + "/imported=" + d["per_view"]["W"].get("imported")
              for d in parse_stats_lines(vlog) if "per_view" in d and "W" in d["per_view"]}
@@ -658,13 +642,13 @@ def _trainer_sleep(size: int, before: float, sleep_s: float, after: float):
     import torch
     import torch.nn.functional as F
     import caliper
-    ts = load_train_show()
+    import workload as ts
     dev = torch.device("mps")
     model = ts.TinyCNN().to(dev)
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)
     W = torch.randn(size, size, device=dev)
     vlog = RESULTS / "S-liveness-viewer.txt"
-    tr = open_session(("--stats", "--exit-after", "60"), str(vlog))
+    tr = open_session(("--stats",), str(vlog))
 
     def step():
         x, y = ts.make_batch(64, dev)
@@ -691,7 +675,6 @@ def _trainer_sleep(size: int, before: float, sleep_s: float, after: float):
         step()
         n += 1
     print(f"RESUMED steps={n} stats={json.dumps(view_stats(tr, 'W')[1])}", flush=True)
-    time.sleep(2.2)
     close_session(tr)
 
 
@@ -787,6 +770,9 @@ def main():
     atexit.register(teardown_viewer)
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
+    # Reproduce the shared-memory rows in README.md. A 1024-square float
+    # heatmap is the middle size. Ten seconds include several complete
+    # two-second viewer reports. One second warms a full 60 Hz sample.
     r = sub.add_parser("row")
     r.add_argument("--mode", choices=["baseline", "sampler", "nosampler", "spike2", "record", "record60", "idleviewer",
                             "record60viewer", "recordviewer", "unattached"],
@@ -815,10 +801,13 @@ def main():
     dg.add_argument("--size", type=int, default=1024)
     dg.add_argument("--repeat", type=int, default=2)
     dg.add_argument("--seconds", type=float, default=10.0)
-    dg.add_argument("--warmup", type=float, default=3.0)
+    dg.add_argument("--warmup", type=float, default=1.0)
     dg.add_argument("--matched", action="store_true", help="viewer-matched controls (record60viewer, recordviewer)")
     m = sub.add_parser("mem")
+    # The largest heatmap in the comparison exposes retained allocations.
+    # Match the S-mem sample count for comparable memory deltas.
     m.add_argument("--size", type=int, default=2048)
+    # Two hundred 16 MiB snapshots transfer 3.125 GiB through the same ring.
     m.add_argument("--n", type=int, default=200)
     lv = sub.add_parser("liveness")
     lv.add_argument("--size", type=int, default=1024)

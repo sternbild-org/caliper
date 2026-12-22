@@ -143,7 +143,7 @@ def run(executable):
 
     require(torch.cuda.is_available(), "Vulkan slot acceptance requires CUDA")
     device = torch.device("cuda", torch.cuda.current_device())
-    require(SessionTransport._supports_cuda(device), "CUDA device does not support shared slots")
+    require(SessionTransport._supports_stream(device), "CUDA device does not support shared slots")
     output = trained_output(device)
     mnist_digest = hashlib.sha256(output.cpu().numpy().tobytes()).hexdigest()
 

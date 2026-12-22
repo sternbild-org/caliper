@@ -42,7 +42,11 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 
 **Cancellation is cooperative.** `request_cancel(job)` sets a flag but does not interrupt your function. Your job must poll `ctl->cancelled(ctl)` in its inner loop and return promptly when it reads true. The time to cancel depends on how often the worker checks the flag. The [MNIST Example](../mnist-example.md#bounded-teardown) polls for completion during cleanup. A job that ignores `cancelled()` is a bug in the instrument, not in Caliper App.
 
-**`user` must outlive the job.** `submit` passes `void* user` to the callback. The callback can use that pointer until it returns. If you pass `this` or a state pointer, that object must stay alive while the job runs. The app destroys your instrument object right after `on_cleanup()` returns. Thus an instrument with a live job must, in `on_cleanup`, request cancel and then wait on `is_running(job)` before it returns. The wait ends before `destroy()` frees the object. A fixed number of polls cannot guarantee that the worker stopped.
+**Lifetime of `user`.** `submit` passes `void* user` to the callback. The callback can use that pointer until it returns. If you pass `this` or a state pointer, keep the object alive until the job ends.
+
+In `on_cleanup()`, request cancellation and wait until `is_running(job)` returns `false`. A fixed number of polls cannot guarantee that the worker stopped. After `on_cleanup()` returns, `destroy()` frees the instrument object.
+
+If `initialize()` submits a job and then throws an exception, the loader skips `on_cleanup()`. Caliper App cancels the job and joins its worker before the loader releases the instrument object.
 
 **Shutdown is bounded.** Going Home and quitting both cancel every job and then wait up to **5 s** for the workers to exit. Caliper App joins each worker as soon as it returns. At the deadline, the app names each worker that still runs on stderr and detaches it:
 

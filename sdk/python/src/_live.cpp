@@ -9,12 +9,8 @@
 //            region(role, slot, device, shape, dtype) returns a DLPack capsule
 //            that torch.from_dlpack turns into a tensor ALIASING the shared
 //            pages of that slot's payload / aux / stats region:
-//              device "mps": kDLMetal, data = the segment's MTLBuffer,
-//                            byte_offset = the region's offset (torch maps it
-//                            to storage_offset), so copy_/aminmax(out=) run on
-//                            torch's own stream straight into the segment;
-//              device "cuda:N": kDLCUDA over a Linux mapping on an ATS device;
-//              device "cpu": kDLCPU over the CPU mapping.
+//            buffer objects carry a separate byte offset and pointer devices
+//            address the mapped region directly.
 //            claims() / publish_slot() are the slot protocol as the Python
 //            ring uses it (live.h); acquire/publish/abandon the C-side choice.
 //   list_sessions() / data_root(): caliper_live_list_sessions (reclaims stale
@@ -28,6 +24,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
@@ -51,7 +48,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "compute/device/device_adapter.h"
+#include "binding_device.h"
 #include "compute/live/live_shm.h"
 
 namespace nb = nanobind;
@@ -66,11 +63,11 @@ std::string live_error(const char* what) {
 
 int64_t slot_or_minus(uint32_t s) { return s == CALIPER_LIVE_SLOT_NONE ? -1 : (int64_t)s; }
 
-// Whether the device at this CUDA ordinal can write the shared slots in place:
-// both pageable-memory attributes are 1 (Linux only).
-bool cuda_slots_supported(int ordinal) {
-    auto* adapter = &caliper::device::require_adapter(caliper::device::Export::Stream);
-    return adapter && adapter->capabilities(ordinal).shared_segments;
+bool stream_slots_supported(int kind, int ordinal) {
+    auto* adapter = caliper::device::find(static_cast<CaliperDeviceKind>(kind));
+    if (!adapter) return false;
+    const auto caps = adapter->capabilities(ordinal);
+    return caps.stream_ordered && caps.shared_segments;
 }
 
 // --- DLPack producer ---------------------------------------------------------
@@ -149,11 +146,11 @@ DT parse_dtype(const std::string& s) {
 class Segment {
 public:
     Segment(CaliperLiveSegment* s, std::string name, uint32_t kind, int32_t dtype,
-            std::vector<int64_t> shape, int64_t aux_count, std::optional<int> cuda_ordinal)
+            std::vector<int64_t> shape, int64_t aux_count, std::optional<std::pair<int, int>> stream_device)
         : seg_(s), name_(std::move(name)), kind_(kind), dtype_(dtype), shape_(std::move(shape)),
-          aux_count_(aux_count), cuda_ordinal_(cuda_ordinal) {
+          aux_count_(aux_count), stream_device_(stream_device) {
         refresh();
-        if (cuda_ordinal_) prefault();
+        if (stream_device_) prefault();
         caliper_live_segment_retain(seg_);
     }
     ~Segment() { caliper_live_segment_release(seg_); }
@@ -312,7 +309,7 @@ public:
     std::vector<int64_t> shape() const { return shape_; }
     int64_t aux_count() const { return aux_count_; }
     uint32_t slot_count() const { return info_.slot_count; }
-    bool has_metal() const { return info_.mtl_buffer != nullptr; }
+    bool has_buffer() const { return info_.mtl_buffer != nullptr; }
 
 private:
     void refresh() {
@@ -324,13 +321,16 @@ private:
         if (slot < 0 || slot >= (int)info_.slot_count) throw std::out_of_range("slot out of range");
     }
     SlotDevice dl_device(const std::string& device) const {
-        if (device == "mps") {
-            if (!info_.mtl_buffer) throw std::runtime_error("no Metal device: the segment has no MTLBuffer");
-            return slot_device(caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind(), 0, info_.mtl_buffer);
+        using namespace caliper::device;
+        if (device == description(host_kind)->torch) return slot_device(host_kind, 0);
+        if (stream_device_) {
+            const auto [kind, index] = *stream_device_;
+            const auto* row = description(static_cast<CaliperDeviceKind>(kind));
+            if (row && device == std::string(row->torch) + ":" + std::to_string(index))
+                return slot_device(row->kind, index);
         }
-        if (device == "cpu") return slot_device(CALIPER_DEV_CPU, 0);
-        if (cuda_ordinal_ && device == "cuda:" + std::to_string(*cuda_ordinal_))
-            return slot_device(caliper::device::require_adapter(caliper::device::Export::Stream).kind(), *cuda_ordinal_);
+        if (info_.mtl_buffer && caliper_py::buffer_output(device))
+            return slot_device(require_adapter(Export::NativeBuffer).kind(), 0, info_.mtl_buffer);
         throw std::invalid_argument("device does not match a supported live slot");
     }
 
@@ -339,7 +339,7 @@ private:
         const uint64_t start = info_.slot_offset[0];
         if (!info_.host_ptr || start < sizeof(CaliperLiveSegmentHeader) ||
                 start >= info_.segment_bytes || start % page || info_.segment_bytes % page)
-            throw std::runtime_error("invalid CUDA slot page layout");
+            throw std::runtime_error("invalid stream slot page layout");
         // The POSIX client reserved the backing before mmap. Touch payload
         // pages only. The header may already be visible to a CPU reader.
         auto* bytes = static_cast<volatile uint8_t*>(info_.host_ptr);
@@ -352,7 +352,7 @@ private:
     int32_t                dtype_ = 0;
     std::vector<int64_t>   shape_;
     int64_t                aux_count_ = 0;
-    std::optional<int>     cuda_ordinal_;
+    std::optional<std::pair<int, int>> stream_device_;
     CaliperLiveSegmentInfo info_{};
 };
 
@@ -391,10 +391,10 @@ public:
 
     Segment* add_view(const std::string& name, uint32_t kind, const std::string& dtype,
                       std::vector<int64_t> shape, uint32_t slots, int64_t aux_count,
-                      std::optional<int> cuda_ordinal) {
+                      std::optional<std::pair<int, int>> stream_device) {
         check();
-        if (cuda_ordinal && (kind == CALIPER_LIVE_KIND_SERIES || !cuda_slots_supported(*cuda_ordinal)))
-            throw std::invalid_argument("CUDA live slots require a supported device and a snapshot view");
+        if (stream_device && (kind == CALIPER_LIVE_KIND_SERIES || !stream_slots_supported(stream_device->first, stream_device->second)))
+            throw std::invalid_argument("stream live slots require a supported device and a snapshot view");
         CaliperLiveViewDesc v{};
         v.struct_size = sizeof v;
         v.name = name.c_str();
@@ -410,7 +410,7 @@ public:
         CaliperLiveSegment* s = caliper_live_client_add_view(c_, &v);
         if (!s) throw std::runtime_error(live_error("add_view"));
         try {
-            return new Segment(s, name, kind, v.dtype, std::move(shape), aux_count, cuda_ordinal);
+            return new Segment(s, name, kind, v.dtype, std::move(shape), aux_count, stream_device);
         } catch (...) {
             caliper_live_client_remove_view(c_, s);
             throw;
@@ -518,7 +518,7 @@ NB_MODULE(_live, m) {
     m.def("now_ns", []() { return caliper_live_now_ns(); },
           "The session heartbeat clock in nanoseconds.");
     m.def("registry_id_of_buffer", &registry_id_of_buffer, "mtl_buffer_ptr"_a,
-          "registryID of an MTLBuffer's device (e.g. a torch MPS storage data_ptr()).");
+          "registryID of an MTLBuffer's device (e.g. a framework storage data_ptr()).");
     m.def("data_root", []() { return std::string(caliper_live_data_root()); },
           "The default data root: $CALIPER_DATA_DIR, else Caliper's app-data folder. Sessions live in <root>/live.");
     m.def("list_sessions", &list_sessions, "data_root"_a = nb::none(),
@@ -527,14 +527,11 @@ NB_MODULE(_live, m) {
           "Remove the shared memory names of a session whose process ended. The caller has the kernel's "
           "report of that end (_live_names.py).");
     m.def("shm_exists", &shm_exists, "name"_a, "Whether the POSIX shm name exists (tests/diagnostics).");
-    m.def("cuda_slots_supported", &cuda_slots_supported, "ordinal"_a,
-          "Whether the CUDA device at this ordinal reports both pageable memory attributes (Linux only).");
+    caliper_py::bind_devices(m);
 
-#ifdef __linux__
     // The driver could not confirm completion. Keep the submission and all
     // its owners alive until process exit, including during Python teardown.
-    m.def("_pin_failed_cuda_work", [](nb::handle work) { Py_INCREF(work.ptr()); });
-#endif
+    m.def("_pin_failed_stream_work", [](nb::handle work) { Py_INCREF(work.ptr()); });
 
     nb::class_<Segment>(m, "Segment")
         .def("region", &Segment::region, "role"_a, "slot"_a, "device"_a, "shape"_a, "dtype"_a,
@@ -561,7 +558,7 @@ NB_MODULE(_live, m) {
         .def_prop_ro("shape", &Segment::shape)
         .def_prop_ro("aux_count", &Segment::aux_count)
         .def_prop_ro("slot_count", &Segment::slot_count)
-        .def_prop_ro("has_metal", &Segment::has_metal);
+        .def_prop_ro("has_buffer", &Segment::has_buffer);
 
     nb::class_<Client>(m, "Client")
         .def(nb::init<std::optional<std::string>, uintptr_t, std::optional<std::string>, std::optional<std::string>,
@@ -571,7 +568,7 @@ NB_MODULE(_live, m) {
         .def("attached", &Client::attached,
              "True while a viewer heartbeat is younger than ATTACH_WINDOW_NS (one atomic load + clock read).")
         .def("add_view", &Client::add_view, "name"_a, "kind"_a, "dtype"_a, "shape"_a, "slots"_a = 0,
-             "aux_count"_a = 0, "_cuda_ordinal"_a = nb::none(), nb::rv_policy::take_ownership)
+             "aux_count"_a = 0, "_stream_device"_a = nb::none(), nb::rv_policy::take_ownership)
         .def("remove_view", &Client::remove_view, "segment"_a)
         .def("viewer", &Client::viewer)
         .def("close", &Client::close)

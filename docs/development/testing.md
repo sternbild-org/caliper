@@ -97,8 +97,15 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_layout_tests`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
 | Headless browser harness | `tests/interface/headless/` | `python -m pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
-| Caliper JS Playwright | `web/test/` | `cd web && npx playwright test` | Runs `.spec.ts` files across `webgpu`, `swiftshader`, and `canvas2d` projects. |
+| Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js` and `npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
+| Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
+
+Run `npm ci` and `npm run typecheck` at the repository root.
+The Caliper JS project emits declarations because Caliper Web needs the types of its imports.
+Use `npm run typecheck -w sdk/js` for Caliper JS alone.
+Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build:test` to prepare the shared harness.
+Both suites use the fixtures in `tests/support/browser/`.
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
 
@@ -106,7 +113,7 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 The merge lane runs deterministic behavior tests on macOS and Windows. It keeps wire golden tests, crash and data-loss tests, and acceptance suites. SDK install checks, Windows builds, the macOS minimum version check, registry checks, and documentation links also remain in this lane. The packaged install check runs nightly.
 
-The nightly lane runs native and browser tests with measured bounds, soak runs, saved image comparisons, and pixel parity. Mixed doctest binaries have separate CTest entries, which select cases through the `nightly` test suite. Other behavior cases remain in the original entry. Mock clock tests and product resource limits remain in the merge lane because they check deterministic behavior.
+The nightly lane sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. The merge lane supplies the app path to `builder_mcp_app`. The nightly lane runs native and browser tests with measured bounds, soak runs, saved image comparisons, and pixel parity. Mixed doctest binaries have separate CTest entries, which select cases through the `nightly` test suite. Other behavior cases remain in the original entry. Mock clock tests and product resource limits remain in the merge lane because they check deterministic behavior.
 
 Run either native lane with these commands:
 
@@ -123,7 +130,7 @@ The nightly macOS job compares native captures with browser output on SwiftShade
 
 The nightly lane also runs the browser memory soak on the machine's GPU. The other nightly browser job uses SwiftShader and Canvas 2D.
 
-The scripts `check_app_names_no_instrument.py`, `check_theme_colors.py`, and `check_api_reference.py` remain available for local use. CI does not run them. The host-name and theme checks have CTest entries with the `manual` label. An unfiltered local CTest run still includes all entries.
+The merge lane checks host names and theme colors. Docs checks the coverage of the public reference.
 
 `caliper_tests`, `caliper_app_session` (from `test_app_session.cpp`), and `caliper_api_commands` use `RUN_SERIAL`. Thus their network and timer cases do not compete with other CTest entries.
 
@@ -133,15 +140,23 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 
 ## Sanitizers and Thread Safety
 
-`tools/sanitize.sh` sets `CALIPER_TEST_TIMEOUT_SCALE=4` for sanitizer builds. The default factor is `1`. The factor applies only to older waits that call `caliper_test::scaled_wait()` in `tests/support/test_wait.h`. [Old Tests](#old-tests) gives the rule for these waits.
+The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
 
-The `Sanitizers` workflow runs `asan-all` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while `asan-all` accepts only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The `Sanitizers` workflow runs `asan` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while `asan` accepts only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
 
 On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards.
 
 ThreadSanitizer reports a race only in a run that takes the bad order of the threads. The merge lane runs each test once. The nightly `tsan-stress` job repeats the `live_session` suites for the network receiver and shared memory, and the `live` suites for the hidden app, to find intermittent races. The owner of a module with threads adds its label to `STRESS_LABELS` in `tools/sanitize.sh`.
 
 Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
+
+## Local Test Selection
+
+The [reach table](ci.md#reach-of-checks) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
+
+On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
+
+Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
 ## Local Real-Model Gate
 
@@ -196,7 +211,6 @@ The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_
 | `HF_HUB_OFFLINE` | Value `1` stops Hugging Face Hub downloads during offline interpretability tests. |
 | `CALIPER_REQUIRE_PARITY_APP` | Value `1` fails the comparisons with the app in `draw_parity.spec.ts`, `session_page_parity.spec.ts`, `session_ui_parity.spec.ts`, and `interp_pieces.spec.ts` when the app side, a fixture or the WebAssembly views are absent. Without it, Playwright reports these tests as skipped. |
 | `CALIPER_TEST_TIMEOUT_SCALE` | Factor for older waits that use `caliper_test::scaled_wait()`. The default is `1`. `tools/sanitize.sh` sets it to `4`. [Old Tests](#old-tests) gives its rule. |
-| `CALIPER_STRESS_SECONDS` | Budget in seconds to start extra passes in the nightly `tsan-stress` job (`2700` in CI). |
 
 ## Fast Unit Suite
 
@@ -286,7 +300,7 @@ CALIPER_SLOW_TESTS=1 ctest -L slow --output-on-failure
 
 `CALIPER_EXHAUSTIVE_RANGES=<n>` and `CALIPER_GPU_EXHAUSTIVE_CHUNKS=<n>` run only the first n ranges or chunks and then fail, and thus a small case shows the peak memory of a test before a full run.
 
-The browser rows, and `web/test/colormap.spec.ts`, which checks the TypeScript colormap of the Canvas 2D fallback, compare with vectors that the C++ generates. `caliper_colormap_cases <file>` writes the block, inputs and reference colors of each range, and `CALIPER_COLORMAP_CASES=<file>` passes them to Playwright, which skips those tests without it. The web workflow builds the tool with one compiler command and runs them.
+The browser rows, and `sdk/js/tests/colormap.spec.ts`, which checks the TypeScript colormap of the Canvas 2D fallback, compare with vectors that the C++ generates. `caliper_colormap_cases <file>` writes the block, inputs and reference colors of each range, and `CALIPER_COLORMAP_CASES=<file>` passes them to Playwright, which skips those tests without it. The web workflow builds the tool with one compiler command and runs them.
 
 ### Views Suite
 
@@ -317,12 +331,12 @@ The WebAssembly views of Caliper JS draw through the WebGPU backend of the graph
 
 The Playwright tests of Caliper JS run in three projects of headless Chromium: `webgpu` on the machine's GPU, `swiftshader` on the SwiftShader software adapter, and `canvas2d` with WebGPU off. The WebAssembly views draw in the two WebGPU projects. The own views of the `<caliper-view>` element, written in TypeScript, draw with Canvas 2D in all three, because they have no WebGPU path ([Renderer Selection](../web/browser-elements.md#renderer-selection)).
 
-- `web/test/views.spec.ts` checks every kind of the element's own views against known data, the color of every cell, pixel and point included.
-- `web/test/edges.spec.ts` checks the color of every colormap edge case in both renderers.
-- `web/test/points3d.spec.ts` checks the 3-D box, default camera, depth cues and rotate toggle in WebAssembly and Canvas 2D. Four WebGPU cases also compare the initial and replaced payload draws through `points@1`.
-- `web/test/renderer.spec.ts` and `web/test/fallback.spec.ts` check which renderer draws a view, with a stub of the loader of the WebAssembly views and without the loader.
+- `sdk/js/tests/views.spec.ts` checks every kind of the element's own views against known data, the color of every cell, pixel and point included.
+- `sdk/js/tests/edges.spec.ts` checks the color of every colormap edge case in both renderers.
+- `sdk/js/tests/points3d.spec.ts` checks the 3-D box, default camera, depth cues and rotate toggle in WebAssembly and Canvas 2D. Four WebGPU cases also compare the initial and replaced payload draws through `points@1`.
+- `sdk/js/tests/renderer.spec.ts` and `sdk/js/tests/fallback.spec.ts` check which renderer draws a view, with a stub of the loader of the WebAssembly views and without the loader.
 
-Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the nightly lasso test calls `test.slow` on the `swiftshader` project to extend its deadline. This deadline belongs to the Playwright limit that [Old Tests](#old-tests) names. In `web/test/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
+Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the nightly lasso test calls `test.slow` on the `swiftshader` project to extend its deadline. This deadline belongs to the Playwright limit that [Old Tests](#old-tests) names. In `sdk/js/tests/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
 
 ### Hidden Windows
 
@@ -394,13 +408,15 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 ## Package and Boundary Tests
 
+`caliper_device_names` runs `python3 tools/check_device_names.py` on the sources of Caliper Py and Caliper C++. It checks device kinds, framework names and vendor names. Only `caliper/_device.py` reads the DLPack device type in Python. A second dispatch site would need an edit for each new device. The registry check verifies the generated tables and public constructors. The device check excludes those tables, the upstream DLPack header and tests. The `caliper_device_names_script` suite checks the rule.
+
 `caliper_sdk_install` (label `sdk`) proves that an instrument builds against Caliper SDK alone and cannot include `<caliper/embed.h>`. It installs the `sdk` component into a work folder and builds `tests/install/sdk_install_probe` and `examples/hello_world` with only `-DCMAKE_PREFIX_PATH` set. It runs the probe, checks the library and stamped manifest of `hello_world`, and fails if either build reads the source tree. It also builds an instrument that includes `caliper/embed.h` against every Caliper SDK target, and each build must fail. `tests/install/sdk_install_probe/run.cmake` holds the steps, and `CALIPER_SDK_PROBE_DIR` sets the work folder. See [Caliper SDK Package](../instruments/sdk-package.md).
 
 `caliper_embed_install` (label `embed`) does the same for the Caliper C++ view part. It installs the embed component alone and checks the installed tree. On macOS it checks that the library exports exactly the C functions that `libcaliper` defines. It builds `examples/embed_host` against the install and runs it offscreen on a copy of the `hello_world` fixture. Without a GPU the run is skipped, unless `CALIPER_REQUIRE_GPU=1` makes the skip a failure. `tests/install/embed_install/run.cmake` holds the steps, and `CALIPER_EMBED_PROBE_DIR` sets the work folder. See [Caliper C++ View Part Reference](../cpp/embedding-api.md).
 
 `caliper_theme_colors` (label `boundary`) runs `tools/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/shared_colors.json`, like `python3 tools/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
 
-`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `instruments/` or `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script skips comments. CMake registers the test only when it finds Python 3.
+`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. Its baseline permits the five MNIST titles in `src/runtime/loading/workspace_loading.cpp`. A new title or a stale entry fails the check. CMake registers the test only when it finds Python 3.
 
 ## Builder Suites
 
@@ -596,7 +612,9 @@ The driver waits on events and published state, never for a fixed time. A terrai
 
 ## Interpretability Suites
 
-The interpretability suites in `tests/commands/interp/` verify model probes, transcoder dictionaries, memory admission, publication leases, text parameters, and the interpretation service on deterministic CPU fixtures with no downloads. Run the offline CPU suite with:
+The interpretability suites in `tests/commands/interp/` use deterministic fixtures with no downloads. They cover model probes, transcoder dictionaries, publication leases, text parameters, and the interpretation service. If the process exceeds its memory budget, the hosted loader must stop before the backend can allocate weights.
+
+Use this command for the offline suite. When MPS is available, `test_backend.py` also runs its small model fixture on MPS.
 
 ```bash
 PYTHONPATH=sdk/python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=1 \
@@ -681,7 +699,7 @@ Only compare transfer times when the producer and viewer use the same clock.
 
 ## Test Runs
 
-The `release`, `debug`, and `release-notorch` presets configure with `BUILD_TESTS=ON`:
+The three native presets build tests. The two release presets also supply CTest commands. Use the build directory for a Debug test.
 
 ```bash
 cmake --preset release
@@ -696,7 +714,7 @@ A CTest label selects a specific group:
 - `cli`: Command-line tests.
 - `shot`: `caliper shot` runs.
 - `sdk` and `embed`: Package install probes.
-- `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, and `caliper_theme_colors_script`.
+- `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, `caliper_theme_colors_script`, `caliper_device_names` and `caliper_device_names_script`.
 - `builder`: Builder module suites and app-session tests.
 - `interp`: Interpretability piece contract, layout, hover, and GPU tests.
 - `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`).

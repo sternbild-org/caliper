@@ -8,7 +8,7 @@ The shell in `src/app/shell/` handles desktop settings, demo workspaces, stream 
 
 The builder interface in `src/app/builder/` connects the window to the headless [builder modules](#headless-builder-modules). The side chat separates conversation state, agent discovery, display and layout. The display reads conversation data and sends changes through the actions interface. The Caliper API server in `src/app/api/` sends commands through the session gateway.
 
-The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and starts Caliper App. The entry point owns the stop flag. The header `src/app/application/application.h` declares `CaliperApp` and the window title function in the `caliper_app` namespace. The class stores the pointer state from `window_input.h` and the demo probes from `demo_feature_probe.h`. CMake compiles the eight sources separately. A change to one method body requires a new build of that file and a link of the app.
+The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and starts Caliper App. The entry point adapts the stop signals to the `StopRequest` in `src/app/shell/stop_request.h`, and the frame loop reads that request. The header `src/app/application/application.h` declares `CaliperApp` and the window title function in the `caliper_app` namespace. The class stores the pointer state from `window_input.h` and the demo probes from `demo_feature_probe.h`. CMake compiles the eight sources separately. A change to one method body requires a new build of that file and a link of the app.
 
 | Source in `src/app/application/` | Responsibility |
 |---|---|
@@ -17,6 +17,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `ui_drivers.cpp` | Hidden input scripts, pointer events and scene probes |
 | `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
 | `instruments.cpp` | Instrument catalog and launch, blueprint navigation, file drops and teardown of instrument and blueprint pages |
+| `instrument_start.h` | Start of an instrument, with recovery of the interface and the end of its jobs after a throw |
 | `demos.cpp` | Python interpreter selection, shared feature probes, demo catalog and launch |
 | `live.cpp` | Startup attachment, events, controls, live page entry and exit, and model runner |
 | `api.cpp` | Caliper API server, request dispatch and browser handoff |
@@ -130,10 +131,12 @@ The library in `src/compute/programs/library/` holds shared WGSL modules in `lib
 ## Caliper Py, Interpretability, and Tools
 
 The base modules of Caliper Py supply the contracts that the optional `caliper.interp` package uses.
-`_interpret_protocol.py` defines the refusal that the controls receive from either service.
+`_interpret_protocol.py` defines `Refused` for both services.
 `_inference_checkpoint.py` checks the metadata that managed runs and hosted inference exchange.
-`_machine_budget.py` defines `CleanStop` for resource limits and signals.
+It uses the interpretation limits, the parameter name limit and the intervention vector limit because a checkpoint restores these values.
+`_machine_budget.py` defines `CleanStop` for resource limits and signals. The controls propagate this exception even without an interpretation service.
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
+`_device.py` finds the device kind of a tensor and the capabilities of its device. The native modules supply the capabilities through `sdk/python/src/binding_device.h`.
 
 Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The Vulkan and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
 
@@ -141,7 +144,9 @@ Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMake
 
 Python modules in `sdk/python/caliper/` split protocol and runtime logic into focused files beside `__init__.py`, `live.py`, and `loader_host.py`. The wire codec splits across `_wire.py`, `_wire_frame.py`, `_wire_messages.py`, `_wire_controls.py`, `_wire_dataview.py`, `_wire_programs.py`, `_wire_recordings.py`, and `_wire_scenes.py`. Controls and interventions split across `_controls.py`, `_controls_types.py`, `_controls_interventions.py`, `_controls_selection.py`, `_intervention_protocol.py`, `_interpret_protocol.py`, and `_ablate.py`. GPU program management splits across `_programs.py`, `_programs_types.py`, `_programs_cadence.py`, `_programs_outputs.py`, `_programs_pieces.py`, and `_programs_step.py`. Model hooks and managed runs live in `_watch.py`, `_watch_run.py`, `_managed.py`, and `_adapter.py`. Network and local routes split across `_net.py`, `_net_native.py`, `_net_ring.py`, `_net_controls.py`, `_net_dataview.py`, `_net_programs.py`, `_net_scene.py`, `_ring.py`, `_dataview.py`, `_scene.py`, `_scene_pieces.py`, `_inproc.py`, `_widget.py`, `_assets.py`, `_colors_gen.py`, and `_convert.py`.
 
-The mechanistic interpretability package in `sdk/python/caliper/interp/` has a public interface in `__init__.py`. `_features.py` provides dictionary access and the hooks for feature edits. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors. `_index_build.py` defines the disk format and builds the index. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels. `_memory.py` enforces machine-derived memory budgets and OS memory-pressure reactions, and `_admission.py` validates local checkpoints.
+The mechanistic interpretability package in `sdk/python/caliper/interp/` has a public interface in `__init__.py`. `_features.py` provides dictionary access and the hooks for feature edits. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors. `_index_build.py` defines the disk format and builds the index. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels.
+
+`_memory.py` checks memory use and system memory pressure. For hosted models other than `tiny-lm`, `_hosted_resources.py` checks the budget before it calls `load_backend()`. [Memory Checks](model-family-addition.md#memory-checks) describes the checks at each load stage.
 
 Hosted interpretability RPC and interactive inference runs live in the final eight modules of `sdk/python/caliper/interp/`. `_service.py` owns the step-boundary `InterpretationService` queue. `_entry.py` serves as the native managed-run entry point into `_hosted.py` (`HostedInference`). Three helper modules handle resources (`_hosted_resources.py`), RPC dispatch (`_hosted_service.py`), and selection or slider clamps (`_hosted_controls.py`). Two final helpers handle circuit presets (`_hosted_presets.py`) and progress status parameters (`_hosted_progress.py`).
 
@@ -153,7 +158,7 @@ Utilities and Rust shader crates live under `tools/`. `tools/interp/` holds thre
 |---|---|---|
 | Native extensions | `sdk/python/src/_native.mm`, `_live.cpp`, `_netio.cpp`, `_producer.cpp`, `_producer.mm` | Embedded views, shared memory, network streams, Vulkan and Metal producers |
 | Caliper Py | `sdk/python/caliper/_wire*.py`, `_controls*.py`, `_programs*.py`, `_watch*.py`, `_net*.py` | the Caliper Net wire protocol (version 3.2) codec, controls, GPU programs, hooks, streaming |
-| Interpretability | `sdk/python/caliper/interp/_backend.py`, `_features.py`, `_graph.py`, `_index_build.py`, `_index.py`, `_sweep.py`, `_validate.py`, `_output.py`, `_service.py`, `_hosted*.py`, `_memory.py`, `_admission.py` | TransformerLens backend, traces, indexes, patching, hosted runs |
+| Interpretability | `sdk/python/caliper/interp/_backend.py`, `_features.py`, `_graph.py`, `_index_build.py`, `_index.py`, `_sweep.py`, `_validate.py`, `_output.py`, `_service.py`, `_hosted*.py`, `_memory.py` | TransformerLens backend, traces, indexes, patching, hosted runs |
 | Interp scripts | `tools/interp/build_index.py`, `stop_records.py`, `text_stream.py` | Offline index builder, stop records, token streams |
 | Rust crates | `tools/shaders/caliper-wgsl/`, `tools/shaders/naga-driver/` | Runtime WGSL compiler library and build-time shader driver |
 
@@ -164,7 +169,8 @@ The elements share the run bar, views and WebAssembly interface.
 Caliper Web in `web/src/` uses these modules for the viewer and instrument pages.
 The socket and the audio player both read the audio option through `sdk/js/client/audio.ts`.
 
-`web/build.mjs` uses `esbuild` to bundle both source trees.
+`sdk/js/build.mjs` builds the element, notebook and replay bundles.
+`web/build.mjs` copies those bundles and builds the viewer and instrument pages.
 `tools/build_web.py` copies the [browser assets](../web/webgpu-and-renderers.md) into `sdk/python/caliper/_web/` for the Python server and the native executable.
 The native executable embeds `blueprint.html` for the instrument page at `/v0/blueprint`.
 

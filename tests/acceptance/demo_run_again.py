@@ -228,7 +228,7 @@ def drive(args: argparse.Namespace) -> dict:
             raise Skip(f"{label} binary is not built")
 
     if args.browser:
-        if not shutil.which("node") or not (ROOT / "web/node_modules/@playwright/test").exists():
+        if not shutil.which("node") or not (ROOT / "node_modules/@playwright/test").exists():
             raise Skip("the browser session requires Node and the web Playwright dependencies")
         sys.path.insert(0, str(ROOT / "tests/acceptance/programmable_graphics"))
         import viewer_driver as viewer

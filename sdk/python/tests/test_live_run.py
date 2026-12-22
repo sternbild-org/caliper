@@ -27,10 +27,9 @@ import pytest
 import torch
 
 from caliper import _ring, live
-from conftest import mps_available, reference_heatmap
+from conftest import DEVICES, reference_heatmap
 from process_end import end_processes
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 @pytest.fixture
@@ -464,7 +463,7 @@ def cuda_device():
     if sys.platform != "linux":
         pytest.skip("CUDA shared slots require Linux")
     dev = torch.device("cuda", torch.cuda.current_device()) if torch.cuda.is_available() else None
-    if dev is None or not live.SessionTransport._supports_cuda(dev):
+    if dev is None or not live.SessionTransport._supports_stream(dev):
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":
             pytest.fail("a CUDA device with both pageable access attributes is required")
         pytest.skip("no supported CUDA device")
@@ -645,6 +644,7 @@ def _finish(reader, expected):
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("normal_pressure")
 def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe, monkeypatch):
     import caliper
 
@@ -760,6 +760,7 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("normal_pressure")
 def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_device, cpu_reader, posix_exe):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -933,13 +934,13 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
     stream.wait_stream(torch.cuda.current_stream(cuda_device))
     # Establish the layout before checking a delayed overwrite or retirement.
     with _ring.LOCK, torch.cuda.stream(stream):
-        assert ring._take_cuda("retire", cuda_device, time.perf_counter(), plan_show, (x, 0))
+        assert ring._take_stream("retire", cuda_device, time.perf_counter(), plan_show, (x, 0))
     old = t.segment("retire")
     assert wait_for(lambda: old.published()[1] == 1)
     old_name = old.info()["segment"]
 
-    def make(src, cm, *, cuda):
-        plan = plan_show(src, cm, cuda=cuda)
+    def make(src, cm, *, stream):
+        plan = plan_show(src, cm, stream=stream)
         write = plan.write
 
         def write_then_check(slot):
@@ -972,9 +973,9 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
             monkeypatch.setattr(torch.cuda, "Event", FaultEvent)
         if action in ("write_error", "record_error"):
             with pytest.raises(RuntimeError, match="injected CUDA"):
-                ring._take_cuda("retire", cuda_device, time.perf_counter(), make, (x, 0))
+                ring._take_stream("retire", cuda_device, time.perf_counter(), make, (x, 0))
         else:
-            assert ring._take_cuda("retire", cuda_device, time.perf_counter(), make, (x, 0))
+            assert ring._take_stream("retire", cuda_device, time.perf_counter(), make, (x, 0))
         view = ring._views["retire"]
         idx, _, work = view.pending[-1]
         alias = weakref.ref(view.slots[idx].payload)
@@ -996,7 +997,7 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
             assert ring._pick("retire", ring._views["retire"]) != idx
         assert alias() is not None and not work.done and work.inputs[0] is x
         assert old.published()[1] == 1
-    assert wait_for(lambda: work.done and work not in caliper._publisher._cuda)
+    assert wait_for(lambda: work.done and work not in caliper._publisher._stream)
     assert old.published()[1] == 1
     if retiring:
         assert wait_for(lambda: alias() is None)
@@ -1012,7 +1013,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
     t = cuda_session
     with pytest.raises(ValueError, match="supported device"):
         t._client.add_view("refused", _ring.KIND_HEATMAP, "float32", [2, 2],
-                           _cuda_ordinal=torch.cuda.device_count())
+                           _stream_device=(int(caliper._device.of(cuda_device).kind), torch.cuda.device_count()))
     assert t.segment("refused") is None
     alloc = t.alloc
 
@@ -1024,7 +1025,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
     monkeypatch.setattr(t, "alloc", fail_stats)
     with _ring.LOCK, pytest.raises(RuntimeError, match="injected slot allocation error"):
         ring = caliper._session_route.ring
-        ring._take_cuda("rollback", cuda_device, time.perf_counter(), plan_show,
+        ring._take_stream("rollback", cuda_device, time.perf_counter(), plan_show,
                         (torch.zeros((2, 2), device=cuda_device), 0))
     assert t.segment("rollback") is None
     assert json.loads(Path(t.session_file).read_text())["segments"] == [f"/{t.session}-ctl"]
@@ -1079,7 +1080,7 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
                 assert actual == cuda_device
                 return False
 
-            monkeypatch.setattr(t, "_supports_cuda", refuse)
+            monkeypatch.setattr(t, "_supports_stream", refuse)
             assert wait_for(lambda: not caliper._session_route.ring.has_pending())
             before = seg.published()
             x.add_(100)

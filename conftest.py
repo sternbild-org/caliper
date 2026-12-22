@@ -42,3 +42,13 @@ def pytest_runtest_protocol(item):
             faulthandler.cancel_dump_traceback_later()
             notice.cancel()
             notice.join()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Fail a CI invocation when every selected case skipped, also with xdist."""
+    if not os.environ.get("GITHUB_ACTIONS") or exitstatus != pytest.ExitCode.OK or session.config.option.collectonly:
+        return
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter and not reporter.stats.get("passed"):
+        reporter.write_line("No pytest case passed. Check test selection and prerequisites.", red=True)
+        session.exitstatus = pytest.ExitCode.NO_TESTS_COLLECTED

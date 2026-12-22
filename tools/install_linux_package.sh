@@ -29,6 +29,7 @@ setup_runtime() {
     uv="$source_runtime/bin/uv"
     python="$runtime/venv/bin/python"
     if [ ! -x "$python" ]; then
+        # The native extensions in the packaged wheel carry the cp312 tag.
         "$uv" venv --python 3.12 "$runtime/venv"
     fi
 
@@ -41,7 +42,8 @@ setup_runtime() {
     fi
 
     if [ "$demos" = mnist ]; then
-        # Use the CUDA wheels from the Linux producer install.
+        # The MNIST loader needs torchvision operators for the same Torch
+        # and CUDA ABI as the aarch64 producer (tools/install.sh).
         "$uv" pip install --python "$python" --compile-bytecode --link-mode copy \
             --index-url https://download.pytorch.org/whl/cu132 \
             'torch==2.15.0+cu132' 'torchvision==0.29.1+cu132'

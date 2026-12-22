@@ -1,5 +1,5 @@
 // points_parity.h: the points view drawn by points@1 against its initial payload draw in the page, for the
-// browser test (web/test/points3d.spec.ts).
+// browser test (sdk/js/tests/points3d.spec.ts).
 //
 // Each case is one set of points through the points view's scene (src/runtime/live/live_points.h) on
 // the module's WebGPU backend, drawn twice at 320 x 240: once by the library piece points@1, the

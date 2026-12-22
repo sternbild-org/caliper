@@ -1,6 +1,8 @@
 """Resource loading and fixture setup for hosted inference."""
 from __future__ import annotations
 
+from .. import _device
+
 from inspect import Parameter, signature
 import os
 from pathlib import Path
@@ -33,7 +35,7 @@ def _accepts_kwarg(fn, name: str) -> bool:
 
 
 class _FixtureDisplay:
-    """Copy bounded CPU fixture display tensors onto MPS when ``CALIPER_FIXTURE_DISPLAY_MPS=1``."""
+    """Copy host fixture tensors to the selected display device on request."""
 
     TENSORS = (
         "trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f",
@@ -44,11 +46,11 @@ class _FixtureDisplay:
         "patch.grid",
     )
 
-    def __init__(self, guard: MemoryGuard, *, device="mps"):
+    def __init__(self, guard: MemoryGuard, *, device=_device.BUFFER):
         self.guard = guard
         self.device = torch.device(device)
-        if self.device.type == "mps" and self.device.index is None:
-            self.device = torch.device("mps:0")
+        if _device.working_set(self.device) and self.device.index is None:
+            self.device = torch.device(self.device.type, _device.of(self.device).index)
 
     def publish(self) -> int:
         from .. import _programs
@@ -57,7 +59,7 @@ class _FixtureDisplay:
         with _publish._publication_scope():
             with _programs._LOCK:
                 values = {n: _publish._TENSORS[n] for n in self.TENSORS if n in _publish._TENSORS}
-            pending = [(n, t) for n, t in values.items() if t.device.type == "cpu"]
+            pending = [(n, t) for n, t in values.items() if _device.tensor(t).host]
             if not pending:
                 return 0
             with autorelease_scope(self.device):
@@ -96,7 +98,7 @@ def load_resources(model_name: str, dictionary_path: str | Path, *, device=None,
     """Load ``(backend, index, guard)`` for hosted inference."""
     is_tiny = str(model_name) == "tiny-lm"
     if device is None:
-        dev = torch.device("cpu") if is_tiny else None
+        dev = torch.device(_device.HOST) if is_tiny else None
     else:
         dev = torch.device(device)
     guard = None

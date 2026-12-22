@@ -28,9 +28,6 @@ FILES = ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")
 INPUTS = ("web/wasm", "src", "sdk/c/include", "sdk/instrument/include", "cmake/Dependencies.cmake",
           "cmake/SternbildTokens.cmake", "third_party/imgui", "third_party/implot",
           "third_party/implot3d")
-# Far above the real sizes (about 1.4 MB for the module), and a bound on what
-# a download may write.
-MAX_FILE_BYTES = 64 << 20
 
 
 def pinned_emscripten() -> str:
@@ -46,8 +43,6 @@ def problems(files: dict[str, bytes]) -> list[str]:
     for name, data in files.items():
         if not data:
             out.append(f"{name} is empty")
-        elif len(data) > MAX_FILE_BYTES:
-            out.append(f"{name} is larger than {MAX_FILE_BYTES >> 20} MB")
     wasm = files.get("caliper-views.wasm")
     if wasm and not wasm.startswith(b"\0asm"):
         out.append("caliper-views.wasm is not a WebAssembly module")

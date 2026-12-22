@@ -1311,7 +1311,7 @@ class AgentSession:
 
 def check_web_available(require_web: bool) -> bool:
     has_node = bool(shutil.which("node"))
-    has_pw = (ROOT / "web" / "node_modules" / "@playwright" / "test").exists()
+    has_pw = (ROOT / "node_modules" / "@playwright" / "test").exists()
     views = ROOT / "sdk" / "python" / "caliper" / "_web"
     has_wasm = all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm"))
     if has_node and has_pw and has_wasm:

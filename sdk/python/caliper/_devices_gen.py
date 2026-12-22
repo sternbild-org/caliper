@@ -10,6 +10,14 @@ class DeviceKind(IntEnum):
 
 DLPACK_DEVICE_KINDS = {
     1: DeviceKind.CPU,
+    3: DeviceKind.CPU,
+    11: DeviceKind.CPU,
     2: DeviceKind.CUDA,
     8: DeviceKind.METAL,
+}
+
+TORCH_NAMES = {
+    DeviceKind.CPU: "cpu",
+    DeviceKind.CUDA: "cuda",
+    DeviceKind.METAL: "mps",
 }
