@@ -1,0 +1,14 @@
+# The build context of tools/container/Dockerfile: the checkout without its
+# build folders, environments and Git data. BuildKit reads this file in place
+# of a .dockerignore at the root, because it is named after the Dockerfile.
+**/.git
+build
+cmake-build-*
+out
+dist
+site
+.venv
+**/__pycache__
+**/node_modules
+third_party/libtorch
+third_party/libtorch-*
