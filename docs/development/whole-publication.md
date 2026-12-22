@@ -1,0 +1,54 @@
+# Whole Publication
+
+This page lists each place where a second process, a second thread or a scripted driver can observe a thing that another party makes: a file, an object in a shared list, and a control. [State Changes and Threads](code-conventions.md#state-changes-and-threads) in Code Conventions gives the rule. A thing becomes visible in one step, after it is complete, through one mechanism for each kind of thing.
+
+## Files
+
+A file that a second process reads appears through a write to a new file in the same folder and a rename over the target. POSIX defines the rename as one atomic step. Thus a reader opens the old file or the new file, and never a part of either. The table lists each kind of file that one process writes and another process reads, with the present way to write it.
+
+| Kind | Writer | Readers | Publication |
+|---|---|---|---|
+| Caliper API file `api.json` and agent API files | `AppApi` through `write_hub_file` (`src/protocol/net/hub.cpp`) | Caliper MCP (`src/agent/mcp/api_file.cpp`), the agent sidecar (`sdk/python/caliper/agent/caliper_api.py`), test drivers | Private new file and rename. Caliper MCP reads a file that does not parse a second time after a pause. |
+| Hub file `hub.json` | `caliper serve` through `write_hub_file` | `sdk/python/caliper/_net.py`, the hub tests | Private new file and rename. A hub test polls again after a parse error. |
+| Stand-in `api.json` | `write_api_file` (`src/core/session/command_server.cpp`) | As the Caliper API file | Private new file, sync and rename |
+| Run link file `link.txt` | Caliper C++ (`sdk/cpp/src/run_impl.cpp`), Caliper Py (`sdk/python/caliper/_managed.py`) | `ModelRunner` | Private new file and rename. On Windows, the C++ rename tries five times with a pause. |
+| Model checkpoints | `sdk/python/caliper/_managed.py` | The next run, `ModelRunner` | Private new file and rename |
+| Widget agent settings, first launch state, side chat settings, recent workspaces | `src/app/builder/agent_settings.cpp`, `src/app/builder/chat_pane.cpp`, `src/app/pages/recent_workspaces.cpp` | The same files in the next app | Private new file and rename for each file |
+| Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Private new file and rename. Readers compare a stamp of the file. |
+| Desktop settings | `DesktopSettings` (`src/app/shell/desktop_settings.cpp`) | A second app, an editor of the person | A rename that does not replace for a new file, and a write in place through the handle of the read for an existing file. Readers compare a revision before and after each read. |
+| Session checkpoint and its blobs | `write_file_atomic` (`src/core/session/util.cpp`) | The next session of the workspace | Private new file, sync, rename and folder sync |
+| Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Private new file in a pinned folder and rename |
+| Loader files and run manifests | `write_text_atomic` (`src/core/loaders/store.cpp`) | The loader store, the Python loader | Private new file and rename. A failed rename removes the target and renames again. |
+| Derived tensors | `LoaderStore` (`src/core/loaders/store.cpp`) | The data store | New file, and a rename after the store commit |
+| Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Private new file and rename |
+| PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Private new file and rename |
+| Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Private new file and rename, up to eight times |
+| Demo receipts `demo.json` and `env.sh`, `caliper new` files | `src/cli/cli_demo.cpp`, `src/cli/cli.cpp` | The app, the instrument loader | Private new file and rename for each file |
+| Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Private new file and rename. The `.json` file comes last and marks the dump complete. |
+| Model capability cache | `ProbeCache` (`sdk/python/caliper/agent/capabilities.py`) | The next agent sidecar | Private new file and rename |
+| Torch verification stamp | `mark_torch_verified` (`sdk/python/caliper/_load_stages.py`) | The next run | Private new file and rename |
+| Live session record | `src/compute/live/live_shm.h`, the producer | The live client, the session list | Private new file. The first write is a link that does not replace, and later writes rename. A file lock proves the owner. |
+| Stream record | `StreamFile` (`sdk/python/caliper/_net.py`) | The session list | The same form as the live session record, in Python |
+| Feature index | `sdk/python/caliper/interp/_index_build.py` | `sdk/python/caliper/interp/_index.py` | A staged folder and a rename of the folder |
+
+Some files need no rename, because their reader starts after the writer ends or reads only whole lines:
+
+- **Sequential files.** The Python loader writes its outputs, `manifest.json` and `error.json` directly. The app reads them after the loader process ends. Test drivers write their decisions and marker files before the reader looks for them.
+- **Append files.** The command journal, the load log, the frame log, the run output and the approvals file of a test grow by one line for each write. The newline marks a line complete, and each reader keeps a half last line until its newline arrives.
+- **Shared memory.** A producer writes a segment in place and stores its magic word last, with release order. A reader checks the magic word and the generation counter.
+
+## Shared Lists
+
+An object enters a shared list, a registry or a callback list after its construction ends. Then no second thread can reach a part of the object that does not exist yet. These entries happen inside a constructor today, and each one holds only because of the order of the statements in that constructor:
+
+| Shared List | Object | Entry |
+|---|---|---|
+| Callbacks of `MemoryPressureMonitor` | `Hub::Impl` | Constructor of `Hub::Impl` (`src/protocol/net/hub.cpp`), before the assignment of its subscription |
+| Callbacks of `MemoryPressureMonitor` | `AppSession::Impl` | Both constructors of `AppSession::Impl` (`src/app/builder/app_session.cpp`), as the last statement |
+| Routes of `caliper._controls` | `ControlsPort` | Constructor of `ControlsPort` (`sdk/python/caliper/_net_controls.py`), before its programs port |
+| Accept loop of the Python server | `NetServer` | Constructor of `NetServer` (`sdk/python/caliper/_net.py`), before its controls port |
+| Lock descriptors for a fork | `LockFd` | Default constructor of `LockFd` (`src/compute/live/live_shm.h`), under the registry mutex |
+
+## Driver Actions
+
+The scripted drivers of the hidden app act on a control by its name in the item table of the last frame. No event and no item record carries the enabled state of a control. The live driver (`src/runtime/live/live_ui_driver.h`) clicks a disabled control with no effect and continues. The blueprint driver (`src/app/builder/blueprint_ui_driver.h`) reports an error when ImGui marks the hovered item as disabled. Playwright waits for the enabled state of a DOM element before it acts.
