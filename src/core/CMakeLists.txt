@@ -50,6 +50,20 @@ caliper_fetch_tomlplusplus()
 # a blueprint, command arguments, the journal, MCP and ACP messages.
 caliper_fetch_nlohmann_json()
 
+# The file helper of the protocol layer (src/protocol/platform/whole_file.h),
+# which the modules use to publish a file whole. The root build defines it, and
+# the standalone build compiles the same source for its OS.
+if(NOT TARGET caliper_whole_file)
+    if(WIN32)
+        add_library(caliper_whole_file STATIC "${_caliper_repo_root}/src/protocol/platform/whole_file_win.cpp")
+    else()
+        add_library(caliper_whole_file STATIC "${_caliper_repo_root}/src/protocol/platform/whole_file_posix.cpp")
+    endif()
+    target_include_directories(caliper_whole_file PUBLIC "${_caliper_repo_root}/src")
+    target_compile_features(caliper_whole_file PUBLIC cxx_std_17)
+    set_target_properties(caliper_whole_file PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
 # DuckDB, as one target the modules link: caliper_builder_duckdb.
 add_library(caliper_builder_duckdb INTERFACE)
 if(TARGET duckdb_static)
