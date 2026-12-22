@@ -432,7 +432,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "label": {
       "type": "string",
-      "description": "Job name in the tray."
+      "description": "Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command."
     },
     "progress": {
       "type": "number",

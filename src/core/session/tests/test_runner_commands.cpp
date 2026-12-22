@@ -411,13 +411,13 @@ TEST_CASE("runner commands: the side chat's commands run from origin ui only, th
 TEST_CASE("runner commands: the browser page's approval.decide decides only its own session's start or fork") {
     Fixture f("runner_decide_browser");
     f.runner.runs.push_back(running("train-1"));
-    auto browser = [&](const std::string& name, json args, const std::string& session) {
+    auto browser = [&](const std::string& name, json args, const std::string& connection) {
         CommandInvocation inv;
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = CommandOrigin::ui;
         inv.client = "browser";
-        inv.session = session;
+        inv.connection = connection;
         return f.s->invoke(std::move(inv));
     };
     auto decide = [&](const std::string& approval, const std::string& session) {

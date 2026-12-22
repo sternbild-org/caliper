@@ -727,7 +727,11 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                 return raw->jobs->prepare_history(raw->queue->token(), ctx, claims, std::move(plan));
             }});
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
-            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, ctx.invocation.args.at("job").get<std::uint64_t>())}});
+            const auto job = ctx.invocation.args.at("job").get<std::uint64_t>();
+            if (!raw->jobs->allows(job, ctx.invocation))
+                return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this job.",
+                            "args.job");
+            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, job)}});
         });
         // Later file jobs supply the saved depths with their replies (rule G3).
         im.history.retain_depths(saved_history_depths(workspace, im.options.scope_instrument_evaluations));

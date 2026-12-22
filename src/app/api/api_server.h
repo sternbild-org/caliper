@@ -84,9 +84,9 @@
 // which only the hidden app's test driver asks for until the app has a
 // control for it) and stop() (quit) revoke its tokens and any unused code,
 // and DELETE /v0/session ends it when the page unloads for good. Its commands
-// carry the client "browser" and the session's number (CommandSource::session),
-// by which approval.decide decides only that session's own run starts and
-// forks. A command of a session that ended while it waited for the frame
+// carry the client "browser" and the connection of the session
+// (CommandSource::connection), by which approval.decide decides only that
+// session's own run starts and forks. A command of a session that ended while it waited for the frame
 // thread is 401.
 //
 // THE STREAM. /v3/stream is wire protocol v3 with the app in the hub role: the
@@ -261,23 +261,27 @@ bool token_ok(const caliper_net::HttpRequest& r, const std::string& token, bool 
 // (the session token), "asset" (its asset token) and "used" (the code the
 // live session came from, which only revokes it). find() compares the
 // request's token with every entry in constant time and answers its origin,
-// or "" for a missing or unknown token, and gives the token's client and
-// current turn to the caller when requested, and whether it came in the query.
+// or "" for a missing or unknown token, and gives the token's client,
+// connection and current turn to the caller when requested, and whether it
+// came in the query.
 struct TokenTable {
     struct Entry {
         std::string token, origin, client, turn;
         std::shared_ptr<std::atomic<bool>> open;
+        // The identity of the connection that this token stands for
+        // (CommandInvocation::connection). It is random and made with the
+        // token. It is empty for the shared mcp token, because each outside
+        // client reads that token from the API file.
+        std::string connection;
     };
     std::vector<Entry> entries;
     // The server's own port, for the Origin rule of the browser session
     // (THE BROWSER SESSION); 0 refuses any Origin header with its tokens.
     uint16_t port = 0;
-    // The browser session these entries hold, counted up at each launch code,
-    // exchange and end, so that a command of an ended session is refused.
-    uint64_t session_generation = 0;
     std::string find(const caliper_net::HttpRequest& r, bool query_ok, std::string* client = nullptr,
                      std::string* turn = nullptr, std::shared_ptr<const std::atomic<bool>>* open = nullptr,
-                     bool* from_query = nullptr, std::string* presented = nullptr) const;
+                     bool* from_query = nullptr, std::string* presented = nullptr,
+                     std::string* connection = nullptr) const;
 };
 
 // The checks of a plain request after the door's Host check, in this order:
@@ -303,6 +307,7 @@ struct Verdict {
     Routed routed;
     std::string origin;    // Command: "api", "mcp", "agent" or "viewer"
     std::string client;    // the token's client ("chat", "widget"), "" for none
+    std::string connection;   // the token's connection, "" for the shared mcp token
     std::string agent_turn;
     std::shared_ptr<const std::atomic<bool>> turn_open;
     bool viewer = false;   // the request carries the viewer token
@@ -491,7 +496,8 @@ private:
     void end_session_of(const std::string& token, const std::string& why);
     // Ends the browser session when `code` is the used code it came from.
     void end_session_at_reuse(const std::string& code);
-    uint64_t session_generation() const;
+    // The connection of the live browser session, or "" for none.
+    std::string browser_connection() const;
     uint64_t now_ms() const;
     bool audio_active() const;
     // Under issued_mu_: a new random token that no other token equals.
@@ -509,8 +515,12 @@ private:
         std::string token, asset_token;
         std::string used_code;   // the code the live session came from, for the revocation at its reuse
         uint64_t used_code_made_ms = 0;   // when that code was made: the revocation holds within its life only
-        uint64_t generation = 0;
+        std::string connection;   // made at the exchange, thus each session has its own
     } browser_;
+    // The connections of the two tokens that the options give. The server
+    // object makes them, thus a restart of the API makes new ones.
+    const std::string api_connection_;
+    const std::string viewer_connection_;
     std::shared_ptr<CommandGateway> gateway_;
     AudioLookup audio_lookup_;
     std::unique_ptr<Impl> impl_;

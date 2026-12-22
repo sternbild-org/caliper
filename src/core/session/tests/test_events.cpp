@@ -467,6 +467,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
     edit.id = "change";
     edit.group = "turn-9";
     edit.origin = CommandOrigin::mcp;
+    edit.connection = "first";
     edit.args = {{"id", "one"}, {"sql", "SELECT 1 AS one"}};
     auto call = s->queue().submit(edit);
     s->queue().drain();
@@ -498,12 +499,17 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         CommandInvocation cancel;
         cancel.name = "approval.cancel";
         cancel.args = {{"approval", id}};
-        cancel.origin = CommandOrigin::api;
-        auto other = s->queue().submit(cancel);
-        s->queue().drain();
-        CHECK(other.get().error.code == "command.not_allowed");
+        // A second connection of the same origin is another caller, as is a
+        // request that no connection identifies.
+        cancel.origin = edit.origin;
+        for (const char* connection : {"second", ""}) {
+            cancel.connection = connection;
+            auto other = s->queue().submit(cancel);
+            s->queue().drain();
+            CHECK(other.get().error.code == "command.not_allowed");
+        }
         CHECK(s->events().snapshot({{EventKind::approval}, {}}).events.size() == 1);
-        SUBCASE("the caller withdraws the request") { cancel.origin = edit.origin; }
+        SUBCASE("the caller withdraws the request") { cancel.connection = edit.connection; }
         SUBCASE("the person withdraws the request") { cancel.origin = CommandOrigin::ui; }
         answer = s->queue().submit(cancel);
     }
@@ -526,7 +532,19 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
                              CommandOrigin::api);
         REQUIRE(page["events"].size() == 1);
         CHECK(page["events"][0]["state"] == state);
-        const auto reply = ok(*s, "approval.result", {{"approval", id}}, CommandOrigin::mcp).at("response");
+        auto response_for = [&](const std::string& connection) {
+            CommandInvocation call;
+            call.name = "approval.result";
+            call.args = {{"approval", id}};
+            call.origin = CommandOrigin::mcp;
+            call.connection = connection;
+            return s->invoke(std::move(call));
+        };
+        const auto own = response_for(edit.connection);
+        REQUIRE(own.ok);
+        const auto& reply = own.result.at("response");
+        CHECK(response_for("second").error.code == "command.not_allowed");
+        CHECK(response_for("").error.code == "command.not_allowed");
         CHECK(reply == command_result_to_json(*s->queue().approval_outcome(id)));
         CHECK(ok(*s, "approval.result", {{"approval", id}}, CommandOrigin::ui).at("response") == reply);
         CHECK(err(*s, "approval.result", {{"approval", id}}, CommandOrigin::api) == "command.not_allowed");

@@ -124,7 +124,7 @@ message = { type = "string", description = "Last job message or program diagnost
 line = { type = "integer", minimum = 0, description = "program with change refused: the line in the source, or 0." }
 column = { type = "integer", minimum = 0, description = "program with change refused: the column in the source, or 0." }
 job = { type = "integer", description = "Job ID. Caliper App reserves zero for submissions without an ID." }
-label = { type = "string", description = "Job name in the tray." }
+label = { type = "string", description = "Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command." }
 progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
 reason = { type = "string", description = "Cause of failure, denial or cancellation. Empty for other states." }
 replacement = { type = "string", description = "New approval ID after a change to the reviewed content. Empty without a replacement." }
