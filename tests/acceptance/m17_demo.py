@@ -18,8 +18,7 @@ It runs in the hidden app on one hallmark instrument from the built-in MNIST dem
    its first real frame, ends that process with SIGKILL, and asserts the exact quarantine reason
    and that the app still answers a command.
 
-It waits on files, results and app state, never for a fixed time. Exit code 0 passes, 77 skips
-(no app, no torch, no Metal, no MNIST cache), 1 fails. With CALIPER_REQUIRE_GPU=1 a skip fails.
+It waits on files, results and app state, never for a fixed time. Exit code 77 means that Caliper Py found no supported GPU. With CALIPER_REQUIRE_GPU=1 a skip fails.
 The script reports its output directory. If --work already exists, it keeps the new receipts in
 a unique sibling directory.
 
@@ -46,6 +45,7 @@ import tomllib
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 
 from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
@@ -126,10 +126,6 @@ API_LINE = re.compile(r"\[api\] Caliper API on (http://127\.0\.0\.1:\d+/v0) with
 
 
 class Fail(Exception):
-    pass
-
-
-class Skip(Exception):
     pass
 
 
@@ -320,16 +316,12 @@ class App:
         def ready():
             if self.p.poll() is not None:
                 text = self.log_path.read_text(errors="replace")
-                if "no Metal device" in text or "renderer could not start" in text:
-                    raise Skip("this machine has no Metal device")
                 raise Fail(f"caliper ({self.label}) exited early ({self.p.returncode}): {text[-1200:]}")
             return self.api_file.exists() and API_LINE.search(self.log_path.read_text(errors="replace"))
 
         m = self.budget.until(f"api.json and session token ({self.label})", ready, POLL_FAST_S)
-        renderer = re.search(r"\[renderer\] (\S+)", self.log_path.read_text(errors="replace"))
-        if renderer and renderer.group(1).lower() != "metal":
-            raise Skip(f"the renderer is {renderer.group(1)}, not Metal")
         log = self.log_path.read_text(errors="replace")
+        check_renderer(log, Fail)
         if f"with the session token from {os.path.abspath(self.token_file)}" not in log:
             raise Fail(f"caliper ({self.label}) does not name its token file {self.token_file}")
         self.base = m.group(1)
@@ -542,7 +534,7 @@ def drive(a) -> dict:
 
     for exe in (app_path, mcp_path):
         if not exe.is_file():
-            raise Skip(f"{exe} is not built")
+            raise Fail(f"{exe} is not built")
 
     limit_s = a.limit_s if a.limit_s is not None else (PACKAGED_SUITE_BUDGET_S if packaged else SUITE_BUDGET_S)
     budget = Budget(limit_s)
@@ -572,26 +564,14 @@ def drive(a) -> dict:
         base_env.pop("PYTHONPATH", None)
     else:
         base_env["PYTHONPATH"] = str(root / "sdk" / "python") + os.pathsep + base_env.get("PYTHONPATH", "")
-        pre = subprocess.run([runner_python, "-c", "import torch, torchvision, caliper, caliper._netio, caliper._producer"],
-                             check=False, env=base_env, capture_output=True, text=True,
-                             timeout=budget.timeout("Python preflight"))
-        if pre.returncode != 0:
-            raise Skip(f"Python runtime module missing: {pre.stderr.strip()[-300:]}")
 
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
 
-    if not packaged and sys.platform == "darwin":
-        gpu = subprocess.run(
-            [runner_python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            check=False, env=base_env, capture_output=True, text=True,
-            timeout=budget.timeout("PyTorch MPS preflight"),
-        )
-        if gpu.returncode == 3:
-            raise Skip("PyTorch MPS is unavailable on this machine")
-        if gpu.returncode != 0:
-            detail = (gpu.stderr.strip() or gpu.stdout.strip())[-300:]
-            raise Fail(f"PyTorch MPS probe failed (exit {gpu.returncode}): {detail}")
+    if packaged:
+        check_gpu(sys.executable, dict(base_env, PYTHONPATH=str(root / "sdk/python")), Fail, ())
+    else:
+        check_gpu(runner_python, base_env, Fail)
 
     try:
         work.mkdir(mode=0o700, parents=True)
@@ -958,7 +938,7 @@ def drive(a) -> dict:
         #    (!entry.process->waiting(), confirmed via launch reply and capture.png) before SIGKILL,
         #    and assert the exact exit reason for SIGKILL.
         if MNIST_ID not in second.instruments():
-            raise Skip(f"{MNIST_ID} is not built (give --instruments)")
+            raise Fail(f"{MNIST_ID} is not built (give --instruments)")
         launch_reply = second.http("POST", f"/instruments/{MNIST_ID}/launch")
         hosts = budget.until(
             "the C++ MNIST instrument host process",
@@ -1045,7 +1025,7 @@ def main() -> int:
         ap.error("--limit-s must be positive and finite")
     try:
         report = drive(a)
-    except Skip as e:
+    except NoGpu as e:
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":
             print(f"caliper_m17_demo_acceptance FAILED: {e}", file=sys.stderr, flush=True)
             return 1

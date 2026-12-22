@@ -12,10 +12,7 @@ each row of the weight, beside the row's index, so that a wrong layout, an unrea
 driver waits on events and on published state, never for a fixed time, and runs without a window and without the
 network.
 
-Exit code 0 passes, 1 fails, and 77 skips for two reasons only, which the line "caliper_piece_path_acceptance
-skipped: ..." names: the machine has no Metal device (torch has no MPS device, or the app's renderer is not Metal),
-or the Python modules caliper._netio and caliper._producer are not built. Anything else that is missing, the app,
-caliper-mcp, torch or numpy, is a failure.
+Exit code 77 means that Caliper Py found no supported GPU.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir> [--capture-dir <dir>]
                  [--limit-s 240]
@@ -25,12 +22,9 @@ import importlib.util
 import json
 import math
 import os
-import re
 import signal
 import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -41,7 +35,8 @@ SKIP = 77
 _spec = importlib.util.spec_from_file_location("gpu_programs_driver", ROOT / "tests" / "acceptance" / "gpu_programs" / "driver.py")
 gp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gp)
-Fail, Skip = gp.Fail, gp.Skip
+Fail = gp.Fail
+from platforms.desktop import AppLog, NoGpu, check_gpu
 
 # A derive half that reads the 128 x 9216 fc1.weight in place and writes one element for each row.
 DERIVE = """@compute @workgroup_size(64)
@@ -227,22 +222,8 @@ def run(a):
            and not k.startswith("CALIPER_RUN_")}
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
-    def imports(names):
-        r = subprocess.run([a.python, "-c", f"import {names}"], env=env, capture_output=True, text=True)
-        return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["an import failed"])[-1]
+    check_gpu(a.python, env, Fail)
 
-    why = imports("numpy, torch, torchvision, caliper")
-    if why:
-        raise Fail(f"the acceptance Python lacks numpy, torch, torchvision or caliper: {why}")
-    why = imports("caliper._netio, caliper._producer")
-    if why:
-        raise Skip(f"the Python modules are not built: caliper._netio or caliper._producer is missing: {why}")
-    gpu = subprocess.run([a.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-                         env=env, capture_output=True, text=True)
-    if gpu.returncode == 3:
-        raise Skip("this machine has no Metal device for torch")
-    if gpu.returncode != 0:
-        raise Fail(f"the check of the MPS device failed: {gpu.stderr.strip()[-200:]}")
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
     (work / "data").mkdir(parents=True)
@@ -263,32 +244,14 @@ def run(a):
                                                                   "program.create", "selection.set", "run.stop")) + "\n")
     procs, own, c = [], set(), None
     result = {}
+    log = None
     try:
-        alog = open(work / "app.log", "w")
         app = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0"],
                                env=dict(env, CALIPER_TEST_APPROVALS=str(decisions)),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)
-        lines = []
-
-        def drain():
-            for raw in app.stdout:
-                alog.write(raw)
-                alog.flush()
-                lines.append(raw.rstrip("\n"))
-        threading.Thread(target=drain, daemon=True).start()
-        api_file = work / "data" / "api.json"
-        end = time.monotonic() + 90
-        while not api_file.exists():
-            for line in list(lines):
-                mm = re.match(r"\[renderer\] (\S+)", line)
-                if mm and mm.group(1) != "metal":
-                    raise Skip(f"the renderer is {mm.group(1)}, not Metal")
-            if app.poll() is not None:
-                raise Fail("the app ended before it wrote its API file: " + str(lines[-5:]))
-            if time.monotonic() > end:
-                raise Fail("the app wrote no API file within 90 seconds")
-            time.sleep(0.05)   # polls published state: the file the app writes when its API listens
+        log = AppLog(app, work)
+        api_file = log.wait_for_api(Fail)
         mcp = gp.Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
@@ -304,6 +267,8 @@ def run(a):
             except OSError:
                 pass
             gp.stop(p)
+        if log:
+            log.reader.join()
         if c is not None:   # the app is gone: no child it started may remain
             left = [pid for pid in sorted(c.pids | own) if gp.alive(pid)]
             for pid in left:
@@ -327,7 +292,7 @@ def main():
     a = ap.parse_args()
     try:
         res = run(a)
-    except Skip as e:
+    except NoGpu as e:
         print(f"caliper_piece_path_acceptance skipped: {e}")
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else SKIP
     except Fail as e:

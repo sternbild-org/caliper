@@ -38,6 +38,7 @@ import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 from queue import Empty, Queue
 from threading import Event, Thread
 from typing import BinaryIO
@@ -49,7 +50,6 @@ from class_separation_instrument import (
     Fail,
     McpClient,
     ROOT,
-    Skip,
     alive,
     find_built,
     inspect_png_rgba,
@@ -226,11 +226,11 @@ def drive(args: argparse.Namespace) -> dict:
     mcp_exe = args.mcp or find_built("caliper-mcp")
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
-            raise Skip(f"{label} binary is not built")
+            raise Fail(f"{label} binary is not built")
 
     if args.browser:
         if not shutil.which("node") or not (ROOT / "web/node_modules/@playwright/test").exists():
-            raise Skip("the browser session requires Node and the web Playwright dependencies")
+            raise Fail("the browser session requires Node and the web Playwright dependencies")
         sys.path.insert(0, str(ROOT / "tests/acceptance/programmable_graphics"))
         import viewer_driver as viewer
 
@@ -250,24 +250,11 @@ def drive(args: argparse.Namespace) -> dict:
     }
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
-    pre = subprocess.run(
-        [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-        env=env, capture_output=True, text=True,
-    )
-    if pre.returncode != 0:
-        raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal device")
+    check_gpu(args.python, env, Fail)
 
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
 
     work = Path(args.work).resolve()
     if work.exists():
@@ -414,6 +401,7 @@ def drive(args: argparse.Namespace) -> dict:
             if not api_file.is_file():
                 raise Fail("The app did not start its API. See app.log.")
             viewer.wait_for_marker(handoffs, work / "demo_open")
+            check_renderer(app_log.read_text(errors="replace"), Fail)
             mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
             mcp.request("initialize", {})
             s = AgentSession(mcp, approvals, transcript)
@@ -458,6 +446,7 @@ def drive(args: argparse.Namespace) -> dict:
 
         # Wait until the built-in demo launch switches the workspace and starts run 1 before attaching MCP.
         wait_for_native_run_folder(runs_dir, app, app_log, suite_deadline, launch_log)
+        check_renderer(app_log.read_text(errors="replace"), Fail)
 
         mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
         mcp.request("initialize", {})
@@ -662,7 +651,7 @@ def main() -> int:
     try:
         summary = drive(args)
         summary["elapsed_s"] = round(time.monotonic() - t0, 2)
-    except Skip as exc:
+    except NoGpu as exc:
         print(f"{suite} skipped: {exc}", flush=True)
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else (SKIP_CODE if args.ctest else 2)
     except Fail as exc:

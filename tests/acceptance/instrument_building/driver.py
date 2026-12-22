@@ -22,14 +22,12 @@ import collections
 import hashlib
 import importlib.util
 import json
-import math
 import os
 import re
 import signal
 import struct
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -37,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from approval import command_answer
+from platforms.desktop import AppLog, NoGpu, check_gpu
 
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -65,10 +64,6 @@ MATERIAL_WGSL = """fn material(in: MaterialIn) -> vec4<f32> {
 
 
 class Fail(Exception):
-    pass
-
-
-class Skip(Exception):
     pass
 
 
@@ -1000,20 +995,13 @@ def run(a):
     work = Path(a.work).resolve()
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
-            raise Skip(f"{exe or 'a program'} is not built")
+            raise Fail(f"{exe or 'a program'} is not built")
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH")
            and not k.startswith("CALIPER_RUN_")}
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
-    pre = subprocess.run([a.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-                         env=env, capture_output=True, text=True)
-    if pre.returncode != 0:
-        why = pre.stderr.strip().splitlines()[-1] if pre.stderr.strip() else "an import failed"
-        raise Skip(f"torch, torchvision or the native network sender is missing: {why}")
-    gpu = subprocess.run([a.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-                         env=env, capture_output=True, text=True)
-    if gpu.returncode != 0:
-        raise Skip("this machine has no Metal device for torch")
+    check_gpu(a.python, env, Fail)
+
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
     (work / "data").mkdir(parents=True)
@@ -1034,8 +1022,8 @@ def run(a):
     procs = {}
     test = None
     err = None
+    log = None
     try:
-        alog = open(work / "app.log", "w")
         # A person's input on the lr slider, through the app's own input queue,
         # when the test writes its file (src/app/builder/blueprint_ui_driver.h).
         ui = (f"patience 900; wait-file {work}/lr_drag; drag panel:lr 0.62 0.5 to panel:lr 0.25 0.5; "
@@ -1044,27 +1032,8 @@ def run(a):
                                env=dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_BLUEPRINT_UI=ui),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs["app"] = app
-        lines = []
-
-        def drain():
-            for raw in app.stdout:
-                alog.write(raw)
-                alog.flush()
-                lines.append(raw.rstrip("\n"))
-        threading.Thread(target=drain, daemon=True).start()
-        api_file = work / "data" / "api.json"
-        # Waits for the app to write its API file; 90 s is only a deadline, the loop ends as soon as the file exists.
-        end = time.monotonic() + 90
-        while not api_file.exists():
-            for line in list(lines):
-                m = re.match(r"\[renderer\] (\S+)", line)
-                if m and m.group(1) != "metal":
-                    raise Skip(f"the renderer is {m.group(1)}, not Metal")
-            if app.poll() is not None:
-                raise Fail("the app ended before it wrote its API file: " + str(lines[-5:]))
-            if time.monotonic() > end:
-                raise Fail("the app wrote no API file within 90 seconds")
-            time.sleep(0.05)   # polls published state: the file the app writes when its API listens
+        log = AppLog(app, work)
+        api_file = log.wait_for_api(Fail)
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs["mcp"] = mcp.p
         mcp.request("server/discover", {})
@@ -1072,7 +1041,7 @@ def run(a):
         test.procs = procs
         test.go(a.stop_after)
         return test.res
-    except (Fail, Skip) as e:
+    except Fail as e:
         err = e
         if test is not None:
             test.res["failed"] = str(e)
@@ -1085,6 +1054,8 @@ def run(a):
             except OSError:
                 pass
             stop(p)
+        if log:
+            log.reader.join()
         if test is not None:
             left = [pid for pid in sorted(test.pids | {p.pid for p in procs.values()}) if alive(pid)]
             for pid in left:
@@ -1111,7 +1082,7 @@ def main():
     a = ap.parse_args()
     try:
         res = run(a)
-    except Skip as e:
+    except NoGpu as e:
         print(f"caliper_instrument_building_acceptance skipped: {e}")
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else SKIP
     except Fail as e:

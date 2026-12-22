@@ -36,6 +36,7 @@ import sys
 import time
 import zlib
 from pathlib import Path
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 from queue import Queue
 from selectors import EVENT_READ, DefaultSelector
 from threading import Thread
@@ -90,10 +91,6 @@ MCP_CARDS = {
 }
 
 
-class Skip(Exception):
-    pass
-
-
 class Fail(Exception):
     pass
 
@@ -125,7 +122,9 @@ def record_app_log(app: subprocess.Popen, path: Path, ui_events: Queue[str | Non
                 log.flush()
                 *lines, partial = (partial + chunk).split(b"\n")
                 for line in lines:
-                    if line.startswith((b"[ui] touch ", b"[ui] stopped:")) or line == b"[ui] done":
+                    if line.startswith(b"[api] Caliper API on "):
+                        ui_events.put("api ready")
+                    elif line.startswith((b"[api] not started:", b"[ui] touch ", b"[ui] stopped:")) or line == b"[ui] done":
                         ui_events.put(line.decode("utf-8", errors="replace"))
     finally:
         ui_events.put(None)
@@ -324,7 +323,7 @@ class AgentSession:
         self.transcript.flush()
         if r.get("isError") and not allow_error:
             if "program.compiler_unavailable" in json.dumps(r):
-                raise Skip("build has no WGSL compiler library (CALIPER_WGSL_FROM_SOURCE=ON)")
+                raise Fail("build has no WGSL compiler library (CALIPER_WGSL_FROM_SOURCE=ON)")
             raise Fail(f"{tool} failed: {json.dumps(r)[:900]}")
         return r
 
@@ -376,19 +375,21 @@ def check_probe_history(s: AgentSession, data_dir: Path, frame_log: Path, *,
     import torch
     from torchvision import datasets, transforms
 
-    from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net
+    from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net, resolve_device
 
     frame_start = frame_log.stat().st_size
-    # Reproduce the seeded initial model on CPU and apply the demo's input normalization.
+    # The demo initializes weights on the host. Run the reference convolution
+    # on the same device as the demo because its accumulation order can differ.
+    device = resolve_device("auto")
     test_set = datasets.MNIST(data_dir, train=False, download=False)
     digit = 259
     pixels = test_set.data[digit].numpy().astype(np.float32).ravel() / 255.0
     labels = test_set.targets[:512].numpy()
     raw_probe = test_set.data[:512, None].to(torch.float32) / 255.0
     probe = transforms.Normalize(MNIST_MEAN, MNIST_STD)(raw_probe)
-    with torch.random.fork_rng(devices=[]), torch.inference_mode():
-        torch.manual_seed(1)
-        untrained = Net().eval()(probe).numpy()
+    with torch.random.fork_rng(devices=[]), torch.no_grad():
+        torch.random.default_generator.manual_seed(1)  # The demo manifest fixes the seed.
+        untrained = Net().to(device).eval()(probe.to(device)).cpu().numpy()
 
     def tensor_values(data, slot, shape):
         tensor = data["tensors"].get(slot)
@@ -539,7 +540,7 @@ def drive(args) -> dict:
     mcp_exe = args.mcp or find_built("caliper-mcp")
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
-            raise Skip(f"{label} binary is not built")
+            raise Fail(f"{label} binary is not built")
 
     for rel in (
         "demo.toml",
@@ -559,24 +560,11 @@ def drive(args) -> dict:
     }
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
-    pre = subprocess.run(
-        [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-        env=env, capture_output=True, text=True,
-    )
-    if pre.returncode != 0:
-        raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal device")
+    check_gpu(args.python, env, Fail)
 
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
 
     work = Path(args.work).resolve()
     if work.exists():
@@ -636,17 +624,8 @@ def drive(args) -> dict:
         log_reader.start()
 
         api_file = work / "data" / "api.json"
-        deadline = time.monotonic() + 90.0
-        while not api_file.exists():
-            if app.poll() is not None:
-                log_reader.join()
-                log_txt = app_log.read_text(errors="replace")
-                if "no Metal device" in log_txt or "renderer could not start" in log_txt:
-                    raise Skip("this machine has no Metal device")
-                raise Fail(f"caliper exited early ({app.returncode}):\n{log_txt[-1200:]}")
-            if time.monotonic() > deadline:
-                raise Fail("caliper wrote no api.json within 90 s")
-            time.sleep(0.05)
+        wait_for_ui(app, ui_events, "api ready")
+        check_renderer(app_log.read_text(errors="replace"), Fail)
 
         mcp = McpClient([mcp_exe, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
@@ -958,7 +937,7 @@ def main() -> int:
         summary = drive(args)
         elapsed = time.monotonic() - t0
         summary["elapsed_s"] = round(elapsed, 2)
-    except Skip as exc:
+    except NoGpu as exc:
         print(f"caliper_class_separation_acceptance skipped: {exc}", flush=True)
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else (77 if args.ctest else 2)
     except Fail as exc:

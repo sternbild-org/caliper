@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 from stroke_evidence_proof import (
     DRAG_POINTS, DRAG_STEPS, RELEASE_POINT, ProofError, check_display,
     check_input, check_lane, check_release_ink, has_tail_ink, motion_pair,
@@ -76,18 +77,6 @@ def digest(path):
         for chunk in iter(lambda: src.read(1024 * 1024), b""):
             value.update(chunk)
     return value.hexdigest()
-
-
-def mps_available():
-    probe = subprocess.run(
-        [sys.executable, "-I", "-c",
-         "import torch; print('available' if torch.backends.mps.is_available() else 'absent')"],
-        capture_output=True, text=True, check=False,
-    )
-    result = probe.stdout.strip()
-    if probe.returncode or result not in {"available", "absent"}:
-        raise ProofError(f"PyTorch MPS probe failed (exit {probe.returncode})")
-    return result == "available"
 
 
 def staged_paths(staged, comparison):
@@ -316,7 +305,7 @@ def readback_path(captures, frame):
     path = captures / name
     if (not frame["drawable"] or frame["image"] != name or not path.is_file()
             or path.stat().st_size != 4 * frame["size"][0] * frame["size"][1]):
-        raise ProofError(f"frame {frame['frame']}: missing or incomplete Metal readback")
+        raise ProofError(f"frame {frame['frame']}: missing or incomplete GPU readback")
     return path
 
 
@@ -343,6 +332,7 @@ def timing_records(path):
 
 def verify(captures, trace, bounds, scrub, *, stock_return=False):
     timings = timing_records(captures / "load.tsv")
+    training_results = {}
     report = {}
     with (captures / "pen.f32").open("rb") as tensors:
         def read(entry):
@@ -469,9 +459,9 @@ def verify(captures, trace, bounds, scrub, *, stock_return=False):
     return report
 
 
-def drive(args):
+def drive(args, device):
     from PIL import Image  # noqa: F401  The verifier requires Pillow before the app starts.
-    from agent_instrument import Fail, Mcp, Session, Skip, stop_proc
+    from agent_instrument import Fail, Mcp, Session, stop_proc
 
     app_path, mcp_path, wheel, tabs = staged_paths(args.staged, args.comparison)
     data_dir = args.data_dir.expanduser().resolve()
@@ -510,6 +500,7 @@ def drive(args):
             (work / "app.pid").write_text(f"{app.pid}\n")
             trace = Trace(queue, app, work, captures, app_log)
             trace.marker("booted")
+            check_renderer(app_log.read_text(errors="replace"), ProofError)
             api = work / "data/api.json"
             if not api.is_file():
                 raise ProofError("the isolated app API did not start")
@@ -524,9 +515,9 @@ def drive(args):
             programs = session.call("program_status").get("programs", [])
             report["programs"] = sorted({program["id"] for program in programs})
             run_log = session.call("run_logs", {"run": run_id, "lines": 200})["lines"]
-            if not any("device mps, torch " in line and "mode app" in line for line in run_log):
-                raise ProofError("the stock trainer did not report app mode on MPS")
-            report["device"] = "mps"
+            if not any(f"device {device}, torch " in line and "mode app" in line for line in run_log):
+                raise ProofError("the stock trainer did not report app mode on the selected GPU")
+            report["device"] = device
             stock_return = args.comparison == "stock"
             finished = trace.stroke("finished", retained=live[-1] if stock_return else None)
             trace.until("the hidden app to exit", lambda: app.poll() is not None)
@@ -536,7 +527,7 @@ def drive(args):
             report["proof"] = verify(captures, trace, {"live": live, "finished": finished}, scrub,
                                      stock_return=stock_return)
             (captures / "results.json").write_text(json.dumps(report, indent=2) + "\n")
-    except (Fail, Skip):
+    except Fail:
         raise ProofError("a private MCP session command failed") from None
     finally:
         if trace is not None:
@@ -556,22 +547,18 @@ def main():
     parser.add_argument("--comparison", choices=("solo", "stock"), help="private hidden instrument comparison")
     parser.add_argument("--ctest", action="store_true")
     args = parser.parse_args()
-    if sys.platform != "darwin":
-        print(f"{SUITE} unavailable: requires the macOS Metal app")
-        return 77 if args.ctest else 2
     try:
         if args.staged is None:
             raise ProofError("pass the signed app with --staged")
-        if not mps_available():
-            print(f"{SUITE} unavailable: PyTorch explicitly reported no MPS device")
-            if os.environ.get("CALIPER_REQUIRE_GPU") == "1":
-                return 1
-            return 77 if args.ctest else 2
+        device = check_gpu(sys.executable, dict(os.environ, PYTHONPATH=str(ROOT / "sdk/python")), ProofError, ())
         previous_umask = os.umask(0o077)
         try:
-            drive(args)
+            drive(args, device)
         finally:
             os.umask(previous_umask)
+    except NoGpu as error:
+        print(f"{SUITE} skipped: {error}")
+        return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else (77 if args.ctest else 2)
     except ProofError as error:
         print(f"{SUITE} FAILED: {error}", file=sys.stderr)
         return 1

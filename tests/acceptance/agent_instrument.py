@@ -33,17 +33,16 @@ import argparse
 import base64
 import json
 import os
-import re
 import signal
 import struct
 import subprocess
 import sys
-import threading
 import time
 import zlib
 from pathlib import Path
 
 from approval import command_answer
+from platforms.desktop import AppLog, NoGpu, check_gpu
 from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -131,10 +130,6 @@ TRAIN_STEPS_BEFORE_PAUSE = 80
 
 
 class Fail(Exception):
-    pass
-
-
-class Skip(Exception):
     pass
 
 
@@ -289,7 +284,7 @@ class Session:
         self.transcript.flush()
         if r.get("isError") and not allow_error:
             if "program.compiler_unavailable" in json.dumps(r):
-                raise Skip("build has no WGSL compiler library (CALIPER_WGSL_FROM_SOURCE=ON)")
+                raise Fail("build has no WGSL compiler library (CALIPER_WGSL_FROM_SOURCE=ON)")
             raise Fail(f"{tool} failed: {json.dumps(r)[:800]}")
         return r.get("structuredContent", {}) if not r.get("isError") else r
 
@@ -748,7 +743,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
     signal.alarm(a.limit_s)
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).is_file():
-            raise Skip(f"{exe or 'caliper / caliper-mcp'} is not built")
+            raise Fail(f"{exe or 'caliper / caliper-mcp'} is not built")
     if not TRAIN_SCRIPT.is_file():
         raise Fail(f"missing training script: {TRAIN_SCRIPT}")
 
@@ -758,19 +753,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
         and not k.startswith("CALIPER_RUN_")
     }
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    pre = subprocess.run(
-        [a.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-        env=env, capture_output=True, text=True,
-    )
-    if pre.returncode != 0:
-        why = pre.stderr.strip().splitlines()[-1] if pre.stderr.strip() else "import failed"
-        raise Skip(f"torch, torchvision, numpy, caliper._netio, or caliper._producer is missing: {why}")
-    gpu = subprocess.run(
-        [a.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-        env=env, capture_output=True, text=True,
-    )
-    if gpu.returncode != 0:
-        raise Skip("this machine has no Metal device for torch")
+    check_gpu(a.python, env, Fail)
 
     work = Path(a.work).resolve()
     if work.exists():
@@ -801,7 +784,7 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
     own_pids: set[int] = set()
     child_pids: set[int] = set()
     transcript = open(work / "transcript.jsonl", "w")
-    alog = open(work / "app.log", "w")
+    log = None
     try:
         app = subprocess.Popen(
             [a.app, "--hidden", "--api", "--api-port", "0"],
@@ -810,29 +793,8 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
         )
         procs.append(app)
         own_pids.add(app.pid)
-        lines: list[str] = []
-
-        def drain():
-            assert app.stdout is not None
-            for raw in app.stdout:
-                alog.write(raw)
-                alog.flush()
-                lines.append(raw.rstrip("\n"))
-
-        threading.Thread(target=drain, daemon=True).start()
-        api_file = work / "data" / "api.json"
-        deadline = time.monotonic() + 90
-        while not api_file.exists():
-            for line in list(lines):
-                m = re.match(r"\[renderer\] (\S+)", line)
-                if m and m.group(1) != "metal":
-                    raise Skip(f"the renderer is {m.group(1)}, not Metal")
-            if app.poll() is not None:
-                raise Fail("caliper exited before writing api.json: " + str(lines[-8:]))
-            if time.monotonic() > deadline:
-                raise Fail("caliper did not write api.json within 90 s")
-            time.sleep(0.05)
-
+        log = AppLog(app, work)
+        api_file = log.wait_for_api(Fail)
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         own_pids.add(mcp.p.pid)
@@ -850,7 +812,8 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
             except OSError:
                 pass
             stop_proc(p)
-        alog.close()
+        if log:
+            log.reader.join()
         left = [pid for pid in sorted(child_pids | own_pids) if alive(pid)]
         for pid in left:
             try:
@@ -886,7 +849,7 @@ def main(argv: list[str] | None = None) -> int:
         a.work = str(Path(a.capture_dir) / "work")
     try:
         res = run_all(a)
-    except Skip as e:
+    except NoGpu as e:
         if a.ctest:
             print(f"caliper_mnist_agent_acceptance skipped: {e}", flush=True)
             return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else 77

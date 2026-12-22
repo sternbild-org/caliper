@@ -1,4 +1,4 @@
-"""Publish real CUDA slots for the offscreen Vulkan reader acceptance test."""
+"""Publish real GPU slots for the offscreen Vulkan reader acceptance test."""
 
 import argparse
 from contextlib import suppress
@@ -7,9 +7,13 @@ import os
 from pathlib import Path
 import select
 import subprocess
+import sys
 import tempfile
 import time
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from platforms.desktop import NoGpu, slot_device
 
 
 # Hang guard and poll interval from sdk/python/tests/test_live_run.py.
@@ -35,7 +39,7 @@ def publish_frame(caliper, session, reader, name, tensor, options):
     previous = session.segment(name)
     old_slot, old_seq = previous.published() if previous is not None else (-1, 0)
     require(request(reader, "") == [b"ready"], "Vulkan reader did not renew its heartbeat")
-    require(caliper.show(tensor, name, rate=0, **options), f"{name}: CUDA snapshot refused")
+    require(caliper.show(tensor, name, rate=0, **options), f"{name}: GPU snapshot refused")
     segment = session.segment(name)
     require(segment is not None, f"{name}: no producer segment")
     if previous is not None:
@@ -72,7 +76,7 @@ def publish_frame(caliper, session, reader, name, tensor, options):
     aliases = caliper._session_route.ring._views[name].slots[slot]
     for alias, offsets in ((aliases.payload, "slot_offsets"), (aliases.stats, "stats_offsets")):
         require(alias.device == tensor.device and alias.data_ptr() == info["host_ptr"] + info[offsets][slot],
-                f"{name}: CUDA tensor does not alias its shared slot")
+                f"{name}: GPU tensor does not alias its shared slot")
     require(segment.claims() == (slot, -1), f"{name}: reader did not keep the current claim")
     require(session.stats()["views"][name]["viewer_seq"] == seq, f"{name}: stale viewer sequence")
     return segment, slot
@@ -135,12 +139,9 @@ def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
 
 def run(executable):
     import caliper
-    from caliper.live import SessionTransport
     import torch
 
-    require(torch.cuda.is_available(), "Vulkan slot acceptance requires CUDA")
-    device = torch.device("cuda", torch.cuda.current_device())
-    require(SessionTransport._supports_cuda(device), "CUDA device does not support shared slots")
+    device = slot_device()
     output = trained_output(device)
     mnist_digest = hashlib.sha256(output.cpu().numpy().tobytes()).hexdigest()
 
@@ -149,11 +150,11 @@ def run(executable):
     row = torch.tensor([x / (width - 1) for x in range(width)], dtype=torch.float32, device=device)
     ramp = row.repeat(height, 1)
     reverse = (1.0 - ramp) * 10.0
-    # tests/interface/test_embed.cpp Metal RGBA8 blit case.
+    # tests/interface/test_embed.cpp RGBA8 blit case.
     height, width, channels = 24, 40, 4
     indices = torch.arange(height * width * channels, device=device)
     image = (indices * 7 + 3).to(torch.uint8).reshape(height, width, channels)
-    torch.cuda.synchronize(device)
+    torch.accelerator.synchronize(device)
 
     frames = (
         ("mnist", output, {}),
@@ -177,9 +178,13 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="caliper-vulkan-slot-", dir=Path.cwd()) as root:
         os.environ["CALIPER_DATA_DIR"] = root
-        run(str(args.renderer.resolve()))
+        try:
+            run(str(args.renderer.resolve()))
+        except NoGpu as error:
+            print(f"caliper_vulkan_slot_acceptance skipped: {error}")
+            return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else 77
     print("caliper_vulkan_slot_acceptance passed")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

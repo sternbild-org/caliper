@@ -11,7 +11,7 @@ from each program panel's background. Each program must run, and each panel must
 Then the app opens another blueprint, and the page of the saved dashboard must say that the app does not have it open: the
 banner, and the state of each panel. The session mode follows the new instrument in the same browser tab.
 
-Waits on events and published state only. Exit 0 passes, 77 skips a missing prerequisite, and 1 fails.
+Waits on events and published state only. Exit 0 passes, 77 reports no supported GPU, and 1 fails.
 Set CALIPER_REQUIRE_GPU=1 to fail when a prerequisite is missing.
 
 usage: viewer_driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir> [--projects webgpu,swiftshader] [--session]
@@ -31,11 +31,13 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(d)
-gp, Fail, Skip = d.gp, d.Fail, d.Skip
+gp, Fail = d.gp, d.Fail
 
 NOT_OPEN = "The app does not have this instrument open. It shows data when the instrument is open in the app."
 
@@ -269,49 +271,18 @@ def run(a):
     work = Path(a.work).resolve()
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
-            raise Skip(f"{exe or 'a program'} is not built")
+            raise Fail(f"{exe or 'a program'} is not built")
     if not shutil.which("node") or not (ROOT / "web" / "node_modules" / "@playwright" / "test").exists():
-        raise Skip("needs Node and the web package's dependencies (npm ci in web/) for headless Chromium")
+        raise Fail("needs Node and the web package's dependencies (npm ci in web/) for headless Chromium")
     views = ROOT / "sdk" / "python" / "caliper" / "_web"
     if not all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")):
-        raise Skip(f"needs the WebAssembly views in {views} (tools/build_wasm.py or tools/fetch_wasm.py)")
+        raise Fail(f"needs the WebAssembly views in {views} (tools/build_wasm.py or tools/fetch_wasm.py)")
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH",
                         "CALIPER_COMMAND_SCRIPT", "CALIPER_TEST_UI", "CALIPER_TEST_BLUEPRINT_UI", "CALIPER_TEST_OPEN_URL")
            and not k.startswith("CALIPER_RUN_")}
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
-    pre = subprocess.run([a.python, "-c", """
-import importlib
-import sys
-
-for name in sys.argv[1:]:
-    try:
-        importlib.import_module(name)
-    except ModuleNotFoundError as exc:
-        if exc.name != name:
-            raise
-        print(f"Missing viewer prerequisite: {name}", file=sys.stderr)
-        raise SystemExit(77)
-""", "numpy", "torch", "torchvision", "caliper", "caliper._netio", "caliper._producer"],
-        env=env, capture_output=True, text=True)
-    detail = pre.stderr.strip() or pre.stdout.strip()
-    if pre.returncode == SKIP and any(ln.startswith("Missing viewer prerequisite: ") for ln in detail.splitlines()):
-        raise Skip(detail)
-    if pre.returncode != 0:
-        raise Fail(f"Python dependency check failed (exit {pre.returncode}): {detail}")
-    if sys.platform == "linux":
-        device = "cuda"
-        available = "torch.cuda.is_available()"
-    else:
-        device = "mps"
-        available = "torch.backends.mps.is_available()"
-    gpu = subprocess.run([a.python, "-c", f"import torch; raise SystemExit(0 if {available} else 3)"],
-                         env=env, capture_output=True, text=True)
-    if gpu.returncode == 3:
-        raise Skip(f"PyTorch {device.upper()} is unavailable on this machine")
-    if gpu.returncode != 0:
-        detail = gpu.stderr.strip() or gpu.stdout.strip()
-        raise Fail(f"PyTorch {device.upper()} probe failed (exit {gpu.returncode}): {detail}")
+    device = check_gpu(a.python, env, Fail)
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
     work.mkdir(parents=True, mode=0o700)
@@ -372,6 +343,7 @@ for name in sys.argv[1:]:
         c.process = app
         r = d.Run(c, approvals, transcript)
         saved_id = build(r, c, device)
+        check_renderer((work / "app.log").read_text(errors="replace"), Fail)
         if a.session:
             r.call("blueprint_new", {"title": "Elsewhere"})
             r.call("panel_create", {"id": "replacement", "primitive": "text", "title": "Elsewhere",
@@ -434,7 +406,7 @@ def main():
     name = "caliper_browser_session_acceptance" if a.session else "caliper_dashboard_viewer_acceptance"
     try:
         res = run(a)
-    except Skip as e:
+    except NoGpu as e:
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":
             print(f"{name} FAILED: {e}")
             return 1

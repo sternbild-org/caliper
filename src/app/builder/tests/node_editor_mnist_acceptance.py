@@ -2,8 +2,7 @@
 """End-to-end real-model MNIST acceptance test for the M19 Node Editor.
 
 Drives the hidden Caliper App with CALIPER_NODE_EDITOR=1 over caliper-mcp and
-CALIPER_TEST_BLUEPRINT_UI while a real PyTorch GPU (MPS on macOS, CUDA on
-Linux) MNIST training run streams live tensors:
+CALIPER_TEST_BLUEPRINT_UI while a real PyTorch GPU MNIST training run streams live tensors:
 
 1. Copies examples/mnist/ into an isolated workspace, creates a writable user
    copy of class_separation, ensures the live loss_history window source is
@@ -23,10 +22,7 @@ Linux) MNIST training run streams live tensors:
    (Shift+Cmd+Z) and verifies accuracy_history returns live, triggers Save, and
    verifies the saved .blueprint.toml round-trips losslessly on disk.
 
-Exits 77 under --ctest (or 2 standalone) when the platform GPU device
-(Metal/MPS on macOS, CUDA on Linux), torch/torchvision, native modules
-(_netio/_producer), or the cached MNIST dataset are unavailable, unless
-CALIPER_REQUIRE_GPU=1.
+Exit code 77 means that Caliper Py found no supported GPU.
 """
 from __future__ import annotations
 
@@ -48,6 +44,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
 from approval import command_answer
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -96,10 +93,6 @@ REQUIRED_LIVE_VIEWS = (
     "live:conv1.filters",
     "live:fc1.weight.hist",
 )
-
-
-class Skip(Exception):
-    pass
 
 
 class Fail(Exception):
@@ -269,7 +262,7 @@ class AgentSession:
         self.transcript.flush()
         if r.get("isError") and not allow_error:
             if "program.compiler_unavailable" in json.dumps(r):
-                raise Skip("build has no WGSL compiler library")
+                raise Fail("build has no WGSL compiler library")
             raise Fail(f"{tool} failed: {json.dumps(r)[:900]}")
         return r
 
@@ -333,7 +326,7 @@ def drive(args) -> dict:
     mcp_exe = args.mcp or find_built("caliper-mcp")
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
-            raise Skip(f"{label} binary is not built")
+            raise Fail(f"{label} binary is not built")
 
     for rel in (
         "demo.toml",
@@ -353,33 +346,10 @@ def drive(args) -> dict:
     }
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
-    pre = subprocess.run(
-        [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-        env=env, capture_output=True, text=True,
-    )
-    if pre.returncode != 0:
-        raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-
-    if sys.platform == "darwin":
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no Metal/MPS device")
-        device = "mps"
-    else:
-        gpu = subprocess.run(
-            [args.python, "-c", "import torch; raise SystemExit(0 if torch.cuda.is_available() else 3)"],
-            env=env, capture_output=True, text=True,
-        )
-        if gpu.returncode != 0:
-            raise Skip("this machine has no CUDA device")
-        device = "cuda"
-
+    device = check_gpu(args.python, env, Fail)
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
 
     work = Path(args.work).resolve()
     if work.exists():
@@ -487,13 +457,12 @@ def drive(args) -> dict:
             if app.poll() is not None:
                 alog_fh.flush()
                 log_txt = app_log.read_text(errors="replace")
-                if "no Metal device" in log_txt or "renderer could not start" in log_txt:
-                    raise Skip("this machine has no usable GPU renderer")
                 raise Fail(f"caliper exited early ({app.returncode}):\n{log_txt[-1500:]}")
             if time.monotonic() > deadline:
                 raise Fail("caliper wrote no api.json within 90 s")
             time.sleep(0.05)
 
+        check_renderer(app_log.read_text(errors="replace"), Fail)
         mcp = McpClient([mcp_exe, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
@@ -679,7 +648,7 @@ def drive(args) -> dict:
         if not val_res.get("ok", True) or any(d.get("severity") == "error" for d in val_res.get("diagnostics", [])):
             raise Fail(f"saved .blueprint.toml failed validation: {val_res}")
 
-        # 6. Verify captured offscreen Metal PNG screenshot and copy to capture_dir.
+        # 6. Verify captured offscreen PNG screenshot and copy to capture_dir.
         shot_src = shots_dir / "live_mnist_wired.png"
         if not shot_src.is_file():
             raise Fail(f"missing live_mnist_wired.png under {shots_dir}")
@@ -799,7 +768,7 @@ def main() -> int:
     require_gpu = os.environ.get("CALIPER_REQUIRE_GPU", "0") in ("1", "true", "TRUE", "yes")
     try:
         summary = drive(args)
-    except Skip as exc:
+    except NoGpu as exc:
         if require_gpu:
             print(f"caliper_node_editor_mnist_acceptance FAILED (CALIPER_REQUIRE_GPU=1): {exc}", file=sys.stderr)
             return 1

@@ -1,0 +1,36 @@
+name: Native acceptance
+description: Run each named suite and reject skips except for unavailable hosted GPU hardware.
+inputs:
+  suites:
+    description: Space-separated names of CTest entries.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SUITES: ${{ inputs.suites }}
+      run: |
+        # Each suite needs its own result even after a failure. Keep all JUnit output
+        # because the summary reads the driver's final reason for each skip.
+        export CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist"
+        mkdir -p "$RUNNER_TEMP/ctest-junit"
+        result=0
+        for suite in ${SUITES:?}; do
+          log="$RUNNER_TEMP/$suite.log"
+          echo "::group::$suite"
+          if ! ctest --test-dir cmake-build-release --no-tests=error --output-on-failure -V \
+              --test-output-size-passed 0 --test-output-size-failed 0 \
+              --output-junit "$RUNNER_TEMP/ctest-junit/$suite.xml" -R "^${suite}$" | tee "$log"; then
+            result=1
+          elif grep -Eq "^[[:space:]]*[0-9]+: $suite passed( in [0-9.]+ s)?$" "$log"; then
+            echo "$suite passed"
+          elif grep -Eq "^[[:space:]]*[0-9]+: $suite skipped: this machine has no GPU supported by a Caliper device adapter$" "$log"; then
+            echo "::notice title=GPU test skipped::$(grep -oE "$suite skipped: .*" "$log" | tail -n 1)"
+          else
+            echo "::error::$suite did not pass or report a missing supported GPU"
+            result=1
+          fi
+          echo "::endgroup::"
+        done
+        exit "$result"
