@@ -87,6 +87,9 @@ if [[ $OSTYPE == darwin* ]]; then
   # The allocator reuse reports in the suppression file are specific to macOS.
   ASAN_OPTIONS+=":detect_leaks=0"
   TSAN_OPTIONS+=":suppressions=$W/tools/sanitizer-suppressions/tsan.txt"
+else
+  # libstdc++.so has no instrumentation, thus its exit handler for a future needs an entry.
+  TSAN_OPTIONS+=":suppressions=$W/tools/sanitizer-suppressions/tsan-linux.txt"
 fi
 # The native suites set their own window and test variables. CALIPER_TEST_NO_WINDOW would leak
 # into the data guard test, which expects no CALIPER_TEST_* variable from outside.
