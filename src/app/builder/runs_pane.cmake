@@ -40,6 +40,10 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         set(_runs_python "${CALIPER_BUILDER_TEST_PYTHON}")
     endif()
     add_executable(caliper_runs_panel_tests ${_runs_dir}/tests/test_runs_pane.cpp)
+    if(UNIX)
+        target_include_directories(caliper_runs_panel_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+        target_sources(caliper_runs_panel_tests PRIVATE ${_runs_dir}/platform/tests/test_interpreter_posix.cpp)
+    endif()
     target_link_libraries(caliper_runs_panel_tests PRIVATE caliper_runs_panel caliper_runner caliper_cli_setup caliper_demo_workspace
         caliper_builder_test_main doctest::doctest)
     target_compile_definitions(caliper_runs_panel_tests PRIVATE

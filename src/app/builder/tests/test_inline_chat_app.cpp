@@ -12,6 +12,7 @@
 // it is skipped.
 #include <stb_image.h>
 
+#include "app/builder/platform/tests/reports.h"
 #include "blueprint_test_workspace.h"
 
 #include <core/platform/subprocess.h>
@@ -31,7 +32,6 @@
 using namespace blueprint_test;
 using nlohmann::json;
 
-#ifndef _WIN32
 
 namespace {
 
@@ -369,21 +369,6 @@ TEST_CASE("widget app: a source's property edit, through the sidecar, from Prope
 
 namespace {
 
-// The crash reports of the caliper executable in the system's folder for
-// them, on macOS; empty elsewhere.
-std::set<std::string> crash_reports() {
-    std::set<std::string> out;
-#ifdef __APPLE__
-    const char* home = std::getenv("HOME");
-    if (!home) return out;
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(std::string(home) + "/Library/Logs/DiagnosticReports", ec)) {
-        const std::string name = e.path().filename().string();
-        if (name.rfind("caliper-", 0) == 0) out.insert(name);
-    }
-#endif
-    return out;
-}
 
 // Starts the hidden app on the dashboard with `ui`, waits for the input
 // driver's "[ui] done", sends SIGTERM, and returns how it ended with what it
@@ -514,5 +499,3 @@ TEST_CASE("widget app: quitting with a ⌘K preview showing exits 0" * doctest::
     CHECK(r.err.find("the surface is preview") != std::string::npos);
     check_clean_quit(r, before);
 }
-
-#endif

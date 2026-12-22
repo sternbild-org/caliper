@@ -56,9 +56,16 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_widget_dir}/tests/test_inline_chat_surface.cpp
         ${_widget_dir}/tests/test_inline_chat_targets.cpp
         ${_widget_dir}/tests/test_inline_chat_layout.cpp
-        ${_widget_dir}/tests/test_inline_chat_shot.cpp
-        ${_widget_dir}/tests/test_inline_chat_acp.cpp
-        ${_widget_dir}/tests/test_inline_chat_app.cpp)
+        ${_widget_dir}/tests/test_inline_chat_shot.cpp)
+    if(UNIX)
+        target_sources(caliper_widget_surface_tests PRIVATE
+            ${_widget_dir}/tests/test_inline_chat_acp.cpp ${_widget_dir}/tests/test_inline_chat_app.cpp)
+        if(APPLE)
+            target_sources(caliper_widget_surface_tests PRIVATE ${_widget_dir}/platform/tests/reports_mac.cpp)
+        else()
+            target_sources(caliper_widget_surface_tests PRIVATE ${_widget_dir}/platform/tests/reports_linux.cpp)
+        endif()
+    endif()
     target_link_libraries(caliper_widget_surface_tests PRIVATE caliper_widget_surface doctest::doctest
         caliper_builder_duckdb caliper_builder_session_host)
     target_include_directories(caliper_widget_surface_tests PRIVATE ${THIRD_PARTY_DIR}/stb

@@ -31,7 +31,6 @@ using namespace blueprint_test;
 using nlohmann::json;
 namespace acp = caliper_builder::acp;
 
-#ifndef _WIN32
 
 namespace {
 
@@ -423,5 +422,3 @@ TEST_CASE("agent settings app: first-run local Ollama offers Use Ollama for ⌘K
         CHECK(chat_json.find("http://") == std::string::npos);
     }
 }
-
-#endif

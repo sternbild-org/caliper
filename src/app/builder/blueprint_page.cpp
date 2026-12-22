@@ -6,6 +6,8 @@
 #include "app/builder/chat_pane.h"
 
 #if CALIPER_WITH_BUILDER
+#include "app/builder/platform/entities.h"
+#include "app/platform/shortcuts.h"
 #include "protocol/caliper_codes.gen.h"
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
@@ -68,11 +70,7 @@ namespace {
 // open blueprint has unsaved changes.
 constexpr const char* kBrowserLabel = "Open in browser";
 constexpr const char* kNewInstrumentLabel = "New Instrument";
-#ifdef __APPLE__
-constexpr const char* kNewInstrumentKey = "F3";
-#else
-constexpr const char* kNewInstrumentKey = "";
-#endif
+using shortcuts::kNewInstrumentKey;
 constexpr const char* kCommandPrompt = "\xe2\x80\xba";
 constexpr float kCommandWidth = 240.0f;
 
@@ -161,7 +159,7 @@ public:
         renderer_.set_workspace(s ? s->workspace() : std::string());
         const cb::blueprint::Panel* p = blueprint.find_panel(data.panel);
         if (p && p->primitive == cb::blueprint::Primitive::scene && !p->entities.empty())
-            return render_entities(*p, data, width, height);
+            return render_entities(canvas_, session_, *p, data, width, height);
         return panel_render_output(renderer_.render_panel(blueprint, data, width, height));
     }
     cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
@@ -178,54 +176,6 @@ public:
     }
 
 private:
-    cb::CommandOutput render_entities(const cb::blueprint::Panel& panel, const cb::PanelData& data, int width,
-                                      int height) {
-        auto refuse = [](const std::string& why) {
-            return cb::CommandOutput::fail(cb::Error(caliper_codes::kPanelRenderFailed, why));
-        };
-#if !defined(__APPLE__)
-        (void)panel;
-        (void)data;
-        (void)width;
-        (void)height;
-        return refuse("The scene of entities draws off screen only with the Metal renderer for now.");
-#else
-        std::string why;
-        if (!canvas_) canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
-        if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        auto open = canvas_->scene_layer();
-        std::unique_ptr<caliper_gfx::Backend> owned;
-        caliper_gfx::Backend* gfx = nullptr;
-        const caliper_gfx::ProgramDesc* programs = nullptr;
-        if (!open || !open(&owned, &gfx, &programs, &why))
-            return refuse("The scene cannot be drawn off screen: no Metal backend.");
-        caliper_live_views::SceneView view(*gfx, programs);
-        if (!view.init(&why)) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        view.set_box_fit(true);
-        view.set_starting(blueprint_starting_camera(panel));
-        std::vector<std::string> drawn;
-        const EntityScene scene = build_entity_scene(panel, data);
-        apply_entity_scene(view, scene, &drawn);
-        // The panel's markers and planes at the session's values; their texts need the page's
-        // overlay, which an offscreen scene does not draw.
-        BlueprintLiveHost host;
-        cb::Session* s = session_ ? session_() : nullptr;
-        host.values = s ? &s->values() : nullptr;
-        host.history = s ? &s->history() : nullptr;
-        std::vector<std::string> marks;
-        apply_annotation_marks(view, scene, scene_annotation_marks(panel, host), &marks);
-        std::vector<uint8_t> rgba;
-        if (!view.render(uint32_t(width), uint32_t(height), 1.0f, 0xff161616u, &why) || !view.read_pixels(&rgba, &why))
-            return refuse("The scene could not be drawn: " + why + ".");
-        PanelPng png;
-        png.width = width;
-        png.height = height;
-        if (!export_encode_png(rgba.data(), uint32_t(width), uint32_t(height), &png.png))
-            return refuse("The panel's image could not be encoded as PNG.");
-        return panel_render_output(png);
-#endif
-    }
-
     std::function<cb::Session*()> session_;
     OffscreenPanelRenderer renderer_;
     std::unique_ptr<BlueprintOffscreen> canvas_;   // its device draws the scenes of entities
@@ -907,11 +857,7 @@ struct BlueprintPage::Impl {
         if (begin_page_bar()) {
             if (sternbild::key_button("", "Home")) home = true;
             items["page:home"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-#ifdef __APPLE__
-            const char* key = "\xe2\x8c\x98K";
-#else
-            const char* key = "Ctrl K";
-#endif
+            const char* key = shortcuts::kKeyCommand.symbol;
             const float gap = ImGui::GetStyle().ItemSpacing.x;
             const bool browser = open_in_browser && has_blueprint;
             const bool make = new_instrument && !from_file;
@@ -1066,11 +1012,7 @@ struct BlueprintPage::Impl {
         std::snprintf(buf, sizeof buf, "%s", command.c_str());
         const bool entered = ImGui::InputTextWithHint("##blueprint.command", "Panel", buf, sizeof buf,
                                                       ImGuiInputTextFlags_EnterReturnsTrue);
-#ifdef __APPLE__
-        sternbild::item_help("\xe2\x8c\x98" "F");
-#else
-        sternbild::item_help("Ctrl F");
-#endif
+        sternbild::item_help(shortcuts::kFindKey);
         if (command_focus) {
             // The page bar is a menu bar, where keyboard focus does not go;
             // the input is activated instead, from the next frame.
@@ -1669,12 +1611,9 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (caliper_ui::UiPieceInput::pen_cancelled(display)) escape = false;
     im.apply_pending_ollama(session);
     const bool popup_takes_keys = popup_at_start || any_popup_open();
-#ifdef __APPLE__
-    // F3 also invokes the macOS File menu's New Instrument command.
-    if (!popup_takes_keys && im.new_instrument && !im.from_file &&
+    if (*kNewInstrumentKey && !popup_takes_keys && im.new_instrument && !im.from_file &&
         !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F3, false))
         im.new_instrument();
-#endif
     // ⌘K and Escape (blueprint_key_action). ImGuiMod_Ctrl is the Command key on
     // macOS, as on the landing screen; the page bar's ⌘K Command is the same
     // key. An open inline prompt, and then the page's command input, take

@@ -32,6 +32,7 @@ add_library(caliper_side_chat STATIC
     ${_chat_dir}/chat_markdown.cpp)
 target_include_directories(caliper_side_chat PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_side_chat PUBLIC caliper_widget_surface caliper_builder_acp caliper_builder_commands)
+target_compile_definitions(caliper_side_chat PRIVATE CALIPER_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}")
 # A development build finds caliper-mcp in its build tree when it is not
 # beside the executable (find_caliper_mcp()); packaging puts it beside.
 if(NOT CALIPER_PACKAGE_BUILD)

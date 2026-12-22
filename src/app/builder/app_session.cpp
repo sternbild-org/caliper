@@ -1,3 +1,4 @@
+#include "protocol/platform/process.h"
 // The builder session in the app (app_session.h).
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/app_session.h"
@@ -49,11 +50,7 @@ namespace {
 
 // `path` with the home folder written as "~", as the Activity pane shows paths.
 std::string shown_path(const std::string& path) {
-#ifdef _WIN32
-    const char* home = std::getenv("USERPROFILE");
-#else
-    const char* home = std::getenv("HOME");
-#endif
+    const char* home = std::getenv(caliper::platform::home_variable());
     if (!home || !*home) return path;
     std::string h = home;
     while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) h.pop_back();

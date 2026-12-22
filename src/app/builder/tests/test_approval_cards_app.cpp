@@ -11,7 +11,6 @@
 // only; without a Metal device the case says it is skipped.
 #include <doctest/doctest.h>
 
-#if !defined(_WIN32) && defined(CALIPER_MCP_EXE)
 
 #include "protocol/env_gen.h"
 #include "mcp_child.h"
@@ -149,5 +148,3 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
     CHECK(p.text.find("[session] command panel.patch (mcp): command.denied") != std::string::npos);
 }
 }
-
-#endif

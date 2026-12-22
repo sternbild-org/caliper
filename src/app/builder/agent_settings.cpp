@@ -28,10 +28,7 @@
 #include <string>
 #include <thread>
 
-#ifndef _WIN32
-#include <csignal>
-#include <sys/types.h>
-#endif
+#include "app/builder/platform/install.h"
 
 namespace caliper_host {
 
@@ -1070,18 +1067,6 @@ struct ProbeShared {
     bool cancel = false;     // the settings went or the app quits: end the child
     std::int64_t pid = 0;    // the child's, while it runs and is not reaped
 };
-
-// Ends a probe's child and the processes it started, at once and without
-// waiting; its thread reaps it.
-void end_child(std::int64_t pid) {
-#ifndef _WIN32
-    if (pid <= 0) return;
-    ::kill(-(pid_t)pid, SIGKILL);   // its own process group
-    ::kill((pid_t)pid, SIGKILL);
-#else
-    (void)pid;
-#endif
-}
 
 // The probe's child, on the probe's own thread: run_process()'s reading loop,
 // which also ends the child when the settings ask it to. While it reads, the

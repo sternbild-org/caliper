@@ -31,10 +31,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#if !defined(__EMSCRIPTEN__)
 #include <filesystem>
 #include <fstream>
-#endif
 #include <set>
 #include <string>
 #include "app/shell/stderr_line.h"
@@ -639,7 +637,6 @@ bool ApprovalCards::deny(const std::string& id) { return decide(id, false); }
 
 void ApprovalCards::apply_decisions() {
     if (decisions_path_.empty()) return;
-#if !defined(__EMSCRIPTEN__)   // the test-only decisions file; a browser has no files
     if (decisions_checked_ < 0.0 || now_ - decisions_checked_ >= kReadInterval) {
         decisions_checked_ = now_;
         std::error_code ec;
@@ -663,7 +660,6 @@ void ApprovalCards::apply_decisions() {
             }
         }
     }
-#endif
     // Each decision goes to the oldest waiting card that matches; one that
     // finds none waits for a card.
     for (auto it = decisions_waiting_.begin(); it != decisions_waiting_.end();) {

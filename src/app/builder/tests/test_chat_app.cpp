@@ -50,7 +50,6 @@ namespace fs = std::filesystem;
 using nlohmann::json;
 namespace acp = caliper_builder::acp;
 
-#ifndef _WIN32
 
 namespace {
 
@@ -763,5 +762,3 @@ TEST_CASE("chat app: a rule that the person writes into agent-permissions.json w
     }
     CHECK(seen == std::vector<std::string>{"panel.patch command.denied", "panel.patch ok saved_rule"});
 }
-
-#endif

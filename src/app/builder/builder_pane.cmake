@@ -41,6 +41,7 @@ add_library(caliper_builder_pane STATIC
     ${_pane_dir}/node_editor_draw.cpp)
 target_include_directories(caliper_builder_pane PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_builder_pane PUBLIC caliper_blueprint_runtime caliper_builder_session)
+target_link_libraries(caliper_builder_pane PUBLIC caliper_shortcuts)
 target_link_libraries(caliper_builder_pane PRIVATE caliper_imnodes)
 set_target_properties(caliper_builder_pane PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
@@ -50,7 +51,13 @@ endif()
 # The blueprint page's layout (blueprint_page_layout.h), which sizes build mode's
 # columns as the side chat sizes its own, and the app's links: the caliper
 # target compiles blueprint_page.cpp itself.
-if(TARGET caliper_side_chat)
+    if(TARGET caliper_side_chat)
+    if(APPLE)
+        set(_entities_os mac)
+    else()
+        set(_entities_os unsupported)
+    endif()
+target_sources(caliper_builder_pane PRIVATE ${_pane_dir}/platform/entities_${_entities_os}.cpp)
     add_library(caliper_blueprint_page_layout STATIC ${_pane_dir}/blueprint_page_layout.cpp)
     target_include_directories(caliper_blueprint_page_layout PUBLIC ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(caliper_blueprint_page_layout PUBLIC caliper_builder_pane caliper_side_chat)
@@ -88,7 +95,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_actions.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
-        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_shortcuts caliper_blueprint_page_layout caliper_api_session)
+        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)
@@ -98,7 +105,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
             ${CMAKE_SOURCE_DIR}/src/app/platform/open_url.cpp)
         if(APPLE)
+            target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/platform/tests/test_opener_mac.cpp
+                ${_pane_dir}/platform/tests/project_mac.cpp)
             target_link_libraries(caliper_builder_pane_tests PRIVATE "-framework CoreServices")
+        else()
+            target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/platform/tests/project_linux.cpp)
         endif()
         add_dependencies(caliper_builder_pane_tests caliper)
     endif()

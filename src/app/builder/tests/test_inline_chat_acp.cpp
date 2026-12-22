@@ -180,7 +180,6 @@ const json kTitle = tool("toolu_2", "panel_patch", {{"id", "curves"}, {"patch", 
 
 }  // namespace
 
-#ifndef _WIN32
 
 TEST_CASE("widget agent over ACP: a prompt, a refinement and Accept through the sidecar" * doctest::test_suite("agent")) {
     if (skipped()) return;
@@ -426,9 +425,7 @@ TEST_CASE("widget agent over ACP: the session's _meta and the label from config 
     CHECK(AcpWidgetAgent::label_from_config(json()).empty());
 }
 
-#endif
 
-#ifndef _WIN32
 TEST_CASE("AcpClient::close_session: refused before a session and by an agent that does not offer it" * doctest::test_suite("agent")) {
     // The stub agent of the ACP tests declares no sessionCapabilities.close.
     caliper_builder::acp::AcpClientOptions o;
@@ -442,4 +439,3 @@ TEST_CASE("AcpClient::close_session: refused before a session and by an agent th
     CHECK_FALSE(client.session_id().empty());   // still open
     client.shutdown();
 }
-#endif
