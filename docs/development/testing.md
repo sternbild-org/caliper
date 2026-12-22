@@ -409,7 +409,7 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 `caliper_theme_colors` (label `boundary`) runs `tools/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/shared_colors.json`, like `python3 tools/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
 
-`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. The built-in MNIST guide can display each instrument title. CMake registers the test only when it finds Python 3.
+`caliper_host_names_no_instrument` (label `boundary`) runs `tools/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. Its baseline permits the five MNIST titles in `src/runtime/loading/workspace_loading.cpp`. A new title or a stale entry fails the check. CMake registers the test only when it finds Python 3.
 
 ## Builder Suites
 
