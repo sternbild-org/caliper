@@ -14,7 +14,13 @@ from caliper.interp._backend import (
 )
 
 
-@pytest.mark.parametrize("device", ["cpu", *(["mps"] if torch.backends.mps.is_available() else [])])
+@pytest.mark.parametrize("device", [
+    "cpu",
+    pytest.param("mps", marks=(
+        pytest.mark.gpu,
+        pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device"),
+    )),
+])
 def test_tiny_replacement_backend_trace_intervene_generate_and_patch(device):
     dtype = torch.bfloat16 if device == "mps" else torch.float32
     backend = make_tiny_backend(device=device, dtype=dtype)

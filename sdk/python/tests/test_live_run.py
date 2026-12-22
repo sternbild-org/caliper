@@ -27,9 +27,8 @@ import pytest
 import torch
 
 from caliper import _ring, live
-from conftest import mps_available, reference_heatmap
+from conftest import DEVICES, reference_heatmap
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 @pytest.fixture

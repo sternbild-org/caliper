@@ -141,7 +141,7 @@ The [reach table](ci.md#reach-of-checks) names the local gate for each test that
 
 On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^spark$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, instrument surface and Vulkan suites. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
 
-Run `python -m pytest sdk/python/tests tests/acceptance -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for CUDA and the Mac for Metal. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
+Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for CUDA and the Mac for Metal. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
 ## Local Real-Model Gate
 

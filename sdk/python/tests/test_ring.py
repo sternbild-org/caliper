@@ -12,9 +12,8 @@ import torch
 import caliper
 from caliper import _ring
 from caliper._convert import SERIES_CAPACITY, plan_points, plan_show
-from conftest import mps_available
+from conftest import DEVICES, mps_available
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 class FakeEvent:
@@ -355,6 +354,7 @@ def test_series_never_consults_reading_slot():
         caliper._detach_transport(route)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not mps_available(), reason="no MPS device")
 def test_series_cpu_then_device_values_keeps_history(fake):
     for i in range(10):

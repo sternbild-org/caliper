@@ -932,6 +932,7 @@ def test_coexistence_with_interpretation_service_and_ack_order(eval_env, monkeyp
     assert w.CAP_INTERPRETATION not in _net_controls.capabilities(True)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device")
 def test_mnist_net_on_mps_preserves_rng_and_publishes(eval_env):
     torch.manual_seed(0)

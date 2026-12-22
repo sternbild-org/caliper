@@ -7,9 +7,8 @@ import torch
 
 import caliper
 from caliper._convert import SERIES_CAPACITY
-from conftest import live_views_or_skip, mps_available, reference_heatmap, unpack_lut
+from conftest import DEVICES, live_views_or_skip, reference_heatmap, unpack_lut
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 CW, CH = 320, 240
 
 

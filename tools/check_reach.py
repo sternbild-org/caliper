@@ -123,8 +123,9 @@ def other_suites(sidecar):
     for root in sorted(roots_seen):
         for case in python_cases([root]):
             covered[case]
-    for case in python_cases(["sdk/python/tests", "tests/acceptance", "-m", "gpu or window or notebook or timing"]):
-        covered[case].add("Local Python (DGX Spark)" if "[cuda]" in case else "Local Python (Mac)")
+    for case in python_cases(["sdk/python/tests", "tests/acceptance", "tests/commands/interp",
+                              "-m", "gpu or window or notebook or timing"]):
+        covered[case].add("Local Python (DGX Spark)" if "cuda" in case.lower() else "Local Python (Mac)")
     for path in Path("tests/interface/headless").glob("test_*.py"):
         covered[path.as_posix()].add("Local notebook (Mac)")
 
