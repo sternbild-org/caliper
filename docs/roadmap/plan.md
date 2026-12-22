@@ -61,7 +61,7 @@ The source tree moves into the eight layer folders of [System Architecture](../d
     1. **Move Preparation.** The move script, its rules file and the path map go to `tools/`. The workflows read the base-commit scripts from the new path first and then from the old path. This page gets the Pull Requests lists.
     2. **Workflow Time Limits.** Every `timeout-minutes` of a job or a step leaves the workflows, as [Time Limits](../development/ci.md#time-limits) states. The compiler cache saves directly after the build step. A later test failure thus does not discard it. This item comes before the move, because the move changes every source path. Its pull request run, its merge queue run and the next build of `main` thus compile with an empty cache.
     3. **Mechanical Move.** The first commit is the output of the script and nothing else. The second commit holds the code that builds a path from folder names or from its own depth, and the install rules. Merges stop from the last script run to the merge. The proof has four parts: a second script run on the base gives the first commit byte for byte, each preset builds, the list of tests and their results stay the same, and an install into a temporary folder gives the same files.
-    4. **Move Completion.** The path fallback goes. The move script stays for the moves of Enforced Boundaries. A CI check compares the folder list with the layer table, and a second check fails on a test file outside the named folders. [Module Map](../development/module-map.md) and the Migration State section state the new tree.
+    4. **Move Completion.** The path fallback goes. The move script and its path map go too, because no later item plans a scripted move of the source tree. A CI check compares the folder list with the layer table, and a second check fails on a test file outside the named folders. [Module Map](../development/module-map.md) and the Migration State section state the new tree.
 
 ### Enforced Boundaries
 
@@ -93,7 +93,7 @@ Each module gets one test target, and the shared test executable `caliper_tests`
     14. **Sanitizers on Linux.** The unit suites of the headless layers run under ASan and TSan on Linux runners and become required checks. The Mac sanitizer job keeps the Mac platform files and the Metal backend.
     15. **Reach of Checks.** A generated table lists each CMake preset and each test with the CI job, the lane or the local gate that reaches it, and a CI check fails on a preset or a test with no row. The site and docs links resolve in a check. Each preset, test and link that no check reaches today gets a check or goes, as [Code Conventions](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) states.
     16. **Unused Code.** Vulture, knip and the CMake membership check run in CI. A coverage run over the full suite and the real-model acceptance, on the Mac and on Linux, lists the functions that never run. A function goes only when the run of each platform that compiles it shows it unused. Each other function on the list gets a named reason to stay.
-    17. **Empty Baseline Lists.** The last pull request removes the empty lists and the move script, and the checks then have no exceptions. The Migration State section states the result.
+    17. **Empty Baseline Lists.** The last pull request removes the empty lists, and the checks then have no exceptions. The Migration State section states the result.
 
 #### File Split List
 

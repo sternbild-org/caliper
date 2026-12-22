@@ -157,7 +157,7 @@ The WGSL suite in `tests/commands/` compares compiler output with generated shad
 
 The tracked source folders match the [Layers](#layers) table. [Layout Checks](ci.md#layout-checks) covers this comparison and the test locations in [Test Structure](testing.md#test-structure).
 
-The move tools remain for [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries). The script `tools/move_layers.py` uses `tools/codebase-structure-rules.txt`. The file `tools/codebase-structure-map.tsv` records the move from the original index. Caliper App copies the help pages from `docs/` with their relative paths and links intact.
+Caliper App copies the help pages from `docs/` with their relative paths and links intact.
 
 The entry point in `src/app/main.cpp` starts `CaliperApp`. The [source files](module-map.md#caliper-app-and-public-interfaces) in `src/app/application/` group methods by area. CMake compiles each file separately, but the methods still share the fields of `CaliperApp`. The frame thread still applies deferred actions and releases page resources after the draw.
 
