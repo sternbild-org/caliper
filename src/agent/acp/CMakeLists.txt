@@ -5,7 +5,14 @@
 #   caliper_acp_stub_agent, caliper_acp_test_child   test programs
 find_package(Threads REQUIRED)
 
+if(WIN32)
+    set(_channel win)
+else()
+    set(_channel posix)
+endif()
+
 add_library(caliper_builder_acp STATIC
+    platform/channel_${_channel}.cpp
     jsonrpc.cpp
     acp_client.cpp
     agents.cpp)
@@ -19,14 +26,15 @@ add_executable(caliper-acp-harness harness_main.cpp)
 target_link_libraries(caliper-acp-harness PRIVATE caliper_builder_acp)
 
 if(BUILD_TESTS)
-    add_executable(caliper_acp_stub_agent tests/stub_agent.cpp)
+    add_executable(caliper_acp_stub_agent tests/stub_agent.cpp platform/tests/stop_${_channel}.cpp)
     target_link_libraries(caliper_acp_stub_agent PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
 
-    set(_acp_test_sources tests/test_agents.cpp tests/test_jsonrpc.cpp)
-    if(NOT WIN32)
-        # Spawning is POSIX only for now; on Windows the library returns
-        # process.unsupported and test_agents.cpp checks that.
-        list(APPEND _acp_test_sources tests/test_acp_client.cpp)
+    set(_acp_test_sources tests/test_agents.cpp)
+    if(WIN32)
+        # Windows returns process.unsupported for both channels.
+        list(APPEND _acp_test_sources platform/tests/test_spawn_win.cpp)
+    else()
+        list(APPEND _acp_test_sources platform/tests/test_jsonrpc_posix.cpp tests/test_acp_client.cpp)
     endif()
     caliper_builder_add_tests(acp SOURCES ${_acp_test_sources} LIBS caliper_builder_acp)
     add_dependencies(caliper_builder_acp_tests caliper_acp_stub_agent caliper_acp_test_child)

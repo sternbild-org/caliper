@@ -11,9 +11,8 @@
 #include <mutex>
 #include <thread>
 #include <vector>
-#include "../../../../tests/support/test_wait.h"
+#include "../../../../../tests/support/test_wait.h"
 
-#ifndef _WIN32
 
 using namespace caliper_builder::acp;
 using caliper_builder::Error;
@@ -448,5 +447,3 @@ TEST_CASE("json_nesting_depth ignores brackets inside strings") {
     CHECK(json_nesting_depth("{\"a\":\"\\\"[[\"}", 100) == 1);
     CHECK(json_nesting_depth(std::string(500, '['), 10) == 11);
 }
-
-#endif  // _WIN32
