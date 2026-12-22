@@ -43,14 +43,12 @@ struct Affine2D {
     float tx = 0.0f;
     float ty = 0.0f;
 
-    static Affine2D identity();
     static Affine2D translation(float dx, float dy);
     static Affine2D rotation(float radians);
     static Affine2D scaling(float sx, float sy);
 
     Affine2D multiply(const Affine2D& rhs) const;
     ImVec2 apply(float lx, float ly) const;
-    float determinant() const;
     bool invert(Affine2D* out) const;
     ImVec2 apply_inverse(float sx, float sy) const;
     float scale_metric() const;
