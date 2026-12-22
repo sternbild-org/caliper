@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <limits>
 #include <fstream>
+#include <future>
 #include <optional>
 #include <set>
 #include <thread>
@@ -973,8 +974,38 @@ struct AppSession::Impl {
     }
 
     std::set<std::string> requested_stops;
+    // A command of the run bar, from the click to its result.
+    struct RunBarControl {
+        std::string op, name, attachment;
+        cb::CommandInvocation invocation;          // until the queue takes it
+        std::future<cb::CommandResult> result;     // from then on
+    };
     // The first click can open a lazy workspace. Keep it until adoption creates the queue.
-    std::vector<cb::CommandInvocation> opening_controls;
+    std::vector<RunBarControl> opening_controls;
+    std::vector<RunBarControl> sent_controls;
+
+    void send_run_control(cb::Session& s, RunBarControl control) {
+        control.result = s.queue().submit(std::move(control.invocation));
+        sent_controls.push_back(std::move(control));
+    }
+
+    void refuse_run_control(const RunBarControl& control, const std::string& why) {
+        if (auto* link = run_ctl.link())
+            link->show_refusal(control.op, control.name, why, control.attachment == run_ctl.control_session());
+    }
+
+    // The bar shows each refusal of the command layer, as it shows a refusal of the script.
+    void note_run_controls() {
+        for (auto it = sent_controls.begin(); it != sent_controls.end();) {
+            if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            const cb::CommandResult r = it->result.get();
+            if (!r.ok) refuse_run_control(*it, r.error.message.empty() ? r.error.code : r.error.message);
+            it = sent_controls.erase(it);
+        }
+    }
 
     void frame() {
         caliper_workspace::WorkspaceLock::NoWait no_wait;
@@ -1001,8 +1032,14 @@ struct AppSession::Impl {
         // A change of agent-permissions.json on disk shows in Settings, the
         // chat header, the banner and the status bar from this frame on.
         if (s && s->refresh_permissions()) say_permissions_reloaded(*s);
-        if (!s) return;
-        for (auto& control : opening_controls) s->queue().submit(std::move(control));
+        if (!s) {
+            if (const std::string why = open_failure(); !why.empty()) {
+                for (const auto& control : opening_controls) refuse_run_control(control, why);
+                opening_controls.clear();
+            }
+            return;
+        }
+        for (auto& control : opening_controls) send_run_control(*s, std::move(control));
         opening_controls.clear();
         s->reconcile_hosts();
         for (const auto& id : requested_stops) {
@@ -1014,6 +1051,7 @@ struct AppSession::Impl {
         }
         requested_stops.clear();
         pump(*s);
+        note_run_controls();
         flush_lines();
         // The API reads the cards of this frame.
         std::shared_ptr<GatewayCore> current_gateway;
@@ -1497,14 +1535,27 @@ void AppSession::submit_run_control(const std::string& op, const std::string& na
     auto request = caliper_api::run_control_request(op, name, value, count);
     request.origin = "ui";
     auto call = caliper_api::request_invocation(std::move(request));
-    if (!call.refused.empty()) return;
-    call.invocation.parameter_drag = drag;
-    call.invocation.control_attachment = impl_->run_ctl.control_session();
-    if (auto* s = session()) s->queue().submit(std::move(call.invocation));
-    else {
-        ensure_open();
-        if (opening()) impl_->opening_controls.push_back(std::move(call.invocation));
+    Impl::RunBarControl control{op, name, impl_->run_ctl.control_session(), std::move(call.invocation), {}};
+    if (!call.refused.empty()) {
+        // The refusal is the answer that an API client receives. The bar shows its reason.
+        const json answer = parse_object(call.refused);
+        const json error = answer.is_object() ? answer.value("error", json::object()) : json::object();
+        impl_->refuse_run_control(control, error.value("message", std::string("The request is not valid.")));
+        return;
     }
+    control.invocation.parameter_drag = drag;
+    control.invocation.control_attachment = control.attachment;
+    if (auto* s = session()) {
+        impl_->send_run_control(*s, std::move(control));
+        return;
+    }
+    ensure_open();
+    if (opening()) {
+        impl_->opening_controls.push_back(std::move(control));
+        return;
+    }
+    const std::string why = impl_->open_failure();
+    impl_->refuse_run_control(control, why.empty() ? std::string("The workspace is not open.") : why);
 }
 
 caliper_builder::RunControl* AppSession::run_control() { return &impl_->run_ctl; }

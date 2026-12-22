@@ -108,6 +108,8 @@ public:
     bool param_waiting(const ControlParam& p) const;
     // The script holds a pending value it reads at its next checkpoint.
     bool param_pending(const ControlParam& p) const { return !p.pending.is_null(); }
+    // RunLink::show_refusal(): the notice of the run bar, and the error of the parameter that a `set` names.
+    void show_refusal(const std::string& op, const std::string& name, const std::string& why, bool same_run);
     // An action waits for its reply, is queued or runs.
     bool action_busy(const ControlAction& a) const;
 
@@ -343,6 +345,7 @@ public:
     caliper_net::Json pending_value(const ControlParam& param) const override;
     bool action_waiting(const ControlAction& action) const override;
     bool stop_pending() const override;
+    void show_refusal(const std::string& op, const std::string& name, const std::string& why, bool same_run) override;
     caliper_net::Json interpret(const std::string& method, const caliper_net::Json& params, uint32_t request) override;
     caliper_net::Json interpret_with_section(
         const std::string& method,

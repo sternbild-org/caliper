@@ -50,6 +50,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -59,6 +60,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 #include "../support/test_wait.h"
 
@@ -2071,6 +2073,21 @@ struct FakeLink final : caliper_live::RunLink {
         return it == param_errors.end() ? std::string() : it->second;
     }
     std::string control_session() const override { return session; }
+    // The refusals that the run bar shows: op, name, why and whether the script is the same.
+    std::vector<std::tuple<std::string, std::string, std::string, bool>> shown;
+    std::condition_variable shown_changed;
+    void show_refusal(const std::string& op, const std::string& n, const std::string& why, bool same_run) override {
+        std::lock_guard<std::mutex> lock(m);
+        shown.emplace_back(op, n, why, same_run);
+        shown_changed.notify_all();
+    }
+    std::tuple<std::string, std::string, std::string, bool> next_refusal() {
+        std::unique_lock<std::mutex> lock(m);
+        shown_changed.wait(lock, [&] { return !shown.empty(); });
+        auto first = std::move(shown.front());
+        shown.erase(shown.begin());
+        return first;
+    }
 
     FakeLink() {
         ctl.run_state = "running";
@@ -2354,6 +2371,61 @@ TEST_CASE("app session: the session holds the app's run control, and the run com
     std::lock_guard<std::mutex> lock(link.m);
     REQUIRE(link.sent.size() == 2);
     CHECK(link.sent[1].value == "0.03");
+}
+
+TEST_CASE("app session: the run bar shows why the command layer refused a click") {
+    TempDir t("run-bar");
+    // The frame thread owns the session, thus the test plays the frame loop itself.
+    const auto frames_until = [](AppSession& app, const std::function<bool()>& done) {
+        while (!done()) app.frame();
+    };
+    FakeLink link;
+    caliper_host::JobSystem jobs;
+    std::ostringstream err;
+    const auto start = [&](AppSession& app, const std::string& workspace) {
+        AppSession::Hooks hooks;
+        hooks.err = &err;
+        hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+            return jobs.submit(label, std::move(fn)).refusal;
+        };
+        app.set_run_link(&link);
+        app.start(options(workspace, false), hooks);
+    };
+    const auto shown = [&] { return !link.shown.empty(); };
+    {
+        AppSession app;
+        start(app, t.str("ws"));
+        // The first click opens the workspace and keeps its place until then.
+        app.submit_run_control("run", "evaluate", {}, 0, false);
+        frames_until(app, shown);
+        auto [op, name, why, same] = link.next_refusal();
+        CHECK(op == "run");
+        CHECK(name == "evaluate");
+        CHECK_FALSE(why.empty());
+        CHECK(same);
+        // A click that belongs to a script that left does not mark the parameter of the next one.
+        app.submit_run_control("set", "lr", caliper_net::Json(0.02), 0, false);
+        link.session = "second";
+        frames_until(app, shown);
+        std::tie(op, name, why, same) = link.next_refusal();
+        CHECK(op == "set");
+        CHECK_FALSE(same);
+        CHECK(link.sent.empty());
+        // A success leaves the bar alone.
+        app.submit_run_control("run", "save", {}, 0, false);
+        frames_until(app, [&] { return !link.sent.empty(); });
+        CHECK_FALSE(shown());
+        app.close();
+    }
+    write_text(t.str("file"), "not a folder");
+    AppSession app;
+    start(app, t.str("file"));
+    app.submit_run_control("pause", "", {}, 0, false);
+    frames_until(app, shown);
+    CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    app.submit_run_control("pause", "", {}, 0, false);
+    CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    app.close();
 }
 
 TEST_CASE("app session: the run control reads the CONTROLS key interventions in the run control's form") {

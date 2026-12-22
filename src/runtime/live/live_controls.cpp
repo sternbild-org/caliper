@@ -649,6 +649,13 @@ void RunControls::refuse(const std::string& what, const std::string& why) {
     log_.push_back("refused " + what + ": " + why);
 }
 
+void RunControls::show_refusal(const std::string& op, const std::string& name, const std::string& why, bool same_run) {
+    refuse(name.empty() ? op : op + " " + name, why);
+    // The error keeps a text draft and lets the person send the same value again. A parameter of
+    // another script never received the value.
+    if (same_run && op == CALIPER_NET_OP_SET) param_errors_[name] = notice_.text;
+}
+
 uint32_t RunControls::send(const char* op, const std::string& name, const Json& value, uint32_t count) {
     if (pause_stop_request_ && is_run_transition(op)) return 0;
     const std::string why = why_not(op, name.c_str());
@@ -1577,6 +1584,11 @@ bool AttachmentRunLink::action_waiting(const ControlAction& action) const {
 bool AttachmentRunLink::stop_pending() const {
     const auto* rc = att_.controls();
     return rc && rc->stop_pending();
+}
+
+void AttachmentRunLink::show_refusal(const std::string& op, const std::string& name, const std::string& why,
+                                     bool same_run) {
+    if (auto* rc = att_.controls()) rc->show_refusal(op, name, why, same_run);
 }
 
 std::string RunControls::send_control(const std::string& op, const std::string& name, const Json& value, uint32_t count) {

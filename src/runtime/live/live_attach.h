@@ -99,6 +99,10 @@ public:
     virtual caliper_net::Json pending_value(const ControlParam& param) const { return param.pending; }
     virtual bool action_waiting(const ControlAction& action) const { return action.queued; }
     virtual bool stop_pending() const { return false; }
+    // A command of the run bar that the command layer refused: `op`, `name` and why, in the form in which
+    // the bar shows a request that the script refused. `same_run` is false when another script or
+    // connection took the place of the one that the person acted on.
+    virtual void show_refusal(const std::string&, const std::string&, const std::string&, bool) {}
 };
 
 // The state column of a session row: "running", "starting", "closing",
