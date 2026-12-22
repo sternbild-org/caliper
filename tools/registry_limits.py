@@ -60,9 +60,13 @@ def entries(data):
         for binding in row.get("bindings", []):
             if isinstance(binding, dict) and binding.keys() == {"file", "field"}:
                 field = binding["field"]
-                if row["class"] != "memory_budget":
+                if row.get("derive", {}).get("rule") in ("derived", "exponential_backoff"):
+                    value = row["derive"].get(field)
+                    if type(value) not in (float, int):
+                        raise ValueError(f"{key}: expected a numeric parameter {field}")
+                elif row["class"] != "memory_budget":
                     raise ValueError(f"{key}: budget parameters need a memory budget")
-                if field == "share":
+                elif field == "share":
                     value = row["derive"].get(field)
                     if not isinstance(value, float) or not 0 < value <= 1:
                         raise ValueError(f"{key}: expected a fractional memory share")
@@ -101,6 +105,7 @@ def validate(data, validate_path):
             {"file", "name"},
             {"file", "name", "section"},
             {"file", "name", "section", "comment"},
+            {"file", "name", "section", "doc", "suffix"},
         ):
             file = validate_path(key, binding["file"])
             if "section" in binding and not re.fullmatch(
@@ -112,6 +117,12 @@ def validate(data, validate_path):
                 or "*/" in binding["comment"] or "\n" in binding["comment"]
             ):
                 raise ValueError(f"{key}: invalid macro comment")
+            if "doc" in binding and (
+                not file.endswith(".h") or not isinstance(binding["doc"], str)
+                or "*/" in binding["doc"] or "\n" in binding["doc"]
+                or binding["suffix"] not in ("", "u", "ull")
+            ):
+                raise ValueError(f"{key}: invalid documented macro")
             name = binding["name"]
             if not isinstance(name, str) or not re.fullmatch("[A-Z][A-Z0-9_]*", name):
                 raise ValueError(f"{key}: invalid local constant name")
@@ -159,11 +170,16 @@ def blocks(data):
         file = binding["file"]
         name = binding["name"]
         value = row["value"]
-        if file.endswith((".cpp", ".mm")):
+        if file.endswith(".cpp") and binding.get("section") == "json":
+            # Adjacent literals preserve the command schemas as constant strings.
+            line = f'#define {name} "{json.dumps(value)}"'
+        elif file.endswith((".cpp", ".mm")):
             line = f"static constexpr auto {name} = {json.dumps(value)};"
         elif file.endswith(".h"):
-            suffix = "u" if isinstance(value, int) else ""
+            suffix = binding.get("suffix", "u" if isinstance(value, int) else "")
             line = f"#define {name:<32} {value}{suffix}"
+            if doc := binding.get("doc"):
+                line = f"/** {doc} */\n{line}"
             if comment := binding.get("comment"):
                 line = f"{line:<54} /* {comment} */"
         else:

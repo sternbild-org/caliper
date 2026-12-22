@@ -254,8 +254,6 @@ derive = { rule = "memory_pressure" }
 env = "CALIPER_MEMORY_PRESSURE_OVERRIDE"
 copies = [
     { file = "src/protocol/base/memory_pressure.h", pattern = 'std::getenv\(caliper_env::kMemoryPressureOverride\)' },
-    { file = "src/protocol/base/memory_pressure.h", pattern = 'kLinuxPsiLimit = 60\.0;' },
-    { file = "sdk/python/caliper/_memory_pressure.py", pattern = '^_PSI_FULL_LIMIT = 60\.0$' },
     { file = "sdk/python/caliper/_memory_pressure.py", pattern = 'ENV_PRESSURE_OVERRIDE = CALIPER_MEMORY_PRESSURE_OVERRIDE\b' },
 ]
 
@@ -306,8 +304,8 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 1024
-copies = [
-    { file = "src/core/session/events.h", pattern = 'static constexpr std::size_t kCapacity = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/events.h",
 ]
 
 [limit.telemetry_feed_ring]
@@ -391,7 +389,7 @@ class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
 env = "CALIPER_WATCHDOG_SILENCE_MS"
 copies = [
-    { file = "sdk/python/caliper/_watchdog.py", pattern = 'DEFAULT_SILENCE_S: float = 3\.0 \* PROTOCOL_HEARTBEAT_S' },
+    { file = "sdk/python/caliper/_watchdog.py", pattern = 'DEFAULT_SILENCE_S: float = _limits\.SILENCE_HEARTBEATS \* PROTOCOL_HEARTBEAT_S' },
 ]
 
 [limit.acp_silence_watchdog]
@@ -579,8 +577,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1000000000
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_ATTACH_WINDOW_NS\s+(?P<value>\d+)ull' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_ATTACH_WINDOW_NS", section = "attachment", doc = "The age in nanoseconds below which a viewer heartbeat counts as attached. `caliper_live_client_attached` uses it.", suffix = "ull" },
 ]
 
 [limit.acp_cancel_timeout_ms]
@@ -629,9 +627,7 @@ bindings = [
     "src/core/loaders/python_loader.h",
     "src/core/platform/subprocess.cpp",
     "src/app/builder/agent_settings.cpp",
-]
-copies = [
-    { file = "src/agent/mcp/server.h", pattern = 'int shutdown_grace_ms = (?P<value>\d+);' },
+    "src/agent/mcp/server.h",
 ]
 
 [limit.subprocess_run_timeout_ms]
@@ -652,9 +648,9 @@ removed_by = "Approval Answers"
 status = "active"
 class = "wait"
 value = 130000
-copies = [
-    { file = "src/agent/mcp/app_client.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
-    { file = "src/agent/mcp/server.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/app_client.h",
+    "src/agent/mcp/server.h",
 ]
 
 [limit.mcp_connect_timeout_ms]
@@ -664,8 +660,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
-copies = [
-    { file = "src/agent/mcp/loopback_http.h", pattern = 'int connect_timeout_ms = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/loopback_http.h",
 ]
 
 [limit.api_approval_wait_ms]
@@ -675,9 +671,9 @@ removed_by = "Approval Answers"
 status = "active"
 class = "wait"
 value = 120000
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'int command_approval_wait_ms = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.h", pattern = 'approval_wait\{(?P<value>\d+)\};' },
+bindings = [
+    "src/app/api/api_server.h",
+    "src/core/session/command_server.h",
 ]
 
 [limit.api_command_timeout_ms]
@@ -687,9 +683,9 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 600000
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.h", pattern = 'max_command_wait\{(?P<value>\d+)\};' },
+bindings = [
+    "src/app/api/api_server.h",
+    "src/core/session/command_server.h",
 ]
 
 [limit.api_frame_timeout_ms]
@@ -699,8 +695,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 5000
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'int frame_timeout_ms = (?P<value>\d+);' },
+bindings = [
+    "src/app/api/api_server.h",
 ]
 
 [limit.api_launch_code_life_ms]
@@ -710,8 +706,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'int launch_code_life_ms = (?P<value>\d+);' },
+bindings = [
+    "src/app/api/api_server.h",
 ]
 
 [limit.command_server_head_timeout_ms]
@@ -721,8 +717,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
-copies = [
-    { file = "src/core/session/command_server.h", pattern = 'int head_timeout_ms = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/command_server.h",
 ]
 
 [limit.command_server_body_timeout_ms]
@@ -732,8 +728,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
-copies = [
-    { file = "src/core/session/command_server.h", pattern = 'int body_timeout_ms = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/command_server.h",
 ]
 
 [limit.command_server_write_timeout_ms]
@@ -743,8 +739,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
-copies = [
-    { file = "src/core/session/command_server.h", pattern = 'int write_timeout_ms = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/command_server.h",
 ]
 
 [limit.command_server_drain_timeout_ms]
@@ -754,8 +750,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 30000
-copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kDrainMs = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/command_server.cpp",
 ]
 
 [limit.command_server_drain_idle_timeout_ms]
@@ -765,8 +761,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5000
-copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kDrainIdleMs = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/command_server.cpp",
 ]
 
 [limit.events_wait_default_s]
@@ -776,8 +772,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10
-copies = [
-    { file = "src/core/session/event_ring.cpp", pattern = 'constexpr double kDefaultTimeoutS = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/core/session/event_ring.cpp",
 ]
 
 [limit.events_wait_max_s]
@@ -787,8 +783,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 60
-copies = [
-    { file = "src/core/session/event_ring.cpp", pattern = 'constexpr double kMaxTimeoutS = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/core/session/event_ring.cpp",
 ]
 
 [limit.ws_header_timeout_ms]
@@ -1078,8 +1074,8 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 5
-copies = [
-    { file = "src/app/builder/app_session.h", pattern = 'double capture_timeout_s = (?P<value>\d+)\.0;' },
+bindings = [
+    "src/app/builder/app_session.h",
 ]
 
 [limit.live_net_attach_wait_ms]
@@ -2076,9 +2072,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kSourceBytes = 64 \* 1024;' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_state_rate_hz]
@@ -2149,9 +2143,7 @@ bindings = [
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kInputs = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_geometry_max_count]
@@ -2166,9 +2158,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kMaxCount = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_side_max]
@@ -2183,9 +2173,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPixelsSide = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_time_ms_min]
@@ -2199,9 +2187,7 @@ bindings = [
     "src/compute/programs/sandbox.cpp",
     "sdk/python/caliper/_programs.py",
     "src/compute/programs/piece_checks.cpp",
-]
-copies = [
-    { file = "src/core/commands/command_table.cpp", pattern = '"time_ms": \{"type": "number", "minimum": (?P<value>[0-9.]+),' },
+    { file = "src/core/commands/command_table.cpp", name = "CALIPER_PROGRAM_TIME_MS_MIN_JSON", section = "json" },
 ]
 
 [limit.program_paced_samples]
@@ -2225,15 +2211,14 @@ status = "active"
 class = "input_safety"
 value = 50
 bindings = [
+    { file = "src/core/commands/command_table.cpp", name = "CALIPER_PROGRAM_TIME_MS_MAX_JSON", section = "json" },
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_TIME_MS_MAX", section = "program_limits", comment = "\"limits\" \"time_ms\"" },
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/program.h",
     "src/compute/programs/piece_checks.cpp",
     "sdk/python/caliper/_programs.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTimeMsMax = (?P<value>\d+)\.0;' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_memory_mb_max]
@@ -2250,9 +2235,7 @@ bindings = [
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kMemoryMax = uint64_t\((?P<value>\d+)\) << 20;' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_every_max]
@@ -2283,9 +2266,7 @@ bindings = [
     "src/compute/programs/program.h",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs_types.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kWorkgroupsPerDimension = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_params_max]
@@ -2303,9 +2284,7 @@ bindings = [
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
     "sdk/python/caliper/_programs.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kParamsMax = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.program_builtin_max]
@@ -2346,9 +2325,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs_types.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kResources = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.wire_resource_max_bytes]
@@ -2378,9 +2355,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedResourceBytesMax = uint64_t\(128\) << 20;' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.wire_resource_texture_version_max_bytes]
@@ -2395,9 +2370,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedTextureBytesMax = uint64_t\(256\) << 20;' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.wire_resource_max_parts]
@@ -2438,9 +2411,7 @@ bindings = [
     "sdk/python/caliper/_wire_programs.py",
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kStrideMax = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.wire_resource_side_max]
@@ -2455,9 +2426,7 @@ bindings = [
     "web/src/protocol/messages.ts",
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs_types.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTextureSideMax = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.wire_piece_name_max]
@@ -2603,9 +2572,7 @@ bindings = [
     "src/protocol/net/wire_controls.cpp",
     "src/core/session/intervene_commands.cpp",
     { file = "sdk/python/caliper/_interpret_protocol.py", name = "EVAL_REPLY_TAG_MAX" },
-]
-copies = [
-    { file = "src/core/commands/command_table.cpp", pattern = '"tag": \{"type": "integer", "minimum": 0, "maximum": (?P<value>\d+),' },
+    { file = "src/core/commands/command_table.cpp", name = "CALIPER_EVAL_REPLY_TAG_MAX_JSON", section = "json" },
 ]
 
 [limit.eval_reply_rows_max]
@@ -2658,9 +2625,7 @@ class = "input_safety"
 value = 64
 bindings = [
     "sdk/python/caliper/_watch_eval.py",
-]
-copies = [
-    { file = "src/compute/live/live_source.h", pattern = 'kMaxInterpretations = (?P<value>\d+);' },
+    "src/compute/live/live_source.h",
 ]
 
 [limit.eval_key_max]
@@ -2671,9 +2636,7 @@ class = "input_safety"
 value = 52
 bindings = [
     "src/core/session/intervene_commands.cpp",
-]
-copies = [
-    { file = "src/core/commands/command_table.cpp", pattern = '"key": \{"type": "string", "maxLength": (?P<value>\d+),' },
+    { file = "src/core/commands/command_table.cpp", name = "CALIPER_EVAL_KEY_MAX_JSON", section = "json" },
 ]
 
 [limit.live_eval_aliases_max]
@@ -2693,8 +2656,8 @@ source = "Fixed by the shared memory protocol v2. A different field width change
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_MAX_VIEWS\s+(?P<value>\d+)\b' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_MAX_VIEWS", section = "layout", doc = "The number of rows in the control table, and thus the largest number of views in one session.", suffix = "" },
 ]
 
 [limit.live_shm_slots]
@@ -2703,8 +2666,8 @@ source = "Fixed by the shared memory protocol v2. A different field width change
 status = "active"
 class = "input_safety"
 value = 3
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_SLOTS\s+(?P<value>\d+)\b' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_SLOTS", section = "layout", doc = "The number of slots of every view kind except a series, which has 1 slot.", suffix = "" },
 ]
 
 [limit.live_shm_name_max]
@@ -2713,8 +2676,8 @@ source = "Fixed by the shared memory protocol v2. A different field width change
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_NAME_MAX\s+(?P<value>\d+)\b' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_NAME_MAX", section = "layout", doc = "The size in bytes of a view name, with the terminating NUL.", suffix = "" },
 ]
 
 [limit.live_shm_segname_max]
@@ -2723,8 +2686,8 @@ source = "Matches the macOS 31-character POSIX shm_open name limit plus NUL term
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_SEGNAME_MAX\s+(?P<value>\d+)\b' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_SEGNAME_MAX", section = "layout", doc = "The size in bytes of a shared memory name, with the terminating NUL. It fits the 31 characters that macOS allows.", suffix = "" },
 ]
 
 [limit.live_shm_session_max]
@@ -2733,8 +2696,8 @@ source = "Fixed by the shared memory protocol v2. A different field width change
 status = "active"
 class = "input_safety"
 value = 20
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_SESSION_MAX\s+(?P<value>\d+)\b' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_SESSION_MAX", section = "layout", doc = "The largest number of characters of a session token. The characters are `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`.", suffix = "" },
 ]
 
 [limit.live_shm_script_max]
@@ -2743,8 +2706,8 @@ source = "Fixed by the shared memory protocol v2. A different field width change
 status = "active"
 class = "input_safety"
 value = 128
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_SCRIPT_MAX\s+(?P<value>\d+)\b' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_SCRIPT_MAX", section = "layout", doc = "The size in bytes of a script name, with the terminating NUL. Added in protocol v2.", suffix = "" },
 ]
 
 [limit.live_shm_stats_bytes]
@@ -2753,8 +2716,8 @@ source = "Fixed by the shared memory protocol v2. A different field width change
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_STATS_BYTES\s+(?P<value>\d+)\b' },
+bindings = [
+    { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_STATS_BYTES", section = "layout", doc = "The size in bytes of the stats region of one slot. It holds 64 `float` values.", suffix = "" },
 ]
 
 # ---------------------------------------------------------------------------
@@ -2768,9 +2731,9 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1048576
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'constexpr size_t kMaxCommandBody = size_t\(1\) << 20;' },
-    { file = "src/core/session/command_server.h", pattern = 'std::size_t max_body_bytes = std::size_t\(1\) << 20;' },
+bindings = [
+    "src/app/api/api_server.h",
+    "src/core/session/command_server.h",
 ]
 
 [limit.api_max_json_depth]
@@ -2780,9 +2743,9 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr int kMaxJsonDepth = (?P<value>\d+);' },
+bindings = [
+    "src/app/api/api_server.h",
+    "src/core/session/command_server.cpp",
 ]
 
 [limit.api_max_pending_calls]
@@ -2792,8 +2755,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'size_t max_pending = (?P<value>\d+);' },
+bindings = [
+    "src/app/api/api_server.h",
 ]
 
 [limit.api_max_commands]
@@ -2803,9 +2766,9 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'size_t max_commands = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.h", pattern = 'std::size_t max_connections = (?P<value>\d+);' },
+bindings = [
+    "src/app/api/api_server.h",
+    "src/core/session/command_server.h",
 ]
 
 [limit.api_blueprint_asset_max_bytes]
@@ -2815,8 +2778,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 67108864
-copies = [
-    { file = "src/app/api/api_server.cpp", pattern = 'constexpr std::streamoff kBlueprintAssetMaxBytes = std::streamoff\(64\) << 20;' },
+bindings = [
+    "src/app/api/api_server.cpp",
 ]
 
 [limit.ws_max_header_bytes]
@@ -2828,10 +2791,8 @@ class = "input_safety"
 value = 16384
 bindings = [
     "src/protocol/net/ws.h",
-]
-copies = [
-    { file = "src/core/session/command_server.h", pattern = 'std::size_t max_head_bytes = 16 \* 1024;' },
-    { file = "src/agent/mcp/loopback_http.h", pattern = 'std::size_t max_head_bytes = 16u << 10;' },
+    "src/core/session/command_server.h",
+    "src/agent/mcp/loopback_http.h",
 ]
 
 [limit.ws_max_connections]
@@ -2852,9 +2813,9 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 100
-copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr std::size_t kMaxHeaders = (?P<value>\d+);' },
-    { file = "src/agent/mcp/loopback_http.h", pattern = 'std::size_t max_header_count = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/command_server.cpp",
+    "src/agent/mcp/loopback_http.h",
 ]
 
 [limit.command_server_max_drain_bytes]
@@ -2864,8 +2825,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8388608
-copies = [
-    { file = "src/core/session/command_server.cpp", pattern = 'constexpr std::size_t kMaxDrainBytes = std::size_t\(8\) << 20;' },
+bindings = [
+    "src/core/session/command_server.cpp",
 ]
 
 [limit.hub_max_viewers]
@@ -2980,9 +2941,7 @@ class = "input_safety"
 value = 64
 bindings = [
     "src/core/session/session.h",
-]
-copies = [
-    { file = "src/core/commands/command_table.cpp", pattern = '"gestures": \{"type": "array", "maxItems": (?P<value>\d+),' },
+    { file = "src/core/commands/command_table.cpp", name = "CALIPER_BLUEPRINT_CHECK_GESTURES_MAX_JSON", section = "json" },
 ]
 
 [limit.blueprint_check_gesture_drag_frames_max]
@@ -3005,9 +2964,7 @@ class = "input_safety"
 value = 240
 bindings = [
     "src/core/session/session.h",
-]
-copies = [
-    { file = "src/core/commands/command_table.cpp", pattern = '"frames": \{"type": "integer", "minimum": 1, "maximum": (?P<value>\d+),' },
+    { file = "src/core/commands/command_table.cpp", name = "CALIPER_BLUEPRINT_CHECK_GESTURE_SETTLE_FRAMES_MAX_JSON", section = "json" },
 ]
 
 [limit.blueprint_max_text_bytes]
@@ -3436,9 +3393,7 @@ bindings = [
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
     "sdk/python/caliper/_programs_types.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kFields = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.piece_buffer_count_max]
@@ -3450,9 +3405,7 @@ value = 33554432
 bindings = [
     "src/compute/programs/piece.h",
     "sdk/python/caliper/_programs_types.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr uint32_t kResourceCountMax = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.piece_private_resource_bytes]
@@ -3464,9 +3417,7 @@ class = "input_safety"
 value = 67108864
 bindings = [
     "src/compute/programs/piece.h",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kResourceBytesMax = uint64_t\(64\) << 20;' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.piece_max_derive_passes]
@@ -3480,9 +3431,7 @@ bindings = [
     "src/compute/programs/piece.h",
     "sdk/cpp/src/program_runtime.cpp",
     "sdk/python/caliper/_programs_types.py",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kDerivePasses = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.piece_max_draw_passes]
@@ -3674,9 +3623,7 @@ bindings = [
     "src/compute/programs/piece_reflection.cpp",
     "src/compute/programs/program.h",
     "src/compute/gfx/webgpu_backend.h",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kWorkgroupInvocations = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.wgsl_inter_stage_variables_max]
@@ -3699,9 +3646,7 @@ bindings = [
     "src/compute/programs/piece_reflection.cpp",
     "src/compute/gfx/gfx.h",
     "src/compute/gfx/webgpu_backend.h",
-]
-copies = [
-    { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPassStorageMax = (?P<value>\d+);' },
+    "src/compute/producer/producer_runtime.inc",
 ]
 
 [limit.instrument_manifest_max_bytes]
@@ -4452,9 +4397,9 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8388608
-copies = [
-    { file = "src/agent/mcp/server.h", pattern = 'std::size_t max_message_bytes = 8u << 20;' },
-    { file = "src/agent/mcp/app_client.h", pattern = 'std::size_t max_table_bytes = 8u << 20;' },
+bindings = [
+    "src/agent/mcp/server.h",
+    "src/agent/mcp/app_client.h",
 ]
 
 [limit.mcp_max_in_flight]
@@ -4464,8 +4409,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 32
-copies = [
-    { file = "src/agent/mcp/server.h", pattern = 'std::size_t max_in_flight = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/server.h",
 ]
 
 [limit.mcp_max_subscriptions]
@@ -4475,8 +4420,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 16
-copies = [
-    { file = "src/agent/mcp/server.h", pattern = 'std::size_t max_subscriptions = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/server.h",
 ]
 
 [limit.mcp_max_response_bytes]
@@ -4486,9 +4431,9 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 67108864
-copies = [
-    { file = "src/agent/mcp/app_client.h", pattern = 'std::size_t max_response_bytes = 64u << 20;' },
-    { file = "src/agent/mcp/loopback_http.h", pattern = 'std::size_t max_body_bytes = 64u << 20;' },
+bindings = [
+    "src/agent/mcp/app_client.h",
+    "src/agent/mcp/loopback_http.h",
 ]
 
 [limit.mcp_max_resource_file_bytes]
@@ -4555,9 +4500,7 @@ class = "tuning"
 value = 4096
 bindings = [
     "src/agent/mcp/tools.h",
-]
-copies = [
-    { file = "src/agent/mcp/server.h", pattern = 'static constexpr std::size_t max_instructions_chars = (?P<value>\d+);' },
+    "src/agent/mcp/server.h",
 ]
 
 [limit.acp_max_message_bytes]
@@ -4865,8 +4808,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 8
-copies = [
-    { file = "src/core/session/events.h", pattern = 'kMaxEventWaits = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/events.h",
 ]
 
 [limit.events_read_max_limit]
@@ -4876,8 +4819,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
-copies = [
-    { file = "src/core/session/event_ring.cpp", pattern = 'constexpr std::size_t kMaxLimit = (?P<value>\d+);' },
+bindings = [
+    "src/core/session/event_ring.cpp",
 ]
 
 [limit.command_queue_max_waiting]
@@ -4887,8 +4830,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1024
-copies = [
-    { file = "src/core/commands/queue.h", pattern = 'std::size_t max_waiting = (?P<value>\d+);' },
+bindings = [
+    "src/core/commands/queue.h",
 ]
 
 [limit.command_journal_max_bytes]
@@ -5063,8 +5006,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "src/compute/live/live_run.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
+bindings = [
+    "src/compute/live/live_run.cpp",
 ]
 
 [limit.duckdb_threads_override_max]
@@ -5152,9 +5095,9 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 4.0
-copies = [
-    { file = "src/app/builder/app_session.cpp", pattern = 'im\.opt\.budget_ms = (?P<value>4\.0);' },
-    { file = "src/app/builder/app_session.h", pattern = 'double budget_ms = (?P<value>\d+\.\d+);' },
+bindings = [
+    "src/app/builder/app_session.cpp",
+    "src/app/builder/app_session.h",
 ]
 
 [limit.app_command_max_per_frame]
@@ -5164,8 +5107,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 256
-copies = [
-    { file = "src/app/builder/app_session.h", pattern = 'std::size_t max_per_frame = (?P<value>\d+);' },
+bindings = [
+    "src/app/builder/app_session.h",
 ]
 
 [limit.program_runtime_share]
@@ -5665,8 +5608,8 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 0.1
-copies = [
-    { file = "src/app/builder/approval_cards.h", pattern = 'static constexpr double kReadInterval = (?P<value>\d+\.\d+);' },
+bindings = [
+    "src/app/builder/approval_cards.h",
 ]
 
 [limit.frame_log_max_lines]
@@ -6036,11 +5979,9 @@ reason = "none"
 removed_by = "Registered Limits"
 status = "active"
 class = "result_cap"
-derive = { rule = "backpressure", formula = "in-place state coalescing plus 64 KiB socket write-limit drain" }
+derive = { rule = "backpressure", formula = "in-place state coalescing and drain at producer_write_buffer_bytes" }
 copies = [
-    { file = "sdk/python/caliper/_net.py", pattern = '^WRITE_LIMIT = 1 << 16\b' },
     { file = "sdk/python/caliper/_net.py", pattern = '^def _coalesce_key\(frame\) -> tuple \| None:$' },
-    { file = "src/protocol/net/net_sender.h", pattern = '^constexpr size_t kRoom = 64 \* 1024;' },
     { file = "src/protocol/net/net_sender.cpp", pattern = 'std::string NetSender::coalesce_key\(const caliper_net::Bytes& b\) \{' },
 ]
 
@@ -6061,15 +6002,11 @@ copies = [
 
 [limit.py_watchdog_default_silence]
 summary = "Default silence window for shared progress watchdogs in Caliper Py."
-reason = "none"
-removed_by = "Slow Commands as Jobs"
-status = "active"
+source = "The client uses the shared progress_watchdog_default value."
+status = "retired"
+replaced_by = "progress_watchdog_default"
 class = "wait"
-derive = { rule = "silence_watchdog", default = "30 s", heartbeat = "10 s", missed_heartbeats = 3 }
-env = "CALIPER_WATCHDOG_SILENCE_MS"
-copies = [
-    { file = "sdk/python/caliper/_watchdog.py", pattern = '^DEFAULT_SILENCE_S: float = 3\.0 \* PROTOCOL_HEARTBEAT_S$' },
-]
+copies = []
 
 [limit.py_flush_timeout_s]
 summary = "Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots."
@@ -6226,8 +6163,8 @@ removed_by = "Approval Answers"
 status = "active"
 class = "wait"
 value = 130.0
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^CALL_TIMEOUT_S = (?P<value>[0-9.]+)$' },
+bindings = [
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_api_connect_timeout_s]
@@ -6237,8 +6174,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^CONNECT_TIMEOUT_S = (?P<value>[0-9.]+)$' },
+bindings = [
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_probe_list_timeout_s]
@@ -6263,17 +6200,17 @@ bindings = [
     "sdk/python/caliper/agent/probe.py",
 ]
 
-[limit.agent_retry_backoff_cap_s]
+[limit.agent_retry]
 summary = "Retry attempt count and backoff caps for transient model provider errors in Caliper AI."
 reason = "none"
 removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
-derive = { rule = "exponential_backoff", cap = "30 s", retry_after_cap = "60 s", max_attempts = 5 }
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ATTEMPTS = 5$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_RETRY_AFTER_S = 60\.0$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_BACKOFF_S = 30\.0$' },
+derive = { rule = "exponential_backoff", backoff_s = 30.0, after_s = 60.0, max_attempts = 5 }
+bindings = [
+    { file = "sdk/python/caliper/agent/loop.py", field = "max_attempts" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "after_s" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "backoff_s" },
 ]
 
 [limit.agent_provider_http_timeout_s]
@@ -6761,11 +6698,9 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 65536
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_API_FILE_BYTES = 64 << 10$' },
-]
 bindings = [
     "src/agent/mcp/api_file.cpp",
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_api_args_max_bytes]
@@ -6774,9 +6709,9 @@ reason = "none"
 removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
-value = "1 MiB"
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_ARGS_BYTES = 1 << 20$' },
+value = 1048576
+bindings = [
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_api_response_max_bytes]
@@ -6785,9 +6720,9 @@ reason = "none"
 removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
-value = "32 MiB"
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_RESPONSE_BYTES = 32 << 20$' },
+value = 33554432
+bindings = [
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_api_image_max_bytes]
@@ -6798,9 +6733,7 @@ class = "input_safety"
 value = 3750000
 bindings = [
     "sdk/python/caliper/agent/inline_chat.py",
-]
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_IMAGE_BYTES = \(5 \* 1000 \* 1000 \* 3\) // 4$' },
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_api_result_max_text]
@@ -6809,9 +6742,9 @@ reason = "none"
 removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
-value = "96 KiB"
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_RESULT_TEXT = 96 << 10$' },
+value = 98304
+bindings = [
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_api_max_mcp_servers]
@@ -6821,9 +6754,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 64
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_MCP_SERVERS = (?P<value>\d+)$' },
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_SERVER_ARGS = (?P<value>\d+)$' },
+bindings = [
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_api_max_path_chars]
@@ -6833,8 +6765,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^MAX_PATH_CHARS = (?P<value>\d+)$' },
+bindings = [
+    "sdk/python/caliper/agent/caliper_api.py",
 ]
 
 [limit.agent_capability_cache_max_entries]
@@ -7171,9 +7103,7 @@ class = "input_safety"
 value = 500
 bindings = [
     "sdk/python/caliper/agent/ollama_native.py",
-]
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_ERROR_TEXT = (?P<value>\d+)$' },
+    "sdk/python/caliper/agent/loop.py",
 ]
 
 [limit.agent_pane_max_text]
@@ -7183,8 +7113,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 4096
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_PANE_TEXT = (?P<value>\d+)$' },
+bindings = [
+    "sdk/python/caliper/agent/loop.py",
 ]
 
 # ---------------------------------------------------------------------------
@@ -7278,10 +7208,11 @@ reason = "none"
 removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
-derive = { rule = "derived", grow = 2.0, shrink = 1.5, ceiling_s = 10.0, over_updates = 3 }
-copies = [
-    { file = "sdk/python/caliper/_programs.py", pattern = '^GROW, SHRINK = 2\.0, 1\.5\b' },
-    { file = "sdk/python/caliper/_programs.py", pattern = '^OVER_UPDATES = 3\b' },
+derive = { rule = "derived", grow = 2.0, shrink = 1.5, over_updates = 3 }
+bindings = [
+    { file = "sdk/python/caliper/_programs.py", field = "grow" },
+    { file = "sdk/python/caliper/_programs.py", field = "shrink" },
+    { file = "sdk/python/caliper/_programs.py", field = "over_updates" },
 ]
 
 [limit.py_cadence_sparse_steps]
@@ -7312,9 +7243,9 @@ reason = "none"
 removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
-derive = { rule = "derived", short_waits = 2, wait_empty_s = 0.0002 }
-copies = [
-    { file = "sdk/python/caliper/_programs.py", pattern = '^SHORT_WAITS = 2\b' },
+derive = { rule = "derived", short_waits = 2 }
+bindings = [
+    { file = "sdk/python/caliper/_programs.py", field = "short_waits" },
 ]
 
 [limit.py_cadence_floor_s]
@@ -7547,11 +7478,11 @@ removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 derive = { rule = "derived", default_node = 0.7, default_edge = 0.9, show_more_node = 0.78, show_more_edge = 0.93 }
-copies = [
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_NODE_THRESHOLD = 0\.7$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^DEFAULT_EDGE_THRESHOLD = 0\.9$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_NODE_THRESHOLD = 0\.78$' },
-    { file = "sdk/python/caliper/interp/_graph.py", pattern = '^SHOW_MORE_EDGE_THRESHOLD = 0\.93$' },
+bindings = [
+    { file = "sdk/python/caliper/interp/_graph.py", field = "default_node" },
+    { file = "sdk/python/caliper/interp/_graph.py", field = "default_edge" },
+    { file = "sdk/python/caliper/interp/_graph.py", field = "show_more_node" },
+    { file = "sdk/python/caliper/interp/_graph.py", field = "show_more_edge" },
 ]
 
 [limit.py_interp_layout_pair_budget]
@@ -7651,10 +7582,10 @@ removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 derive = { rule = "derived", features = 10, min_spearman = 0.6, min_sign_matches = 8 }
-copies = [
-    { file = "sdk/python/caliper/interp/_validate.py", pattern = 'if len\(measurements\) < 10:' },
-    { file = "sdk/python/caliper/interp/_validate.py", pattern = 'elif correlation < 0\.6:' },
-    { file = "sdk/python/caliper/interp/_validate.py", pattern = 'if signs < 8:' },
+bindings = [
+    { file = "sdk/python/caliper/interp/_validate.py", field = "features" },
+    { file = "sdk/python/caliper/interp/_validate.py", field = "min_spearman" },
+    { file = "sdk/python/caliper/interp/_validate.py", field = "min_sign_matches" },
 ]
 
 [limit.agent_claude_max_tokens]
@@ -7708,8 +7639,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 50
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^MAX_REQUESTS_PER_TURN = (?P<value>\d+)$' },
+bindings = [
+    "sdk/python/caliper/agent/loop.py",
 ]
 
 [limit.agent_tool_retries]
@@ -7721,9 +7652,7 @@ class = "tuning"
 value = 50
 bindings = [
     "sdk/python/caliper/agent/toolset.py",
-]
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": (?P<value>\d+), "output": 2\},' },
+    "sdk/python/caliper/agent/loop.py",
 ]
 
 [limit.agent_output_retries]
@@ -7733,8 +7662,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "tuning"
 value = 2
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = 'retries=\{"tools": 50, "output": (?P<value>\d+)\},' },
+bindings = [
+    "sdk/python/caliper/agent/loop.py",
 ]
 
 [limit.agent_context_reserve_tokens]
@@ -7744,8 +7673,8 @@ removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4096
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CONTEXT_RESERVE_MAX = (?P<value>\d+)$' },
+bindings = [
+    "sdk/python/caliper/agent/loop.py",
 ]
 
 [limit.agent_context_chars_per_token]
@@ -7754,12 +7683,12 @@ source = "The prompt_eval_count samples in test_context_estimate.py record input
 status = "active"
 class = "tuning"
 derive = { rule = "derived", instructions = 3.5, tools = 3.4, text = 1.6, image_tokens = 350, template_tokens = 200 }
-copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_INSTRUCTIONS = 3\.5$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TOOLS = 3\.4$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TEXT = 1\.6$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^IMAGE_TOKENS = 350$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^TEMPLATE_TOKENS = 200$' },
+bindings = [
+    { file = "sdk/python/caliper/agent/loop.py", field = "instructions" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "tools" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "text" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "image_tokens" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "template_tokens" },
 ]
 
 [limit.agent_widget_turn_requests]
@@ -7808,14 +7737,11 @@ bindings = [
 
 [limit.web_control_rate_hz]
 summary = "Maximum parameter-set messages per second sent per parameter by Caliper JS."
-reason = "none"
-removed_by = "Registered Limits"
-status = "active"
+source = "The client uses the shared wire_control_rate_hz value."
+status = "retired"
+replaced_by = "wire_control_rate_hz"
 class = "tuning"
-derive = { rule = "display_refresh", rate_hz = 30, formula = "1000 / LIMITS_31.controlRateHz" }
-copies = [
-    { file = "web/src/client/socket.ts", pattern = 'const gap = 1000 / LIMITS_31\.controlRateHz;' },
-]
+copies = []
 
 [limit.web_socket_watchdog_poll_ms]
 summary = "Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS."
@@ -8777,6 +8703,7 @@ class = "wait"
 value = 3
 bindings = [
     "src/core/jobs/progress_watchdog.h",
+    "sdk/python/caliper/_watchdog.py",
 ]
 
 [limit.job_shutdown_poll_ms]
@@ -9740,9 +9667,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
-copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = 'while \(sent < wire\.size\(\)\) \{\s*if \(cancelled\(\)\) return [^\n]*\s*int wait_ms = (?P<value>\d+);' },
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = 'while \(!eof\) \{\s*if \(cancelled\(\)\) return [^\n]*\s*int wait_ms = (?P<value>\d+);' },
+bindings = [
+    "src/agent/mcp/loopback_http.cpp",
 ]
 
 [limit.command_parse_s]
@@ -9752,8 +9678,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 100000
-copies = [
-    { file = "src/agent/mcp/main.cpp", pattern = 'seconds > (?P<value>100000)\) return usage_error' },
+bindings = [
+    "src/agent/mcp/main.cpp",
 ]
 
 [limit.command_min_s]
@@ -9763,8 +9689,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1
-copies = [
-    { file = "src/agent/mcp/main.cpp", pattern = 'seconds < (?P<value>1) \|\|' },
+bindings = [
+    "src/agent/mcp/main.cpp",
 ]
 
 [limit.command_max_s]
@@ -9774,8 +9700,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 3600
-copies = [
-    { file = "src/agent/mcp/main.cpp", pattern = 'seconds > (?P<value>3600)\)' },
+bindings = [
+    "src/agent/mcp/main.cpp",
 ]
 
 [limit.mcp_stop_poll_ms]
@@ -9785,8 +9711,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
-copies = [
-    { file = "src/agent/mcp/server.cpp", pattern = 'sleep_for\(std::chrono::milliseconds\((?P<value>10)\)\)' },
+bindings = [
+    "src/agent/mcp/server.cpp",
 ]
 
 [limit.mcp_command_min_ms]
@@ -9796,8 +9722,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1000
-copies = [
-    { file = "src/agent/mcp/server.cpp", pattern = 'command_timeout_ms < (?P<value>1000)\)' },
+bindings = [
+    "src/agent/mcp/server.cpp",
 ]
 
 [limit.api_tick_ms]
@@ -9807,8 +9733,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 50
-copies = [
-    { file = "src/app/api/api_server.cpp", pattern = 'h\.tick_ms = (?P<value>50);' },
+bindings = [
+    "src/app/api/api_server.cpp",
 ]
 
 [limit.session_wait_warning_ms]
@@ -9818,8 +9744,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 500
-copies = [
-    { file = "src/app/builder/app_session.cpp", pattern = 'cv\.wait_for\(lock, std::chrono::milliseconds\((?P<value>500)\)' },
+bindings = [
+    "src/app/builder/app_session.cpp",
 ]
 
 [limit.app_probe_s]
@@ -9829,8 +9755,8 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 8
-copies = [
-    { file = "src/app/application/demos.cpp", pattern = 'deadline = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>8)\)' },
+bindings = [
+    "src/app/application/demos.cpp",
 ]
 
 [limit.app_probe_exit_s]
@@ -9840,8 +9766,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2
-copies = [
-    { file = "src/app/application/demos.cpp", pattern = 'wait_end = std::chrono::steady_clock::now\(\) \+ std::chrono::seconds\((?P<value>2)\)' },
+bindings = [
+    "src/app/application/demos.cpp",
 ]
 
 [limit.app_probe_poll_ms]
@@ -9851,8 +9777,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 25
-copies = [
-    { file = "src/app/application/demos.cpp", pattern = 'proc->wait_for\((?P<value>25),' },
+bindings = [
+    "src/app/application/demos.cpp",
 ]
 
 [limit.app_probe_terminate_ms]
@@ -9862,9 +9788,8 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1000
-copies = [
-    { file = "src/app/application/demos.cpp", pattern = 'else if \(timed_out\) \{\s*proc->terminate\((?P<value>1000)\)' },
-    { file = "src/app/application/demos.cpp", pattern = 'if \(std::chrono::steady_clock::now\(\) >= wait_end\) \{\s*proc->terminate\((?P<value>1000)\)' },
+bindings = [
+    "src/app/application/demos.cpp",
 ]
 
 [limit.py_listen_wait_s]
@@ -10699,6 +10624,30 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1800
-copies = [
-    { file = "src/app/application/workspace.cpp", pattern = 'ro\.start_limit_s = (?P<value>1800)\.0;' },
+bindings = [
+    "src/app/application/workspace.cpp",
+]
+
+[limit.linux_psi_full_percent]
+summary = "Linux full memory pressure threshold as a percentage of the sample interval."
+reason = "none"
+removed_by = "Registered Limits"
+status = "active"
+class = "tuning"
+value = 60.0
+bindings = [
+    "src/protocol/base/memory_pressure.h",
+    "sdk/python/caliper/_memory_pressure.py",
+]
+
+[limit.producer_write_buffer_bytes]
+summary = "Socket write buffer size at which the sender waits for the viewer."
+reason = "none"
+removed_by = "Registered Limits"
+status = "active"
+class = "input_safety"
+value = 65536
+bindings = [
+    "sdk/python/caliper/_net.py",
+    "src/protocol/net/net_sender.h",
 ]

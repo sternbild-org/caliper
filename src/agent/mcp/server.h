@@ -28,6 +28,7 @@
 // longer than `max_message_bytes` (answering -32600), writes messages to
 // standard output and diagnostics to standard error, and returns when its
 // input ends, after shutdown().
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <core/error.h>
 #include <agent/mcp/loopback_http.h>
@@ -47,7 +48,7 @@ constexpr const char* kModernProtocolVersion = "2026-07-28";
 const std::vector<std::string>& supported_protocol_versions();
 
 struct ServerLimits {
-    static constexpr std::size_t max_instructions_chars = 4096;
+    static constexpr std::size_t max_instructions_chars = caliper_limits::kMcpServerInstructionsChars;
 };
 
 struct ServerOptions {
@@ -55,13 +56,13 @@ struct ServerOptions {
     std::string docs_dir;           // --docs; empty: no docs resources
     std::string sdk_dir;            // --sdk; empty: no SDK resources
     std::string origin = "mcp";     // X-Caliper-Origin: "mcp", or "agent" when the app's agent pane runs it
-    int command_timeout_ms = 130000;
+    int command_timeout_ms = caliper_limits::kMcpCommandApprovalTimeoutMs;
     int app_timeout_ms = default_mcp_silence_ms();
     int table_timeout_ms = default_mcp_silence_ms();
-    std::size_t max_message_bytes = 8u << 20;
-    std::size_t max_in_flight = 32;
-    std::size_t max_subscriptions = 16;
-    int shutdown_grace_ms = 2000;   // how long shutdown() lets running calls finish
+    std::size_t max_message_bytes = caliper_limits::kMcpMaxMessageBytes;
+    std::size_t max_in_flight = caliper_limits::kMcpMaxInFlight;
+    std::size_t max_subscriptions = caliper_limits::kMcpMaxSubscriptions;
+    int shutdown_grace_ms = caliper_limits::kSubprocessKillGraceMs;   // how long shutdown() lets running calls finish
     std::vector<CommandDescriptor> builtin_table;   // empty: command_table()
     std::string blueprint_schema_text;   // empty: the schema compiled in, when there is one
 };

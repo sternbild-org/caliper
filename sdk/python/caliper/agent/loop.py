@@ -104,6 +104,7 @@ from caliper._codes_gen import (
 )
 from caliper._names_gen import PRODUCT_TITLES, PROGRAM_AGENT
 
+from .. import _limits_gen as _limits
 from .acp import Connection, PeerClosed, RpcError
 from .caliper_api import CaliperApi, ToolOutput
 from .keyguard import scrub
@@ -118,12 +119,12 @@ from .inline_chat import (HANDOFF_KINDS, MAX_HANDOFF_REASON, WIDGET_MAX_REQUESTS
 
 log = logging.getLogger("caliper.agent.loop")
 
-MAX_REQUESTS_PER_TURN = 50
-MAX_PANE_TEXT = 4096
-MAX_ATTEMPTS = 5
-MAX_RETRY_AFTER_S = 60.0
-MAX_BACKOFF_S = 30.0
-MAX_ERROR_TEXT = 500
+MAX_REQUESTS_PER_TURN = _limits.AGENT_TURN_MAX_REQUESTS
+MAX_PANE_TEXT = _limits.AGENT_PANE_MAX_TEXT
+MAX_ATTEMPTS = _limits.AGENT_RETRY_MAX_ATTEMPTS
+MAX_RETRY_AFTER_S = _limits.AGENT_RETRY_AFTER_S
+MAX_BACKOFF_S = _limits.AGENT_RETRY_BACKOFF_S
+MAX_ERROR_TEXT = _limits.AGENT_ERROR_MAX_CHARS
 
 # What the pane shows when the model declines a request. A refusal can be a
 # false positive (machine learning in the physical sciences touches chemistry,
@@ -134,16 +135,16 @@ REFUSAL_CHANGES_STAY = " Changes this turn already made in Caliper stay; you can
 
 # The context check (see the module docstring): the room a request must leave
 # for the reply, and the characters a token is taken to be.
-CONTEXT_RESERVE_MAX = 4096
+CONTEXT_RESERVE_MAX = _limits.AGENT_CONTEXT_RESERVE_TOKENS
 # The characters a token is taken to be, by kind, and the tokens of an image and of the chat template's own text,
 # from Ollama's prompt_eval_count of real requests of qwen3.8:27b (tests/test_context_estimate.py keeps the estimate
 # at or above those counts, and within 30 percent of them): tool schemas are dense JSON, and the messages' text
 # holds numbers, of which each digit can be a token.
-CHARS_PER_TOKEN_INSTRUCTIONS = 3.5
-CHARS_PER_TOKEN_TOOLS = 3.4
-CHARS_PER_TOKEN_TEXT = 1.6
-IMAGE_TOKENS = 350
-TEMPLATE_TOKENS = 200
+CHARS_PER_TOKEN_INSTRUCTIONS = _limits.AGENT_CONTEXT_CHARS_PER_TOKEN_INSTRUCTIONS
+CHARS_PER_TOKEN_TOOLS = _limits.AGENT_CONTEXT_CHARS_PER_TOKEN_TOOLS
+CHARS_PER_TOKEN_TEXT = _limits.AGENT_CONTEXT_CHARS_PER_TOKEN_TEXT
+IMAGE_TOKENS = _limits.AGENT_CONTEXT_CHARS_PER_TOKEN_IMAGE_TOKENS
+TEMPLATE_TOKENS = _limits.AGENT_CONTEXT_CHARS_PER_TOKEN_TEMPLATE_TOKENS
 # Ollama's refusal of a prompt longer than its context, with truncate: false.
 _CONTEXT_REFUSAL = re.compile(r"request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)")
 
@@ -323,7 +324,7 @@ def build_agent(tools: list[ToolSpec], system_prompt: str, extra_toolsets: list 
         deps_type=TurnDeps,
         toolsets=[CaliperToolset(tools), *(extra_toolsets or [])],
         capabilities=[CaliperHooks()],
-        retries={"tools": 50, "output": 2},
+        retries={"tools": _limits.AGENT_TOOL_RETRIES, "output": _limits.AGENT_OUTPUT_RETRIES},
         defer_model_check=True,
         name="caliper-agent",
     )

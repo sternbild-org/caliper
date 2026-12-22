@@ -1,3 +1,4 @@
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/session/command_server.h>
@@ -103,11 +104,11 @@ void remove_api_file(const std::string&) {}
 
 namespace {
 
-constexpr std::size_t kMaxHeaders = 100;
-constexpr int kMaxJsonDepth = 64;
-constexpr std::size_t kMaxDrainBytes = std::size_t(8) << 20;
-constexpr int kDrainIdleMs = 5000;
-constexpr int kDrainMs = 30000;
+constexpr std::size_t kMaxHeaders = caliper_limits::kCommandServerMaxHeaders;
+constexpr int kMaxJsonDepth = caliper_limits::kApiMaxJsonDepth;
+constexpr std::size_t kMaxDrainBytes = caliper_limits::kCommandServerMaxDrainBytes;
+constexpr int kDrainIdleMs = caliper_limits::kCommandServerDrainIdleTimeoutMs;
+constexpr int kDrainMs = caliper_limits::kCommandServerDrainTimeoutMs;
 
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())

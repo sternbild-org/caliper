@@ -1,5 +1,6 @@
 // The frame thread selects and starts demos. Each Python probe owns its
 // workers and leaves the feature unavailable if the check fails.
+#include "protocol/limits.gen.h"
 #include "app/application/application.h"
 #include <string>
 #if CALIPER_WITH_BUILDER
@@ -146,7 +147,7 @@ void DemoFeatureProbe::start(const std::string& python_exe) {
             auto proc = caliper_builder::acp::Process::spawn(spawn, &err);
             if (proc) {
                 proc->close_stdin();
-                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_limits::kAppProbeS);
                 bool cancelled = false;
                 bool timed_out = false;
                 char buf[4096];
@@ -172,16 +173,16 @@ void DemoFeatureProbe::start(const std::string& python_exe) {
                 if (cancelled) {
                     proc->terminate(0);
                 } else if (timed_out) {
-                    proc->terminate(1000);
+                    proc->terminate(caliper_limits::kAppProbeTerminateMs);
                 } else {
-                    const auto wait_end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-                    while (!proc->wait_for(25, &st)) {
+                    const auto wait_end = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_limits::kAppProbeExitS);
+                    while (!proc->wait_for(caliper_limits::kAppProbePollMs, &st)) {
                         if (shared->cancel.load(std::memory_order_acquire)) {
                             proc->terminate(0);
                             break;
                         }
                         if (std::chrono::steady_clock::now() >= wait_end) {
-                            proc->terminate(1000);
+                            proc->terminate(caliper_limits::kAppProbeTerminateMs);
                             break;
                         }
                     }

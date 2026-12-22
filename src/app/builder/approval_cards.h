@@ -57,6 +57,7 @@
 // The app's part is declared in every build; without CALIPER_WITH_BUILDER it
 // does nothing. The rest is built only with the builder. Frame thread only.
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include <functional>
 #include <memory>
 #include <ostream>
@@ -255,7 +256,7 @@ public:
         std::function<void(const std::string& event, const std::string& object, const std::string& detail)> log;
         std::ostream* err = nullptr;
     };
-    static constexpr double kReadInterval = 0.1;   // seconds between two reads of the pending list
+    static constexpr double kReadInterval = caliper_limits::kApprovalCardsReadIntervalS;   // seconds between two reads of the pending list
     static constexpr double kKeepDecided = 2.0;    // seconds a decided card stays, with its outcome
 
     ApprovalCards();

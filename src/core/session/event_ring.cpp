@@ -11,6 +11,7 @@
 // queue or the ring after the session that owns them goes away. The owner
 // shuts its queue down before it closes the ring (Session::close()), thus a
 // caller that close() wakes gets its last answer from the queue at once.
+#include "protocol/limits.gen.h"
 #include <core/session/events.h>
 
 #include <core/session/blueprint_edit.h>
@@ -28,10 +29,10 @@ namespace {
 
 using json = nlohmann::json;
 
-constexpr double kDefaultTimeoutS = 10.0;
-constexpr double kMaxTimeoutS = 60.0;
+constexpr double kDefaultTimeoutS = caliper_limits::kEventsWaitDefaultS;
+constexpr double kMaxTimeoutS = caliper_limits::kEventsWaitMaxS;
 constexpr std::size_t kDefaultLimit = 64;
-constexpr std::size_t kMaxLimit = 256;
+constexpr std::size_t kMaxLimit = caliper_limits::kEventsReadMaxLimit;
 
 bool matches(const Event& e, const EventFilter& f) {
     if (!f.kinds.empty() && std::find(f.kinds.begin(), f.kinds.end(), e.kind) == f.kinds.end()) return false;

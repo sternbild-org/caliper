@@ -12,6 +12,7 @@
 // reuse every line of live_core.cpp.
 #pragma once
 
+#include "protocol/limits.gen.h"
 #include "caliper/live.h"   // CALIPER_LIVE_PROTOCOL_VERSION
 #include "compute/device/device_adapter.h"
 #include "protocol/net/json.h"       // the JSON values of wire protocol 3.1 controls
@@ -181,7 +182,7 @@ struct ControlAccess {
     std::string why;
 };
 // Shared bound for interpretation results, watches and terminal reservations.
-inline constexpr std::size_t kMaxInterpretations = 64;
+inline constexpr std::size_t kMaxInterpretations = caliper_limits::kLiveInterpretationsMax;
 
 // The receiver needs no builder, VM or renderer on its thread. The active
 // registration stays with the exact command through deferred dispatch.

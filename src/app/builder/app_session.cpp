@@ -1,4 +1,5 @@
 // The builder session in the app (app_session.h).
+#include "protocol/limits.gen.h"
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
 #include "protocol/caliper_codes.gen.h"
@@ -1283,7 +1284,7 @@ struct AppSession::Impl {
         script_on.store(false);
         {
             std::unique_lock<std::mutex> lock(m);
-            if (in_flight > 0 && !cv.wait_for(lock, std::chrono::milliseconds(500), [&] { return in_flight == 0; })) {
+            if (in_flight > 0 && !cv.wait_for(lock, std::chrono::milliseconds(caliper_limits::kSessionWaitWarningMs), [&] { return in_flight == 0; })) {
                 lock.unlock();
                 say("waiting for the workspace's worker to finish");
                 lock.lock();
@@ -1432,7 +1433,7 @@ void AppSession::start(Options options, Hooks hooks) {
         im.hooks = std::move(hooks);
     }
     if (im.opt.from.empty()) im.opt.from = im.opt.chosen ? "--workspace" : "default";
-    if (im.opt.budget_ms <= 0.0) im.opt.budget_ms = 4.0;
+    if (im.opt.budget_ms <= 0.0) im.opt.budget_ms = caliper_limits::kAppCommandFrameBudgetMs;
     if (im.opt.max_per_frame == 0) im.opt.max_per_frame = 8;
     im.frame_thread = std::this_thread::get_id();
     // A command script counts as running from now until it is done, or until

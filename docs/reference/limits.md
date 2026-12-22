@@ -40,7 +40,7 @@ Large queries, scenes, and streams use cursor paging, chunked parts, retained ri
 | `hub_viewer_backpressure` | backpressure | None | Socket-drain backpressure and in-place state coalescing for slow hub viewers. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_scene_resource_parts` | stream_parts (part_bytes=8 MiB) | None | Chunk size for streaming large published scene and piece resources in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_scene_split_update` | stream_parts (formula=row-wise SCENE_UPDATE splitting up to MAX_PIECES frames under MAX_UPDATE_BYTES) | None | Row-wise multi-frame encoder for array-form scene updates in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_producer_broadcast_backpressure` | backpressure (formula=in-place state coalescing plus 64 KiB socket write-limit drain) | None | In-place state coalescing and write-buffer drain backpressure in Caliper Py senders. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `py_producer_broadcast_backpressure` | backpressure (formula=in-place state coalescing and drain at producer_write_buffer_bytes) | None | In-place state coalescing and write-buffer drain backpressure in Caliper Py senders. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_program_resource_outbox` | backpressure (formula=PART_BYTES plus 64 KiB header headroom per viewer outbox) | None | Per-viewer backlog gate for chunked GPU piece resources in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
 
 ## Progress Watchdogs and Waits
@@ -113,7 +113,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `live_net_backoff_max_ms` | `2000` | None | Maximum reconnect delay in milliseconds for the native network viewer source. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_probe_cache_ttl_s` | `2592000` | None | Cache lifetime in seconds for cached model capability probe results in Caliper App. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `undo_merge_window_ms` | `1000` | None | Time window in milliseconds within which adjacent same-key edits merge into one undo step. | No reason. [Whole Publication](#whole-publication) removes this value. |
-| `py_watchdog_default_silence` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window for shared progress watchdogs in Caliper Py. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `py_flush_timeout_s` | `5.0` | None | Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_close_flush_timeout_s` | `1.0` | None | Maximum flush wait in seconds during route shutdown in Caliper Py. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_close_final_s` | `0.5` | None | Maximum drain wait in seconds for final control frames during server shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -129,7 +128,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_api_connect_timeout_s` | `5.0` | None | Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_probe_list_timeout_s` | `10.0` | None | HTTP timeout in seconds when Caliper AI lists models from a provider endpoint. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_probe_connect_timeout_s` | `10.0` | None | TCP connect timeout in seconds for model capability probes in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `agent_retry_backoff_cap_s` | exponential_backoff (cap=30 s, max_attempts=5, retry_after_cap=60 s) | None | Retry attempt count and backoff caps for transient model provider errors in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `agent_retry` | exponential_backoff (after_s=60.0, backoff_s=30.0, max_attempts=5) | None | Retry attempt count and backoff caps for transient model provider errors in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_provider_http_timeout_s` | `600.0` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_capability_cache_ttl_s` | `2592000` | None | Expiry age for cached model capability probe results in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_ollama_keep_alive` | `60s` | None | Default Ollama model keep-alive duration sent by Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -653,10 +652,10 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `agent_max_sessions` | `16` | None | Maximum concurrent ACP sessions held by one Caliper AI process. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_max_prompt_chars` | `200000` | None | Maximum prompt characters accepted in one `session/prompt` request by Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_api_file_max_bytes` | `65536` | None | Maximum byte size of the `api.json` endpoint file read by Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `agent_api_args_max_bytes` | `1 MiB` | None | Maximum JSON request body size sent by Caliper AI to Caliper API. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `agent_api_response_max_bytes` | `32 MiB` | None | Maximum HTTP response body size accepted by Caliper AI from Caliper API. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_api_args_max_bytes` | `1048576` | None | Maximum JSON request body size sent by Caliper AI to Caliper API. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_api_response_max_bytes` | `33554432` | None | Maximum HTTP response body size accepted by Caliper AI from Caliper API. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_api_image_max_bytes` | `3750000` | None | Maximum raw PNG image size forwarded to a vision model by Caliper AI. | The Anthropic Messages image limit is 5000000 base64 bytes. Four encoded bytes carry three input bytes, which gives 3750000 input bytes. |
-| `agent_api_result_max_text` | `96 KiB` | None | Maximum UTF-8 tool result size returned to the model by Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_api_result_max_text` | `98304` | None | Maximum UTF-8 tool result size returned to the model by Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_api_max_mcp_servers` | `64` | None | Maximum Caliper MCP server descriptors and argument items inspected during `session/new`. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_api_max_path_chars` | `4096` | None | Maximum path length accepted for `--api-file` arguments in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_capability_cache_max_entries` | `256` | None | Maximum model entries stored in the capability cache file of Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -750,6 +749,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `ui_table_depth` | `4` | None | Levels of nested widget tables. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `ui_tab_depth` | `4` | None | Levels of nested tab bars. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `ui_hint_bytes` | `256` | None | Bytes in a widget hint. | No reason. [Whole Publication](#whole-publication) removes this value. |
+| `producer_write_buffer_bytes` | `65536` | None | Socket write buffer size at which the sender waits for the viewer. | No reason. [Registered Limits](#registered-limits) removes this value. |
 
 ## Tuning Constants
 
@@ -849,10 +849,10 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_cadence_base_samples` | `9` | None | Rolling cycle window for the median base step time in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_cadence_cost_samples` | `8` | None | Rolling sample window for pass overhead, pass rate, and view cost medians. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_cadence_change_band` | `0.25` | None | Hysteresis band before the cadence controller decreases steps between passes. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_cadence_step_bounds` | derived (ceiling_s=10.0, grow=2.0, over_updates=3, shrink=1.5) | None | Rate-of-change factors and ceiling warning thresholds for the GPU program cadence controller. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `py_cadence_step_bounds` | derived (grow=2.0, over_updates=3, shrink=1.5) | None | Rate-of-change factors and ceiling warning thresholds for the GPU program cadence controller. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_cadence_sparse_steps` | `8` | None | Step stride between GPU queue marks when a training loop drains its own queue. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_cadence_drained_steps` | `16` | None | Consecutive empty-queue steps required before cadence switches to sparse GPU marks. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_cadence_empty_wait` | derived (short_waits=2, wait_empty_s=0.0002) | None | Short-wait threshold that detects an already drained GPU queue during a pass. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `py_cadence_empty_wait` | derived (short_waits=2) | None | Short-wait threshold that detects an already drained GPU queue during a pass. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_cadence_floor_s` | `0.5` | None | Minimum view refresh interval in seconds when view work fits inside the budget. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `py_managed_keep_share` | `0.01` | None | Maximum wall-clock share spent saving automatic checkpoints in a managed run. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_managed_keep_max` | `32` | None | Maximum automatic checkpoints retained before stride-doubling thinning runs. | No reason. [Whole Publication](#whole-publication) removes this value. |
@@ -896,7 +896,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `agent_widget_turn_tool_calls` | `8` | None | Default maximum tool calls per inline widget prompt in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_widget_turn_tokens` | `8000` | None | Default maximum output tokens per inline widget prompt in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_probe_heartbeat_interval_s` | `0.25` | None | Minimum interval in seconds between stderr token heartbeats during capability probes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `web_control_rate_hz` | display_refresh (formula=1000 / LIMITS_31.controlRateHz, rate_hz=30) | None | Maximum parameter-set messages per second sent per parameter by Caliper JS. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `web_socket_watchdog_poll_ms` | `1000` | None | Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `web_controls_slider_steps` | `10000` | None | Maximum discrete integer range rendered as a range slider in `caliper-controls`. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `web_docs_embed_health_poll_ms` | `200` | None | Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views. | No reason. [Whole Publication](#whole-publication) removes this value. |
@@ -931,6 +930,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_retire_probes` | `2000` | None | Probes before the native bridge abandons a previous payload. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `resource_backlog_overhead` | `65536` | None | Bytes for other messages beside a queued resource part. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `ui_sync_instructions` | `16000000` | None | Instruction count before a synchronous script stops. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `linux_psi_full_percent` | `60.0` | None | Linux full memory pressure threshold as a percentage of the sample interval. | No reason. [Registered Limits](#registered-limits) removes this value. |
 
 ## Limits Without a Reason
 
@@ -1101,6 +1101,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `instrument_subfolders_max`
 - `keystore_max_key_bytes`
 - `line_diff_max_cells`
+- `linux_psi_full_percent`
 - `live_controls_max_log`
 - `live_eval_aliases_max`
 - `live_interpretations_max`
@@ -1194,6 +1195,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `preview_max_count`
 - `preview_max_edits`
 - `probe_max_output_bytes`
+- `producer_write_buffer_bytes`
 - `program_builtin_max`
 - `program_draw_timeout_ms`
 - `program_every_max`
@@ -1330,7 +1332,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `viewer_programs_max`
 - `viewer_pump_us`
 - `vulkan_swapchain_min_images`
-- `web_control_rate_hz`
 - `web_controls_slider_steps`
 - `webgpu_min_buffer_capacity`
 - `webgpu_spare_pool_count`
@@ -1385,7 +1386,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `agent_probe_list_timeout_s`
 - `agent_probe_silence_watchdog`
 - `agent_provider_http_timeout_s`
-- `agent_retry_backoff_cap_s`
+- `agent_retry`
 - `agent_tool_retries`
 - `agent_turn_max_requests`
 - `agent_widget_turn_requests`
@@ -1444,7 +1445,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_interp_admission_overhead_bytes`
 - `py_interp_label_batch`
 - `py_interp_label_vocab_chunk`
-- `py_watchdog_default_silence`
 - `python_loader_default_timeout_s`
 - `python_loader_max_timeout_s`
 - `query_poll_max_ms`
@@ -1761,8 +1761,10 @@ Retired limits record former fixed caps and name the active rule that replaces e
 |---|---|---|---|---|
 | `wire_release_grace_ms` | `wait` | `pause_route_lifetime` | Former pause release deadline after controller absence. | A transport route now holds a pause until explicit resume or route removal. |
 | `wire_order_wait_ms` | `wait` | `pause_data_order` | Former deadline before a producer sent a pause without its earlier data. | Earlier snapshots and series data now precede pause, with cancellation through resume. |
+| `py_watchdog_default_silence` | `wait` | `progress_watchdog_default` | Default silence window for shared progress watchdogs in Caliper Py. | The client uses the shared progress_watchdog_default value. |
 | `py_pause_copy_wait_s` | `wait` | `pause_device_copy_completion` | Former device copy deadline at a run pause. | Earlier device copies now complete before pause. Resume cancels the wait and the ring retains the copies. |
 | `py_netio_close_flush_ms` | `wait` | `ws_close_timeout_ms` | Former total close flush limit for the native producer hub link. | The sender drains local output without a queue-age limit. Only blocked socket writes and the peer close exchange have limits. |
+| `web_control_rate_hz` | `tuning` | `wire_control_rate_hz` | Maximum parameter-set messages per second sent per parameter by Caliper JS. | The client uses the shared wire_control_rate_hz value. |
 | `retired_query_max_rows` | `result_cap` | `workspace_query_paging` | Former fixed 100,000-row ceiling on workspace SQL queries. | Replaced by zero-based cursor paging and total_rows in Db::query and data.query. |
 | `retired_interp_fixed_40gb_cap` | `memory_budget` | `py_interp_memory_budget` | Former fixed 40 GB ceiling, 8 GB reserve, and 20 percent free stop in MemoryGuard. | Replaced by GPU working-set queries, physical RAM share, and the OS memory-pressure monitor. |
 | `retired_program_tensor_shape_cap` | `memory_budget` | `py_program_input_device_bound` | Former 4-axis and 1,000,000-element cap on GPU program tensor outputs in Caliper Py. | Replaced by positive integer shapes bounded by GPU adapter storage limits and declared memory. |

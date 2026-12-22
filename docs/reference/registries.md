@@ -11,14 +11,14 @@ Continuous integration runs the check mode of each generator script and fails wh
 
 A registry replaces scattered literals across CMake, C++, Python, TypeScript, and Markdown with one canonical definition.
 The script `tools/registry.py` discovers every TOML file inside `registry/` in canonical order and validates each entry against its schema.
-Every entry records a summary, a provenance note, an active or retired status, and a list of literal copies to check.
+Each entry gives a summary and status. A product limit also gives its source or the item that removes it.
 When an entry retires, it stays in the TOML file with a `replaced_by` pointer instead of a silent deletion.
 As a result, contributors and tools trace every change from the canonical source to each consumer.
 
 Generated code files carry the active values directly into each build and runtime language.
 CMake targets include the generated CMake file to export SDK, ABI, and embed versions without regex scrapes.
 C++, Python, and TypeScript modules import their generated files, and thus every layer reads the same constant value.
-Hand-written files that cannot import a generated header or module stay in the `copies` list for exact regex verification.
+Standalone sources use generated blocks for product limits. Saved pieces keep their original bytes and list checked literals in `copies`.
 
 The generator writes these bound code files:
 
@@ -33,7 +33,7 @@ The generator writes these bound code files:
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.
 In check mode, `tools/registry.py` renders every full generated file, every marked Markdown block, and this index page in memory.
 It compares each rendered output byte for byte against the file on disk and reports any absent or stale file.
-It also scans every file listed under `copies` and verifies each named or unnamed capture group against the registry value.
+For each entry in `copies`, the check finds the declared pattern and compares any captured value with the registry.
 Any mismatch returns exit status 1 and prints the exact file, entry, and expected value.
 
 ## TOML Registries

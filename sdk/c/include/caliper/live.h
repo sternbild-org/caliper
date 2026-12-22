@@ -31,28 +31,28 @@ extern "C" {
 /** The magic number of a view segment, the ASCII text "CLIVESEG" in little-endian order. */
 #define CALIPER_LIVE_SEG_MAGIC  0x4745534556494c43ull
 
+/* BEGIN generated layout limits */
 /** The number of rows in the control table, and thus the largest number of views in one session. */
-#define CALIPER_LIVE_MAX_VIEWS    64
+#define CALIPER_LIVE_MAX_VIEWS           64
 /** The number of slots of every view kind except a series, which has 1 slot. */
-#define CALIPER_LIVE_SLOTS        3
+#define CALIPER_LIVE_SLOTS               3
 /** The size in bytes of a view name, with the terminating NUL. */
-#define CALIPER_LIVE_NAME_MAX     64
-/**
- * The size in bytes of a shared memory name, with the terminating NUL. It fits the 31 characters that macOS allows.
- */
-#define CALIPER_LIVE_SEGNAME_MAX  32
+#define CALIPER_LIVE_NAME_MAX            64
+/** The size in bytes of a shared memory name, with the terminating NUL. It fits the 31 characters that macOS allows. */
+#define CALIPER_LIVE_SEGNAME_MAX         32
 /** The largest number of characters of a session token. The characters are `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. */
-#define CALIPER_LIVE_SESSION_MAX  20
+#define CALIPER_LIVE_SESSION_MAX         20
 /** The size in bytes of a script name, with the terminating NUL. Added in protocol v2. */
-#define CALIPER_LIVE_SCRIPT_MAX   128
+#define CALIPER_LIVE_SCRIPT_MAX          128
 /** The size in bytes of the stats region of one slot. It holds 64 `float` values. */
-#define CALIPER_LIVE_STATS_BYTES  256
+#define CALIPER_LIVE_STATS_BYTES         256
+/* END generated layout limits */
 /** The slot index that means no slot. A claim or a published slot has this value when it is free or empty. */
 #define CALIPER_LIVE_SLOT_NONE    0xffffffffu
-/**
- * The age in nanoseconds below which a viewer heartbeat counts as attached. `caliper_live_client_attached` uses it.
- */
-#define CALIPER_LIVE_ATTACH_WINDOW_NS 1000000000ull
+/* BEGIN generated attachment limits */
+/** The age in nanoseconds below which a viewer heartbeat counts as attached. `caliper_live_client_attached` uses it. */
+#define CALIPER_LIVE_ATTACH_WINDOW_NS    1000000000ull
+/* END generated attachment limits */
 
 /**
  * The kind of a view, which fixes the shape and the type of its payload.

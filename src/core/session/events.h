@@ -39,6 +39,7 @@
 // The ring, the handler and the feeds are in src/core/session/event_ring.cpp.
 // The blueprint runtime and its controls push picks, selections, control changes and
 // run changes through EventSink, which event.h declares with the event itself.
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/session/event.h>   // EventKind, Event, EventSink
@@ -76,7 +77,7 @@ struct EventRead {
 
 class EventRing : public EventSink {
 public:
-    static constexpr std::size_t kCapacity = 1024;
+    static constexpr std::size_t kCapacity = caliper_limits::kSessionEventRing;
 
     explicit EventRing(std::size_t capacity = kCapacity);
     ~EventRing() override;
@@ -113,7 +114,7 @@ CommandOutput events_wait_command(const CommandContext& context, EventRing& ring
 // held call takes one of the 32 command slots of Caliper API
 // (ApiOptions::max_commands) for up to 60 s, so 8 leave 24 slots for other
 // commands. A call over the bound fails at once with kEventsTooManyWaits.
-inline constexpr std::size_t kMaxEventWaits = 8;
+inline constexpr std::size_t kMaxEventWaits = caliper_limits::kEventsMaxWaits;
 inline constexpr const char* kEventsTooManyWaits = caliper_codes::kEventsTooManyWaits;
 
 // events.wait for a caller that may block its own thread: submits the

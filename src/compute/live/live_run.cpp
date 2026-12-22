@@ -8,6 +8,7 @@
 // Discovery reads <root>/live/*.json. Linux checks locks on a matching
 // control or the record itself. macOS uses the PID and process start time.
 // Cleanup checks the identity of each object before it removes a name.
+#include "protocol/limits.gen.h"
 #include "compute/live/audio_gate.h"
 #include "caliper/live.h"
 #include "caliper/live_net.h"
@@ -1178,7 +1179,7 @@ struct StreamHost {
 bool read_stream_file(int directory, const std::string& name, const std::string& path,
                       const StreamHost& host, bool temporary, SessionEntry* e) {
     auto private_record = [](const struct stat& st) {
-        constexpr off_t kMaxBytes = 64 * 1024;
+        constexpr off_t kMaxBytes = caliper_limits::kLiveStreamFileMaxBytes;
         return S_ISREG(st.st_mode) && st.st_uid == getuid() && (st.st_mode & 077) == 0 &&
                st.st_size > 0 && st.st_size <= kMaxBytes;
     };

@@ -31,6 +31,7 @@
 // waits for a frame to be read back before it drains capture.frame
 // (src/app/builder/app_session.h). Only the draining side may rely on the
 // answer, since only drain(), reject_next() and shutdown() remove an item.
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <core/commands/registry.h>
 
@@ -66,7 +67,7 @@ struct SubmitOptions {
 class CommandQueue {
 public:
     struct Options {
-        std::size_t max_waiting = 1024;
+        std::size_t max_waiting = caliper_limits::kCommandQueueMaxWaiting;
         std::size_t max_outcomes = 64;
         std::function<std::chrono::steady_clock::time_point()> now;  // for the timeouts; tests set it
     };

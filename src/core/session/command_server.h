@@ -52,6 +52,7 @@
 //
 // POSIX only for now: on Windows start() fails with server.unsupported. No
 // function here throws.
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <core/commands/queue.h>
 #include <core/error.h>
@@ -69,15 +70,15 @@ struct CommandServerOptions {
     std::uint16_t port = 0;  // 0 takes any free port
     std::string token;       // the session token; start() refuses an empty one
     CommandOrigin origin = CommandOrigin::mcp;  // the origin of every call: mcp, agent or api
-    std::size_t max_connections = 32;
-    std::size_t max_head_bytes = 16 * 1024;
-    std::size_t max_body_bytes = std::size_t(1) << 20;
-    int head_timeout_ms = 60000;   // the complete request head
-    int body_timeout_ms = 60000;   // between reads that transfer bytes
-    int write_timeout_ms = 60000;  // between writes that transfer bytes
-    std::chrono::milliseconds approval_wait{120000};
+    std::size_t max_connections = caliper_limits::kApiMaxCommands;
+    std::size_t max_head_bytes = caliper_limits::kWsMaxHeaderBytes;
+    std::size_t max_body_bytes = caliper_limits::kApiMaxCommandBody;
+    int head_timeout_ms = caliper_limits::kCommandServerHeadTimeoutMs;   // the complete request head
+    int body_timeout_ms = caliper_limits::kCommandServerBodyTimeoutMs;   // between reads that transfer bytes
+    int write_timeout_ms = caliper_limits::kCommandServerWriteTimeoutMs;  // between writes that transfer bytes
+    std::chrono::milliseconds approval_wait{caliper_limits::kApiApprovalWaitMs};
     // How long a request waits for its command once it is queued; then 504.
-    std::chrono::milliseconds max_command_wait{600000};
+    std::chrono::milliseconds max_command_wait{caliper_limits::kApiCommandTimeoutMs};
 };
 
 class CommandServer {

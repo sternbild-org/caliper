@@ -127,6 +127,7 @@
 // took that has no answer within command_timeout_ms gets 504.
 // Host-internal C++17 on net/; no graphics dependency.
 // ============================================================================
+#include "protocol/limits.gen.h"
 #include "protocol/caliper_versions.gen.h"
 #include "app/api/command_gateway.h"
 #include "protocol/net/hub.h"
@@ -149,7 +150,7 @@ constexpr uint16_t kDefaultPort = 7341;
 inline constexpr char kStreamPath[] = CALIPER_NET_PATH;
 inline constexpr char kStreamAlias[] = "/" CALIPER_VERSION_HTTP_API_PREFIX "/stream";
 // The largest body POST /v0/commands/{name} takes.
-constexpr size_t kMaxCommandBody = size_t(1) << 20;
+constexpr size_t kMaxCommandBody = caliper_limits::kApiMaxCommandBody;
 
 // ---- routing --------------------------------------------------------------------------
 
@@ -327,7 +328,7 @@ Verdict check(const caliper_net::HttpRequest& r, const std::string& token, bool 
 // another JSON value, JSON nested deeper than kMaxJsonDepth, or not JSON (RFC
 // 8259 in UTF-8, with paired surrogate escapes).
 enum class BodyShape { Object, NotObject, TooDeep, NotJson };
-constexpr int kMaxJsonDepth = 64;
+constexpr int kMaxJsonDepth = caliper_limits::kApiMaxJsonDepth;
 BodyShape body_shape(const std::string& body);
 
 // {"error": message}
@@ -354,12 +355,12 @@ struct Options {
     // Not empty: the app cannot read its frame back, and GET /v0/capture.png
     // answers 501 with this reason without asking the frame thread.
     std::string capture_unavailable;
-    int frame_timeout_ms = 5000;       // a call waits this long for the frame thread (504)
-    size_t max_pending = 8;            // calls waiting for the frame thread at once (503)
+    int frame_timeout_ms = caliper_limits::kApiFrameTimeoutMs;       // a call waits this long for the frame thread (504)
+    size_t max_pending = caliper_limits::kApiMaxPendingCalls;            // calls waiting for the frame thread at once (503)
     // The command layer (set_command_gateway()).
-    int command_approval_wait_ms = 120000;   // mcp, agent: a command held for approval waits this long
-    int command_timeout_ms = 600000;         // a command the frame thread took answers within this (504)
-    size_t max_commands = 32;                // command requests held or waiting at once (503)
+    int command_approval_wait_ms = caliper_limits::kApiApprovalWaitMs;   // mcp, agent: a command held for approval waits this long
+    int command_timeout_ms = caliper_limits::kApiCommandTimeoutMs;         // a command the frame thread took answers within this (504)
+    size_t max_commands = caliper_limits::kApiMaxCommands;                // command requests held or waiting at once (503)
     // The viewer token (caliper_net::valid_token, not the session token), or
     // "" for none; and the blueprint page that GET /v0/blueprint answers, "" for a 404.
     std::string viewer_token;
@@ -372,7 +373,7 @@ struct Options {
     // recommends as the most for a single-use authorization code, which also
     // travels through a browser. A link that a history or a log keeps is then
     // dead within a minute even when its page never opened.
-    int launch_code_life_ms = 60000;
+    int launch_code_life_ms = caliper_limits::kApiLaunchCodeLifeMs;
     // The clock of that life in milliseconds; empty for caliper_net::monotonic_ms().
     // A test sets it to move time without a wait.
     std::function<uint64_t()> now_ms;

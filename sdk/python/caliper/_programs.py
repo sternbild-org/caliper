@@ -192,12 +192,12 @@ COST_SAMPLES = _limits.PY_CADENCE_COST_SAMPLES        # cycles in the trimmed me
 PACED_SAMPLES = _limits.PROGRAM_PACED_SAMPLES       # passes before a paced run's N may rise: the smallest odd median that one
                         # slow pass cannot move
 CHANGE = _limits.PY_CADENCE_CHANGE_BAND           # N moves down only when it is more than this share above the wanted value
-GROW, SHRINK = 2.0, 1.5 # the largest factors of one change of N, up and down
+GROW, SHRINK = _limits.PY_CADENCE_STEP_BOUNDS_GROW, _limits.PY_CADENCE_STEP_BOUNDS_SHRINK # the largest factors of one change of N, up and down
 CEILING_S = _limits.PY_CADENCE_CEILING_S        # N is at most the steps of this many seconds of training
-OVER_UPDATES = 3        # updates over budget at the ceiling before the warning fires
+OVER_UPDATES = _limits.PY_CADENCE_STEP_BOUNDS_OVER_UPDATES        # updates over budget at the ceiling before the warning fires
 DRAINED_STEPS = _limits.PY_CADENCE_DRAINED_STEPS      # steps in a row with torch's queue empty before the marks become sparse
 SPARSE = _limits.PY_CADENCE_SPARSE_STEPS              # the steps between two marks while the loop waits for the GPU by itself
-SHORT_WAITS = 2         # passes in a row whose first sync point found torch's queue empty
+SHORT_WAITS = _limits.PY_CADENCE_EMPTY_WAIT_SHORT_WAITS         # passes in a row whose first sync point found torch's queue empty
 WAIT_EMPTY = _limits.PY_CADENCE_EMPTY_WAIT_S       # a first sync point shorter than this found torch's queue empty
 RATE_PASSES = _limits.PY_CADENCE_COST_SAMPLES         # the last passes of a program over which its status gives passes a second
 FLOOR_S = _limits.PY_CADENCE_FLOOR_S           # the views take a pass at least this often while their own work is cheap

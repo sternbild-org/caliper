@@ -10,6 +10,7 @@
 // CALIPER_PRODUCER_UNSUPPORTED with program.compiler_unavailable. Without the
 // sandbox library (a build without the builder), the runtime's own checks
 // below still hold the read-only rule, the limits and the bindings.
+#include "protocol/limits.gen.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
 
@@ -72,29 +73,29 @@ constexpr const char* kBindingNotAllowed = caliper_codes::kProgramBindingNotAllo
 constexpr const char* kOverWebLimits = caliper_codes::kProgramOverWebLimits;
 constexpr const char* kWorkgroupMemory = caliper_codes::kProgramWorkgroupMemory;
 // The storage buffers that one derive pass binds, WebGPU's maxStorageBuffersPerShaderStage.
-constexpr uint32_t kPassStorageMax = 8;
-constexpr size_t kParamsMax = 16;
+constexpr uint32_t kPassStorageMax = caliper_limits::kWgslStageStorageBuffersMax;
+constexpr size_t kParamsMax = caliper_limits::kProgramParamsMax;
 
-constexpr size_t kSourceBytes = 64 * 1024;
-constexpr size_t kInputs = 8;
-constexpr uint32_t kMaxCount = 1000000;
-constexpr uint32_t kPixelsSide = 2048;
-constexpr double kTimeMsMax = 50.0;
-constexpr uint64_t kMemoryMax = uint64_t(512) << 20;
-[[maybe_unused]] constexpr uint32_t kWorkgroupInvocations = 256;
-constexpr uint32_t kWorkgroupsPerDimension = 65535;
+constexpr size_t kSourceBytes = caliper_limits::kProgramSourceMax;
+constexpr size_t kInputs = caliper_limits::kProgramMaxInputs;
+constexpr uint32_t kMaxCount = caliper_limits::kProgramGeometryMaxCount;
+constexpr uint32_t kPixelsSide = caliper_limits::kProgramSideMax;
+constexpr double kTimeMsMax = caliper_limits::kProgramTimeMsMax;
+constexpr uint64_t kMemoryMax = uint64_t(caliper_limits::kProgramMemoryMbMax) << 20;
+[[maybe_unused]] constexpr uint32_t kWorkgroupInvocations = caliper_limits::kWgslWorkgroupInvocationsMax;
+constexpr uint32_t kWorkgroupsPerDimension = caliper_limits::kProgramWorkgroupsMax;
 constexpr uint32_t kFrameBytes = 32;
 // The derive half: its limits (blueprint/piece.h, piece_limits) and the bytes of a composed module,
 // the header with the lib modules, common.wgsl and derive.wgsl of 64 KiB each.
-constexpr size_t kDerivePasses = 8;
-constexpr size_t kResources = 8;
-constexpr size_t kFields = 16;
-constexpr uint32_t kResourceCountMax = 33554432;   // blueprint/piece.h, kCountMax
-constexpr uint32_t kTextureSideMax = 8192;   // blueprint/piece.h, kTextureSideMax: WebGPU's default
-constexpr uint32_t kStrideMax = 256;
-constexpr uint64_t kResourceBytesMax = uint64_t(64) << 20;            // a private resource
-constexpr uint64_t kPublishedResourceBytesMax = uint64_t(128) << 20;  // blueprint/piece.h, kPublishedResourceBytesMax
-constexpr uint64_t kPublishedTextureBytesMax = uint64_t(256) << 20;   // blueprint/piece.h, kPublishedTextureBytesMax
+constexpr size_t kDerivePasses = caliper_limits::kPieceMaxDerivePasses;
+constexpr size_t kResources = caliper_limits::kWireResourceMaxCount;
+constexpr size_t kFields = caliper_limits::kPieceMaxFields;
+constexpr uint32_t kResourceCountMax = caliper_limits::kPieceBufferCountMax;   // blueprint/piece.h, kCountMax
+constexpr uint32_t kTextureSideMax = caliper_limits::kWireResourceSideMax;   // blueprint/piece.h, kTextureSideMax: WebGPU's default
+constexpr uint32_t kStrideMax = caliper_limits::kWireResourceStrideMax;
+constexpr uint64_t kResourceBytesMax = caliper_limits::kPiecePrivateResourceBytes;            // a private resource
+constexpr uint64_t kPublishedResourceBytesMax = caliper_limits::kWireResourceVersionMaxBytes;  // blueprint/piece.h, kPublishedResourceBytesMax
+constexpr uint64_t kPublishedTextureBytesMax = caliper_limits::kWireResourceTextureVersionMaxBytes;   // blueprint/piece.h, kPublishedTextureBytesMax
 constexpr size_t kCommonBytes = 9 * kSourceBytes;
 [[maybe_unused]] constexpr size_t kComposedBytes = 16 * kSourceBytes;   // used only with the sandbox and the compiler
 

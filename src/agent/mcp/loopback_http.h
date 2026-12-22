@@ -28,6 +28,7 @@
 // http.connect_failed, http.connect_timeout, http.read_timeout, http.timeout,
 // http.cancelled, http.io_error, http.too_large, http.bad_response,
 // http.redirect, http.unsupported.
+#include "protocol/limits.gen.h"
 #include <core/error.h>
 
 #include <atomic>
@@ -56,12 +57,12 @@ struct HttpRequest {
 int default_mcp_silence_ms();
 
 struct HttpLimits {
-    int connect_timeout_ms = 2000;
+    int connect_timeout_ms = caliper_limits::kMcpConnectTimeoutMs;
     int read_timeout_ms = default_mcp_silence_ms();  // longest silence while waiting for bytes
     int total_timeout_ms = 0;                        // <= 0: no fixed total wall-clock cap; > 0: explicit whole-exchange cap
-    std::size_t max_head_bytes = 16u << 10;
-    std::size_t max_header_count = 100;
-    std::size_t max_body_bytes = 64u << 20;
+    std::size_t max_head_bytes = caliper_limits::kWsMaxHeaderBytes;
+    std::size_t max_header_count = caliper_limits::kCommandServerMaxHeaders;
+    std::size_t max_body_bytes = caliper_limits::kMcpMaxResponseBytes;
 };
 
 struct HttpResponse {

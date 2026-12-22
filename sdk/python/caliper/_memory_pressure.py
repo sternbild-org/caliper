@@ -162,7 +162,7 @@ def macos_vm_pressure_level() -> PressureLevel:
 # https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L549
 # https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L579
 # Keep the start time across delayed observations above the limit.
-_PSI_FULL_LIMIT = 60.0
+_PSI_FULL_LIMIT = _limits.LINUX_PSI_FULL_PERCENT
 _PSI_FULL_DURATION = _limits.PSI_PRESSURE_S
 # The kernel computes avg10 as a moving average with a 10-second period.
 _PSI_AVERAGE_WINDOW = _limits.PSI_AVERAGE_S

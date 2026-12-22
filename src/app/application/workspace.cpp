@@ -1,5 +1,6 @@
 // The frame thread owns the workspace session and reports open failures.
 // The recent workspace worker returns results through a locked queue.
+#include "protocol/limits.gen.h"
 #include "app/application/application.h"
 #include "app/api/command_gateway.h"
 #include "app/api/window_captures.h"
@@ -263,7 +264,7 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
             ro.python_source = "demo";
             ro.environment = active_demo_->environment;
             // The first run can download model weights before it publishes its link.
-            ro.start_limit_s = 1800.0;
+            ro.start_limit_s = caliper_limits::kDemoStartLimitS;
         }
         runner_ = std::make_unique<caliper_runner::ModelRunner>(ro);
         runner_->set_app_control(session_->run_control());

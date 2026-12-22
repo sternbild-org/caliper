@@ -318,7 +318,7 @@ namespace pressure_detail {
 // https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L549
 // https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L579
 // Keep the start time across delayed observations above the limit.
-inline constexpr double kLinuxPsiLimit = 60.0;
+inline constexpr double kLinuxPsiLimit = caliper_limits::kLinuxPsiFullPercent;
 inline constexpr double kLinuxPsiDuration = caliper_limits::kPsiPressureS;
 // The kernel computes `avg10` as a moving average with a period of 10
 // seconds. Two readings that are further apart than this period do not show

@@ -74,7 +74,7 @@ __all__ = ["serve", "current_server", "NetServer", "NetTransport", "Link"]
 
 SERIES_RETAIN = _limits.PY_SERIES_RETAINED_RING            # values of each series the producer keeps (>= SERIES_RETAIN_MIN)
 MAX_CONNECTIONS = _limits.PY_NET_MAX_CONNECTIONS
-WRITE_LIMIT = 1 << 16              # the socket buffer a send waits to drain below
+WRITE_LIMIT = _limits.PRODUCER_WRITE_BUFFER_BYTES              # the socket buffer a send waits to drain below
 POLL_S = _limits.PY_NET_PUMP_POLL_MS / 1000                     # the pump's event poll while snapshots are in flight
                                    # (they spend ~15 ms in torch's queue; every wake of
                                    # this thread costs the training loop GIL time)

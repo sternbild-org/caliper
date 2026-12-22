@@ -22,6 +22,7 @@
 // lets the server strike it from anything it writes, as a second guard.
 //
 // Thread-safe: call() and table() may run on several threads at once.
+#include "protocol/limits.gen.h"
 #include <core/commands/command.h>
 #include <agent/mcp/api_file.h>
 #include <agent/mcp/loopback_http.h>
@@ -42,11 +43,11 @@ namespace caliper_builder::mcp {
 struct AppClientOptions {
     std::string api_file;                    // the API file to read
     std::string origin = "mcp";              // the X-Caliper-Origin of command calls: "mcp" or "agent"
-    int command_timeout_ms = 130000;                  // POST /v0/commands/{name}, which may wait for approval
+    int command_timeout_ms = caliper_limits::kMcpCommandApprovalTimeoutMs;                  // POST /v0/commands/{name}, which may wait for approval
     int app_timeout_ms = default_mcp_silence_ms();    // silence limit for the API v0 endpoints
     int table_timeout_ms = default_mcp_silence_ms();  // silence limit for GET /v0/commands
-    std::size_t max_response_bytes = 64u << 20;
-    std::size_t max_table_bytes = 8u << 20;
+    std::size_t max_response_bytes = caliper_limits::kMcpMaxResponseBytes;
+    std::size_t max_table_bytes = caliper_limits::kMcpMaxMessageBytes;
     std::vector<CommandDescriptor> builtin;  // empty: command_table()
 };
 

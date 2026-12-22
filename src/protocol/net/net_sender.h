@@ -37,7 +37,7 @@
 
 namespace caliper_net {
 
-constexpr size_t kRoom = 64 * 1024;          // send the next frame when less than this is queued
+constexpr size_t kRoom = caliper_limits::kProducerWriteBufferBytes;          // send the next frame when less than this is queued
 constexpr size_t kMaxControlPerConn = caliper_limits::kWireMaxQueuedEvents;   // inbound messages waiting per connection
 // Control frames waiting to be sent on one connection (replies, state, errors;
 // a PONG is kept apart, at most one). Past either limit the connection closes

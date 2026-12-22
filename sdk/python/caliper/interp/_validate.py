@@ -1,6 +1,7 @@
 """Validate traced direct feature effects against real feature ablations."""
 from __future__ import annotations
 
+from .. import _limits_gen as _limits
 import math
 
 import torch
@@ -90,13 +91,13 @@ def validate_trace(backend, interventions, graph, *, prompt: str, guard=None) ->
     correlation = spearman([r["predicted"] for r in measurements], [r["measured"] for r in measurements])
     signs = sum(1 for row in measurements if row["sign_match"])
     reasons = []
-    if len(measurements) < 10:
+    if len(measurements) < _limits.PY_INTERP_TRACE_VALIDATION_THRESHOLDS_FEATURES:
         reasons.append("insufficient_active_features")
     if correlation is None:
         reasons.append("zero_variance")
-    elif correlation < 0.6:
+    elif correlation < _limits.PY_INTERP_TRACE_VALIDATION_THRESHOLDS_MIN_SPEARMAN:
         reasons.append("spearman_below_0.6")
-    if signs < 8:
+    if signs < _limits.PY_INTERP_TRACE_VALIDATION_THRESHOLDS_MIN_SIGN_MATCHES:
         reasons.append("fewer_than_eight_correct_signs")
 
     return {

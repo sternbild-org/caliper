@@ -32,7 +32,7 @@ __all__ = [
 # Original Wire Protocol v3 heartbeat period.
 PROTOCOL_HEARTBEAT_S: float = _limits.PROGRESS_HEARTBEAT_MS / 1000
 # Default progress silence window.
-DEFAULT_SILENCE_S: float = 3.0 * PROTOCOL_HEARTBEAT_S
+DEFAULT_SILENCE_S: float = _limits.SILENCE_HEARTBEATS * PROTOCOL_HEARTBEAT_S
 
 _DURATION_RE = re.compile(r"^\+?(\d+(?:\.\d+)?|\.\d+)\s*([a-zA-Z]*)$")
 _DURATION_UNITS: dict[str, float] = {

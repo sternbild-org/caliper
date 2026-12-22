@@ -1,5 +1,6 @@
 // Caliper API v0 (api_server.h): the routes, the checks of a plain request,
 // and the server around an embedded hub.
+#include "protocol/limits.gen.h"
 #include "app/api/api_server.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -69,7 +70,7 @@ bool tail_after(const std::string& path, const char* head, std::string* tail) {
 
 // The bytes of the blueprint asset `name` (one of kBlueprintAssets) in `dir`, at most
 // kBlueprintAssetMaxBytes; false when it is missing, unreadable or larger.
-constexpr std::streamoff kBlueprintAssetMaxBytes = std::streamoff(64) << 20;
+constexpr std::streamoff kBlueprintAssetMaxBytes = caliper_limits::kApiBlueprintAssetMaxBytes;
 bool read_blueprint_asset(const std::string& dir, const std::string& name, std::string* out) {
     if (!blueprint_asset(name)) return false;
     std::ifstream f(dir + "/" + name, std::ios::binary | std::ios::ate);
@@ -1411,7 +1412,7 @@ bool Server::start(std::string* err) {
         p->connections.erase(it);
     };
     h.on_tick = [p] { p->on_tick(); };
-    h.tick_ms = 50;
+    h.tick_ms = caliper_limits::kApiTickMs;
     h.body_limit = [p](HttpRequest& r) { return p->body_limit(r); };
     // The stream: the person's token may control a run (with allow_control);
     // the API file's token and the agents' watch it and may not. The viewer

@@ -43,6 +43,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx2
 
+from .. import _limits_gen as _limits
 from .._codes_gen import (
     APP_INSTRUMENT_NOT_FOUND,
     APP_LAUNCH_REFUSED,
@@ -69,15 +70,15 @@ from .._names_gen import PRODUCT_TITLES
 from .._versions_gen import HTTP_API_PREFIX
 from .keyguard import SCRUBBER, describe_exception
 
-MAX_API_FILE_BYTES = 64 << 10
-MAX_ARGS_BYTES = 1 << 20
-MAX_RESPONSE_BYTES = 32 << 20
+MAX_API_FILE_BYTES = _limits.AGENT_API_FILE_MAX_BYTES
+MAX_ARGS_BYTES = _limits.AGENT_API_ARGS_MAX_BYTES
+MAX_RESPONSE_BYTES = _limits.AGENT_API_RESPONSE_MAX_BYTES
 # A PNG larger than this is not given to the model. Its base64 text then stays
 # under 5 MB, the size limit of one image in a Claude API request.
-MAX_IMAGE_BYTES = (5 * 1000 * 1000 * 3) // 4
-MAX_RESULT_TEXT = 96 << 10
-CALL_TIMEOUT_S = 130.0
-CONNECT_TIMEOUT_S = 5.0
+MAX_IMAGE_BYTES = _limits.AGENT_API_IMAGE_MAX_BYTES
+MAX_RESULT_TEXT = _limits.AGENT_API_RESULT_MAX_TEXT
+CALL_TIMEOUT_S = _limits.AGENT_API_CALL_TIMEOUT_S
+CONNECT_TIMEOUT_S = _limits.AGENT_API_CONNECT_TIMEOUT_S
 
 _TOKEN = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
 _INSTRUMENT_ID = re.compile(r"^(?=.{1,128}\Z)[a-z0-9-]+(?:\.[a-z0-9-]+)*\Z")
@@ -187,9 +188,9 @@ def read_api_file(path: Path) -> Endpoint:
     return endpoint
 
 
-MAX_MCP_SERVERS = 64
-MAX_SERVER_ARGS = 64
-MAX_PATH_CHARS = 4096
+MAX_MCP_SERVERS = _limits.AGENT_API_MAX_MCP_SERVERS
+MAX_SERVER_ARGS = _limits.AGENT_API_MAX_MCP_SERVERS
+MAX_PATH_CHARS = _limits.AGENT_API_MAX_PATH_CHARS
 CALIPER_SERVER_NAME = "caliper"
 _CALIPER_MCP_PROGRAMS = frozenset({"caliper-mcp", "caliper-mcp.exe"})
 

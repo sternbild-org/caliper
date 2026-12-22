@@ -1,6 +1,7 @@
 // caliper-mcp: the stdio MCP server that an outside agent launches to drive
 // the running Caliper app (design/mcp-server.md). Standard output carries
 // MCP messages only; diagnostics go to standard error.
+#include "protocol/limits.gen.h"
 #include <agent/mcp/server.h>
 
 #include "core/names_gen.h"
@@ -74,10 +75,10 @@ int main(int argc, char** argv) {
             } else {
                 int seconds = 0;
                 for (char c : value) {
-                    if (c < '0' || c > '9' || seconds > 100000) return usage_error("--command-timeout takes whole seconds");
+                    if (c < '0' || c > '9' || seconds > caliper_limits::kCommandParseS) return usage_error("--command-timeout takes whole seconds");
                     seconds = seconds * 10 + (c - '0');
                 }
-                if (seconds < 1 || seconds > 3600) return usage_error("--command-timeout is 1 to 3600 seconds");
+                if (seconds < caliper_limits::kCommandMinS || seconds > caliper_limits::kCommandMaxS) return usage_error("--command-timeout is 1 to 3600 seconds");
                 options.command_timeout_ms = seconds * 1000;
             }
             continue;
