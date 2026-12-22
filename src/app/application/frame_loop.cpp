@@ -20,6 +20,7 @@
 #include "runtime/ui/sternbild_theme.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <atomic>
 #include <caliper/abi.h>
 #include <cstdint>
 #include <cstdio>
@@ -102,7 +103,7 @@ struct CaliperApp::FrameTrace {
     std::uint64_t scene_frames = 0;
 };
 
-void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
+void CaliperApp::run(const std::atomic<int>& stop_requested) {
     FrameTrace trace;
 #ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;

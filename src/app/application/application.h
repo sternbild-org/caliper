@@ -32,8 +32,8 @@
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
+#include <atomic>
 #include <condition_variable>
-#include <csignal>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -78,7 +78,7 @@ public:
     void start_session(const caliper_host::CommandLine& cl);
     void start_api(const caliper_host::CommandLine& cl);
     void attach_at_start(const std::string& link);
-    void run(const volatile std::sig_atomic_t& stop_requested);
+    void run(const std::atomic<int>& stop_requested);
     void cleanup();
 
 private:

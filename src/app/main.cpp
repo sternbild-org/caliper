@@ -9,6 +9,7 @@
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/negotiation.h"
+#include <atomic>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -161,9 +162,12 @@ int main(int argc, char** argv) {
     app.choose_launch_workspace(cl);
     // initialize() prints its own refusal, such as the renderer's.
     if (!app.initialize()) return 1;
-    // A signal handler can set sig_atomic_t. The frame thread must close
-    // the window and flush checkpoints. Only the hidden app takes Ctrl+C.
-    static volatile std::sig_atomic_t stop_requested = 0;
+    // The frame thread must close the window and flush checkpoints. Only the
+    // hidden app takes Ctrl+C. The C runtime of Windows runs the handler on
+    // another thread, thus the flag is atomic. A signal handler can use an
+    // atomic object only when it is lock-free.
+    static std::atomic<int> stop_requested{0};
+    static_assert(std::atomic<int>::is_always_lock_free, "a signal handler sets the stop request");
     const auto request_stop = [](int) { stop_requested = 1; };
     void (*old_int)(int) = SIG_DFL;
     if (hidden) old_int = std::signal(SIGINT, request_stop);
