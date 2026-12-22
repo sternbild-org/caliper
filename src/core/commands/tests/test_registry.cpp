@@ -220,7 +220,7 @@ TEST_CASE("a handler that starts a job for a row with an immediate result gets a
     };
     REQUIRE(r.add(descriptor("toy.now", false), start_job).ok());
     CommandDescriptor job = descriptor("toy.job", false);
-    job.job = JobUse::always;
+    job.job = cb::JobUse::always;
     REQUIRE(r.add(job, start_job).ok());
     const auto refused = r.invoke(inv("toy.now"));
     CHECK(refused.error.code == "command.handler_failed");
