@@ -42,8 +42,10 @@ using FileFill = std::function<bool(std::FILE*)>;
 
 // Writes the content to a new file in the folder of `target`, then renames that
 // file over `target`. An empty error code is success. On an error, `target` is as
-// it was and the new file is removed. The folder must exist, because the folder
-// belongs to the caller and not to one file.
+// it was and the new file is removed. One error comes after the rename: when the
+// sync of the folder fails for FileDurability::disk, `target` holds the new
+// content, but a crash of the machine can bring back the old entry. The folder
+// must exist, because the folder belongs to the caller and not to one file.
 //
 // The new file has the name `.<target name>.<16 hexadecimal digits>.tmp`. A crash
 // of the process between its creation and the rename leaves it in the folder.
