@@ -70,15 +70,15 @@ To watch a remote Linux machine with CUDA or NVIDIA GB10, start `caliper serve` 
 ssh -L 7340:127.0.0.1:7340 <user>@<host>
 ```
 
-Use `<port>:127.0.0.1:<port>` when the remote hub or `caliper.serve()` listens on a different port. Then open the printed `http://127.0.0.1:7340/?token=<token>` link in Caliper Web inside your local browser. The browser reaches the remote hub through local loopback, so every `Host` and `Origin` rule passes unchanged. SSH encrypts all stream traffic between both machines while the hub remains closed to external network connections.
+Use `<port>:127.0.0.1:<port>` when the remote hub or `caliper.serve()` listens on a different port. Then open the printed `http://127.0.0.1:<port>/?token=<token>` link in Caliper Web inside your local browser. The browser reaches the remote hub through local loopback, so every `Host` and `Origin` rule passes unchanged. SSH encrypts all stream traffic between both machines while the hub remains closed to external network connections.
 
 ## Static File and Origin Rules
 
 `caliper serve` serves both static browser assets and the `/v3/stream` WebSocket through the same loopback HTTP door (`src/protocol/net/http_door.h`). Every request follows these checks:
 
-- The server binds to `127.0.0.1` only and refuses any `Host` header other than `127.0.0.1:<port>` or `localhost:<port>` with HTTP 403.
+- The server binds to `127.0.0.1`. It accepts `127.0.0.1:<port>` or `localhost:<port>` in `Host`. Port 80 is optional. Other values cause HTTP 403.
 - Static files accept `GET` requests without a token and return `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. They use fixed content types (`application/wasm` for `.wasm`, `text/javascript; charset=utf-8` for `.js`).
-- If a request carries an accepted loopback or `vscode-webview://` `Origin`, the server returns `Access-Control-Allow-Origin` for that origin with `Vary: Origin`.
+- If a request for a static file carries an accepted loopback or `vscode-webview://` `Origin`, the server returns `Access-Control-Allow-Origin` for that origin with `Vary: Origin`.
 - Relative paths that leave `--assets`, hidden dotfiles, and symbolic links outside `--assets` return HTTP 404.
 
 ## Blueprint Viewing Through Caliper App

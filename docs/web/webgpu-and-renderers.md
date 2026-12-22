@@ -4,13 +4,14 @@ kind: concept
 
 # WebGPU and Renderers
 
-Caliper JS provides two renderers inside `<caliper-view>`: native Caliper views compiled to WebAssembly with WebGPU, and TypeScript views that draw with Canvas 2D. One page can mix both renderers across different views, while the header, gestures, linked selection, and DOM events stay identical.
+Caliper JS provides two renderers inside `<caliper-view>`: native Caliper views compiled to WebAssembly with WebGPU, and TypeScript views that draw with Canvas 2D. A page can mix both renderers. Only the WebAssembly renderer sends the `caliper-wasm-ready` event.
 
 ```mermaid
 flowchart TD
     el["caliper-view"] --> check{"renderer attribute and kind"}
-    check -->|"ts, multi-series, or custom source"| c2d["TypeScript Canvas 2D"]
-    check -->|"auto or wasm"| loader{"loader lists kind and WebGPU ready"}
+    check -->|"ts, multi-series, or custom non-replay source"| scene{"kind is scene"}
+    c2d["TypeScript Canvas 2D"]
+    check -->|"auto or wasm"| loader{"supported kind and adapter check passes or is skipped"}
     loader -->|"yes and mount succeeds"| wasm["WebAssembly Views on WebGPU"]
     loader -->|"no or mount fails"| scene{"kind is scene"}
     scene -->|"yes"| notice["WebGPU Notice"]
@@ -21,19 +22,19 @@ flowchart TD
 
 The WebAssembly module (`web/wasm/`) compiles Caliper's C++ live-view code, Dear ImGui, ImPlot, the scene core, and the graphics layer with Emscripten (`emdawnwebgpu`). Behind `HostRenderer`, `src/runtime/renderer/webgpu_renderer.cpp` and `src/compute/gfx/webgpu_backend.cpp` draw through standard `webgpu.h`. These compiled views are the only WebGPU code in Caliper JS.
 
-The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds, series, and histograms on HTML Canvas 2D. They contain no WebGPU code. Because the WebAssembly views share source code with Caliper App, they use the same fonts, color tokens, and plot layout. Those faces are IBM Plex Sans Condensed and Source Code Pro.
+The TypeScript views inside `sdk/js/views/` draw heatmaps, images, point clouds, series, and histograms on HTML Canvas 2D. They contain no WebGPU code. The browser uses its own colors for 3-D boxes. The WebAssembly views share code, plot layout and fonts with Caliper App. Those faces are IBM Plex Sans Condensed and Source Code Pro.
 
 ## Renderer Selection
 
-`<caliper-view>` selects a renderer once the view kind is known from the `kind` attribute or from the stream's `VIEWS` message. The element supports three modes through its `renderer` attribute:
+The element reads the kind from the `kind` attribute, the stream entry or the current snapshot. The element supports three modes through its `renderer` attribute:
 
 | Mode | Behavior |
 |---|---|
-| `auto` (default) | Uses the WebAssembly views when the server provides `caliper-views-loader.js`, `CALIPER_VIEWS_KINDS` includes the view kind, and `navigator.gpu.requestAdapter()` returns an adapter. |
+| `auto` (default) | Tries WebAssembly for one supported view when the loader and a WebGPU adapter are available. The mount must succeed. |
 | `wasm` | Attempts the WebAssembly views for any kind in `CALIPER_VIEWS_KINDS` and skips the adapter availability check. |
-| `ts` | Always uses the TypeScript Canvas 2D views. |
+| `ts` | Uses Canvas 2D for supported views and displays a notice for scenes. |
 
-`<caliper-view>` uses the TypeScript Canvas 2D views when `renderer="ts"` or when several series share one plate (such as `view="loss,val_loss"`). It also uses Canvas 2D when a caller sets a custom non-replay `source` property or when WebAssembly mount fails.
+With `renderer="ts"` or several series on one plate, the element selects the TypeScript renderer. It also selects this renderer for a custom source other than a replay or if the WebAssembly mount fails.
 
 Only the WebAssembly views draw `scene` views (Caliper Net wire protocol 3.2). When a browser lacks WebGPU or the server lacks the WebAssembly files, a `scene` plate displays a notice instead of a blank canvas.
 
@@ -42,12 +43,12 @@ Only the WebAssembly views draw `scene` views (Caliper Net wire protocol 3.2). W
 Three WebGPU constraints shape the WebAssembly renderer while visual parity with Metal and Vulkan stays intact:
 
 - **Byte-exact WGSL colormaps.** WGSL allows up to 2.5 ULP division error and omits `isnan`. For heatmaps, the CPU computes 255 exact float thresholds against `map_f32_to_rgba8` with binary search. The WGSL compute shader (`kColormap` in `src/gpu/shaders/webgpu_programs.h`) then counts threshold crossings with eight float comparisons. It tests NaN bits directly, and thus matches the CPU reference byte for byte.
-- **Instanced quad points.** WebGPU draws point primitives at one pixel. The points view draws each point as an instanced quad through `points@1` in the scene core. In 3-D, it applies depth test, size attenuation, and distance fade. Positions and values travel in instance-step vertex buffers so points also render in WebGPU compatibility mode.
-- **Per-mount instances with shared compilation.** `caliper-views-loader.js` fetches and compiles `caliper-views.wasm` once per `assetBase` URL and shares the compiled module across every mount on the page. Each mount creates its own canvas, WebGPU device, heap, and WebSocket inside the target container, even inside a Shadow DOM root.
+- **Instanced quad points.** WebGPU draws point primitives at one pixel. The points view draws each point as an instanced quad through `points@1` in the scene core. In 3-D, it applies depth test, size attenuation, and distance fade. The vertex shader uses the instance index to read the position and value from the points buffer.
+- **Per-mount instances with shared compilation.** `caliper-views-loader.js` fetches and compiles `caliper-views.wasm` once per `assetBase` URL and shares the compiled module across every mount on the page. Each mount has its own canvas, WebGPU device and heap. Live stream mounts also have a WebSocket.
 
 ## Memory and Limits
 
-Each WebAssembly mount starts with a 16 MiB linear heap and grows on demand up to 2 GiB. That limit covers 512 MiB of retained piece resources and two resource assemblies of up to 256 MiB each, plus pick copies and frame decode. The module keeps the newest resource versions with no step history, and each series holds its newest 65,536 values in a fixed ring.
+Each WebAssembly mount starts with a 16 MiB linear heap and grows on demand up to 2 GiB. That limit covers 512 MiB of retained piece resources and two resource assemblies of up to 256 MiB each, plus pick copies and frame decode. The module retains multiple resource versions within the memory budget. Each series holds its newest 65,536 values in a fixed ring.
 
 The graphics layer reuses released power-of-two GPU buffers across snapshots and destroys replaced textures after the last submit finishes. Pointer, wheel, keyboard, and focus listeners attach to each mount's canvas and scale its pixel store by device pixel ratio. Clipboard, multi-touch, and screen-reader hooks do not connect to the WebAssembly canvas.
 
@@ -60,7 +61,7 @@ Caliper JS ships two sets of browser files under `sdk/python/caliper/_web/` (and
 | `caliper-view.js` | `sdk/js/index.ts` | Registers `<caliper-view>` and `<caliper-controls>`, and exports `connect`, `parseRecording`, and `ReplaySource`. |
 | `caliper-widget.js` | `sdk/js/widget.ts` | `anywidget` module for `caliper.widget()`. |
 | `caliper-controls-widget.js` | `sdk/js/controls-widget.ts` | `anywidget` module for `caliper.controls()`. |
-| `index.html` | `web/src/page/` | Self-contained viewer page served by `caliper.serve()` and `caliper serve --assets`. |
+| `index.html` | `web/src/page/` | Viewer page with inline fonts and a script that imports `caliper-view.js`. |
 | `blueprint.html` | `web/src/blueprint/` | Instrument page host served by Caliper App at `/v0/blueprint`. It requires the WebAssembly module and WebGPU. |
 | `web/docs-embed/caliper-replay.js` | `sdk/js/docs-embed.ts` | Registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` pages. |
 | `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm` | `web/wasm/` | WebAssembly views on WebGPU, built with Emscripten (`web/wasm/emscripten-version.txt`). The instrument page requires these files. |

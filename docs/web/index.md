@@ -15,9 +15,9 @@ flowchart LR
 
 ## Browser Architecture
 
-Every view element draws snapshots that the producer already reduced on its compute device. The browser runs no model code and no tensor reduction. When a browser provides a WebGPU adapter and the server serves the WebAssembly view bundle, `<caliper-view>` draws with Caliper's own view layer compiled to WebAssembly. Otherwise, `<caliper-view>` draws heatmaps, images, point clouds, series, and histograms with Canvas 2D in TypeScript.
+View elements draw snapshots or series samples from the producer. The browser runs no model code and no tensor reduction. In automatic mode, a supported single view can use WebAssembly when the browser supplies a WebGPU adapter and the module loads. Otherwise, `<caliper-view>` draws heatmaps, images, point clouds, series, and histograms with Canvas 2D in TypeScript.
 
-Header controls, gestures, linked selections, and DOM events stay identical across both renderers. Elements on one page with the same `src` share one WebSocket connection. When a connection drops, elements retry with exponential backoff from 0.5 seconds up to 30 seconds.
+Both renderers use the element header, but only a WebAssembly view sends `caliper-wasm-ready`. Elements with the same `src` share a WebSocket on the page. Each live WebAssembly view also opens its own data connection. After a recoverable disconnect, the shared client retries with exponential backoff from 0.5 seconds up to 30 seconds.
 
 ## Quickstart and Concepts
 
@@ -36,7 +36,7 @@ Each guide walks through one browser workflow with real commands and code:
 
 ## Reference
 
-The element reference and protocol specifications document every attribute, method, event, and message:
+The element reference describes attributes, methods and events. The protocol specifications describe messages.
 
 - [Caliper JS Elements](browser-elements.md): Attributes, properties, methods, events, renderer selection, and reconnection rules for `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>`.
 - [Caliper Net](../reference/wire-protocol.md): Binary frame format, handshake checks, subscriptions, controls, and linked selections on `/v3/stream`.
