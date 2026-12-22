@@ -60,6 +60,9 @@ from pathlib import Path
 
 from caliper._env_gen import CALIPER_BENCH_KEEP_RAW, CALIPER_DATA_DIR
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / "tests" / "support"))
+from process_end import end_processes   # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
 REPO = HERE.parent.parent
@@ -133,13 +136,7 @@ def teardown_viewer():
         caliper.close()
     except Exception:
         pass
-    for p in _SPAWNED:
-        if p.poll() is None:
-            p.terminate()
-            try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                p.kill()
+    end_processes(*_SPAWNED)
 
 
 def open_session(viewer_args=(), viewer_log=None, launch=True):
@@ -159,12 +156,7 @@ def close_session(tr) -> None:
     import caliper
     v = tr.viewer
     caliper.close()
-    if v is not None and v.poll() is None:
-        v.terminate()
-        try:
-            v.wait(10)
-        except subprocess.TimeoutExpired:
-            v.kill()
+    end_processes(v)
 
 
 def wait_viewer_attached(tr, timeout=15.0, step=None):

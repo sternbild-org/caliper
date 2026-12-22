@@ -49,6 +49,9 @@ from pathlib import Path
 
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from process_end import STUCK_S, StuckProcess, end_processes
+
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
 SKIP = 77                                 # tests/CMakeLists.txt SKIP_RETURN_CODE 77
 SUITE_BUDGET_S = 300.0                    # tests/CMakeLists.txt caliper_class_separation_acceptance TIMEOUT 300
@@ -58,7 +61,6 @@ SETUP_PYTHON_LIMIT_S = 300                # tests/acceptance/finished_stock.py "
 SETUP_FEATURES_LIMIT_S = 600              # tests/acceptance/finished_stock.py "setup until done 600"
 APP_SHUTDOWN_WAIT_S = 20.0                # src/app/api/tests/test_api.cpp p.wait(20000) and finished_stock.py app.wait(20)
 MCP_SHUTDOWN_WAIT_S = 10.0                # tests/acceptance/finished_stock.py mcp.p.wait(10) after SIGTERM
-KILL_REAP_WAIT_S = 5.0                    # tests/acceptance/class_separation_instrument.py stop_proc after kill
 POLL_FAST_S = 0.05                        # tests/acceptance/class_separation_instrument.py startup poll
 POLL_STATE_S = 0.2                        # tests/acceptance/class_separation_instrument.py AgentSession.until poll
 WINDOW_SIZE = "1440x900"                  # tests/acceptance/class_separation_instrument.py CALIPER_WINDOW_SIZE
@@ -303,17 +305,11 @@ class App:
                 found.append(int(pid))
         return found
 
-    def clean_descendants(self, timeout: float) -> None:
+    def end_descendants(self, timeout: float) -> None:
         # The runner creates its own process groups. They stay in the app's private
         # session even if the app exits before it can stop them.
         out = subprocess.check_output(["ps", "-axo", "pid="], text=True, timeout=timeout)
-        for value in out.split():
-            pid = int(value)
-            if self.owns(pid):
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+        end_processes(*filter(self.owns, map(int, out.split())))
 
     def wait_ready(self) -> None:
         def ready():
@@ -370,7 +366,7 @@ class App:
         code = stop(self.p, self.budget, APP_SHUTDOWN_WAIT_S)
         if code != 0:
             raise Fail(f"caliper ({self.label}) exited with {code} after SIGTERM")
-        self.clean_descendants(self.budget.timeout(f"clean up caliper ({self.label}) descendants"))
+        self.end_descendants(self.budget.timeout(f"clean up caliper ({self.label}) descendants"))
         # The whole log, to the exit, never holds the session token.
         if self.token in self.log_path.read_text(errors="replace"):
             raise Fail(f"caliper ({self.label}) printed the session token into its log")
@@ -1004,16 +1000,13 @@ def drive(a) -> dict:
         children_to_reap = [child.p for child in (mcp, app) if child is not None]
         try:
             try:
-                for process in children_to_reap:
-                    process.kill()
-                if app is not None:
-                    app.clean_descendants(KILL_REAP_WAIT_S)
+                end_processes(*children_to_reap)
             finally:
+                if app is not None:
+                    app.end_descendants(STUCK_S)
                 if mcp is not None:
                     mcp.close_pipes()
-                for process in children_to_reap:
-                    process.wait(timeout=KILL_REAP_WAIT_S)
-        except (OSError, subprocess.SubprocessError) as e:
+        except (OSError, subprocess.SubprocessError, StuckProcess) as e:
             if pending_error is None:
                 raise Fail(f"child cleanup failed: {e}") from e
             print(f"Child cleanup failed: {e}", file=sys.stderr)

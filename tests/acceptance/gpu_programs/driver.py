@@ -29,6 +29,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 SKIP = 77
 # Shared overhead target helpers. Each call prints the measured share with its target, prints a
 # warning on a miss, and fails only when the share is missing or invalid.
@@ -86,18 +88,6 @@ class Mcp:
         if r.get("isError"):
             raise Fail(f"{tool} answered an error: {json.dumps(r)[:800]}")
         return r.get("structuredContent", {})
-
-
-def stop(p):
-    """Stops a child by its own pid: SIGTERM, then SIGKILL after 20 seconds."""
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
 
 
 def alive(pid):
@@ -655,17 +645,16 @@ def run(a):
                     p.stdin.close()
             except OSError:
                 pass
-            stop(p)
-        if check is not None:   # the app is gone: no child it started may remain
-            left = [pid for pid in sorted(check.pids | own) if alive(pid)]
-            for pid in left:
-                print(f"a child process is left after the app ended: {pid}", file=sys.stderr)
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except OSError:
-                    pass
-            if left and sys.exc_info()[0] is None:
-                raise Fail(f"child processes are left: {left}")
+        try:
+            end_processes(*reversed(procs))
+        finally:
+            if check is not None:   # the app is gone: no child it started may remain
+                left = [pid for pid in sorted(check.pids | own) if alive(pid)]
+                for pid in left:
+                    print(f"a child process is left after the app ended: {pid}", file=sys.stderr)
+                end_processes(*left)
+                if left and sys.exc_info()[0] is None:
+                    raise Fail(f"child processes are left: {left}")
 
 
 def main():

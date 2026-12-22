@@ -36,7 +36,6 @@ import io
 import json
 import os
 import shutil
-import signal
 import struct
 import subprocess
 import sys
@@ -46,6 +45,8 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import StuckProcess, end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -110,17 +111,6 @@ def find_built(name: str) -> str | None:
         if p.is_file() and os.access(p, os.X_OK):
             return str(p)
     return None
-
-
-def stop_proc(p: subprocess.Popen | None) -> None:
-    if p is None or p.poll() is not None:
-        return
-    p.terminate()
-    try:
-        p.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait(timeout=5)
 
 
 def pids_of(script: Path) -> set[int]:
@@ -727,11 +717,11 @@ def drive(args) -> dict:
                 mcp.p.stdin.close()
             except Exception:
                 pass
-        for p in reversed(procs):
-            try:
-                stop_proc(p)
-            except Exception:
-                pass
+        stuck = []
+        try:
+            end_processes(*reversed(procs))
+        except StuckProcess as exc:
+            stuck.append(str(exc))
         if mcp is not None:
             try:
                 mcp.close()
@@ -751,33 +741,17 @@ def drive(args) -> dict:
             pids.update(pids_of(ws / "mnist.py"))
         except Exception:
             pass
-        for pid in list(pids):
-            if alive(pid):
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except OSError:
-                    pass
-        deadline = time.monotonic() + 10.0
-        while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        left = [pid for pid in pids if alive(pid)]
-        for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
-        if left:
-            kill_deadline = time.monotonic() + 3.0
-            while any(alive(pid) for pid in left) and time.monotonic() < kill_deadline:
-                time.sleep(0.05)
-        survivors = [pid for pid in pids if alive(pid)]
+        try:
+            end_processes(*filter(alive, pids))
+        except StuckProcess as exc:
+            stuck.append(str(exc))
         if work_created and not args.keep_work and work.exists():
             try:
                 shutil.rmtree(work)
             except Exception:
                 pass
-        if (left or survivors) and primary_exc is None:
-            raise Fail(f"MNIST child process survived shutdown: {survivors or left}")
+        if stuck and primary_exc is None:
+            raise Fail("; ".join(stuck))
 
 
 def main() -> int:

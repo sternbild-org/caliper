@@ -54,6 +54,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from bench_live import parse_stats_lines, window_stats   # the viewer's --stats windows
+from process_end import end_processes   # bench_live adds its folder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
@@ -349,11 +350,7 @@ def main() -> int:
     viewer_lat = []
     if sess is not None:
         if sess.viewer is not None:
-            sess.viewer.terminate()          # SIGTERM: final stats line, latency log flushed
-            try:
-                sess.viewer.wait(10)
-            except subprocess.TimeoutExpired:
-                sess.viewer.kill()
+            end_processes(sess.viewer)       # SIGTERM: final stats line, latency log flushed
         try:
             with open(lat_log) as f:
                 viewer_lat = [tuple(float(x) for x in ln.split()) for ln in f if ln.strip()]

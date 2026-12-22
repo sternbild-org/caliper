@@ -69,6 +69,7 @@ Older tests carry time limits. The acceptance drivers take a limit (`--limit-s`)
 These rules apply to every new and changed test, together with the [Design Rules](#design-rules):
 
 - **Headless runs.** A test never shows or focuses a window. It uses the hidden app (`--hidden`), hidden test windows and headless browsers.
+- **Orderly ends.** A test ends its processes with `end_child` or `end_process` in `tests/support/test_proc.h`, or with `end_processes` in `tests/support/process_end.py`. These helpers send SIGTERM and wait for the exit. A process that still runs after the 60 seconds of the long-test notice gets SIGKILL, and the test fails. Only a test of a crash sends SIGKILL itself.
 - **Offline agents.** A test that starts Caliper AI or another agent sidecar sets `CALIPER_AGENT_OFFLINE=1` and never reaches the network interface of a real model.
 - **Own data folder.** Every test, preview and manual run of a test binary uses its own `CALIPER_DATA_DIR`, as [Test Data Location](#test-data-location) describes.
 - **No looser checks.** A change never loosens an existing check to pass. The pull request lists each changed expectation with its reason.

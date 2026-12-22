@@ -64,7 +64,6 @@ import os
 import secrets
 import select
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -83,7 +82,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
 NET_CLIENT = os.path.join(HERE, "net_client.py")
 sys.path.insert(0, HERE)
+sys.path.append(os.path.join(HERE, "..", "..", "tests", "support"))
 from net_client import standin_encode, standin_decode   # noqa: E402  (the stand-in codec)
+from process_end import end_processes   # noqa: E402
 
 
 class Calls(NamedTuple):
@@ -626,16 +627,9 @@ def launch_viewers(url, views, codec, k, tmp, tag, keep_busy, timeout=30.0):
 
 def stop_viewers(procs):
     """SIGTERM every viewer (it writes its records and exits); returns the records."""
-    for p, _ in procs:
-        if p.poll() is None:
-            p.send_signal(signal.SIGTERM)
+    end_processes(*(p for p, _ in procs))
     recs = []
-    for p, out in procs:
-        try:
-            p.wait(15)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
+    for _, out in procs:
         try:
             with open(out) as f:
                 recs.append(json.load(f))

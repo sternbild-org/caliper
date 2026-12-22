@@ -28,6 +28,7 @@ import torch
 
 from caliper import _ring, live
 from conftest import mps_available, reference_heatmap
+from process_end import end_processes
 
 DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
@@ -366,9 +367,7 @@ def test_viewer_attaches_and_draws_byte_exact(tr, tmp_path, device):
         tr.publish("ramp", slots[2], meta(2, vmin=0.0, vmax=1.0))
         assert tr.viewer_alive() is False and tr.wait_viewer(0.1)
     finally:
-        if v.poll() is None:
-            v.kill()
-            v.wait()
+        end_processes(v)
 
 
 @needs_viewer
@@ -390,8 +389,7 @@ def test_viewer_sees_the_session_end_and_keeps_its_frames(tr, tmp_path):
         line = [ln for ln in log.read_text().splitlines() if "client=exited" in ln][-1]
         assert " views=1" in line        # it keeps what it received
     finally:
-        v.terminate()
-        v.wait()
+        end_processes(v)
 
 
 @contextmanager
@@ -494,9 +492,7 @@ def cpu_reader(cuda_session, posix_exe):
             proc.communicate()
             assert proc.returncode == 0
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+            end_processes(proc)
             proc.stdout.close()
 
 
@@ -520,9 +516,7 @@ def cuda_reader(exe, token, path, device):
         proc.stdin.close()
         assert proc.wait() == 0
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        end_processes(proc)
         proc.stdin.close()
         proc.stdout.close()
 
@@ -534,9 +528,7 @@ def _second_reader(exe, token):
     try:
         out, err = proc.communicate(b"\n")
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        end_processes(proc)
     if proc.returncode == 0:
         assert out == b"ready\n"
         return True
@@ -722,9 +714,7 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
                 _finish(reader, held)
                 assert new.claims() == (-1, -1)
     finally:
-        if producer.is_alive():
-            producer.kill()
-        producer.join()
+        end_processes(producer)
         parent.close()
         live.list_sessions()  # reclaim the private names also on an assertion failure
 
@@ -849,7 +839,7 @@ def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device
         )
     finally:
         if exited is None:
-            os.kill(pid, signal.SIGKILL)
+            end_processes(pid)
         _, status = os.waitpid(pid, 0)
     assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
     assert not cuda_session.closed

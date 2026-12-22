@@ -7,9 +7,13 @@ import os
 from pathlib import Path
 import select
 import subprocess
+import sys
 import tempfile
 import time
 from unittest.mock import patch
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
+from process_end import end_processes
 
 
 # Hang guard and poll interval from sdk/python/tests/test_live_run.py.
@@ -122,8 +126,7 @@ def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
                 raise AssertionError("Vulkan reader did not exit after EOF") from None
             require(reader.returncode == 0, f"Vulkan reader exited with status {reader.returncode}")
         except BaseException:
-            reader.kill()
-            reader.wait()
+            end_processes(reader)
             raise
 
     state = session.stats()

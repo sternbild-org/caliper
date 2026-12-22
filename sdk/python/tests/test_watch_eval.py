@@ -35,6 +35,7 @@ from caliper import _wire as w
 from caliper._adapter import TORCH
 from caliper._env_gen import CALIPER_MNIST_DATA_DIR, CALIPER_NETIO, CALIPER_SESSION
 from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net as MnistNet
+from process_end import end_processes
 from test_dataview import FakeTransport
 from test_net_controls import CAPS, Viewer, run, until
 
@@ -1261,9 +1262,7 @@ def test_unmodified_mnist_subprocess_paused_eval():
         assert rc == 0, f"mnist exited with {rc}:\n{output}"
         assert "steps=1" in output, output
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        end_processes(proc)
         if reader.is_alive():
             reader.join()
 
