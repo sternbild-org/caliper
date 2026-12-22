@@ -15,7 +15,7 @@ from caliper.interp._memory import MemoryGuard
 def guard(limit_gb=12):
     return MemoryGuard(
         limit_gb, "cpu", resident=lambda: 0, footprint=lambda: 0,
-        peak=lambda: 0, pressure=lambda: 50, driver=lambda: 0,
+        peak=lambda: 0, driver=lambda: 0,
     )
 
 

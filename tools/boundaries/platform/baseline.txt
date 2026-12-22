@@ -80,7 +80,6 @@ src/cli/cli_demo.cpp
 src/cli/cli_setup.cpp
 src/cli/tests/test_cli_demo.cpp
 src/cli/tests/test_cli_setup.cpp
-src/compute/gfx/backend_caches.h
 src/compute/gfx/vulkan_pool.cpp
 src/compute/gfx/vulkan_win32.cpp
 src/compute/gfx/vulkan_win32.h

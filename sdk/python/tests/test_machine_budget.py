@@ -7,11 +7,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-import caliper._dataview as dataview
 import caliper._machine_budget as budget
 import caliper._memory_pressure as pressure
-from caliper import _ring
-from caliper._convert import plan_show
 
 
 def test_cuda_capabilities_use_selected_ordinal_and_keep_decisions_separate(monkeypatch):
@@ -433,95 +430,6 @@ def test_macos_vm_pressure_level_and_override(monkeypatch, capsys):
     monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "not-valid")
     assert isinstance(pressure.read_pressure(), pressure.PressureLevel)
     assert "[pressure] ignoring invalid" in capsys.readouterr().err
-
-
-def test_warning_handler_clears_dataview_cache_and_isolates_errors(monkeypatch):
-    with dataview._INDEX_LOCK:
-        dataview._INDEX_CACHE[("test", 1, 2, "cpu")] = torch.arange(4)
-        assert dataview._INDEX_CACHE
-
-    called = []
-
-    def bad_handler():
-        raise RuntimeError("boom")
-
-    unreg_bad = pressure.register_warning_handler(bad_handler)
-    unreg_ok = pressure.register_warning_handler(lambda: called.append("ok"))
-    try:
-        monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "warning")
-        assert pressure.sample_pressure() is pressure.PressureLevel.WARNING
-        with dataview._INDEX_LOCK:
-            assert len(dataview._INDEX_CACHE) == 0
-        assert called == ["ok"]
-    finally:
-        unreg_bad()
-        unreg_ok()
-
-
-def test_snapshot_ring_sheds_warning_frames_and_keeps_measured_linux_transient(monkeypatch):
-    class FakeTransport:
-        def __init__(self):
-            self.published = []
-            self.drops = []
-
-        def attached(self):
-            return True
-
-        def alloc(self, name, spec, slot, role, shape, dtype):
-            return torch.zeros(shape, dtype=dtype, device=spec.device)
-
-        def reading_slot(self, name):
-            return -1
-
-        def publish(self, name, slot, meta):
-            self.published.append((name, meta.seq))
-
-        def remove(self, name):
-            pass
-
-        def count_drop(self, name):
-            self.drops.append(name)
-
-    tr = FakeTransport()
-    ring = _ring.SnapshotRing(tr, rate=0)
-    plan = plan_show(torch.ones(4, 4), 0, 0.0, 1.0)
-    try:
-        monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "normal")
-        assert ring.take("hm", plan, 1.0) is True
-        assert len(tr.published) == 1
-
-        monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "warning")
-        assert ring.take("hm", plan, 2.0) is False
-        assert len(tr.published) == 1
-        assert ring.counters["pressure_dropped"] >= 1
-        assert tr.drops == ["hm"]
-        # Under sustained warning pressure, alternating frames still publish
-        # rather than starving the viewer completely.
-        assert ring.take("hm", plan, 2.5) is True
-        assert len(tr.published) == 2
-
-        # Under critical pressure, all frames are dropped.
-        monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "critical")
-        assert ring.take("hm", plan, 2.7) is False
-        assert ring.take("hm", plan, 2.8) is False
-        assert len(tr.published) == 2
-
-        monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "normal")
-        assert ring.take("hm", plan, 3.0) is True
-        assert len(tr.published) == 3
-
-        # The recorded 2.11% full sample must allow snapshot delivery.
-        monkeypatch.delenv("CALIPER_MEMORY_PRESSURE_OVERRIDE")
-        tracker = pressure.LinuxPressureTracker(
-            psi_reader=lambda: "some avg10=5.0\nfull avg10=2.11 total=421000",
-            events_reader=lambda: None,
-        )
-        monkeypatch.setattr(_ring, "current_pressure", lambda: pressure.read_pressure(tracker=tracker))
-        ring.take("hm", plan, 3.5)
-        ring.take("hm", plan, 4.0)
-        assert len(tr.published) == 4
-    finally:
-        ring.close()
 
 
 def test_net_and_managed_use_machine_derived_budgets():

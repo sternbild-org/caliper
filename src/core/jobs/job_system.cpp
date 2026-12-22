@@ -30,7 +30,6 @@ std::string JobOwner::fault() const {
 namespace {
 thread_local const std::shared_ptr<JobOwner>* t_owner = nullptr;
 constexpr std::size_t kRemoteJobEntries = 256;
-constexpr char kPressureStopped[] = "refused: stopped due to critical system memory pressure";
 
 std::unique_ptr<JobPublication> track(const std::weak_ptr<JobEventSink>& events) {
     if (auto sink = events.lock()) return sink->track_job();
@@ -96,7 +95,6 @@ struct JobSystem::Job {
     std::atomic<bool> failed{false};
     std::atomic<float> progress{0.0f};  // jobs.v1 returns zero before a report.
     mutable std::mutex mutex;
-    bool pressure_stopped = false;
     std::atomic<bool> observed_cancel{false};
     bool ended = false;
     std::string message;
@@ -118,7 +116,7 @@ struct JobSystem::Job {
         // Copy it before the lock or the failure report would deadlock.
         std::string text = msg ? msg : "";
         std::lock_guard<std::mutex> lock(job.mutex);
-        if (job.ended || job.pressure_stopped) return;
+        if (job.ended) return;
         // jobs.v1 requires a fraction. JSON has no representation for NaN.
         if (std::isfinite(frac)) job.progress.store(std::clamp(frac, 0.0f, 1.0f));
         if (msg) job.message = std::move(text);
@@ -134,13 +132,13 @@ struct JobSystem::Job {
         if (!ended) block.cancelled.store(true);
     }
 
-    void finish(std::string failure = {}, bool detached = false) {
+    void finish(std::string failure = {}) {
         std::lock_guard<std::mutex> lock(mutex);
         // Shutdown may already have released an unresponsive worker. Its
         // eventual return cannot replace the end that the owner published.
         if (ended) return;
         ended = true;
-        if (!failure.empty() && (!pressure_stopped || detached)) {
+        if (!failure.empty()) {
             message = std::move(failure);
             failed.store(true);
         }
@@ -197,17 +195,6 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
     // Allocation of an ID accepts the entry into the tray. Even a refusal
     // before worker creation must complete that ID.
     raw->emit(JobState::Accepted);
-    auto refuse = [raw](const char* status, const char* reason) {
-        raw->finish(status);
-        std::fprintf(stderr, "[jobs] job #%" PRIu64 " \"%s\" %s\n",
-                     raw->id, raw->label.c_str(), status);
-        return Submission{raw->id, reason};
-    };
-    if (critical_pressure_.load(std::memory_order_acquire) ||
-        current_memory_pressure_level() == MemoryPressureLevel::kCritical) {
-        return refuse("refused: critical system memory pressure",
-                      "The job was refused due to critical system memory pressure.");
-    }
     raw->fn = std::move(fn);
     auto perform = [raw, guarded, owner = std::move(owner)] {
         {
@@ -257,7 +244,10 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
     } catch (const std::system_error&) {
         // Release the refused function after the scheduler mutex is released.
         fn = std::move(raw->fn);
-        return refuse("refused: worker thread unavailable", "The job could not start a worker thread.");
+        constexpr char status[] = "refused: worker thread unavailable";
+        raw->finish(status);
+        std::fprintf(stderr, "[jobs] job #%" PRIu64 " \"%s\" %s\n", raw->id, raw->label.c_str(), status);
+        return {raw->id, "The job could not start a worker thread."};
     }
     return {raw->id, {}};
 }
@@ -337,17 +327,12 @@ uint64_t JobSystem::add_remote_view(JobView view) {
     }
     const uint64_t id = next_id_++;
     view.id = id;
-    RemoteJob remote{std::move(view), false, false, track(events_)};
+    RemoteJob remote{std::move(view), false, track(events_)};
     // A short child job may already have ended at its first publication.
     // Establish its identity and start before the first observed state.
     const JobView initial{id, remote.view.label};
     report(remote.events, initial, JobState::Accepted);
     report(remote.events, initial, JobState::Started);
-    if (remote.view.running && critical_pressure_.load(std::memory_order_acquire)) {
-        remote.view.failed = true;
-        remote.view.message = kPressureStopped;
-        remote.cancel_requested = remote.pressure_stopped = true;
-    }
     report_child_update(remote.events, initial, remote.view);
     remote_jobs_.emplace(id, std::move(remote));
     return id;
@@ -359,10 +344,6 @@ bool JobSystem::update_remote_view(uint64_t id, JobView view) {
     if (it == remote_jobs_.end() || !it->second.view.running) return false;
     auto& remote = it->second;
     view.id = id;
-    if (remote.pressure_stopped) {
-        view.failed = true;
-        view.message = kPressureStopped;
-    }
     // The child refreshes an unchanged view to receive cancellation requests.
     report_child_update(remote.events, remote.view, view);
     remote.view = std::move(view);
@@ -486,7 +467,7 @@ bool JobSystem::cancel_all_and_join(std::chrono::milliseconds deadline, bool kee
         if (n++) names += ", ";
         names += "\"" + j->label + "\" (#" + std::to_string(j->id) + ")";
         // The session cannot confirm a worker end after it releases the handle.
-        j->finish("The session ended and detached the worker.", true);
+        j->finish("The session ended and detached the worker.");
         j->events.reset();
         j->thread.detach();
         (void)j.release();
@@ -502,36 +483,6 @@ bool JobSystem::cancel_all_and_join(std::chrono::milliseconds deadline, bool kee
         jobs_.swap(taken);
     }
     return n == 0;
-}
-
-void JobSystem::on_memory_pressure(MemoryPressureLevel level) {
-    if (level != MemoryPressureLevel::kCritical) {
-        critical_pressure_.store(false, std::memory_order_release);
-        return;
-    }
-    critical_pressure_.store(true, std::memory_order_release);
-    std::lock_guard<std::mutex> lk(mutex_);
-    for (auto& j : jobs_) {
-        std::lock_guard<std::mutex> lock(j->mutex);
-        if (j->ended || j->pressure_stopped) continue;
-        j->pressure_stopped = true;
-        j->block.cancelled.store(true);
-        j->message = kPressureStopped;
-        j->failed.store(true);
-        // Cancellation is cooperative. The end belongs to the worker return.
-        j->emit(JobState::Progress);
-        std::fprintf(stderr,
-                     "[jobs] job #%" PRIu64 " \"%s\" refused: stopped due to critical system memory pressure\n",
-                     j->id, j->label.c_str());
-    }
-    for (auto& entry : remote_jobs_) {
-        auto& remote = entry.second;
-        if (!remote.view.running || remote.pressure_stopped) continue;
-        remote.view.message = kPressureStopped;
-        remote.view.failed = true;
-        remote.cancel_requested = remote.pressure_stopped = true;
-        report(remote.events, remote.view, JobState::Progress);
-    }
 }
 
 } // namespace caliper_host

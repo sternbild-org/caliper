@@ -2,7 +2,6 @@
 // The host owns the worker list. Worker faults become job failures. Each job
 // serializes its progress and end before it releases its last worker reference.
 #include "core/jobs/job_events.h"
-#include "protocol/base/memory_pressure.h"
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
 #include <chrono>
@@ -143,19 +142,11 @@ public:
     bool cancel_all_and_join(std::chrono::milliseconds deadline = kShutdownDeadline,
                              bool keep_finished = false);
 
-    // Reacts to an OS memory-pressure level transition:
-    //   - kCritical: cancels every running job, marks it failed with
-    //     "refused: stopped due to critical system memory pressure", and
-    //     refuses new submissions immediately until pressure subsides.
-    //   - kNormal / kWarning: clears the critical refusal latch.
-    void on_memory_pressure(MemoryPressureLevel level);
-
 private:
     struct Job;
     struct RemoteJob {
         JobView view;
         bool cancel_requested = false;
-        bool pressure_stopped = false;
         std::unique_ptr<caliper_builder::JobPublication> events;
     };
     static JobView view_of(const Job& job, std::size_t text_bytes = std::string::npos);
@@ -170,7 +161,6 @@ private:
     std::map<uint64_t, RemoteJob> remote_jobs_;
     bool stopped_ = false;
     uint64_t next_id_ = 1;
-    std::atomic<bool> critical_pressure_{false};
 };
 
 } // namespace caliper_host

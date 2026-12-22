@@ -73,7 +73,6 @@
 // everything else does nothing. Free of any graphics dependency, so its tests
 // drive it with a fake frame loop.
 // ============================================================================
-#include "protocol/base/memory_pressure.h"
 
 #include <chrono>
 #include <cstdint>
@@ -301,11 +300,6 @@ public:
     void request_instrument_stop(const std::string& id);
     // Before the host's stores close; the destructor calls it too.
     void close();
-
-    // Reacts to an OS memory-pressure level transition: shrinks StepHistory
-    // and Metal shader caches on warning/critical, and stops active managed
-    // runs with a refusal diagnostic on critical. Safe from any thread.
-    void on_memory_pressure(MemoryPressureLevel level);
 
     // Asks for the workspace to be opened, if it is not; never waits. Any thread.
     void ensure_open();

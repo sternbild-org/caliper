@@ -4,7 +4,6 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 
-#include "compute/gfx/backend_caches.h"
 
 #if CALIPER_WITH_BUILDER
 #include "app/api/session_gateway.h"
@@ -559,16 +558,6 @@ struct AppSession::Impl {
         std::string event, object, detail;
     };
 
-    Impl() : pressure_monitor(std::make_unique<MemoryPressureMonitor>()) {
-        pressure_sub_id = pressure_monitor->subscribe([this](MemoryPressureLevel level) {
-            on_memory_pressure(level);
-        });
-    }
-
-    ~Impl() {
-        stop_pressure_monitor();
-    }
-
     // SessionHost for the session, alive while the session holds it.
     struct HostBinding final : cb::SessionHost {
         Impl* im;
@@ -627,7 +616,6 @@ struct AppSession::Impl {
     std::atomic<WorkerTask> worker{WorkerTask::none};
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
-    std::mutex runner_m;     // coordinates set_model_runner() with critical-pressure stops
     std::atomic<cb::ModelRunner*> runner{nullptr};   // the session's model runner from its adoption until close()
     std::atomic<cb::ProgramHost*> program_host{nullptr};   // the hosts of GPU programs and draw halves, likewise
     std::atomic<cb::DrawStatusHost*> draw_host{nullptr};
@@ -664,23 +652,6 @@ struct AppSession::Impl {
     std::atomic<bool> script_on{false};
 
     std::mutex err_m;
-    std::mutex pressure_mu;
-    std::unique_ptr<MemoryPressureMonitor> pressure_monitor;
-    uint64_t pressure_sub_id = 0;
-
-    void stop_pressure_monitor() {
-        std::unique_ptr<MemoryPressureMonitor> mon;
-        {
-            std::lock_guard<std::mutex> lock(pressure_mu);
-            if (pressure_monitor && pressure_sub_id != 0) {
-                pressure_monitor->unsubscribe(pressure_sub_id);
-                pressure_sub_id = 0;
-            }
-            mon = std::move(pressure_monitor);
-        }
-        mon.reset();
-    }
-
     void queue_activity_log(std::string event, std::string object, std::string detail) {
         std::lock_guard<std::mutex> lock(lines_m);
         activity_logs.push_back({std::move(event), std::move(object), std::move(detail)});
@@ -699,53 +670,6 @@ struct AppSession::Impl {
             im->cv.notify_all();
         }
     };
-
-    void on_memory_pressure(MemoryPressureLevel level) {
-        cb::Session* s = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(m);
-            if (state == State::closed) return;
-            if (state == State::ready) s = session.get();
-            ++in_flight;
-        }
-        InFlightGuard guard{this};
-
-        if (level == MemoryPressureLevel::kNormal) {
-            // The step history refills the series that the pressure cut.
-            if (s) s->history().resume_after_pressure();
-            return;
-        }
-        if (s) s->history().shrink_for_pressure();
-        caliper_gfx::shrink_backend_caches();
-        if (level == MemoryPressureLevel::kWarning) {
-            say("system memory pressure warning: shrank step history and shader caches");
-            queue_activity_log("memory pressure", "caches", "warning: shrank caches");
-            return;
-        }
-
-        // kCritical: shrink caches (done above), refuse/stop active managed runs,
-        // and emit a clear diagnostic.
-        say("critical system memory pressure: shrank caches and refusing active managed runs");
-        queue_activity_log("memory pressure", "system", "refused: critical system memory pressure");
-        std::lock_guard<std::mutex> rl(runner_m);
-        if (cb::ModelRunner* r = runner.load(std::memory_order_acquire)) {
-            const std::vector<cb::RunEntry> runs = r->list();
-            for (const cb::RunEntry& entry : runs) {
-                if (!entry.managed || entry.stopping) continue;
-                if (entry.state != "running" && entry.state != "starting" && entry.state != "paused" && entry.state != "finished") continue;
-                cb::RunEntry stopped;
-                const cb::Error err = r->stop(entry.id, 2.0, &stopped);
-                if (err.ok()) {
-                    say("critical system memory pressure: refused managed run " + entry.id + "; stopping it");
-                    queue_activity_log("memory pressure", entry.id,
-                                       "refused: stopped due to critical system memory pressure");
-                } else {
-                    say("critical system memory pressure: failed to stop managed run " + entry.id + ": " +
-                        err.message);
-                }
-            }
-        }
-    }
 
     void say(const std::string& line) {
         std::lock_guard<std::mutex> lock(err_m);
@@ -1254,7 +1178,6 @@ struct AppSession::Impl {
     // ---- shutdown ----------------------------------------------------------
 
     void detach() {
-        stop_pressure_monitor();
         // Commands the API still holds answer command.shutdown from now on.
         std::shared_ptr<GatewayCore> current_gateway;
         {
@@ -1470,7 +1393,6 @@ void AppSession::close() {
     if (std::this_thread::get_id() == impl_->frame_thread) impl_->flush_lines();
 }
 
-void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
 
 void AppSession::ensure_open() { impl_->ensure_open(); }
 
@@ -1545,10 +1467,7 @@ void AppSession::set_run_link(caliper_live::RunLink* link) { impl_->run_ctl.set_
 caliper_builder::RunControl* AppSession::run_control() { return &impl_->run_ctl; }
 
 void AppSession::set_model_runner(caliper_builder::ModelRunner* runner) {
-    {
-        std::lock_guard<std::mutex> rl(impl_->runner_m);
-        impl_->runner.store(runner, std::memory_order_release);
-    }
+    impl_->runner.store(runner);
     impl_->run_ctl.set_model_runner(runner);
     std::lock_guard<std::mutex> lock(impl_->m);
     if (impl_->session) impl_->session->set_model_runner(runner);
@@ -1714,30 +1633,6 @@ bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const 
 struct AppSession::Impl {
     std::function<bool(const std::string&)> stop_instrument;
     Options opt;
-    std::unique_ptr<MemoryPressureMonitor> pressure_monitor;
-    uint64_t pressure_sub_id = 0;
-
-    Impl() : pressure_monitor(std::make_unique<MemoryPressureMonitor>()) {
-        pressure_sub_id = pressure_monitor->subscribe([this](MemoryPressureLevel level) {
-            on_memory_pressure(level);
-        });
-    }
-
-    ~Impl() {
-        if (pressure_monitor && pressure_sub_id != 0) {
-            pressure_monitor->unsubscribe(pressure_sub_id);
-            pressure_sub_id = 0;
-        }
-        pressure_monitor.reset();
-    }
-
-    void on_memory_pressure(MemoryPressureLevel level) {
-        if (level == MemoryPressureLevel::kNormal) return;
-        caliper_gfx::shrink_backend_caches();
-        if (level == MemoryPressureLevel::kCritical) {
-            caliper_host::StderrLine() << "[session] critical system memory pressure: shrank caches";
-        }
-    }
 };
 
 AppSession::AppSession(std::unique_ptr<AppSession>) : impl_(std::make_unique<Impl>()) {}
@@ -1760,14 +1655,7 @@ void AppSession::request_instrument_stop(const std::string& id) {
 }
 void AppSession::capture_ready(uint32_t, uint32_t, std::vector<uint8_t>) {}
 void AppSession::capture_failed(const std::string&) {}
-void AppSession::close() {
-    if (impl_->pressure_monitor && impl_->pressure_sub_id != 0) {
-        impl_->pressure_monitor->unsubscribe(impl_->pressure_sub_id);
-        impl_->pressure_sub_id = 0;
-    }
-    impl_->pressure_monitor.reset();
-}
-void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
+void AppSession::close() {}
 void AppSession::ensure_open() {}
 caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds) { return nullptr; }
 caliper_builder::Session* AppSession::session() { return nullptr; }
