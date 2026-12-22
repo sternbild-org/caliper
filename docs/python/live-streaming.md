@@ -60,7 +60,9 @@ Both processes map the segment as one shared-storage `MTLBuffer`. As a result, t
 
 The GPU computes autoscale ranges with `torch.aminmax(src, out=...)` directly into the slot's metadata area. A points view also computes its bounding box on the device, and a histogram view bins values on the device. Caliper never calls `.item()`, `.cpu()`, or `synchronize()` on the hot path. Always pass device tensors such as `loss` directly to `caliper.series(loss, "loss")` instead of `loss.item()`, because `.item()` forces PyTorch to drain the GPU on every step.
 
-An MPS snapshot can use a local shared slot. A network route can still copy data to the host. On Linux, a CUDA device with both pageable-memory attributes can write directly to the shared pages. PyTorch sees each slot as a DLPack `kDLCUDA` tensor. The writer uses `copy_` on the current CUDA stream to preserve the order of the model operations. It publishes the slot after the CUDA event completes. Python numbers use CPU storage. A series of MPS scalars can also use the device. Caliper copies a CPU tensor once into shared pages, and it moves a tensor on another device to the CPU first.
+An MPS snapshot can use a local shared slot. A network route can still copy data to the host. On Linux, a CUDA device with both pageable-memory attributes can write directly to the shared pages. PyTorch sees each slot as a DLPack `kDLCUDA` tensor. The writer uses `copy_` on the current CUDA stream to preserve the order of the model operations. It publishes the slot after the CUDA event completes.
+
+A Python number starts a new series in CPU memory. A series can move to MPS. Later Python numbers then go into the MPS buffer.
 
 ### Slot Ring
 
@@ -72,7 +74,7 @@ Each view owns 3 slots, or 1 slot for a series. The producer writes a new snapsh
 
 When no slot is available, the producer drops the new snapshot and increments a drop counter. The ring protects pending writes. A newer completed snapshot can replace an older one before publication.
 
-For MPS the ring records a `torch.mps.Event` after the snapshot. A CPU slot needs no event. CUDA tracks completion separately. The ring checks pending writes in order and publishes the newest completed snapshot. Subsequent view calls poll those events, and a background publisher thread also polls every 2 ms while snapshots wait. Thus a snapshot taken before a long training step still reaches the viewer promptly.
+For MPS the ring records a `torch.mps.Event` after the snapshot. A CPU slot needs no event. CUDA tracks completion separately. The ring checks pending writes in order and stops at the first unfinished write. It can publish the last successful snapshot before that write. Subsequent view calls poll those events, and a background publisher thread also polls every 2 ms while snapshots wait. Thus a snapshot taken before a long training step still reaches the viewer promptly.
 
 Caliper never blocks on the viewer's GPU reads. The duration of a viewer slot claim depends on the view kind, as [Platform and Memory](../development/platform-and-memory.md#slot-claims) records.
 
@@ -101,7 +103,7 @@ Caliper App or Caliper Viewer is the primary local mode. Because the viewer runs
 
 `caliper.window()` opens a window inside the training process without a second binary. A background render thread repaints at 60 Hz, but AppKit delivers mouse, keyboard, resize, and close events only on the main thread. A main-thread view call can process window events when the pump is due. A long interval between calls can delay input. Use `caliper.run(train)` to run training on a worker thread. A process holds at most one in-process window, and closing or crashing the script closes that window.
 
-`caliper.offscreen()` opens a synchronous offscreen canvas with no window. A successful synchronous snapshot completes the frame and returns a `ShowStats` object. A call that takes no snapshot can return `False`. Notebook widgets (`caliper.widget()`) and Caliper JS connect over `caliper.serve()` or a hub and update independently while Python executes.
+`caliper.offscreen()` opens a synchronous offscreen canvas with no window. After a synchronous snapshot, Caliper flushes the view update and returns a `ShowStats` object. It requests a frame only when one is due. A call that takes no snapshot can return `False`. Notebook widgets (`caliper.widget()`) and Caliper JS connect over `caliper.serve()` or a hub and update independently while Python executes.
 
 ## Limits
 
