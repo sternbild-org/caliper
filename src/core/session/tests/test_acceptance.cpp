@@ -5,7 +5,6 @@
 // and replayed: first in process from the ui origin, then over HTTP through
 // caliper-builder-host from the mcp origin, with destructive commands that wait
 // for the person's approval.
-#include <agent/mcp/loopback_http.h>
 #include <core/platform/subprocess.h>
 #include <core/session/session.h>
 #include <core/session/blueprint_edit.h>
@@ -210,7 +209,7 @@ struct Host {
     std::string pending;
     int port = 0;
     std::string token;
-    mcp::HttpConnection connection;  // The host answers only the connection that sent a command.
+    HeldSocket connection;  // The host answers only the connection that sent a command.
 
     Host(const std::string& ws, const std::string& api_dir, const std::string& barrier = {}) {
         acp::SpawnOptions so;
@@ -230,10 +229,7 @@ struct Host {
         struct stat st;
         REQUIRE(::stat(api_file.c_str(), &st) == 0);
         CHECK((st.st_mode & 0777) == 0600);
-        mcp::HttpRequest open;
-        open.target = "/v0/mcp/connection";
-        open.headers.push_back({"Authorization", "Bearer " + token});
-        const auto reply = mcp::loopback_http_request("127.0.0.1", port, open, {}, nullptr, &connection);
+        const HttpReply reply = http(port, "GET", "/v0/mcp/connection", token, {}, {}, -1, false, &connection);
         REQUIRE(reply.status == 200);
         token = reply.body;
     }
