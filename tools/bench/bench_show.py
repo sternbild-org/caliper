@@ -189,7 +189,6 @@ def main() -> int:
     rows = []
 
     win = sess = None
-    lat_log = None
     if args.mode == "window":
         win = caliper.window(900, 600, title="bench_show", activate=args.activate,
                              offscreen=not args.visible)
@@ -197,9 +196,10 @@ def main() -> int:
             win.core.set_window_pos(40, 40)
     else:
         sess = caliper.session()
-        lat_log = tempfile.mktemp(prefix="caliper-bench-lat-", suffix=".txt")
-        sess.launch_viewer(args=(() if args.visible else ("--headless",)) + ("--stats", "--latency-log", lat_log),
-                           log=lat_log + ".stderr")
+        logs = Path(tempfile.mkdtemp(prefix="caliper-bench-"))   # only this person can write in it
+        lat_log, stats_log = logs / "latency.txt", logs / "viewer.stderr"
+        sess.launch_viewer(args=(() if args.visible else ("--headless",)) + ("--stats", "--latency-log", str(lat_log)),
+                           log=str(stats_log))
         # The viewer can exit before attachment. Let that event end the wait.
         if not sess.wait_attached(float("inf")):
             out("the viewer did not attach")
@@ -309,7 +309,7 @@ def main() -> int:
                 viewer_lat = [tuple(float(x) for x in ln.split()) for ln in f if ln.strip()]
         except OSError:
             pass
-        vstats = parse_stats_lines(Path(lat_log + ".stderr"))
+        vstats = parse_stats_lines(stats_log)
         for r in rows:
             if "t_ns" in r:
                 lo, hi = r["t_ns"]
