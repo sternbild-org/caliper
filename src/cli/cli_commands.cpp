@@ -4,6 +4,7 @@
 #include "agent/mcp/app_client.h"
 #include "core/commands/command_table.h"
 #include "core/commands/schema.h"
+#include "core/end.h"
 #include "core/events_json.gen.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/net/hub.h"
@@ -136,18 +137,21 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
             query = snapshot;
             continue;
         }
-        for (const auto& e : result.at("events")) {
-            const auto state = e.at("state").get<cb::JobState>();
-            if (state == cb::JobState::Done && e.contains("result"))
-                return cb::CommandResult::success(answer.id, e["result"]);
-            if (state == cb::JobState::Failed || state == cb::JobState::Cancelled)
+        const auto& events = result.at("events");
+        for (const auto& e : events) {
+            // The owner of the job states its end one time, and the end carries the answer.
+            const auto end = e.value("end", "");
+            if (end.empty()) continue;
+            if (end != cb::end_reason_name(cb::EndReason::normal))
                 return cb::CommandResult::failure(answer.id, {e.value("code", caliper_codes::kCommandFailed),
-                    e.value("reason", "The job failed."), e.value("where", "")});
-            if (state == cb::JobState::Done || state == cb::JobState::Removed)
+                    e.value("reason", "The end reason of the job is " + end + "."), e.value("where", "")});
+            if (!e.contains("result"))
                 return cb::CommandResult::failure(answer.id, {caliper_codes::kCommandFailed, "The job result is unavailable."});
+            return cb::CommandResult::success(answer.id, e["result"]);
         }
-        if (result.at("events").empty())
-            return cb::CommandResult::failure(answer.id, {caliper_codes::kCommandFailed, "The job left the tray."});
+        // A job that is not in the tray sends no more events.
+        if (events.empty() || events.back().at("state") == json(cb::JobState::Removed))
+            return cb::CommandResult::failure(answer.id, {caliper_codes::kCommandFailed, "The job left the tray before its result arrived."});
         query = {{"job", job}, {"cursor", result.at("cursor")}, {"follow", true}};
     }
 }

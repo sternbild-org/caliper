@@ -124,12 +124,12 @@ Read the current state first because the command can finish before you receive t
 For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
 The request waits for the next event. If `lost` is positive, request a new snapshot.
 
-Read `result` from the `done` event.
-For a failure or cancellation, use the error details when available. The state alone tells you when to stop the wait.
 Each job has one end. Two clients can follow the same ID independently.
-The key `end` of that event says who ended the job.
-The values `normal` and `error` come from the work, and `cancelled` comes from a request of a client.
+The job is over when the key `end` of an event is not empty. The key says who ended the job.
+The event with the end `normal` carries `result`. Each other end carries the error code, the reason and the location.
+The value `error` comes from the work, and `cancelled` comes from a request of a client.
 The value `shutdown` means that the session closed before the job was complete. Submit the command again in a new session.
+The state `removed` is not an end. It says that the job left the tray, and no event of that job follows it.
 Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
 Its `label` is the name of the command alone, because the full label names an argument.

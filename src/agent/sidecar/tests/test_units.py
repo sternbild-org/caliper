@@ -582,34 +582,58 @@ def test_a_blank_string_on_an_optional_argument_is_dropped_as_the_command_layer_
     assert n == 2 and patched == {"id": "loss", "patch": {"options": {"x_label": ""}}} and validate(patched, patch) is None
 
 
-@pytest.mark.parametrize("state", ["done", "failed", "cancelled"])
-def test_job_end_without_private_fields_returns_an_error(state):
+JOB_SNAPSHOT = {"job": 7, "snapshot": True}
+JOB_FOLLOW = {"job": 7, "cursor": 12, "follow": True}
+
+
+def followed_job(receipt, *reads):
+    """Follow job 7 through the given reads, each a query with the events or the lost count of its answer."""
+    left = list(reads)
+
     class Reader:
         async def call(self, name, query):
-            assert query == {"job": 7, "snapshot": True}
-            event = {"state": state, "kind": "job", "job": 7}
-            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0, "more": False}})
+            expected, events, lost = left.pop(0)
+            assert (name, query) == ("events.wait", expected)
+            events = [{"kind": "job", "job": 7, "end": "", **event} for event in events]
+            return output_from_envelope({"ok": True, "result": {"events": events, "cursor": 12, "lost": lost, "more": False}})
 
-    receipt = output_from_envelope({"ok": True, "result": {"job": 7}})
-    out = asyncio.run(follow_job(Reader(), receipt))
-    assert not out.ok and out.error_code == "command.failed"
+    out = asyncio.run(follow_job(Reader(), output_from_envelope({"ok": True, "result": receipt})))
+    assert not left
+    return out
+
+
+@pytest.mark.parametrize(("end", "message"), [
+    ({"state": "done", "end": "normal"}, "The result of job 7 is unavailable to this connection."),
+    ({"state": "failed", "end": "error"}, "The end reason of job 7 is error."),
+    ({"state": "cancelled", "end": "cancelled"}, "The end reason of job 7 is cancelled."),
+    ({"state": "cancelled", "end": "shutdown"}, "The end reason of job 7 is shutdown."),
+])
+def test_job_end_without_private_fields_returns_an_error(end, message):
+    out = followed_job({"job": 7}, (JOB_SNAPSHOT, [end], 0))
+    assert out.error_code == "command.failed" and json.loads(out.text)["error"]["message"] == message
+
+
+def test_job_end_gives_the_owner_the_result_or_the_error():
+    end = {"state": "done", "end": "normal", "result": {"rows": []}}
+    assert followed_job({"job": 7}, (JOB_SNAPSHOT, [end], 0)).result == {"rows": []}
+    end = {"state": "failed", "end": "error", "code": "data.query_failed", "reason": "No such table.", "where": "args.sql"}
+    out = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "progress"}], 0), (JOB_FOLLOW, [end], 0))
+    assert json.loads(out.text)["error"] == {"code": "data.query_failed", "message": "No such table.", "where": "args.sql"}
+
+
+def test_a_job_that_left_the_tray_ends_the_wait_with_an_error():
+    left_tray = "Job 7 left the tray before its result arrived."
+    removed = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [{"state": "removed"}], 0))
+    # The ring dropped events, and the new snapshot has no such job.
+    absent = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [], 3), (JOB_SNAPSHOT, [], 0))
+    for out in (removed, absent):
+        assert out.error_code == "command.failed" and json.loads(out.text)["error"]["message"] == left_tray
 
 
 def test_approved_command_follows_the_job_before_the_next_tool():
-    class Reader:
-        async def call(self, name, query):
-            assert name == "events.wait"
-            if "snapshot" in query:
-                assert query == {"job": 7, "snapshot": True}
-                event = {"state": "started"}
-            else:
-                assert query == {"job": 7, "cursor": 12, "follow": True}
-                event = {"state": "done", "result": {"id": "points", "outputs": []}}
-            return output_from_envelope({"ok": True, "result": {"events": [event], "cursor": 12, "lost": 0, "more": False}})
-
     response = {"ok": True, "id": "c-1", "result": {"job": 7}}
-    receipt = output_from_envelope({"ok": True, "result": {"response": response}})
-    out = asyncio.run(follow_job(Reader(), receipt))
+    end = {"state": "done", "end": "normal", "result": {"id": "points", "outputs": []}}
+    out = followed_job({"response": response}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [end], 0))
     assert out.result["response"] == {**response, "result": {"id": "points", "outputs": []}}
 
 

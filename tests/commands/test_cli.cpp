@@ -7,6 +7,9 @@
 #include "core/commands/command_table.h"
 #include "core/session/command_server.h"
 #include "core/session/session.h"
+#ifndef _WIN32
+#include "agent/mcp/tests/fake_http.h"
+#endif
 #endif
 #include "cli/cli_build.h"
 #include "cli/cli.h"
@@ -171,6 +174,10 @@ TEST_CASE("cli: session verbs wait for approval and job events on the command se
     INFO(list.err);
     REQUIRE(list.code == 0);
     CHECK(nlohmann::json::parse(list.out).contains("instruments"));
+    const auto refused = run({"data", "query", "--sql", "SELECT * FROM no_such_table"}, ctx);
+    CHECK(refused.code == 1);
+    CHECK(refused.out.empty());
+    CHECK(refused.err.find("no_such_table") != std::string::npos);
     server.stop();
     options.origin = CommandOrigin::api;
     options.token = generate_session_token();
@@ -192,6 +199,67 @@ TEST_CASE("cli: session verbs wait for approval and job events on the command se
     session.queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
     owner.stop();
 }
+
+#ifndef _WIN32
+TEST_CASE("cli: a session verb takes its answer from the stated end of the job") {
+    using caliper_builder::mcp::test::FakeConnection;
+    using caliper_builder::mcp::test::FakeHttpServer;
+    using caliper_builder::mcp::test::FakeRequest;
+    using nlohmann::json;
+    TempDir t("command-end");
+    auto ctx = context(t);
+
+    // Each wait gives the arguments that the verb must send, and the events or the lost count of the answer.
+    struct Wait { json args; json events; int lost = 0; };
+    const json snapshot = {{"job", 7}, {"snapshot", true}};
+    const json follow = {{"job", 7}, {"cursor", 12}, {"follow", true}};
+    std::vector<Wait> waits;
+    std::vector<json> asked;
+    FakeHttpServer app;
+    REQUIRE(app.start([&](const FakeRequest& request, FakeConnection& connection) {
+        json result = {{"job", 7}};
+        if (request.target == "/v0/commands/events.wait") {
+            asked.push_back(json::parse(request.body));
+            if (asked.size() > waits.size()) return;  // No answer: the count below reports the extra read.
+            const auto& wait = waits[asked.size() - 1];
+            result = {{"events", wait.events}, {"cursor", 12}, {"lost", wait.lost}, {"more", false}};
+        }
+        connection.write(caliper_builder::mcp::test::http_response(200, "application/json",
+            json{{"id", "api-1"}, {"ok", true}, {"result", result}}.dump()));
+    }));
+    const std::string token = caliper_builder::generate_session_token();
+    REQUIRE_FALSE(caliper_builder::write_api_file(t.path.string(), app.port(), token, &ctx.api_file));
+    const auto query = [&](std::vector<Wait> script) {
+        waits = std::move(script);
+        asked.clear();
+        const auto out = run({"data", "query", "--sql", "SELECT 1"}, ctx);
+        REQUIRE(asked.size() == waits.size());
+        for (std::size_t i = 0; i < waits.size(); ++i) CHECK(asked[i] == waits[i].args);
+        return out;
+    };
+    const auto event = [](const char* state, const char* end, json answer = json::object()) {
+        answer.update({{"kind", "job"}, {"job", 7}, {"state", state}, {"end", end}});
+        return json::array({answer});
+    };
+
+    const auto done = query({{snapshot, event("started", "")}, {follow, event("done", "normal", {{"result", {{"rows", 1}}}})}});
+    CHECK(done.code == 0);
+    CHECK(json::parse(done.out) == json{{"rows", 1}});
+
+    const auto failed = query({{snapshot, event("failed", "error", {{"code", "data.query_failed"}, {"reason", "No such table."}})}});
+    CHECK(failed.code == 1);
+    CHECK(failed.err == "data.query_failed No such table.\n");
+
+    // Another connection reads the end without the private answer.
+    CHECK(query({{snapshot, event("cancelled", "shutdown")}}).err == "command.failed The end reason of the job is shutdown.\n");
+    CHECK(query({{snapshot, event("done", "normal")}}).err == "command.failed The job result is unavailable.\n");
+
+    const std::string left_tray = "command.failed The job left the tray before its result arrived.\n";
+    CHECK(query({{snapshot, event("started", "")}, {follow, event("removed", "")}}).err == left_tray);
+    // The ring dropped events, and the new snapshot has no such job.
+    CHECK(query({{snapshot, event("started", "")}, {follow, json::array(), 3}, {snapshot, json::array()}}).err == left_tray);
+}
+#endif
 #endif
 
 TEST_CASE("cli: --allow-control applies to serve, and to the app, dev and shot with --api") {

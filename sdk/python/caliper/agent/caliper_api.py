@@ -339,17 +339,21 @@ async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
             continue
         events: list[commands.CommandEvent] = page.result["events"]
         for event in events:
-            # Other connections see the end state without the owner's result or error.
-            if event["state"] == "done":
-                if "result" not in event:
-                    return _error(COMMAND_FAILED, f"The result of job {job} is unavailable to this connection.")
-                result = event["result"]
-                if response is not None:
-                    result = {**output.result, "response": {**response, "result": result}}
-                return output_from_envelope({"ok": True, "result": result})
-            if event["state"] in ("failed", "cancelled"):
-                return _error(event.get("code", COMMAND_FAILED), event.get("reason") or f"Job {job} {event['state']}.",
-                              event.get("where", ""))
+            # The owner of the job states its end one time, and the end carries the answer.
+            # Other connections see the end without the owner's result or error.
+            end = event.get("end")
+            if not end:
+                continue
+            if end != "normal":
+                return _error(event.get("code", COMMAND_FAILED),
+                              event.get("reason") or f"The end reason of job {job} is {end}.", event.get("where", ""))
+            if "result" not in event:
+                return _error(COMMAND_FAILED, f"The result of job {job} is unavailable to this connection.")
+            result = event["result"]
+            if response is not None:
+                result = {**output.result, "response": {**response, "result": result}}
+            return output_from_envelope({"ok": True, "result": result})
+        # A job that is not in the tray sends no more events.
         if not events or events[-1]["state"] == "removed":
             return _error(COMMAND_FAILED, f"Job {job} left the tray before its result arrived.")
         query = commands.events_wait(job=job, cursor=page.result["cursor"], follow=True)

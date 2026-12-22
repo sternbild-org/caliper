@@ -1188,6 +1188,9 @@ if(TARGET caliper_builder_session)
         target_link_libraries(caliper_builder_session_tests PRIVATE caliper_session_checks)
         target_sources(caliper_builder_session_tests PRIVATE tests/commands/test_luau_checks.cpp)
         target_sources(caliper_tests PRIVATE src/cli/cli_commands.cpp)
+        if(NOT WIN32)   # The scripted server of the job cases uses POSIX sockets.
+            target_sources(caliper_tests PRIVATE src/agent/mcp/tests/fake_http.cpp)
+        endif()
         target_link_libraries(caliper_tests PRIVATE caliper_session_checks caliper_builder_mcp caliper_builder_session_host)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp src/app/builder/app_session.cpp)
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest

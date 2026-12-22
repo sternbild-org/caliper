@@ -287,14 +287,14 @@ export class BlueprintPage {
           continue;
         }
         const events: CommandEvent[] = wait.events;
-        // Only the owner receives the result or error. The state identifies the end for every reader.
-        const end = events.find(e => e.state === 'done' || e.state === 'failed' || e.state === 'cancelled');
-        if (end?.result) {
-          // The done event of a job carries the value of its command.
+        // The owner of the job states its end one time. Only the owner's connection receives the result or error.
+        const end = events.find(e => e.end);
+        if (end?.end === 'normal' && end.result) {
           listing = end.result as unknown as Listing;
           break;
         }
-        if (end || !events.length || events.some(e => e.state === 'removed')) {
+        // A job that is not in the tray sends no more events.
+        if (end || events.at(-1)?.state === 'removed' || !events.length) {
           this.showCommandError(end?.code ?? 'error');
           return;
         }
