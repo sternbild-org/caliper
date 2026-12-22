@@ -4,7 +4,7 @@ This page lists each place where a second process, a second thread or a scripted
 
 ## Files
 
-A file that a second process reads appears through a write to a new file in the same folder and a rename over the target. POSIX defines the rename as one atomic step. Thus a reader opens the old file or the new file, and never a part of either. The table lists each kind of file that one process writes and another process reads, with the present way to write it.
+A file that a second process reads appears through a write to a new file in the same folder and a rename over the target. POSIX defines the rename as one atomic step. Thus a reader opens the old file or the new file, and never a part of either.
 
 ### File Helper
 
@@ -19,7 +19,13 @@ The writer chooses one of two durabilities for each kind of file, and it states 
 
 On Windows, the rename follows `std::fs::rename` of the Rust standard library. It calls `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` first. When that call is refused because a reader holds the target open, it renames the new file with POSIX semantics through `SetFileInformationByHandle`. That form replaces a file that a reader opened with delete sharing, and the reader keeps the old content. A reader that opened the file without delete sharing still blocks the rename. Then the write returns the error, and the old file stays whole. The helper does not try again, because no wait can know when that reader closes the file.
 
+`write_whole_file` in `sdk/python/caliper/_whole_file.py` is the same helper in Caliper Py, with the same steps and the two durabilities. It is a module of the lowest layer of Caliper Py, thus each module, Caliper AI and the interpretability package can import it. It imports only the standard library, because a child process of the app imports it before PyTorch. On Windows its rename is `os.replace`, which a reader without delete sharing blocks in the same way.
+
 A crash between the creation and the rename leaves the hidden new file in the folder. The helper does not remove such a file later, because it cannot tell it from the new file of a writer that still runs.
+
+### File Kinds
+
+The table lists each kind of file that one process writes and another process reads, with the present way to write it.
 
 | Kind | Writer | Readers | Publication |
 |---|---|---|---|
