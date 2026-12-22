@@ -74,7 +74,7 @@ WidgetScriptTurn table_turn() {
                      {"sql", "SELECT step, loss, accuracy FROM run42_metrics WHERE step BETWEEN 60 AND 90"}}),
                edit(200, "panel.create",
                     {{"id", "selected_rows"},
-                     {"primitive", "table"},
+                     {"kind", "table"},
                      {"title", "Steps 60 to 90"},
                      {"bind", {{"rows", "selected_steps"}}}}),
                edit(300, "layout.place", {{"panel", "selected_rows"}, {"target", "curves"}, {"where", "beside"}}),
@@ -217,7 +217,7 @@ TEST_CASE("widget targets: a dropped file is answered in the card, and a propose
     WidgetScriptTurn plot;
     plot.steps = {edit(100, "source.add", {{"id", "acc"}, {"catalog", "table:run42_metrics"}}),
                   edit(200, "panel.create",
-                       {{"id", "accuracy"}, {"primitive", "series"}, {"bind", {{"x", "acc.step"}, {"y", {"acc.accuracy"}}}}}),
+                       {{"id", "accuracy"}, {"kind", "series"}, {"bind", {{"x", "acc.step"}, {"y", {"acc.accuracy"}}}}}),
                   message(300, "A plot of accuracy against step.")};
     plot.end_at = milliseconds(400);
     Rig r("file", {answer, plot});
@@ -253,7 +253,7 @@ TEST_CASE("widget targets: a dropped file with no open blueprint gets a blueprin
     WidgetScriptTurn plot;
     plot.steps = {edit(100, "source.add", {{"id", "val"}, {"catalog", "table:validation"}}),
                   edit(200, "panel.create",
-                       {{"id", "val_loss"}, {"primitive", "series"}, {"bind", {{"x", "val.step"}, {"y", {"val.val_loss"}}}}}),
+                       {{"id", "val_loss"}, {"kind", "series"}, {"bind", {{"x", "val.step"}, {"y", {"val.val_loss"}}}}}),
                   message(300, "A plot of the validation loss.")};
     plot.end_at = milliseconds(400);
     Rig r("file-noblueprint", {plot}, /*with_blueprint=*/false);
@@ -275,7 +275,7 @@ WidgetScriptTurn validation_plot() {
     WidgetScriptTurn plot;
     plot.steps = {edit(100, "source.add", {{"id", "val"}, {"catalog", "table:validation"}}),
                   edit(200, "panel.create",
-                       {{"id", "val_loss"}, {"primitive", "series"}, {"bind", {{"x", "val.step"}, {"y", {"val.val_loss"}}}}}),
+                       {{"id", "val_loss"}, {"kind", "series"}, {"bind", {{"x", "val.step"}, {"y", {"val.val_loss"}}}}}),
                   message(300, "A plot of the validation loss.")};
     plot.end_at = milliseconds(400);
     return plot;

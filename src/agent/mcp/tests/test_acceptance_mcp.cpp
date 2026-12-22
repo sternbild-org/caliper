@@ -173,12 +173,12 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     CHECK(uris.count("caliper://docs/instruments/manifest.md") == 1);
     CHECK(uris.count("caliper://docs/reference/cli.md") == 1);
     CHECK(uris.count("caliper://commands/command_table.json") == 1);
-    CHECK(uris.count("caliper://schema/caliper-blueprint-v4.schema.json") == 1);
+    CHECK(uris.count("caliper://schema/caliper-blueprint-v5.schema.json") == 1);
     const json page = child.request("doc", "resources/read", {{"uri", "caliper://docs/reference/cli.md"}});
     CHECK(page["result"]["contents"][0]["text"].get<std::string>().rfind("# Caliper CLI", 0) == 0);
     const json from_app = child.request("table", "resources/read", {{"uri", "caliper://commands/command_table.json"}});
     CHECK(json::parse(from_app["result"]["contents"][0]["text"].get<std::string>()) == table);
-    const json schema = child.request("schema", "resources/read", {{"uri", "caliper://schema/caliper-blueprint-v4.schema.json"}});
+    const json schema = child.request("schema", "resources/read", {{"uri", "caliper://schema/caliper-blueprint-v5.schema.json"}});
     const json v4 = json::parse(schema["result"]["contents"][0]["text"].get<std::string>(), nullptr, false);
     REQUIRE(v4.is_object());
     CHECK(v4["$id"] == "urn:caliper:schema:blueprint:v4");
@@ -236,7 +236,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     // offline and the edit warns of it.
     const json scene = structured(child.call("scene", "panel_create",
                                              {{"id", "world"},
-                                              {"primitive", "scene"},
+                                              {"kind", "scene"},
                                               {"title", "Model"},
                                               {"bind", {{"scene", "live:model"}}},
                                               {"options", {{"up", "+z"}}}}),
@@ -245,14 +245,14 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     const json with_scene = structured(child.call("get-scene", "blueprint_get", json::object()), "blueprint.get");
     const auto reread = blueprint::parse_toml(with_scene["text"].get<std::string>());
     REQUIRE(reread.ok());
-    CHECK(reread.blueprint.version == 4);
+    CHECK(reread.blueprint.version == 5);
     const blueprint::Panel* world = reread.blueprint.find_panel("world");
     REQUIRE(world != nullptr);
     CHECK(world->primitive == blueprint::Primitive::scene);
     CHECK(world->options.scene.up == std::optional<std::string>("+z"));
     // The tool's schema already refuses a scene slot that is not live:<name>.
     const json refused = child.call("scene-bad", "panel_create",
-                                    {{"id", "w2"}, {"primitive", "scene"}, {"bind", {{"scene", "model"}}}});
+                                    {{"id", "w2"}, {"kind", "scene"}, {"bind", {{"scene", "model"}}}});
     CHECK(error_code(refused) == "command.invalid_args");
 
     CHECK(child.finish().success());

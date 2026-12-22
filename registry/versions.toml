@@ -79,13 +79,13 @@ copies = [
 
 [entries.blueprint_format]
 title = "Blueprint Format"
-value = 4
+value = 5
 summary = "Integer version that governs the TOML and JSON schema of blueprints."
-source = "registry/versions.toml generates kBlueprintFormat and CALIPER_VERSION_BLUEPRINT_FORMAT_STR in src/caliper_versions.gen.h. Version 4 sets the canonical schema in caliper-blueprint-v4.schema.json for blueprint instruments."
+source = "registry/versions.toml generates kBlueprintFormat and CALIPER_VERSION_BLUEPRINT_FORMAT_STR in src/caliper_versions.gen.h. Version 5 sets the canonical schema in caliper-blueprint-v5.schema.json for blueprint instruments. Version 5 renamed the keys that used retired words, and the reader converts a version 4 document (docs/development/blueprint-format-4.md)."
 status = "active"
 copies = [
-    { file = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json", pattern = '"\$id": "urn:caliper:schema:blueprint:v(?P<value>\d+)"' },
-    { file = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json", pattern = '"caliper_blueprint": \{ "const": (?P<value>\d+) \}' },
+    { file = "src/core/blueprint/schema/caliper-blueprint-v5.schema.json", pattern = '"\$id": "urn:caliper:schema:blueprint:v(?P<value>\d+)"' },
+    { file = "src/core/blueprint/schema/caliper-blueprint-v5.schema.json", pattern = '"caliper_blueprint": \{ "const": (?P<value>\d+) \}' },
     { file = "src/core/commands/command_table.json", pattern = 'with caliper_blueprint = (?P<value>\d+), an optional \[instrument\] table' },
 ]
 

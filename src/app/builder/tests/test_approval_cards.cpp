@@ -72,7 +72,7 @@ struct Rig {
         ok(*s, "blueprint.new", {{"title", "Board"}});
         ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:m"}});
         ok(*s, "panel.create",
-           {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss and accuracy"},
+           {{"id", "curves"}, {"kind", "series"}, {"title", "Loss and accuracy"},
             {"bind", {{"x", "m.step"}, {"y", {"m.loss", "m.accuracy"}}}}, {"options", {{"y_log", true}}}});
         ApprovalCards::Hooks h;
         h.log = [this](const std::string& e, const std::string& o, const std::string& d) {
@@ -374,12 +374,12 @@ TEST_CASE("approval cards: an approval made void by a change of what the card sh
 
 TEST_CASE("approval cards: a new panel's card lists its keys, and the origins read as nouns") {
     Rig r("create");
-    auto f = r.submit("panel.create", {{"id", "rows"}, {"primitive", "table"}, {"title", "Rows"},
+    auto f = r.submit("panel.create", {{"id", "rows"}, {"kind", "table"}, {"title", "Rows"},
                                        {"bind", {{"rows", "m"}}}});
     r.frame();
     const ApprovalCard& c = r.only();
     CHECK(c.what == "panel.create \xC2\xB7 Rows");
-    const WidgetDiffLine* p = line_for(c, "primitive");
+    const WidgetDiffLine* p = line_for(c, "kind");
     REQUIRE(p);
     CHECK(p->kind == WidgetDiffLine::Kind::added);
     CHECK(p->after == "\"table\"");

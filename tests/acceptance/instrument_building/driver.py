@@ -433,11 +433,11 @@ class Test:
         self.edit("source_add", {"id": "loss", "catalog": self.loss_id, "history": 2048})
         self.edit("source_add", {"id": "loss_window", "from": "loss", "transform": [{"op": "window", "steps": 2048}]})
         self.edit("panel_create", {
-            "id": "world", "primitive": "scene", "title": "Activation Terrain",
+            "id": "world", "kind": "scene", "title": "Activation Terrain",
             "entity": [
-                {"path": "terrain", "draw": "surface", "bind": "terrain",
+                {"path": "terrain", "part": "surface", "bind": "terrain",
                  "options": {"colormap": {"state": "palette"}}},
-                {"path": "loss", "draw": "lines", "title": "Loss",
+                {"path": "loss", "part": "lines", "title": "Loss",
                  "bind": {"x": "loss_window.step", "z": "loss_window.value"},
                  "options": {"mode": "strip", "y": "max", "own": ["z"], "width_px": 2.0}}],
             "options": {"axes": True, "up": "+z", "box": [3.0, 1.0, 0.8],
@@ -453,7 +453,7 @@ class Test:
         self.edit("source_add", {"id": "raw", "catalog": ACT_ID, "transform": unit_slice})
         self.edit("source_add", {"id": "zscore", "catalog": ACT_ID, "transform": unit_slice + [
             {"op": "normalise", "mode": "zscore", "axis": 0}]})
-        self.edit("panel_create", {"id": "detail", "primitive": "heatmap", "title": "Unit Detail",
+        self.edit("panel_create", {"id": "detail", "kind": "heatmap", "title": "Unit Detail",
                                    "bind": {"values": {"state": "measure"}},
                                    "options": {"x_label": "Pair", "y_label": "Batch"}})
         # The picked unit's value over the window's steps, for the series panel trace.
@@ -479,14 +479,14 @@ class Test:
 
     def step_f_annotations(self):
         """The series panels loss and trace, a band, a threshold, two markers and the layout."""
-        self.edit("panel_create", {"id": "loss", "primitive": "series", "title": "Loss",
+        self.edit("panel_create", {"id": "loss", "kind": "series", "title": "Loss",
                                    "bind": {"x": "loss_window.step", "y": "loss_window.value"},
                                    "options": {"x_label": "Step", "y_label": "Loss"}})
-        self.edit("panel_create", {"id": "trace", "primitive": "series", "title": "Picked Unit",
+        self.edit("panel_create", {"id": "trace", "kind": "series", "title": "Picked Unit",
                                    "bind": {"x": "trace.step", "y": "trace.value"},
                                    "options": {"x_label": "Step", "y_label": "Norm"}})
         # The bound text of the readout control as a text panel too, because panel_data reads a text panel's value.
-        self.edit("panel_create", {"id": "readout_text", "primitive": "text", "title": "Readout",
+        self.edit("panel_create", {"id": "readout_text", "kind": "text", "title": "Readout",
                                    "bind": {"value": "focus"},
                                    "options": {"format": READOUT_FORMAT, "fields": {
                                        k: v for k, v in READOUT_FIELDS.items() if k != "value"}}})
@@ -899,7 +899,7 @@ class Test:
         """An operator source from live:head.act drawn on world, then removed."""
         self.edit("source_add", {"id": "head_surface", "catalog": HEAD_ID,
                                  "transform": [{"op": "surface", "max_cells": 4096}]})
-        self.edit("entity_set", {"panel": "world", "entity": {"path": "head", "draw": "surface",
+        self.edit("entity_set", {"panel": "world", "entity": {"path": "head", "part": "surface",
                                                               "bind": "head_surface"}})
 
         def listed():

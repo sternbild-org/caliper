@@ -353,27 +353,27 @@ TEST_CASE("panel.create and panel.patch accept custom ui bind slots and reject i
 
     CHECK(cb::validate_command_value(
               create->args,
-              json{{"id", "ctrl"}, {"primitive", "ui"}, {"bind", {{"loss", "metrics.loss"}, {"logits", "probe"}}}},
+              json{{"id", "ctrl"}, {"kind", "ui"}, {"bind", {{"loss", "metrics.loss"}, {"logits", "probe"}}}},
               "args")
               .ok());
     CHECK(cb::validate_command_value(
               create->args,
-              json{{"id", "ctrl"}, {"primitive", "ui"}, {"bind", {{"picked", {{"state", "source_choice"}}}}}},
+              json{{"id", "ctrl"}, {"kind", "ui"}, {"bind", {{"picked", {{"state", "source_choice"}}}}}},
               "args")
               .ok());
     CHECK_FALSE(cb::validate_command_value(
                     create->args,
-                    json{{"id", "ctrl"}, {"primitive", "ui"}, {"bind", {{"loss", 42}}}},
+                    json{{"id", "ctrl"}, {"kind", "ui"}, {"bind", {{"loss", 42}}}},
                     "args")
                     .ok());
     CHECK_FALSE(cb::validate_command_value(
                     create->args,
-                    json{{"id", "ctrl"}, {"primitive", "ui"}, {"bind", {{"loss", ""}}}},
+                    json{{"id", "ctrl"}, {"kind", "ui"}, {"bind", {{"loss", ""}}}},
                     "args")
                     .ok());
     CHECK_FALSE(cb::validate_command_value(
                     create->args,
-                    json{{"id", "ctrl"}, {"primitive", "ui"}, {"bind", {{"loss", "BadName"}}}},
+                    json{{"id", "ctrl"}, {"kind", "ui"}, {"bind", {{"loss", "BadName"}}}},
                     "args")
                     .ok());
 

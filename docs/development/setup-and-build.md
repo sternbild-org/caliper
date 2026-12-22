@@ -324,7 +324,7 @@ Two scripts generate committed reference pages from repository sources. [Generat
 | Command | Generated File | Canonical Source |
 |---|---|---|
 | `python3 tools/generate_mcp_reference.py --write` | `docs/reference/mcp-commands.md` | `src/core/commands/command_table.json` |
-| `python3 tools/generate_piece_reference.py --write` | `docs/reference/piece-format.md` | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
+| `python3 tools/generate_piece_reference.py --write` | `docs/reference/piece-format.md` | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v5.schema.json` |
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `web/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 

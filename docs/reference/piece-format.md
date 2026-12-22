@@ -4,13 +4,13 @@
 
 A piece defines a portable unit of programmable graphics or interactive UI with `piece.toml` and up to four source files (`common.wgsl`, `derive.wgsl`, `draw.wgsl`, `ui.luau`).
 Library pieces, workspace pieces, and inline `[[piece]]` entries in a blueprint share one schema, one manifest validator, and one SHA-256 content hash.
-The script `tools/generate_piece_reference.py` generates this page from `piece.h`, `pieces.h`, `piece_checks.cpp`, and `caliper-blueprint-v4.schema.json`.
+The script `tools/generate_piece_reference.py` generates this page from `piece.h`, `pieces.h`, `piece_checks.cpp`, and `caliper-blueprint-v5.schema.json`.
 Continuous integration runs `python tools/generate_piece_reference.py --check` and fails when this page drifts from those sources.
 [Generated Files and Manual Mirrors](../development/code-conventions.md#generated-files-and-manual-mirrors) gives the commands that regenerate this page.
 
 ## Schema Definitions
 
-The canonical JSON Schema in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` validates piece keys, types, patterns, and array bounds.
+The canonical JSON Schema in `src/core/blueprint/schema/caliper-blueprint-v5.schema.json` validates piece keys, types, patterns, and array bounds.
 Tensor inputs accept element types `f32`, `i32`, `u32`, `u8`, `u16`, or distinct combinations joined by `|`.
 Texture resources accept formats `rgba8unorm`, `r8unorm`, `r32uint`.
 See [Pieces](../agents/pieces.md) for authoring workflows and [MCP Command Reference](mcp-commands.md#piece-library-commands) for `piece.*` tools.

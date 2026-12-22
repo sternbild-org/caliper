@@ -1745,7 +1745,7 @@ NodeEditPlan NodeEditPlanner::plan_add_node(const NodeAddRequest& req) const {
                 return refuse(caliper_codes::kBlueprintUnknownPrimitive, "Unknown panel primitive " + req.arg + ".");
             }
             const std::string id = unique_panel_or_control_id(blueprint::to_string(prim), bp);
-            json create = {{"id", id}, {"primitive", blueprint::to_string(prim)}};
+            json create = {{"id", id}, {"kind", blueprint::to_string(prim)}};
 
             if (prim == blueprint::Primitive::text) {
                 create["options"] = {{"text", "Text"}};
@@ -1951,7 +1951,7 @@ NodeEditPlan NodeEditPlanner::plan_add_node(const NodeAddRequest& req) const {
             }
 
             if (create_ui_panel) {
-                plan.commands.push_back(make_cmd("panel.create", {{"id", panel_id}, {"primitive", "ui"}}));
+                plan.commands.push_back(make_cmd("panel.create", {{"id", panel_id}, {"kind", "ui"}}));
             }
             plan.commands.push_back(make_cmd("program.create", std::move(create)));
             if (!panel_id.empty()) plan.focus_panel = panel_id;
@@ -1990,7 +1990,7 @@ NodeEditPlan NodeEditPlanner::plan_add_node(const NodeAddRequest& req) const {
             const std::string path = unique_entity_path(draw, *scene);
             const std::string slot = (draw == "surface") ? "height" : "positions";
             const std::string src_id = bp.sources.front().id;
-            json ent = {{"path", path}, {"draw", draw}, {"bind", {{slot, src_id}}}};
+            json ent = {{"path", path}, {"part", draw}, {"bind", {{slot, src_id}}}};
             plan.commands.push_back(make_cmd("entity.set", {{"panel", scene->id}, {"entity", std::move(ent)}}));
             plan.focus_panel = scene->id;
             plan.select_node = "entity:" + scene->id + "/" + path;

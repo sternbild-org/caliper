@@ -26,8 +26,8 @@ transforms.
 One blueprint is open at a time, and a staged blueprint stays offscreen until blueprint_check passes cleanly.
 - A source of a blueprint takes data from the catalog, from a SQL query over catalog tables, or from another \
 source, and may apply tensor transforms (slice, reduce, normalise, window).
-- A panel draws either a custom UI piece (primitive ui running a Luau piece checked with piece_check and saved \
-with piece_update) or a built-in primitive (scene, series, heatmap, points, histogram, table, image or text) \
+- A panel draws either a custom UI piece (panel kind ui running a Luau piece checked with piece_check and saved \
+with piece_update) or a built-in panel kind (scene, series, heatmap, points, histogram, table, image or text) \
 from bindings: a binding is a source id, or source.column for one column of a tabular source.
 - Continuous controls link views on the same frame: UI pieces write shared state (state.set), picks, and the \
 step cursor (cursor.set) directly, or evaluate custom inputs with read-only run.eval without review cards.

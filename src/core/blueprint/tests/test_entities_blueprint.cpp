@@ -205,16 +205,16 @@ TEST_CASE("entities: the saved views") {
     std::vector<std::string> seventeen, sixteen;
     for (int i = 0; i < 17; ++i) seventeen.push_back(view("v" + std::to_string(i), 2.0, 10.0));
     sixteen.assign(seventeen.begin(), seventeen.begin() + 16);
-    CHECK(has(check(panel("", views(seventeen))), "blueprint.too_many", "panel[0].options.views"));
+    CHECK(has(check(panel("", views(seventeen))), "blueprint.too_many", "panel[0].options.cameras"));
     CHECK_FALSE(has(check(panel("", views(sixteen))), "blueprint.too_many"));
     CHECK(has(check(panel("", views({view("same", 2, 10), view("same", 2, 10)}))), "blueprint.duplicate_id",
-              "panel[0].options.views[1].name"));
+              "panel[0].options.cameras[1].name"));
     CHECK(has(check(panel("", views({view("a", 0, 10)}))), "blueprint.out_of_range",
-              "panel[0].options.views[0].distance"));
+              "panel[0].options.cameras[0].distance"));
     CHECK(has(check(panel("", views({view("a", 2, 90)}))), "blueprint.out_of_range",
-              "panel[0].options.views[0].elevation"));
+              "panel[0].options.cameras[0].elevation"));
     CHECK(has(check(panel("", views({view("a", 2, 10)}), "heatmap")),"blueprint.unknown_option",
-              "panel[0].options.views"));
+              "panel[0].options.cameras"));
 }
 
 namespace {

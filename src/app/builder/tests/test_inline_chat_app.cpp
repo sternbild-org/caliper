@@ -252,7 +252,7 @@ TEST_CASE("widget app: a selection's table, through the sidecar, previewed besid
                        {{"id", "selected_steps"},
                         {"sql", "SELECT step, loss, accuracy FROM run42_metrics WHERE step BETWEEN 60 AND 120"}}),
               tool_use("toolu_2", "panel_create",
-                       {{"id", "selected_rows"}, {"primitive", "table"}, {"bind", {{"rows", "selected_steps"}}}}),
+                       {{"id", "selected_rows"}, {"kind", "table"}, {"bind", {{"rows", "selected_steps"}}}}),
               tool_use("toolu_3", "layout_place", {{"panel", "selected_rows"}, {"target", "curves"}, {"where", "beside"}})})),
          text_step("A table of the selected steps beside the curves.")});
     const AppRun r = run_target("selection", steps,

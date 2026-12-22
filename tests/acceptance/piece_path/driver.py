@@ -134,7 +134,7 @@ def steps(c, result):
     c.pids.update(gp.pids_of(c.ws / "train.py"))
 
     # A scene panel of the run's live scene, captured before any program draws in it.
-    m.body("panel_create", {"id": "world", "primitive": "scene", "title": "Row Norms",
+    m.body("panel_create", {"id": "world", "kind": "scene", "title": "Row Norms",
                             "bind": {"scene": "live:model"}})
     def scene_data():
         r = m.call("panel_data", {"panel": "world"})

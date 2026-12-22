@@ -420,7 +420,7 @@ TEST_CASE("the open blueprint is edited with dry runs, diffs, warnings and exact
     ok(*f.s, "data.import", {{"paths", {"data/metrics.csv", "data/heat.safetensors"}}});
     CHECK(err(*f.s, "blueprint.new", {{"id", "Bad id"}}) == "command.invalid_args");
     const json made = ok(*f.s, "blueprint.new", {{"title", "One"}});
-    CHECK(made["text"] == "caliper_blueprint = 4\n\n[instrument]\ntitle = \"One\"\n");
+    CHECK(made["text"] == "caliper_blueprint = 5\n\n[instrument]\ntitle = \"One\"\n");
     json got = ok(*f.s, "blueprint.get");
     CHECK(got["id"].is_null());
     CHECK(got["path"].is_null());
@@ -445,14 +445,14 @@ TEST_CASE("the open blueprint is edited with dry runs, diffs, warnings and exact
     ok(*f.s, "source.remove", {{"id", "later"}});
 
     // The resolver knows the columns, so a wrong one is refused.
-    CHECK(err(*f.s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "m.nope"}}}}) ==
+    CHECK(err(*f.s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "m.nope"}}}}) ==
           "blueprint.unknown_column");
-    ok(*f.s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
+    ok(*f.s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
     ok(*f.s, "source.add", {{"id", "h"}, {"catalog", "tensor:heat_w"}});
-    CHECK(err(*f.s, "panel.create", {{"id", "q"}, {"primitive", "heatmap"}, {"bind", {{"values", "m"}}}}) ==
+    CHECK(err(*f.s, "panel.create", {{"id", "q"}, {"kind", "heatmap"}, {"bind", {{"values", "m"}}}}) ==
           "blueprint.slot_mismatch");
     ok(*f.s, "panel.create",
-       {{"id", "q"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}, {"place", {{"target", "p"}, {"where", "below"}}}});
+       {{"id", "q"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}, {"place", {{"target", "p"}, {"where", "below"}}}});
     const json placed = ok(*f.s, "layout.place", {{"panel", "q"}, {"target", "p"}, {"where", "beside"}, {"ratio", 0.25}});
     CHECK(placed["layout"] == json{{"root", "n1"},
                                    {"nodes", {{{"id", "n1"}, {"split", "horizontal"}, {"ratio", 0.75}, {"children", {"p", "q"}}}}}});
@@ -490,7 +490,7 @@ TEST_CASE("the open blueprint is edited with dry runs, diffs, warnings and exact
     CHECK(f.s->open_blueprint()->blueprint.find_panel("q")->options.colormap == std::nullopt);
 
     // blueprint.set_text replaces the whole blueprint and refuses an invalid one.
-    CHECK(err(*f.s, "blueprint.set_text", {{"text", "caliper_blueprint = 5\n"}}) == "blueprint.unsupported_version");
+    CHECK(err(*f.s, "blueprint.set_text", {{"text", "caliper_blueprint = 6\n"}}) == "blueprint.unsupported_version");
     CHECK(err(*f.s, "blueprint.set_text", {{"text", "caliper_blueprint = 3\n[instrument]\nid = \"x\"\n"}}) == "blueprint.unsupported_version");
     const json replaced = ok(*f.s, "blueprint.set_text", {{"text", read_text(fixture_path("minimal.blueprint.toml"))}});
     CHECK(replaced["applied"] == true);
@@ -579,7 +579,7 @@ TEST_CASE("instruments are saved atomically, listed, opened, and overwritten onl
     ok(*f.s, "data.import", {{"paths", {"data/metrics.csv"}}});
     ok(*f.s, "blueprint.new", {{"title", "My view"}, {"description", "Loss over steps."}});
     ok(*f.s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-    ok(*f.s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}});
+    ok(*f.s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}});
 
     // A new instrument from an agent needs no approval: nothing is overwritten.
     const json saved = ok(*f.s, "instrument.save", {{"id", "my_view"}}, kMcp);
@@ -963,7 +963,7 @@ TEST_CASE("a SessionHost serves the app's commands, and panel.render draws resol
     ok(*f.s, "data.import", {{"paths", {"data/heat.safetensors"}}});
     ok(*f.s, "blueprint.new");
     ok(*f.s, "source.add", {{"id", "h"}, {"catalog", "tensor:heat_w"}});
-    ok(*f.s, "panel.create", {{"id", "p"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}});
+    ok(*f.s, "panel.create", {{"id", "p"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}});
     CHECK(err(*f.s, "panel.render", {{"id", "zz"}}) == "panel.not_found");
     const json png = ok(*f.s, "panel.render", {{"id", "p"}, {"width", 320}, {"height", 200}});
     CHECK(png["width"] == 320);
@@ -973,7 +973,7 @@ TEST_CASE("a SessionHost serves the app's commands, and panel.render draws resol
     // A panel whose source is offline reaches the host with its resolve
     // error, so the host draws it in that state.
     ok(*f.s, "source.add", {{"id", "live"}, {"catalog", "live:attn"}});
-    ok(*f.s, "panel.create", {{"id", "q"}, {"primitive", "heatmap"}, {"bind", {{"values", "live"}}}});
+    ok(*f.s, "panel.create", {{"id", "q"}, {"kind", "heatmap"}, {"bind", {{"values", "live"}}}});
     CHECK(ok(*f.s, "panel.render", {{"id", "q"}})["width"] == 800);
     CHECK(host->renders == 2);
     CHECK(host->last.error.code == "resolve.unavailable");
@@ -988,10 +988,10 @@ TEST_CASE("the journal records the session, and a replay rebuilds the open bluep
     ok(*f.s, "blueprint.new");
     ok(*f.s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
     ok(*f.s, "source.add", {{"id", "x"}, {"sql", "SELECT 1 AS one"}, {"dry_run", true}});
-    ok(*f.s, "panel.create", {{"id", "p"}, {"primitive", "table"}, {"bind", {{"rows", "m"}}}});
+    ok(*f.s, "panel.create", {{"id", "p"}, {"kind", "table"}, {"bind", {{"rows", "m"}}}});
     ok(*f.s, "panel.patch", {{"id", "p"}, {"patch", {{"title", "Rows"}}}});
     ok(*f.s, "history.undo");
-    err(*f.s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}});
+    err(*f.s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}});
     const blueprint::Blueprint expected = f.s->open_blueprint()->blueprint;
     const JournalRead read = read_journal(f.ws + "/journal/commands.jsonl");
     REQUIRE(read.error.ok());
@@ -1023,7 +1023,7 @@ TEST_CASE("the journal keeps the orbit that camera.save saved, and a replay need
     Fixture f("camera");
     f.s->set_host(std::make_shared<OrbitHost>());
     ok(*f.s, "blueprint.new");
-    ok(*f.s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*f.s, "panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
     ok(*f.s, "camera.save", {{"panel", "world"}, {"name", "side"}});
     const blueprint::Blueprint expected = f.s->open_blueprint()->blueprint;
     REQUIRE(expected.find_panel("world"));
@@ -1115,7 +1115,7 @@ TEST_CASE("a dry run and an edit that changes nothing leave no trace in the hist
     ok(*f.s, "data.import", {{"paths", {"data/metrics.csv"}}});
     ok(*f.s, "blueprint.new");
     ok(*f.s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-    ok(*f.s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}});
+    ok(*f.s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}});
     ok(*f.s, "panel.patch", {{"id", "p"}, {"patch", {{"title", "A"}}}});
     ok(*f.s, "history.undo");
     const std::string journal = f.ws + "/journal/commands.jsonl";
@@ -1180,7 +1180,7 @@ TEST_CASE("session: the program host reconciles after each change of the open bl
     s->set_program_host(&programs);
     ok(*s, "blueprint.new");
     CHECK(programs.programs == std::vector<std::size_t>{0});
-    ok(*s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*s, "panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
     const json image = {{"id", "image"},
                         {"wgsl", kPixels},
                         {"inputs", json::array()},

@@ -301,9 +301,9 @@ options = { select = { state = "point", field = "index" } }
 TEST_CASE("state: selection commands") {
     auto s = open_session(fresh_dir("state-selection") + "/workspace");
     ok(*s, "blueprint.new");
-    ok(*s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*s, "panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
     ok(*s, "source.add", {{"id", "src"}, {"catalog", "live:x"}});
-    ok(*s, "panel.create", {{"id", "heat"}, {"primitive", "heatmap"}, {"bind", {{"values", "src"}}}});
+    ok(*s, "panel.create", {{"id", "heat"}, {"kind", "heatmap"}, {"bind", {{"values", "src"}}}});
 
     CHECK(ok(*s, "selection.get", {{"panel", "world"}})["fields"].is_null());
     json cleared = ok(*s, "selection.set", {{"panel", "world"}, {"clear", true}});
@@ -328,9 +328,9 @@ TEST_CASE("state: selection.set refuses an index outside the entity's items") {
     ok(*s, "blueprint.new");
     ok(*s, "source.add", {{"id", "cloud"}, {"catalog", "tensor:cloud_p"}});
     ok(*s, "source.add", {{"id", "hills"}, {"catalog", "tensor:hills_h"}});
-    ok(*s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
-    ok(*s, "entity.set", {{"panel", "world"}, {"entity", {{"path", "dots"}, {"draw", "points"}, {"bind", {{"positions", "cloud"}}}}}});
-    ok(*s, "entity.set", {{"panel", "world"}, {"entity", {{"path", "land"}, {"draw", "surface"}, {"bind", {{"height", "hills"}}}}}});
+    ok(*s, "panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*s, "entity.set", {{"panel", "world"}, {"entity", {{"path", "dots"}, {"part", "points"}, {"bind", {{"positions", "cloud"}}}}}});
+    ok(*s, "entity.set", {{"panel", "world"}, {"entity", {{"path", "land"}, {"part", "surface"}, {"bind", {{"height", "hills"}}}}}});
 
     const json last = ok(*s, "selection.set", {{"panel", "world"}, {"entity", "dots"}, {"index", 3}});
     CHECK(last["fields"]["index"] == 3);

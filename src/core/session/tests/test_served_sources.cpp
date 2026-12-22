@@ -191,8 +191,8 @@ struct Fixture {
                               {"transform", {{{"op", "reduce"}, {"axis", -1}, {"fn", "entropy"}},
                                              {{"op", "reduce"}, {"axis", -1}, {"fn", "mean"}}}}});
         ok(*s, "source.add", {{"id", "cpu"}, {"catalog", "feed:sys.cpu.util"}});
-        ok(*s, "panel.create", {{"id", "heat"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
-        ok(*s, "panel.create", {{"id", "line"}, {"primitive", "series"},
+        ok(*s, "panel.create", {{"id", "heat"}, {"kind", "heatmap"}, {"bind", {{"values", "entropy"}}}});
+        ok(*s, "panel.create", {{"id", "line"}, {"kind", "series"},
                                 {"bind", {{"x", "cpu.t_ns"}, {"y", {"cpu.value"}}}}});
     }
 };
@@ -364,7 +364,7 @@ TEST_CASE("page.snapshot keeps one publication for all panels of an open or save
     REQUIRE(clock->put(feed_entry("sys.clock")).ok());
     REQUIRE(f.s->catalog().add_provider("clock", clock).ok());
     ok(*f.s, "source.add", {{"id", "clock"}, {"catalog", "feed:sys.clock"}});
-    ok(*f.s, "panel.create", {{"id", "second"}, {"primitive", "ui"},
+    ok(*f.s, "panel.create", {{"id", "second"}, {"kind", "ui"},
                               {"bind", {{"clock", "clock.t_ns"}, {"value", "cpu.value"}}}});
     ok(*f.s, "instrument.save", {{"id", "cpu"}});
     REQUIRE(f.s->data_sources().set(CatalogKind::live, f.live));
@@ -420,7 +420,7 @@ TEST_CASE("a served table gives columns like a catalog table") {
     CHECK(line.slots[1].generation == 1);
     CHECK(f.feed->last_request.max_rows == ResolveLimits{}.max_rows);
     // A whole-source binding gives every column.
-    ok(*f.s, "panel.create", {{"id", "whole"}, {"primitive", "table"}, {"bind", {{"rows", "cpu"}}}});
+    ok(*f.s, "panel.create", {{"id", "whole"}, {"kind", "table"}, {"bind", {{"rows", "cpu"}}}});
     const PanelData whole = f.s->resolve("whole");
     REQUIRE(whole.error.ok());
     CHECK(whole.slots[0].columns.size() == 3);
@@ -459,8 +459,8 @@ TEST_CASE("a served tensor past the session's limit is refused, and so is a tens
     ok(s, "blueprint.new");
     ok(s, "source.add", {{"id", "big"}, {"catalog", "live:big"}});
     ok(s, "source.add", {{"id", "odd"}, {"catalog", "live:odd"}});
-    ok(s, "panel.create", {{"id", "a"}, {"primitive", "heatmap"}, {"bind", {{"values", "big"}}}});
-    ok(s, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "odd"}}}});
+    ok(s, "panel.create", {{"id", "a"}, {"kind", "heatmap"}, {"bind", {{"values", "big"}}}});
+    ok(s, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "odd"}}}});
     CHECK(s.resolve("a").error.code == "resolve.too_large");
     CHECK(live->last_request.max_bytes == 64);
     CHECK(s.resolve("b").error.code == "resolve.not_a_tensor");
@@ -501,9 +501,9 @@ TEST_CASE("a ui panel skips unavailable live sources while keeping other errors 
     Fixture f("served-ui-unavailable");
     ok(*f.s, "source.add", {{"id", "eval_probs"}, {"catalog", "live:eval.probs"}});
     ok(*f.s, "source.add", {{"id", "eval_input"}, {"catalog", "live:eval.input"}});
-    ok(*f.s, "panel.create", {{"id", "mixed_ui"}, {"primitive", "ui"},
+    ok(*f.s, "panel.create", {{"id", "mixed_ui"}, {"kind", "ui"},
                               {"bind", {{"available", "attn"}, {"pending", "eval_probs"}}}});
-    ok(*f.s, "panel.create", {{"id", "cold_ui"}, {"primitive", "ui"},
+    ok(*f.s, "panel.create", {{"id", "cold_ui"}, {"kind", "ui"},
                               {"bind", {{"eval_input", "eval_input"}, {"eval_probs", "eval_probs"}}}});
 
     const blueprint::Blueprint bp = f.s->open_blueprint()->blueprint;
@@ -604,7 +604,7 @@ TEST_CASE("a ui panel skips unavailable live sources while keeping other errors 
     CHECK(resolve_panel(bp, "mixed_ui", f.s->store(), tight, &sources).error.code == "resolve.too_large");
 
     // Non-ui primitives still report resolve.unavailable when a bound live source is not published.
-    ok(*f.s, "panel.create", {{"id", "cold_heat"}, {"primitive", "heatmap"}, {"bind", {{"values", "eval_input"}}}});
+    ok(*f.s, "panel.create", {{"id", "cold_heat"}, {"kind", "heatmap"}, {"bind", {{"values", "eval_input"}}}});
     const auto cold_heat = f.s->resolve("cold_heat");
     CHECK(cold_heat.error.code == "resolve.unavailable");
     CHECK(caliper::source_gate(cold_heat.sources).unavailable);

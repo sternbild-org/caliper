@@ -655,7 +655,7 @@ bind = { x = "metrics.step", y = ["metrics.lr"] }
 )";
     const std::vector<WidgetDiffLine> d = chat_compact_diff("/w/instruments/d/d.blueprint.toml", before, after);
     REQUIRE(d.size() >= 4);
-    CHECK(d[0].key == "primitive");
+    CHECK(d[0].key == "kind");
     CHECK(d[0].after == "\"series\"");
     CHECK(d[1].key == "title");
     CHECK(d[1].after == "\"Learning rate\"");

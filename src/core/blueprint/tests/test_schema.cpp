@@ -122,28 +122,28 @@ TEST_CASE("the canonical JSON of every valid fixture passes the schema") {
 
 TEST_CASE("more valid blueprints pass the schema, canonical or not") {
     const std::vector<std::string> documents = {
-        R"({"caliper_blueprint": 4})",
-        R"({"caliper_blueprint": 4, "instrument": {}, "source": [], "panel": [], "x": {}})",
-        R"({"caliper_blueprint": 4.0, "instrument": {"title": "A", "description": ""}})",
-        R"({"caliper_blueprint": 4,
+        R"({"caliper_blueprint": 5})",
+        R"({"caliper_blueprint": 5, "instrument": {}, "source": [], "panel": [], "x": {}})",
+        R"({"caliper_blueprint": 5.0, "instrument": {"title": "A", "description": ""}})",
+        R"({"caliper_blueprint": 5,
             "source": [{"id": "t", "catalog": "tensor:t", "transform": [
                 {"op": "slice", "axis": 0, "index": -1},
                 {"op": "reduce", "axis": [2.0], "fn": "argmax", "keepdims": true},
                 {"op": "normalise", "mode": "l2"}]}],
-            "panel": [{"id": "v", "primitive": "text", "bind": {"value": "t"}},
-                      {"id": "h", "primitive": "histogram", "bind": {"values": "t"}}],
+            "panel": [{"id": "v", "kind": "text", "bind": {"value": "t"}},
+                      {"id": "h", "kind": "histogram", "bind": {"values": "t"}}],
             "layout": {"split": "horizontal", "children": ["v", "h"], "title": "Both"}})",
-        R"({"caliper_blueprint": 4,
+        R"({"caliper_blueprint": 5,
             "source": [{"id": "m", "catalog": "metric:run/loss"}],
-            "panel": [{"id": "p", "primitive": "points",
+            "panel": [{"id": "p", "kind": "points",
                        "bind": {"x": "m.step", "y": "m.value", "z": "m.value", "color": "m.step", "size": "m.value"},
                        "options": {"colormap": "greys", "z_label": "", "x": {"k": [1, "two", true, {"n": null}]}}}],
             "layout": "p"})",
-        R"({"caliper_blueprint": 4,
+        R"({"caliper_blueprint": 5,
             "source": [{"id": "m", "sql": "SELECT 1 AS v"}],
-            "panel": [{"id": "a1", "primitive": "table", "bind": {"rows": "m"}},
-                      {"id": "a2", "primitive": "series", "bind": {"y": "m.v"}},
-                      {"id": "a3", "primitive": "series", "bind": {"y": ["m.v"]}, "options": {"x_range": [0, 1]}}],
+            "panel": [{"id": "a1", "kind": "table", "bind": {"rows": "m"}},
+                      {"id": "a2", "kind": "series", "bind": {"y": "m.v"}},
+                      {"id": "a3", "kind": "series", "bind": {"y": ["m.v"]}, "options": {"x_range": [0, 1]}}],
             "layout": {"split": "vertical", "children": ["a1", "a2", {"tabs": ["a3"]}]}})",
     };
     for (const std::string& text : documents) {
@@ -167,7 +167,7 @@ TEST_CASE("more valid blueprints pass the schema, canonical or not") {
 }
 
 TEST_CASE("documents the schema refuses are refused by the library too") {
-    const std::string head = R"("caliper_blueprint": 4)";
+    const std::string head = R"("caliper_blueprint": 5)";
     auto doc = [&](const std::string& rest) { return json::parse("{" + head + (rest.empty() ? "" : ", " + rest) + "}"); };
     const std::string tensor = R"("source": [{"id": "t", "catalog": "tensor:t"}])";
     const std::string table = R"("source": [{"id": "m", "catalog": "table:m"}])";
@@ -175,10 +175,10 @@ TEST_CASE("documents the schema refuses are refused by the library too") {
         json::parse(R"({"caliper_blueprint": 0, "instrument": {"id": "a"}})"),
         json::parse(R"({"caliper_blueprint": 1, "instrument": {"id": "a"}})"),
         json::parse(R"({"caliper_blueprint": 3, "instrument": {"id": "a"}})"),
-        json::parse(R"({"caliper_blueprint": 5})"),
+        json::parse(R"({"caliper_blueprint": 6})"),
         json::parse(R"({"caliper_blueprint": 4, "applet": {"title": "a"}})"),
-        json::parse(R"({"caliper_blueprint": 4, "instrument": {"id": "a"}})"),
-        json::parse(R"({"caliper_blueprint": 4, "instrument": {"title": ""}})"),
+        json::parse(R"({"caliper_blueprint": 5, "instrument": {"id": "a"}})"),
+        json::parse(R"({"caliper_blueprint": 5, "instrument": {"title": ""}})"),
         doc(R"("panels": [])"),
         doc(R"("x": 3)"),
         doc(R"("source": [{"id": "s", "catalog": "tensor:t", "sql": "SELECT 1"}])"),
@@ -192,28 +192,28 @@ TEST_CASE("documents the schema refuses are refused by the library too") {
         doc(R"("source": [{"id": "s", "catalog": "tensor:t", "transform": [{"op": "slice", "axis": 8}]}])"),
         doc(R"("source": [{"id": "s", "catalog": "tensor:t", "transform": [{"op": "slice", "axis": 0, "step": 0}]}])"),
         doc(R"("source": [{"id": "s", "catalog": "tensor:t", "transform": [{"op": "normalise", "mode": "l2", "fn": "sum"}]}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "heatmap", "bind": {"values": "t"}, "options": {"bins": 4}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "heatmap", "bind": {"values": "t"}, "options": {"colormap": "jet"}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "pie", "bind": {"values": "t"}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "series"}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "series", "bind": {"y": []}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "series", "bind": {"y": "t", "z": "t"}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "points", "bind": {"positions": "t", "x": "t"}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "points", "bind": {"x": "t"}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "text", "title": "No value"}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}, "options": {"bins": 0}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}, "options": {"range": [1]}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}, "options": {"y_log": 1}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "Bad binding"}}])"),
-        doc(table + R"(, "panel": [{"id": "p", "primitive": "table", "bind": {"rows": "m.step"}}])"),
-        doc(table + R"(, "panel": [{"id": "p", "primitive": "table", "bind": {"rows": "m"}, "options": {"columns": ["a", "a"]}}])"),
-        doc(table + R"(, "panel": [{"id": "p", "primitive": "table", "bind": {"rows": "m"}, "options": {"columns": []}}])"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}}], "layout": {"split": "vertical", "ratio": 0.5, "children": ["p", "p", "p"]})"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}}], "layout": {"split": "vertical", "ratio": 0.99, "children": ["p", "p"]})"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}}], "layout": {"split": "vertical", "children": ["p"]})"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}}], "layout": {"tabs": []})"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}}], "layout": {"tabs": ["p"], "split": "vertical"})"),
-        doc(tensor + R"(, "panel": [{"id": "p", "primitive": "histogram", "bind": {"values": "t"}}], "layout": 3)"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "heatmap", "bind": {"values": "t"}, "options": {"bins": 4}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "heatmap", "bind": {"values": "t"}, "options": {"colormap": "jet"}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "pie", "bind": {"values": "t"}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "series"}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "series", "bind": {"y": []}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "series", "bind": {"y": "t", "z": "t"}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "points", "bind": {"positions": "t", "x": "t"}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "points", "bind": {"x": "t"}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "text", "title": "No value"}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}, "options": {"bins": 0}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}, "options": {"range": [1]}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}, "options": {"y_log": 1}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "Bad binding"}}])"),
+        doc(table + R"(, "panel": [{"id": "p", "kind": "table", "bind": {"rows": "m.step"}}])"),
+        doc(table + R"(, "panel": [{"id": "p", "kind": "table", "bind": {"rows": "m"}, "options": {"columns": ["a", "a"]}}])"),
+        doc(table + R"(, "panel": [{"id": "p", "kind": "table", "bind": {"rows": "m"}, "options": {"columns": []}}])"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}}], "layout": {"split": "vertical", "ratio": 0.5, "children": ["p", "p", "p"]})"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}}], "layout": {"split": "vertical", "ratio": 0.99, "children": ["p", "p"]})"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}}], "layout": {"split": "vertical", "children": ["p"]})"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}}], "layout": {"tabs": []})"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}}], "layout": {"tabs": ["p"], "split": "vertical"})"),
+        doc(tensor + R"(, "panel": [{"id": "p", "kind": "histogram", "bind": {"values": "t"}}], "layout": 3)"),
         doc(R"("instrument": {"title": null})"),
     };
     for (const json& d : documents) {
@@ -228,12 +228,12 @@ TEST_CASE("documents the schema refuses are refused by the library too") {
 
 TEST_CASE("the control schema accepts slider, button and transport and refuses removed control kinds") {
     for (const json& doc : {
-             json{{"caliper_blueprint", 4},
+             json{{"caliper_blueprint", 5},
                   {"control", json::array({{{"id", "lr"}, {"kind", "slider"}, {"bind", "param:lr"},
                       {"options", {{"min", 0.0001}, {"max", 0.1}, {"log", true}}}}})}},
-             json{{"caliper_blueprint", 4},
+             json{{"caliper_blueprint", 5},
                   {"control", json::array({{{"id", "pause"}, {"kind", "button"}, {"bind", "run:pause"}}})}},
-             json{{"caliper_blueprint", 4},
+             json{{"caliper_blueprint", 5},
                   {"control", json::array({{{"id", "time"}, {"kind", "transport"}, {"bind", "cursor"},
                       {"options", {{"speed", 20}, {"keys", true}}}}})}},
          }) {
@@ -243,7 +243,7 @@ TEST_CASE("the control schema accepts slider, button and transport and refuses r
         keep(doc, true);
     }
     for (const char* removed : {"range", "toggle", "picker", "text", "segmented", "readout"}) {
-        const json bad = {{"caliper_blueprint", 4},
+        const json bad = {{"caliper_blueprint", 5},
                           {"control", json::array({{{"id", "c"}, {"kind", removed}, {"bind", "value"}}})}};
         CHECK_FALSE(checker().passes(bad));
         CHECK_FALSE(library_accepts(bad));
@@ -288,9 +288,9 @@ TEST_CASE("the schema accepts the instruments fixture and every valid fixture") 
 }
 
 TEST_CASE("scene and control documents refused by the schema are refused by the library too") {
-    const std::string head = R"("caliper_blueprint": 4)";
+    const std::string head = R"("caliper_blueprint": 5)";
     auto doc = [&](const std::string& rest) { return json::parse("{" + head + ", " + rest + "}"); };
-    const std::string scene = R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}}])";
+    const std::string scene = R"("panel": [{"id": "w", "kind": "scene", "bind": {"scene": "live:model"}}])";
     const std::vector<json> documents = {
         doc(R"("control": [{"id": "k", "kind": "knob", "bind": "value"}])"),
         doc(R"("control": [{"id": "k", "kind": "slider"}])"),
@@ -301,13 +301,13 @@ TEST_CASE("scene and control documents refused by the schema are refused by the 
         doc(R"("control": [{"id": "k", "kind": "slider", "bind": "intervene:x"}])"),
         doc(R"("control": [{"id": "k", "kind": "slider", "bind": "value", "options": {"colormap": "magma"}}])"),
         doc(R"("control": {"id": "k"})"),
-        doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "model"}}])"),
-        doc(R"("panel": [{"id": "w", "primitive": "scene"}])"),
-        doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model", "x": "t"}}])"),
-        doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"up": "+w"}}])"),
-        doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"include": []}}])"),
-        doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"view_camera": {"elevation": 90}}}])"),
-        doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"colormap": "magma"}}])"),
+        doc(R"("panel": [{"id": "w", "kind": "scene", "bind": {"scene": "model"}}])"),
+        doc(R"("panel": [{"id": "w", "kind": "scene"}])"),
+        doc(R"("panel": [{"id": "w", "kind": "scene", "bind": {"scene": "live:model", "x": "t"}}])"),
+        doc(R"("panel": [{"id": "w", "kind": "scene", "bind": {"scene": "live:model"}, "options": {"up": "+w"}}])"),
+        doc(R"("panel": [{"id": "w", "kind": "scene", "bind": {"scene": "live:model"}, "options": {"include": []}}])"),
+        doc(R"("panel": [{"id": "w", "kind": "scene", "bind": {"scene": "live:model"}, "options": {"camera": {"elevation": 90}}}])"),
+        doc(R"("panel": [{"id": "w", "kind": "scene", "bind": {"scene": "live:model"}, "options": {"colormap": "magma"}}])"),
         json::parse(R"({"caliper_blueprint": 3, "instrument": {"id": "a"}, "control": [{"id": "k", "kind": "button", "bind": "run:pause"}]})"),
     };
     for (const json& d : documents) {
@@ -331,7 +331,7 @@ TEST_CASE("the schema takes programs and provenance, and refuses what the librar
     std::vector<std::string> errors = checker().errors(canonical);
     CHECK_MESSAGE(errors.empty(), join_errors(errors));
 
-    const std::string head = R"("caliper_blueprint": 4, "panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}}])";
+    const std::string head = R"("caliper_blueprint": 5, "panel": [{"id": "w", "kind": "scene", "bind": {"scene": "live:model"}}])";
     auto doc = [&](const std::string& rest) { return json::parse("{" + head + ", " + rest + "}"); };
     const std::string geometry = R"({"kind": "geometry", "panel": "w", "max_count": 8, "arrays": ["positions"]})";
     auto program = [&](const std::string& output, const std::string& more = "") {
@@ -376,23 +376,23 @@ TEST_CASE("the schema takes programs and provenance, and refuses what the librar
 }
 
 TEST_CASE("closable and layout_locked validate and round-trip in version 4") {
-    const json v4_doc = {
-        {"caliper_blueprint", 4},
+    const json document = {
+        {"caliper_blueprint", 5},
         {"instrument", {{"layout_locked", true}}},
         {"panel", json::array({
-                      {{"id", "notes"}, {"primitive", "text"}, {"closable", false}, {"options", {{"text", "Fixed"}}}},
-                      {{"id", "scene"}, {"primitive", "scene"}, {"closable", true}, {"bind", {{"scene", "live:model"}}}},
+                      {{"id", "notes"}, {"kind", "text"}, {"closable", false}, {"options", {{"text", "Fixed"}}}},
+                      {{"id", "scene"}, {"kind", "scene"}, {"closable", true}, {"bind", {{"scene", "live:model"}}}},
                   })},
         {"control", json::array({
                         {{"id", "gain"}, {"kind", "slider"}, {"closable", false}, {"bind", "value"}},
                     })},
         {"layout", {{"split", "horizontal"}, {"children", json::array({"notes", "scene", "gain"})}}},
     };
-    const auto schema_errors = checker().errors(v4_doc);
+    const auto schema_errors = checker().errors(document);
     CHECK_MESSAGE(schema_errors.empty(), join_errors(schema_errors));
-    CHECK(library_accepts(v4_doc));
+    CHECK(library_accepts(document));
 
-    const auto parsed = cs::from_json(v4_doc);
+    const auto parsed = cs::from_json(document);
     REQUIRE(parsed.ok());
     CHECK(parsed.blueprint.instrument.layout_locked == std::optional<bool>(true));
     REQUIRE(parsed.blueprint.panels.size() == 2);
@@ -408,7 +408,7 @@ TEST_CASE("closable and layout_locked validate and round-trip in version 4") {
     const auto reparsed = cs::parse_toml(toml);
     REQUIRE(reparsed.ok());
     CHECK(reparsed.blueprint == parsed.blueprint);
-    CHECK_MESSAGE(checker().errors(cs::to_json(reparsed.blueprint)).empty(), "round-tripped JSON fails v4 schema");
+    CHECK_MESSAGE(checker().errors(cs::to_json(reparsed.blueprint)).empty(), "round-tripped JSON fails v5 schema");
 
     // Patching closable round-trips through merge patch.
     const auto base = cs::parse_toml(R"(
@@ -419,7 +419,7 @@ primitive = "text"
 options = { text = "hi" }
 )");
     REQUIRE(base.ok());
-    CHECK(cs::required_version(base.blueprint) == 4);
+    CHECK(cs::required_version(base.blueprint) == 5);
     const auto patched = cs::patch_panel(base.blueprint, "note", json{{"closable", false}});
     REQUIRE(patched.ok());
     CHECK(patched.blueprint.version == cs::kFormatVersion);
@@ -432,11 +432,11 @@ options = { text = "hi" }
     const std::vector<json> refused = {
         json::parse(R"({"caliper_blueprint": 0, "instrument": {"id": "a", "layout_locked": true}})"),
         json::parse(R"({"caliper_blueprint": 3, "instrument": {"id": "a"},
-                        "panel": [{"id": "n", "primitive": "text", "closable": false, "options": {"text": "x"}}]})"),
-        json::parse(R"({"caliper_blueprint": 4, "instrument": {"layout_locked": "yes"}})"),
-        json::parse(R"({"caliper_blueprint": 4,
-                        "panel": [{"id": "n", "primitive": "text", "closable": 0, "options": {"text": "x"}}]})"),
-        json::parse(R"({"caliper_blueprint": 4,
+                        "panel": [{"id": "n", "kind": "text", "closable": false, "options": {"text": "x"}}]})"),
+        json::parse(R"({"caliper_blueprint": 5, "instrument": {"layout_locked": "yes"}})"),
+        json::parse(R"({"caliper_blueprint": 5,
+                        "panel": [{"id": "n", "kind": "text", "closable": 0, "options": {"text": "x"}}]})"),
+        json::parse(R"({"caliper_blueprint": 5,
                         "control": [{"id": "c", "kind": "slider", "closable": "no", "bind": "value"}]})"),
     };
     for (const json& d : refused) {

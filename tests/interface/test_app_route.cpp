@@ -294,15 +294,15 @@ TEST_CASE("app route: an agent builds, opens, renders and captures a dashboard i
           {{"op", "reduce"}, {"axis", 0}, {"fn", "mean"}},
           {{"op", "normalise"}, {"mode", "minmax"}}}}});
     ok(port, token, "panel.create",
-       {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss and accuracy"},
+       {{"id", "curves"}, {"kind", "series"}, {"title", "Loss and accuracy"},
         {"bind", {{"x", "metrics.step"}, {"y", {"metrics.loss", "metrics.accuracy"}}}},
         {"options", {{"x_label", "Step"}, {"y_log", true}}}});
     ok(port, token, "panel.create",
-       {{"id", "attention"}, {"primitive", "heatmap"}, {"title", "Mean attention of layer 0"},
+       {{"id", "attention"}, {"kind", "heatmap"}, {"title", "Mean attention of layer 0"},
         {"bind", {{"values", "attn"}}},
         {"options", {{"colormap", "magma"}, {"range", {0.0, 1.0}}, {"x_label", "Key"}, {"y_label", "Query"}}}});
     ok(port, token, "panel.create",
-       {{"id", "rows"}, {"primitive", "table"}, {"bind", {{"rows", "metrics"}}},
+       {{"id", "rows"}, {"kind", "table"}, {"bind", {{"rows", "metrics"}}},
         {"options", {{"columns", {"step", "loss"}}}}});
     ok(port, token, "layout.set",
        {{"layout",
@@ -417,7 +417,7 @@ TEST_CASE("app route: the API file's token is an outside agent's, mcp, so its bl
     }
     // The person's scripting: unreviewed.
     ok(port, person, "blueprint.new", {{"title", "Dash"}});
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}};
+    const json note = {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "Hi"}}}};
     // The API file's token, with no X-Caliper-Origin and with one that claims
     // api: both run as mcp, are held for review, and the person denies them.
     for (const std::string& claim : {std::string(), std::string("X-Caliper-Origin: api\r\n")}) {
@@ -455,7 +455,7 @@ TEST_CASE("app route: caliper shot draws a workspace's blueprint-based instrumen
         {{"name", "blueprint.new"}, {"args", {{"title", "Temperatures"}}}},
         {{"name", "source.add"}, {"args", {{"id", "t"}, {"catalog", "table:temps"}}}},
         {{"name", "panel.create"},
-         {"args", {{"id", "curve"}, {"primitive", "series"}, {"bind", {{"x", "t.step"}, {"y", {"t.temp"}}}}}}},
+         {"args", {{"id", "curve"}, {"kind", "series"}, {"bind", {{"x", "t.step"}, {"y", {"t.temp"}}}}}}},
         {{"name", "instrument.save"}, {"args", {{"id", "temps-board"}}}},
     };
     std::string text;

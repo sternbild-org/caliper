@@ -235,7 +235,7 @@ def build(r, c, device):
     grid = d.piece_args(d.PIECES_DIR / "confusion_grid")
     r.call("piece_update", {"piece": ring})
     for pid, title in (("digits", "Digit Ring"), ("matrix", "Confusion Matrix")):
-        r.call("panel_create", {"id": pid, "primitive": "scene", "title": title, "bind": {"scene": "live:model"},
+        r.call("panel_create", {"id": pid, "kind": "scene", "title": title, "bind": {"scene": "live:model"},
                                 "options": {"exclude": ["**"]}})
     binds = {"logits": "live:probe.logits", "targets": "live:probe.labels"}
     r.call("program_create", {
@@ -374,7 +374,7 @@ for name in sys.argv[1:]:
         saved_id = build(r, c, device)
         if a.session:
             r.call("blueprint_new", {"title": "Elsewhere"})
-            r.call("panel_create", {"id": "replacement", "primitive": "text", "title": "Elsewhere",
+            r.call("panel_create", {"id": "replacement", "kind": "text", "title": "Elsewhere",
                                     "options": {"text": "Replacement instrument"}})
             r.call("instrument_save", {"id": "viewer_replacement"})
             r.call("instrument_open", {"id": saved_id})

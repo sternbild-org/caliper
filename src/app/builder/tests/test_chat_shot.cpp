@@ -137,7 +137,7 @@ TEST_CASE("caliper-chat-shot: the side chat's scenario, the agent adding a panel
     const json& compact = s["permission"]["compact"];
     // A row for each of the five fields of the new panel, and one for its layout.
     REQUIRE(compact.size() == 6);
-    CHECK(compact[0] == json::array({"primitive", "\"series\""}));
+    CHECK(compact[0] == json::array({"kind", "\"series\""}));
     CHECK(compact[1] == json::array({"title", "\"Learning rate\""}));
     CHECK(compact.back()[0] == "layout");
 

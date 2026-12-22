@@ -316,7 +316,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
         std::ofstream(approvals, std::ios::app) << "approve panel.create mcp\n";
         json meta = modern_meta();
         if (!turn.empty()) meta["x-codex-turn-metadata"] = {{"turn_id", turn}};
-        const json args = {{"id", id}, {"primitive", "text"}, {"options", {{"text", id}}}};
+        const json args = {{"id", id}, {"kind", "text"}, {"options", {{"text", id}}}};
         const json r = request(connection, &out_log, &buf, ++n, "tools/call",
                                {{"name", "panel_create"}, {"arguments", args}, {"_meta", meta}});
         REQUIRE_MESSAGE(r["result"]["isError"] == false, r.dump());
@@ -363,7 +363,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     const auto log_offset = app_out.text().size();
     const json pending = {{"jsonrpc", "2.0"}, {"id", ++n}, {"method", "tools/call"},
         {"params", {{"name", "panel_create"}, {"_meta", modern_meta()},
-                    {"arguments", {{"id", "late"}, {"primitive", "text"}, {"options", {{"text", "late"}}}}}}}};
+                    {"arguments", {{"id", "late"}, {"kind", "text"}, {"options", {{"text", "late"}}}}}}}};
     const std::string line = pending.dump() + "\n";
     REQUIRE(server->write_stdin_all(line.data(), line.size(), 10000) == IoStatus::ok);
     const auto end = Clock::now() + std::chrono::seconds(30);  // hang guard for the approval card

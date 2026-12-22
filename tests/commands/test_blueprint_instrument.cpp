@@ -90,7 +90,7 @@ TEST_CASE("blueprint-based instruments: listed Ready with their kind, and nothin
     CHECK(a.dylib_path.empty());
     CHECK(a.data_dir.empty());
     CHECK(L.find("local.demo") == 0);
-    CHECK(blueprint_format_version() == 4);
+    CHECK(blueprint_format_version() == 5);
 
     std::vector<BlueprintDiagnostic> found;
     CHECK(L.check_blueprint(0, &found));
@@ -315,7 +315,7 @@ TEST_CASE("blueprint-based instruments: the format version line") {
     TempDir t("version");
     const fs::path dir = t.path / "a";
     write_blueprint_instrument(dir / "later", "later", "local.later", "0.1.0",
-                          "caliper_blueprint = 5\n[instrument]\ntitle = \"later\"\n");
+                          "caliper_blueprint = 6\n[instrument]\ntitle = \"later\"\n");
     write_blueprint_instrument(dir / "older", "older", "local.older", "0.1.0",
                           "caliper_blueprint = 3\n[instrument]\nid = \"older\"\n");
     write_blueprint_instrument(dir / "text", "text", "local.text", "0.1.0",
@@ -332,10 +332,10 @@ TEST_CASE("blueprint-based instruments: the format version line") {
     };
     CHECK(entry("later").status == InstrumentStatus::Refused);
     CHECK(entry("later").status_text ==
-          "Written in blueprint format 5; this host reads blueprint format 4 — update Caliper to open it.");
-    CHECK(entry("later").status_text == blueprint_version_reason(5, 4));
+          "Written in blueprint format 6; this host reads blueprint formats 4 to 5 — update Caliper to open it.");
+    CHECK(entry("later").status_text == blueprint_version_reason(6, 4, 5));
     CHECK(entry("older").status == InstrumentStatus::Refused);
-    CHECK(entry("older").status_text == "Written in blueprint format 3; this host reads blueprint format 4.");
+    CHECK(entry("older").status_text == "Written in blueprint format 3; this host reads blueprint formats 4 to 5.");
     CHECK(entry("text").status == InstrumentStatus::Failed);
     CHECK(entry("text").status_text ==
           "blueprint file text.blueprint.toml has a caliper_blueprint that is not a decimal integer");

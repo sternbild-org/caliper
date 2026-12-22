@@ -401,7 +401,7 @@ TEST_CASE("events: the session feeds blueprint events from its journal") {
     ok(*s, "blueprint.new");
     ok(*s, "instrument.save", {{"id", "dash"}});
     ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-    ok(*s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}},
+    ok(*s, "panel.create", {{"id", "loss"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}},
        CommandOrigin::api);
     ok(*s, "panel.patch", {{"id", "loss"}, {"patch", {{"title", "Loss"}}}, {"dry_run", true}});   // no change
     ok(*s, "history.undo");
@@ -451,7 +451,7 @@ TEST_CASE("events: the session feeds approval events when a card asks and when t
 
     // A blueprint edit under review: a denial and a withdrawal.
     s->set_review(CommandOrigin::mcp, true);
-    const json panel = {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}};
+    const json panel = {{"id", "loss"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}};
     r = invoke(*s, "panel.create", panel, CommandOrigin::mcp);
     REQUIRE(r.error.code == "command.needs_approval");
     const std::string second = r.approval;

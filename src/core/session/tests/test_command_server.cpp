@@ -112,7 +112,7 @@ TEST_CASE("one Undo removes the consecutive edits of an agent turn") {
     ok(*sv.s, "blueprint.new", {{"title", "Turn"}});
     const auto before = sv.s->open_blueprint()->text;
     const auto panel = [](const std::string& id) {
-        return json{{"id", id}, {"primitive", "text"}, {"options", {{"text", id}}}};
+        return json{{"id", id}, {"kind", "text"}, {"options", {{"text", id}}}};
     };
     const auto shared = sv.token;
     mcp::HttpRequest open;

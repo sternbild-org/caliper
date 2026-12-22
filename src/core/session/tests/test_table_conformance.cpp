@@ -52,7 +52,7 @@ void check_refused(const char* command_name, const json& args, const std::string
 }
 
 json panel_args(json bind, json options, const char* primitive = "series") {
-    json a{{"id", "p"}, {"primitive", primitive}, {"bind", std::move(bind)}};
+    json a{{"id", "p"}, {"kind", primitive}, {"bind", std::move(bind)}};
     if (!options.is_null()) a["options"] = std::move(options);
     return a;
 }

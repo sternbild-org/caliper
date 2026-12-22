@@ -182,7 +182,7 @@ class FakeCaliper:
             if f'id = "{args.get("id")}"' in self.blueprint_text:
                 return {"ok": False, "error": {"code": "panel.exists", "message": "The panel exists.",
                                                "where": "args.id"}}
-            new_text = self.blueprint_text + f'\n[[panel]]\nid = "{args.get("id")}"\nprimitive = "{args.get("primitive")}"\n'
+            new_text = self.blueprint_text + f'\n[[panel]]\nid = "{args.get("id")}"\nkind = "{args.get("kind")}"\n'
             return self._edit(args, new_text, {"id": args.get("id")})
         if name == "blueprint.set_text":
             return self._edit(args, args["text"], {"id": "demo"})

@@ -1640,7 +1640,7 @@ def drive(args) -> dict:
 
         s.call("panel_create", {
             "id": "mnist_ctrl",
-            "primitive": "ui",
+            "kind": "ui",
             "title": "MNIST Training Control",
             "bind": {
                 "loss": "loss_win",
@@ -1653,7 +1653,7 @@ def drive(args) -> dict:
         })
         s.call("panel_create", {
             "id": "digit_samples",
-            "primitive": "ui",
+            "kind": "ui",
             "title": "Probe Digits (Linked Selection)",
             "bind": {
                 "confusion": "confusion",

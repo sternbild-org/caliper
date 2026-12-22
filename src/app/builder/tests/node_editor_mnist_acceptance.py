@@ -514,7 +514,7 @@ def drive(args) -> dict:
             })
         s.call("panel_create", {
             "id": "live_curve",
-            "primitive": "series",
+            "kind": "series",
             "title": "Live Training Curve",
             "bind": {"y": "loss_history"},
         })
@@ -659,7 +659,7 @@ def drive(args) -> dict:
 
         disk_toml = s.until("saved .blueprint.toml written to disk with rewired live_curve", saved_on_disk, 30.0)
         parsed = tomllib.loads(disk_toml)
-        if parsed.get("caliper_blueprint") != 4:
+        if parsed.get("caliper_blueprint") != 5:
             raise Fail(f"unexpected blueprint version on disk: {parsed.get('caliper_blueprint')}")
         if not isinstance(parsed.get("instrument"), dict) or not isinstance(parsed.get("layout"), dict):
             raise Fail("saved blueprint missing [instrument] or [layout]")

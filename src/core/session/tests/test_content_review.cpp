@@ -41,7 +41,7 @@ struct Fixture {
         ok(*s, "data.import", {{"paths", {"data/metrics.csv"}}});
         ok(*s, "blueprint.new", {{"title", "Dash"}});
         ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-        ok(*s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
+        ok(*s, "panel.create", {{"id", "loss"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
         ok(*s, "instrument.save", {{"id", "dash"}});
     }
 

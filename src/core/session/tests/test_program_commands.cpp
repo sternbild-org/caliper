@@ -124,8 +124,8 @@ std::unique_ptr<Session> scene_session(const std::string& name) {
     auto s = open_session(fresh_dir(name) + "/workspace");
     ok(*s, "blueprint.new");
     ok(*s, "source.add", {{"id", "loss"}, {"catalog", "live:loss"}});
-    ok(*s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
-    ok(*s, "panel.create", {{"id", "chart"}, {"primitive", "series"}, {"bind", {{"y", "loss"}}}});
+    ok(*s, "panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*s, "panel.create", {{"id", "chart"}, {"kind", "series"}, {"bind", {{"y", "loss"}}}});
     return s;
 }
 
@@ -136,7 +136,7 @@ CommandResult call(Session& s, const std::string& name, json args) { return invo
 TEST_CASE("programs: program.create adds a checked program with a diff and an undo step") {
     auto s = scene_session("program_create");
     const blueprint::Blueprint before = s->open_blueprint()->blueprint;
-    CHECK(before.version == 4);
+    CHECK(before.version == 5);
     json dry = rows_args();
     dry["dry_run"] = true;
     const json d = ok(*s, "program.create", dry);
@@ -466,7 +466,7 @@ TEST_CASE("programs: UI piece authored, bound, saved, and updated through builde
     // panel.create with primitive = "ui" accepts arbitrary named bind slots.
     ok(*s, "panel.create",
        {{"id", "inspector"},
-        {"primitive", "ui"},
+        {"kind", "ui"},
         {"title", "Metrics Inspector"},
         {"bind", {{"loss", "m.loss"}, {"table_slot", "m"}}}});
     {

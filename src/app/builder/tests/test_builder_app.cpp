@@ -202,7 +202,7 @@ void saved_dashboard(const std::string& root) {
     f << R"({"name":"data.import","args":{"paths":["data/run42_metrics.csv"],"run":true}})" << "\n"
       << R"({"name":"blueprint.new","args":{"title":"Run 42"}})" << "\n"
       << R"({"name":"source.add","args":{"id":"metrics","catalog":"table:run42_metrics"}})" << "\n"
-      << R"({"name":"panel.create","args":{"id":"curves","primitive":"series","bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
+      << R"({"name":"panel.create","args":{"id":"curves","kind":"series","bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
       << "\n"
       << R"({"name":"instrument.save","args":{"id":"run42-dashboard","overwrite":true}})" << "\n"
       << R"({"name":"instrument.open","args":{"id":"run42-dashboard"}})" << "\n";
@@ -474,7 +474,7 @@ TEST_CASE("builder app: a panel from a metric of a run opened in Sources" * doct
     bool added = false, panel = false;
     for (const auto& e : caliper_builder::read_journal(root + "/ws/journal/commands.jsonl").events) {
         if (e.name == "source.add" && e.ok && e.args.value("catalog", std::string()) == metric) added = true;
-        if (e.name == "panel.create" && e.ok && e.args.value("primitive", std::string()) == "series") panel = true;
+        if (e.name == "panel.create" && e.ok && e.args.value("kind", std::string()) == "series") panel = true;
     }
     CHECK(added);
     CHECK(panel);
@@ -508,7 +508,7 @@ TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite
     {
         std::ofstream f(root + "/build.jsonl");
         f << R"({"name":"blueprint.new","args":{"title":"Glow"}})" << "\n"
-          << R"({"name":"panel.create","args":{"id":"world","primitive":"scene","bind":{"scene":"live:model"}}})" << "\n"
+          << R"({"name":"panel.create","args":{"id":"world","kind":"scene","bind":{"scene":"live:model"}}})" << "\n"
           << R"({"name":"program.create","args":{"id":"field","piece":{"name":"glow","from":"workspace"},"panel":"world"}})" << "\n"
           << R"({"name":"instrument.save","args":{"id":"original"}})" << "\n"
           << R"({"name":"instrument.open","args":{"id":"original"}})" << "\n";
@@ -567,11 +567,11 @@ TEST_CASE("builder app: a panel removed with its x, its menu and the delete key,
         f << R"({"name":"data.import","args":{"paths":["data/run42_metrics.csv"],"run":true}})" << "\n"
           << R"({"name":"blueprint.new","args":{"title":"Run 42"}})" << "\n"
           << R"({"name":"source.add","args":{"id":"metrics","catalog":"table:run42_metrics"}})" << "\n"
-          << R"({"name":"panel.create","args":{"id":"curves","primitive":"series","bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
+          << R"({"name":"panel.create","args":{"id":"curves","kind":"series","bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
           << "\n"
-          << R"({"name":"panel.create","args":{"id":"accuracy","primitive":"series","bind":{"x":"metrics.step","y":["metrics.accuracy"]}}})"
+          << R"({"name":"panel.create","args":{"id":"accuracy","kind":"series","bind":{"x":"metrics.step","y":["metrics.accuracy"]}}})"
           << "\n"
-          << R"({"name":"panel.create","args":{"id":"rows","primitive":"table","bind":{"rows":"metrics"}}})" << "\n"
+          << R"({"name":"panel.create","args":{"id":"rows","kind":"table","bind":{"rows":"metrics"}}})" << "\n"
           << R"({"name":"layout.set","args":{"layout":{"root":"main","nodes":[)"
           << R"({"id":"main","split":"horizontal","ratio":0.6,"children":["curves","side"]},)"
           << R"({"id":"side","split":"tabs","children":["accuracy","rows"]}]}}})" << "\n"
@@ -625,9 +625,9 @@ TEST_CASE("builder app: non-closable panel and Lock Layout hide close controls a
         f << R"({"name":"data.import","args":{"paths":["data/run42_metrics.csv"],"run":true}})" << "\n"
           << R"({"name":"blueprint.new","args":{"title":"Lock Test"}})" << "\n"
           << R"({"name":"source.add","args":{"id":"metrics","catalog":"table:run42_metrics"}})" << "\n"
-          << R"({"name":"panel.create","args":{"id":"curves","primitive":"series","closable":false,"bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
+          << R"({"name":"panel.create","args":{"id":"curves","kind":"series","closable":false,"bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
           << "\n"
-          << R"({"name":"panel.create","args":{"id":"rows","primitive":"table","bind":{"rows":"metrics"}}})" << "\n"
+          << R"({"name":"panel.create","args":{"id":"rows","kind":"table","bind":{"rows":"metrics"}}})" << "\n"
           << R"({"name":"instrument.save","args":{"id":"lock-test","overwrite":true}})" << "\n"
           << R"({"name":"instrument.open","args":{"id":"lock-test"}})" << "\n";
     }

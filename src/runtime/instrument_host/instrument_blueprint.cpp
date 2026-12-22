@@ -1,5 +1,6 @@
 #include "runtime/instrument_host/instrument_blueprint.h"
 #include <core/blueprint/format.h>
+#include <core/blueprint/format_4.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -12,8 +13,8 @@ namespace caliper_host {
 static_assert(kMaxBlueprintFileBytes == blueprint::limits::kTextBytes,
               "the loader reads at most what the blueprint library parses");
 
-int64_t blueprint_runtime_min_format_version() { return blueprint::kFormatVersion; }
-int64_t blueprint_runtime_format_version() { return blueprint::kLatestFormatVersion; }
+int64_t blueprint_runtime_min_format_version() { return blueprint::kFormat4; }
+int64_t blueprint_runtime_format_version() { return blueprint::kFormatVersion; }
 
 namespace {
 BlueprintDiagnostic to_host(const blueprint::Diagnostic& d) {

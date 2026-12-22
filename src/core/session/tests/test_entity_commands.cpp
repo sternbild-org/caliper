@@ -32,7 +32,7 @@ blueprint::Blueprint make_blueprint() {
 }
 
 json entity_json(const std::string& path, const std::string& draw = "surface", const std::string& bind = "grid") {
-    return {{"path", path}, {"draw", draw}, {"bind", bind}};
+    return {{"path", path}, {"part", draw}, {"bind", bind}};
 }
 
 BlueprintEdit set_entity(const blueprint::Blueprint& s, const std::string& panel, const json& entity) {
@@ -114,7 +114,7 @@ TEST_CASE("entity commands: a bad entity is refused with the codec's diagnostic"
     BlueprintEdit e = set_entity(s, "world", {{"path", "t"}, {"bind", "grid"}});  // no draw
     CHECK_FALSE(e.error.ok());
     CHECK(e.error.code.rfind("blueprint.", 0) == 0);
-    BlueprintEdit f = set_entity(s, "world", {{"path", "t"}, {"draw", "cube"}, {"bind", "grid"}});
+    BlueprintEdit f = set_entity(s, "world", {{"path", "t"}, {"part", "cube"}, {"bind", "grid"}});
     CHECK_FALSE(f.error.ok());
     BlueprintEdit g = apply_blueprint_edit(s, "entity.set", {{"panel", "world"}, {"entity", "text"}});
     CHECK_FALSE(g.error.ok());

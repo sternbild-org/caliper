@@ -512,10 +512,11 @@ std::string no_blueprint_runtime_reason() {
     return "Requires the blueprint runtime, which this build of Caliper does not have.";
 }
 
-std::string blueprint_version_reason(int64_t blueprint_version, int64_t host_version) {
-    return "Written in blueprint format " + std::to_string(blueprint_version) +
-           "; this host reads blueprint format " + std::to_string(host_version) +
-           (blueprint_version > host_version ? " — update Caliper to open it." : ".");
+std::string blueprint_version_reason(int64_t blueprint_version, int64_t oldest, int64_t newest) {
+    const std::string reads = oldest == newest ? "format " + std::to_string(newest)
+                                               : "formats " + std::to_string(oldest) + " to " + std::to_string(newest);
+    return "Written in blueprint format " + std::to_string(blueprint_version) + "; this host reads blueprint " + reads +
+           (blueprint_version > newest ? " — update Caliper to open it." : ".");
 }
 
 std::string workspace_library_reason() {
@@ -741,7 +742,7 @@ void InstrumentLoader::blueprint_listing_checks(InstrumentEntry& a) const {
         a.status_text = no_blueprint_runtime_reason();
     } else if (version < blueprint_min_format_version() || version > blueprint_format_version()) {
         a.status = InstrumentStatus::Refused;
-        a.status_text = blueprint_version_reason(version, blueprint_format_version());
+        a.status_text = blueprint_version_reason(version, blueprint_min_format_version(), blueprint_format_version());
     } else {
         a.status = InstrumentStatus::Ready;
     }

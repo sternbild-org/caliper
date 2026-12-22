@@ -3261,7 +3261,7 @@ children = ["chart", "scene_a", "scene_b", "ui_p"]
     // Colliding path on destination appends _2 while keeping slash segments intact.
     const auto r_dup = rig.invoke(
         "entity.set",
-        {{"panel", "scene_a"}, {"entity", {{"path", "existing/dup"}, {"draw", "points"}, {"bind", {{"positions", "s_tens"}}}}}});
+        {{"panel", "scene_a"}, {"entity", {{"path", "existing/dup"}, {"part", "points"}, {"bind", {{"positions", "s_tens"}}}}}});
     REQUIRE_MESSAGE(r_dup.ok, r_dup.error.message);
     rig.pane->update();
     REQUIRE_MESSAGE(rig.pane->graph_connect("entity:scene_a/existing/dup", "scene", "panel:scene_b", "entities"),

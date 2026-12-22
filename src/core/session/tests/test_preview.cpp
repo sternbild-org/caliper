@@ -83,7 +83,7 @@ struct Fixture {
         ok(*s, "data.import", {{"paths", {"data/metrics.csv", "data/heat.safetensors"}}});
         ok(*s, "blueprint.new", {{"title", "Dashboard"}});
         ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-        ok(*s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
+        ok(*s, "panel.create", {{"id", "loss"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
     }
 
     std::size_t journal_lines() const { return read_journal(ws + "/journal/commands.jsonl").events.size(); }
@@ -96,7 +96,7 @@ struct Fixture {
         ok_in(*s, preview, "source.add", {{"id", "h"}, {"catalog", "tensor:heat_w"}});
         ok_in(*s, preview, "source.add",
               {{"id", "hn"}, {"from", "h"}, {"transform", {{{"op", "normalise"}, {"mode", "minmax"}}}}});
-        ok_in(*s, preview, "panel.create", {{"id", "heat"}, {"primitive", "heatmap"}, {"bind", {{"values", "hn"}}}});
+        ok_in(*s, preview, "panel.create", {{"id", "heat"}, {"kind", "heatmap"}, {"bind", {{"values", "hn"}}}});
     }
 };
 
@@ -147,7 +147,7 @@ TEST_CASE("three edits that build on each other stack on a preview and commit as
     CHECK(diff["panel"] == "loss");
     const std::string d = diff["diff"].get<std::string>();
     CHECK(d.find("+id = \"hn\"") != std::string::npos);
-    CHECK(d.find("+primitive = \"heatmap\"") != std::string::npos);
+    CHECK(d.find("+kind = \"heatmap\"") != std::string::npos);
     const PanelData drawn = f.s->resolve("heat", "widget-1");
     REQUIRE_MESSAGE(drawn.error.ok(), drawn.error.message);
     REQUIRE(drawn.slots.size() == 1);
@@ -334,13 +334,13 @@ TEST_CASE("previews expire after their idle time and are bounded in number, edit
 TEST_CASE("a preview of one panel changes only that panel, its sources and what it adds") {
     Fixture f("preview-scope");
     ok(*f.s, "source.add", {{"id", "h"}, {"catalog", "tensor:heat_w"}});
-    ok(*f.s, "panel.create", {{"id", "heat"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}});
+    ok(*f.s, "panel.create", {{"id", "heat"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}});
     CHECK(err(*f.s, "preview.begin", {{"panel", "nope"}}) == "panel.not_found");
     CHECK(err(*f.s, "preview.begin", {{"panel", "loss"}, {"source", "m"}}) == "preview.bad_scope");
     ok(*f.s, "preview.begin", {{"id", "w"}, {"panel", "loss"}});
     ok_in(*f.s, "w", "panel.patch", {{"id", "loss"}, {"patch", {{"title", "Loss"}}}});
     ok_in(*f.s, "w", "source.patch", {{"id", "m"}, {"patch", {{"catalog", "table:metrics"}}}});
-    ok_in(*f.s, "w", "panel.create", {{"id", "t"}, {"primitive", "table"}, {"bind", {{"rows", "m"}}}});
+    ok_in(*f.s, "w", "panel.create", {{"id", "t"}, {"kind", "table"}, {"bind", {{"rows", "m"}}}});
     ok_in(*f.s, "w", "layout.place", {{"panel", "t"}, {"target", "heat"}, {"where", "below"}});
     ok_in(*f.s, "w", "panel.remove", {{"id", "t"}});
     CHECK(err_in(*f.s, "w", "panel.patch", {{"id", "heat"}, {"patch", {{"title", "No"}}}}) == "preview.out_of_scope");

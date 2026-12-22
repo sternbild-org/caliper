@@ -102,7 +102,7 @@ TEST_CASE("a patch that does not decode is refused and leaves the blueprint unch
     CHECK(has(unknown.diagnostics, "blueprint.unknown_key", "panel[0].colour"));
 
     // Changing the primitive keeps options the new primitive does not take.
-    auto prim = cs::patch_panel(before, "heat", json::parse(R"({"primitive": "table"})"));
+    auto prim = cs::patch_panel(before, "heat", json::parse(R"({"kind": "table"})"));
     CHECK_FALSE(prim.applied);
     CHECK(has(prim.diagnostics, "blueprint.unknown_slot", "panel[0].bind.values"));
     CHECK(has(prim.diagnostics, "blueprint.unknown_option", "panel[0].options.colormap"));
@@ -174,12 +174,12 @@ TEST_CASE("a control takes a merge patch like a panel") {
 
 TEST_CASE("a patch that makes a panel a scene keeps the blueprint at version 4") {
     cs::Blueprint s = example();
-    REQUIRE(s.version == 4);
+    REQUIRE(s.version == 5);
     REQUIRE_FALSE(s.panels.empty());
     const std::string id = s.panels[0].id;
-    auto r = cs::patch_panel(s, id, json::parse(R"({"primitive": "scene", "bind": null, "options": null})"));
+    auto r = cs::patch_panel(s, id, json::parse(R"({"kind": "scene", "bind": null, "options": null})"));
     CHECK(r.applied);
-    CHECK(r.blueprint.version == 4);
+    CHECK(r.blueprint.version == 5);
     CHECK(r.blueprint.panels[0].primitive == cs::Primitive::scene);
     CHECK(has(r.diagnostics, "blueprint.missing_slot", "panel[0].bind.scene"));
 }

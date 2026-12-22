@@ -130,7 +130,7 @@ TEST_CASE("a restored instrument adopts only a verified bundled replacement") {
     }
     SUBCASE("an open preview keeps its base and edits") {
         run(*session, "preview.begin", {{"id", "work"}});
-        run(*session, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Note"}}}}, "work");
+        run(*session, "panel.create", {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "Note"}}}}, "work");
         has_preview = true;
     }
     SUBCASE("an external edit after a verified update stays an external edit") {
@@ -262,7 +262,7 @@ TEST_CASE("instrument.save writes what the loader lists, validates and reads bac
     run(s, "data.import", {{"paths", {"data/metrics.csv"}}});
     run(s, "blueprint.new", {{"title", "Loss view"}, {"description", "Loss over steps."}});
     run(s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-    run(s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
+    run(s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
     run(s, "instrument.save", {{"id", "loss_view"}});
     // A copy under a second id, and a library instrument's files dropped into
     // the workspace's folder beside them, which the loader must refuse.
@@ -326,7 +326,7 @@ TEST_CASE("rescan_workspace lists an instrument saved after the scan, at the wor
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     caliper_builder::Session& s = *opened.session;
     run(s, "blueprint.new", {{"title", "First"}});
-    run(s, "panel.create", {{"id", "t"}, {"primitive", "text"}, {"options", {{"text", "one"}}}});
+    run(s, "panel.create", {{"id", "t"}, {"kind", "text"}, {"options", {{"text", "one"}}}});
     run(s, "instrument.save");
 
     InstrumentLoader L(host_caps(), (t.path / "data").string());
@@ -341,7 +341,7 @@ TEST_CASE("rescan_workspace lists an instrument saved after the scan, at the wor
     // A second instrument saved during the session appears without a new scan;
     // the first is not listed twice.
     run(s, "blueprint.new", {{"title", "Second"}});
-    run(s, "panel.create", {{"id", "t"}, {"primitive", "text"}, {"options", {{"text", "two"}}}});
+    run(s, "panel.create", {{"id", "t"}, {"kind", "text"}, {"options", {{"text", "two"}}}});
     run(s, "instrument.save");
     CHECK(L.rescan_workspace() == 2);
     REQUIRE(L.count() == 2);

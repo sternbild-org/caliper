@@ -40,7 +40,7 @@ def test_a_turn_through_the_cpp_client(tmp_path):
                 tool_use("toolu_list", "catalog_list", {"kind": "table"}), stop="tool_use",
                 usage={"input_tokens": 30, "output_tokens": 10, "cache_creation_input_tokens": 9000}),
         message(text("Adding the panel and saving."),
-                tool_use("toolu_panel", "panel_create", {"id": "loss", "primitive": "series",
+                tool_use("toolu_panel", "panel_create", {"id": "loss", "kind": "series",
                                                          "bind": {"y": "metrics.loss"}}),
                 tool_use("toolu_save", "instrument_save", {"id": "demo"}), stop="tool_use",
                 usage={"input_tokens": 20, "output_tokens": 15, "cache_read_input_tokens": 9000}),
@@ -178,7 +178,7 @@ def test_agent_builds_mnist_dashboard_instrument(tmp_path):
             text("Creating the UI panel with custom bind slots and attaching the piece."),
             tool_use("toolu_panel", "panel_create", {
                 "id": "mnist_ctrl",
-                "primitive": "ui",
+                "kind": "ui",
                 "title": "MNIST Training Control",
                 "bind": {"loss": "loss_win", "logits": "logits", "labels": "labels"},
                 "options": {"select": {"state": "selected_digit", "field": "index"}},
@@ -225,6 +225,6 @@ def test_agent_builds_mnist_dashboard_instrument(tmp_path):
     }
     panel_calls = fake.commands("panel.create", dry=False)
     assert len(panel_calls) == 1
-    assert panel_calls[0]["args"]["primitive"] == "ui"
+    assert panel_calls[0]["args"]["kind"] == "ui"
     assert panel_calls[0]["args"]["bind"] == {"loss": "loss_win", "logits": "logits", "labels": "labels"}
 

@@ -58,8 +58,8 @@ TEST_CASE("a tensor binding resolves to the tensor after every transform down th
     ok(*f.s, "source.add", {{"id", "mean"}, {"from", "acts"},
                             {"transform", {{{"op", "reduce"}, {"axis", 1}, {"fn", "mean"}}}}});  // [8, 11]
     ok(*f.s, "source.add", {{"id", "unit"}, {"from", "mean"}, {"transform", {{{"op", "normalise"}, {"mode", "minmax"}}}}});
-    ok(*f.s, "panel.create", {{"id", "heat"}, {"primitive", "heatmap"}, {"bind", {{"values", "acts"}}}});
-    ok(*f.s, "panel.create", {{"id", "line"}, {"primitive", "series"}, {"bind", {{"x", "mean"}, {"y", {"unit", "mean"}}}}});
+    ok(*f.s, "panel.create", {{"id", "heat"}, {"kind", "heatmap"}, {"bind", {{"values", "acts"}}}});
+    ok(*f.s, "panel.create", {{"id", "line"}, {"kind", "series"}, {"bind", {{"x", "mean"}, {"y", {"unit", "mean"}}}}});
 
     const PanelData heat = f.s->resolve("heat");
     REQUIRE_MESSAGE(heat.error.ok(), heat.error.message);
@@ -87,12 +87,12 @@ TEST_CASE("columns and tables resolve through the store's bounded query") {
     ok(*f.s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
     ok(*f.s, "source.add", {{"id", "q"}, {"sql", "SELECT step * 2 AS twice, label FROM metrics WHERE step < 3 ORDER BY step"}});
     ok(*f.s, "source.add", {{"id", "alias"}, {"from", "m"}});
-    ok(*f.s, "panel.create", {{"id", "line"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", {"m.loss"}}}}});
-    ok(*f.s, "panel.create", {{"id", "alias"}, {"primitive", "histogram"}, {"bind", {{"values", "alias.loss"}}}});
-    ok(*f.s, "panel.create", {{"id", "rows"}, {"primitive", "table"}, {"bind", {{"rows", "m"}}},
+    ok(*f.s, "panel.create", {{"id", "line"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", {"m.loss"}}}}});
+    ok(*f.s, "panel.create", {{"id", "alias"}, {"kind", "histogram"}, {"bind", {{"values", "alias.loss"}}}});
+    ok(*f.s, "panel.create", {{"id", "rows"}, {"kind", "table"}, {"bind", {{"rows", "m"}}},
                               {"options", {{"columns", {"label", "step"}}}}});
-    ok(*f.s, "panel.create", {{"id", "sql"}, {"primitive", "table"}, {"bind", {{"rows", "q"}}}});
-    ok(*f.s, "panel.create", {{"id", "last"}, {"primitive", "text"}, {"bind", {{"value", "q.label"}}}});
+    ok(*f.s, "panel.create", {{"id", "sql"}, {"kind", "table"}, {"bind", {{"rows", "q"}}}});
+    ok(*f.s, "panel.create", {{"id", "last"}, {"kind", "text"}, {"bind", {{"value", "q.label"}}}});
 
     const PanelData line = f.s->resolve("line");
     REQUIRE_MESSAGE(line.error.ok(), line.error.message);
@@ -132,9 +132,9 @@ TEST_CASE("the bounds cut rows and refuse a tensor that grows too large") {
     ok(*f.s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
     ok(*f.s, "source.add", {{"id", "q"}, {"sql", "SELECT step, loss FROM metrics"}});
     ok(*f.s, "source.add", {{"id", "a"}, {"catalog", "tensor:acts_x"}, {"transform", {{{"op", "normalise"}, {"mode", "l2"}}}}});
-    ok(*f.s, "panel.create", {{"id", "one"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}});
-    ok(*f.s, "panel.create", {{"id", "two"}, {"primitive", "table"}, {"bind", {{"rows", "q"}}}});
-    ok(*f.s, "panel.create", {{"id", "big"}, {"primitive", "histogram"}, {"bind", {{"values", "a"}}}});
+    ok(*f.s, "panel.create", {{"id", "one"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}});
+    ok(*f.s, "panel.create", {{"id", "two"}, {"kind", "table"}, {"bind", {{"rows", "q"}}}});
+    ok(*f.s, "panel.create", {{"id", "big"}, {"kind", "histogram"}, {"bind", {{"values", "a"}}}});
     const PanelData one = f.s->resolve("one");
     REQUIRE(one.error.ok());
     CHECK(one.slots[0].values.size() == 4);
@@ -152,9 +152,9 @@ TEST_CASE("sources the session cannot read answer clearly") {
     ok(*f.s, "source.add", {{"id", "live"}, {"catalog", "live:attn.weights"}});
     ok(*f.s, "source.add", {{"id", "gone"}, {"catalog", "tensor:not_loaded"}});
     ok(*f.s, "source.add", {{"id", "bad"}, {"sql", "SELECT * FROM nowhere"}});
-    ok(*f.s, "panel.create", {{"id", "a"}, {"primitive", "heatmap"}, {"bind", {{"values", "live"}}}});
-    ok(*f.s, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "gone"}}}});
-    ok(*f.s, "panel.create", {{"id", "c"}, {"primitive", "table"}, {"bind", {{"rows", "bad"}}}});
+    ok(*f.s, "panel.create", {{"id", "a"}, {"kind", "heatmap"}, {"bind", {{"values", "live"}}}});
+    ok(*f.s, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "gone"}}}});
+    ok(*f.s, "panel.create", {{"id", "c"}, {"kind", "table"}, {"bind", {{"rows", "bad"}}}});
     CHECK(f.s->resolve("a").error.code == "resolve.unavailable");
     CHECK(f.s->resolve("b").error.code == "catalog.not_found");
     CHECK(f.s->resolve("c").error.code == "resolve.query_failed");

@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:caliper:schema:blueprint:v4",
-  "title": "Caliper blueprint, version 4, canonical JSON form",
-  "description": "The structure, types, keys, enumerations, ranges, slots and options of a blueprint in version 4. References, cycles, layout placement, shapes and columns are checked by the blueprint library's validator, not by this schema. See design/blueprint-format.md, design/instruments.md and design/gpu-programs.md.",
+  "$id": "urn:caliper:schema:blueprint:v5",
+  "title": "Caliper blueprint, version 5, canonical JSON form",
+  "description": "The structure, types, keys, enumerations, ranges, slots and options of a blueprint in version 5. References, cycles, layout placement, shapes and columns are checked by the blueprint library's validator, not by this schema. See design/blueprint-format.md, design/instruments.md and design/gpu-programs.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["caliper_blueprint"],
   "properties": {
-    "caliper_blueprint": { "const": 4 },
+    "caliper_blueprint": { "const": 5 },
     "instrument": { "$ref": "#/$defs/instrument" },
     "source": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/source" } },
     "panel": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/panel" } },
@@ -259,10 +259,10 @@
     "panel_series": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive", "bind"],
+      "required": ["id", "kind", "bind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "series" },
+        "kind": { "const": "series" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -300,10 +300,10 @@
     "panel_heatmap": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive", "bind"],
+      "required": ["id", "kind", "bind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "heatmap" },
+        "kind": { "const": "heatmap" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -332,10 +332,10 @@
     "panel_points": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive", "bind"],
+      "required": ["id", "kind", "bind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "points" },
+        "kind": { "const": "points" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -375,10 +375,10 @@
     "panel_histogram": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive", "bind"],
+      "required": ["id", "kind", "bind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "histogram" },
+        "kind": { "const": "histogram" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -407,10 +407,10 @@
     "panel_table": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive", "bind"],
+      "required": ["id", "kind", "bind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "table" },
+        "kind": { "const": "table" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -441,10 +441,10 @@
     "panel_image": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive", "bind"],
+      "required": ["id", "kind", "bind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "image" },
+        "kind": { "const": "image" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -472,10 +472,10 @@
     "panel_text": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive"],
+      "required": ["id", "kind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "text" },
+        "kind": { "const": "text" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -506,10 +506,10 @@
     "panel_scene": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive"],
+      "required": ["id", "kind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "scene" },
+        "kind": { "const": "scene" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -523,7 +523,7 @@
           "additionalProperties": false,
           "properties": {
             "up": { "enum": ["+x", "-x", "+y", "-y", "+z", "-z"] },
-            "view_camera": {
+            "camera": {
               "anyOf": [
                 { "type": "string", "minLength": 1, "maxLength": 255 },
                 {
@@ -561,7 +561,7 @@
                 { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 } }
               ]
             },
-            "views": {
+            "cameras": {
               "type": "array",
               "maxItems": 16,
               "items": {
@@ -589,10 +589,10 @@
     "panel_ui": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "primitive"],
+      "required": ["id", "kind"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "primitive": { "const": "ui" },
+        "kind": { "const": "ui" },
         "title": { "$ref": "#/$defs/title" },
         "closable": { "type": "boolean" },
         "bind": {
@@ -966,10 +966,10 @@
     "entity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "draw", "bind"],
+      "required": ["path", "part", "bind"],
       "properties": {
         "path": { "$ref": "#/$defs/blueprint_entity_path" },
-        "draw": { "enum": ["points", "lines", "surface"] },
+        "part": { "enum": ["points", "lines", "surface"] },
         "title": { "$ref": "#/$defs/title" },
         "bind": {
           "anyOf": [
@@ -991,7 +991,7 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "draw": { "const": "surface" } }, "required": ["draw"] },
+          "if": { "properties": { "part": { "const": "surface" } }, "required": ["part"] },
           "then": {
             "properties": {
               "options": {
@@ -1010,11 +1010,11 @@
           }
         },
         {
-          "if": { "properties": { "draw": { "const": "lines" } }, "required": ["draw"] },
+          "if": { "properties": { "part": { "const": "lines" } }, "required": ["part"] },
           "then": { "properties": { "options": { "properties": { "size_px": false, "shape": false } } } }
         },
         {
-          "if": { "properties": { "draw": { "const": "points" } }, "required": ["draw"] },
+          "if": { "properties": { "part": { "const": "points" } }, "required": ["part"] },
           "then": { "properties": { "options": { "properties": { "mode": false, "width_px": false } } } }
         }
       ]

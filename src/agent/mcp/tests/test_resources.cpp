@@ -193,7 +193,7 @@ TEST_CASE("the blueprint format v4 schema resource serves its text and disappear
     const auto entries = store.list();
     REQUIRE(entries.size() == 1);
     CHECK(entries[0].uri == kBlueprintSchemaUri);
-    CHECK(entries[0].name == "caliper-blueprint-v4.schema.json");
+    CHECK(entries[0].name == "caliper-blueprint-v5.schema.json");
     CHECK(entries[0].mime_type == "application/schema+json");
     const ResourceContent v2 = store.read(kBlueprintSchemaUri);
     REQUIRE(v2.error.ok());

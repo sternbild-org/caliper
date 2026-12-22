@@ -92,7 +92,7 @@ def tracked(run_agent):
 def test_the_messages_of_many_turns_follow_the_protocol(tracked, caliper):
     steps = [
         message(thinking("Look."), text("Adding a panel."),
-                tool_use("p1", "panel_create", {"id": "heat", "primitive": "heatmap", "bind": {"values": "x"}}),
+                tool_use("p1", "panel_create", {"id": "heat", "kind": "heatmap", "bind": {"values": "x"}}),
                 tool_use("c1", "capture_frame", {}), stop="tool_use"),
         {"error": {"status": 529, "body": {"type": "error", "error": {"type": "overloaded_error",
                                                                       "message": "Overloaded"}}}},

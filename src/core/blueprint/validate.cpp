@@ -114,7 +114,7 @@ public:
         : blueprint_(blueprint), resolver_(resolver), report_(report), sink_(report.diagnostics) {}
 
     void run() {
-        if (blueprint_.version < kFormatVersion || blueprint_.version > kLatestFormatVersion) {
+        if (blueprint_.version != kFormatVersion) {
             sink_.error(caliper_codes::kBlueprintUnsupportedVersion,
                         "This blueprint has format version " + std::to_string(blueprint_.version) +
                             ", and this reader knows format version " + std::to_string(kFormatVersion) + ".",
@@ -638,9 +638,9 @@ private:
 
     void scene_options(const SceneOptions& o, const std::string& op) {
         if (o.view_camera.is_string()) {
-            text(o.view_camera.get<std::string>(), op + ".view_camera", 255, TextKind::line, false);
+            text(o.view_camera.get<std::string>(), op + ".camera", 255, TextKind::line, false);
         } else if (o.view_camera.is_object()) {
-            const std::string cp = op + ".view_camera";
+            const std::string cp = op + ".camera";
             if (auto d = o.view_camera.find("distance"); d != o.view_camera.end() && d->is_number() &&
                                                          !(d->get<double>() >= 0))
                 sink_.error(caliper_codes::kBlueprintOutOfRange, cp + ".distance must not be below 0.", cp + ".distance");

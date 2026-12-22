@@ -204,8 +204,8 @@ TEST_CASE("a version 4 document with every interactive key reads into the expect
     auto r = parse(kInstrumentDocument);
     REQUIRE_MESSAGE(r.ok(), dump(r.diagnostics));
     const cs::Blueprint& s = r.blueprint;
-    CHECK(s.version == 4);
-    CHECK(cs::required_version(s) == 4);
+    CHECK(s.version == 5);
+    CHECK(cs::required_version(s) == 5);
 
     REQUIRE(s.sources.size() == 5);
     CHECK(s.sources[0].history == std::optional<std::int64_t>(2048));
@@ -342,7 +342,7 @@ TEST_CASE("the document with every interactive key round trips through canonical
     auto first = parse(kInstrumentDocument);
     REQUIRE_MESSAGE(first.ok(), dump(first.diagnostics));
     const std::string text = cs::to_toml(first.blueprint);
-    CHECK(text.find("caliper_blueprint = 4\n") == 0);
+    CHECK(text.find("caliper_blueprint = 5\n") == 0);
     CHECK(text.find("\n[[state]]\nid = \"token\"\n") != std::string::npos);
     CHECK(text.find("[[state]]") < text.find("[[panel]]"));
     CHECK(text.find("[[panel]]\nid = \"world\"") < text.find("  [[panel.entity]]\n  path = \"terrain\"\n"));
@@ -401,15 +401,15 @@ TEST_CASE("the item decoders and writers of state, entity and annotation agree w
     REQUIRE_MESSAGE(annotation_back.ok(), dump(annotation_back.diagnostics));
     CHECK(annotation_back.value == s.panels[0].annotations[1]);
 
-    auto bad = cs::entity_from_json(json{{"path", "a"}, {"draw", "mesh"}, {"bind", "src"}}, "panel[0].entity[0]");
+    auto bad = cs::entity_from_json(json{{"path", "a"}, {"part", "mesh"}, {"bind", "src"}}, "panel[0].entity[0]");
     CHECK_FALSE(bad.ok());
-    CHECK(has(bad.diagnostics, "blueprint.bad_value", "panel[0].entity[0].draw"));
+    CHECK(has(bad.diagnostics, "blueprint.bad_value", "panel[0].entity[0].part"));
     auto missing = cs::state_from_json(json{{"id", "t"}});
     CHECK(has(missing.diagnostics, "blueprint.missing_key", "state.type"));
 }
 
 TEST_CASE("retired blueprint versions are refused") {
-    for (int v : {0, 1, 2, 3, 5}) {
+    for (int v : {0, 1, 2, 3, 6}) {
         CAPTURE(v);
         auto r = parse("caliper_blueprint = " + std::to_string(v) + "\n"
                        "[[state]]\nid = \"t\"\ntype = \"number\"\n");
@@ -468,7 +468,7 @@ TEST_CASE("the types of the interactive keys are checked") {
     CHECK(has(diagnostics("[[source]]\nid = \"s\"\ncatalog = \"live:x\"\nhistory = \"many\"\n"), "blueprint.wrong_type",
               "source[0].history"));
     CHECK(has(diagnostics("[[panel]]\nid = \"p\"\nprimitive = \"scene\"\noptions = { views = [{ name = \"v\" }] }\n"),
-              "blueprint.missing_key", "panel[0].options.views[0].target"));
+              "blueprint.missing_key", "panel[0].options.cameras[0].target"));
     CHECK(has(diagnostics("[[panel]]\nid = \"p\"\nprimitive = \"scene\"\noptions = { legend = \"always\" }\n"),
               "blueprint.bad_value", "panel[0].options.legend"));
     CHECK(has(diagnostics("[[panel]]\nid = \"p\"\nprimitive = \"scene\"\noptions = { box = [1, 2] }\n"),
@@ -479,7 +479,7 @@ TEST_CASE("the types of the interactive keys are checked") {
               "blueprint.missing_key", "panel[0].options.format"));
     CHECK(has(diagnostics("[[panel]]\nid = \"p\"\nprimitive = \"scene\"\n  [[panel.entity]]\n  path = \"a\"\n"
                           "  bind = \"s\"\n"),
-              "blueprint.missing_key", "panel[0].entity[0].draw"));
+              "blueprint.missing_key", "panel[0].entity[0].part"));
     CHECK(has(diagnostics("[[panel]]\nid = \"p\"\nprimitive = \"scene\"\n  [[panel.entity]]\n  path = \"a\"\n"
                           "  draw = \"points\"\n  bind = \"s\"\n  pose = { position = [1, 2] }\n"),
               "blueprint.wrong_type", "panel[0].entity[0].pose.position"));
@@ -510,17 +510,17 @@ TEST_CASE("a blueprint built in code uses format version 4") {
         cs::Blueprint s;
         return s;
     };
-    CHECK(base().version == 4);
-    CHECK(cs::required_version(base()) == 4);
+    CHECK(base().version == 5);
+    CHECK(cs::required_version(base()) == 5);
 
     cs::Blueprint with_state = base();
     with_state.states.push_back(cs::StateVar{});
-    CHECK(cs::required_version(with_state) == 4);
+    CHECK(cs::required_version(with_state) == 5);
 
     cs::Blueprint with_history = base();
     with_history.sources.emplace_back();
     with_history.sources[0].history = 4;
-    CHECK(cs::required_version(with_history) == 4);
+    CHECK(cs::required_version(with_history) == 5);
 }
 
 TEST_CASE("the validator refuses no key of the instrument document as not built") {

@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <core/blueprint/blueprint.h>
+#include <core/blueprint/format.h>
 
 namespace caliper_builder::blueprint::detail {
 
@@ -82,6 +83,10 @@ private:
 // reported an error.
 bool check_values(const json& v, const std::string& path, int depth, std::size_t& count, Sink& sink,
                   bool allow_null = false, std::size_t max_values = limits::kValues);
+
+// Decodes a whole document, after the conversion of a format 4 document to format 5. `positions`,
+// when given, are the positions of a parsed TOML text, and they move with the converted keys.
+ParseResult decode_document(const json& document, std::size_t max_values, SourceMap* positions = nullptr);
 
 // The decoders of format.cpp, shared with patch.cpp.
 Source decode_source(const json& item, const std::string& path, Sink& sink);

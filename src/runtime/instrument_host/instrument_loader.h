@@ -155,7 +155,7 @@ int64_t blueprint_format_version();
 
 // Refusal and failure texts of kind = "blueprint" instruments (docs/reference/refusal-messages.md).
 std::string no_blueprint_runtime_reason();
-std::string blueprint_version_reason(int64_t blueprint_version, int64_t host_version);
+std::string blueprint_version_reason(int64_t blueprint_version, int64_t oldest, int64_t newest);
 std::string workspace_library_reason();
 // The text a Ready kind = "blueprint" instrument keeps after launch(): instruments
 // written as blueprints open as a page, which the loader does not draw. The app opens

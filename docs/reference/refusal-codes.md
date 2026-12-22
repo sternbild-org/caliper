@@ -195,7 +195,7 @@ Codes under `blueprint.*` originate from `src/core/blueprint/validate.cpp`.
 | `blueprint.unknown_key` | `src/core/blueprint/json_form.cpp` | A blueprint table or transform contains an unrecognized key. |
 | `blueprint.unknown_option` | `src/core/blueprint/validate.cpp` | A panel, control, entity, or annotation declares an option key unsupported by that kind. |
 | `blueprint.unknown_panel` | `src/core/blueprint/validate.cpp` | A layout leaf, reference, or target names a panel ID absent from the blueprint. |
-| `blueprint.unknown_primitive` | `src/core/blueprint/json_form.cpp` | A panel declares a `primitive` outside the supported primitive set. |
+| `blueprint.unknown_primitive` | `src/core/blueprint/json_form.cpp` | A panel declares a `kind` outside the supported panel kinds. |
 | `blueprint.unknown_slot` | `src/core/blueprint/validate.cpp` | A panel or entity declares a slot absent from that primitive or entity kind. |
 | `blueprint.unknown_source` | `src/core/blueprint/validate.cpp` | A derived source, panel, entity, or control names a source ID absent from the blueprint. |
 | `blueprint.unknown_state` | `src/core/blueprint/validate_references.cpp` | A reference, control, or bound text names a state variable absent from the blueprint. |

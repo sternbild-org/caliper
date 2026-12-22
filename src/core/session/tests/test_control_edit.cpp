@@ -183,7 +183,7 @@ TEST_CASE("control commands: create, patch and remove edit the open blueprint wi
 TEST_CASE("control commands: a control placed below a scene panel, and the version raise is one undo step") {
     auto s = open_session(fresh_dir("control_edit_place") + "/workspace");
     ok(*s, "blueprint.new");
-    ok(*s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*s, "panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
     const blueprint::Blueprint before = s->open_blueprint()->blueprint;
     ok(*s, "control.create",
        {{"id", "lr"}, {"kind", "slider"}, {"bind", "param:lr"}, {"place", {{"target", "world"}, {"where", "below"}, {"ratio", 0.15}}}});

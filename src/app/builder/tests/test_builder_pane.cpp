@@ -656,7 +656,7 @@ TEST_CASE("builder pane: drops on a slot, on edges, in a centre and at the whole
     CHECK(c[0].args["patch"]["bind"]["y"] == json::array({"run42_metrics.loss", "run42_metrics.accuracy"}));
     // A source dropped on a panel's edge: a new panel of its default primitive there.
     c = gesture(r, "table above", [&] { return p.drop(source("blueprint:run42_metrics"), at(DropZone::edge, "series", "above")); });
-    CHECK(c.back().args["primitive"] == "series");
+    CHECK(c.back().args["kind"] == "series");
     CHECK(c.back().args["place"]["where"] == "above");
     const std::string second = p.focused_panel();
     CHECK(second == "series-2");
@@ -1240,7 +1240,7 @@ TEST_CASE("builder pane: pieces in Sources, and a piece dropped on a scene panel
     write_pieces(r.ws);
     cb::CommandInvocation inv;
     inv.name = "panel.create";
-    inv.args = {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}},
+    inv.args = {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}},
                 {"place", {{"target", "rows"}, {"where", "beside"}}}};
     inv.origin = cb::CommandOrigin::builder;
     const cb::CommandResult made = r.s->invoke(inv);
@@ -1326,7 +1326,7 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
         const auto result = r.s->invoke(std::move(inv));
         REQUIRE_MESSAGE(result.ok, result.error.message);
     };
-    command("panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    command("panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
     pane.update();
     const std::string key = "piece:workspace/glow@1";
     REQUIRE(pane.find_source(key));

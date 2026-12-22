@@ -331,7 +331,7 @@ def test_null_optional_arguments_are_left_out_as_the_command_layer_reads_them(ru
 
 def test_input_that_fails_its_schema_is_not_run(run_agent, caliper):
     steps = [
-        message(tool_use("toolu_bad", "panel_create", {"id": "Bad Id!", "primitive": "heatmap", "bind": {"values": "entropy"}}), stop="tool_use"),
+        message(tool_use("toolu_bad", "panel_create", {"id": "Bad Id!", "kind": "heatmap", "bind": {"values": "entropy"}}), stop="tool_use"),
         message(tool_use("toolu_trunc", "catalog_describe", raw='{"id": "table:run'), stop="tool_use"),
         message(text("I will fix the id.")),
     ]
@@ -615,7 +615,7 @@ def test_destructive_command_asks_and_acts_on_the_answer(run_agent, caliper):
 def test_blueprint_edits_are_previewed_and_shown_as_diffs_before_they_run(run_agent, caliper):
     before_text = caliper.blueprint_text
     new_text = before_text + '\n[[source]]\nid = "loss"\nsql = "SELECT 1"\n'
-    panel = {"id": "heat", "primitive": "heatmap", "bind": {"values": "entropy"}}
+    panel = {"id": "heat", "kind": "heatmap", "bind": {"values": "entropy"}}
     steps = [message(tool_use("toolu_p", "panel_create", panel),
                      tool_use("toolu_t", "blueprint_set_text", {"text": new_text}), stop="tool_use"),
              message(text("Done."))]
@@ -653,8 +653,8 @@ def test_a_preview_without_change_or_refused_asks_nothing(run_agent, caliper):
     caliper.blueprint_text += '\n[[panel]]\nid = "demo"\nprimitive = "text"\n'
     same = caliper.blueprint_text
     steps = [message(tool_use("t_same", "blueprint_set_text", {"text": same}),
-                     tool_use("t_dup", "panel_create", {"id": "demo", "primitive": "text"}),
-                     tool_use("t_own", "panel_create", {"id": "heat", "primitive": "heatmap",
+                     tool_use("t_dup", "panel_create", {"id": "demo", "kind": "text"}),
+                     tool_use("t_own", "panel_create", {"id": "heat", "kind": "heatmap",
                                                         "bind": {"values": "x"}, "dry_run": True}),
                      stop="tool_use"),
              message(text("Nothing to do."))]
@@ -676,8 +676,8 @@ def test_a_preview_without_change_or_refused_asks_nothing(run_agent, caliper):
 
 
 def test_allow_always_stops_asking_for_blueprint_changes_but_not_for_destructive_ones(run_agent, caliper):
-    steps = [message(tool_use("t1", "panel_create", {"id": "a", "primitive": "series", "bind": {"y": "loss.loss"}}), stop="tool_use"),
-             message(tool_use("t2", "panel_create", {"id": "b", "primitive": "series", "bind": {"y": "loss.loss"}}),
+    steps = [message(tool_use("t1", "panel_create", {"id": "a", "kind": "series", "bind": {"y": "loss.loss"}}), stop="tool_use"),
+             message(tool_use("t2", "panel_create", {"id": "b", "kind": "series", "bind": {"y": "loss.loss"}}),
                      tool_use("t3", "loader_delete", {"id": "old"}), stop="tool_use"),
              message(text("Done."))]
     agent, _ = run_agent(steps)
@@ -703,11 +703,11 @@ def test_what_caliper_reviews_itself_is_not_asked_twice(run_agent, caliper):
     # sidecar sends no permission request and no dry run for them.
     caliper.handlers["review.status"] = lambda args: {"ok": True, "result": {
         "origin": "agent", "blueprint_edits": True, "destructive": True}}
-    panel = {"id": "heat", "primitive": "heatmap", "bind": {"values": "entropy"}}
+    panel = {"id": "heat", "kind": "heatmap", "bind": {"values": "entropy"}}
     steps = [message(tool_use("t_p", "panel_create", panel),
                      tool_use("t_d", "loader_delete", {"id": "old"}), stop="tool_use"),
              message(text("Done.")),
-             message(tool_use("t_q", "panel_create", {"id": "q", "primitive": "text"}),
+             message(tool_use("t_q", "panel_create", {"id": "q", "kind": "text"}),
                      tool_use("t_e", "loader_delete", {"id": "older"}), stop="tool_use"),
              message(text("Done again."))]
     agent, _ = run_agent(steps)

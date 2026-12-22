@@ -712,7 +712,7 @@ PanePlan BuilderPane::plan_new_panel(const std::string& key, const std::string& 
     std::string hint;   // why the source does not fit, when it binds nothing
     if (key.empty()) {
         // No source: only a text panel stands alone, with its text.
-        create = {{"primitive", blueprint::to_string(p)}};
+        create = {{"kind", blueprint::to_string(p)}};
         if (p == Primitive::text) create["options"] = {{"text", "Text"}};
     } else {
         Resolved r = resolve_row(key);
@@ -722,7 +722,7 @@ PanePlan BuilderPane::plan_new_panel(const std::string& key, const std::string& 
         }
         if (r.add) cmds.push_back(*r.add);
         if (!primitive) p = pane_default_primitive(r.shape, column);
-        create = {{"primitive", blueprint::to_string(p)}};
+        create = {{"kind", blueprint::to_string(p)}};
         const auto bind = pane_auto_bind(p, r.id, r.shape, column);
         if (bind) create["bind"] = pane_bind_json(*bind);
         else if (p == Primitive::text) create["options"] = {{"text", "Text"}};
@@ -982,7 +982,7 @@ bool BuilderPane::set_primitive(Primitive prim) {
     const blueprint::Panel* p = panel();
     if (!p) return refuse(Error(caliper_codes::kPanelNotFound, "No panel is focused.", ""));
     if (p->primitive == prim) return true;
-    json patch = {{"primitive", blueprint::to_string(prim)}};
+    json patch = {{"kind", blueprint::to_string(prim)}};
     // The slots and options the new primitive does not take are dropped;
     // with its required slots unbound, the panel's first source is bound by
     // the pane's rules.
@@ -998,7 +998,7 @@ bool BuilderPane::set_primitive(Primitive prim) {
         if (!keep.count(slot)) bind[slot] = nullptr;
     }
     {
-        PanePlan trial = simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"primitive", blueprint::to_string(prim)},
+        PanePlan trial = simulate({invocation("panel.patch", {{"id", p->id}, {"patch", {{"kind", blueprint::to_string(prim)},
                                                                                     {"bind", bind}}}})});
         if (trial.refusal && !first_source.empty()) {
             const auto it = blueprint_shapes_.find(first_source);

@@ -277,11 +277,11 @@ public:
         if (auto panels = j.find("panel"); panels != j.end()) {
             for (const json& p : *panels) {
                 out_ += "\n[[panel]]\n";
-                table(p, {"id", "primitive", "title", "closable", "bind", "options", "x"}, false, "");
+                table(p, {"id", "kind", "title", "closable", "bind", "options", "x"}, false, "");
                 if (auto es = p.find("entity"); es != p.end()) {
                     for (const json& e : *es) {
                         out_ += "  [[panel.entity]]\n";
-                        table(e, {"path", "draw", "title", "bind", "options", "pose", "x"}, false, "  ");
+                        table(e, {"path", "part", "title", "bind", "options", "pose", "x"}, false, "  ");
                     }
                 }
                 if (auto as = p.find("annotation"); as != p.end()) {
@@ -507,7 +507,7 @@ ParseResult parse_toml(std::string_view text) {
         if (converted) {
             std::size_t count = 0;
             if (detail::check_values(doc, "", 0, count, sink)) {
-                ParseResult decoded = from_json(doc);
+                ParseResult decoded = detail::decode_document(doc, limits::kValues, &r.positions);
                 if (decoded.ok()) r.blueprint = std::move(decoded.blueprint);
                 for (Diagnostic& d : decoded.diagnostics) r.diagnostics.push_back(std::move(d));
             }

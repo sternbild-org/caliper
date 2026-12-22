@@ -16,7 +16,7 @@ on:
             'src/compute/programs/piece.h',
             'src/compute/programs/pieces.h',
             'src/compute/programs/piece_checks.cpp',
-            'src/core/blueprint/schema/caliper-blueprint-v4.schema.json',
+            'src/core/blueprint/schema/caliper-blueprint-v5.schema.json',
             'src/cli/cli.h',
             'tools/check_api_reference.py', 'tests/commands/tools/test_check_api_reference.py',
             'tools/generate_mcp_reference.py',

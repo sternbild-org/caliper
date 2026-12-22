@@ -1,6 +1,6 @@
 # Blueprint Format
 
-Blueprint format version 4 (`caliper_blueprint = 4`) is the unified format for instruments written as blueprints. Every blueprint begins with `caliper_blueprint = 4` and an optional `[instrument]` table (`"instrument"` in JSON) with no `id` key. The manifest `<stem>.caliper.toml` is the sole source of a saved blueprint instrument's ID. Earlier format versions (`0`, `1`, `2`, and `3`) are retired, and the reader refuses any version other than `4` with `blueprint.unsupported_version`. The JSON Schema is `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` (`$id = "urn:caliper:schema:blueprint:v4"`), and Caliper MCP (`caliper-mcp`) serves it at `caliper://schema/caliper-blueprint-v4.schema.json`.
+Blueprint format version 5 (`caliper_blueprint = 5`) is the unified format for instruments written as blueprints. Every blueprint begins with `caliper_blueprint = 5` and an optional `[instrument]` table (`"instrument"` in JSON) with no `id` key. The manifest `<stem>.caliper.toml` is the sole source of a saved blueprint instrument's ID. The reader also reads format 4 and converts it to format 5 in memory, as [Blueprint Format 4](../development/blueprint-format-4.md#conversion-to-format-5) describes. Earlier format versions (`0`, `1`, `2`, and `3`) are retired, and the reader refuses them with `blueprint.unsupported_version`. The JSON Schema is `src/core/blueprint/schema/caliper-blueprint-v5.schema.json` (`$id = "urn:caliper:schema:blueprint:v5"`), and Caliper MCP (`caliper-mcp`) serves it at `caliper://schema/caliper-blueprint-v5.schema.json`.
 
 Whether a blueprint reads static workspace tables or connects to live tensors, step history, scenes, controls, state and GPU programs is a property of what the blueprint declares, not a separate blueprint subtype.
 
@@ -16,7 +16,7 @@ A blueprint declares optional `[instrument]` metadata (`title`, `description`, `
 | `surface`, `path` | Transform `op` | The two operators | [Operators](operators.md) |
 | `entity` | Scene panel | An array of entities, at most 64 | [Scene Entities](scene-entities.md) |
 | `annotation` | Panel | An array of labels, thresholds, bands and markers, at most 64 | [Annotations](annotations.md) |
-| `select`, `box`, `views` | Scene panel options | A pick that writes state, the data box and the saved views | [Scene Entities](scene-entities.md) |
+| `select`, `box`, `cameras` | Scene panel options | A pick that writes state, the data box and the cameras | [Scene Entities](scene-entities.md) |
 | `legend` | Series panel option | The legend of a series panel | [Annotations](annotations.md#legends-and-scale-bars) |
 | `format`, `fields` | Text panel options | A bound text and its values | [Bound Text](bound-text.md) |
 | `slider`, `button`, `transport` | Control `kind` | The three active control kinds | [Controls](controls.md) |
@@ -33,22 +33,22 @@ A binding reference can stand at some of these keys. [State and References](stat
 
 ## Version Rules
 
-Every blueprint starts with `caliper_blueprint = 4` before its first table, and the canonical writers always emit `caliper_blueprint = 4`. The `[instrument]` table is optional and holds only optional `title`, `description`, `layout_locked`, and `x` keys. The reader accepts version `4` only and refuses any other version (including retired versions `0`, `1`, `2`, and `3`) with `blueprint.unsupported_version`.
+Every blueprint starts with `caliper_blueprint = 5` before its first table, and the canonical writers always emit `caliper_blueprint = 5`. The `[instrument]` table is optional and holds only optional `title`, `description`, `layout_locked`, and `x` keys. The reader accepts versions `4` and `5` and refuses any other version (including retired versions `0`, `1`, `2`, and `3`) with `blueprint.unsupported_version`. The reader does not write a format 4 file. The file changes to format 5 at the next save.
 
-A saved blueprint-based instrument in a workspace loads when its blueprint states `caliper_blueprint = 4`. Run `caliper install <folder>` to install a blueprint instrument into the user instruments folder. Caliper App refuses any other format version before it opens the instrument ([Refusal Messages](../reference/refusal-messages.md#blueprint-based-instruments)).
+A saved blueprint-based instrument in a workspace loads when its blueprint states `caliper_blueprint = 5` or `caliper_blueprint = 4`. Run `caliper install <folder>` to install a blueprint instrument into the user instruments folder. Caliper App refuses any other format version before it opens the instrument ([Refusal Messages](../reference/refusal-messages.md#blueprint-based-instruments)).
 
 ## Frozen Panel Primitives
 
-The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, each frozen primitive lowers to its built-in stock Luau UI piece (`panel_<primitive>@1`), while `primitive = "ui"` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
+The key `kind` of a panel holds its panel kind. The eight declarative panel kinds (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative panel kind. At runtime, each frozen panel kind lowers to its built-in stock Luau UI piece (`panel_<kind>@1`), while `kind = "ui"` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
 
 ## Scene Panel
 
-A panel with `primitive = "scene"` shows a live scene of the attached script. Its one slot, `scene`, is required. The slot holds `live:<scene name>`, the name that `catalog.list` gives for the scene, and not a source id. A scene panel with at least one [entity](scene-entities.md) needs no `scene` slot.
+A panel with `kind = "scene"` shows a live scene of the attached script. Its one slot, `scene`, is required. The slot holds `live:<scene name>`, the name that `catalog.list` gives for the scene, and not a source id. A scene panel with at least one [entity](scene-entities.md) needs no `scene` slot.
 
 ```toml
 [[panel]]
 id = "world"
-primitive = "scene"
+kind = "scene"
 title = "Model"
 bind = { scene = "live:model" }
 options = { up = "+z", axes = true }
@@ -57,14 +57,14 @@ options = { up = "+z", axes = true }
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `up` | `+x`, `-x`, `+y`, `-y`, `+z` or `-z` | The scene's own | The axis that the view keeps upright |
-| `view_camera` | Orbit table or entity path | The scene's own | The camera that the panel opens on |
+| `camera` | Orbit table or entity path | The scene's own | The camera that the panel opens on |
 | `include` | 1 to 64 entity path patterns | Every entity | The entities that the panel draws |
 | `exclude` | 1 to 64 entity path patterns | None | The entities that the panel does not draw, after `include` |
 | `labels` | Boolean | `true` | Whether the panel draws the entity labels |
 | `axes` | Boolean | `true` | Whether the panel draws the axes and the ground grid |
 | `scale_bar` | Boolean | `false` | Whether the panel draws a scale bar in the units of the scene |
 | `box` | `auto` or three positive numbers | `auto` | The proportions of the data box of the entities |
-| `views` | At most 16 tables | None | The saved views of the camera |
+| `cameras` | At most 16 tables | None | The named cameras of the panel |
 | `select` | `{ state, field, entity }` | None | The state that a pick writes |
 | `x_label`, `y_label`, `z_label` | Text | None | The titles of the axes of the data box |
 
@@ -94,7 +94,7 @@ The `bind` string has one of these forms:
 - `state:<id>` is a [state variable](state-and-references.md).
 - `cursor` is the [time cursor](time-cursor.md#transport-control) of a `transport` control.
 
-Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@1`, `control_button@1`, and `control_transport@1`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
+Blueprint format 5 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@1`, `control_button@1`, and `control_transport@1`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `kind = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
 | Kind | Targets | Options |
 |---|---|---|
@@ -116,7 +116,7 @@ The top-level array `piece` holds inline pieces. Each one has the keys of a `pie
 
 ## Old Stage Tables
 
-Library pieces replace the old `stage` array. A blueprint with a `[[stage]]` table opens without that stage. The report gives one `blueprint.stage_replaced` warning per table at `stage[<index>]`. Each message identifies the stage's kind, entity, and panel, and explains the replacement piece. The next save omits the stage and its review hash. Review hashes for programs stay in the blueprint.
+Library pieces replace the old `stage` array, and format 5 has no `stage`. A format 4 blueprint with a `[[stage]]` table opens without that stage. The report gives one `blueprint.stage_replaced` warning per table at `stage[<index>]`. Each message identifies the stage's kind, entity, and panel, and explains the replacement piece. The next save omits the stage and its review hash. Review hashes for programs stay in the blueprint.
 
 ## Provenance
 
@@ -152,7 +152,7 @@ A panel or a control accepts the optional boolean key `closable`. The default va
 ```toml
 [[panel]]
 id = "probe"
-primitive = "scene"
+kind = "scene"
 title = "MNIST Probe"
 closable = false
 bind = { scene = "live:mnist" }

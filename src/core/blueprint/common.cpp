@@ -48,8 +48,8 @@ const std::vector<std::string>& options_of(Primitive p) {
     static const std::vector<std::string> table = {"columns"};
     static const std::vector<std::string> image = {"colormap", "legend", "range", "scale_bar", "select"};
     static const std::vector<std::string> text = {"fields", "format", "text"};
-    static const std::vector<std::string> scene = {"axes",    "box",       "exclude", "include", "labels", "legend",
-                                                   "scale_bar", "select", "up",      "view_camera", "views"};
+    static const std::vector<std::string> scene = {"axes",   "box",       "camera", "cameras", "exclude", "include",
+                                                   "labels", "legend",    "scale_bar", "select",  "up"};
     static const std::vector<std::string> ui = {"select"};
     switch (p) {
         case Primitive::series: return series;
@@ -106,7 +106,7 @@ const std::vector<std::string>& catalog_kinds() {
     return v;
 }
 
-const std::vector<std::string>& all_primitive_names() { return primitive_names(kLatestFormatVersion); }
+const std::vector<std::string>& all_primitive_names() { return primitive_names(kFormatVersion); }
 
 const std::vector<std::string>& primitive_names(std::int64_t /*version*/) {
     static const std::vector<std::string> v = {"series", "heatmap", "points", "histogram",

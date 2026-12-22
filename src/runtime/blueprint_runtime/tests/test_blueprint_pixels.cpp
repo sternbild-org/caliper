@@ -77,7 +77,7 @@ struct Setup {
     void build_blueprint() {
         run("blueprint.new", json::object());
         run("source.add", {{"id", "p1"}, {"catalog", "live:program.p1"}});
-        run("panel.create", {{"id", "p"}, {"primitive", "image"}, {"bind", {{"values", "p1"}}}});
+        run("panel.create", {{"id", "p"}, {"kind", "image"}, {"bind", {{"values", "p1"}}}});
         blueprint = session->open_blueprint()->blueprint;
     }
     ~Setup() {

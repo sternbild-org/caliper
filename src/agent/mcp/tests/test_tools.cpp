@@ -338,7 +338,7 @@ TEST_CASE("blueprint.check emits one image block per panel and strips png_base64
         {"commands", {{"used", 3}, {"limit", 256}, {"ratio", 3.0 / 256.0}}},
     };
     const json panel_a = {
-        {"id", "stage"},        {"primitive", "ui"},         {"width", 960},
+        {"id", "stage"},        {"kind", "ui"},         {"width", 960},
         {"height", 900},        {"png_base64", b64},         {"frame_ms", 2.4},
         {"peak_heap_bytes", 312000}, {"heap_growth_bytes", 0}, {"guard_usage", sample_guards},
         {"runtime_error", ""},  {"missing_sources", json::array()},
@@ -346,7 +346,7 @@ TEST_CASE("blueprint.check emits one image block per panel and strips png_base64
         {"clipped_text", json::array()},  {"overlapping_text", json::array()},
     };
     const json panel_b = {
-        {"id", "inspector"},    {"primitive", "ui"},         {"width", 480},
+        {"id", "inspector"},    {"kind", "ui"},         {"width", 480},
         {"height", 900},        {"png_base64", b64},         {"frame_ms", 1.8},
         {"peak_heap_bytes", 280000}, {"heap_growth_bytes", 0}, {"guard_usage", sample_guards},
         {"runtime_error", ""},  {"missing_sources", json::array()},

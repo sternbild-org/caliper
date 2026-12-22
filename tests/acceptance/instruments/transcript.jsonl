@@ -1,5 +1,5 @@
 {"step": "blueprint", "tool": "blueprint_new", "arguments": {"title": "Instrument Check"}}
-{"step": "scene", "tool": "panel_create", "arguments": {"id": "world", "primitive": "scene", "title": "Model", "bind": {"scene": "live:model"}, "options": {"axes": true}}}
+{"step": "scene", "tool": "panel_create", "arguments": {"id": "world", "kind": "scene", "title": "Model", "bind": {"scene": "live:model"}, "options": {"axes": true}}}
 {"step": "slider", "tool": "control_create", "arguments": {"id": "rate", "kind": "slider", "title": "Learning Rate", "bind": "param:lr"}}
 {"step": "state", "tool": "run_state", "arguments": {}, "expect": {"attached": true, "control": true}}
 {"step": "set", "tool": "run_set_param", "arguments": {"name": "lr", "value": 0.5}, "approve": "run.set_param", "expect": {"pending": true}}

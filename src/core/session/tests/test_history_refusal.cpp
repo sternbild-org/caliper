@@ -38,7 +38,7 @@ TEST_CASE("an agent cannot undo or redo, and the person's undo takes back an age
     ok(*s, "data.import", {{"paths", {"data/metrics.csv"}}});
     ok(*s, "blueprint.new");
     ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-    ok(*s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}});
+    ok(*s, "panel.create", {{"id", "loss"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}});
     // The agent's edit, approved by the person.
     const CommandResult edit =
         invoke(*s, "panel.patch", {{"id", "loss"}, {"patch", {{"title", "From the agent"}}}}, CommandOrigin::agent);

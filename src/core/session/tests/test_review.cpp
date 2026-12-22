@@ -47,7 +47,7 @@ struct Fixture {
         ok(*s, "data.import", {{"paths", {"data/metrics.csv"}}});
         ok(*s, "blueprint.new");
         ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-        ok(*s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
+        ok(*s, "panel.create", {{"id", "loss"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
     }
 
     JournalRead journal() const { return read_journal(ws + "/journal/commands.jsonl"); }

@@ -1222,7 +1222,7 @@ copies = [
 ]
 
 [entries."blueprint.unknown_primitive"]
-summary = "A panel declares a `primitive` outside the supported primitive set."
+summary = "A panel declares a `kind` outside the supported panel kinds."
 source = "src/core/blueprint/json_form.cpp"
 status = "active"
 copies = [

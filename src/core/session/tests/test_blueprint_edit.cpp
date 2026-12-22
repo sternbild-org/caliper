@@ -88,7 +88,7 @@ TEST_CASE("source.add, source.patch and source.remove keep their rules") {
     CHECK(patched.result["source"] == json{{"id", "m"}, {"catalog", "table:other"}});
     CHECK(edit(s, "source.patch", {{"id", "m"}, {"patch", {{"catalog", nullptr}}}}).error.code == "blueprint.source_form");
 
-    blueprint::Blueprint used = must(edit(s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}}));
+    blueprint::Blueprint used = must(edit(s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}}));
     used = must(edit(used, "source.add", {{"id", "d"}, {"from", "h"}}));
     const BlueprintEdit in_panel = edit(used, "source.remove", {{"id", "m"}});
     CHECK(in_panel.error.code == "source.in_use");
@@ -103,72 +103,72 @@ TEST_CASE("source.add, source.patch and source.remove keep their rules") {
 
 TEST_CASE("panel.create places a panel and refuses one that leaves an error") {
     blueprint::Blueprint s = two_sources();
-    CHECK(edit(s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"wheel", "m.loss"}}}}).error.code ==
+    CHECK(edit(s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"wheel", "m.loss"}}}}).error.code ==
           "blueprint.unknown_slot");
-    CHECK(edit(s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", json::object()}}).error.code ==
+    CHECK(edit(s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", json::object()}}).error.code ==
           "blueprint.missing_slot");
-    CHECK(edit(s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "nope.loss"}}}}).error.code ==
+    CHECK(edit(s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "nope.loss"}}}}).error.code ==
           "blueprint.unknown_source");
-    CHECK(edit(s, "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "m.nope"}}}}, resolver)
+    CHECK(edit(s, "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "m.nope"}}}}, resolver)
               .error.code == "blueprint.unknown_column");
-    CHECK(edit(s, "panel.create", {{"id", "p"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}},
+    CHECK(edit(s, "panel.create", {{"id", "p"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}},
                                    {"options", {{"bins", 3}}}})
               .error.code == "blueprint.unknown_option");
 
     // The first panel is the whole layout; the next goes to its right.
-    blueprint::Blueprint one = must(edit(s, "panel.create", {{"id", "a"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}}));
+    blueprint::Blueprint one = must(edit(s, "panel.create", {{"id", "a"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}}));
     CHECK(layout_text(one) == "\"a\"");
-    blueprint::Blueprint two = must(edit(one, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}}));
+    blueprint::Blueprint two = must(edit(one, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}}));
     CHECK(layout_text(two) == R"({"children":["a","b"],"split":"horizontal"})");
     // A warning about portability comes back with the resolver.
     const BlueprintEdit warned =
-        edit(one, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}}, resolver);
+        edit(one, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}}, resolver);
     REQUIRE(warned.error.ok());
     bool portable_warning = false;
     for (const auto& w : warned.warnings) portable_warning = portable_warning || w.code == "blueprint.not_portable";
     CHECK(portable_warning);
 
-    CHECK(edit(two, "panel.create", {{"id", "a"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}}).error.code ==
+    CHECK(edit(two, "panel.create", {{"id", "a"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}}).error.code ==
           "panel.exists");
     CHECK(edit(two, "panel.create",
-               {{"id", "c"}, {"primitive", "series"}, {"bind", {{"y", "m.step"}}}, {"place", {{"target", "zz"}, {"where", "below"}}}})
+               {{"id", "c"}, {"kind", "series"}, {"bind", {{"y", "m.step"}}}, {"place", {{"target", "zz"}, {"where", "below"}}}})
               .error.code == "panel.not_found");
     blueprint::Blueprint below = must(edit(two, "panel.create",
-                                 {{"id", "c"}, {"primitive", "series"}, {"bind", {{"y", "m.step"}}},
+                                 {{"id", "c"}, {"kind", "series"}, {"bind", {{"y", "m.step"}}},
                                   {"place", {{"target", "a"}, {"where", "below"}, {"ratio", 0.4}}}}));
     CHECK(layout_text(below) ==
           R"({"children":[{"children":["a","c"],"ratio":0.6,"split":"vertical"},"b"],"split":"horizontal"})");
     blueprint::Blueprint above = must(edit(two, "panel.create",
-                                 {{"id", "c"}, {"primitive", "series"}, {"bind", {{"y", "m.step"}}},
+                                 {{"id", "c"}, {"kind", "series"}, {"bind", {{"y", "m.step"}}},
                                   {"place", {{"target", "b"}, {"where", "above"}, {"ratio", 0.25}}}}));
     CHECK(layout_text(above) ==
           R"({"children":["a",{"children":["c","b"],"ratio":0.25,"split":"vertical"}],"split":"horizontal"})");
     blueprint::Blueprint tabbed = must(edit(two, "panel.create",
-                                  {{"id", "c"}, {"primitive", "series"}, {"bind", {{"y", "m.step"}}},
+                                  {{"id", "c"}, {"kind", "series"}, {"bind", {{"y", "m.step"}}},
                                    {"place", {{"target", "b"}, {"where", "tabbed"}}}}));
     CHECK(layout_text(tabbed) == R"({"children":["a",{"tabs":["b","c"]}],"split":"horizontal"})");
     // Tabbing next to a panel already in tabs adds a tab after it.
     blueprint::Blueprint more = must(edit(tabbed, "panel.create",
-                                {{"id", "d"}, {"primitive", "series"}, {"bind", {{"y", "m.step"}}},
+                                {{"id", "d"}, {"kind", "series"}, {"bind", {{"y", "m.step"}}},
                                  {"place", {{"target", "b"}, {"where", "tabbed"}}}}));
     CHECK(layout_text(more) == R"({"children":["a",{"tabs":["b","d","c"]}],"split":"horizontal"})");
 }
 
 TEST_CASE("panel.patch and panel.remove keep the layout whole") {
     blueprint::Blueprint s = two_sources();
-    s = must(edit(s, "panel.create", {{"id", "a"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}}));
-    s = must(edit(s, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}}));
-    s = must(edit(s, "panel.create", {{"id", "c"}, {"primitive", "series"}, {"bind", {{"y", "m.step"}}},
+    s = must(edit(s, "panel.create", {{"id", "a"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "c"}, {"kind", "series"}, {"bind", {{"y", "m.step"}}},
                                       {"place", {{"target", "a"}, {"where", "below"}}}}));
     const BlueprintEdit titled = edit(s, "panel.patch", {{"id", "b"}, {"patch", {{"title", "Heat"}, {"options", {{"colormap", "magma"}}}}}});
     REQUIRE(titled.error.ok());
     CHECK(titled.result["panel"] == json{{"id", "b"},
-                                         {"primitive", "heatmap"},
+                                         {"kind", "heatmap"},
                                          {"title", "Heat"},
                                          {"bind", {{"values", "h"}}},
                                          {"options", {{"colormap", "magma"}}}});
     CHECK(edit(s, "panel.patch", {{"id", "zz"}, {"patch", {{"title", "x"}}}}).error.code == "panel.not_found");
-    CHECK(edit(s, "panel.patch", {{"id", "b"}, {"patch", {{"primitive", "series"}}}}).error.code == "blueprint.unknown_slot");
+    CHECK(edit(s, "panel.patch", {{"id", "b"}, {"patch", {{"kind", "series"}}}}).error.code == "blueprint.unknown_slot");
     CHECK(edit(s, "panel.patch", {{"id", "b"}, {"patch", {{"options", {{"colormap", "jet"}}}}}}).error.code ==
           "blueprint.bad_value");
 
@@ -183,11 +183,11 @@ TEST_CASE("panel.patch and panel.remove keep the layout whole") {
 
 TEST_CASE("non-closable panels and locked layouts refuse close and layout mutations") {
     blueprint::Blueprint s = two_sources();
-    s = must(edit(s, "panel.create", {{"id", "a"}, {"primitive", "series"}, {"closable", false}, {"bind", {{"y", "m.loss"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "a"}, {"kind", "series"}, {"closable", false}, {"bind", {{"y", "m.loss"}}}}));
     CHECK(s.version == blueprint::kFormatVersion);
     REQUIRE(s.panels.size() == 1);
     CHECK(s.panels[0].closable == std::optional<bool>(false));
-    s = must(edit(s, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}}));
 
     // A non-closable panel refuses panel.remove with panel.not_closable.
     const BlueprintEdit refused = edit(s, "panel.remove", {{"id", "a"}});
@@ -207,7 +207,7 @@ TEST_CASE("non-closable panels and locked layouts refuse close and layout mutati
     CHECK(locked_edit.blueprint.instrument.layout_locked == std::optional<bool>(true));
     CHECK(edit(locked_edit.blueprint, "panel.remove", {{"id", "b"}}).error.code == "layout.locked");
     CHECK(edit(locked_edit.blueprint, "panel.remove", {{"id", "a"}}).error.code == "layout.locked");
-    CHECK(edit(locked_edit.blueprint, "panel.create", {{"id", "c"}, {"primitive", "text"}, {"options", {{"text", "x"}}}})
+    CHECK(edit(locked_edit.blueprint, "panel.create", {{"id", "c"}, {"kind", "text"}, {"options", {{"text", "x"}}}})
               .error.code == "layout.locked");
     CHECK(edit(locked_edit.blueprint, "layout.place", {{"panel", "b"}, {"target", "a"}, {"where", "below"}}).error.code ==
           "layout.locked");
@@ -227,9 +227,9 @@ TEST_CASE("non-closable panels and locked layouts refuse close and layout mutati
 
 TEST_CASE("layout.place moves a panel next to another") {
     blueprint::Blueprint s = two_sources();
-    s = must(edit(s, "panel.create", {{"id", "a"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}}));
-    s = must(edit(s, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}}));
-    s = must(edit(s, "panel.create", {{"id", "c"}, {"primitive", "series"}, {"bind", {{"y", "m.step"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "a"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "c"}, {"kind", "series"}, {"bind", {{"y", "m.step"}}}}));
     CHECK(edit(s, "layout.place", {{"panel", "a"}, {"target", "a"}, {"where", "below"}}).error.code == "layout.same_panel");
     CHECK(edit(s, "layout.place", {{"panel", "zz"}, {"target", "a"}, {"where", "below"}}).error.code == "panel.not_found");
     CHECK(edit(s, "layout.place", {{"panel", "a"}, {"target", "zz"}, {"where", "below"}}).error.code == "panel.not_found");
@@ -243,8 +243,8 @@ TEST_CASE("layout.place moves a panel next to another") {
 
 TEST_CASE("the flat layout refuses hostile forms") {
     blueprint::Blueprint s = two_sources();
-    s = must(edit(s, "panel.create", {{"id", "a"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}}));
-    s = must(edit(s, "panel.create", {{"id", "b"}, {"primitive", "heatmap"}, {"bind", {{"values", "h"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "a"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}}));
+    s = must(edit(s, "panel.create", {{"id", "b"}, {"kind", "heatmap"}, {"bind", {{"values", "h"}}}}));
     auto node = [](const char* id, const char* split, json children, json ratio = nullptr) {
         return json{{"id", id}, {"split", split}, {"ratio", ratio}, {"children", std::move(children)}};
     };
@@ -307,7 +307,7 @@ TEST_CASE("an edit leaves the blueprint within the format's limits") {
 namespace {
 
 json scene_args(const std::string& id) {
-    return {{"id", id}, {"primitive", "scene"}, {"title", "Model"}, {"bind", {{"scene", "live:model"}}}};
+    return {{"id", id}, {"kind", "scene"}, {"title", "Model"}, {"bind", {{"scene", "live:model"}}}};
 }
 
 blueprint::Control slider(const std::string& id) {
@@ -337,11 +337,11 @@ TEST_CASE("panel.create of a scene panel keeps the blueprint at format version 4
     REQUIRE(offline.warnings.size() == 1);
     CHECK(offline.warnings[0].code == "blueprint.unresolved_source");
     // A series panel leaves the version at 2 as well.
-    CHECK(must(edit(two_sources(), "panel.create", {{"id", "p"}, {"primitive", "series"}, {"bind", {{"y", "m.loss"}}}},
+    CHECK(must(edit(two_sources(), "panel.create", {{"id", "p"}, {"kind", "series"}, {"bind", {{"y", "m.loss"}}}},
                     resolver))
               .version == blueprint::kFormatVersion);
     // The scene slot holds live:<scene name>.
-    BlueprintEdit bad = edit(s, "panel.create", {{"id", "w"}, {"primitive", "scene"}, {"bind", {{"scene", "model"}}}});
+    BlueprintEdit bad = edit(s, "panel.create", {{"id", "w"}, {"kind", "scene"}, {"bind", {{"scene", "model"}}}});
     CHECK(bad.error.code == "blueprint.bad_binding");
     // panel.patch takes the scene options.
     BlueprintEdit patched = edit(next, "panel.patch", {{"id", "world"}, {"patch", {{"options", {{"up", "+z"}, {"axes", false}}}}}});

@@ -686,7 +686,7 @@ TEST_CASE("interpretation: source slots use the caller panel and reject ambiguit
     ok(session, "blueprint.new");
     for (const char* id : {"first", "second"}) {
         ok(session, "source.add", {{"id", id}, {"catalog", std::string("live:") + id}});
-        ok(session, "panel.create", {{"id", id}, {"primitive", "heatmap"}, {"bind", {{"values", id}}}});
+        ok(session, "panel.create", {{"id", id}, {"kind", "heatmap"}, {"bind", {{"values", id}}}});
     }
     CommandInvocation request;
     request.name = "run.eval";

@@ -64,7 +64,7 @@ std::unique_ptr<Session> piece_session(const std::string& name, std::string* wor
     if (workspace) *workspace = ws;
     auto s = open_session(ws);
     ok(*s, "blueprint.new");
-    ok(*s, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*s, "panel.create", {{"id", "world"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
     return s;
 }
 
@@ -660,7 +660,7 @@ TEST_CASE("pieces: two cameras in one panel are refused by the editor and named 
     json orbit = uv_field("orbit_field");
     orbit["draw"]["camera"] = "orbit";
     ok(*s, "piece.update", {{"piece", orbit}});
-    ok(*s, "panel.create", {{"id", "side"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(*s, "panel.create", {{"id", "side"}, {"kind", "scene"}, {"bind", {{"scene", "live:model"}}}});
     const json flat_pin = {{"name", "uv_field"}, {"from", "workspace"}};
     const json orbit_pin = {{"name", "orbit_field"}, {"from", "workspace"}};
 
@@ -1038,8 +1038,8 @@ TEST_CASE("pieces: every piece of the built-in library passes piece.check, each 
 
 TEST_CASE("pieces: program.create and program.patch target ui panels with at most one program per ui panel") {
     auto s = piece_session("piece_ui_target");
-    ok(*s, "panel.create", {{"id", "controls"}, {"primitive", "ui"}, {"bind", json::object()}});
-    ok(*s, "panel.create", {{"id", "inspector"}, {"primitive", "ui"}, {"bind", json::object()}});
+    ok(*s, "panel.create", {{"id", "controls"}, {"kind", "ui"}, {"bind", json::object()}});
+    ok(*s, "panel.create", {{"id", "inspector"}, {"kind", "ui"}, {"bind", json::object()}});
 
     const json ui_piece = {
         {"name", "ui_demo"},

@@ -64,7 +64,7 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
         {{"name", "blueprint.new"}, {"args", {{"title", "Temperatures"}}}},
         {{"name", "source.add"}, {"args", {{"id", "t"}, {"catalog", "table:temps"}}}},
         {{"name", "panel.create"},
-         {"args", {{"id", "curve"}, {"primitive", "series"}, {"title", "Temperature"},
+         {"args", {{"id", "curve"}, {"kind", "series"}, {"title", "Temperature"},
                    {"bind", {{"x", "t.step"}, {"y", {"t.temp"}}}}}}},
         {{"name", "instrument.save"}, {"args", {{"id", "temps-board"}}}},
         {{"name", "instrument.open"}, {"args", {{"id", "temps-board"}}}},
@@ -107,7 +107,7 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
         // panel.create from mcp: the app reviews it, so the call is held and
         // a card waits.
         send_call(child, 2, "panel_create",
-                  {{"id", "rows"}, {"primitive", "table"}, {"title", "Rows"}, {"bind", {{"rows", "t"}}}});
+                  {{"id", "rows"}, {"kind", "table"}, {"title", "Rows"}, {"bind", {{"rows", "t"}}}});
         REQUIRE_MESSAGE(p.read_until("panel.create (mcp) waiting"), p.text);
         CHECK(child.next(500).is_null());   // still held
         // The open blueprint does not have the panel yet.

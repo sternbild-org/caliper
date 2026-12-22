@@ -486,7 +486,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
     })
     s.call("panel_create", {
         "id": "misclassified",
-        "primitive": "scene",
+        "kind": "scene",
         "title": "Misclassified Digits",
         "bind": {"scene": "live:model"},
         "options": {"exclude": ["**"]},
@@ -546,14 +546,14 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
     s.call("source_add", {"id": "acc_window", "from": "acc_raw", "transform": [{"op": "window", "steps": 4096}]})
     s.call("panel_create", {
         "id": "confusion",
-        "primitive": "heatmap",
+        "kind": "heatmap",
         "title": "Confusion Matrix (Row-Normalized)",
         "bind": {"values": "confusion_src"},
         "options": {"colormap": "viridis", "range": [0.0, 1.0], "x_label": "Predicted", "y_label": "True"},
     })
     s.call("panel_create", {
         "id": "accuracy",
-        "primitive": "series",
+        "kind": "series",
         "title": "Training Batch Accuracy",
         "bind": {"x": "acc_window.step", "y": "acc_window.value"},
         "options": {"x_label": "Step", "y_label": "Accuracy"},

@@ -3,6 +3,7 @@
 // writing a Blueprint back as JSON.
 #include <compute/programs/pieces.h>
 #include <core/blueprint/format.h>
+#include <core/blueprint/format_4.h>
 
 #include <algorithm>
 #include <cmath>
@@ -314,11 +315,13 @@ public:
             std::int64_t v = 0;
             if (!as_integer(*version, v)) {
                 wrong("caliper_blueprint", *version, "an integer");
-            } else if (v < kFormatVersion || v > kLatestFormatVersion) {
+            } else if (v != kFormatVersion) {
+                // decode_document converts format 4 before this point.
                 sink_.error(caliper_codes::kBlueprintUnsupportedVersion,
                             "This blueprint has format version " + std::to_string(v) +
-                                ", and this reader knows format version " + std::to_string(kFormatVersion) +
-                                (v > kLatestFormatVersion ? "; open it with a newer Caliper." : "."),
+                                ", and this reader knows format versions " + std::to_string(kFormat4) + " and " +
+                                std::to_string(kFormatVersion) +
+                                (v > kFormatVersion ? "; open it with a newer Caliper." : "."),
                             "caliper_blueprint");
                 return s;
             } else {
@@ -326,8 +329,8 @@ public:
             }
         }
         keys(root, "",
-             {"caliper_blueprint", "instrument", "source", "panel", "control", "state", "program", "stage", "provenance",
-              "layout", kPiecesKey},
+             {"caliper_blueprint", "instrument", "source", "panel", "control", "state", "program", "provenance", "layout",
+              kPiecesKey},
              "a blueprint");
 
         auto inst = root.find("instrument");
@@ -392,18 +395,6 @@ public:
             } else {
                 for (std::size_t i = 0; i < it->size(); ++i)
                     s.pieces.push_back(piece((*it)[i], index_path(kPiecesKey, i)));
-            }
-        }
-        if (auto it = root.find("stage"); it != root.end()) {
-            if (!it->is_array()) {
-                sink_.error(caliper_codes::kBlueprintWrongType, "stage must be an array of tables; write each one as [[stage]].",
-                            "stage");
-            } else {
-                for (std::size_t i = 0; i < it->size(); ++i) {
-                    // Stages were replaced by pieces: the blueprint opens without the stage.
-                    const Diagnostic d = stage_replaced((*it)[i], index_path("stage", i));
-                    sink_.warning(d.code, d.message, d.path);
-                }
             }
         }
         if (auto it = root.find("provenance"); it != root.end()) s.provenance = provenance(*it, "provenance");
@@ -1047,9 +1038,6 @@ public:
                         r.target = required_string(item, "target", ip, "A reviewed source");
                         r.sha256 = required_string(item, "sha256", ip, "A reviewed source");
                     }
-                    // Old stage declarations are discarded above, together with their review hashes.
-                    // Program review hashes remain unchanged.
-                    if (r.target.rfind("stage:", 0) == 0) continue;
                     pv.reviewed.push_back(std::move(r));
                 }
             }
@@ -1285,22 +1273,22 @@ public:
     Panel panel(const json& o, const std::string& path) {
         Panel p;
         if (!table(o, path, path)) return p;
-        keys(o, path, {"id", "primitive", "title", "closable", "bind", "options", "entity", "annotation"}, "a panel");
+        keys(o, path, {"id", "kind", "title", "closable", "bind", "options", "entity", "annotation"}, "a panel");
         if (auto id = string(o, "id", path)) {
             p.id = *id;
         } else if (o.find("id") == o.end()) {
             missing(path, "id", "A panel");
         }
         bool known = false;
-        if (auto prim = string(o, "primitive", path)) {
-            known = primitive_from_string(*prim, p.primitive);
+        if (auto kind = string(o, "kind", path)) {
+            known = primitive_from_string(*kind, p.primitive);
             if (!known)
                 sink_.error(caliper_codes::kBlueprintUnknownPrimitive,
-                            quote(*prim) + " is not a primitive; the primitives are " + join(all_primitive_names()) +
+                            quote(*kind) + " is not a panel kind; the panel kinds are " + join(all_primitive_names()) +
                                 ".",
-                            key_path(path, "primitive"));
-        } else if (o.find("primitive") == o.end()) {
-            missing(path, "primitive", "A panel");
+                            key_path(path, "kind"));
+        } else if (o.find("kind") == o.end()) {
+            missing(path, "kind", "A panel");
         }
         p.title = string(o, "title", path);
         p.closable = boolean(o, "closable", path);
@@ -1386,7 +1374,7 @@ public:
                 if (has("bins")) out.bins = integer(opts, "bins", op);
                 if (has("text")) out.text = string(opts, "text", op);
                 if (has("up")) out.scene.up = enumerated(opts, "up", op, scene_up_axes(), "an axis");
-                if (has("view_camera")) out.scene.view_camera = view_camera(opts["view_camera"], key_path(op, "view_camera"));
+                if (has("camera")) out.scene.view_camera = view_camera(opts["camera"], key_path(op, "camera"));
                 if (has("include")) out.scene.include = patterns(opts, "include", op);
                 if (has("exclude")) out.scene.exclude = patterns(opts, "exclude", op);
                 if (has("labels")) out.scene.labels = boolean(opts, "labels", op);
@@ -1416,7 +1404,7 @@ public:
                         wrong(bp, b, "\"auto\" or [x, y, z], three numbers");
                     }
                 }
-                if (has("views")) out.views = views(opts["views"], key_path(op, "views"));
+                if (has("cameras")) out.views = views(opts["cameras"], key_path(op, "cameras"));
                 if (has("select")) out.select = select(opts["select"], key_path(op, "select"));
                 if (has("format") || has("fields")) out.bound_text = bound_text(opts, "format", op, "The options of a text panel");
                 if (has("columns")) {
@@ -1466,7 +1454,7 @@ public:
     std::vector<SavedView> views(const json& list, const std::string& path) {
         std::vector<SavedView> out;
         if (!list.is_array()) {
-            wrong(path, list, "a list of saved views");
+            wrong(path, list, "a list of cameras");
             return out;
         }
         for (std::size_t i = 0; i < list.size(); ++i) {
@@ -1474,10 +1462,10 @@ public:
             const json& item = list[i];
             SavedView v;
             if (table(item, ip, ip)) {
-                strict_keys(item, ip, {"name", "target", "distance", "azimuth", "elevation"}, "a saved view");
-                v.name = required_string(item, "name", ip, "A saved view");
+                strict_keys(item, ip, {"name", "target", "distance", "azimuth", "elevation"}, "a camera");
+                v.name = required_string(item, "name", ip, "A camera");
                 for (const char* key : {"target", "distance", "azimuth", "elevation"})
-                    if (item.find(key) == item.end()) missing(ip, key, "A saved view");
+                    if (item.find(key) == item.end()) missing(ip, key, "A camera");
                 numbers(item, "target", ip, v.target);
                 if (auto d = number(item, "distance", ip)) v.distance = *d;
                 if (auto a = number(item, "azimuth", ip)) v.azimuth = *a;
@@ -1543,18 +1531,18 @@ public:
     Entity entity(const json& o, const std::string& path) {
         Entity e;
         if (!table(o, path, path)) return e;
-        keys(o, path, {"path", "draw", "title", "bind", "options", "pose"}, "an entity");
+        keys(o, path, {"path", "part", "title", "bind", "options", "pose"}, "an entity");
         e.path = required_string(o, "path", path, "An entity");
-        if (auto draw = string(o, "draw", path)) {
-            if (auto d = draw_kind_from_name(*draw)) {
+        if (auto part = string(o, "part", path)) {
+            if (auto d = draw_kind_from_name(*part)) {
                 e.draw = *d;
             } else {
                 sink_.error(caliper_codes::kBlueprintBadValue,
-                            quote(*draw) + " is not a draw kind; the kinds are points, lines and surface.",
-                            key_path(path, "draw"));
+                            quote(*part) + " is not a part; the parts of an entity are points, lines and surface.",
+                            key_path(path, "part"));
             }
-        } else if (o.find("draw") == o.end()) {
-            missing(path, "draw", "An entity");
+        } else if (o.find("part") == o.end()) {
+            missing(path, "part", "An entity");
         }
         e.title = string(o, "title", path);
         if (auto it = o.find("bind"); it == o.end()) {
@@ -1801,12 +1789,31 @@ Decoded<T> decode_item(const json& item, const std::string& path, int depth, F d
     return out;
 }
 
-ParseResult decode_document(const json& document, std::size_t max_values) {
+}  // namespace
+
+namespace detail {
+
+ParseResult decode_document(const json& document, std::size_t max_values, SourceMap* positions) {
     ParseResult r;
     try {
         detail::Sink sink(r.diagnostics);
         std::size_t count = 0;
         if (!detail::check_values(document, "", 0, count, sink, false, max_values)) return r;
+        // The one place where format 4 enters: the rest of the reader and the product read format 5.
+        std::int64_t version = 0;
+        const auto v = document.is_object() ? document.find("caliper_blueprint") : document.end();
+        if (v != document.end() && as_integer(*v, version) && version == kFormat4) {
+            json converted = document;
+            Format4Conversion c = convert_from_format_4(converted);
+            if (positions) move_positions(*positions, c.moved);
+            for (Diagnostic& d : c.diagnostics) {
+                if (d.severity == Severity::error) sink.error(d.code, d.message, d.path);
+                else sink.warning(d.code, d.message, d.path);
+            }
+            Blueprint blueprint = detail::Decoder(sink).blueprint(converted);
+            if (sink.errors() == 0) r.blueprint = std::move(blueprint);
+            return r;
+        }
         Blueprint blueprint = detail::Decoder(sink).blueprint(document);
         if (sink.errors() == 0) r.blueprint = std::move(blueprint);
     } catch (...) {
@@ -1814,6 +1821,12 @@ ParseResult decode_document(const json& document, std::size_t max_values) {
     }
     return r;
 }
+
+}  // namespace detail
+
+namespace {
+
+using detail::decode_document;
 
 ParseResult parse_document(std::string_view text, std::size_t max_values) {
     ParseResult r;
@@ -2031,7 +2044,7 @@ json options_json(const Options& o) {
     if (o.text) j["text"] = *o.text;
     const SceneOptions& sc = o.scene;
     if (sc.up) j["up"] = *sc.up;
-    if (!sc.view_camera.is_null()) j["view_camera"] = sc.view_camera;
+    if (!sc.view_camera.is_null()) j["camera"] = sc.view_camera;
     if (!sc.include.empty()) j["include"] = sc.include;
     if (!sc.exclude.empty()) j["exclude"] = sc.exclude;
     if (sc.labels) j["labels"] = *sc.labels;
@@ -2047,7 +2060,7 @@ json options_json(const Options& o) {
                                 {"distance", v.distance},
                                 {"azimuth", v.azimuth},
                                 {"elevation", v.elevation}});
-        j["views"] = std::move(list);
+        j["cameras"] = std::move(list);
     }
     if (o.select) {
         json select = json{{"state", o.select->state}, {"field", o.select->field}};
@@ -2095,7 +2108,7 @@ json to_json(const Source& s) {
 json to_json(const Panel& p) {
     json j = json::object();
     j["id"] = p.id;
-    j["primitive"] = to_string(p.primitive);
+    j["kind"] = to_string(p.primitive);
     if (p.title) j["title"] = *p.title;
     if (p.closable) j["closable"] = *p.closable;
     if (!p.bind.empty()) {
@@ -2142,7 +2155,7 @@ json to_json(const StateVar& s) {
 json to_json(const Entity& e) {
     json j = json::object();
     j["path"] = e.path;
-    j["draw"] = draw_kind_name(e.draw);
+    j["part"] = draw_kind_name(e.draw);
     if (e.title) j["title"] = *e.title;
     if (e.source) {
         j["bind"] = *e.source;

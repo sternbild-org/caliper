@@ -49,7 +49,7 @@ struct Fixture {
         ok(*s, "data.import", {{"paths", {"data/metrics.csv"}}});
         ok(*s, "blueprint.new", {{"title", "Dash"}});
         ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-        ok(*s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
+        ok(*s, "panel.create", {{"id", "loss"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
         ok(*s, "instrument.save", {{"id", "dash"}});
     }
     void reopen() {
@@ -349,7 +349,7 @@ TEST_CASE("a workspace in the settings folder, or that is the settings folder, w
         REQUIRE(send(s, "data.import", {{"paths", {"data/metrics.csv"}}}, CommandOrigin::agent, "chat").ok);
         REQUIRE(send(s, "blueprint.new", {{"title", "Dash"}}, CommandOrigin::mcp, "").ok);
         REQUIRE(send(s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}}, CommandOrigin::mcp, "").ok);
-        REQUIRE(send(s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}},
+        REQUIRE(send(s, "panel.create", {{"id", "loss"}, {"kind", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}},
                      CommandOrigin::agent, "chat")
                     .ok);
         const CommandResult saved = send(s, "instrument.save", json::object(), CommandOrigin::agent, "chat");
@@ -582,7 +582,7 @@ TEST_CASE("saved rules merge between two apps: each app's added and revoked rule
     const AgentRule patch{"claude", "panel.patch"};
     const AgentRule create{"claude", "panel.create"};
     REQUIRE(always(a, "panel.patch", retitle("A")).ok());
-    REQUIRE(always(b, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "B"}}}}).ok());
+    REQUIRE(always(b, "panel.create", {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "B"}}}}).ok());
     // The file holds both, and so does the second app after its save.
     a.reopen();
     CHECK(a.s->saved_agent_rules() == std::vector<AgentRule>{patch, create});
@@ -591,7 +591,7 @@ TEST_CASE("saved rules merge between two apps: each app's added and revoked rule
     b.reopen();
     REQUIRE(a.s->revoke_agent_rule(create));
     // The second app's Always allow of the same rule writes it again.
-    REQUIRE(always(b, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "B"}}}}).ok());
+    REQUIRE(always(b, "panel.create", {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "B"}}}}).ok());
     a.reopen();
     CHECK(a.s->saved_agent_rules() == std::vector<AgentRule>{patch, create});
     // A revoke in one app removes the rule from the file, and the other drops it at its next save.

@@ -7,7 +7,7 @@ Reads:
   - src/compute/programs/piece.h
   - src/compute/programs/pieces.h
   - src/compute/programs/piece_checks.cpp
-  - src/core/blueprint/schema/caliper-blueprint-v4.schema.json
+  - src/core/blueprint/schema/caliper-blueprint-v5.schema.json
 
 In --check mode (the default), fails when any source cannot be parsed, when
 piece_checks.cpp emits an undocumented check code, or when
@@ -30,7 +30,7 @@ PIECE_H_REL = "src/compute/programs/piece.h"
 PIECES_H_REL = "src/compute/programs/pieces.h"
 CODES_H_REL = "src/protocol/caliper_codes.gen.h"
 CHECKS_CPP_REL = "src/compute/programs/piece_checks.cpp"
-SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
+SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v5.schema.json"
 OUTPUT_REL = "docs/reference/piece-format.md"
 UI_DEFS_REL = "src/runtime/interface_engine/ui_defs.h"
 CALL_CARD_REL = "docs/reference/ui-call-card.md"
@@ -333,13 +333,13 @@ def render_markdown(parsed: dict) -> str:
         "",
         "A piece defines a portable unit of programmable graphics or interactive UI with `piece.toml` and up to four source files (%s)." % piece_files,
         "Library pieces, workspace pieces, and inline `[[piece]]` entries in a blueprint share one schema, one manifest validator, and one SHA-256 content hash.",
-        "The script `tools/generate_piece_reference.py` generates this page from `piece.h`, `pieces.h`, `piece_checks.cpp`, and `caliper-blueprint-v4.schema.json`.",
+        "The script `tools/generate_piece_reference.py` generates this page from `piece.h`, `pieces.h`, `piece_checks.cpp`, and `caliper-blueprint-v5.schema.json`.",
         "Continuous integration runs `python tools/generate_piece_reference.py --check` and fails when this page drifts from those sources.",
         "[Generated Files and Manual Mirrors](../development/code-conventions.md#generated-files-and-manual-mirrors) gives the commands that regenerate this page.",
         "",
         "## Schema Definitions",
         "",
-        "The canonical JSON Schema in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` validates piece keys, types, patterns, and array bounds.",
+        "The canonical JSON Schema in `src/core/blueprint/schema/caliper-blueprint-v5.schema.json` validates piece keys, types, patterns, and array bounds.",
         "Tensor inputs accept element types %s, or distinct combinations joined by `|`." % tensor_dtypes,
         "Texture resources accept formats %s." % tex_formats,
         "See [Pieces](../agents/pieces.md) for authoring workflows and [MCP Command Reference](mcp-commands.md#piece-library-commands) for `piece.*` tools.",

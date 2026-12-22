@@ -303,23 +303,23 @@ def steps(r):
 
     r.call("state_create", {"id": "digit", "type": "integer", "default": 0, "min": 0, "max": 9, "title": "Digit"})
     for pid, title in (("digits", "Digit Accuracy Ring"), ("matrix", "Confusion Matrix")):
-        r.call("panel_create", {"id": pid, "primitive": "scene", "title": title, "bind": {"scene": "live:model"},
+        r.call("panel_create", {"id": pid, "kind": "scene", "title": title, "bind": {"scene": "live:model"},
                                 "options": {"exclude": ["**"]}})
     r.call("source_add", {"id": "loss", "catalog": "live:loss", "history": 4096})
     r.call("source_add", {"id": "loss_window", "from": "loss", "transform": [{"op": "window", "steps": 4096}]})
     r.call("source_add", {"id": "acc", "catalog": "live:accuracy", "history": 4096})
     r.call("source_add", {"id": "acc_window", "from": "acc", "transform": [{"op": "window", "steps": 4096}]})
-    r.call("panel_create", {"id": "loss_curve", "primitive": "series", "title": "Loss",
+    r.call("panel_create", {"id": "loss_curve", "kind": "series", "title": "Loss",
                             "bind": {"x": "loss_window.step", "y": "loss_window.value"},
                             "options": {"x_label": "Step", "y_label": "Loss"}})
-    r.call("panel_create", {"id": "acc_curve", "primitive": "series", "title": "Accuracy",
+    r.call("panel_create", {"id": "acc_curve", "kind": "series", "title": "Accuracy",
                             "bind": {"x": "acc_window.step", "y": "acc_window.value"},
                             "options": {"x_label": "Step", "y_label": "Accuracy"}})
     for line in SCORE_LINES:
         r.call("source_add", {"id": f"{line}_raw", "catalog": f"live:probe.{line}", "history": 4096})
         r.call("source_add", {"id": line, "from": f"{line}_raw", "transform": [{"op": "window", "steps": 4096}]})
     r.call("panel_create", {
-        "id": "class_scores", "primitive": "series", "title": "Probe Accuracy by Digit",
+        "id": "class_scores", "kind": "series", "title": "Probe Accuracy by Digit",
         "bind": {"x": f"{SCORE_LINES[0]}.step", "y": [f"{line}.value" for line in SCORE_LINES]},
         "options": {"x_label": "Step", "y_label": "Accuracy", "legend": True},
     })
@@ -506,7 +506,7 @@ fn burn_fs(in: CaliperFullscreen) -> @location(0) vec4<f32> {
 """
     slow["files"] = dict(slow["files"], draw=slow["files"]["draw"] + burn_code)
     r.call("piece_update", {"piece": slow})
-    r.call("panel_create", {"id": "slow", "primitive": "scene", "title": "Slow Ring", "bind": {"scene": "live:model"},
+    r.call("panel_create", {"id": "slow", "kind": "scene", "title": "Slow Ring", "bind": {"scene": "live:model"},
                             "options": {"exclude": ["**"]}})
     step_at = r.run_step(parent)
     r.call("program_create", {

@@ -818,7 +818,7 @@ TEST_CASE("blueprint.check: design lints return warnings with ok true while corr
         ok(s, "blueprint.new", {{"title", "Static Pair"}, {"staged", true}});
         ok(s, "source.add", {{"id", "grid"}, {"catalog", "live:flat_grid"}});
         ok(s, "panel.create",
-           {{"id", "heat"}, {"primitive", "heatmap"}, {"title", "Confusion"}, {"bind", {{"values", "grid"}}}});
+           {{"id", "heat"}, {"kind", "heatmap"}, {"title", "Confusion"}, {"bind", {{"values", "grid"}}}});
         CHECK(s.open_blueprint_staged());
 
         const json r = ok(s, "blueprint.check", {{"width", 960}, {"height", 600}});
@@ -1526,7 +1526,7 @@ return {
     {
         REQUIRE(ok(s, "blueprint.new", {{"title", "Source V1"}}).contains("text"));
         REQUIRE(ok(s, "source.add", {{"id", "q1"}, {"sql", "SELECT 11 AS x"}}).contains("diff"));
-        REQUIRE(ok(s, "panel.create", {{"id", "tbl"}, {"primitive", "table"}, {"bind", {{"rows", "q1"}}}})
+        REQUIRE(ok(s, "panel.create", {{"id", "tbl"}, {"kind", "table"}, {"bind", {{"rows", "q1"}}}})
                     .contains("diff"));
         std::string v2 = s.open_blueprint()->text;
         const auto pos = v2.find("SELECT 11 AS x");

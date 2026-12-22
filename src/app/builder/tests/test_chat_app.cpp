@@ -140,10 +140,10 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
          {{"name", "blueprint.new"}, {"args", {{"title", "Run 42"}}}},
          {{"name", "source.add"}, {"args", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}}}},
          {{"name", "panel.create"},
-          {"args", {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss and accuracy"},
+          {"args", {{"id", "curves"}, {"kind", "series"}, {"title", "Loss and accuracy"},
                     {"bind", {{"x", "metrics.step"}, {"y", {"metrics.loss", "metrics.accuracy"}}}}}}},
          {{"name", "panel.create"},
-          {"args", {{"id", "rows"}, {"primitive", "table"}, {"bind", {{"rows", "metrics"}}},
+          {"args", {{"id", "rows"}, {"kind", "table"}, {"bind", {{"rows", "metrics"}}},
                     {"place", {{"target", "curves"}, {"where", "below"}}}}}},
          {{"name", "instrument.save"}, {"args", {{"id", "run42-dashboard"}, {"overwrite", true}}}},
          {{"name", "instrument.open"}, {"args", {{"id", "run42-dashboard"}}}}});
@@ -550,7 +550,7 @@ TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answ
          {{"name", "blueprint.new"}, {"args", {{"title", "Run 42"}}}},
          {{"name", "source.add"}, {"args", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}}}},
          {{"name", "panel.create"},
-          {"args", {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss"},
+          {"args", {{"id", "curves"}, {"kind", "series"}, {"title", "Loss"},
                     {"bind", {{"x", "metrics.step"}, {"y", "metrics.loss"}}}}}},
          {{"name", "instrument.save"}, {"args", {{"id", "run42-dashboard"}, {"overwrite", true}}}},
          {{"name", "instrument.open"}, {"args", {{"id", "run42-dashboard"}}}}});
@@ -584,13 +584,13 @@ TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answ
         R"(type call panel_patch {"id":"curves","patch":{"title":"Session rule"}}; key enter; )"
         "chat item applied panel.patch; chat until ready; chat focus; wait 3; "
         // Always allow panel.create, then the settings list the rule, and it is revoked.
-        R"(type call panel_create {"id":"note","primitive":"text","options":{"text":"Saved"}}; key enter; )"
+        R"(type call panel_create {"id":"note","kind":"text","options":{"text":"Saved"}}; key enter; )"
         "chat item approval panel.create waiting; cards 1; append " + d + " always panel.create agent; chat until ready; "
         "settings open; settings rules 1; wait 5; shot m-settings; settings revoke custom panel.create; settings rules 0; "
         "settings close; wait 5; "
         // Shift-Tab: Accept edits applies the edit at once, and Undo takes it back.
         "chat focus; wait 3; key shift+tab; chat mode accept_edits; wait 5; shot m-header; "
-        R"(type call panel_create {"id":"note2","primitive":"text","options":{"text":"Accepted"}}; key enter; )"
+        R"(type call panel_create {"id":"note2","kind":"text","options":{"text":"Accepted"}}; key enter; )"
         "chat item applied panel.create; chat until ready; chat undo panel.create; chat item applied panel.create undone; "
         // Read only refuses the edit.
         "chat focus; wait 3; key shift+tab; chat mode read_only; wait 3; "
@@ -687,7 +687,7 @@ TEST_CASE("chat app: a rule that the person writes into agent-permissions.json w
          {{"name", "blueprint.new"}, {"args", {{"title", "Run 42"}}}},
          {{"name", "source.add"}, {"args", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}}}},
          {{"name", "panel.create"},
-          {"args", {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss"},
+          {"args", {{"id", "curves"}, {"kind", "series"}, {"title", "Loss"},
                     {"bind", {{"x", "metrics.step"}, {"y", "metrics.loss"}}}}}},
          {{"name", "instrument.save"}, {"args", {{"id", "run42-dashboard"}, {"overwrite", true}}}},
          {{"name", "instrument.open"}, {"args", {{"id", "run42-dashboard"}}}}});

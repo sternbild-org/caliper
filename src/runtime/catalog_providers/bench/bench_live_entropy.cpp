@@ -107,7 +107,7 @@ void bench(const std::filesystem::path& root, std::vector<int64_t> shape, int re
     run(s, "source.add", {{"id", "entropy"}, {"from", "attn"},
                           {"transform", {{{"op", "reduce"}, {"axis", -1}, {"fn", "entropy"}},
                                          {{"op", "reduce"}, {"axis", -1}, {"fn", "mean"}}}}});
-    CommandResult made = run(s, "panel.create", {{"id", "ent"}, {"primitive", shape.size() == 4 ? "heatmap" : "series"},
+    CommandResult made = run(s, "panel.create", {{"id", "ent"}, {"kind", shape.size() == 4 ? "heatmap" : "series"},
                                                  {"bind", shape.size() == 4 ? nlohmann::json{{"values", "entropy"}}
                                                                             : nlohmann::json{{"y", "entropy"}}}});
     if (!made.ok) {

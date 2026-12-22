@@ -381,7 +381,7 @@ TEST_CASE("tool_schema serves one-level, path, and full-depth schemas locally an
     REQUIRE(root_props.contains("patch"));
     CHECK_FALSE(root_props["patch"].contains("properties"));
     CHECK(root_props["patch"]["fields"] ==
-          json::array({"annotation", "bind", "closable", "entity", "options", "primitive", "title"}));
+          json::array({"annotation", "bind", "closable", "entity", "kind", "options", "title"}));
 
     // Path into nested object ("patch") at default depth (1).
     const json r_patch = h.request(
@@ -529,14 +529,14 @@ TEST_CASE("command.invalid_args errors include allowed keys, property descriptio
 
     const json wrong_enum = h.request(
         "err-enum", "tools/call",
-        modern({{"name", "panel_create"}, {"arguments", {{"id", "p"}, {"primitive", "radar"}}}}));
+        modern({{"name", "panel_create"}, {"arguments", {{"id", "p"}, {"kind", "radar"}}}}));
     const json e3_enum = tool_error(wrong_enum);
     CHECK(e3_enum["code"] == "command.invalid_args");
-    CHECK(e3_enum["where"] == "args.primitive");
+    CHECK(e3_enum["where"] == "args.kind");
     CHECK(e3_enum["message"].get<std::string>().find("What the panel draws.") != std::string::npos);
     CHECK(e3_enum["message"].get<std::string>().find("Required slots:") == std::string::npos);
     CHECK(e3_enum["message"].get<std::string>().find(
-              "Full schema: tool_schema {\"name\": \"panel_create\", \"path\": \"primitive\"}.") != std::string::npos);
+              "Full schema: tool_schema {\"name\": \"panel_create\", \"path\": \"kind\"}.") != std::string::npos);
 
     const json wrong_pattern = h.request(
         "err-pattern", "tools/call",
@@ -719,8 +719,8 @@ TEST_CASE("resources are listed in pages and read by URI") {
     const json schema = h.request("read-3", "resources/read", modern({{"uri", kBlueprintSchemaUri}}));
     const json parsed = json::parse(schema["result"]["contents"][0]["text"].get<std::string>(), nullptr, false);
     CHECK(parsed.is_object());
-    CHECK(parsed.at("$id") == "urn:caliper:schema:blueprint:v4");
-    CHECK(parsed.at("properties").at("caliper_blueprint").at("const") == 4);
+    CHECK(parsed.at("$id") == "urn:caliper:schema:blueprint:v5");
+    CHECK(parsed.at("properties").at("caliper_blueprint").at("const") == 5);
     CHECK(parsed.at("$defs").contains("panel_scene"));
     CHECK(parsed.at("$defs").contains("control"));
     CHECK(schema["result"]["ttlMs"] == 3600000);

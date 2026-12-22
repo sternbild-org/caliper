@@ -1,6 +1,6 @@
 # Scene Entities
 
-A scene panel draws entities that Caliper builds from the sources of the blueprint. The script draws nothing for them. A blueprint thus builds a terrain from a live tensor with no scene call in the script. This page lists the keys of an entity, its draw kinds, the picks and the data box.
+A scene panel draws entities that Caliper builds from the sources of the blueprint. The script draws nothing for them. A blueprint thus builds a terrain from a live tensor with no scene call in the script. This page lists the keys of an entity, its parts, the picks and the data box.
 
 ## Entity Table
 
@@ -9,19 +9,19 @@ Each entity is a table in the array `panel.entity` of a scene panel. A panel hol
 ```toml
 [[panel]]
 id = "world"
-primitive = "scene"
+kind = "scene"
 title = "Activation Terrain"
 options = { up = "+z", box = [3.0, 1.0, 0.8], select = { state = "token", field = "column", entity = "terrain" } }
 
 [[panel.entity]]
 path = "terrain"
-draw = "surface"
+part = "surface"
 bind = "terrain"
 options = { colormap = { state = "palette" } }
 
 [[panel.entity]]
 path = "loss"
-draw = "lines"
+part = "lines"
 title = "Loss"
 bind = { x = "loss_window.step", z = "loss_window.value" }
 options = { mode = "strip", y = "max", own = ["z"], width_px = 2.0 }
@@ -30,17 +30,17 @@ options = { mode = "strip", y = "max", own = ["z"], width_px = 2.0 }
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `path` | 1 to 8 segments of `[a-z0-9_-]`, joined by `/` | Yes | The name of the entity. It is unique in the panel. |
-| `draw` | `points`, `lines` or `surface` | Yes | The draw kind |
+| `part` | `points`, `lines` or `surface` | Yes | The part: the geometry of the entity |
 | `title` | Text | No | The name in the legend and the tooltip. The default is the path. |
 | `bind` | Source id, or a table of slots | Yes | A source id binds each array of a geometry source to the slot of the same name. |
-| `options` | Table | No | The options of the draw kind |
+| `options` | Table | No | The options of the part |
 | `pose` | `{ position, rotation, scale }` | No | A translation, a quaternion `[x, y, z, w]` and a scale, all literals |
 
 The entities stand under the root `blueprint/` of the scene of the panel, thus the entity `terrain` has the path `blueprint/terrain` there. The commands `entity.set` and `entity.remove` edit one entity. `panel.create` and `panel.patch` also take the array `entity`.
 
-## Draw Kinds
+## Parts
 
-| Draw | Slots | Options |
+| Part | Slots | Options |
 |---|---|---|
 | `points` | `positions` (N, 3), or `x`, `y` and `z` (N) each. Also `values` (N), `colors` and `radii` (N). | `colormap`, `vmin`, `vmax`, `size_px`, `shape`, `x`, `y`, `z`, `own`, `depth_offset`, `highlight`, `visible` |
 | `lines` | The slots of `points` without `radii` | The options of `points` without `size_px` and `shape`, plus `mode` (`strip` or `segments`) and `width_px` |
@@ -78,11 +78,11 @@ A wide flat scene, such as a terrain of 2,048 steps by 16 rows, is a thin strip 
 
 The scale applies to the entities of the blueprint only. A live scene from the script keeps its own units. Picks report data units. With `axes = true`, the panel draws the three back walls of the box with ticks in data units and the titles `x_label`, `y_label` and `z_label`.
 
-## Camera and Saved Views
+## Cameras
 
-A scene panel applies `view_camera` when it opens. The value is an orbit table, the path of a camera entity or the name of a saved view. The view keeps fitting the scene while its parts arrive, until the person moves the camera. A move stays for the session, and the reset of the view returns to `view_camera`. This holds for every scene view, also for the scene of a script.
+A scene panel applies its option `camera` when it opens. The value is an orbit table, the path of a camera entity or the name of a camera of the option `cameras`. The view keeps fitting the scene while its parts arrive, until the person moves the camera. A move stays for the session, and the reset of the view returns to `camera`. This holds for every scene view, also for the scene of a script.
 
-The option `views` holds at most 16 saved views. Each view is `{ name, target, distance, azimuth, elevation }`, with the angles in degrees. A name is unique in the panel. The header of the panel has a menu of its views. The command `camera.save` writes the current camera into `views` as an edit, and `camera.set` moves the camera to a view or an orbit. [Scene and State Tools](../agents/scene-and-state-tools.md) lists the camera commands.
+The option `cameras` holds at most 16 named cameras. Each camera is `{ name, target, distance, azimuth, elevation }`, with the angles in degrees. A name is unique in the panel. The header of the panel has a menu of its cameras. The command `camera.save` writes the current camera into `cameras` as an edit, and `camera.set` moves the camera to a named camera or an orbit. [Scene and State Tools](../agents/scene-and-state-tools.md) lists the camera commands.
 
 ## Colormaps
 

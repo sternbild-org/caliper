@@ -15,7 +15,7 @@ using nlohmann::json;
 
 namespace {
 
-const char* kCanonicalExample = R"(caliper_blueprint = 4
+const char* kCanonicalExample = R"(caliper_blueprint = 5
 
 [instrument]
 title = "Attention entropy"
@@ -43,14 +43,14 @@ sql = "SELECT step, loss FROM run42_metrics ORDER BY step"
 
 [[panel]]
 id = "heat"
-primitive = "heatmap"
+kind = "heatmap"
 title = "Entropy per layer and head"
 bind = { values = "entropy" }
 options = { colormap = "viridis", x_label = "Head", y_label = "Layer" }
 
 [[panel]]
 id = "loss"
-primitive = "series"
+kind = "series"
 bind = { x = "loss.step", y = ["loss.loss"] }
 
 [layout]
@@ -69,7 +69,7 @@ TEST_CASE("the contracts' example parses into the expected blueprint") {
     auto r = parse(fixture("attention-entropy.blueprint.toml"));
     REQUIRE_MESSAGE(r.ok(), dump(r.diagnostics));
     const cs::Blueprint& s = r.blueprint;
-    CHECK(s.version == 4);
+    CHECK(s.version == 5);
     CHECK(s.instrument.title == std::optional<std::string>("Attention entropy"));
     REQUIRE(s.sources.size() == 3);
     CHECK(s.sources[0].catalog == std::optional<std::string>("live:attn.weights"));
@@ -134,8 +134,8 @@ TEST_CASE("every valid fixture round trips through canonical JSON") {
 TEST_CASE("the canonical JSON text is compact, with keys in byte order") {
     auto r = parse(fixture("minimal.blueprint.toml"));
     REQUIRE(r.ok());
-    CHECK(cs::to_json_text(r.blueprint) == R"({"caliper_blueprint":4})");
-    CHECK(cs::to_toml(r.blueprint) == "caliper_blueprint = 4\n");
+    CHECK(cs::to_json_text(r.blueprint) == R"({"caliper_blueprint":5})");
+    CHECK(cs::to_toml(r.blueprint) == "caliper_blueprint = 5\n");
 
     auto e = parse(fixture("attention-entropy.blueprint.toml"));
     REQUIRE(e.ok());
@@ -283,15 +283,15 @@ TEST_CASE("strict parsing refuses unknown keys outside x") {
 }
 
 TEST_CASE("the item decoders that the command layer uses") {
-    auto p = cs::panel_from_json(json::parse(R"({"id": "h", "primitive": "histogram", "bind": {"values": "a"},
+    auto p = cs::panel_from_json(json::parse(R"({"id": "h", "kind": "histogram", "bind": {"values": "a"},
                                                   "options": {"bins": 32}})"),
                                  "panel[4]");
     REQUIRE(p.ok());
     CHECK(p.value.options.bins == std::optional<std::int64_t>(32));
-    CHECK(cs::to_json(p.value) == json::parse(R"({"id":"h","primitive":"histogram","bind":{"values":"a"},
+    CHECK(cs::to_json(p.value) == json::parse(R"({"id":"h","kind":"histogram","bind":{"values":"a"},
                                                   "options":{"bins":32}})"));
 
-    auto bad = cs::panel_from_json(json::parse(R"({"id": "h", "primitive": "histogram", "bind": {"y": "a"}})"),
+    auto bad = cs::panel_from_json(json::parse(R"({"id": "h", "kind": "histogram", "bind": {"y": "a"}})"),
                                    "panel[4]");
     CHECK(has(bad.diagnostics, "blueprint.unknown_slot", "panel[4].bind.y"));
 
@@ -380,7 +380,7 @@ TEST_CASE("hostile input is refused within bounded work") {
 }
 
 TEST_CASE("a retired, later or invalid version is refused with one error") {
-    auto later = parse("caliper_blueprint = 5\n[instrument]\ntitle = \"a\"\nfuture_key = 1\n[[gadget]]\n");
+    auto later = parse("caliper_blueprint = 6\n[instrument]\ntitle = \"a\"\nfuture_key = 1\n[[gadget]]\n");
     REQUIRE(later.diagnostics.size() == 1);
     CHECK(later.diagnostics[0].code == "blueprint.unsupported_version");
     CHECK(later.diagnostics[0].message.find("newer Caliper") != std::string::npos);
@@ -434,7 +434,7 @@ TEST_CASE("a blueprint built in code round trips through both forms") {
     s.layout = cs::LayoutNode::of_panel("p");
 
     const std::string toml = cs::to_toml(s);
-    CHECK(toml.rfind("caliper_blueprint = 4\nlayout = \"p\"\nx = ", 0) == 0);
+    CHECK(toml.rfind("caliper_blueprint = 5\nlayout = \"p\"\nx = ", 0) == 0);
     CHECK(toml.find("axis = [2]") != std::string::npos);
     auto back = parse(toml);
     REQUIRE_MESSAGE(back.ok(), (dump(back.diagnostics) + toml));
@@ -462,7 +462,7 @@ TEST_CASE("a version 4 blueprint with a scene panel and controls parses into the
     auto r = parse(fixture("instruments.blueprint.toml"));
     REQUIRE_MESSAGE(r.ok(), dump(r.diagnostics));
     const cs::Blueprint& s = r.blueprint;
-    CHECK(s.version == 4);
+    CHECK(s.version == 5);
     REQUIRE(s.panels.size() == 1);
     const cs::Panel& world = s.panels[0];
     CHECK(world.primitive == cs::Primitive::scene);
@@ -472,7 +472,7 @@ TEST_CASE("a version 4 blueprint with a scene panel and controls parses into the
     CHECK(world.options.scene.axes == std::optional<bool>(true));
     CHECK_FALSE(world.options.scene.labels.has_value());
     CHECK(world.options.scene.view_camera.at("target") == json::array({0, 1, 0}));
-    CHECK(world.options.set_names() == std::vector<std::string>{"axes", "up", "view_camera"});
+    CHECK(world.options.set_names() == std::vector<std::string>{"axes", "camera", "up"});
     REQUIRE(s.controls.size() == 2);
     CHECK(s.controls[0].id == "lr");
     CHECK(s.controls[0].kind == cs::ControlKind::slider);
@@ -483,14 +483,14 @@ TEST_CASE("a version 4 blueprint with a scene panel and controls parses into the
     CHECK(s.controls[1].kind == cs::ControlKind::button);
     CHECK(s.controls[1].bind == "run:pause");
     CHECK(s.controls[1].options.empty());
-    CHECK(cs::required_version(s) == 4);
+    CHECK(cs::required_version(s) == 5);
 }
 
 TEST_CASE("a version 4 blueprint with controls round trips through canonical TOML and canonical JSON") {
     auto first = parse(fixture("instruments.blueprint.toml"));
     REQUIRE(first.ok());
     const std::string toml = cs::to_toml(first.blueprint);
-    CHECK(toml.find("caliper_blueprint = 4\n") == 0);
+    CHECK(toml.find("caliper_blueprint = 5\n") == 0);
     CHECK(toml.find("\n[[control]]\nid = \"lr\"\n") != std::string::npos);
     CHECK(toml.find("[[control]]") < toml.find("[layout]"));
     auto second = parse(toml);
@@ -513,10 +513,10 @@ TEST_CASE("the fixtures read and write as version 4") {
         CAPTURE(name);
         auto r = parse(fixture(name));
         REQUIRE(r.ok());
-        CHECK(r.blueprint.version == 4);
+        CHECK(r.blueprint.version == 5);
         CHECK(r.blueprint.controls.empty());
-        CHECK(cs::required_version(r.blueprint) == 4);
-        CHECK(cs::to_toml(r.blueprint).find("caliper_blueprint = 4\n") == 0);
+        CHECK(cs::required_version(r.blueprint) == 5);
+        CHECK(cs::to_toml(r.blueprint).find("caliper_blueprint = 5\n") == 0);
     }
 }
 
@@ -545,9 +545,9 @@ TEST_CASE("the parser checks the types and keys of controls and scene options") 
     CHECK(has(scene("up = \"+w\""), "blueprint.bad_value", "panel[0].options.up"));
     CHECK(has(scene("include = []"), "blueprint.bad_value", "panel[0].options.include"));
     CHECK(has(scene("exclude = [1]"), "blueprint.wrong_type", "panel[0].options.exclude[0]"));
-    CHECK(has(scene("view_camera = 3"), "blueprint.wrong_type", "panel[0].options.view_camera"));
-    CHECK(has(scene("view_camera = { target = [1, 2] }"), "blueprint.wrong_type", "panel[0].options.view_camera.target"));
-    CHECK(has(scene("view_camera = { zoom = 2 }"), "blueprint.unknown_key", "panel[0].options.view_camera.zoom"));
+    CHECK(has(scene("view_camera = 3"), "blueprint.wrong_type", "panel[0].options.camera"));
+    CHECK(has(scene("view_camera = { target = [1, 2] }"), "blueprint.wrong_type", "panel[0].options.camera.target"));
+    CHECK(has(scene("view_camera = { zoom = 2 }"), "blueprint.unknown_key", "panel[0].options.camera.zoom"));
     CHECK(has(scene("colormap = \"magma\""), "blueprint.unknown_option", "panel[0].options.colormap"));
     CHECK(has(scene("labels = 1"), "blueprint.wrong_type", "panel[0].options.labels"));
     CHECK(parse(head + "[[panel]]\nid = \"w\"\nprimitive = \"scene\"\nbind = { scene = \"live:model\" }\n"
@@ -574,7 +574,7 @@ TEST_CASE("the item decoders take controls and scene panels") {
     nan_min["options"]["min"] = std::numeric_limits<double>::quiet_NaN();
     CHECK(has(cs::control_from_json(nan_min, "control[0]").diagnostics, "blueprint.out_of_range", "control[0].options.min"));
 
-    auto p = cs::panel_from_json(json::parse(R"({"id": "w", "primitive": "scene", "bind": {"scene": "live:model"},
+    auto p = cs::panel_from_json(json::parse(R"({"id": "w", "kind": "scene", "bind": {"scene": "live:model"},
                                                  "options": {"axes": false}})"));
     REQUIRE_MESSAGE(p.ok(), dump(p.diagnostics));
     CHECK(p.value.primitive == cs::Primitive::scene);

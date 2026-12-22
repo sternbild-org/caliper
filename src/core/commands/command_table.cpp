@@ -210,7 +210,7 @@ const std::pair<const char*, const char*> kFragments[] = {
         "columns": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"type": "string", "minLength": 1, "maxLength": 255}, "description": "table: the columns to show, in order, each once."},
         "text": {"type": "string", "maxLength": 16384, "description": "text: static text to show."},
         "up": {"type": "string", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"], "description": "scene: the axis kept upright; the scene's own when absent."},
-        "view_camera": {"type": ["object", "string"], "additionalProperties": false, "required": [], "minLength": 1, "maxLength": 255,
+        "camera": {"type": ["object", "string"], "additionalProperties": false, "required": [], "minLength": 1, "maxLength": 255,
                         "description": "scene: the camera the panel opens on, an orbit object or the entity path of a camera in the scene; the scene's own when absent.",
                         "properties": {
                           "target": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "The point the orbit looks at."},
@@ -224,10 +224,10 @@ const std::pair<const char*, const char*> kFragments[] = {
         "scale_bar": {"type": "boolean", "description": "scene: whether a scale bar in the scene's units is drawn; false by default."},
         "legend": {"type": ["string", "boolean"], "enum": ["auto", true, false], "description": "auto, true or false; auto shows a legend for two series or more, or a colormap."},
         "box": {"type": ["string", "array"], "minLength": 4, "maxLength": 4, "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": 0}, "description": "scene with entities: the data box, auto or three positive proportions of its x, y and z sides."},
-        "views": {"type": "array", "maxItems": 16, "description": "scene: the saved views, each with a unique name.",
+        "cameras": {"type": "array", "maxItems": 16, "description": "scene: the cameras of the panel, each with a unique name.",
                   "items": {"type": "object", "additionalProperties": false, "required": ["name"],
                             "properties": {
-                              "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The view's name, unique in the panel."},
+                              "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The camera's name, unique in the panel."},
                               "target": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "description": "The point the orbit looks at."},
                               "distance": {"type": "number", "minimum": 0, "description": "The distance from the target."},
                               "azimuth": {"type": "number", "description": "The orbit's azimuth in degrees."},
@@ -241,10 +241,10 @@ const std::pair<const char*, const char*> kFragments[] = {
         "fields": {"description": "text: a JSON object that gives each name of the format a reference or a source id."}}})json"},
 
     {"panel", R"json({
-      "type": "object", "additionalProperties": false, "required": ["id", "primitive", "title", "bind", "options"],
+      "type": "object", "additionalProperties": false, "required": ["id", "kind", "title", "bind", "options"],
       "properties": {
         "id": {"$use": "id", "description": "The panel's id."},
-        "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws."},
+        "kind": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "The panel kind: what the panel draws."},
         "title": {"type": ["string", "null"], "description": "The panel's title, or null when it has none."},
         "closable": {"type": "boolean", "description": "Whether the person or a command can close or remove the panel; true when absent."},
         "bind": {"$use": "bind", "description": "The panel's bindings, by slot."},
@@ -990,7 +990,7 @@ const Row kRows[] = {
         "warnings": {"$use": "warnings"},
         "diff": {"$use": "diff"},
         "applied": {"$use": "applied"}}})json",
-     R"json({"text": "caliper_blueprint = )json" CALIPER_VERSION_BLUEPRINT_FORMAT_STR R"json(\n[instrument]\ntitle = \"Loss\"\n[[source]]\nid = \"loss\"\nsql = \"SELECT step, loss FROM run42_metrics ORDER BY step\"\n[[panel]]\nid = \"loss\"\nprimitive = \"series\"\nbind = { x = \"loss.step\", y = [\"loss.loss\"] }\n[layout]\nchildren = [\"loss\"]\n"})json"},
+     R"json({"text": "caliper_blueprint = )json" CALIPER_VERSION_BLUEPRINT_FORMAT_STR R"json(\n[instrument]\ntitle = \"Loss\"\n[[source]]\nid = \"loss\"\nsql = \"SELECT step, loss FROM run42_metrics ORDER BY step\"\n[[panel]]\nid = \"loss\"\nkind = \"series\"\nbind = { x = \"loss.step\", y = [\"loss.loss\"] }\n[layout]\nchildren = [\"loss\"]\n"})json"},
     {"blueprint.validate", false, false, true,
      "Checks blueprint TOML text for schema errors, camera conflicts, and UI lint warnings.",
      "Checks a blueprint and lists its schema errors, camera conflicts, and UI design lint warnings, each with a code, a "
@@ -1383,21 +1383,21 @@ const Row kRows[] = {
     // panel
     {"panel.create", true, false, true,
      "Adds a plot, table, image, text, scene, or UI panel and waits for approval unless allowed.",
-     "Adds a panel to the open blueprint. A panel draws one primitive from the sources it binds: series (lines), heatmap "
+     "Adds a panel to the open blueprint. The panel kind says what the panel draws from the sources it binds: series (lines), heatmap "
      "(a colour-mapped grid), points (a 2-D or 3-D cloud), histogram, table, image, text, scene or ui. bind maps each slot of "
-     "the primitive to a blueprint source id, or to <source>.<column> for one column of a tabular source. place puts it "
+     "the panel kind to a blueprint source id, or to <source>.<column> for one column of a tabular source. place puts it "
      "beside, above, below or in tabs with another panel; without place, the panel goes to the right of the whole "
      "layout. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.",
-     R"json({"type": "object", "additionalProperties": false, "required": ["id", "primitive"],
+     R"json({"type": "object", "additionalProperties": false, "required": ["id", "kind"],
       "properties": {
         "id": {"$use": "id", "description": "The new panel's id."},
-        "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws. Required slots: series y; heatmap values; points x and y, or positions; histogram values; table rows; image values; text none; scene scene; ui none (optional named series slots)."},
+        "kind": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws. Required slots: series y; heatmap values; points x and y, or positions; histogram values; table rows; image values; text none; scene scene; ui none (optional named series slots)."},
         "title": {"type": "string", "minLength": 1, "maxLength": 256, "description": "The panel's title; the id when absent."},
         "closable": {"type": "boolean", "description": "Whether the panel can be closed or removed; true when absent."},
         "bind": {"$use": "bind", "description": "The bindings by slot: a blueprint source id, or <source>.<column> for one column of a tabular source."},
         "entity": {"type": "array", "maxItems": 256, "items": {"description": "An entity table, a JSON object."}, "description": "scene: the entities of the panel's scene, as a list of entity tables."},
         "annotation": {"type": "array", "maxItems": 256, "items": {"description": "An annotation table, a JSON object."}, "description": "The annotations of the panel, as a list of annotation tables."},
-        "options": {"$use": "options", "description": "The primitive's options."},
+        "options": {"$use": "options", "description": "The options of the panel kind."},
         "place": {"type": "object", "additionalProperties": false, "required": ["target", "where"],
                   "description": "Where to put the panel, next to another panel of the layout.",
                   "properties": {
@@ -1411,10 +1411,10 @@ const Row kRows[] = {
         "warnings": {"$use": "warnings"},
         "diff": {"$use": "diff"},
         "applied": {"$use": "applied"}}})json",
-     R"json({"id": "heat", "primitive": "heatmap", "title": "Entropy per layer and head", "bind": {"values": "entropy"}, "options": {"colormap": "viridis", "x_label": "Head", "y_label": "Layer"}})json"},
+     R"json({"id": "heat", "kind": "heatmap", "title": "Entropy per layer and head", "bind": {"values": "entropy"}, "options": {"colormap": "viridis", "x_label": "Head", "y_label": "Layer"}})json"},
     {"panel.patch", true, false, true,
-     "Patches a panel title, primitive, data, or legend and waits for approval unless allowed.",
-     "Changes a panel of the open blueprint with a JSON merge patch (RFC 7386) of its title, primitive, bindings and "
+     "Patches a panel title, panel kind, data, or legend and waits for approval unless allowed.",
+     "Changes a panel of the open blueprint with a JSON merge patch (RFC 7386) of its title, panel kind, bindings and "
      "options: the keys given replace the panel's own, a key set to null is removed, and bind and options merge key "
      "by key. The id cannot change. The id comes from blueprint.get. Undo restores the panel. The result holds the change as a diff; with dry_run true the change is only checked and not applied.",
      R"json({"type": "object", "additionalProperties": false, "required": ["id", "patch"],
@@ -1425,7 +1425,7 @@ const Row kRows[] = {
                   "properties": {
                     "title": {"type": ["string", "null"], "minLength": 1, "maxLength": 256, "description": "The panel's title."},
                     "closable": {"type": ["boolean", "null"], "description": "Whether the panel can be closed or removed; null restores the default (true)."},
-                    "primitive": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "What the panel draws."},
+                    "kind": {"type": "string", "enum": ["series", "heatmap", "points", "histogram", "table", "image", "text", "scene", "ui"], "description": "The panel kind: what the panel draws."},
                     "bind": {"$patch": "bind", "description": "Slots to bind, or null to unbind one."},
                     "options": {"$patch": "options", "description": "Options to set, or null to clear one."},
                     "entity": {"type": ["array", "null"], "maxItems": 256, "items": {"description": "An entity table, a JSON object."}, "description": "scene: the entities of the scene; the list replaces the panel's own, and null removes them."},
@@ -1961,7 +1961,7 @@ const Row kRows[] = {
         "warnings": {"$use": "warnings"},
         "diff": {"$use": "diff"},
         "applied": {"$use": "applied"}}})json",
-     R"json({"panel": "world", "entity": {"path": "markers/origin", "draw": "points"}})json"},
+     R"json({"panel": "world", "entity": {"path": "markers/origin", "part": "points"}})json"},
     {"entity.remove", true, false, true,
      "Removes a 3D scene entity by path from a panel and waits for approval unless allowed.",
      "Removes the entity with a path from the scene of a scene panel. The panel must be a scene panel, and it must "

@@ -125,7 +125,7 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
         problems, rendered = gen_piece.run(self.root, write=True)
         self.assertEqual(problems, [])
         self.assertIn("`piece.bad_manifest`", rendered)
-        self.assertIn("caliper-blueprint-v4.schema.json", rendered)
+        self.assertIn("caliper-blueprint-v5.schema.json", rendered)
         problems, _ = gen_piece.run(self.root, write=False)
         self.assertEqual(problems, [])
 

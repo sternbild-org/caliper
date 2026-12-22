@@ -672,7 +672,7 @@ std::string check(Workspace& w, const json& task, const std::string& preview, co
     auto new_panels = [&](const std::string& primitive) {
         std::vector<std::string> ids;
         for (auto it = after["panel"].begin(); it != after["panel"].end(); ++it)
-            if (!before["panel"].contains(it.key()) && it.value().value("primitive", "") == primitive)
+            if (!before["panel"].contains(it.key()) && it.value().value("kind", "") == primitive)
                 ids.push_back(it.key());
         return ids;
     };

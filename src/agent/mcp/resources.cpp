@@ -178,7 +178,7 @@ std::vector<ResourceEntry> ResourceStore::list(bool* truncated) const {
     if (!options_.blueprint_schema_text.empty()) {
         ResourceEntry r;
         r.uri = kBlueprintSchemaUri;
-        r.name = "caliper-blueprint-v4.schema.json";
+        r.name = "caliper-blueprint-v5.schema.json";
         r.title = "Blueprint format v4 JSON Schema";
         r.description = "The JSON Schema of the canonical JSON form of a blueprint, format version 4: instruments, "
                         "sources, panels including the scene primitive, controls, GPU programs, and provenance.";

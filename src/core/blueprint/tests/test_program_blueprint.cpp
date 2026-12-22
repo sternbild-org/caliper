@@ -41,7 +41,7 @@ const char* const kProgram =
 
 TEST_CASE("a version 4 blueprint with programs and provenance parses into the expected blueprint") {
     const cs::Blueprint s = programs_fixture().blueprint;
-    CHECK(s.version == 4);
+    CHECK(s.version == 5);
     REQUIRE(s.programs.size() == 2);
     const cs::Program& rows = s.programs[0];
     CHECK(rows.id == "rows");
@@ -69,7 +69,7 @@ TEST_CASE("a version 4 blueprint with programs and provenance parses into the ex
     REQUIRE(s.provenance.reviewed.size() == 1);
     CHECK(s.provenance.reviewed[0].target == "program:rows");
     CHECK(s.find_program("image") == &s.programs[1]);
-    CHECK(cs::required_version(s) == 4);
+    CHECK(cs::required_version(s) == 5);
     const cs::ValidationReport report = cs::validate(s);
     CHECK_MESSAGE(report.ok(), dump(report.diagnostics));
 }
@@ -474,7 +474,7 @@ TEST_CASE("one piece reads and writes as JSON and as piece.toml with the same ha
 
 TEST_CASE("the schema of version 4 takes inline pieces and instances, and refuses a mixed program") {
     const SchemaChecker checker(
-        json::parse(read_file(std::string(CALIPER_BLUEPRINT_FIXTURES) + "/../../schema/caliper-blueprint-v4.schema.json")));
+        json::parse(read_file(std::string(CALIPER_BLUEPRINT_FIXTURES) + "/../../schema/caliper-blueprint-v5.schema.json")));
     const auto r = field_blueprint();
     REQUIRE(r.ok());
     json doc = cs::to_json(r.blueprint);

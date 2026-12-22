@@ -396,7 +396,7 @@ TEST_CASE("chat pane: the agent's command that waits for approval is one row, an
         request.method = "POST";
         request.target = "/v0/commands/panel.create";
         request.headers = {{"Authorization", "Bearer " + chat_token}, {"Content-Type", "application/json"}};
-        request.body = json{{"id", id}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}}.dump();
+        request.body = json{{"id", id}, {"kind", "text"}, {"options", {{"text", "Hi"}}}}.dump();
         auto reply = std::async(std::launch::async, [&] {
             return mcp::loopback_http_request("127.0.0.1", server.port(), request, {});
         });

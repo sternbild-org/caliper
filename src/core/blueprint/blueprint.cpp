@@ -127,11 +127,11 @@ std::vector<std::string> Options::set_names() const {
     if (scene.labels) names.emplace("labels");
     if (scene.scale_bar) names.emplace("scale_bar");
     if (scene.up) names.emplace("up");
-    if (!scene.view_camera.is_null()) names.emplace("view_camera");
+    if (!scene.view_camera.is_null()) names.emplace("camera");
     // Version 1.
     if (!legend.is_null()) names.emplace("legend");
     if (!box.is_null()) names.emplace("box");
-    if (!views.empty()) names.emplace("views");
+    if (!views.empty()) names.emplace("cameras");
     if (select) names.emplace("select");
     if (bound_text) {
         names.emplace("format");

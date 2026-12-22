@@ -864,7 +864,7 @@ TEST_CASE("session: a live source with the entropy transforms, a metric and a fe
     ok(s, "source.add", {{"id", "entropy"}, {"from", "attn"},
                          {"transform", {{{"op", "reduce"}, {"axis", -1}, {"fn", "entropy"}},
                                         {{"op", "reduce"}, {"axis", -1}, {"fn", "mean"}}}}});
-    ok(s, "panel.create", {{"id", "ent"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
+    ok(s, "panel.create", {{"id", "ent"}, {"kind", "heatmap"}, {"bind", {{"values", "entropy"}}}});
     const PanelData d = s.resolve("ent");
     REQUIRE_MESSAGE(d.error.ok(), d.error.message);
     REQUIRE(d.slots.size() == 1);
@@ -901,8 +901,8 @@ TEST_CASE("session: a live source with the entropy transforms, a metric and a fe
     const std::string loss_id = "metric:" + std::to_string(run) + "/train/loss";
     ok(s, "source.add", {{"id", "loss"}, {"catalog", loss_id}});
     ok(s, "source.add", {{"id", "cpu"}, {"catalog", "feed:sys.cpu.util"}});
-    ok(s, "panel.create", {{"id", "curve"}, {"primitive", "series"}, {"bind", {{"x", "loss.step"}, {"y", {"loss.value"}}}}});
-    ok(s, "panel.create", {{"id", "cpu"}, {"primitive", "series"}, {"bind", {{"x", "cpu.t_ns"}, {"y", {"cpu.value"}}}}});
+    ok(s, "panel.create", {{"id", "curve"}, {"kind", "series"}, {"bind", {{"x", "loss.step"}, {"y", {"loss.value"}}}}});
+    ok(s, "panel.create", {{"id", "cpu"}, {"kind", "series"}, {"bind", {{"x", "cpu.t_ns"}, {"y", {"cpu.value"}}}}});
     const PanelData curve = s.resolve("curve");
     REQUIRE_MESSAGE(curve.error.ok(), curve.error.message);
     CHECK(curve.slots[0].values == json{0, 1, 2, 3});

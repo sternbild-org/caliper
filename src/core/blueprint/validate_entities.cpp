@@ -307,14 +307,14 @@ private:
 
     void views(const Panel& p, const std::string& path) {
         if (p.options.views.empty()) return;
-        const std::string vp = path + ".options.views";
+        const std::string vp = path + ".options.cameras";
         if (p.primitive != Primitive::scene) {
-            error(caliper_codes::kBlueprintUnknownOption, "Only a scene panel has the option views.", vp);
+            error(caliper_codes::kBlueprintUnknownOption, "Only a scene panel has the option cameras.", vp);
             return;
         }
         if (p.options.views.size() > limits::kSavedViews) {
             error(caliper_codes::kBlueprintTooMany, "A scene panel keeps at most " + std::to_string(limits::kSavedViews) +
-                                       " saved views.",
+                                       " cameras.",
                   vp);
             return;
         }
@@ -323,15 +323,15 @@ private:
             const SavedView& v = p.options.views[k];
             const std::string at = index_path(vp, k);
             if (v.name.empty() || code_points(v.name) > 64 || has_control(v.name, TextKind::line))
-                error(caliper_codes::kBlueprintBadValue, "A saved view's name is 1 to 64 characters on one line.", at + ".name");
+                error(caliper_codes::kBlueprintBadValue, "A camera's name is 1 to 64 characters on one line.", at + ".name");
             else if (!names.insert(v.name).second)
-                error(caliper_codes::kBlueprintDuplicateId, "Two saved views of " + quote(p.id) + " have the name " + quote(v.name) + ".",
+                error(caliper_codes::kBlueprintDuplicateId, "Two cameras of " + quote(p.id) + " have the name " + quote(v.name) + ".",
                       at + ".name");
             if (!(v.distance > 0) || !std::isfinite(v.distance))
-                error(caliper_codes::kBlueprintOutOfRange, "A saved view's distance is above 0.", at + ".distance");
+                error(caliper_codes::kBlueprintOutOfRange, "A camera's distance is above 0.", at + ".distance");
             if (!(v.elevation >= -89 && v.elevation <= 89))
-                error(caliper_codes::kBlueprintOutOfRange, "A saved view's elevation is from -89 to 89 degrees.", at + ".elevation");
-            if (!std::isfinite(v.azimuth)) error(caliper_codes::kBlueprintBadValue, "A saved view's azimuth is finite.", at + ".azimuth");
+                error(caliper_codes::kBlueprintOutOfRange, "A camera's elevation is from -89 to 89 degrees.", at + ".elevation");
+            if (!std::isfinite(v.azimuth)) error(caliper_codes::kBlueprintBadValue, "A camera's azimuth is finite.", at + ".azimuth");
         }
     }
 

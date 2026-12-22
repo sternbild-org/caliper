@@ -977,7 +977,7 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     }
     invoke_ok(session, "panel.create",
               {{"id", "live_curve"},
-               {"primitive", "series"},
+               {"kind", "series"},
                {"title", "Live Curve"},
                {"bind", {{"y", "loss_history"}}}});
     session.reconcile_hosts();

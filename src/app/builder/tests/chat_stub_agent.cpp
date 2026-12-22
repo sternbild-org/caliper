@@ -306,7 +306,7 @@ void learning_rate(const json& id) {
     plan("completed", "completed", "in_progress");
 
     const json args = {{"id", "lr"},
-                       {"primitive", "series"},
+                       {"kind", "series"},
                        {"title", "Learning rate"},
                        {"bind", {{"x", "metrics.step"}, {"y", json::array({"metrics.lr"})}}},
                        {"options", {{"x_label", "Step"}}},
@@ -430,14 +430,14 @@ void live_entropy(const json& id) {
         history.push_back(sid);
     }
     good = good && ok(caliper_call(mcp, row(), "panel_create", "edit",
-                                   {{"id", "heads"}, {"primitive", "heatmap"}, {"title", "Attention entropy by layer and head"},
+                                   {{"id", "heads"}, {"kind", "heatmap"}, {"title", "Attention entropy by layer and head"},
                                     {"bind", {{"values", "entropy"}}}, {"options", {{"x_label", "Head"}, {"y_label", "Layer"}}}}));
     good = good && ok(caliper_call(mcp, row(), "panel_create", "edit",
-                                   {{"id", "layers"}, {"primitive", "series"}, {"title", "Entropy of the head-mean attention by layer"},
+                                   {{"id", "layers"}, {"kind", "series"}, {"title", "Entropy of the head-mean attention by layer"},
                                     {"bind", {{"y", "layer_entropy"}}}, {"options", {{"x_label", "Layer"}}}}));
     if (good && !history.empty())
         good = ok(caliper_call(mcp, row(), "panel_create", "edit",
-                               {{"id", "steps"}, {"primitive", "series"}, {"title", "Mean entropy per layer by step"},
+                               {{"id", "steps"}, {"kind", "series"}, {"title", "Mean entropy per layer by step"},
                                 {"bind", {{"y", history}}}, {"options", {{"x_label", "Step"}}}}));
     good = good && ok(caliper_call(mcp, row(), "layout_set", "edit",
                                    {{"layout", {{"root", "main"},

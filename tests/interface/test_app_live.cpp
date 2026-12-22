@@ -440,7 +440,7 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
     ok(port, token, "blueprint.new", {{"title", "Entropy"}});
     ok(port, token, "source.add", {{"id", "entropy"}, {"catalog", "live:attn.entropy"}});
     ok(port, token, "panel.create",
-       {{"id", "heads"}, {"primitive", "heatmap"}, {"title", "Entropy by layer and head"}, {"bind", {{"values", "entropy"}}}});
+       {{"id", "heads"}, {"kind", "heatmap"}, {"title", "Entropy by layer and head"}, {"bind", {{"values", "entropy"}}}});
     ok(port, token, "instrument.save");
     CHECK(ok(port, token, "instrument.open", {{"id", "entropy"}})["title"] == "Entropy");
     auto renders_change = [&] {
@@ -898,7 +898,7 @@ TEST_CASE("app save: F3 New Instrument over unsaved changes asks Save changes fi
     // The first instrument gets a panel that a new one lacks, so the test tells
     // the two apart after Cancel and after Don't Save.
     ok(a.port, a.token, "panel.create",
-       {{"id", "first"}, {"primitive", "text"}, {"options", {{"text", "the first instrument"}}}});
+       {{"id", "first"}, {"kind", "text"}, {"options", {{"text", "the first instrument"}}}});
     auto first = [&] { return a.blueprint()["json"].dump().find("the first instrument") != std::string::npos; };
     go_on(t, "n1");
     a.reach(t, "a1");
@@ -1152,7 +1152,7 @@ TEST_CASE("app restore: opening the project opens the recovered edits and both h
     ok(first.port, first.token, "blueprint.new", {{"title", "Board"}});
     ok(first.port, first.token, "source.add", {{"id", "entropy"}, {"catalog", "live:attn.entropy"}});
     ok(first.port, first.token, "panel.create",
-       {{"id", "heads"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
+       {{"id", "heads"}, {"kind", "heatmap"}, {"bind", {{"values", "entropy"}}}});
     ok(first.port, first.token, "instrument.save");
     const size_t saved_steps = ok(first.port, first.token, "history.list").at("undo").size();
     const json saved = first.blueprint();
@@ -1627,13 +1627,13 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
         history.push_back(id);
     }
     ok(port, token, "panel.create",
-       {{"id", "heads"}, {"primitive", "heatmap"}, {"title", "Attention entropy by layer and head"},
+       {{"id", "heads"}, {"kind", "heatmap"}, {"title", "Attention entropy by layer and head"},
         {"bind", {{"values", "entropy"}}}, {"options", {{"x_label", "Head"}, {"y_label", "Layer"}}}});
     ok(port, token, "panel.create",
-       {{"id", "layers"}, {"primitive", "series"}, {"title", "Entropy of the head-mean attention by layer"},
+       {{"id", "layers"}, {"kind", "series"}, {"title", "Entropy of the head-mean attention by layer"},
         {"bind", {{"y", "layer_entropy"}}}, {"options", {{"x_label", "Layer"}}}});
     ok(port, token, "panel.create",
-       {{"id", "steps"}, {"primitive", "series"}, {"title", "Mean entropy per layer by step"},
+       {{"id", "steps"}, {"kind", "series"}, {"title", "Mean entropy per layer by step"},
         {"bind", {{"y", history}}}, {"options", {{"x_label", "Step"}}}});
     ok(port, token, "layout.set",
        {{"layout",
@@ -1837,8 +1837,8 @@ TEST_CASE("app live: a right-button pan of a scene panel opens no menu, and the 
     ok(port, token, "source.add",
        {{"id", "attn"}, {"catalog", "live:attn"}, {"transform", json::array({{{"op", "slice"}, {"axis", 0}, {"index", 0}}})}});
     ok(port, token, "panel.create",
-       {{"id", "world"}, {"primitive", "scene"}, {"title", "Attention"},
-        {"entity", json::array({{{"path", "attn"}, {"draw", "surface"}, {"bind", "attn"}}})}});
+       {{"id", "world"}, {"kind", "scene"}, {"title", "Attention"},
+        {"entity", json::array({{{"path", "attn"}, {"part", "surface"}, {"bind", "attn"}}})}});
     ok(port, token, "instrument.save");
     ok(port, token, "instrument.open", {{"id", "pan"}});
     std::ofstream(t.str("blueprint-ready")).put('\n');
@@ -1960,8 +1960,8 @@ TEST_CASE("app live: an orbit and a pan whose press comes before the pointer's m
     ok(port, token, "source.add",
        {{"id", "attn"}, {"catalog", "live:attn"}, {"transform", json::array({{{"op", "slice"}, {"axis", 0}, {"index", 0}}})}});
     ok(port, token, "panel.create",
-       {{"id", "world"}, {"primitive", "scene"}, {"title", "Attention"},
-        {"entity", json::array({{{"path", "attn"}, {"draw", "surface"}, {"bind", "attn"}}})}});
+       {{"id", "world"}, {"kind", "scene"}, {"title", "Attention"},
+        {"entity", json::array({{{"path", "attn"}, {"part", "surface"}, {"bind", "attn"}}})}});
     ok(port, token, "instrument.save");
     ok(port, token, "instrument.open", {{"id", "stale"}});
     std::ofstream(t.str("blueprint-ready")).put('\n');
@@ -2141,10 +2141,10 @@ TEST_CASE("app live: a slow orbit and pan of a scene panel move the camera on th
     ok(port, token, "source.add",
        {{"id", "attn"}, {"catalog", "live:attn"}, {"transform", json::array({{{"op", "slice"}, {"axis", 0}, {"index", 0}}})}});
     ok(port, token, "panel.create",
-       {{"id", "world"}, {"primitive", "scene"}, {"title", "Attention"},
-        {"entity", json::array({{{"path", "attn"}, {"draw", "surface"}, {"bind", "attn"}}})}});
-    ok(port, token, "panel.create", {{"id", "heat"}, {"primitive", "heatmap"}, {"title", "Map"}, {"bind", {{"values", "attn"}}}});
-    ok(port, token, "panel.create", {{"id", "spare"}, {"primitive", "heatmap"}, {"title", "Spare"}, {"bind", {{"values", "attn"}}}});
+       {{"id", "world"}, {"kind", "scene"}, {"title", "Attention"},
+        {"entity", json::array({{{"path", "attn"}, {"part", "surface"}, {"bind", "attn"}}})}});
+    ok(port, token, "panel.create", {{"id", "heat"}, {"kind", "heatmap"}, {"title", "Map"}, {"bind", {{"values", "attn"}}}});
+    ok(port, token, "panel.create", {{"id", "spare"}, {"kind", "heatmap"}, {"title", "Spare"}, {"bind", {{"values", "attn"}}}});
     ok(port, token, "layout.set",
        {{"layout", json::parse(R"({"root":"main","nodes":[{"id":"main","split":"horizontal","ratio":0.6,"children":["side","heat"]},)"
                                R"({"id":"side","split":"tabs","children":["world","spare"]}]})")}});

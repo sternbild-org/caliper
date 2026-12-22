@@ -4,7 +4,7 @@
 {"step": "running", "wait_attached": {"run": "train-1"}}
 {"step": "grows", "steps_grow": {"run": "train-1"}}
 {"step": "pids", "record_pids": "train.py"}
-{"step": "world", "tool": "panel_create", "arguments": {"id": "world", "primitive": "scene", "title": "Model", "bind": {"scene": "live:model"}, "options": {"axes": true}}}
+{"step": "world", "tool": "panel_create", "arguments": {"id": "world", "kind": "scene", "title": "Model", "bind": {"scene": "live:model"}, "options": {"axes": true}}}
 {"step": "capture_empty", "capture": "scene-empty"}
 {"step": "grid", "tool": "program_create", "wgsl_file": "grid.wgsl", "arguments": {"id": "grid", "title": "Weights of fc1", "inputs": [{"var": "w", "source": "live:fc1.weight"}], "output": {"kind": "geometry", "panel": "world", "part": "points", "max_count": 512, "arrays": ["positions", "values"], "style": {"colormap": "rdbu", "vmin": -0.05, "vmax": 0.05}}}}
 {"step": "grid_running", "wait_program": {"id": "grid", "states": ["running"], "runs": 2}}
@@ -16,7 +16,7 @@
 {"step": "heat_running", "wait_program": {"id": "heat", "states": ["running"], "runs": 1}}
 {"step": "heat_view", "wait_catalog": "live:program.heat"}
 {"step": "heat_source", "tool": "source_add", "arguments": {"id": "heat_img", "catalog": "live:program.heat"}}
-{"step": "heat_panel", "tool": "panel_create", "arguments": {"id": "heat", "primitive": "image", "title": "Weights of fc2", "bind": {"values": "heat_img"}, "place": {"target": "world", "where": "beside"}}}
+{"step": "heat_panel", "tool": "panel_create", "arguments": {"id": "heat", "kind": "image", "title": "Weights of fc2", "bind": {"values": "heat_img"}, "place": {"target": "world", "where": "beside"}}}
 {"step": "heat_data", "wait_panel_data": {"panel": "heat"}}
 {"step": "heat_passes", "passes": {"id": "heat", "more": 3}}
 {"step": "capture_pixels", "capture": "pixels", "panel": "heat"}
@@ -38,7 +38,7 @@
 {"step": "toggle", "toggle": {"point": "fc1", "id": "ablate", "below": "heat", "min_step": 100, "raise_factor": 3, "return_factor": 0.5, "capture": "toggle-on"}}
 {"step": "slow_view", "wait_catalog": "live:program.slow"}
 {"step": "slow_source", "tool": "source_add", "arguments": {"id": "slow_img", "catalog": "live:program.slow"}}
-{"step": "slow_panel", "tool": "panel_create", "arguments": {"id": "slow", "primitive": "image", "title": "Slow Program", "bind": {"values": "slow_img"}, "place": {"target": "heat", "where": "below"}}}
+{"step": "slow_panel", "tool": "panel_create", "arguments": {"id": "slow", "kind": "image", "title": "Slow Program", "bind": {"values": "slow_img"}, "place": {"target": "heat", "where": "below"}}}
 {"step": "slow_data", "wait_panel_data": {"panel": "slow"}}
 {"step": "capture_slow", "capture": "slow-badge", "panel": "slow"}
 {"step": "stop", "tool": "run_stop", "arguments": {"run": "train-1"}}

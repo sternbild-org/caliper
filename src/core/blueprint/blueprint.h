@@ -39,9 +39,9 @@
 
 namespace caliper_builder::blueprint {
 
-// The format version of a Blueprint (`caliper_blueprint`).
+// The format version of a Blueprint (`caliper_blueprint`). The reader also converts format 4
+// (format_4.h).
 inline constexpr std::int64_t kFormatVersion = caliper_versions::kBlueprintFormat;
-inline constexpr std::int64_t kLatestFormatVersion = caliper_versions::kBlueprintFormat;
 
 // The limits of the blueprint format. Each one has the error code the design page lists.
 namespace limits {

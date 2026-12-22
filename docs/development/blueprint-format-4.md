@@ -10,7 +10,7 @@ Caliper Web reads a blueprint through the WebAssembly build of the same library,
 
 Three other copies describe parts of the grammar by hand:
 
-- The JSON Schema `src/core/blueprint/schema/caliper-blueprint-v4.schema.json`, which Caliper MCP serves and which a test checks against the fixtures.
+- The JSON Schema `caliper-blueprint-v4.schema.json` in `src/core/blueprint/schema`, which Caliper MCP served and which a test checked against the fixtures. The format 5 schema replaced it.
 - The argument and result schemas of the edit commands in `src/core/commands/command_table.cpp`, for example the panel of `panel.create`.
 - The prose pages of the Builder section, such as [Blueprint Format](../builder/blueprint-format.md) and [Scene Entities](../builder/scene-entities.md).
 

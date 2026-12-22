@@ -649,7 +649,7 @@ TEST_CASE("app session: shutdown answers waiting commands and closes the journal
         slow = s.queue().submit(inv("loader.run", {{"id", "x"}}));
         a = s.queue().submit(inv("blueprint.get")).share();
         a_queued = true;
-        b = s.queue().submit(inv("panel.create", {{"id", "late"}, {"primitive", "text"}, {"options", {{"text", "t"}}}}));
+        b = s.queue().submit(inv("panel.create", {{"id", "late"}, {"kind", "text"}, {"options", {{"text", "t"}}}}));
         c = s.queue().submit(inv("history.undo"));
         while (!running) {
             REQUIRE_MESSAGE(slow.wait_for(0s) != std::future_status::ready, "the loader ended without a start");
@@ -739,7 +739,7 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
 
     // panel.render: command.not_available until the blueprint runtime gives a renderer.
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}})).ok);
+    REQUIRE(call(s, inv("panel.create", {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "a note"}}}})).ok);
     const cb::CommandResult none = call(s, inv("panel.render", {{"id", "note"}}));
     CHECK(none.error.code == "command.not_available");
     CHECK(none.error.message.find("blueprint runtime") != std::string::npos);
@@ -772,7 +772,7 @@ TEST_CASE("app session: one Activity line per journaled command, with its origin
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "a note"}}}};
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     json dry = note;
     dry["dry_run"] = true;
@@ -817,7 +817,7 @@ TEST_CASE("app session: the journal line of a command from the ui origin goes to
     };
     loop.run(options(t.str("ws")), h);
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "a note"}}}};
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     REQUIRE(call(s, inv("panel.create", note, cb::CommandOrigin::api)).ok);
     CHECK(call(s, inv("panel.create", note)).error.code == "panel.exists");   // the person's own, failed
@@ -912,10 +912,10 @@ TEST_CASE("app session: the command script runs through the queue and writes eac
                "not json\n"
                // An agent's blueprint edit is reviewed: approved by the script...
                "{\"name\": \"panel.create\", \"origin\": \"mcp\", \"approve\": true, \"args\": {\"id\": \"note\", "
-               "\"primitive\": \"text\", \"options\": {\"text\": \"a note\"}}}\n"
+               "\"kind\": \"text\", \"options\": {\"text\": \"a note\"}}}\n"
                // ...or left pending, and the script goes on.
                "{\"name\": \"panel.create\", \"origin\": \"mcp\", \"args\": {\"id\": \"note2\", "
-               "\"primitive\": \"text\", \"options\": {\"text\": \"another\"}}}\n"
+               "\"kind\": \"text\", \"options\": {\"text\": \"another\"}}}\n"
                "{\"name\": \"capture.frame\"}\n");
     FrameLoop loop;
     AppSession::Options o = options(t.str("ws"));
@@ -964,7 +964,7 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // From mcp, reviewed by default: the edit waits for the person.
     auto held = s.queue().submit(
-        inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}},
+        inv("panel.create", {{"id", "note"}, {"kind", "text"}, {"options", {{"text", "a note"}}}},
             cb::CommandOrigin::mcp));
     std::string id;
     json pending;
@@ -1068,7 +1068,7 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
                 if (!err.empty()) runtime_errors.push_back(p.id + ": " + err);
                 panels.push_back({
                     {"id", p.id},
-                    {"primitive", cb::blueprint::to_string(p.primitive)},
+                    {"kind", cb::blueprint::to_string(p.primitive)},
                     {"width", width},
                     {"height", height},
                     {"png_base64", png_b64},
@@ -1108,7 +1108,7 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     // 2. Adding a state, a panel, and an interactive UI piece edits the staged draft without revealing it.
     REQUIRE(call(s, inv("state.create", {{"id", "v"}, {"type", "number"}, {"default", 0.0}}, cb::CommandOrigin::agent))
                 .ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "stage"}, {"primitive", "ui"}, {"title", "Stage"}},
+    REQUIRE(call(s, inv("panel.create", {{"id", "stage"}, {"kind", "ui"}, {"title", "Stage"}},
                         cb::CommandOrigin::agent))
                 .ok);
     REQUIRE(call(s, inv("program.create",
@@ -1194,7 +1194,7 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
 
     REQUIRE(call(s, inv("state.create", {{"id", "v"}, {"type", "number"}, {"default", 0.0}}, cb::CommandOrigin::agent))
                 .ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "stage3"}, {"primitive", "ui"}, {"title", "Stage 3"}},
+    REQUIRE(call(s, inv("panel.create", {{"id", "stage3"}, {"kind", "ui"}, {"title", "Stage 3"}},
                         cb::CommandOrigin::agent))
                 .ok);
     REQUIRE(call(s, inv("program.create",
@@ -1260,7 +1260,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
             for (const auto& p : bp.panels) {
                 panels.push_back({
                     {"id", p.id},
-                    {"primitive", cb::blueprint::to_string(p.primitive)},
+                    {"kind", cb::blueprint::to_string(p.primitive)},
                     {"width", width},
                     {"height", height},
                     {"png_base64", png_b64},
@@ -1291,7 +1291,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Undo Live"}, {"staged", true}}, cb::CommandOrigin::agent)).ok);
     REQUIRE(call(s, inv("state.create", {{"id", "v"}, {"type", "number"}, {"default", 0.0}}, cb::CommandOrigin::agent))
                 .ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "stage"}, {"primitive", "ui"}, {"title", "Stage"}},
+    REQUIRE(call(s, inv("panel.create", {{"id", "stage"}, {"kind", "ui"}, {"title", "Stage"}},
                         cb::CommandOrigin::agent))
                 .ok);
     REQUIRE(call(s, inv("program.create",
@@ -1385,7 +1385,7 @@ TEST_CASE("app session: displayed panel resolution stays on displayed blueprint 
             for (const auto& p : bp.panels) {
                 panels.push_back({
                     {"id", p.id},
-                    {"primitive", cb::blueprint::to_string(p.primitive)},
+                    {"kind", cb::blueprint::to_string(p.primitive)},
                     {"width", width},
                     {"height", height},
                     {"png_base64", png_b64},
@@ -1416,8 +1416,8 @@ TEST_CASE("app session: displayed panel resolution stays on displayed blueprint 
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Displayed V1"}})).ok);
     REQUIRE(call(s, inv("state.create", {{"id", "v"}, {"type", "number"}, {"default", 0.0}})).ok);
     REQUIRE(call(s, inv("source.add", {{"id", "s1"}, {"sql", "SELECT 10 AS x"}})).ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "tbl"}, {"primitive", "table"}, {"bind", {{"rows", "s1"}}}})).ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "ctrl"}, {"primitive", "ui"}, {"title", "Control"}})).ok);
+    REQUIRE(call(s, inv("panel.create", {{"id", "tbl"}, {"kind", "table"}, {"bind", {{"rows", "s1"}}}})).ok);
+    REQUIRE(call(s, inv("panel.create", {{"id", "ctrl"}, {"kind", "ui"}, {"title", "Control"}})).ok);
     REQUIRE(call(s, inv("program.create",
                         {{"id", "ctrl_ui"},
                          {"panel", "ctrl"},
@@ -1525,7 +1525,7 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
             for (const auto& p : bp.panels) {
                 panels.push_back({
                     {"id", p.id},
-                    {"primitive", cb::blueprint::to_string(p.primitive)},
+                    {"kind", cb::blueprint::to_string(p.primitive)},
                     {"width", width},
                     {"height", height},
                     {"png_base64", png_b64},
@@ -1557,7 +1557,7 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Reveal Flag"}, {"staged", true}}, cb::CommandOrigin::agent)).ok);
     REQUIRE(call(s, inv("state.create", {{"id", "v"}, {"type", "number"}, {"default", 0.0}}, cb::CommandOrigin::agent))
                 .ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "stage"}, {"primitive", "ui"}, {"title", "Original"}},
+    REQUIRE(call(s, inv("panel.create", {{"id", "stage"}, {"kind", "ui"}, {"title", "Original"}},
                         cb::CommandOrigin::agent))
                 .ok);
     REQUIRE(call(s, inv("program.create",
@@ -1645,7 +1645,7 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
                 if (!error.empty()) runtime_errors.push_back(p.id + ": " + error);
                 panels.push_back({
                     {"id", p.id},
-                    {"primitive", cb::blueprint::to_string(p.primitive)},
+                    {"kind", cb::blueprint::to_string(p.primitive)},
                     {"width", width},
                     {"height", height},
                     {"png_base64", png_b64},
@@ -1693,7 +1693,7 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     REQUIRE(call(s, inv("source.add", {{"id", "one"}, {"sql", "SELECT 1 AS x, 2 AS y"}}, cb::CommandOrigin::agent)).ok);
     REQUIRE(call(s,
                  inv("panel.create",
-                     {{"id", "pair"}, {"primitive", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
+                     {{"id", "pair"}, {"kind", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
                      cb::CommandOrigin::agent))
                 .ok);
     CHECK(s.open_blueprint_staged());
@@ -1730,7 +1730,7 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     REQUIRE(call(s, inv("source.add", {{"id", "one"}, {"sql", "SELECT 1 AS x, 2 AS y"}}, cb::CommandOrigin::agent)).ok);
     REQUIRE(call(s,
                  inv("panel.create",
-                     {{"id", "pair"}, {"primitive", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
+                     {{"id", "pair"}, {"kind", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
                      cb::CommandOrigin::agent))
                 .ok);
     CHECK(s.open_blueprint_staged());
@@ -1759,7 +1759,7 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     REQUIRE(call(s, inv("source.add", {{"id", "one"}, {"sql", "SELECT 1 AS x, 2 AS y"}}, cb::CommandOrigin::agent)).ok);
     REQUIRE(call(s,
                  inv("panel.create",
-                     {{"id", "pair"}, {"primitive", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
+                     {{"id", "pair"}, {"kind", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
                      cb::CommandOrigin::agent))
                 .ok);
     CHECK(s.open_blueprint_staged());
@@ -1799,7 +1799,7 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     REQUIRE(call(s, inv("source.add", {{"id", "one"}, {"sql", "SELECT 1 AS x, 2 AS y"}}, cb::CommandOrigin::agent)).ok);
     REQUIRE(call(s,
                  inv("panel.create",
-                     {{"id", "pair"}, {"primitive", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
+                     {{"id", "pair"}, {"kind", "series"}, {"bind", {{"x", "one.x"}, {"y", {"one.y"}}}}},
                      cb::CommandOrigin::agent))
                 .ok);
     CHECK(s.open_blueprint_staged());
@@ -1956,10 +1956,10 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
         {{"name", "blueprint.new"}, {"args", {{"title", "Temperatures"}}}},
         {{"name", "source.add"}, {"args", {{"id", "t"}, {"catalog", "table:temps"}}}},
         {{"name", "panel.create"},
-         {"args", {{"id", "curve"}, {"primitive", "series"}, {"title", "Temperature"},
+         {"args", {{"id", "curve"}, {"kind", "series"}, {"title", "Temperature"},
                    {"bind", {{"x", "t.step"}, {"y", {"t.temp"}}}}}}},
         {{"name", "panel.create"},
-         {"args", {{"id", "rows"}, {"primitive", "table"}, {"bind", {{"rows", "t"}}},
+         {"args", {{"id", "rows"}, {"kind", "table"}, {"bind", {{"rows", "t"}}},
                    {"options", {{"columns", {"step", "temp"}}}}}}},
         {{"name", "instrument.save"}, {"args", {{"id", "temps-board"}}}},
         {{"name", "app.info"}},
