@@ -41,13 +41,14 @@ from threading import Thread
 
 import numpy as np
 
-from process_exit import stop_descendant, stop_process as stop_proc
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data
 from mnist_exemplars import decode_values
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -905,24 +906,21 @@ def drive(args) -> dict:
                 mcp.p.stdin.close()
             except Exception:
                 pass
-        for p in reversed(procs):
+        try:
+            end_processes(*reversed(procs))
+        finally:
+            if mcp is not None:
+                mcp.close()
+            if log_reader is not None and app.poll() is not None:
+                log_reader.join()
             try:
-                stop_proc(p)
+                pids.update(pids_of(ws / "mnist.py"))
             except Exception:
                 pass
-        if mcp is not None:
-            mcp.close()
-        if log_reader is not None and app.poll() is not None:
-            log_reader.join()
-        try:
-            pids.update(pids_of(ws / "mnist.py"))
-        except Exception:
-            pass
-        left = [pid for pid in pids if alive(pid)]
-        for pid in left:
-            stop_descendant(pid)
-        if left and primary_exc is None:
-            raise Fail(f"MNIST child process survived shutdown: {left}")
+            left = [pid for pid in pids if alive(pid)]
+            end_processes(*left)
+            if left and primary_exc is None:
+                raise Fail(f"MNIST child process survived shutdown: {left}")
 
 
 def main() -> int:

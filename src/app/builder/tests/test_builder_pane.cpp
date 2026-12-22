@@ -368,9 +368,13 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     // A reply can arrive between the frame drain and the first read of the new revision.
     auto& queue = r.s->queue();
     queue.bind_to_current_thread([] { return true; });
-    queue.post_reply([] {});
+    // A second reply can join the queue before the frame drains it.
+    bool replied = false;
+    queue.post_reply([&replied] { replied = true; });
     p.update();
-    CHECK(queue.drain() == 1);
+    CHECK_FALSE(replied);
+    queue.drain();
+    CHECK(replied);
     queue.bind_to_current_thread(); // The fixture follows piece jobs on its headless drain.
 
     // Every metric is listed, and the tables and tensors are still there,

@@ -33,6 +33,7 @@ import pytest
 
 import caliper
 from caliper import _scene
+from process_end import end_processes
 
 EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
 pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not EXE or not os.path.exists(EXE),
@@ -73,9 +74,8 @@ class App:
         return None
 
     def close(self):
-        if self.p.poll() is None:
-            self.p.terminate()
-        return self.p.wait()
+        end_processes(self.p)
+        return self.p.returncode
 
 
 def test_picks_hovers_and_selections_in_the_apps_scene_view_reach_the_script(monkeypatch):

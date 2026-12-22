@@ -47,12 +47,13 @@ import time
 import zlib
 from pathlib import Path
 
-from process_exit import stop_descendant, stop_process as stop_proc
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, history_ready
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -1311,7 +1312,7 @@ class AgentSession:
 
 def check_web_available(require_web: bool) -> bool:
     has_node = bool(shutil.which("node"))
-    has_pw = (ROOT / "web" / "node_modules" / "@playwright" / "test").exists()
+    has_pw = (ROOT / "node_modules" / "@playwright" / "test").exists()
     views = ROOT / "sdk" / "python" / "caliper" / "_web"
     has_wasm = all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm"))
     if has_node and has_pw and has_wasm:
@@ -1870,17 +1871,14 @@ def drive(args) -> dict:
         return summary
     finally:
         transcript.close()
-        for p in reversed(procs):
-            stop_proc(p)
-        alog_fh.close()
-        deadline = time.monotonic() + 10.0
-        while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        left = [pid for pid in pids if alive(pid)]
-        for pid in left:
-            stop_descendant(pid)
-        if left:
-            raise Fail(f"MNIST child process survived shutdown: {left}")
+        try:
+            end_processes(*reversed(procs))
+        finally:
+            alog_fh.close()
+            left = [pid for pid in pids if alive(pid)]
+            end_processes(*left)
+            if left:
+                raise Fail(f"MNIST child process survived shutdown: {left}")
 
 
 def main() -> int:

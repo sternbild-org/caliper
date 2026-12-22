@@ -15,7 +15,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { REPO } from './util.js';
+import { REPO } from '../../tests/support/browser/util.js';
 import { applySnapshot, MODULE_FILES, openSessionPage, pageStats, WASM, withSessionPage } from './session-page.js';
 
 const ANSWER = path.join(REPO, 'tests', 'interface', 'draw_parity', 'session', 'grand_tour.json');

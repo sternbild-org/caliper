@@ -24,9 +24,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from process_exit import stop_descendant, stop_process as stop
 from approval import command_answer
 
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -322,19 +323,21 @@ def run(a):
             check.step(s)
         return check.result
     finally:
-        for p in reversed(procs):
-            if isinstance(p, subprocess.Popen):
-                try:
-                    if p.stdin:
-                        p.stdin.close()
-                except OSError:
-                    pass
-                stop(p)
-        if check is not None:   # the app is gone: no child it started may remain
-            for pid in sorted(check.pids):
-                if alive(pid):
+        children = [p for p in reversed(procs) if isinstance(p, subprocess.Popen)]
+        for p in children:
+            try:
+                if p.stdin:
+                    p.stdin.close()
+            except OSError:
+                pass
+        try:
+            end_processes(*children)
+        finally:
+            if check is not None:   # the app is gone: no child it started may remain
+                left = [pid for pid in sorted(check.pids) if alive(pid)]
+                for pid in left:
                     print(f"a child process is left after the app ended: {pid}", file=sys.stderr)
-                    stop_descendant(pid)
+                end_processes(*left)
 
 
 def main():

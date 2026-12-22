@@ -4,5 +4,6 @@ value = 3
 dlpack = 12
 adapter = "test_adapter"
 cpp = "Test"
+torch = "test"
 exports = ["HostMemory"]
 description = "A test device that copies a tensor into host storage."

@@ -7,7 +7,7 @@ step-to-screen latency, memory.
 One (mode, device, size) per invocation (under 2 minutes); the log goes to
 python/bench/results/P-<mode>-<device>-<size>.txt as well as stdout.
 
-Workload (A's): the TinyCNN of examples/python/train_show.py on 64-image
+Workload: the shared TinyCNN in workload.py on 64-image
 batches plus a weight W (size x size, f32, updated in place every step);
 ``caliper.show(W, "W")`` once per step, autoscaled (GPU aminmax).
 
@@ -42,7 +42,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -50,59 +49,13 @@ import time
 from pathlib import Path
 
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
+from workload import Workload
 
 from bench_live import parse_stats_lines, window_stats   # the viewer's --stats windows
+from process_end import end_processes   # bench_live adds its folder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
-
-
-class TinyCNN(nn.Module):
-    def __init__(self, classes: int = 4):
-        super().__init__()
-        self.conv1 = nn.Conv2d(1, 8, 3, padding=1)
-        self.conv2 = nn.Conv2d(8, 16, 3, padding=1)
-        self.fc1 = nn.Linear(16 * 7 * 7, 64)
-        self.fc2 = nn.Linear(64, classes)
-
-    def forward(self, x):
-        x = F.max_pool2d(F.relu(self.conv1(x)), 2)
-        x = F.max_pool2d(F.relu(self.conv2(x)), 2)
-        return self.fc2(F.relu(self.fc1(x.flatten(1))))
-
-
-def make_batch(n, device):
-    labels = torch.randint(0, 4, (n,), device=device)
-    cy = 7.0 + 14.0 * (labels // 2).float() + torch.randn(n, device=device) * 2
-    cx = 7.0 + 14.0 * (labels % 2).float() + torch.randn(n, device=device) * 2
-    g = torch.arange(28, device=device, dtype=torch.float32)
-    yy = (g[None, :, None] - cy[:, None, None]) ** 2
-    xx = (g[None, None, :] - cx[:, None, None]) ** 2
-    img = torch.exp(-(yy + xx) / 18.0) + 0.15 * torch.randn(n, 28, 28, device=device)
-    return img[:, None], labels
-
-
-class Workload:
-    def __init__(self, device, size):
-        torch.manual_seed(0)
-        self.device = torch.device(device)
-        self.model = TinyCNN().to(self.device)
-        self.opt = torch.optim.Adam(self.model.parameters(), lr=1e-3)
-        self.W = torch.randn(size, size, device=self.device)
-
-    def step(self):
-        x, y = make_batch(64, self.device)
-        loss = F.cross_entropy(self.model(x), y)
-        self.opt.zero_grad(set_to_none=True)
-        loss.backward()
-        self.opt.step()
-        self.W.add_(0.001)
-
-    def sync(self):
-        if self.device.type == "mps":
-            torch.mps.synchronize()
 
 
 def q(xs, p):
@@ -203,6 +156,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=("window", "attach"), required=True)
     ap.add_argument("--device", choices=("mps", "cpu"), default="mps")
+    # Match the 4 MiB heatmap and sample windows of the network comparison
+    # in README-net.md. Both transports run the same training workload.
     ap.add_argument("--size", type=int, default=1024)
     ap.add_argument("--seconds", type=float, default=8.0)
     ap.add_argument("--warmup", type=float, default=1.0)
@@ -245,7 +200,8 @@ def main() -> int:
         lat_log = tempfile.mktemp(prefix="caliper-bench-lat-", suffix=".txt")
         sess.launch_viewer(args=(() if args.visible else ("--headless",)) + ("--stats", "--latency-log", lat_log),
                            log=lat_log + ".stderr")
-        if not sess.wait_attached(15.0):
+        # The viewer can exit before attachment. Let that event end the wait.
+        if not sess.wait_attached(float("inf")):
             out("the viewer did not attach")
             return 3
 
@@ -274,7 +230,6 @@ def main() -> int:
         else:
             run_steps(wl, warm, show)
         caliper.flush()
-        time.sleep(0.1)
         c0 = dict(ring().counters)
         if win is not None:
             win.core.render_stats(True)
@@ -294,7 +249,6 @@ def main() -> int:
             s, e = run_steps(wl, secs, show, t)
         t_ns1 = time.monotonic_ns()
         caliper.flush()
-        time.sleep(0.1)
         m1, r1 = mps_mem(), rss_mb()
         c1 = dict(ring().counters)
         cnt = {k: c1.get(k, 0) - c0.get(k, 0) for k in ("taken", "published", "ring_full",
@@ -349,11 +303,7 @@ def main() -> int:
     viewer_lat = []
     if sess is not None:
         if sess.viewer is not None:
-            sess.viewer.terminate()          # SIGTERM: final stats line, latency log flushed
-            try:
-                sess.viewer.wait(10)
-            except subprocess.TimeoutExpired:
-                sess.viewer.kill()
+            end_processes(sess.viewer)       # SIGTERM: final stats line, latency log flushed
         try:
             with open(lat_log) as f:
                 viewer_lat = [tuple(float(x) for x in ln.split()) for ln in f if ln.strip()]

@@ -252,8 +252,11 @@ int main(int argc, char** argv) {
     const auto* row = description(adapter->kind());
     const bool hardware = row->supports(Export::NativeBuffer) || row->supports(Export::Stream);
     if (devices.empty() || (hardware && caliper_test::force_no_gpu())) {
+        if (hardware && !caliper_test::require_gpu()) {
+            std::cerr << "SKIP: No GPU for " << folder << '\n';
+            return caliper_test::kSkipExitCode;
+        }
         std::cerr << "No device for " << folder << '\n';
-        if (hardware && !caliper_test::require_gpu()) return caliper_test::kSkipExitCode;
         return EXIT_FAILURE;
     }
     spec = {argv[2], sizeof(Payload), devices.front().index};

@@ -4,9 +4,11 @@
 #include "core/platform/crash_guard.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/api/process_start.h"
+#include "app/application/instrument_start.h"
 #include "core/jobs/job_system.h"
 #include "protocol/net/json.h"
 #include "../support/test_temp.h"
+#include "../support/test_proc.h"
 #include <caliper/fixture_host.h>
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
@@ -396,6 +398,126 @@ TEST_CASE("guard: a fault in an instrument's background job quarantines the inst
     g_test_jobs = nullptr;
 }
 
+TEST_CASE("app: a job of an instrument that throws in initialize() ends before the release") {
+    JobSystem js;
+    g_test_jobs = &js;
+    caliper::testing::FixtureHost fx;
+    fx.provide(CALIPER_JOBS_V1, &kTestJobs);
+    auto job_runs = [&] {
+        for (const auto& view : js.views())
+            if (view.running) return true;
+        return false;
+    };
+    auto releases = [&] {
+        int n = 0;
+        for (const auto& line : fx.log_lines()) n += line == "throwing.destroy";
+        return n;
+    };
+    int joins = 0;
+    auto join = [&] {
+        ++joins;
+        CHECK(job_runs());   // it ends only by the cancellation
+        js.cancel_all_and_join();
+    };
+    InstrumentLoader L({4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1", "caliper.jobs.v1"}},
+                       CALIPER_TEST_DATA_ROOT);
+    L.scan(CALIPER_TEST_FIXTURES_DIR);
+    const int i = L.find("ai.caliperapp.test.throwing");
+    REQUIRE(i >= 0);
+    const auto launch = [&] { return L.launch(i, *fx.host()); };
+    const auto restart = [&] { return L.restart(i, *fx.host()); };
+
+    SUBCASE("after a launch and after each restart") {
+        setenv("CALIPER_THROWING_WHERE", "initialize-job", 1);
+        CHECK_FALSE(start_instrument(L, i, launch, join));
+        CHECK(L.at(i).stale_instance != nullptr);
+        CHECK_FALSE(job_runs());
+        CHECK(joins == 1);
+        CHECK(releases() == 0);
+        CHECK_FALSE(start_instrument(L, i, restart, join));
+        CHECK_FALSE(job_runs());
+        CHECK(joins == 2);
+        CHECK(releases() == 1);
+        L.close_all();
+        CHECK(releases() == 2);
+    }
+    SUBCASE("a start that keeps no instance joins nothing") {
+        setenv("CALIPER_THROWING_WHERE", "refused-destroy", 1);
+        CHECK_FALSE(start_instrument(L, i, launch, join));
+        CHECK(joins == 0);
+    }
+    SUBCASE("a start that succeeds joins nothing") {
+        setenv("CALIPER_THROWING_WHERE", "none", 1);
+        CHECK(start_instrument(L, i, launch, join));
+        CHECK(joins == 0);
+    }
+    unsetenv("CALIPER_THROWING_WHERE");
+    L.close_all();
+    g_test_jobs = nullptr;
+}
+
+TEST_CASE("loader: an exception in initialize() keeps the instance until its worker returns") {
+    struct Hold {
+        std::promise<void> release, returned;
+        CaliperJobFn run = nullptr;
+    } hold;
+    // As above: the service has no context pointer.
+    static Hold* current;
+    current = &hold;
+    JobSystem jobs;
+    g_test_jobs = &jobs;
+    CaliperJobsV1 service = kTestJobs;
+    service.submit = [](const char* label, CaliperJobFn fn, void* user) {
+        current->run = fn;
+        return tj_submit(label, [](void* ptr, const CaliperJobControl* control) {
+            current->returned.set_value_at_thread_exit();
+            current->run(ptr, control);   // returns at the cancellation
+            current->release.get_future().get();
+        }, user);
+    };
+    caliper::testing::FixtureHost fx;
+    fx.provide(CALIPER_JOBS_V1, &service);
+    InstrumentLoader loader({4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1", "caliper.jobs.v1"}},
+                            CALIPER_TEST_DATA_ROOT, &jobs);
+    loader.scan(CALIPER_TEST_FIXTURES_DIR);
+    const int i = loader.find("ai.caliperapp.test.throwing");
+    REQUIRE(i >= 0);
+    auto destroyed = [&] {
+        int n = 0;
+        for (const auto& line : fx.log_lines()) n += line == "throwing.destroy";
+        return n;
+    };
+    auto finish_job = [&] {
+        hold.release.set_value();
+        hold.returned.get_future().get();
+    };
+    setenv("CALIPER_THROWING_WHERE", "initialize-job", 1);
+    CHECK_FALSE(start_instrument(loader, i, [&] { return loader.launch(i, *fx.host()); },
+                                 [&] { CHECK_FALSE(jobs.close_owner(loader.at(i).jobs)); }));
+    setenv("CALIPER_THROWING_WHERE", "none", 1);
+    REQUIRE(loader.at(i).stale_instance != nullptr);
+    SUBCASE("restart") {
+        CHECK_FALSE(loader.restart(i, *fx.host()));
+        CHECK(loader.at(i).status_text == "A job of the previous instance still runs.");
+        CHECK(loader.restartable(i));
+        CHECK(destroyed() == 0);
+        finish_job();
+        CHECK(loader.restart(i, *fx.host()));
+        CHECK(destroyed() == 1);
+    }
+    SUBCASE("catalog refresh") {
+        loader.close_all();
+        loader.poll_processes();
+        CHECK(destroyed() == 0);
+        finish_job();
+        loader.poll_processes();
+        CHECK(destroyed() == 1);
+    }
+    unsetenv("CALIPER_THROWING_WHERE");
+    loader.close_all();
+    g_test_jobs = nullptr;
+}
+
 TEST_CASE("loader: restart is offered after a C++ exception, refused after a signal") {
     if (skip_deliberate_fault()) return;
     // A quarantine by exception keeps the instance (the stack unwound, its
@@ -528,6 +650,56 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         CHECK(count("throwing.cleanup") == 1);
         CHECK(count("throwing.destroy") == 1);
     }
+    SUBCASE("destroy() throwing after initialize() returned false: quarantined") {
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, "refused-destroy");
+        CHECK_FALSE(L.launch(i, *fx.host()));
+        CHECK(L.at(i).status == InstrumentStatus::Quarantined);
+        CHECK(L.at(i).fault_kind == FaultKind::Exception);
+        CHECK(L.at(i).stale_instance == nullptr);
+        CHECK(count("throwing.destroy") == 1);
+    }
+    // The close of the loader is the end of an instance that no restart() took.
+    auto close_after_throw_in = [&](const char* where) {
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, where);
+        if (L.launch(i, *fx.host())) CHECK_FALSE(L.frame(i, fi));
+        REQUIRE(L.at(i).stale_instance != nullptr);
+        CHECK(count("throwing.destroy") == 0);
+        const auto abandoned = InstrumentLoader::abandoned_count();
+        L.close_all();
+        CHECK(L.count() == 0);
+        CHECK(count("throwing.destroy") == 1);
+        CHECK(InstrumentLoader::abandoned_count() == abandoned);
+    };
+    SUBCASE("close after an exception in frame(): cleanup and destroy") {
+        close_after_throw_in("frame");
+        CHECK(count("throwing.cleanup") == 1);
+    }
+    SUBCASE("close after an exception in initialize(): destroy only") {
+        close_after_throw_in("initialize");
+        CHECK(count("throwing.cleanup") == 0);
+    }
+    SUBCASE("cleanup() throwing while the loader closes: destroy all the same") {
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, "cleanup");
+        REQUIRE(L.launch(i, *fx.host()));
+        L.close_all();
+        CHECK(count("throwing.cleanup") == 1);
+        CHECK(count("throwing.destroy") == 1);
+    }
+    SUBCASE("close after a memory fault: the instance stays and is not called") {
+        const auto abandoned = InstrumentLoader::abandoned_count();
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, "frame-fault");
+        REQUIRE(L.launch(i, *fx.host()));
+        CHECK_FALSE(L.frame(i, fi));
+        CHECK(L.at(i).abandoned_instance != nullptr);
+        L.close_all();
+        CHECK(count("throwing.cleanup") == 0);
+        CHECK(count("throwing.destroy") == 0);
+        CHECK(InstrumentLoader::abandoned_count() == abandoned + 1);
+    }
     SUBCASE("a loader entry that is not quarantined is not restartable") {
         InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
         const int i = launch_in(L, "none");
@@ -620,7 +792,7 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
     // child arms the guard (so its handlers are in place and chaining), then
     // faults in an unguarded job; it must die BY THE SIGNAL. Exit code 3 would
     // mean the fault was swallowed into a failed job. Bounded wait: a hung
-    // child is killed and reported, never waited on forever.
+    // child is ended and reported, never waited on forever.
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
@@ -643,7 +815,7 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
         got = waitpid(pid, &status, WNOHANG);
         return got == pid;
     }, 20000);
-    if (!exited) { kill(pid, SIGKILL); waitpid(pid, &status, 0); }
+    if (!exited) { caliper_test::end_child(pid); waitpid(pid, &status, 0); }
     REQUIRE(exited);
     CHECK(WIFSIGNALED(status));
     CHECK(expected_termination_signal(status));

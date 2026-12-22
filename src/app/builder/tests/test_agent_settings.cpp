@@ -34,6 +34,7 @@
 #include <thread>
 #include <tuple>
 #include "../../../../tests/support/test_wait.h"
+#include "../../../../tests/support/test_proc.h"
 
 #ifndef _WIN32
 #include <csignal>
@@ -1386,6 +1387,7 @@ TEST_CASE("agent settings: shutdown asks the feature install to stop") {
 
     CHECK_FALSE(alive(pid));
     CHECK(read_text(pid_file.string() + ".end") == "stopped");
+    caliper_test::end_child((pid_t)pid);   // only a failed check leaves it
 }
 
 TEST_CASE("agent settings: First-Launch Setup offer, skip persistence, installer flow, and feature unlock") {
@@ -2247,6 +2249,7 @@ TEST_CASE("agent settings: shutdown asks the demo subprocess to stop") {
 
     CHECK_FALSE(alive(pid));
     CHECK(read_text(pid_file.string() + ".end") == "stopped");
+    caliper_test::end_child((pid_t)pid);   // only a failed check leaves it
 }
 
 TEST_CASE("agent settings: ImGui clicks drive Python feature Remove and Demos inline license prompt") {
@@ -2618,6 +2621,7 @@ TEST_CASE("agent settings: the probe's child ends when the app shuts the setting
         if (!destroy) CHECK_FALSE(s->busy());
         CHECK_FALSE(alive(pid));
         CHECK(read_text(pid_file + ".end") == "stopped");
+        caliper_test::end_child((pid_t)pid);   // only a failed check leaves it
     }
 }
 #endif

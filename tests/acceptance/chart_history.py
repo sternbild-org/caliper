@@ -27,10 +27,10 @@ import time
 
 import numpy as np
 
-from process_exit import stop_descendant
 from agent_instrument import Fail, Mcp, ROOT, Session, Skip
-from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built, stop_proc
+from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
 from mnist_exemplars import decode_values
+from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -222,19 +222,14 @@ class AppHarness:
                 owned = app_descendants(self.app.pid)
         finally:
             try:
-                if self.mcp is not None:
-                    stop_proc(self.mcp.p)
+                end_processes(self.mcp.p if self.mcp is not None else None, self.app)
             finally:
-                try:
-                    stop_proc(self.app)
-                finally:
-                    self.app_fh.close()
+                self.app_fh.close()
 
         if not owned:
             return
         left = running_children(owned)
-        for pid in left:
-            stop_descendant(pid)
+        end_processes(*left)
         if left:
             raise Fail(f"app {self.root.name} left child processes after shutdown: {left}")
 

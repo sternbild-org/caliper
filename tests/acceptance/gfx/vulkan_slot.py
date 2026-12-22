@@ -7,9 +7,13 @@ import os
 from pathlib import Path
 import select
 import subprocess
+import sys
 import tempfile
 import time
 from unittest.mock import patch
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
+from process_end import end_processes
 
 
 # Hang guard and poll interval from sdk/python/tests/test_live_run.py.
@@ -119,8 +123,7 @@ def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
             reader.communicate()
             require(reader.returncode == 0, f"Vulkan reader exited with status {reader.returncode}")
         except BaseException:
-            reader.terminate()
-            reader.wait()
+            end_processes(reader)
             raise
 
     state = session.stats()
@@ -137,7 +140,7 @@ def run(executable):
 
     require(torch.cuda.is_available(), "Vulkan slot acceptance requires CUDA")
     device = torch.device("cuda", torch.cuda.current_device())
-    require(SessionTransport._supports_cuda(device), "CUDA device does not support shared slots")
+    require(SessionTransport._supports_stream(device), "CUDA device does not support shared slots")
     output = trained_output(device)
     mnist_digest = hashlib.sha256(output.cpu().numpy().tobytes()).hexdigest()
 

@@ -56,7 +56,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.append(os.path.join(HERE, "..", "..", "support"))
 import viewer  # noqa: E402  (tests/commands/hub/viewer.py)
+from process_end import end_processes  # noqa: E402
 
 FAILED = []
 
@@ -305,10 +307,7 @@ def main() -> int:
             log = f.read()
         check(f"session {idb} ended" in log and "hub stopped" in log, "the hub logged the sessions and its stop")
     finally:
-        for p in procs:
-            if p.poll() is None:
-                p.terminate()
-                p.wait()
+        end_processes(*procs)
         left = [p.pid for p in procs if p.poll() is None]
         check(not left, "no process started by this test is left")
         if not a.work:

@@ -787,7 +787,7 @@ def load(path, out):
         if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     CHECK_MESSAGE(gone, "the script's child process outlived the time limit");
-    if (!gone) kill(child, SIGKILL);
+    if (!gone) kill(child, SIGTERM);   // a sleep ends at the request, so that no process is left
     CHECK(fs::is_empty(w.ws + "/loader-outputs/hang"));
 
     // A script that prints megabytes to both streams still loads.

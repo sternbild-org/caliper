@@ -26,6 +26,7 @@ import torch
 import torch.nn.functional as F
 
 import caliper
+from conftest import DEVICES
 from caliper import _net, _wire as w
 from net_helpers import RawViewer, close_viewer, confirm_attachment
 
@@ -35,7 +36,6 @@ from websockets.asyncio.client import connect  # noqa: E402
 from websockets.exceptions import ConnectionClosed  # noqa: E402
 
 MPS = torch.backends.mps.is_available()
-DEVICES = ["cpu", pytest.param("mps", marks=pytest.mark.skipif(not MPS, reason="no MPS device"))]
 
 try:
     from caliper import _netio  # noqa: F401

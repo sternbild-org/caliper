@@ -9,6 +9,8 @@ set -eu
 RELEASE_BASE_URL="${CALIPER_RELEASE_BASE_URL:-https://github.com/sternbild-org/caliper/releases/latest/download}"
 ARCHIVE_NAME="Caliper-macos-arm64.tar.gz"
 CHECKSUMS_NAME="SHA256SUMS"
+# Pin the Apple Silicon bootstrap archive and its published digest as a pair.
+# A moving release URL cannot identify the binary that the digest verifies.
 UV_VERSION="0.13.1"
 UV_SHA256="cfe454573412ff7380d15fc7dae5997ab53ffce72fce0a78e91ddbc84001acd2"
 UV_URL="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-aarch64-apple-darwin.tar.gz"
@@ -20,6 +22,8 @@ PREFIX=""
 APP_DIR_ARG=""
 FEATURES=""
 DEMOS=""
+# A normal install exposes the command in a new shell. Alternate layouts,
+# extra downloads, consent and removal require explicit choices.
 ACCEPT_LICENSE=0
 NO_MODELS=0
 MODIFY_PATH=1
@@ -963,6 +967,8 @@ install_linux_wheel() (
   fi
 
   log "installing CUDA MNIST dependencies"
+  # The examples extra requires Torch 2.15 or later. The aarch64 wheel pair
+  # must share the CUDA 13.2 ABI because torchvision loads native operators.
   "$UV_EXE" pip install --python "$_lp_python" --compile-bytecode --link-mode copy \
     --index-url https://download.pytorch.org/whl/cu132 \
     'torch==2.15.0+cu132' 'torchvision==0.29.1+cu132'

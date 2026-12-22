@@ -1,0 +1,18 @@
+name: Save compiler cache
+description: Share completed builds from the default branch.
+inputs:
+  key:
+    description: The restore action leaves this empty for an immutable exact hit.
+    required: true
+runs:
+  using: composite
+  steps:
+    # Other refs can read main. Only a push or schedule there may supply objects.
+    # Match the restore action's v6 archive format. A test failure does not invalidate compilation.
+    - if: >-
+        ${{ !cancelled() && inputs.key != '' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule') }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/sccache
+        key: ${{ inputs.key }}

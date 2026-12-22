@@ -36,9 +36,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from process_exit import stop_descendant, stop_process as stop
 from approval import command_answer
 
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -934,7 +935,7 @@ class Test:
                     p.stdin.close()
                 except OSError:
                     pass
-            stop(p)
+            end_processes(p)
             if alive(p.pid):
                 raise Fail(f"step {self.cur}: {name} pid {p.pid} is still alive")
         self.res["sent_edits"] = dict(self.sent)
@@ -1073,16 +1074,18 @@ def run(a):
                     p.stdin.close()
             except OSError:
                 pass
-            stop(p)
-        if test is not None:
-            left = [pid for pid in sorted(test.pids | {p.pid for p in procs.values()}) if alive(pid)]
-            for pid in left:
-                print(f"a process is left after the test: {pid}", file=sys.stderr)
-                stop_descendant(pid)
-            test.res["left_after_cleanup"] = left
-            (work / "result.json").write_text(json.dumps(test.res, indent=2, default=str))
-            if left and err is None:
-                raise Fail(f"processes are left: {left}")
+        try:
+            end_processes(*reversed(list(procs.values())))
+        finally:
+            if test is not None:
+                left = [pid for pid in sorted(test.pids | {p.pid for p in procs.values()}) if alive(pid)]
+                for pid in left:
+                    print(f"a process is left after the test: {pid}", file=sys.stderr)
+                test.res["left_after_cleanup"] = left
+                (work / "result.json").write_text(json.dumps(test.res, indent=2, default=str))
+                end_processes(*left)
+                if left and err is None:
+                    raise Fail(f"processes are left: {left}")
 
 
 def main():

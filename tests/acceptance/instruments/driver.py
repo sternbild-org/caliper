@@ -25,9 +25,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from process_exit import stop_process as stop
 from approval import command_answer
 
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -246,14 +247,14 @@ def run(a):
             raise Fail(f"events.wait was not held before the pick: {result['ui_log']}")
         return result
     finally:
-        for p in reversed(procs):
-            if isinstance(p, subprocess.Popen):
-                try:
-                    if p.stdin:
-                        p.stdin.close()
-                except OSError:
-                    pass
-                stop(p)
+        children = [p for p in reversed(procs) if isinstance(p, subprocess.Popen)]
+        for p in children:
+            try:
+                if p.stdin:
+                    p.stdin.close()
+            except OSError:
+                pass
+        end_processes(*children)
 
 
 def main():

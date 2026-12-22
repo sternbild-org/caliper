@@ -47,9 +47,11 @@ import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
-from process_exit import stop_descendant, stop_process
 from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from process_end import end_processes
 
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
 SKIP = 77                                 # tests/CMakeLists.txt SKIP_RETURN_CODE 77
@@ -233,7 +235,7 @@ class Mcp:
         return -1 if state.get("isError") else int(state.get("step") or 0)
 
     def close(self) -> None:
-        stop_process(self.p)
+        end_processes(self.p)
         self.close_pipes()
 
     def close_pipes(self) -> None:
@@ -291,14 +293,11 @@ class App:
                 found.append(int(pid))
         return found
 
-    def clean_descendants(self) -> None:
+    def end_descendants(self) -> None:
         # The runner creates its own process groups. They stay in the app's private
         # session even if the app exits before it can stop them.
         out = subprocess.check_output(["ps", "-axo", "pid="], text=True)
-        for value in out.split():
-            pid = int(value)
-            if self.owns(pid):
-                stop_descendant(pid)
+        end_processes(*filter(self.owns, map(int, out.split())))
 
     def wait_ready(self) -> None:
         def ready():
@@ -357,10 +356,11 @@ class App:
     def close(self) -> int:
         if self.p.poll() is not None:
             raise Fail(f"caliper ({self.label}) exited before SIGTERM ({self.p.returncode})")
-        code = stop_process(self.p)
+        end_processes(self.p)
+        code = self.p.returncode
         if code != 0:
             raise Fail(f"caliper ({self.label}) exited with {code} after SIGTERM")
-        self.clean_descendants()
+        self.end_descendants()
         # The whole log, to the exit, never holds the session token.
         if self.token in self.log_path.read_text(errors="replace"):
             raise Fail(f"caliper ({self.label}) printed the session token into its log")
@@ -996,15 +996,12 @@ def drive(a) -> dict:
         children_to_reap = [child.p for child in (mcp, app) if child is not None]
         try:
             try:
-                for process in children_to_reap:
-                    process.terminate()
+                end_processes(*children_to_reap)
             finally:
+                if app is not None:
+                    app.end_descendants()
                 if mcp is not None:
                     mcp.close_pipes()
-                for process in children_to_reap:
-                    process.wait()
-                if app is not None:
-                    app.clean_descendants()
         except (OSError, subprocess.SubprocessError) as e:
             if pending_error is None:
                 raise Fail(f"child cleanup failed: {e}") from e

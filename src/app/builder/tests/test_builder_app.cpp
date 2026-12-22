@@ -20,7 +20,7 @@
 
 #include "runtime/embed/core_lifecycle.h"
 #include "core/stores/metrics_store.h"
-#include "app/shell/demo_workspace.h"
+#include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
 #include "app/api/app_api.h"
 #include "app/platform/open_url.h"

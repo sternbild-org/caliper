@@ -19,9 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
-import statistics
 import struct
 import subprocess
 import sys
@@ -29,92 +27,10 @@ import threading
 import time
 
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
+from workload import Workload
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
-
-
-# ---------------------------------------------------------------------------
-# the training workload (examples/python/train_show.py's TinyCNN + a weight W)
-# ---------------------------------------------------------------------------
-class TinyCNN(nn.Module):
-    def __init__(self, classes: int = 4):
-        super().__init__()
-        self.conv1 = nn.Conv2d(1, 8, 3, padding=1)
-        self.conv2 = nn.Conv2d(8, 16, 3, padding=1)
-        self.fc1 = nn.Linear(16 * 7 * 7, 64)
-        self.fc2 = nn.Linear(64, classes)
-
-    def forward(self, x):
-        x = F.max_pool2d(F.relu(self.conv1(x)), 2)
-        x = F.max_pool2d(F.relu(self.conv2(x)), 2)
-        return self.fc2(F.relu(self.fc1(x.flatten(1))))
-
-
-def make_batch(n, device):
-    labels = torch.randint(0, 4, (n,), device=device)
-    cy = 7.0 + 14.0 * (labels // 2).float() + torch.randn(n, device=device) * 2
-    cx = 7.0 + 14.0 * (labels % 2).float() + torch.randn(n, device=device) * 2
-    g = torch.arange(28, device=device, dtype=torch.float32)
-    yy = (g[None, :, None] - cy[:, None, None]) ** 2
-    xx = (g[None, None, :] - cx[:, None, None]) ** 2
-    img = torch.exp(-(yy + xx) / 18.0) + 0.15 * torch.randn(n, 28, 28, device=device)
-    return img[:, None], labels
-
-
-class Workload:
-    def __init__(self, device, size):
-        torch.manual_seed(0)
-        self.device = torch.device(device)
-        self.model = TinyCNN().to(self.device)
-        self.opt = torch.optim.Adam(self.model.parameters(), lr=1e-3)
-        self.W = torch.randn(size, size, device=self.device)
-
-    def step(self):
-        x, y = make_batch(64, self.device)
-        loss = F.cross_entropy(self.model(x), y)
-        self.opt.zero_grad(set_to_none=True)
-        loss.backward()
-        self.opt.step()
-        self.W.add_(0.001)
-
-    def sync(self):
-        if self.device.type == "mps":
-            torch.mps.synchronize()
-
-
-def run_steps(wl, seconds, show=None, timings=None):
-    """Train for `seconds`; show(W) every step when `show` is given. Returns
-    (steps, elapsed incl. the final device sync)."""
-    steps = 0
-    t0 = time.perf_counter()
-    t_end = t0 + seconds
-    pc = time.perf_counter_ns
-    while time.perf_counter() < t_end:
-        wl.step()
-        steps += 1
-        if show is not None:
-            a = pc()
-            took = show(wl.W, "W")
-            if timings is not None:
-                timings[bool(took)].append(pc() - a)
-    wl.sync()
-    return steps, time.perf_counter() - t0
-
-
-def q(xs, p):
-    if not xs:
-        return float("nan")
-    xs = sorted(xs)
-    return xs[min(len(xs) - 1, int(p * (len(xs) - 1) + 0.5))]
-
-
-def rss_mb():
-    out = subprocess.run(["ps", "-o", "rss=", "-p", str(os.getpid())], capture_output=True,
-                         text=True).stdout
-    return int(out.strip()) / 1024.0
 
 
 def emit(obj):
@@ -269,15 +185,12 @@ def cmd_liveness(args):
     else:
         t0 = body()
     t_after = time.monotonic()
-    # after the stall: pump 0.5 s so queued probes get handled (the realistic
-    # "next show()/pump" moment for modes without a pump)
-    end = time.perf_counter() + 0.5
-    while time.perf_counter() < end:
-        if viewer is None:
-            core.poll()
-        elif not viewer.closed:
-            viewer.pump()
-        time.sleep(0.005)
+    # The helper has posted all probes. Drain the pending input on the
+    # next pump, as the training loop does after a stall.
+    if viewer is None:
+        core.poll()
+    elif not viewer.closed:
+        viewer.pump()
     probes = core.probe_results()
     if viewer is not None:
         st = viewer.stats() if not viewer.closed else {}
@@ -418,10 +331,13 @@ def main():
     sub.add_parser("clock")
     lv = sub.add_parser("liveness")
     lv.add_argument("--mode", choices=["spike", "none", "run"], default="none")
+    # Use the same simulated stall as the separate viewer liveness probe.
     lv.add_argument("--stall", type=float, default=5.0)
     lv.add_argument("--prefix", default="P")
     te = sub.add_parser("tearing")
     te.add_argument("--control", action="store_true")
+    # Stress the largest heatmap from README.md for one live sample.
+    # The control and normal run use the same readback cadence.
     te.add_argument("--size", type=int, default=2048)
     te.add_argument("--seconds", type=float, default=10.0)
     te.add_argument("--checks", type=float, default=100.0)

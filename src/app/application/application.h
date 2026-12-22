@@ -21,6 +21,7 @@
 #include "app/platform/folder_picker.h"
 #include "app/shell/desktop_settings.h"
 #include "app/shell/frame_log.h"
+#include "app/shell/stop_request.h"
 #include "app/shell/stream_attach.h"
 #include "cli/cli.h"
 #include "core/jobs/job_system.h"
@@ -34,7 +35,6 @@
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
 #include <condition_variable>
-#include <csignal>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -80,7 +80,7 @@ public:
     void start_session(const caliper_host::CommandLine& cl);
     void start_api(const caliper_host::CommandLine& cl);
     void attach_at_start(const std::string& link);
-    void run(const volatile std::sig_atomic_t& stop_requested);
+    void run(const caliper_host::StopRequest& stop);
     void cleanup();
 
 private:
@@ -180,6 +180,7 @@ private:
     void note_agent_blueprint();
     bool agent_settings_open() const;
     bool blueprint_escape_pressed() const;
+    bool end_jobs(int idx);
     bool leave_instrument_page();
     void launch_after_home(std::string id, caliper_api::CommandSource source);
     void leave_blueprint_page();
@@ -215,7 +216,7 @@ private:
     void show_live_page();
     void leave_live_page();
     void set_live_title();
-    void wait_for_live_frame();
+    void wait_for_frame_tick();
     void draw_live_page();
     std::string live_display_text(const std::string& text, const std::string& fallback) const;
     void note_control_lines();
@@ -348,7 +349,7 @@ private:
     caliper_host::WindowCaptures captures_;   // the API's and the session's captures of the window's frame
     std::unique_ptr<caliper_host::AppSession> session_ =
         std::make_unique<caliper_host::AppSession>();       // the builder session of the workspace
-    double live_frame_t_ = 0.0;       // start of the live page's current frame
+    double frame_tick_t_ = 0.0;       // start of the current frame that waited for the 60 Hz tick
     bool press_at_valid_ = false;     // a UI driver's press gives the pointer's place (platform_button())
     double press_at_[2] = {0.0, 0.0};
     // The log stays open through teardown. The frame loop owns its samples.

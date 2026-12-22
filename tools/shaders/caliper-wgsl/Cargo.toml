@@ -22,9 +22,11 @@ test-hooks = []
 naga = { version = "=30.0.2", default-features = false, features = ["wgsl-in", "msl-out", "spv-out"] }
 
 [profile.release]
-debug = false
 # The C interface catches every panic, which needs unwinding.
 panic = "unwind"
+# The static archive ships as a single optimized translator. Allow the
+# optimizer to remove unused Naga paths across the crate boundary.
 lto = true
 codegen-units = 1
+# Release archives must omit source paths from debug information.
 strip = "debuginfo"

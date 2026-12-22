@@ -24,16 +24,13 @@ runs:
         path: .git/modules
         key: submodules-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.hash }}
         restore-keys: submodules-${{ runner.os }}-${{ runner.arch }}-
-    # An exact hit leaves nothing to save: the key exists and is never rewritten.
-    - if: ${{ inputs.mode == 'restore' && steps.restore.outputs.cache-hit == 'true' }}
+    # Cache entries are immutable. Pass the hit through the job environment
+    # because restore and save are separate calls. Other refs can only read main.
+    - if: inputs.mode == 'restore'
       shell: bash
-      run: touch "$RUNNER_TEMP/submodule-cache-hit"
-    - id: hit
-      if: ${{ inputs.mode == 'save' }}
-      shell: bash
-      run: echo "hit=$([ -e "$RUNNER_TEMP/submodule-cache-hit" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      run: echo "SUBMODULE_CACHE_HIT=${{ steps.restore.outputs.cache-hit }}" >> "$GITHUB_ENV"
     - if: >-
-        ${{ inputs.mode == 'save' && success() && steps.hit.outputs.hit != 'true' &&
+        ${{ inputs.mode == 'save' && env.SUBMODULE_CACHE_HIT != 'true' &&
             github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
       uses: actions/cache/save@v6
       with:

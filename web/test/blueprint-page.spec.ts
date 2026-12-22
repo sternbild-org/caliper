@@ -6,7 +6,7 @@ import {
   mockApp, openBlueprint, pageState, panelData, rng, settled, shownPanels, snapshot, tableSlot, tensorSlot,
   waitForBlueprintDraw, type Json, type MockApp,
 } from './blueprint-mock.js';
-import { REPO, shotPath } from './util.js';
+import { REPO, shotPath } from '../../tests/support/browser/util.js';
 import { HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
 
 const DASHBOARD = {

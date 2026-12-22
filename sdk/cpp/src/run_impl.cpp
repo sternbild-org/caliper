@@ -33,7 +33,7 @@
 #  include <fcntl.h>
 #  include <unistd.h>
 #endif
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_ARC4RANDOM)
 #  include <stdlib.h>
 #endif
 
@@ -111,8 +111,8 @@ void validate_audio_tensor_meta(const std::string& name, const TensorView& sampl
     } else {
         throw std::invalid_argument("audio samples must be 1-D [frames] or 2-D [frames, channels]");
     }
-    if (samples.device.is_cpu() && samples.data == nullptr) {
-        throw std::invalid_argument("audio CPU TensorView has null data pointer");
+    if (samples.device.is_host() && samples.data == nullptr) {
+        throw std::invalid_argument("audio host TensorView has null data pointer");
     }
     validate_audio_meta(name, sample_rate, opts, frames, channels);
     *out_frames = frames;
@@ -143,7 +143,7 @@ std::string read_env_var(const char* name) {
 }
 
 void fill_random_bytes(uint8_t* dst, size_t n) {
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_ARC4RANDOM)
     arc4random_buf(dst, n);
 #else
     std::random_device rd;
@@ -1503,7 +1503,7 @@ void SessionImpl::publish_group_snapshot(int64_t group_id, const std::string& vi
         // pump pass, and the pump continues with the controls. The query does
         // not wait.
         for (const auto* input : {&cached_tensor, &cached_aux, &histogram_input}) {
-            const auto* observation = *input ? cuda_observation(**input) : nullptr;
+            const auto* observation = *input ? stream_observation(**input) : nullptr;
             if (!observation) continue;
             const auto state = observation->query();
             if (state == Completion::Ready) continue;
@@ -1563,7 +1563,7 @@ bool SessionImpl::retry_deferred_snapshots() {
 // Only a LibTorch CUDA tensor in a local session on a supported device takes
 // the slot route. A network-only session keeps the caller-thread host copy.
 bool SessionImpl::local_stream(const TensorView& input) const {
-    return cuda_stage(input) && local_.stream_ready(input.device);
+    return stream_stage(input) && local_.stream_ready(input.device);
 }
 #endif
 
@@ -1656,12 +1656,12 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
 
 #ifdef __linux__
     // A transform that the slot writer does not support keeps the host route.
-    std::optional<CudaPlan> plan;
-    std::unique_ptr<CudaWrite> work;
+    std::optional<StreamPlan> plan;
+    std::unique_ptr<StreamWrite> work;
     if (on_stream) {
-        plan = cuda_heatmap(src, kind, offer.default_view, cmap, opts.vmin, opts.vmax, opts.raw);
+        plan = stream_heatmap(src, kind, offer.default_view, cmap, opts.vmin, opts.vmax, opts.raw);
         if (plan) {
-            work = cuda_stage(tensor)->begin(tensor, nullptr);
+            work = stream_stage(tensor)->begin(tensor, nullptr);
         } else {
             auto shape = owned.shape;
             owned = copy_cpu_owned(ensure_cpu(tensor, mtl_contents_fn()));
@@ -1678,7 +1678,7 @@ bool SessionImpl::show(const TensorView& tensor, const std::string& name, const 
     Json default_dv = offer.default_view;
 
 #ifdef __linux__
-    CudaTicket ticket;
+    StreamTicket ticket;
     bool network = false;
 #endif
     {
@@ -1833,7 +1833,7 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
             // LibTorch labels on the point device stay on the device. Other
             // labels stage on the caller thread, as on the host route, into a
             // private float copy that the slot writer uploads.
-            if (cuda_stage(*aux_or_labels) && aux_or_labels->device == xyz.device) {
+            if (stream_stage(*aux_or_labels) && aux_or_labels->device == xyz.device) {
                 aux_owned = *aux_or_labels;
             } else {
                 auto values = std::make_shared<std::vector<float>>(
@@ -1859,12 +1859,12 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
     offer.default_view = auto_default_data_view(offer);
 
 #ifdef __linux__
-    std::optional<CudaPlan> plan;
-    std::unique_ptr<CudaWrite> work;
+    std::optional<StreamPlan> plan;
+    std::unique_ptr<StreamWrite> work;
     if (on_stream) {
         auto* aux = aux_owned ? &*aux_owned : nullptr;
-        plan = cuda_points(xyz, aux, opts, cmap);
-        work = cuda_stage(xyz)->begin(xyz, aux);
+        plan = stream_points(xyz, aux, opts, cmap);
+        work = stream_stage(xyz)->begin(xyz, aux);
     }
 #endif
 
@@ -1874,7 +1874,7 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
     std::vector<std::pair<int64_t, Json>> targets;
 
 #ifdef __linux__
-    CudaTicket ticket;
+    StreamTicket ticket;
     bool network = false;
 #endif
     {
@@ -1940,7 +1940,7 @@ bool SessionImpl::points(const TensorView& xyz, const TensorView* aux_or_labels,
         } else if (network) {
             // No slot is free. The network data of the call takes the host route.
             xyz_owned = copy_cpu_owned(ensure_cpu(xyz, mtl_contents_fn()));
-            if (aux_owned && !aux_owned->device.is_cpu())
+            if (aux_owned && !aux_owned->device.is_host())
                 aux_owned = copy_cpu_owned(ensure_cpu(*aux_owned, mtl_contents_fn()));
         } else {
             observed = false;
@@ -2074,11 +2074,11 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
     // synchronous host validation in that case.
     std::optional<PreparedSnapshot> ps;
 #ifdef __linux__
-    std::optional<CudaPlan> plan;
-    std::unique_ptr<CudaWrite> work;
+    std::optional<StreamPlan> plan;
+    std::unique_ptr<StreamWrite> work;
     if (opts.min.has_value() == opts.max.has_value() && local_stream(values)) {
-        plan = cuda_histogram(values, opts);
-        work = cuda_stage(values)->begin(values, nullptr);
+        plan = stream_histogram(values, opts);
+        work = stream_stage(values)->begin(values, nullptr);
     } else
 #endif
         ps = prepare_histogram(ensure_cpu(values, mtl_contents_fn()), opts.bins, opts.min, opts.max);
@@ -2102,7 +2102,7 @@ bool SessionImpl::histogram(const TensorView& values, const std::string& name, c
     std::function<PreparedSnapshot()> deferred;
 
 #ifdef __linux__
-    CudaTicket ticket;
+    StreamTicket ticket;
     bool network = false;
 #endif
     {
@@ -2399,7 +2399,7 @@ bool SessionImpl::audio(const std::string& name, const TensorView& samples, int 
     }
     std::vector<float> f = copy_to_f32(cpu);
     if (f.size() != expected) {
-        throw std::runtime_error("audio: staged CPU tensor element count mismatch");
+        throw std::runtime_error("audio: staged host tensor element count mismatch");
     }
     return audio_publish_f32(name, f.data(), frames, channels, sample_rate, opts, now);
 }
@@ -2569,11 +2569,11 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
 
 #ifdef __linux__
     // Only the local selection of a supported transform writes a CUDA slot.
-    std::optional<CudaPlan> plan;
-    std::unique_ptr<CudaWrite> work;
+    std::optional<StreamPlan> plan;
+    std::unique_ptr<StreamWrite> work;
     if (local_hit && local_stream(tensor)) {
-        plan = cuda_heatmap(src_desc, kind, default_dv, cmap, vmin, vmax, raw);
-        if (plan) work = cuda_stage(tensor)->begin(tensor, nullptr);
+        plan = stream_heatmap(src_desc, kind, default_dv, cmap, vmin, vmax, raw);
+        if (plan) work = stream_stage(tensor)->begin(tensor, nullptr);
     }
     TensorView owned = work ? tensor : copy_cpu_owned(ensure_cpu(tensor, mtl_contents_fn()));
 #else
@@ -2584,7 +2584,7 @@ void SessionImpl::update_source(const std::string& view_name, const std::string&
         owned.strides.clear();
     }
 #ifdef __linux__
-    CudaTicket ticket;
+    StreamTicket ticket;
     bool network = false;
 #endif
     {
