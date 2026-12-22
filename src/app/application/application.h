@@ -208,6 +208,7 @@ private:
     void attach_session(const std::string& token);
     void attach_stream(const std::string& link);
     void attach_stream(caliper_host::StreamAttachRequest request);
+    void attach_stream_now(caliper_host::StreamAttachRequest request);
     void autoattach();
     void show_live_page();
     void leave_live_page();

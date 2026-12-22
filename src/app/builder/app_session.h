@@ -320,6 +320,8 @@ public:
     bool restored_document() const;
 #if CALIPER_WITH_BUILDER
     bool activate_restored_document(const caliper_builder::blueprint::Blueprint& blueprint);
+    // Frame thread. A stream can replace the workspace after the last command job ends.
+    bool ready_for_stream();
 #endif
     const std::string& workspace() const;
 

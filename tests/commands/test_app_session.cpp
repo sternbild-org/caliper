@@ -634,7 +634,60 @@ struct FakeRenderer final : caliper_host::PanelRenderSeam {
         return cb::CommandOutput::ok({{"png_base64", "AAAA"}, {"width", width}, {"height", height}});
     }
 };
+
+void open_inline(AppSession& app, const TempDir& t, AppSession::Hooks hooks) {
+    hooks.run_job = [](const std::string&, std::function<void()> work) {
+        work();
+        return std::string();
+    };
+    app.start(options(t.str("ws")), hooks);
+    app.ensure_open();
+    app.frame();
+    REQUIRE_MESSAGE(app.session(), app.open_error());
+}
 }  // namespace
+
+TEST_CASE("app session: a pending stream waits for the command job end on the drain") {
+    TempDir t("stream-wait");
+    const auto path = t.str("input/temperatures.csv");
+    write_text(path, "day,temp\n1,10\n2,11\n");
+    std::ostringstream err;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    open_inline(app, t, hooks);
+    REQUIRE(app.ready_for_stream());
+    auto& s = *app.session();
+    auto& queue = s.queue();
+    auto receipt = queue.submit(inv("data.import", {{"paths", {path}}, {"run", false}}));
+    REQUIRE(queue.drain(1) == 1);
+    const auto accepted = receipt.get();
+    REQUIRE_MESSAGE(accepted.ok, accepted.error.message);
+    REQUIRE_FALSE(app.ready_for_stream());
+    const auto cursor = s.events().latest();
+    queue.wait_for_work();
+    CHECK_FALSE(app.ready_for_stream());  // The worker posted its reply. The drain still owns the end.
+    app.frame();
+    while (!app.ready_for_stream()) {
+        queue.wait_for_work();
+        app.frame();
+    }
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"job", accepted.result.at("job")}, {"follow", true}},
+                     cb::CommandOrigin::api);
+    watch.connection = "observer";
+    auto read = queue.submit(std::move(watch));
+    app.frame();
+    const auto result = read.get();
+    REQUIRE_MESSAGE(result.ok, result.error.message);
+    const auto& events = result.result.at("events");
+    REQUIRE_FALSE(events.empty());
+    CHECK(events.back().at("state") == "done");
+    CHECK_FALSE(events.back().contains("result"));
+    const auto journal = cb::read_journal(s.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "data.import");
+    CHECK(journal.events.front().ok);
+}
 
 TEST_CASE("app session: a window launch reaches the host on the drain and the next frame reaches another client") {
     TempDir t("window-launch");
@@ -643,20 +696,13 @@ TEST_CASE("app session: a window launch reaches the host on the drain and the ne
     AppSession app;
     AppSession::Hooks hooks;
     hooks.err = &err;
-    hooks.run_job = [](const std::string&, std::function<void()> work) {
-        work();
-        return std::string();
-    };
     hooks.launch = [&](const std::string& id, const caliper_api::CommandSource& caller) {
         CHECK(caller.origin == "ui");
         shown = id;
         return LaunchOutcome{200, json{{"id", id}, {"version", "1.0.0"}, {"status", "ACTIVE"},
                                       {"already_open", false}}.dump(), {}};
     };
-    app.start(options(t.str("ws")), hooks);
-    app.ensure_open();
-    app.frame();
-    REQUIRE_MESSAGE(app.session(), app.open_error());
+    open_inline(app, t, hooks);
     auto& s = *app.session();
     const auto cursor = s.events().latest();
     auto launch = s.queue().submit(caliper_host::instrument_command("app.launch", "dev.example.one", {"ui"}));

@@ -222,14 +222,17 @@ void CaliperApp::attach_stream(caliper_host::StreamAttachRequest request) {
     // Set Retention before the network source subscribes to its views.
     // A pending stream can replace the workspace. Preserve the
     // current attachment until outstanding commands have an end.
-    if (session_->opening() || session_->has_command_jobs() ||
-        (!session_->session() && session_->open_error().empty())) {
+    if (!session_->ready_for_stream()) {
         pending_stream_ = std::move(request);
         caliper_host::StderrLine() << "[live] stream request deferred";
         session_->ensure_open();
         return;
     }
 #endif
+    attach_stream_now(std::move(request));
+}
+
+void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
     // Managed runs supply the blueprint panels without taking over their page.
     const bool keep_page = request.keeps_page(page_ == AppPage::Blueprint,
                                                !pending_blueprint_open_.empty() || demo_open_inflight_);

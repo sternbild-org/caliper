@@ -54,6 +54,10 @@ The journal records the import once. A second client can follow the job through
 [command events](../reference/wire-protocol.md#command-events). Only the owner can read the result of the job.
 The `app` event gives the page and attachment after the frame applies the changes.
 
+A stream can replace the current workspace. The window waits for the end of each active command job before it connects.
+It reads the current jobs again after an end event or a gap in the event stream.
+This check includes commands that the session accepted while the window waited.
+
 ## Local Window Requests
 
 Only the local window can submit a private queue item. No API token, browser session or agent can submit one.

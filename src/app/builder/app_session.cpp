@@ -604,6 +604,8 @@ struct AppSession::Impl {
     Hooks hooks;
     std::thread::id frame_thread;
     uint64_t frames = 0;
+    uint64_t stream_wait_job = 0;
+    uint64_t stream_cursor = 0;
 
     mutable std::mutex m;   // everything up to `in_flight`
     std::condition_variable cv;
@@ -1522,6 +1524,32 @@ std::string AppSession::open_error() const {
 }
 
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
+
+bool AppSession::ready_for_stream() {
+    auto* s = session();
+    // A stream can still open on its own when the workspace failed to open.
+    if (!s) return !opening() && !open_error().empty();
+    auto& ring = s->events();
+    auto& job = impl_->stream_wait_job;
+    auto& cursor = impl_->stream_cursor;
+    if (job) {
+        const auto updates = ring.read(cursor, {{cb::EventKind::job}, {}, job}, cb::EventRing::kCapacity);
+        cursor = updates.cursor;
+        if (!updates.lost && std::none_of(updates.events.begin(), updates.events.end(),
+                                          [](const cb::Event& e) { return e.end != nullptr; })) return false;
+    }
+    // On the first request, a job end or a gap, include jobs that the drain admitted
+    // in the meantime. Only command jobs have a command owner.
+    const auto current = ring.snapshot({{cb::EventKind::job}, {}});
+    cursor = current.cursor;
+    for (const auto& e : current.events) {
+        if (!e.owner || e.end) continue;
+        job = e.fields.at("job").get<uint64_t>();
+        return false;
+    }
+    job = 0;
+    return true;
+}
 
 bool AppSession::has_command_jobs() const {
     auto* s = impl_->ready_session();

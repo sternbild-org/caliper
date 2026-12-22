@@ -165,11 +165,10 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             const auto result = demo_run_request_.get();
             if (!result.ok && active_demo_) landing_.log("run failed", active_demo_->title, result.error.message);
         }
-        if (pending_stream_ && !pending_stream_->link.empty() &&
-            !session_->opening() && !session_->has_command_jobs()) {
+        if (pending_stream_ && !pending_stream_->link.empty() && session_->ready_for_stream()) {
             auto request = std::move(*pending_stream_);
             pending_stream_.reset();
-            attach_stream(std::move(request));
+            attach_stream_now(std::move(request));
         }
         for (auto& [_, probe] : demo_python_.probes) probe.frame();
         if (!builtin_demos_.empty() && agent_settings_.revision() != demo_python_.revision) {
