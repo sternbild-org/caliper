@@ -121,7 +121,7 @@ Beside the model, **Capabilities** shows three entries, each with its source:
 
 Tools and Vision offer **Yes**, **No**, and **Auto**. Context length has a text field. A manual override takes precedence over the probe until you choose Auto again. A short tag reports probe errors, such as **Server unreachable**, **Timeout**, or **Key rejected**. Each probe request uses a 30-second silence watchdog (`CALIPER_PROBE_SILENCE_S` or `CALIPER_PROBE_SILENCE_MS`) instead of a fixed total cap. The watchdog resets when tokens arrive, thus slow local models complete while they produce output.
 
-When the model lacks tool support, settings show **`No tool calling`**. The unavailable prompt offers Setup and Ask in chat. Other tags report missing items: **No provider**, **No key**, **No model**, or **Invalid address**. For a local server, **Context cache about N GB** warns that the context cache allocates that much memory on top of the model.
+After the address, model and key checks pass, settings show **`No tool calling`** if the capability check reports no tool support. The unavailable prompt offers Setup and Ask in chat. Other tags report missing items: **No provider**, **No key**, **No model**, or **Invalid address**. For a local server, **Context cache about N GB** warns that the context cache allocates that much memory on top of the model.
 
 ## Caliper AI Usage
 
