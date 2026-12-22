@@ -7,8 +7,8 @@ never a part of either. Code Conventions, State Changes and Threads, states the
 rule (Whole publication), and ``src/protocol/platform/whole_file.h`` is the same
 helper in C++.
 
-The module imports only the standard library, because the loader host and the
-load stages import it early in a child process of the app.
+The module imports only the standard library, thus each module of Caliper Py
+can import it, also a module that a run of the app imports before PyTorch.
 
 On Windows, ``os.replace`` is ``MoveFileExW`` with ``MOVEFILE_REPLACE_EXISTING``.
 A reader that holds the old file open without delete sharing makes that call

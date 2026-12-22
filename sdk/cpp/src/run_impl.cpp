@@ -3,6 +3,7 @@
 
 #include "compute/live/audio_gate.h"
 #include "caliper/live_net.h"
+#include "protocol/platform/whole_file.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,9 +29,7 @@
 #  include <windows.h>
 #  include <process.h>
 #else
-#  include <cerrno>
 #  include <cstdio>
-#  include <fcntl.h>
 #  include <unistd.h>
 #endif
 #if defined(__APPLE__)
@@ -151,19 +150,6 @@ void fill_random_bytes(uint8_t* dst, size_t n) {
 #endif
 }
 
-std::string random_hex_str(size_t nbytes) {
-    std::vector<uint8_t> buf(nbytes);
-    fill_random_bytes(buf.data(), buf.size());
-    static constexpr char kHex[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(nbytes * 2);
-    for (uint8_t b : buf) {
-        out.push_back(kHex[(b >> 4) & 0x0Fu]);
-        out.push_back(kHex[b & 0x0Fu]);
-    }
-    return out;
-}
-
 void write_run_link_file_if_set(const std::string& serve_url) {
     if (serve_url.empty()) return;
     const std::string link_path = read_env_var("CALIPER_RUN_LINK_FILE");
@@ -175,86 +161,11 @@ void write_run_link_file_if_set(const std::string& serve_url) {
             std::error_code ec;
             fs::create_directories(target.parent_path(), ec);
         }
-        const std::string line = serve_url + "\n";
-        const std::string base = target.filename().u8string();
-        static std::mutex link_mu;
-        std::lock_guard<std::mutex> lk(link_mu);
-#if defined(_WIN32)
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(process_pid()) + "." + random_hex_str(8);
-            const fs::path tmp = target.has_parent_path()
-                                     ? (target.parent_path() / fs::u8path(tmp_name))
-                                     : fs::u8path(tmp_name);
-            std::error_code ec;
-            if (fs::exists(tmp, ec)) continue;
-            {
-                std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-                if (!out) return;
-                out.write(line.data(), static_cast<std::streamsize>(line.size()));
-                out.flush();
-                if (!out.good()) {
-                    out.close();
-                    fs::remove(tmp, ec);
-                    return;
-                }
-            }
-            const std::wstring tmp_w = tmp.wstring();
-            const std::wstring target_w = target.wstring();
-            bool moved = false;
-            for (int retry = 0; retry < 5; ++retry) {
-                if (MoveFileExW(tmp_w.c_str(), target_w.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) {
-                    moved = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            }
-            if (!moved) {
-                fs::remove(tmp, ec);
-            }
-            return;
-        }
-#else
-        int fd = -1;
-        std::string tmp_str;
-        int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
-#  ifdef O_CLOEXEC
-        flags |= O_CLOEXEC;
-#  endif
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(process_pid()) + "." + random_hex_str(8);
-            const fs::path tmp = target.has_parent_path()
-                                     ? (target.parent_path() / fs::u8path(tmp_name))
-                                     : fs::u8path(tmp_name);
-            tmp_str = tmp.string();
-            fd = ::open(tmp_str.c_str(), flags, 0600);
-            if (fd >= 0) break;
-            if (errno != EEXIST) return;
-        }
-        if (fd < 0) return;
-
-        size_t written = 0;
-        bool ok = true;
-        while (written < line.size()) {
-            const ssize_t n = ::write(fd, line.data() + written, line.size() - written);
-            if (n < 0) {
-                if (errno == EINTR) continue;
-                ok = false;
-                break;
-            }
-            written += static_cast<size_t>(n);
-        }
-        const int close_rc = ::close(fd);
-        if (!ok || close_rc != 0) {
-            ::unlink(tmp_str.c_str());
-            return;
-        }
-        const std::string target_str = target.string();
-        if (::rename(tmp_str.c_str(), target_str.c_str()) != 0) {
-            ::unlink(tmp_str.c_str());
-        }
-#endif
+        // The link names the port of this process, and a crash of the machine ends
+        // the process, thus no sync to the disk. The link carries the token of the
+        // stream, thus owner access.
+        (void)caliper::write_whole_file(target, serve_url + "\n", caliper::FileDurability::process,
+                                        caliper::FileAccess::owner);
     } catch (...) {
     }
 }

@@ -1623,7 +1623,9 @@ void ModelRunner::loop() {
                 }
                 continue;
             }
-            // 3. A starting run waits for its link file.
+            // 3. A starting run waits for its link file. Caliper Py and Caliper C++
+            // publish it whole through a rename (protocol/platform/whole_file.h), thus
+            // the first file that appears holds the whole link.
             if (r.proc && !r.conn) {
                 std::error_code ec;
                 if (fs::exists(fs::u8path(r.link_file), ec)) {
@@ -1631,13 +1633,11 @@ void ModelRunner::loop() {
                     std::string link;
                     std::getline(f, link);
                     while (!link.empty() && (link.back() == '\r' || link.back() == ' ')) link.pop_back();
-                    if (!link.empty()) {
-                        r.link = link;
-                        r.conn = std::make_unique<RunConnection>(s.options.max_series_values);
-                        std::string err;
-                        if (!r.conn->open(link, &err)) fail_run(r, err);
-                        changed = true;
-                    }
+                    r.link = link;
+                    r.conn = std::make_unique<RunConnection>(s.options.max_series_values);
+                    std::string err;
+                    if (!r.conn->open(link, &err)) fail_run(r, err);
+                    changed = true;
                 } else if (now - r.started > limit) {
                     fail_run(r, "The script wrote no stream link within " +
                                     std::to_string(static_cast<int>(s.options.start_limit_s)) +

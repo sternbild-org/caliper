@@ -89,6 +89,7 @@ from ._env_gen import (
     CALIPER_RUN_RESUME,
 )
 from ._machine_budget import keep_bytes
+from ._whole_file import Durability, write_whole_file
 
 __all__ = ["ManagedRun", "current", "value", "NONE"]
 
@@ -458,12 +459,14 @@ class ManagedRun:
         self.write_link(pkg.serve().url)
 
     def write_link(self, url: str) -> None:
-        """Write ``url`` into the link file atomically, as the only content, without a newline."""
+        """Publish ``url`` whole as the only content of the link file, without a newline."""
         if not self.link_file:
             warnings.warn(f"caliper: {ENV_DIR} is set but {ENV_LINK} is not, so the model "
                           "runner cannot find the stream link", RuntimeWarning, stacklevel=2)
             return
-        _write(self.link_file, url.encode("utf-8"))
+        # The link names the port of this process, and a crash of the machine ends the process,
+        # thus no sync to the disk. The link carries the token of the stream, thus owner only.
+        write_whole_file(self.link_file, url.encode("utf-8"), Durability.PROCESS, owner_only=True)
 
     # -- the actions and the checkpoint ------------------------------------------------
     def _state(self, model, optimizer, step) -> bytes:

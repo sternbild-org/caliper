@@ -32,7 +32,7 @@ The table lists each kind of file that one process writes and another process re
 | Caliper API file `api.json` and agent API files | `AppApi` through `write_hub_file` (`src/protocol/net/hub.cpp`) | Caliper MCP (`src/agent/mcp/api_file.cpp`), the agent sidecar (`sdk/python/caliper/agent/caliper_api.py`), test drivers | Helper, process durability, owner access. Each reader reads once. |
 | Hub file `hub.json` | `caliper serve` through `write_hub_file` | `sdk/python/caliper/_net.py`, the hub tests | Helper, process durability, owner access |
 | Stand-in `api.json` | `write_api_file` (`src/core/session/command_server.cpp`) | As the Caliper API file | Helper, process durability, owner access |
-| Run link file `link.txt` | Caliper C++ (`sdk/cpp/src/run_impl.cpp`), Caliper Py (`sdk/python/caliper/_managed.py`) | `ModelRunner` | Private new file and rename. On Windows, the C++ rename tries five times with a pause. |
+| Run link file `link.txt` | Caliper C++ (`sdk/cpp/src/run_impl.cpp`), Caliper Py (`sdk/python/caliper/_managed.py`) | `ModelRunner` | Helper, process durability, owner access |
 | Model checkpoints | `sdk/python/caliper/_managed.py` | The next run, `ModelRunner` | Private new file and rename |
 | Widget agent settings, first launch state, side chat settings, recent workspaces | `src/app/builder/agent_settings.cpp`, `src/app/builder/chat_pane.cpp`, `src/app/pages/recent_workspaces.cpp` | The same files in the next app | Private new file and rename for each file |
 | Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Private new file and rename. Readers compare a stamp of the file. |
