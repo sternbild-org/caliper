@@ -23,7 +23,7 @@ Each view has a rate limit for each route. The `rate` argument of the call sets 
 
 The interval starts at the last snapshot of the view. A call inside the interval returns `False`. A view other than a series has 3 slots. A slot is busy when the GPU has not finished an earlier snapshot or the viewer still reads it. If all slots are busy, the call takes no snapshot, returns `False` and does not restart the interval. The rate check raises `ValueError` for a negative or NaN `rate`. A call can return before this check if no viewer attaches.
 
-A `series` is the exception. The local route buffers series values and limits publication to `rate` with one pending snapshot. The network route uses its own publication rate. `watch(every=N)` drops N-1 of N hook calls before the rate limit applies.
+A `series` is the exception. The local route buffers series values and uses `rate` to schedule snapshots, with one pending snapshot at a time. A flush can request a final snapshot before the interval ends. The network route uses its own publication rate. `watch(every=N)` drops N-1 of N hook calls before the rate limit applies.
 
 [](){#caliper.show}
 ## `show`
@@ -79,7 +79,7 @@ Audio stays off by default. Set `CALIPER_AUDIO=1` in the environment to enable a
     options:
       members: [remove, active, views, modules, groups]
 
-With an optimizer, `watch` enables run control and disables automatic session creation. It can publish `loss`, `lr` and the `model` scene. [Watch With an Optimizer](run-control-calls.md#watch-with-an-optimizer) describes it.
+With an optimizer, `watch` sets up checkpoints and disables automatic session creation. An existing server keeps its control permissions. It can publish `loss`, `lr` and the `model` scene. [Watch With an Optimizer](run-control-calls.md#watch-with-an-optimizer) describes it.
 
 ## MPS Zero-Copy
 
