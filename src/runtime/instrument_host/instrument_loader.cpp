@@ -1141,7 +1141,7 @@ bool InstrumentLoader::launch(int idx, CaliperHost host_proto) {
         return false;
     }
     if (!init_ok) {
-        guarded_call([&] { d->api.destroy(instance); });
+        if (!release(a, instance, false, kDuringTeardown)) return false;
         return fail("initialize() returned false");
     }
 

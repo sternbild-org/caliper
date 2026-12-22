@@ -461,6 +461,15 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         CHECK(count("throwing.cleanup") == 1);
         CHECK(count("throwing.destroy") == 1);
     }
+    SUBCASE("destroy() throwing after initialize() returned false: quarantined") {
+        InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
+        const int i = launch_in(L, "refused-destroy");
+        CHECK_FALSE(L.launch(i, *fx.host()));
+        CHECK(L.at(i).status == InstrumentStatus::Quarantined);
+        CHECK(L.at(i).fault_kind == FaultKind::Exception);
+        CHECK(L.at(i).stale_instance == nullptr);
+        CHECK(count("throwing.destroy") == 1);
+    }
     // The close of the loader is the end of an instance that no restart() took.
     auto close_after_throw_in = [&](const char* where) {
         InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);

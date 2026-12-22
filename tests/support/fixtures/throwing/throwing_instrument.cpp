@@ -22,7 +22,9 @@ namespace {
 // writes through null in frame() itself. "frame-imgui" and
 // "frame-imgui-fault" fail in frame() the same two ways, but only after
 // opening a window, a plot and a pile of pushes on the host's UI contexts
-// (caliper.ui.v1), all left open. Any other value ("none") fails nowhere.
+// (caliper.ui.v1), all left open. "refused-destroy" returns false from
+// initialize() and then throws from destroy(). Any other value ("none") fails
+// nowhere.
 bool throws_in(const char* where) {
     const char* w = std::getenv("CALIPER_THROWING_WHERE");
     return std::strcmp(w ? w : "frame", where) == 0;
@@ -97,6 +99,7 @@ void destroy(void* self) {
     auto* inst = static_cast<Instance*>(self);
     say(inst, "throwing.destroy");
     delete inst;
+    if (throws_in("refused-destroy")) throw std::runtime_error("throwing_instrument.destroy");
 }
 bool initialize(void* self, const CaliperHost* host) {
     auto* inst = static_cast<Instance*>(self);
@@ -111,6 +114,7 @@ bool initialize(void* self, const CaliperHost* host) {
     // say when it is destroyed.
     if (throws_in("initialize"))
         throw std::runtime_error("throwing_instrument.initialize");
+    if (throws_in("refused-destroy")) return false;
     say(inst, "throwing.initialize");
     return true;
 }
