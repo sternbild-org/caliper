@@ -4,6 +4,7 @@
 // instrument files and the approval policy, the SessionHost binding, and the
 // failure paths of each.
 #include <core/session/session.h>
+#include <core/session/session_internal.h>
 #include <core/session/history.h>
 #include <core/workspace/workspace_files.h>
 
@@ -540,6 +541,46 @@ ui = "return { draw = function(ctx) end }"
     ok(*f.s, "history.redo");
     CHECK(f.s->open_blueprint()->blueprint.instrument.title == std::optional<std::string>("Two"));
     ok(*f.s, "history.undo");
+}
+
+TEST_CASE("document edits replace the last published version and preserve a reader's version") {
+    Session::Impl state;
+    state.doc = std::make_shared<Document>();
+    std::weak_ptr<const Document> previous = state.doc;
+    state.change_blueprint({}, false, 0, true);
+    CHECK(previous.expired());
+
+    const auto reader = state.doc;
+    state.change_blueprint({}, false, 0, false);
+    CHECK(reader->staged);
+    CHECK_FALSE(state.doc->staged);
+}
+
+TEST_CASE("preview edits replace the last published version and preserve a reader's version") {
+    Session::Impl state;
+    state.doc = std::make_shared<Document>();
+    CommandInvocation begin;
+    begin.args = {{"id", "draft"}};
+    REQUIRE(state.preview_begin({begin, {}}).error.ok());
+    std::shared_ptr<const Preview> view;
+    std::shared_ptr<const Document> document;
+    REQUIRE(state.read_preview("draft", view, document).ok());
+    std::weak_ptr<const Preview> previous = view;
+    view.reset();  // The session must be the only owner at the first edit.
+
+    CommandInvocation add;
+    add.name = "source.add";
+    add.preview = "draft";
+    add.args = {{"id", "first"}, {"sql", "SELECT 1 AS value"}};
+    REQUIRE(state.blueprint_edit({add, {}}).error.ok());
+    CHECK(previous.expired());
+    REQUIRE(state.read_preview("draft", view, document).ok());
+    REQUIRE(view);
+    add.args["id"] = "second";
+    REQUIRE(state.blueprint_edit({add, {}}).error.ok());
+    CHECK(view->stack.size() == 1);
+    CHECK(view->shadow.find_source("first"));
+    CHECK_FALSE(view->shadow.find_source("second"));
 }
 
 TEST_CASE("a document replacement reserves redo space before undo and restores a later save") {
@@ -1514,6 +1555,80 @@ TEST_CASE("each registered undo record preserves its fields through JSON text") 
             ok(*f.s, "history.undo");
         }
     }
+}
+
+TEST_CASE("a checkpoint keeps one document, preview and history across edits") {
+    int publication = 0;
+    std::promise<void> first, second, third;
+    Fixture f("checkpoint-versions");
+    ok(*f.s, "blueprint.new");
+    f.s.reset();
+    std::promise<void> release_first, release_second, release_third;
+    SessionOptions options;
+    options.before_checkpoint_publish = [&, a = release_first.get_future().share(),
+                                         b = release_second.get_future().share(),
+                                         c = release_third.get_future().share()] {
+        if (++publication == 1) {
+            first.set_value();
+            a.wait();
+        } else if (publication == 2) {
+            second.set_value();
+            b.wait();
+        } else if (publication == 3) {
+            third.set_value();
+            c.wait();
+        }
+    };
+    f.s = open_session(f.ws, options);
+    f.s->registry().set_frame_thread(std::this_thread::get_id());
+    ok(*f.s, "preview.begin", {{"id", "draft"}});
+    first.get_future().wait();
+    const auto before = f.s->preview("draft");
+    CommandInvocation edit;
+    edit.preview = "draft";
+    edit.name = "source.add";
+    edit.args = {{"id", "preview_only"}, {"sql", "SELECT 2"}};
+    CHECK(f.s->invoke(edit).ok);
+    ok(*f.s, "source.add", {{"id", "shared"}, {"sql", "SELECT 1"}});
+    release_first.set_value();
+    second.get_future().wait();
+    const auto path = f.ws + "/session/state.json";
+    const auto saved = read_text(path);
+    // The writer finished the first version. A new edit must leave the next snapshot intact.
+    ok(*f.s, "source.add", {{"id", "next"}, {"sql", "SELECT 3"}});
+    release_second.set_value();
+    third.get_future().wait();
+    const auto changed = read_text(path);
+    release_third.set_value();
+    ok(*f.s, "source.add", {{"id", "last"}, {"sql", "SELECT 4"}});
+    f.s.reset();
+
+    const auto original = json::parse(saved);
+    const auto updated = json::parse(changed);
+    REQUIRE(original.at("previews").size() == 1);
+    REQUIRE(updated.at("previews").size() == 1);
+    const auto& old_preview = original.at("previews").front();
+    const auto& new_preview = updated.at("previews").front();
+    CHECK(old_preview.at("edits").empty());
+    CHECK(old_preview.at("base") == original.at("document").at("blueprint"));
+    CHECK(old_preview.at("shadow") == old_preview.at("base"));
+    CHECK(new_preview.at("edits").size() == 1);
+    CHECK(new_preview.at("base") == updated.at("document").at("blueprint"));
+    CHECK(new_preview.at("shadow") != new_preview.at("base"));
+    CHECK(original.at("undo").size() + 1 == updated.at("undo").size());
+    REQUIRE(before.error.ok());
+    CHECK(before.edits == 0);
+    CHECK_FALSE(before.blueprint.blueprint.find_source("shared"));
+    CHECK_FALSE(before.blueprint.blueprint.find_source("preview_only"));
+
+    f.s = open_session(f.ws);
+    const auto after = f.s->preview("draft");
+    REQUIRE(after.error.ok());
+    CHECK(after.edits == 1);
+    CHECK(after.blueprint.blueprint.find_source("shared"));
+    CHECK(after.blueprint.blueprint.find_source("preview_only"));
+    CHECK(after.blueprint.blueprint.find_source("next"));
+    CHECK(after.blueprint.blueprint.find_source("last"));
 }
 
 TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {

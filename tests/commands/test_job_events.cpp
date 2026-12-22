@@ -363,6 +363,78 @@ TEST_CASE("an immediate write and a history move get command.busy and a job wait
     CHECK(session.registry().history_state().can_redo);
 }
 
+TEST_CASE("the headless follower drains a marker before the worker can finish the scan") {
+    Bench bench("job-follow-order");
+    Session& session = *bench.session;
+    auto& queue = session.queue();
+    std::error_code error;
+    auto hold = std::make_unique<caliper_workspace::WorkspaceLock>(session.workspace(), error);
+    REQUIRE_FALSE(error);
+    const auto receipt = bench.start(Bench::reader(CommandOrigin::ui), "instrument.list", json::object());
+    const auto id = receipt.result.at("job").get<std::uint64_t>();
+    const EventFilter filter{{EventKind::job}, {}, id};
+    const auto page = bench.ring->snapshot(filter);
+    REQUIRE(page.events.size() == 1);
+    if (page.events.front().fields.at("state") == "accepted") REQUIRE(bench.ring->wait(page.cursor, filter));
+
+    CommandInvocation marker;
+    marker.origin = CommandOrigin::ui;
+    SUBCASE("success") {
+        marker.name = "history.list";
+        marker.args = json::object();
+    }
+    SUBCASE("cancellation after pickup") {
+        marker.name = "job.cancel";
+        marker.args = receipt.result;
+    }
+    const bool cancel = marker.name == "job.cancel";
+    auto answer = queue.submit(std::move(marker));
+    // Only follow pumps these two items. The scan needs the workspace
+    // lock, so even cancellation must leave its end to the worker reply.
+    queue.post_reply([&] {
+        const auto result = answer.get();
+        CHECK(result.ok);
+        if (cancel) CHECK(result.result.at("requested") == true);
+        const auto current = bench.ring->snapshot(filter);
+        REQUIRE(current.events.size() == 1);
+        CHECK(current.events.front().fields.at("state") == "started");
+        CHECK_FALSE(current.events.front().end);
+        hold.reset();
+    });
+    const auto followed = session.follow_job(receipt);
+    CHECK(followed.ok == !cancel);
+    if (cancel) CHECK(followed.error.code == "command.cancelled");
+    const auto events = bench.ring->read(0, filter, EventRing::kCapacity).events;
+    REQUIRE(events.size() == 3);
+    CHECK(events[0].fields.at("state") == "accepted");
+    CHECK(events[1].fields.at("state") == "started");
+    const auto& terminal = events.back();
+    CHECK(terminal.fields.at("state") == (cancel ? "cancelled" : "done"));
+    REQUIRE(terminal.end);
+    CHECK(command_result_to_json(*terminal.end) == command_result_to_json(followed));
+}
+
+TEST_CASE("only the headless owner outside a drain can follow a job receipt") {
+    Bench bench("job-follow-owner");
+    Session& session = *bench.session;
+    const auto receipt = bench.start(Bench::reader(CommandOrigin::ui), "instrument.list", json::object());
+    REQUIRE(session.follow_job(receipt).ok);
+    auto foreign = std::async(std::launch::async, [&] {
+        // Zero cannot name a job. A table lookup would report a missing job.
+        const auto missing = CommandResult::success(receipt.id, {{"job", 0}});
+        return std::make_pair(session.follow_job(receipt), session.follow_job(missing));
+    });
+    const auto [known, missing] = foreign.get();
+    CHECK(known.error.code == "command.wrong_thread");
+    CHECK(missing.error.code == "command.wrong_thread");
+    session.queue().post_reply([&] {
+        CHECK(session.follow_job(receipt).error.code == "command.wrong_thread");
+    });
+    REQUIRE(session.queue().drain() == 1);
+    session.queue().bind_to_current_thread([] { return true; });
+    CHECK(session.follow_job(receipt).error.code == "command.wrong_thread");
+}
+
 TEST_CASE("a foreign close waits for the owner to publish a job end") {
     Bench bench("foreign-close");
     bench.critical = true; // The refusal posts a reply before the close request.
