@@ -135,6 +135,10 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
             return refuse(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
                 "An earlier edit of the window waits for the next frame. Try again after it.")));
     }
+    // An approval from the active handler completes the current turn. It must
+    // consume the card before the next request can decide or withdraw it.
+    if (draining_ && owner_ == std::this_thread::get_id() && (item.kind == Kind::approve || item.kind == Kind::deny))
+        next = true;
     if (!next && items_.size() >= options_.max_waiting)
         return refuse(CommandResult::failure(
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));

@@ -405,6 +405,24 @@ TEST_CASE("runner commands: the side chat's commands run from origin ui only, th
     f.s->set_chat_control(nullptr);
 }
 
+TEST_CASE("runner commands: one decision consumes the card before the next queued decision") {
+    Fixture f("runner_two_decisions");
+    const auto card = send(*f.s, "run.start", {{"script", "scripts/train.py"}}, CommandOrigin::ui, "");
+    REQUIRE(card.error.code == "command.needs_approval");
+    CommandInvocation decision;
+    decision.origin = CommandOrigin::ui;
+    decision.name = "approval.decide";
+    decision.args = {{"approval", card.approval}, {"decision", "deny"}};
+    auto first = f.s->queue().submit(decision);
+    decision.args["decision"] = "approve";
+    auto second = f.s->queue().submit(decision);
+    f.s->queue().drain();
+    CHECK(first.get().ok);
+    CHECK(second.get().error.code == "command.unknown_approval");
+    CHECK(f.runner.starts.empty());
+    CHECK(f.s->registry().pending_approvals().empty());
+}
+
 // The browser page (origin ui, client browser) decides only the card of a run
 // start or fork that it asked for in its own session: an agent's card, the
 // app's own, another session's and a review of its own edit stay the app's.
