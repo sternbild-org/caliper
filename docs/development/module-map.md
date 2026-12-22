@@ -134,6 +134,7 @@ The base modules of Caliper Py supply the contracts that the optional `caliper.i
 `_inference_checkpoint.py` checks the metadata that managed runs and hosted inference exchange.
 `_machine_budget.py` defines `CleanStop` for resource limits and signals.
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
+`_device.py` finds the device kind of a tensor and the capabilities of its device. The native modules supply the capabilities through `sdk/python/src/binding_device.h`.
 
 Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The Vulkan and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
 

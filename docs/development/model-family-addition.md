@@ -15,7 +15,7 @@ The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolat
 | Offline transcoder fixture | `make_tiny_backend()` | JumpReLU `TranscoderSet` | Deterministic 2-layer `tiny-lm` (`d_model=16`, `n_features=32`, `d_vocab=128`) on CPU |
 | Offline SAE fixture | `make_tiny_sae_backend()` | `StandardSAE` | Deterministic 2-layer `tiny-sae-lm` staged on CPU before device transfer |
 
-All TransformerLens loads pass `fold_ln=False`, `center_writing_weights=False`, and `center_unembed=False` (plus `fold_value_biases=False` for standalone `HookedTransformer`). Those flags keep hook coordinates aligned with original model semantics. `DictionaryView` exposes uniform `metadata`, `encode()`, `encoder_matrix()`, and lazy `decoder_vectors()` (`_DecoderRowProxy` over `_get_decoder_vectors`) across both `TranscoderSet` (`layers.<l>.mlp_in` to `layers.<l>.mlp_out`) and `SAE` (`blocks.<l>.hook_resid_pre` or hook metadata). After each load stage, `load_backend()` calls `mps_cleanup()` and checks the active `MemoryGuard`.
+All TransformerLens loads pass `fold_ln=False`, `center_writing_weights=False`, and `center_unembed=False` (plus `fold_value_biases=False` for standalone `HookedTransformer`). Those flags keep hook coordinates aligned with original model semantics. `DictionaryView` exposes uniform `metadata`, `encode()`, `encoder_matrix()`, and lazy `decoder_vectors()` (`_DecoderRowProxy` over `_get_decoder_vectors`) across both `TranscoderSet` (`layers.<l>.mlp_in` to `layers.<l>.mlp_out`) and `SAE` (`blocks.<l>.hook_resid_pre` or hook metadata). After each load stage, `load_backend()` calls `_release_buffers()` and checks the active `MemoryGuard`.
 
 Follow these steps to add a model family or dictionary adapter:
 
@@ -31,7 +31,7 @@ Follow these steps to add a model family or dictionary adapter:
 
 `sdk/python/caliper/interp/_memory.py` enforces process and host memory limits through `MemoryGuard`, `BudgetMemory`, and `StopControl`. `MemoryGuard` caps total process memory at `MAX_PROCESS_GB = 40` via macOS `proc_pid_rusage` physical footprint or `rss + driver`. It also enforces `HOST_RESERVE_BYTES = 8_000_000_000` (8 GB host reserve, capped at 20 percent of RAM under default checks). On MPS, initialization calls `torch.mps.set_per_process_memory_fraction(min(1.0, 0.85 * limit / recommended))`. Checks read macOS `memory_pressure` and raise `CleanStop` when free percentage falls below 15 or stays below 20 twice in a row.
 
-Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease_scope()`, which pushes and pops an Objective-C autorelease pool via `libobjc.A.dylib`. Multi-batch attribution passes also enter `mps_batch_pool_scope()`, which drains Metal pools around `circuit_tracer` batch frames and synchronizes MPS after each batch. `mps_cleanup()` in `sdk/python/caliper/interp/_backend.py` pairs `gc.collect()` with `torch.mps.synchronize()` and `torch.mps.empty_cache()`.
+Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease_scope()`, which pushes and pops an Objective-C autorelease pool via `libobjc.A.dylib`. Multi-batch attribution passes also enter `buffer_batch_pool_scope()`, which drains Metal pools around `circuit_tracer` batch frames and synchronizes MPS after each batch. `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` pairs `gc.collect()` with `torch.mps.synchronize()` and `torch.mps.empty_cache()`.
 
 ## Probe Discovery and Interventions
 
@@ -59,7 +59,7 @@ When no on-disk index exists, `LiveFeatureIndex` backs `show()`, `examples()`, a
 
 ## Attribution Graphs and Patching
 
-`Tracer` and `Graph` in `sdk/python/caliper/interp/_graph.py` wrap `Backend.attribute_and_prune()` over `circuit_tracer.attribute()`. `Backend.tokenize()` caps prompts at `TOKEN_CAP = 32` tokens. After attribution completes, the backend moves the graph to CPU, calls `mps_cleanup()`, and runs `prune_graph()`. Default thresholds are `0.7` (node) and `0.9` (edge), or `0.78` and `0.93` when `show_more=True`.
+`Tracer` and `Graph` in `sdk/python/caliper/interp/_graph.py` wrap `Backend.attribute_and_prune()` over `circuit_tracer.attribute()`. `Backend.tokenize()` caps prompts at `TOKEN_CAP = 32` tokens. After attribution completes, the backend moves the graph to CPU, calls `_release_buffers()`, and runs `prune_graph()`. Default thresholds are `0.7` (node) and `0.9` (edge), or `0.78` and `0.93` when `show_more=True`.
 
 `Tracer` keeps a 16-entry LRU cache keyed by prompt, active intervention signature, limits, thresholds, and label identity. `Graph.build()` allocates fixed-capacity device tensors at two tiers: `(NODE_CAP = 512, EDGE_CAP = 8192)` or `(LARGE_NODE_CAP = 8192, LARGE_EDGE_CAP = 262144)`. `Graph.publish()` atomically publishes `live:trace.counts`, `trace.node_i`, `trace.node_f`, `trace.edge_i`, `trace.edge_f`, `trace.label_text`, `trace.probs`, `trace.logit_tokens`, and `trace.logit_label_text`. `Graph.read()` serves bounded JSON pages (up to 256 nodes and 256 edges per page) from CPU lists with no GPU readbacks.
 
